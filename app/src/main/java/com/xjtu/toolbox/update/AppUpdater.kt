@@ -341,13 +341,11 @@ object AppUpdater {
         localCommitMillis: Long = BuildConfig.SOURCE_COMMIT_MILLIS,
         currentVersionCode: Int = BuildConfig.VERSION_CODE,
     ): Boolean {
-        if (currentVersionCode > 0 && candidate.versionCode > 0 && currentVersionCode != candidate.versionCode) {
-            return candidate.versionCode > currentVersionCode
+        return com.xjtu.toolbox.bulletin.isNewerMobileVersion(
+            current, currentVersionCode, candidate.version, candidate.versionCode,
+        ) {
+            if (track == UpdateTrack.DEV) newerThanLocalBuild(current, candidate, localCommitMillis) else null
         }
-        if (track == UpdateTrack.DEV) {
-            newerThanLocalBuild(current, candidate, localCommitMillis)?.let { return it }
-        }
-        return BulletinRules.compareVersions(current, candidate.version) < 0
     }
 
     /**

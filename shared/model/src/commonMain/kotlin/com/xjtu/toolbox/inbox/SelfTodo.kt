@@ -4,6 +4,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.CollectionRows
+import com.xjtu.toolbox.platform.rowEditorFor
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.intOrNull
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.util.AppJson
@@ -23,6 +30,7 @@ import kotlinx.datetime.plus
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.elementNames
 import kotlin.random.Random
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -347,6 +355,38 @@ object SelfTodoHooks {
  * **Agent 能力的接口**就是这里的 [create] / [open] / [complete] / [delete]：给屁岱加工具，
  * 直接调它们（`source = "agent"`），不用碰收纳。
  */
+internal class SelfTodoRowEdits(private val rows: CollectionRows.Editor) {
+    private val root = emptyList<String>()
+
+    private companion object {
+        val knownFields = SelfTodo.serializer().descriptor.elementNames.toSet()
+    }
+
+    fun find(id: String): SelfTodo? = rows.find(root, CollectionRows.id(id)).firstOrNull()
+        ?.let { AppJson.decodeFromJsonElement<SelfTodo>(it) }
+
+    fun append(todo: SelfTodo) = rows.append(root, AppJson.encodeToJsonElement(todo))
+
+    fun delete(id: String) = rows.delete(root, CollectionRows.id(id))
+
+    fun change(id: String, transform: (SelfTodo) -> SelfTodo) {
+        rows.update(root, CollectionRows.id(id)) { element ->
+            val previous = AppJson.decodeFromJsonElement<SelfTodo>(element)
+            val next = transform(previous)
+            if (next == previous) element
+            else JsonObject(
+                (element as JsonObject).filterKeys { it !in knownFields } +
+                    (AppJson.encodeToJsonElement(next) as JsonObject),
+            )
+        }
+    }
+
+    fun snapshot(openOnly: Boolean): List<SelfTodo> = rows.mapRows(root) { element ->
+        val status = ((element as? JsonObject)?.get("status") as? JsonPrimitive)?.intOrNull
+        if (openOnly && status == SelfTodoRules.STATUS_DONE) null else AppJson.decodeFromJsonElement<SelfTodo>(element)
+    }
+}
+
 object SelfTodoStore {
     private val lock = Any()
 
@@ -358,10 +398,16 @@ object SelfTodoStore {
 
     private fun nowMs() = Clock.System.now().toEpochMilliseconds()
 
-    fun all(account: String? = AccountContext.activeAccountId): List<SelfTodo> = synchronizedBlock(lock) {
-        prefs(account).getString("data")
-            ?.let { runCatching { AppJson.decodeFromString<List<SelfTodo>>(it) }.getOrNull() }
-            .orEmpty()
+    fun all(account: String? = AccountContext.activeAccountId): List<SelfTodo> =
+        snapshot(account, strict = false)
+
+    /** 只有明确读到空列表，宿主才能撤销整批提醒。损坏数据必须保留原排期。 */
+    fun reminderSnapshot(account: String?): List<SelfTodo> = snapshot(account, strict = true)
+
+    private fun snapshot(account: String?, strict: Boolean): List<SelfTodo> = synchronizedBlock(lock) {
+        val raw = prefs(account).getString("data") ?: return@synchronizedBlock emptyList()
+        val decoded = runCatching { AppJson.decodeFromString<List<SelfTodo>>(raw) }
+        if (strict) decoded.getOrThrow() else decoded.getOrNull().orEmpty()
     }
 
     /**
@@ -369,20 +415,48 @@ object SelfTodoStore {
      * 后写的一方拿着旧列表整份覆盖，另一方刚写进去的那条就丢了。
      * 推给收纳也放在锁里：两次改动先后落盘，收纳拿到的必须是后一次的结果。
      */
-    private fun update(account: String?, transform: (List<SelfTodo>) -> List<SelfTodo>) {
-        val (before, after) = synchronizedBlock(lock) {
+    private fun <T> update(
+        account: String?,
+        beforePublish: () -> T,
+        editRows: SelfTodoRowEdits.() -> Unit,
+        transform: (List<SelfTodo>) -> List<SelfTodo>,
+    ): T {
+        val hook = SelfTodoHooks.onChanged
+        val (result, before, after) = synchronizedBlock(lock) {
             val store = prefs(account)
-            val change = store.withFreshSnapshot {
-                val b = all(account)
-                val next = transform(b)
+            val rowStore = store.rowEditorFor("data")
+            val (before, after) = if (rowStore != null) {
+                rowStore.editRows("data") {
+                    val editor = SelfTodoRowEdits(this)
+                    val previous = if (hook != null) editor.snapshot(openOnly = false) else emptyList()
+                    editor.editRows()
+                    previous to editor.snapshot(openOnly = hook == null)
+                }
+            } else store.withFreshSnapshot {
+                val previous = all(account)
+                val next = transform(previous)
                 store.putString("data", AppJson.encodeToString(next))
-                b to next
+                previous to next
             }
-            publish(account, change.second)
-            change
+            val result = beforePublish()
+            publish(account, after)
+            Triple(result, before, after)
         }
         revision++
-        runCatching { SelfTodoHooks.onChanged?.invoke(account, before, after) }
+        runCatching { hook?.invoke(account, before, after) }
+        return result
+    }
+
+    private fun update(
+        account: String?,
+        rows: SelfTodoRowEdits.() -> Unit,
+        transform: (List<SelfTodo>) -> List<SelfTodo>,
+    ) = update(account, {}, rows, transform)
+
+    fun find(id: String, account: String? = AccountContext.activeAccountId): SelfTodo? = synchronizedBlock(lock) {
+        val rowStore = prefs(account).rowEditorFor("data")
+        if (rowStore != null) rowStore.editRows("data") { SelfTodoRowEdits(this).find(id) }
+        else all(account).firstOrNull { it.id == id }
     }
 
     fun open(account: String? = AccountContext.activeAccountId): List<SelfTodo> = SelfTodoRules.open(all(account))
@@ -408,19 +482,19 @@ object SelfTodoStore {
     ): SelfTodo? {
         if (title.isBlank()) return null
         val todo = SelfTodoRules.newTodo(title, content, dueDate, priority, source, allDay, remind, colorArgb, nowMs(), course)
-        update(account) { it + todo }
+        update(account, { append(todo) }) { it + todo }
         return todo
     }
 
     fun complete(id: String, account: String? = AccountContext.activeAccountId) {
         val now = nowMs()
-        update(account) { list -> list.map { if (it.id == id) SelfTodoRules.complete(it, now) else it } }
+        change(account, id) { SelfTodoRules.complete(it, now) }
     }
 
     /** 给一条自建待办挑颜色（ARGB；null = 回到「我的待办」那一类的默认绿）。 */
     fun setColor(id: String, colorArgb: Int?, account: String? = AccountContext.activeAccountId) {
         val now = nowMs()
-        update(account) { list -> list.map { if (it.id == id) it.copy(colorArgb = colorArgb, modifiedTime = now) else it } }
+        change(account, id) { it.copy(colorArgb = colorArgb, modifiedTime = now) }
     }
 
     /**
@@ -431,13 +505,12 @@ object SelfTodoStore {
      */
     fun setDue(id: String, dueDate: String?, account: String? = AccountContext.activeAccountId) {
         val now = nowMs()
-        update(account) { list ->
-            list.map {
-                // 抽屉里给的总是「某天某个钟点」，所以不算全天
-                if (it.id == id) it.copy(dueDate = dueDate, isAllDay = false, modifiedTime = now) else it
-            }
-        }
+        // 抽屉里给的总是「某天某个钟点」，所以不算全天
+        change(account, id) { it.copy(dueDate = dueDate, isAllDay = false, modifiedTime = now) }
     }
+
+    private fun change(account: String?, id: String, transform: (SelfTodo) -> SelfTodo) =
+        update(account, { change(id, transform) }) { list -> list.map { if (it.id == id) transform(it) else it } }
 
     /**
      * 撤销完成或删除：把操作前的那份 [snapshot] 原样放回去，收纳里「已忽略」的记录一并拿掉。
@@ -450,17 +523,26 @@ object SelfTodoStore {
         account: String? = AccountContext.activeAccountId,
     ) {
         val inboxId = SelfTodoRules.inboxId(snapshot.id)
-        InboxStore.unignoreTodo(inboxId, account)
-        if (importance != InboxRules.IMPORTANCE_NONE) InboxStore.setImportance(inboxId, importance, account)
-        update(account) { list -> list.filter { it.id != snapshot.id } + snapshot }
+        update(
+            account,
+            beforePublish = {
+                InboxStore.unignoreTodo(inboxId, account)
+                if (importance != InboxRules.IMPORTANCE_NONE) InboxStore.setImportance(inboxId, importance, account)
+            },
+            editRows = {
+                delete(snapshot.id)
+                append(snapshot)
+            },
+        ) { list -> list.filter { it.id != snapshot.id } + snapshot }
     }
 
     /** 删除：从收纳与自建待办存储里彻底移除，不进「已完成」。返回删除前的重要程度，撤销时交给 [restore]。 */
     fun delete(id: String, account: String? = AccountContext.activeAccountId): Int {
         val inboxId = SelfTodoRules.inboxId(id)
-        val importance = InboxRules.importanceOf(InboxStore.load(account), inboxId)
-        InboxStore.dropTodo(inboxId, account)
-        update(account) { list -> list.filter { it.id != id } }
-        return importance
+        return update(
+            account,
+            beforePublish = { InboxStore.dropTodoWithImportance(inboxId, account) },
+            editRows = { delete(id) },
+        ) { list -> list.filter { it.id != id } }
     }
 }

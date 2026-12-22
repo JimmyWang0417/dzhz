@@ -19,6 +19,8 @@ internal interface ReplayRow {
 }
 
 internal interface ReplayDatabase {
+    // Store-level RDB queries on older systems may use a separate reader connection.
+    val readsOwnWrites: Boolean get() = true
     fun execute(sql: String)
     fun <T> query(sql: String, read: (ReplayRow) -> T): List<T>
     fun begin()
@@ -62,8 +64,10 @@ internal class ReplayTaskStore(
         synchronizedBlock(db) {
             checkOwner()
             if (!ready) {
+                val schema = "CREATE TABLE IF NOT EXISTS replay_meta(version INTEGER PRIMARY KEY)"
+                if (!db.readsOwnWrites) db.execute(schema)
                 transaction({ ensureActive() }) {
-                    db.execute("CREATE TABLE IF NOT EXISTS replay_meta(version INTEGER PRIMARY KEY)")
+                    if (db.readsOwnWrites) db.execute(schema)
                     val version = db.query("SELECT version FROM replay_meta") { it.long(0) }
                     if (version.isEmpty()) {
                         db.execute("CREATE TABLE tasks(id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT NOT NULL, created INTEGER NOT NULL, payload TEXT NOT NULL, downloaded INTEGER NOT NULL, total INTEGER NOT NULL)")
@@ -116,8 +120,18 @@ internal class ReplayTaskStore(
     }
 
     override suspend fun insert(task: DownloadTask) = access(true) {
-        add(task, "NULL")
-        db.query("SELECT MAX(id) FROM tasks") { it.long(0) }.single()
+        if (db.readsOwnWrites) {
+            add(task, "NULL")
+            db.query("SELECT MAX(id) FROM tasks") { it.long(0) }.single()
+        } else {
+            // The exclusive writer lock spans allocation and insertion. Keep AUTOINCREMENT's
+            // high-water mark even after deleting the highest row or clearing the queue.
+            val last = db.query("SELECT COALESCE(MAX(seq),0) FROM sqlite_sequence WHERE name='tasks'") {
+                it.long(0)
+            }.single()
+            check(last in 0 until Long.MAX_VALUE)
+            (last + 1).also { add(task, it.toString()) }
+        }
     }
     override suspend fun getAll() = access { rows("") }
     override suspend fun getById(id: Long) = access { byId(id) }

@@ -8,7 +8,7 @@ import okhttp3.Request
 import okhttp3.Response
 
 /** 加餐券系统（`egc.xjtu.edu.cn`）的站点会话。 */
-class CouponSession : CasSiteSession(SITE_KEY, "餐券系统", mustUseWebVpn = false) {
+class CouponSession : CasSiteSession(SITE_KEY, "餐券系统", mustUseWebVpn = LoginType.COUPON.followsNetworkByDefault) {
     override fun createLogin(client: OkHttpClient, visitorId: String?, cachedRsaKey: String?): XJTULogin =
         CouponLogin(session = client.withCouponTimeouts(), visitorId = visitorId, cachedRsaKey = cachedRsaKey)
 

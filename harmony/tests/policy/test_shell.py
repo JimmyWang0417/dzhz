@@ -76,8 +76,12 @@ class ShellChecks(unittest.TestCase):
         common = (ROOT.parent / 'core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileStandalonePage.kt').read_text()
         for host in (phone, (android / 'BarPages.kt').read_text()):
             self.assertIn('MobileAgentPage(', host)
-            self.assertIn('overlays = header.overlays', host)
+            self.assertIn('MobileAgentScreen(', host)
+            self.assertIn('header = header', host)
             self.assertNotIn('AgentOverlays()', host)
+        screen = (ROOT.parent / 'core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileAgentScreen.kt').read_text()
+        for binding in ('overlays = header.overlays', 'PidaiHero(', 'PokeWhisper(', 'MobilePidaiAppearancePanel('):
+            self.assertIn(binding, screen)
         page = common.split('fun MobileAgentPage(', 1)[1].split('class ScheduleHeader', 1)[0]
         self.assertLess(page.index('MobileStandalonePage('), page.index('header.overlays.Content()'))
         self.assertIn('if (!inHoverPanel) BackButton(onBack)', page)
@@ -365,6 +369,11 @@ class ShellChecks(unittest.TestCase):
         for file in kotlin.glob('*.kt'):
             self.assertNotRegex(file.read_text(), r'(?:Host\.call|browse)\(\s*"(?:login|http)"|accountManager\s*=\s*null')
 
+    def test_official_service_taps_use_the_explicit_browser_login_scope(self):
+        app = (ROOT / 'client/src/ohosMain/kotlin/PhoneApp.kt').read_text()
+        official = app.split('official = {', 1)[1].split('),\n                        },', 1)[0]
+        self.assertIn('directory.browserSession(destination, BrowserLoginScope.DIRECTORY_TAP)', official)
+
     def test_destroying_a_window_does_not_log_out_the_account(self):
         source = (ROOT / 'client/src/ohosMain/kotlin/Host.kt').read_text()
         for marker in ('resetPhoneAccount', 'endPhoneSession', 'clearPhoneInbox', 'logoutCurrent'):
@@ -440,6 +449,9 @@ class ShellChecks(unittest.TestCase):
             self.assertNotIn('NoticeDetailScreen(', host)
         for source in kotlin.glob('*.kt'):
             self.assertNotIn('BulletinFileRequest(', source.read_text(), source.name)
+        detail = phone.split('bulletin = { current ->', 1)[1].split('schedule = {', 1)[0]
+        self.assertIn('LocalUriHandler provides links', detail)
+        self.assertIn('openBrowser(AppRoute.Browser(it), staticLink = true)', detail)
         self.assertIn('BulletinFeed.absorbInboxClears(', shared)
         self.assertIn('BulletinLaunchDialog(', shared)
 

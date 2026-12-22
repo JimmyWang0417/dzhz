@@ -13,6 +13,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -28,7 +30,17 @@ import com.xjtu.toolbox.ui.components.SwitchPreference
 @Composable
 internal fun DynamicSchedulePreference() {
     val context = LocalContext.current
-    var enabled by remember { mutableStateOf(DynamicScheduleScheduler.isEnabled(context)) }
+    fun newControls() = DynamicScheduleControls(
+        enabled = DynamicScheduleScheduler.isEnabled(context),
+        walkHint = DynamicScheduleScheduler.isWalkHintOn(context),
+        saveEnabled = { DynamicScheduleScheduler.setEnabled(context, it) },
+        saveWalkHint = { DynamicScheduleScheduler.setWalkHintOn(context, it) },
+    )
+    // ActivityResultRegistry 会恢复系统回执。仅保存是否在等待，开关仍以当前偏好为准。
+    val controls = rememberSaveable(context, saver = Saver<DynamicScheduleControls, Boolean>(
+        save = { it.waitingForPermission },
+        restore = { waiting -> newControls().also { if (waiting) it.restorePermissionRequest() } },
+    )) { newControls() }
     var exact by remember { mutableStateOf(DynamicScheduleScheduler.canScheduleExactly(context)) }
     var canPost by remember { mutableStateOf(DynamicScheduleNotifier.canPost(context)) }
     var dndOn by remember { mutableStateOf(AutoDndScheduler.isEnabled(context)) }
@@ -40,33 +52,20 @@ internal fun DynamicSchedulePreference() {
         dndGranted = AutoDndScheduler.hasAccess(context)
         DynamicScheduleScheduler.requestRefresh(context)
     }
-    fun commit(value: Boolean) {
-        enabled = value
-        DynamicScheduleScheduler.setEnabled(context, value)
-    }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         canPost = DynamicScheduleNotifier.canPost(context)
-        if (granted) commit(true)
-        else com.xjtu.toolbox.platform.showBriefMessage("未授予通知权限，动态通知未开启")
+        controls.finishPermission(result[Manifest.permission.POST_NOTIFICATIONS])
     }
     fun openSettings(intent: Intent) {
         if (runCatching { context.startActivity(intent) }.isFailure) {
             com.xjtu.toolbox.platform.showBriefMessage("无法打开系统设置，请在应用信息中调整")
         }
     }
-    var walkOn by remember(enabled) { mutableStateOf(DynamicScheduleScheduler.isWalkHintOn(context)) }
     DynamicSchedulePreferenceContent(
-        enabled = enabled,
+        controls = controls,
         canPost = canPost,
-        walkHint = walkOn,
-        onEnabledChange = { on ->
-            if (on && !canPost) permission.launch(Manifest.permission.POST_NOTIFICATIONS) else commit(on)
-        },
-        onWalkHintChange = { on ->
-            walkOn = on
-            DynamicScheduleScheduler.setWalkHintOn(context, on)
-        },
-        timingSummary = if (exact) "已经允许在课程和日程开始时切换" else "还没允许精确闹钟，后台切换可能晚一点，倒计时照常更新",
+        requestPermission = { permission.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS)) },
+        timing = if (exact) ScheduleTiming.EXACT else ScheduleTiming.APPROXIMATE,
         openTimingSettings = {
             openSettings(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
         },

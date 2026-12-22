@@ -194,7 +194,7 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
     override suspend fun ensureCampusDetected() {
         campusDetectMutex.withLock {
             val now = System.currentTimeMillis()
-            if (isOnCampus != null && now - campusDetectTime < CAMPUS_CACHE_MS) return
+            if (isOnCampus != null && campusVerdictFresh(campusDetectTime, now)) return
             if (now - offlineAt < OFFLINE_RETRY_MS) return
             redetect(networkSwitched = false)
         }
@@ -252,7 +252,6 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
 
     // 网络检测结果缓存（10 分钟）
     private var campusDetectTime: Long = 0L
-    private val CAMPUS_CACHE_MS = 10 * 60 * 1000L
 
     /** 上次判成「没网」的时刻。之后一小段时间里不重探，免得每个调用方各探一轮、各等一次超时。 */
     private var offlineAt: Long = 0L
@@ -411,7 +410,7 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
             else -> {} // 自动检测：走下面的真实探测逻辑
         }
         val cached = isOnCampus
-        if (cached != null && System.currentTimeMillis() - campusDetectTime < CAMPUS_CACHE_MS) {
+        if (cached != null && campusVerdictFresh(campusDetectTime, System.currentTimeMillis())) {
             android.util.Log.d("Campus", "detectCampus: using cached result=$cached (age=${(System.currentTimeMillis() - campusDetectTime) / 1000}s)")
             return cached
         }

@@ -113,7 +113,7 @@ fun TermReportPage(
     env: ReportPageEnv,
     onBack: () -> Unit,
     onNavigate: (AppRoute) -> Unit,
-    logoDataUri: () -> String?,
+    logoDataUri: suspend () -> String?,
     showDebugExamples: Boolean,
     renderReport: @Composable (report: TermReportViewing, busy: Boolean, onRefresh: () -> Unit, onLoad: (AppRoute) -> Unit) -> Unit,
 ) {
@@ -552,14 +552,18 @@ fun TermReportPage(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Pill("示例数据预览（调试）", filled = false, enabled = !busy) {
                             val demo = demoTermReport()
-                            display(TermReportViewing(demo.toHtml(htmlTopInset, htmlBottomInset, logoDataUri()), null, null, archive = false))
+                            scope.launch {
+                                display(TermReportViewing(demo.toHtml(htmlTopInset, htmlBottomInset, logoDataUri()), null, null, archive = false))
+                            }
                         }
                         Pill("$DEBUG_TERM 真实数据（调试）", filled = false, enabled = !busy) {
                             show(archive = false) { resolveTerm(env, DEBUG_TERM) }
                         }
                         Pill("年度手账示例（调试）", filled = false, enabled = !busy) {
                             val demo = demoYearReport()
-                            display(TermReportViewing(demo.toHtml(htmlTopInset, htmlBottomInset, logoDataUri()), null, null, emptyList(), archive = false, year = demo.year))
+                            scope.launch {
+                                display(TermReportViewing(demo.toHtml(htmlTopInset, htmlBottomInset, logoDataUri()), null, null, emptyList(), archive = false, year = demo.year))
+                            }
                         }
                         Pill("${todayOnCampus().year} 年度真实数据（调试）", filled = false, enabled = !busy) {
                             showYear(todayOnCampus().year, archive = false)
@@ -734,7 +738,7 @@ private val MONTH_DOT_COLORS = listOf(
 ).map { Color(it) }
 
 @Composable
-internal fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () -> Unit, onCancel: () -> Unit) {
+fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () -> Unit, onCancel: () -> Unit) {
     val finished = steps.count { it.state != FillState.WAITING && it.state != FillState.RUNNING }
     val active = steps.firstOrNull { it.state == FillState.RUNNING }
     val status = when {

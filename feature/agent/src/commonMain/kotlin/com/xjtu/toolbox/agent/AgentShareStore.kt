@@ -3,7 +3,12 @@ package com.xjtu.toolbox.agent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import com.xjtu.toolbox.account.AccountPreferences
+import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
+import com.xjtu.toolbox.nav.SharedMaterialText
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.singletonState
 import kotlinx.serialization.Serializable
@@ -21,43 +26,92 @@ class AgentShareStore(
     private val prefs: KeyValueStore,
     private val deleteImages: (List<String>) -> Unit = {},
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val withOwner: (() -> Unit) -> Unit = { it() },
+    val sessionOnly: Boolean = false,
 ) {
-    fun all(): List<AgentSharedMaterial> {
-        val saved = runCatching { AppJson.decodeFromString<List<AgentSharedMaterial>>(prefs.getString(KEY) ?: "[]") }.getOrDefault(emptyList())
+    constructor(accountId: String?, temporary: () -> KeyValueStore, withOwner: (() -> Unit) -> Unit) :
+        this(accountPreferences(accountId) ?: temporary(), withOwner = withOwner, sessionOnly = !persistent(accountId))
+
+    // 读取也可能触发过期清理。一次操作在同一账号和存储快照内完成，提交后再删除附件。
+    private fun <T> transaction(stale: T, action: (MutableList<String>) -> T): T {
+        var result = stale
+        withOwner {
+            val dropped = mutableListOf<String>()
+            result = prefs.withFreshSnapshot { action(dropped) }
+            // 写入已提交。旧附件清理失败不能让调用方误删已入库的新图。
+            if (dropped.isNotEmpty()) try {
+                deleteImages(dropped)
+            } catch (_: Exception) {
+                // 旧文件可能已被移除，材料索引仍以已提交的版本为准。
+            }
+        }
+        return result
+    }
+
+    fun all(): List<AgentSharedMaterial> = transaction(emptyList(), ::load)
+
+    private fun load(dropped: MutableList<String>): List<AgentSharedMaterial> {
+        val saved = AppJson.decodeFromString<List<AgentSharedMaterial>>(prefs.getString(KEY) ?: "[]")
         val kept = saved.filter { now() - it.updatedAt < EXPIRY_MS }.sortedByDescending { it.updatedAt }.take(MAX_ITEMS)
         if (kept != saved) {
-            deleteImages(saved.filter { old -> kept.none { it.id == old.id } }.flatMap { it.images })
             write(kept)
+            dropped += saved.filter { old -> kept.none { it.id == old.id } }.flatMap { it.images }
         }
         return kept
     }
 
     fun add(text: String, images: List<String> = emptyList()): AgentSharedMaterial? {
         if (text.isBlank() && images.isEmpty()) return null
-        val saved = all()
-        val stamp = maxOf(now(), (saved.maxOfOrNull { it.id } ?: 0) + 1)
-        val item = AgentSharedMaterial(stamp, text.trim().take(30_000), images.take(AgentVision.MAX_IMAGES_PER_MESSAGE), stamp)
-        val next = listOf(item) + saved
-        deleteImages(next.drop(MAX_ITEMS).flatMap { it.images })
-        write(next.take(MAX_ITEMS))
-        return item
+        return transaction(null) { dropped ->
+            val saved = load(dropped)
+            val stamp = maxOf(now(), (saved.maxOfOrNull { it.id } ?: 0) + 1)
+            val item = AgentSharedMaterial(stamp, SharedMaterialText.limit(text.trim()), images.take(AgentVision.MAX_IMAGES_PER_MESSAGE), stamp)
+            val next = listOf(item) + saved
+            write(next.take(MAX_ITEMS))
+            dropped += next.drop(MAX_ITEMS).flatMap { it.images }
+            item
+        }
     }
 
-    fun touch(id: Long, text: String) {
-        val saved = all()
-        val stamp = maxOf(now(), (saved.maxOfOrNull { it.updatedAt } ?: 0) + 1)
-        write(saved.map { if (it.id == id) it.copy(text = text.take(30_000), updatedAt = stamp) else it }.sortedByDescending { it.updatedAt })
-    }
+    fun touch(id: Long, text: String) { edit(id, text, null) { true } }
 
-    fun remove(id: Long) {
-        val saved = all()
-        deleteImages(saved.filter { it.id == id }.flatMap { it.images })
-        write(saved.filterNot { it.id == id })
-    }
+    fun remove(id: Long) { edit(id, null, null) { true } }
 
-    private fun write(items: List<AgentSharedMaterial>) { prefs.putString(KEY, AppJson.encodeToString(items)) }
+    /** 面板可能在切号或材料过期后才收到点击。只操作用户实际预览的那一版。 */
+    internal fun editVisible(item: AgentSharedMaterial, text: String?, current: () -> Boolean): Boolean =
+        edit(item.id, text, item, current)
+
+    private fun edit(id: Long, text: String?, expected: AgentSharedMaterial?, current: () -> Boolean): Boolean =
+        transaction(false) { dropped ->
+            if (!current()) return@transaction false
+            val saved = load(dropped)
+            val item = saved.firstOrNull { it.id == id } ?: return@transaction false
+            if ((expected != null && expected != item) || !current()) return@transaction false
+            val remaining = saved.filterNot { it.id == id }
+            if (text == null) {
+                write(remaining)
+                dropped += item.images
+            } else {
+                val stamp = maxOf(now(), saved.first().updatedAt + 1)
+                write(listOf(item.copy(text = SharedMaterialText.limit(text), updatedAt = stamp)) + remaining)
+            }
+            current()
+        }
+
+    private fun write(items: List<AgentSharedMaterial>) { prefs.putStringDurably(KEY, AppJson.encodeToString(items)) }
 
     companion object {
+        private fun persistent(accountId: String?) = !accountId.isNullOrBlank() && accountId != DEMO_ACCOUNT_ID
+
+        /** 与删除账号时使用同一命名空间。访客及演示不打开个人材料库。 */
+        fun accountPreferences(accountId: String?): KeyValueStore? {
+            if (accountId == null || !persistent(accountId)) return null
+            return keyValueStore(AccountPreferences.stores("agent_shares", accountId).single(), retainCorruptCopy = false)
+        }
+
+        internal fun nextExpiryDelay(items: List<AgentSharedMaterial>, now: Long): Long? =
+            items.minOfOrNull { it.updatedAt }?.let { (EXPIRY_MS - (now - it)).coerceIn(0L, EXPIRY_MS) }
+
         private const val KEY = "materials"
         const val MAX_ITEMS = 30
         const val EXPIRY_MS = 7 * 24 * 60 * 60 * 1000L
@@ -70,7 +124,27 @@ object AgentShareInbox {
     var pendingOpen = false
         private set
 
-    fun received() { pendingOpen = true; generation++ }
+    /** True transfers ownership of imported attachments, including when the page has since closed. */
+    fun receive(
+        store: () -> AgentShareStore,
+        text: String,
+        images: List<String> = emptyList(),
+        current: () -> Boolean = { true },
+        onError: (String) -> Unit = { com.xjtu.toolbox.platform.showBriefMessage(it) },
+    ): Boolean {
+        if (!current()) return false
+        val saved = try {
+            store().add(text, images) != null
+        } catch (_: Exception) {
+            if (current()) onError("分享材料保存失败，请重试")
+            false
+        }
+        if (saved && current()) {
+            pendingOpen = true
+            generation++
+        }
+        return saved
+    }
     fun consumeOpen() { pendingOpen = false }
 }
 

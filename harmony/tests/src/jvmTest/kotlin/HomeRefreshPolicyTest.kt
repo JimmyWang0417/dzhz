@@ -1,11 +1,25 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.auth.AccountSwitchedException
+import com.xjtu.toolbox.auth.CasGate
+import com.xjtu.toolbox.auth.LoginCooldownException
+import com.xjtu.toolbox.auth.MfaRequiredException
+import com.xjtu.toolbox.auth.PasswordInvalidatedException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class HomeRefreshPolicyTest {
+    @Test fun silentLoginFailuresRespectTheirScope() {
+        assertEquals(HomeRefreshFailure.STOP, homeRefreshFailure(CasGate.ThrottledException("fixture")))
+        assertEquals(HomeRefreshFailure.STOP, homeRefreshFailure(PasswordInvalidatedException()))
+        assertEquals(HomeRefreshFailure.STOP, homeRefreshFailure(AccountSwitchedException("fixture")))
+        assertEquals(HomeRefreshFailure.SKIP, homeRefreshFailure(LoginCooldownException("fixture", 60)))
+        assertEquals(HomeRefreshFailure.SKIP, homeRefreshFailure(MfaRequiredException("fixture")))
+        assertEquals(HomeRefreshFailure.RETRY, homeRefreshFailure(IllegalStateException("fixture")))
+    }
+
     @Test fun openingAgainKeepsEachFeedsOwnExpiry() {
         val start = 123L
         val fourHours = 4 * 60 * 60 * 1000L

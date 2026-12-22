@@ -215,7 +215,7 @@ fun InboxScreen(
 
     fun swipeTodo(item: InboxItem, action: InboxSwipeAction) {
         val selfId = SelfTodoRules.todoIdOf(item.id)
-        val snapshot = selfId?.let { id -> SelfTodoStore.all().firstOrNull { it.id == id } }
+        val snapshot = selfId?.let { SelfTodoStore.find(it) }
         when {
             action == InboxSwipeAction.IGNORE && selfId == null -> {
                 InboxStore.ignoreTodo(item.id)
@@ -414,12 +414,12 @@ fun InboxScreen(
                                                 listOf(
                                                     RowAction("改截止") { editingDue = selfId },
                                                     RowAction("标为完成") {
-                                                        val snapshot = SelfTodoStore.all().firstOrNull { t -> t.id == selfId }
+                                                        val snapshot = SelfTodoStore.find(selfId)
                                                         SelfTodoStore.complete(selfId)
                                                         if (snapshot != null) offerUndo("已完成") { SelfTodoStore.restore(snapshot) }
                                                     },
                                                     RowAction("删除", danger = true) {
-                                                        val snapshot = SelfTodoStore.all().firstOrNull { t -> t.id == selfId }
+                                                        val snapshot = SelfTodoStore.find(selfId)
                                                         val importance = SelfTodoStore.delete(selfId)
                                                         if (snapshot != null) offerUndo("已删除") { SelfTodoStore.restore(snapshot, importance) }
                                                     },
@@ -512,7 +512,7 @@ fun InboxScreen(
     }
     editingDue?.let { id ->
         // 抽屉刚关掉时才读：改完截止这个 id 就置空了，不必订阅存储
-        val todo = remember(id, data) { SelfTodoStore.all().firstOrNull { it.id == id } }
+        val todo = remember(id, data) { SelfTodoStore.find(id) }
         if (todo != null) {
             EditDueDialog(
                 title = todo.title,

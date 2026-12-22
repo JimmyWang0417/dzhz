@@ -26,6 +26,20 @@ class ScheduleWallpaperTest {
         assertTrue(ScheduleWallpaper.grid(list, 2, WallpaperOptions()).shown.isEmpty())
     }
 
+    @Test fun separateMinuteSlotsAndLateAgendasAreNotLost() {
+        val first = course("读书", 1, 1).copy(courseType = "日程", courseCode = "${CUSTOM_COURSE_CODE_PREFIX}1",
+            startMinuteOfDay = 480, endMinuteOfDay = 490)
+        val second = first.copy(courseCode = "${CUSTOM_COURSE_CODE_PREFIX}2", startMinuteOfDay = 500, endMinuteOfDay = 510)
+        val late = first.copy(courseCode = "${CUSTOM_COURSE_CODE_PREFIX}3", startSection = 12, endSection = 12,
+            startMinuteOfDay = 1370, endMinuteOfDay = 1440)
+        val items = listOf(first, first, second, late)
+        val all = ScheduleWallpaper.grid(items, 1, WallpaperOptions())
+        assertEquals(12, all.lastSection)
+        assertEquals(listOf(first, second, late), all.shown)
+        assertEquals(listOf(first, second),
+            ScheduleWallpaper.grid(items, 1, WallpaperOptions(daytimeOnly = true)).shown)
+    }
+
     @Test fun transitiveOverlapsReuseLanesAndResetForEachDay() {
         val items = listOf(course("A", 1, 2), course("B", 2, 3), course("C", 3, 4),
             course("D", 5, 6), course("E", 1, 3, 2))

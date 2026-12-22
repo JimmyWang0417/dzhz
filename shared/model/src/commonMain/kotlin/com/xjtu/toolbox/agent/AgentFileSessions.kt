@@ -1,7 +1,11 @@
 package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.platform.synchronizedBlock
+import com.xjtu.toolbox.platform.CollectionRows
 import com.xjtu.toolbox.util.AppJson
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlin.time.Clock
 
 /** Only application-private paths owned by the supplied account may be accessed. */
@@ -12,6 +16,7 @@ interface AgentSessionFiles {
     fun replace(name: String, contents: String)
     fun remove(name: String)
     fun removeImage(path: String)
+    fun <T> editIndexRows(fallback: () -> T, edit: CollectionRows.Editor.() -> T): T = fallback()
 }
 
 /** Shared index, crash recovery and message ownership for the existing conversation files. */
@@ -38,7 +43,13 @@ class AgentFileSessions(
                 val first = convo.messages.firstOrNull { it.role == "user" }?.content.orEmpty()
                 AgentSession(id, sanitizeAgentTitle(first, AGENT_SESSION_DEFAULT_TITLE), modified, modified, empty = convo.isEmpty())
             }
-        val all = if (orphans.isEmpty()) index else (index + orphans).also { runCatching { writeIndex(it) } }
+        val all = if (orphans.isEmpty()) index else (index + orphans).also { recovered ->
+            runCatching {
+                files.editIndexRows({ writeIndex(recovered) }) {
+                    orphans.forEach { upsert(emptyList(), AppJson.encodeToJsonElement(it)) }
+                }
+            }
+        }
         all.sortedByDescending { it.updatedAt }
     }
 
@@ -47,19 +58,24 @@ class AgentFileSessions(
         val now = now()
         val session = AgentSession(newId(), sanitizeAgentTitle(title, AGENT_SESSION_DEFAULT_TITLE), now, now, empty = true)
         writeConvo(session.id, StoredConversation())
-        writeIndex(readIndex() + session)
+        files.editIndexRows({ writeIndex(readIndex() + session) }) {
+            upsert(emptyList(), AppJson.encodeToJsonElement(session))
+        }
         session
     }
 
     override fun rename(id: String, title: String, lock: Boolean, ai: Boolean): Unit = synchronizedBlock(storeLock) {
         val now = now()
-        writeIndex(readIndex().map {
-            if (it.id == id) it.copy(title = sanitizeAgentTitle(title, AGENT_SESSION_DEFAULT_TITLE), updatedAt = now, locked = lock, aiTitled = ai) else it
-        })
+        val change: (AgentSession) -> AgentSession = {
+            it.copy(title = sanitizeAgentTitle(title, AGENT_SESSION_DEFAULT_TITLE), updatedAt = now, locked = lock, aiTitled = ai)
+        }
+        files.editIndexRows({ writeIndex(readIndex().map { if (it.id == id) change(it) else it }) }) {
+            updateIndexRows(id, change)
+        }
     }
 
     override fun canAiRetitle(id: String): Boolean = synchronizedBlock(storeLock) {
-        readIndex().firstOrNull { it.id == id }?.let { !it.locked || it.aiTitled } ?: false
+        findIndex(id)?.let { !it.locked || it.aiTitled } ?: false
     }
 
     override fun delete(id: String): Unit = synchronizedBlock(storeLock) {
@@ -67,7 +83,9 @@ class AgentFileSessions(
         load(id)?.messages?.flatMap { it.images.orEmpty() }?.forEach { path ->
             runCatching { files.removeImage(path) }
         }
-        writeIndex(readIndex().filterNot { it.id == id })
+        files.editIndexRows({ writeIndex(readIndex().filterNot { it.id == id }) }) {
+            delete(emptyList(), CollectionRows.id(id))
+        }
         if (isValidSessionId(id)) files.remove(convoName(id))
     }
 
@@ -83,18 +101,39 @@ class AgentFileSessions(
         val saved = storedForm(convo)
         writeConvo(id, saved)
         val now = now()
-        val idx = readIndex()
         val empty = saved.isEmpty()
-        val newIdx = if (idx.any { it.id == id })
-            // 锁定的标题（用户改过、AI 起过）不被首条消息截出来的标题覆盖
-            idx.map { if (it.id == id) it.copy(title = if (it.locked) it.title else sanitizeAgentTitle(title, AGENT_SESSION_DEFAULT_TITLE), updatedAt = now, empty = empty) else it }
-        else
-            idx + AgentSession(id, sanitizeAgentTitle(title, AGENT_SESSION_DEFAULT_TITLE), now, now, empty = empty)
-        writeIndex(newIdx)
+        val cleanTitle = sanitizeAgentTitle(title, AGENT_SESSION_DEFAULT_TITLE)
+        val newEntry = AgentSession(id, cleanTitle, now, now, empty = empty)
+        val change: (AgentSession) -> AgentSession = {
+            it.copy(title = if (it.locked) it.title else cleanTitle, updatedAt = now, empty = empty)
+        }
+        files.editIndexRows(fallback = {
+            val index = readIndex()
+            writeIndex(if (index.any { it.id == id }) index.map { if (it.id == id) change(it) else it }
+                else index + newEntry)
+        }) {
+            if (!updateIndexRows(id, change)) upsert(emptyList(), AppJson.encodeToJsonElement(newEntry))
+        }
     }
 
     /** 当前标题是否已锁定（用于 ViewModel 决定是否自动改标题）。 */
-    override fun isLocked(id: String): Boolean = synchronizedBlock(storeLock) { readIndex().firstOrNull { it.id == id }?.locked == true }
+    override fun isLocked(id: String): Boolean = synchronizedBlock(storeLock) { findIndex(id)?.locked == true }
+
+    private fun findIndex(id: String): AgentSession? = runCatching {
+        files.editIndexRows({ readIndex().firstOrNull { it.id == id } }) {
+            find(emptyList(), CollectionRows.id(id)).firstOrNull()?.let { AppJson.decodeFromJsonElement<AgentSession>(it) }
+        }
+    }.getOrNull()
+
+    private fun CollectionRows.Editor.updateIndexRows(id: String, change: (AgentSession) -> AgentSession): Boolean {
+        var found = false
+        update(emptyList(), CollectionRows.id(id)) { old ->
+            found = true
+            val next = change(AppJson.decodeFromJsonElement<AgentSession>(old))
+            JsonObject((old as JsonObject) + (AppJson.encodeToJsonElement(next) as JsonObject))
+        }
+        return found
+    }
 
     /** 同一把锁里读-改-写一个会话：后台追加消息（推送记录）与前台写盘不互相覆盖。 */
     override fun update(id: String, title: String, lockTitle: Boolean, transform: (StoredConversation) -> StoredConversation): Unit =

@@ -9,9 +9,12 @@ import kotlinx.cinterop.*
 import kotlinx.io.IOException
 import kotlinx.io.files.Path
 
+internal const val ONLINE_PAGES = "online"
+internal fun textbookPartition(accountId: String) = casSha256(accountId.encodeToByteArray()).toHexString()
+
 internal fun textbookDisk(accountId: String): Jiaocai1PageDisk {
-    val partition = casSha256(accountId.encodeToByteArray()).toHexString()
-    return Jiaocai1PageDisk({ Path(textbookPageCacheDirectory(), "online", partition) }) { path ->
+    val partition = textbookPartition(accountId)
+    return Jiaocai1PageDisk({ Path(textbookPageCacheDirectory(), ONLINE_PAGES, partition) }) { path ->
         lastModifiedMillis(path.toString()) / 1000L
     }
 }

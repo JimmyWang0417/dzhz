@@ -40,6 +40,24 @@ test('concurrent starts register one constrained periodic check and one initial 
   await update(stopAll)
   assert.deepEqual(changes, [1, 2, -2, -1])
 })
+test('the two-hour periodic minimum preserves longer watches and the initial one-shot', async () => {
+  const { works, changes, update } = scheduler()
+  const hour = 3600000
+  const learning = { id: 7, interval: 2 * hour, enabled: true }
+  const watches = [6, 4, 4].map((hours, i) => ({ id: i + 4, interval: hours * hour, enabled: true }))
+  await assert.rejects(update([...plan, ...watches, { ...learning, interval: hour }]))
+  assert.deepEqual(changes, [])
+  await update([...plan, ...watches, learning])
+  await update([...watches, learning])
+  assert.deepEqual(changes, [1, 2, 4, 5, 6, 7])
+  assert.equal(works.get(2).isRepeat, undefined)
+  assert.equal(works.get(7).repeatCycleTime, 2 * hour)
+  assert.equal(works.get(7).earliestStartTime, undefined)
+  for (const work of watches) assert.equal(works.get(work.id).repeatCycleTime, work.interval)
+  await update([{ ...learning, enabled: false }])
+  assert.deepEqual(changes, [1, 2, 4, 5, 6, 7, -7])
+})
+
 test('invalid plans and foreign work fail closed without poisoning later updates', async () => {
   const { works, changes, update } = scheduler()
   for (const patch of [{}, ...[{ interval: 1 }, { id: 1 }, { id: -1 }, { id: 2147483648 }, { enabled: 1 }]
@@ -66,13 +84,23 @@ test('unrelated tasks survive partial updates and a conflict at the end rejects 
 })
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const result = JSON.stringify({ id: 3101, body: { title: 'test' } })
-function worker() {
+function worker({ check = () => "ok", reject = () => false } = {}) {
   const pending = [], stopped = [], cancelled = [], sent = [], forms = []
   const Worker = load('DeferredWork', 'DeferredWork', {
     WorkSchedulerExtensionAbility: class {},
     updateForms: async (directory, form) => { assert.equal(directory, "/private"); forms.push(form) },
-    ScheduleNotice: class { async publishTextFor(dest, id, body, active) { if (active()) sent.push([dest.name, id, body]) } },
+    ScheduleNotice: class {
+      async publishTextFor(dest, id, body, active, delivered) {
+        if (reject(id)) throw Error('system denied delivery')
+        if (active()) {
+          sent.push([dest.name, id, body])
+          if (delivered && !await delivered()) await this.cancel(id)
+        }
+      }
+      async cancel(id) { sent.push(['cancel', id]) }
+    },
     native: {
+      deferredResult: check,
       runDeferred(token, id, path) {
         assert.equal(path, '/private')
         const promise = Promise.withResolvers()
@@ -345,4 +373,131 @@ test('later page, removal and permission loss discard obsolete calendar reads in
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(f.commands.length, 3)
   assert.deepEqual(f.updates, [])
+})
+
+test('inbox-only work survives notice changes and never posts to the system', async () => {
+  const { works, update } = scheduler()
+  const inbox = { id: 3, interval: 14400000, enabled: true }
+  await update(plan)
+  await update([inbox])
+  await update(stopAll)
+  assert.deepEqual([...works.keys()], [3])
+  assert.equal(works.get(3).repeatCycleTime, inbox.interval)
+  assert.deepEqual(Object.keys(works.get(3).parameters).sort(), ['ability', 'module'])
+  const w = worker()
+  w.start(3)
+  w.pending[0].resolve('')
+  await tick()
+  assert.deepEqual(w.sent, [])
+  assert.deepEqual(w.forms, [])
+  assert.deepEqual(w.stopped, [[3, false]])
+  await update(plan)
+  await update([{ ...inbox, enabled: false }])
+  assert.deepEqual([...works.keys()].sort(), [1, 2])
+})
+
+test('a schedule step moves once and redraws only other instances sharing the selection', async () => {
+  const sent = [], reads = []
+  let day = 3
+  const bindings = {
+    formBindingData: { createFormBindingData: JSON.parse },
+    formProvider: {
+      async getPublishedRunningFormInfos() {
+        return ['ScheduleCard', 'TwoDayCard', 'StackCard', 'ScheduleCard', 'SmartCard', 'ScheduleCard']
+          .map((formName, index) => ({ formName, formId: String(index + 1) }))
+      },
+      async updateForm(id, fields) {
+        if (id === '4') throw Error('removed')
+        sent.push([id, fields.day])
+      }
+    },
+    native: { launcherForm(dir, command) {
+      if (command.startsWith('registry:add:')) return '{"ok":true}'
+      reads.push(command)
+      if (command.endsWith(':next')) day++
+      if (command.endsWith(':prev')) day--
+      return JSON.stringify({ day: String(day) })
+    } }
+  }
+  const api = load('../forms/LauncherUpdates', '({registerLauncher,launcherData,updateForms,drain:()=>pending})', bindings)
+  const Extension = load('../forms/LauncherExtension', 'LauncherExtension', {
+    ...api, ...bindings, FormExtensionAbility: class {}
+  })
+  const ext = new Extension()
+  ext.context = { filesDir: '/private' }
+  ext.formName = 'ScheduleCard'
+  ext.onFormEvent('1', '{"step":"next"}')
+  await api.drain()
+  ext.onFormEvent('6', '{"step":"prev"}')
+  await api.drain()
+  assert.deepEqual(sent, [['1', '4'], ['6', '4'], ['6', '3'], ['1', '3']])
+  assert.deepEqual(reads, ['ScheduleCard:next', 'ScheduleCard', 'ScheduleCard',
+    'ScheduleCard:prev', 'ScheduleCard', 'ScheduleCard'])
+})
+
+test('library delay preserves pending work and allows an alternating single follow-up without battery constraints', async () => {
+  const works = new Map(), changed = [], warnings = []
+  const deviceInfo = { sdkApiVersion: 22 }
+  const bindings = {
+    deviceInfo, promptAction: { showToast: item => warnings.push(item.message) },
+    workScheduler: {
+      NetworkType: { NETWORK_TYPE_ANY: 3 }, BatteryStatus: { BATTERY_STATUS_OKAY: 5 },
+      StorageRequest: { STORAGE_LEVEL_OKAY: 7 },
+      async obtainAllWorks() { return [...works.values()] },
+      startWork(w) { works.set(w.workId, w); changed.push(w.workId) },
+      stopWork(w) { works.delete(w.workId); changed.push(-w.workId) }
+    }
+  }
+  const apply = load('DeferredSchedule', 'updateDeferredSchedule', bindings)
+  const follow = load('DeferredSchedule', 'updateDeferredForWorker', { ...bindings })
+  const task = { id: 10, interval: 0, enabled: true, batteryNotLow: false, delayMs: 900000, successorId: 11,
+    revision: '12345678-1234-1234-1234-123456789abc' }
+  const send = patch => apply({ abilityInfo: info }, JSON.stringify([{ ...task, ...patch }]))
+  await send({})
+  await send({ delayMs: 800000 })
+  const work = works.get(10)
+  assert.deepEqual(changed, [10])
+  assert.equal(work.earliestStartTime, 900000)
+  assert.equal(work.batteryStatus, undefined)
+  assert.equal(work.isRepeat, undefined)
+  assert.equal(work.networkType, 3)
+  for (const patch of [{ interval: 7200000 }, { delayMs: -1 }, { delayMs: 1.5 }, { batteryNotLow: 1 },
+    { revision: 'owner' }]) await assert.rejects(send(patch))
+  await assert.rejects(follow({ ...work, parameters: { module: 'entry', ability: 'Main' } }, '[]'))
+  for (const id of [1, 10, 12]) await assert.rejects(follow(work, JSON.stringify([{ ...task, id }])))
+  const next = JSON.stringify([{ ...task, id: 11, successorId: 10, delayMs: 600000 }])
+  await follow(work, next, async () => false)
+  assert.equal(works.has(11), false)
+  await follow(work, next, async () => true)
+  assert.equal(works.get(11).earliestStartTime, 600000)
+  await send({ revision: '22345678-1234-1234-1234-123456789abc' })
+  assert.deepEqual(changed, [10, 11, -10, 10])
+  deviceInfo.sdkApiVersion = 21
+  assert.equal(await send({ id: 12 }), 'unsupported')
+  assert.equal(works.has(12), false)
+  assert.equal(warnings.length, 1)
+  await send({ enabled: false })
+  assert.equal(works.has(10), false)
+})
+
+test('each accepted item receives its own result and stale items never post', async () => {
+  const receipts = []
+  const w = worker({ check: (token, index, state) => {
+    receipts.push([index, state])
+    return index === 1 ? '' : 'ok'
+  }, reject: id => id === '40' })
+  w.start(6)
+  w.pending[0].resolve(JSON.stringify({notices: [40,41,42].map(id => ({id, body: {}}))}))
+  await tick()
+  assert.deepEqual(receipts, [[0,0],[0,-1],[1,0],[2,0],[2,1]])
+  assert.deepEqual(w.sent, [['Main', '42', '{}']])
+  assert.deepEqual(w.cancelled, [w.pending[0].token])
+})
+
+test('owner lost during publication retracts the delivered item', async () => {
+  const w = worker({check: (_, index, state) => state === 0 ? 'ok' : ''})
+  w.start(4)
+  w.pending[0].resolve(JSON.stringify({notices: [{id:40, body:{}}]}))
+  await tick()
+  assert.deepEqual(w.sent, [['Main', '40', '{}'], ['cancel', '40']])
 })

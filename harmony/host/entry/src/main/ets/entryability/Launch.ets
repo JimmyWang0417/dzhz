@@ -1,13 +1,23 @@
 import { Want } from '@kit.AbilityKit'
 import { systemShare } from '@kit.ShareKit'
 
+import native from 'libentry.so'
+
 interface Launch {
   shared: boolean
   text: string
 }
 
-let pending: Launch | undefined
-let sequence: number = 0
+// Assign ownership before awaiting ShareKit. No account identifiers or material are persisted here.
+class Delivery {
+  generation: number = native.launchGeneration()
+  intent?: Launch
+  cancelRead?: () => void
+}
+
+const SHARE_READ_TIMEOUT_MS = 15000
+const MAX_PENDING = 32
+let pending: Delivery[] = []
 let listener: (() => void) | undefined
 
 export function observeLaunch(callback: () => void): () => void {
@@ -17,35 +27,91 @@ export function observeLaunch(callback: () => void): () => void {
   }
 }
 
+function removeStale(): void {
+  if (!pending.length) return
+  const generation = native.launchGeneration()
+  while (pending.length && pending[0].generation !== generation) pending.shift()?.cancelRead?.()
+}
+
 export function hasPendingLaunch(): boolean {
-  return pending !== undefined
+  removeStale()
+  return pending.length > 0 && pending[0].intent !== undefined
+}
+
+function enqueue(item: Delivery): void {
+  if (pending.length >= MAX_PENDING) pending.shift()?.cancelRead?.()
+  pending.push(item)
+  // Eviction may have exposed a ready delivery behind a stalled read.
+  if (pending[0].intent) listener?.()
 }
 
 function publishLaunch(intent: Launch): void {
-  pending = intent
-  listener?.()
+  removeStale()
+  // A new navigation supersedes the previous navigation and unfinished reads.
+  pending = pending.filter(item => {
+    if (item.intent?.shared === true) return true
+    item.cancelRead?.()
+    return false
+  })
+  const item = new Delivery()
+  item.intent = intent
+  enqueue(item)
 }
 
-export function takeLaunch(): Launch | undefined {
-  const result = pending
-  pending = undefined
-  return result
+export function deliverLaunch(): boolean {
+  if (!hasPendingLaunch()) return false
+  const delivery = pending.shift()
+  const intent = delivery?.intent
+  if (!delivery || !intent) return false
+  native.launch(delivery.generation, intent.shared, intent.text)
+  return true
 }
 
 // Shared material, external links and launcher shortcuts use distinct Want fields.
 export async function acceptLaunch(want: Want): Promise<void> {
-  const generation = ++sequence
   const uri = want.uri ?? ''
   if (want.action === 'ohos.want.action.sendData') {
+    removeStale()
+    const item = new Delivery()
+    // Bound in-flight ShareKit reads, including while a Web surface owns the window.
+    enqueue(item)
+    let timer = -1
     try {
-      const data = await systemShare.getSharedData(want)
-      const text = data.getRecords().filter(r => r.utd === 'general.plain-text' || r.utd === 'general.hyperlink')
-        .map(r => r.content ?? '').join('\n').trim()
-      if (generation === sequence && text.length > 0 && text.length <= 8192 && !text.includes('\0')) {
-        publishLaunch({ shared: true, text })
+      // ShareKit has no abort handle. Release this delivery on timeout or eviction, and
+      // never parse a late result. No polling while waiting for the provider.
+      const cancelled = new Promise<systemShare.SharedData | undefined>((resolve) => {
+        item.cancelRead = () => resolve(undefined)
+        timer = setTimeout(item.cancelRead, SHARE_READ_TIMEOUT_MS)
+      })
+      const data = await Promise.race([systemShare.getSharedData(want), cancelled])
+      if (!data || !pending.includes(item) || item.generation !== native.launchGeneration()) return
+      // Bound the bridge payload independently of Kotlin's final text limit. Keep line breaks
+      // inside a record distinct from the boundary between two records.
+      const records: string[] = []
+      const seen = new Set<string>()
+      let remaining = 32768
+      for (const record of data.getRecords()) {
+        if (record.utd !== 'general.plain-text' && record.utd !== 'general.hyperlink') continue
+        const content = (record.content ?? '').trim()
+        if (content.includes('\0')) return
+        if (!content || remaining <= 0 || seen.has(content)) continue
+        seen.add(content)
+        records.push(content.slice(0, remaining))
+        remaining -= content.length + 2
+      }
+      if (records.length > 0 && item.generation === native.launchGeneration()) {
+        item.intent = { shared: true, text: JSON.stringify(records) }
       }
     } catch (_) {
       // Ignore malformed payloads. Do not echo their contents in logs.
+    } finally {
+      if (timer !== -1) clearTimeout(timer)
+      item.cancelRead = undefined
+      const index = pending.indexOf(item)
+      if (index >= 0) {
+        if (!item.intent) pending.splice(index, 1)
+        if (hasPendingLaunch()) listener?.()
+      }
     }
   } else if (want.action === 'ohos.want.action.viewData' &&
     uri.startsWith('xjtu://') && uri.length <= 2048 && !uri.includes('\0')) {

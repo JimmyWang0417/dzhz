@@ -29,6 +29,23 @@ class ScheduleCardsTest {
         assertTrue(ScheduleCards.twoDayData(monday, term).tomorrow.isEmpty())
     }
 
+    @Test fun firstTapAfterMidnightMovesFromTodayWithoutReadingYesterdaySelection() {
+        val date = monday.toEpochDays().toLong()
+        for (saved in listOf(null, date - 1, date + 1)) {
+            assertEquals(1 to 0, ScheduleCards.browse(monday, saved, 0) { fail() })
+            assertEquals(7 to -1, ScheduleCards.browse(monday, saved, -1) { fail() })
+            assertEquals(2 to 0, ScheduleCards.browse(monday, saved, 1) { fail() })
+        }
+    }
+
+    @Test fun todaySelectionIsClampedBeforeCrossingWeeks() {
+        val date = monday.toEpochDays().toLong()
+        assertEquals(1 to 3, ScheduleCards.browse(monday, date, 1) { 7 to 2 })
+        assertEquals(7 to 29, ScheduleCards.browse(monday, date, -1) { Int.MIN_VALUE to Int.MAX_VALUE })
+        assertEquals(1 to -29, ScheduleCards.browse(monday, date, 1) { Int.MAX_VALUE to Int.MIN_VALUE })
+        assertEquals(1 to 0, ScheduleCards.browse(monday, date, 0) { it to 0 })
+    }
+
     @Test fun smallSelectionNeverMovesTwoDayCard() {
         assertEquals(1 to 1, ScheduleCards.shift(7, 0, 1))
         assertEquals(7 to -1, ScheduleCards.shift(1, 0, -1))

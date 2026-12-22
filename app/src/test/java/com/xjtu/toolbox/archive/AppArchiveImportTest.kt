@@ -1,8 +1,10 @@
 package com.xjtu.toolbox.archive
 
 import android.content.SharedPreferences
+import kotlinx.serialization.json.encodeToJsonElement
 import com.xjtu.toolbox.data.InMemorySharedPreferences
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.ProcessSnapshotStore
 import com.xjtu.toolbox.settings.SettingsStore
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -14,6 +16,164 @@ import org.junit.Test
 /** 导入写侧接到 `:feature:settings` 的 [StoreArchive.import] 后 `:app` 侧该成立的几条。 */
 class AppArchiveImportTest {
 
+
+    @Test
+    fun partialAppearanceZipCannotMirrorTheWholeSettingsStore() {
+        fun prefs() = object : ProcessSnapshotStore, KeyValueStore by PrefsKeyValueStore(InMemorySharedPreferences()) {
+            override fun <T> withFreshSnapshot(block: () -> T) = block()
+        }
+        val original = prefs().apply {
+            putString("dark_mode", "dark")
+            putString("nav_bar_style", "classic")
+            putBoolean("reduced_effects", true)
+            putInt("hero_seed", 73)
+            putString("hero_background", "custom")
+            putString("network_mode", "private-network")
+            putString("hero_image", "private-image")
+            putString("account", "private-id")
+        }
+        val entries = ArchiveIo.unzip(requireNotNull(PortablePreferences.export("harmony", "test", original) { prefs() }))
+        assertEquals(setOf("manifest.json", "optional/appearance.json"), entries.keys)
+        assertFalse(entries.values.any { "private-" in it || "hero_background" in it })
+        val source = archiveSourceOf(entries)
+        assertTrue(source.storeNames().isEmpty() && source.filePaths().isEmpty())
+        for (mode in ArchiveImportMode.entries) {
+            val local = Prefs()
+            val app = local.of("app_settings")
+            app.edit().putString("network_mode", "vpn").putInt("eula_accepted_version", 4)
+                .putString("dark_mode", "light").commit()
+            val target = AppArchiveImportTarget(prefsOf = local::of, storeBackend = local.backend, files = null)
+            val alias = ArchiveCodec.encodeStore(StoreSnapshot("app_settings", emptyMap()), "app", "_settings")
+            val conflict = archiveSourceOf(entries + ("global/stores/app.json" to alias))
+            assertTrue(StoreArchive.plan(conflict, target, mode) is ArchivePlanOutcome.Failed)
+            val planned = StoreArchive.plan(source, target, mode) as ArchivePlanOutcome.Ok
+            app.edit().putInt("hero_seed", 91).commit()
+            assertTrue(StoreArchive.apply(planned.plan, target) is ImportResult.Failed)
+            assertEquals(91, app.getInt("hero_seed", 0))
+            assertFalse(app.contains("nav_bar_style"))
+            app.edit().remove("hero_seed").commit()
+            assertTrue(StoreArchive.import(source, target, mode) is ImportResult.Ok)
+            assertEquals("vpn", app.getString("network_mode", null))
+            assertEquals(4, app.getInt("eula_accepted_version", 0))
+            assertEquals("light", app.getString("dark_mode", null))
+            assertEquals("classic", app.getString("nav_bar_style", null))
+            assertTrue(app.getBoolean("reduced_effects", false))
+            assertEquals(73, app.getInt("hero_seed", 0))
+            assertFalse(app.contains("account"))
+        }
+    }
+
+    @Test
+    fun harmonyPreferenceZipRestoresAndroidBooleansWithoutTouchingUndeclaredStores() {
+        val haptics = "haptics_prefs"
+        val reader = "jiaocai1_reader_prefs"
+        val bytes = requireNotNull(PortablePreferences.export("harmony", "test") { name ->
+            val values = when (name) {
+                haptics -> mapOf("enabled" to "false")
+                reader -> mapOf("vertical_scroll" to "true")
+                "venue_favorites" -> emptyMap()
+                else -> error("Unexpected export store: $name")
+            }
+            // 鸿蒙的偏好值以字符串保存，Android 必须按布尔类型写入。
+            object : ProcessSnapshotStore {
+                override fun <T> withFreshSnapshot(block: () -> T) = block()
+                override fun keys() = values.keys
+                override fun contains(key: String) = key in values
+                override fun getString(key: String) = values[key]
+                override fun getBoolean(key: String, default: Boolean) = values[key]?.toBooleanStrictOrNull() ?: default
+                override fun getInt(key: String, default: Int) = error("Unexpected type")
+                override fun getStringSet(key: String) = error("Unexpected type")
+                override fun putString(key: String, value: String?) = error("Read only")
+                override fun putBoolean(key: String, value: Boolean) = error("Read only")
+                override fun putInt(key: String, value: Int) = error("Read only")
+                override fun putStringSet(key: String, value: Set<String>) = error("Read only")
+                override fun remove(key: String) = error("Read only")
+                override fun clear() = error("Read only")
+            }
+        })
+        val entries = ArchiveIo.unzip(bytes)
+        assertEquals(setOf("manifest.json", "global/stores/$haptics.json", "global/stores/$reader.json"), entries.keys)
+        val source = archiveSourceOf(entries)
+        val manifest = (StoreArchive.inspect(source) as ArchiveInspection.Ok).manifest
+        assertTrue(manifest.accounts.isEmpty())
+        assertEquals("harmony", manifest.createdBy)
+
+        for (mode in listOf(ArchiveImportMode.MERGE, ArchiveImportMode.MIRROR)) {
+            val local = Prefs()
+            local.of("app_settings").edit().putString("dark_mode", "light").commit()
+            local.of("schedule_cache_A").edit().putString("schedule_current_term", "2026-2027-1").commit()
+            val before = local.snapshot()
+            val target = AppArchiveImportTarget(prefsOf = local::of, storeBackend = local.backend, files = null)
+            val result = StoreArchive.import(source, target, mode)
+            assertEquals(ImportResult.Ok(keysWritten = 2, keysKept = 0, filesWritten = 0), result)
+            assertFalse(local.of(haptics).getBoolean("enabled", true))
+            assertTrue(local.of(reader).getBoolean("vertical_scroll", false))
+            assertEquals(before + mapOf(
+                haptics to mapOf("enabled" to false),
+                reader to mapOf("vertical_scroll" to true),
+            ), local.snapshot())
+        }
+    }
+
+    @Test
+    fun harmonyVenueZipRestoresRealStringSetsInBothAndroidModes() {
+        val base = "venue_favorites"
+        val key = "favorite_venue_ids"
+        for (ids in listOf(emptySet(), setOf("42"), setOf("12", "7"))) {
+            val bytes = requireNotNull(PortablePreferences.export("harmony", "test") { name ->
+                val values = if (name == base) mapOf(key to kotlinx.serialization.json.Json.encodeToString(ids))
+                    else emptyMap()
+                object : ProcessSnapshotStore, KeyValueStore by PrefsKeyValueStore(InMemorySharedPreferences()) {
+                    override fun <T> withFreshSnapshot(block: () -> T) = block()
+                    override fun keys() = values.keys
+                    override fun getString(key: String) = values[key]
+                    override fun getStringSet(key: String) =
+                        getString(key)?.let { kotlinx.serialization.json.Json.decodeFromString<Set<String>>(it) }
+                }
+            })
+            val entries = ArchiveIo.unzip(bytes)
+            val path = "global/stores/$base.json"
+            assertEquals(setOf("manifest.json", path), entries.keys)
+            assertEquals(StoreValue.SetValue(ids.sorted()), ArchiveCodec.decodeStore(entries.getValue(path)).snapshot.keys[key])
+            for (mode in listOf(ArchiveImportMode.MERGE, ArchiveImportMode.MIRROR)) {
+                val local = Prefs()
+                val target = AppArchiveImportTarget(prefsOf = local::of, storeBackend = local.backend, files = null)
+                val result = StoreArchive.import(archiveSourceOf(entries), target, mode)
+                assertEquals(ImportResult.Ok(keysWritten = 1, keysKept = 0, filesWritten = 0), result)
+                assertEquals(ids, local.of(base).getStringSet(key, null))
+            }
+        }
+    }
+
+    @Test
+    fun androidRoomZipFeedsTheSharedCourseMerge() = kotlinx.coroutines.runBlocking {
+        val row = com.xjtu.toolbox.schedule.CustomCourseEntity(
+            id = 71, accountId = "A", courseName = "实验", teacher = "老师", location = "北楼",
+            weekBits = "101", dayOfWeek = 2, startSection = 3, endSection = 4,
+            startMinuteOfDay = 510, endMinuteOfDay = 585, termCode = "2026-2027-1",
+            note = "带教材", createdAt = 1200,
+        )
+        val entries = AppArchiveHost.assemble(
+            accounts = listOf("A", "B").map { ArchiveAccount(it, ArchiveNames.suffixFor(it), "UNDERGRADUATE", 1) },
+            stores = emptyList(),
+            files = listOf(RoomArchiveFamilies.customCoursesFile(listOf(row, row.copy(id = 72, accountId = "B")))),
+            appVersion = "test",
+        )
+        val fromZip = ArchiveIo.unzip(ArchiveIo.zip(entries))
+        val store = com.xjtu.toolbox.schedule.KeyValueCustomCourseStore(PrefsKeyValueStore(InMemorySharedPreferences()), "A")
+        val preview = requireNotNull(CourseArchiveImport.preview(fromZip, "A", store))
+        assertTrue(store.getAll("A").isEmpty())
+        preview.applyTo(store) { true }
+        val saved = store.getAll("A").single()
+        assertEquals(1L, saved.id)
+        assertEquals(row.toArchiveJson(), com.xjtu.toolbox.util.AppJson.encodeToJsonElement(saved.copy(id = row.id)))
+        assertNull(CourseArchiveImport.preview(fromZip, "A", store))
+        val exported = requireNotNull(CourseArchiveExport.prepare("A", "UNDERGRADUATE", "harmony", "test", store) { true })
+        val restored = ArchiveIo.unzip(exported)
+        assertEquals(CourseArchiveImport.paths, restored.keys)
+        val path = ArchivePaths.filePath("", ArchiveRowFamilies.CUSTOM_COURSES_REL)
+        assertEquals(row.copy(id = saved.id), RoomArchiveFamilies.customCoursesFrom(restored.getValue(path)).single())
+    }
 
     @Test
     fun `A4 导入之后原来的读法读得到档案里那条`() {

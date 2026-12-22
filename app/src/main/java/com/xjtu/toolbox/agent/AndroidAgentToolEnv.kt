@@ -79,17 +79,12 @@ class AndroidAgentToolEnv(
     }
 
     // 请假、证明、心情不好时最该找的人；「我辅导员电话多少」黄页里查不到
+    private val advisorAccount = account
+
     override fun advisorContacts(): List<String> {
-        val p = HelloProfileStore.cached(context) ?: return emptyList()
-        return buildList {
-            if (p.counselorName.isNotBlank()) {
-                val office = p.counselorOffice.takeIf { it.isNotBlank() }?.let { "办公室：$it" }
-                add("辅导员：" + listOfNotNull(p.counselorName, p.counselorPhone, office).filter { it.isNotBlank() }.joinToString("｜"))
-            }
-            if (p.classTeacherName.isNotBlank()) {
-                add("班主任：" + listOf(p.classTeacherName, p.classTeacherPhone).filter { it.isNotBlank() }.joinToString("｜"))
-            }
-        }
+        val owner = advisorAccount?.takeIf { it.isNotBlank() && it == AccountContext.activeAccountId } ?: return emptyList()
+        val contacts = advisorContactsFor(HelloProfileStore.cached(context, owner))
+        return if (AccountContext.activeAccountId == owner) contacts else emptyList()
     }
 
     override fun profileOrgs(): Pair<String?, String?> {

@@ -11,14 +11,26 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.xjtu.toolbox.nav.PendingBrowserReturn
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 
+/** 详情回查可能仍是同一个活动，旧按钮和定位回调不能沿用上一次的确认。 */
+internal fun ownsActivityAction(
+    expected: SsActivityDetail, loaded: SsActivityDetail?, id: String?, current: Boolean, busy: Boolean,
+) = current && !busy && expected === loaded && !id.isNullOrBlank() && expected.base.id == id
+
+internal val SsActivityDetail.canSignOnSite: Boolean
+    get() = applied && onsiteSignIn && base.status != SsActivityStatus.ENDED
+
 internal class SsActivityViewModel(site: SsActivitySite) : ViewModel() {
     private val api = SsActivityApi(site)
+    private val webReturn = PendingBrowserReturn()
+    private var mineJob: Job? = null
+    private var detailJob: Job? = null
 
     var keyword by mutableStateOf("")
     var order by mutableStateOf(SsActivityApi.Order.TIME); private set
@@ -33,7 +45,8 @@ internal class SsActivityViewModel(site: SsActivitySite) : ViewModel() {
     var mine by mutableStateOf<List<SsMyApply>?>(null); private set
     var mineError by mutableStateOf<String?>(null); private set
 
-    /** 打开着的详情；[detailLoading] 时详情还在拉。 */
+    // 同一帧重新打开内容相等的详情也要作废上次的验证码和定位协程。
+    var detailRevision by mutableStateOf(0L); private set
     var detailId by mutableStateOf<String?>(null); private set
     var detail by mutableStateOf<SsActivityDetail?>(null); private set
     var detailError by mutableStateOf<String?>(null); private set
@@ -45,7 +58,20 @@ internal class SsActivityViewModel(site: SsActivitySite) : ViewModel() {
 
     init { reload() }
 
-    private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
+    private fun ensureCurrentAccount() {
+        if (!webReturn.isCurrent()) throw CancellationException("活动页账号已切换")
+    }
+
+    private suspend fun <T> io(block: suspend () -> T): T = try {
+        withContext(Dispatchers.IO) {
+            ensureCurrentAccount()
+            block()
+        }
+    } finally {
+        // 旧查询即使以普通异常收尾，也不能盖掉新查询或触发新账号的过期提示。
+        currentCoroutineContext().ensureActive()
+        ensureCurrentAccount()
+    }
 
     private inline fun <T> attempt(block: () -> T): Result<T> = try {
         Result.success(block())
@@ -99,7 +125,8 @@ internal class SsActivityViewModel(site: SsActivitySite) : ViewModel() {
 
     /** [refresh] 为下拉刷新：已有列表时不清空，只转圈。 */
     fun loadMine(refresh: Boolean = false) {
-        viewModelScope.launch {
+        mineJob?.cancel()
+        mineJob = viewModelScope.launch {
             if (refresh) mineRefreshing = true
             mineError = null
             attempt { io { api.myApplies() } }
@@ -109,43 +136,45 @@ internal class SsActivityViewModel(site: SsActivitySite) : ViewModel() {
         }
     }
 
-    /** 去网页办理（团体报名、附件报名，或在网页上取消）的活动；回到本页时据此重拉状态（#553）。 */
-    private var webPendingId: String? = null
+    fun canAct(expected: SsActivityDetail) =
+        ownsActivityAction(expected, detail, detailId, webReturn.isCurrent(), busy)
 
-    fun markWebPending() {
-        webPendingId = detailId
-    }
+    fun markWebPending(expected: SsActivityDetail) =
+        canAct(expected) && webReturn.mark(expected.base.id, detailId)
 
-    fun refreshAfterWeb() {
-        val id = webPendingId ?: return
-        webPendingId = null
-        if (mine != null) loadMine(refresh = true)
-        viewModelScope.launch {
-            attempt { io { api.detail(id) } }.onSuccess { record(it); if (detailId == id) detail = it }
-        }
+    fun refreshAfterWeb(visible: Boolean, resumed: Boolean) {
+        val id = webReturn.take(visible, resumed) ?: return
+        if (mineJob != null) loadMine(refresh = true)
+        // 先移除旧报名状态，避免回查期间再次提交或取消。
+        if (detailId == id) open(id)
     }
 
     fun open(id: String) {
+        detailJob?.cancel()
+        detailRevision++
         detailId = id; detail = null; detailError = null
-        viewModelScope.launch {
+        detailJob = viewModelScope.launch {
             attempt { io { api.detail(id) } }
                 .onSuccess { record(it); if (detailId == id) detail = it }
                 .onFailure { if (detailId == id) detailError = message(it) }
         }
     }
 
-    fun close() { detailId = null; detail = null }
+    fun close() {
+        detailJob?.cancel()
+        detailId = null; detail = null
+    }
 
-    private fun act(done: String, block: suspend (String) -> Unit) {
-        val id = detailId ?: return
-        if (busy) return
+    private fun act(expected: SsActivityDetail, done: String, block: suspend (String) -> Unit) {
+        if (!canAct(expected)) return
+        val id = expected.base.id
         busy = true
         viewModelScope.launch {
             try {
                 attempt { io { block(id) } }
                     .onSuccess {
                         toast = done
-                        attempt { io { api.detail(id) } }.onSuccess { if (detailId == id) detail = it }
+                        if (detailId == id) open(id)
                         loadMine()
                     }
                     .onFailure { toast = message(it) }
@@ -155,15 +184,20 @@ internal class SsActivityViewModel(site: SsActivitySite) : ViewModel() {
         }
     }
 
-    fun apply() {
-        val d = detail ?: return
+    fun apply(d: SsActivityDetail) {
+        if (!canAct(d)) return
         d.applyBlocker(nowOnCampus())?.let { toast = it; return }
-        act("报名成功${if (d.needReview) "，等待审核" else ""}") { api.apply(it) }
+        act(d, "报名成功${if (d.needReview) "，等待审核" else ""}") { api.apply(it, ::ensureCurrentAccount) }
     }
 
-    fun cancel() = act("已取消报名") { api.cancel(it) }
+    fun cancel(d: SsActivityDetail) {
+        if (d.applied && d.canCancel) act(d, "已取消报名") { api.cancel(it) }
+    }
 
-    fun signIn(code: String) = act("签到 / 签退成功") { api.signIn(it, code) }
+    fun signIn(d: SsActivityDetail, code: String) {
+        if (!d.canSignOnSite || code.length != 6 || !code.all(Char::isLetterOrDigit)) return
+        act(d, "签到 / 签退成功") { api.signIn(it, code) }
+    }
 
     /** 封面缩略图：按地址缓存解码结果（含取不到的 null），最多留 120 张。 */
     private val covers = linkedMapOf<String, ImageBitmap?>()

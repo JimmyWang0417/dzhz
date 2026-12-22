@@ -45,17 +45,19 @@ function setup() {
     if (state.fault === stage) throw new Error('日历平台故障详情')
   }
 
-  function seed(name, records = [], type = 'local') {
+  function seed(name, records = [], type = 'local', displayName = '岱宗盒子课表') {
     const calendar = {
       id: nextCalendarId++,
       records: structuredClone(records),
-      getAccount: () => ({ name, type }),
+      displayName,
+      getAccount: () => ({ name, type, displayName: calendar.displayName }),
       async getEvents(filter, keys) {
+        if (arguments.length > 1 && filter === undefined) throw new Error('401 type error')
         state.reads.push(name)
         failAt('events')
         if (state.fault === 'leave-during-read') state.active = false
         return calendar.records.filter(row => filter === undefined || filter.includes(row.id)).map(row =>
-          Object.fromEntries(Array.from(keys).filter(field => field in row).map(field => [field, row[field]])))
+          Object.fromEntries(Array.from(keys ?? Object.keys(row)).filter(field => field in row).map(field => [field, row[field]])))
       },
       async addEvent(event) {
         assert.equal(event.id, undefined)
@@ -90,7 +92,7 @@ function setup() {
       state.creations.push(structuredClone(account))
       failAt('create')
       if (state.fault === 'wrong-calendar') return legacy
-      return seed(account.name, [], account.type)
+      return seed(account.name, [], account.type, account.displayName)
     },
   }
   const permissions = {
@@ -153,6 +155,19 @@ function setup() {
   const values = (extra = {}, original = sample) => Object.fromEntries(Object.entries({ ...original, ...extra })
     .filter(([name]) => name in sample))
   const writeOne = body => writeCalendarEvent(context, JSON.stringify(body), () => state.active)
+  const newDisplayName = fields => `岱宗盒子课表（样例 · ${keyFields(fields).accountNamespace.slice(0, 8)}）`
+  const review = (fields = {}) => previewCalendarEvent(context, JSON.stringify({
+    key: keyFields(fields), newDisplayName: newDisplayName(fields),
+  }), () => state.active).then(JSON.parse)
+  const destination = fields => {
+    const name = 'com.xjtu.toolbox.harmony.schedule.v2.' + keyFields(fields).accountNamespace
+    const existing = state.calendars.find(calendar => {
+      const account = calendar.getAccount()
+      return account.type === 'local' && account.name === name
+    })
+    return existing ? { calendarId: existing.id, displayName: existing.displayName }
+      : { displayName: newDisplayName(fields) }
+  }
   return {
     state, legacy, seed,
     records: () => state.calendars.find(calendar => {
@@ -161,11 +176,13 @@ function setup() {
     })?.records,
     command: (op, value, body) => calendarOperation(context, op, value, body),
     permission: mode => calendarSyncPermission(context, mode),
-    preview: (fields = {}) => previewCalendarEvent(context, JSON.stringify(keyFields(fields)), () => state.active).then(JSON.parse),
+    review,
+    preview: fields => review(fields).then(result => result.matches),
     writeOne,
-    add: (fields = {}) => writeOne({ key: keyFields(fields), fields: values(fields) }).then(Number),
+    add: (fields = {}) => writeOne({ key: keyFields(fields), fields: values(fields), destination: destination(fields) }).then(Number),
     update: (eventId, fields = {}, previous = sample) => writeOne({
       key: keyFields(fields), fields: values({ title: '已更新日程', ...fields }, previous), previous: { eventId, fields: previous },
+      destination: destination(fields).calendarId ? destination(fields) : { calendarId: 999, displayName: '岱宗盒子课表' },
     }).then(Number),
   }
 }
@@ -180,6 +197,8 @@ test('writing the same four courses for a second account leaves the first accoun
   assert.deepEqual(records(), before)
   const other = state.calendars.find(calendar => calendar.getAccount().name.endsWith(otherNamespace))
   assert.equal(other.records.length, 4)
+  assert.equal(state.creations[0].displayName, '岱宗盒子课表（样例 · 232b97d7）')
+  assert.equal(state.creations[1].displayName, '岱宗盒子课表（样例 · c9629b03）')
   assert.deepEqual(legacy.records, [legacyRecord])
 })
 
@@ -191,7 +210,8 @@ test('the string command accepts only calendarPick and never accesses CalendarKi
   assert.equal(await command('calendarPick', ''), fixture)
   assert.equal(state.opened, 0)
   state.supported = true
-  for (const op of ['calendarSync', 'calendarClear', 'calendarList', 'add', 'update', 'writeCalendarEvent']) {
+  for (const op of ['calendarSync', 'calendarClear', 'calendarList', 'calendarSyncRemove', 'calendarSyncDelete',
+    'add', 'update', 'writeCalendarEvent']) {
     await assert.rejects(command(op, term, JSON.stringify(sample)), /参数无效/)
   }
   assert.deepEqual(state.permissions, [])
@@ -214,6 +234,14 @@ test('invalid, oversized and truncated picker selections close the file', async 
   assert.deepEqual(state.permissions, [])
 })
 
+test('single account can retain the original display name without changing ownership', async () => {
+  const { writeOne, state, review } = setup()
+  const destination = { displayName: '岱宗盒子课表' }
+  await writeOne({ key, fields: sample, destination })
+  assert.equal(state.creations[0].name, ownedName)
+  assert.equal((await review()).destination.displayName, destination.displayName)
+})
+
 test('only one structured self-created event is added and updated per request', async () => {
   const { state, add, update, records, legacy } = setup()
   const id = await add({ studentId: 'synthetic-student', token: 'synthetic-token' })
@@ -226,7 +254,7 @@ test('only one structured self-created event is added and updated per request', 
   assert.equal(records()[0].title, '新标题')
   assert.equal(records()[0].location.location, '')
   assert.equal(records()[0].identifier, identifier)
-  assert.deepEqual(state.creations, [{ name: ownedName, displayName: '岱宗盒子课表', type: 'local' }])
+  assert.deepEqual(state.creations, [{ name: ownedName, displayName: '岱宗盒子课表（样例 · 232b97d7）', type: 'local' }])
   assert.ok(state.reads.length > 0 && state.reads.every(name => name === ownedName))
   assert.deepEqual(state.writes, [['add', ownedName], ['update', ownedName, id]])
   assert.deepEqual(legacy.records, [legacyRecord])
@@ -380,6 +408,47 @@ test('backgrounding or canceling during ownership lookup stops a pending update'
   await assert.rejects(update(id), /已取消同步/)
   assert.deepEqual(state.writes, [['add', ownedName]])
   assert.equal(records()[0].title, sample.title)
+})
+
+test('a confirmed destination cannot move to another calendar or silently create a legacy replacement', async () => {
+  const { state, seed, review, writeOne } = setup()
+  const planned = await review()
+  const existing = seed(ownedName)
+  await assert.rejects(writeOne({ key, fields: sample, destination: planned.destination }), /重新预览/)
+  const current = await review()
+  assert.deepEqual(current.destination, { calendarId: existing.id, displayName: '岱宗盒子课表' })
+  existing.displayName = '系统里更改过的日历'
+  await assert.rejects(writeOne({ key, fields: sample, destination: current.destination }), /重新预览/)
+  const renamed = await review()
+  existing.id++
+  await assert.rejects(writeOne({ key, fields: sample, destination: renamed.destination }), /重新预览/)
+  assert.deepEqual(state.creations, [])
+  assert.deepEqual(state.writes, [])
+})
+
+test('API 26 single event sentinel is accepted only without recurrence data', async () => {
+  const { add, update, records, preview } = setup()
+  const id = await add()
+  records()[0].recurrenceRule = { recurrenceFrequency: -1 }
+  assert.equal((await preview())[0].eventId, id)
+  for (const rule of [{ recurrenceFrequency: -1, count: 2 }, { recurrenceFrequency: '-1' }, {}]) {
+    records()[0].recurrenceRule = rule
+    await assert.rejects(preview(), /归属无法确认/)
+  }
+  records()[0].recurrenceRule = { recurrenceFrequency: -1 }
+  assert.equal(await update(id, { title: '确认变更' }), id)
+})
+
+test('a record changed into a recurring or all-day event cannot be updated as a single session', async () => {
+  const { state, add, update, records, preview } = setup()
+  const id = await add()
+  records()[0].recurrenceRule = { recurrenceFrequency: 1 }
+  await assert.rejects(preview(), /归属无法确认/)
+  await assert.rejects(update(id), /归属无法确认/)
+  delete records()[0].recurrenceRule
+  records()[0].isAllDay = true
+  await assert.rejects(update(id), /归属无法确认/)
+  assert.deepEqual(state.writes, [['add', ownedName]])
 })
 
 test('overlapping explicit writes produce only one mutation', async () => {

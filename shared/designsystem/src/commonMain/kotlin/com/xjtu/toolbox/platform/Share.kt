@@ -6,4 +6,4 @@ import androidx.compose.runtime.Composable
 @Composable
 expect fun rememberShareLink(): (title: String, url: String) -> Unit
 
-internal fun shareLinkText(title: String, url: String): String = "$title\n$url"
+internal fun shareLinkText(title: String, url: String): String = if (title.isBlank()) url else "$title\n$url"

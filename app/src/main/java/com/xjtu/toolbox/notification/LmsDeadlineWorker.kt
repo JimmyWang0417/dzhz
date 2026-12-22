@@ -37,7 +37,7 @@ class LmsDeadlineWorker(context: Context, params: WorkerParameters) : CoroutineW
 }
 
 object LmsDeadlineScheduler {
-    private const val UNIQUE = "lms_deadline"
+    private val UNIQUE = CampusWatch.LEARNING.workName
 
     fun apply(context: Context) {
         val app = context.applicationContext
@@ -49,7 +49,7 @@ object LmsDeadlineScheduler {
         }
 
         val request = PeriodicWorkRequestBuilder<LmsDeadlineWorker>(
-            1, TimeUnit.HOURS,
+            CampusWatch.LEARNING.intervalHours, TimeUnit.HOURS,
             15, TimeUnit.MINUTES,
         )
             .setConstraints(

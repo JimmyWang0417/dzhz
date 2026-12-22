@@ -42,7 +42,10 @@ class NoticeWatchRefresh(
         val time = now()
         val last = lastSync()
         val cached = titles()
-        fun fallback() = NoticeWatchResult(cached, cached.firstOrNull(), 0, true)
+        fun fallback(): NoticeWatchResult {
+            val available = if (state.sources() == selected) titles() else emptyList()
+            return NoticeWatchResult(available, available.firstOrNull(), 0, true)
+        }
         if (selected.isNotEmpty() && !force && last > 0 && time - last < HomeRefreshPolicy.NOTICES_MS &&
             cached.isNotEmpty()) return@withLock fallback()
         val poll = if (selected.isEmpty()) null else state.pollPages(selected, todayOnCampus(), onFailure) {

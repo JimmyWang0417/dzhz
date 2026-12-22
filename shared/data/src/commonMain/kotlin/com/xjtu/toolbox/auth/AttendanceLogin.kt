@@ -140,7 +140,7 @@ class AttendanceLogin(
      */
     private fun rememberBase(url: CasUrl, intendedHost: String? = null) {
         if (!intendedHost.isNullOrBlank()) {
-            resolvedBaseUrl = "https://$intendedHost/sa"
+            resolvedBaseUrl = "https://$intendedHost$ROOT"
             return
         }
         // WebVPN 模式下落地页的 host 是网关，真实域名藏在路径里，先还原再判。
@@ -148,7 +148,7 @@ class AttendanceLogin(
         val plain = casPlainUrl(url)
         val host = plain.host.lowercase()
         if (host in setOf(HOST, UNDERGRAD_HOST, GRADUATE_HOST)) {
-            resolvedBaseUrl = "https://$host/sa"
+            resolvedBaseUrl = "https://$host$ROOT"
         }
     }
 
@@ -210,17 +210,23 @@ class AttendanceLogin(
         )
     }
 
-    /** 门户 `student-pc` / `student-h5` 这类入口后缀，由交换结果里的终端与渠道决定。 */
-    private fun loginTargetOf(data: JsonObject): String {
-        val terminal = data.get("terminal")?.takeIf { !it.isNull }?.stringValue?.trim().orEmpty()
-        val channel = data.get("entryChannel")?.takeIf { !it.isNull }?.stringValue?.trim().orEmpty()
-        val role = if (terminal.equals("TEACHER", true)) "teacher" else "student"
-        val suffix = if (channel.equals("H5", true)) "h5" else "pc"
-        return "$role-$suffix"
+    /** The portal chooses one of four business entries. Only students have graduate handoffs. */
+    internal enum class Terminal(val target: String) {
+        STUDENT_PC("student-pc"), STUDENT_H5("student-h5"), TEACHER_PC("teacher-pc"), TEACHER_H5("teacher-h5");
+
+        val loginPath = "$LOGIN_PREFIX$target"
+        val landingPath = "/$target"
+        fun entry(host: String) = "https://$host$loginPath"
+    }
+
+    private fun loginTargetOf(data: JsonObject): Terminal {
+        val terminal = data.get("terminal")?.takeIf { !it.isNull }?.stringValue?.trim()
+        val channel = data.get("entryChannel")?.takeIf { !it.isNull }?.stringValue?.trim()
+        return terminalFor(terminal, channel)
     }
 
     private fun portalContext(): JsonObject {
-        client.casCall(CasRequest("$baseUrl/auth/portal/context", headers)).casUse { resp ->
+        client.casCall(CasRequest("$baseUrl$CONTEXT", headers)).casUse { resp ->
             val body = resp.casText()
             if (resp.code !in 200..299) throw RuntimeException("考勤门户读取失败 (HTTP ${resp.code})")
             val json = body.safeParseJsonObject()
@@ -240,8 +246,8 @@ class AttendanceLogin(
      * （202.117.22.36），猜的话会退回门户，门户不签业务令牌，交换必然失败。
      * 显式把 `host` 当 intendedHost 传下去，强制 base/exchange 落在这里。
      */
-    private fun loginAt(host: String, target: String, hops: Int): Boolean {
-        val entry = "https://$host/sa/auth/cas/login/$target"
+    private fun loginAt(host: String, target: Terminal, hops: Int): Boolean {
+        val entry = target.entry(host)
         val pair = casAuthenticate(entry) ?: return false
         val landed = casUrlOrNull(pair.second) ?: return false
         return try {
@@ -255,11 +261,7 @@ class AttendanceLogin(
     }
 
     private fun exchange(loginRequestId: String, ticket: String): JsonObject {
-        val payload = buildJsonObject {
-            put("loginRequestId", loginRequestId)
-            put("ticket", ticket)
-        }
-        client.casSingleHop(CasRequest("$baseUrl/auth/cas/exchange", headers, json = payload.toString())).casUse { resp ->
+        client.casSingleHop(exchangeRequest(baseUrl, loginRequestId, ticket)).casUse { resp ->
             val body = resp.casText()
             if (resp.code !in 200..299) throw RuntimeException("考勤系统登录交换失败 (HTTP ${resp.code})")
             val json = body.safeParseJsonObject()
@@ -321,10 +323,6 @@ class AttendanceLogin(
         }
     }
 
-    private fun isSafeHandoffPath(path: String): Boolean =
-        path == "/sa/auth/cas/handoff/graduate-student-pc" ||
-            path == "/sa/auth/cas/handoff/graduate-student-h5"
-
     /**
      * 把落地页里出现的内网 IP（202.117.22.36）改写回域名。
      *
@@ -351,7 +349,15 @@ class AttendanceLogin(
     companion object {
         /** 门户，只负责认人和分流，不签业务令牌。 */
         const val HOST = "kq.xjtu.edu.cn"
-        const val BASE_URL = "https://kq.xjtu.edu.cn/sa"
+        internal const val ROOT = "/sa"
+        const val BASE_URL = "https://$HOST$ROOT"
+        private const val LOGIN_PREFIX = "$ROOT/auth/cas/login/"
+        private const val CONTEXT = "/auth/portal/context"
+        private const val EXCHANGE = "/auth/cas/exchange"
+        internal const val CONTEXT_PATH = "$ROOT$CONTEXT"
+        internal const val EXCHANGE_PATH = "$ROOT$EXCHANGE"
+        internal const val PORTAL_ENTRY = "${LOGIN_PREFIX}pc"
+
         /**
          * 门户的**通用**入口，不是 `student-pc`。
          *
@@ -362,7 +368,7 @@ class AttendanceLogin(
          * 一个 requestId（见 [selectBusinessSystem]）。终端后缀由那一步按
          * `terminal`/`entryChannel` 自己拼。
          */
-        const val LOGIN_URL = "$BASE_URL/auth/cas/login/pc"
+        const val LOGIN_URL = "https://$HOST$PORTAL_ENTRY"
         /** 业务站。scope BK / YJS 对应的域名是部署常量，门户前端同样写死。 */
         const val UNDERGRAD_HOST = "bk-kq.xjtu.edu.cn"
         const val GRADUATE_HOST = "yjs-kq.xjtu.edu.cn"
@@ -378,12 +384,41 @@ class AttendanceLogin(
             )
         }
 
-        private val headers = mapOf("Accept" to "application/json", SYSTEM_HEADER to SYSTEM_VALUE)
+        internal val headers = mapOf("Accept" to "application/json", SYSTEM_HEADER to SYSTEM_VALUE)
+
+        internal fun exchangeRequest(base: String, loginRequestId: String, ticket: String): CasRequest {
+            val payload = buildJsonObject {
+                put("loginRequestId", loginRequestId)
+                put("ticket", ticket)
+            }
+            return CasRequest("$base$EXCHANGE", headers, json = payload.toString())
+        }
+
+        internal fun terminalFor(terminal: String?, channel: String?): Terminal {
+            val teacher = terminal.equals("TEACHER", true)
+            val h5 = channel.equals("H5", true)
+            return when {
+                teacher && h5 -> Terminal.TEACHER_H5
+                teacher -> Terminal.TEACHER_PC
+                h5 -> Terminal.STUDENT_H5
+                else -> Terminal.STUDENT_PC
+            }
+        }
+
+        private val handoffs = setOf(Terminal.STUDENT_PC, Terminal.STUDENT_H5).map {
+            "$ROOT/auth/cas/handoff/graduate-${it.target}"
+        }
+
+        internal fun isSafeHandoffPath(path: String) = path in handoffs
+
+        internal fun isLandingPath(path: String): Boolean =
+            path == "/" || path == "$ROOT/" || isSafeHandoffPath(path) ||
+                Terminal.entries.any { path == it.loginPath || path == it.landingPath }
 
         /** 入口 URL：账号类型已知就直接打对应业务站的 `student-pc` 入口，未知则走门户通用入口。 */
         fun entryUrlFor(accountType: XJTULogin.AccountType?): String = when (accountType) {
-            XJTULogin.AccountType.UNDERGRADUATE -> "https://$UNDERGRAD_HOST/sa/auth/cas/login/student-pc"
-            XJTULogin.AccountType.POSTGRADUATE -> "https://$GRADUATE_HOST/sa/auth/cas/login/student-pc"
+            XJTULogin.AccountType.UNDERGRADUATE -> Terminal.STUDENT_PC.entry(UNDERGRAD_HOST)
+            XJTULogin.AccountType.POSTGRADUATE -> Terminal.STUDENT_PC.entry(GRADUATE_HOST)
             null -> LOGIN_URL
         }
         private const val LEGACY_INTERNAL_HOST = "202.117.22.36"

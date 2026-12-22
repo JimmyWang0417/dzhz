@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.auth.CasRequest
+import com.xjtu.toolbox.auth.JwxtEndpoint
 import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.arr
@@ -34,7 +36,6 @@ fun interface SchoolCourseRequest {
 }
 
 private const val TAG = "SchoolCourseApi"
-private const val BASE_URL = "https://jwxt.xjtu.edu.cn"
 
 // ── 数据模型 ────────────────────────────────────────
 //
@@ -52,11 +53,10 @@ class SchoolCourseApiCore internal constructor(
     constructor(request: SchoolCourseRequest) : this(request, { todayOnCampus() })
 
     /** kcbcx 应用的基础 URL（与 wdkb 不同，是独立的应用） */
-    private val appBase = "$BASE_URL/jwapp/sys/kcbcx"
-    private val kcbcxReferer = "$appBase/*default/index.do"
+    private val kcbcxReferer = JwxtEndpoint.SCHOOL_INDEX.url
     private val xhrHeaders = mapOf(
         "Accept" to "application/json, text/javascript, */*; q=0.01",
-        "X-Requested-With" to "XMLHttpRequest",
+        CasRequest.AJAX_HEADER,
         "Referer" to kcbcxReferer,
     )
 
@@ -87,7 +87,7 @@ class SchoolCourseApiCore internal constructor(
     /** 获取当前学期 */
     suspend fun getCurrentTerm(): String {
         ensureAppInitialized()
-        val body = kcbcxPost("$appBase/modules/bjkcb/dqxnxq.do")
+        val body = kcbcxPost(JwxtEndpoint.SCHOOL_TERM.url)
 
         val json = body.safeParseJsonObject()
         val code = json.obj("datas")
@@ -110,7 +110,7 @@ class SchoolCourseApiCore internal constructor(
     private suspend fun termResponse(): JsonObject {
         ensureAppInitialized()
         val body = kcbcxPost(
-            "$appBase/modules/bjkcb/xnxqcx.do",
+            JwxtEndpoint.SCHOOL_TERMS.url,
             mapOf("*order" to "-DM"),
         )
 
@@ -121,7 +121,7 @@ class SchoolCourseApiCore internal constructor(
     suspend fun getDepartments(): List<DepartmentOption> {
         ensureAppInitialized()
         // /jwapp/code/* 与空教室的校区字典同类：不带 kcbcx Referer + XHR 头时 rows 经常是空的。
-        val body = kcbcxPost("$BASE_URL/jwapp/code/44e02e19-e31b-4916-91b2-0a04380cbd3a.do")
+        val body = kcbcxPost(JwxtEndpoint.DEPARTMENTS.url)
 
         val json = body.safeParseJsonObject()
         val rows = json.obj("datas")
@@ -230,7 +230,7 @@ class SchoolCourseApiCore internal constructor(
             "pageNumber" to pageNumber.toString(),
         )
 
-        val body = kcbcxPost("$appBase/modules/qxkcb/qxfbkccx.do", form)
+        val body = kcbcxPost(JwxtEndpoint.SCHOOL_COURSES.url, form)
         val json = body.safeParseJsonObject()
 
         val datas = json.obj("datas")

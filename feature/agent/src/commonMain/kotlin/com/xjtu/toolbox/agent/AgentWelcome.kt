@@ -49,6 +49,7 @@ import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -147,9 +148,14 @@ internal fun AgentWelcome(
     hero: @Composable (title: String, facts: WelcomeFacts, now: LocalDateTime) -> Unit =
         { title, f, n -> agentWelcomePlainHero(title, f, n) },
 ) {
+    val reviewExamples = host.visibleChatTransport != null
+    val suggest = if (reviewExamples) onFill else onAsk
     val now = remember { nowOnCampus() }
-    val facts by produceState(WelcomeFacts(), host) {
-        value = withContext(host.io) { host.welcomeFacts(now) }
+    val localSnapshot = host.academicQueries?.welcome
+    val facts by key(host, localSnapshot) {
+        produceState(WelcomeFacts()) {
+            value = withContext(host.io) { localSnapshot?.invoke(now) ?: host.welcomeFacts(now) }
+        }
     }
     val greeting = com.xjtu.toolbox.home.Greeting.of(now.time)
 
@@ -179,13 +185,13 @@ internal fun AgentWelcome(
                 listOfNotNull(resume) + buildBrief(facts, now)
             }
             SectionTitle("此刻")
-            BriefCard(brief, onAsk)
+            BriefCard(brief, suggest)
             Spacer(Modifier.height(SECTION_GAP))
-            SectionTitle("一句话办成一串事")
-            ChainShowcase(host.honored, onAsk)
+            SectionTitle(if (reviewExamples) "提问示例 · 点击填入草稿" else "一句话办成一串事")
+            ChainShowcase(host.honored, suggest)
             Spacer(Modifier.height(SECTION_GAP))
         }
-        SectionTitle("我能做什么")
+        SectionTitle(if (reviewExamples) "更多提问示例" else "我能做什么")
         CapabilityIndex(host.honored, onFill)
     }
 }

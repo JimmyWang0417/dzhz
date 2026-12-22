@@ -34,7 +34,7 @@ int main(int argc, char **argv) {
     return 0;
 }
 """
-        subprocess.run(["cc", "-x", "c", "-", "-o", self.helper], input=code, text=True, check=True)
+        subprocess.run(["cc", "-I", binding.parent, "-x", "c", "-", "-o", self.helper], input=code, text=True, check=True)
 
     def writer(self, *args):
         child = subprocess.Popen([self.helper, *args], cwd=self.root, stdin=subprocess.PIPE, stdout=subprocess.PIPE)

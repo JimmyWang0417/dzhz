@@ -6,6 +6,13 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class SiteLoginTasksTest {
+    @Test fun recentValidationExpiresAtFiveMinutes() {
+        kotlin.test.assertFalse(isRecentSiteValidation(-1))
+        kotlin.test.assertTrue(isRecentSiteValidation(0))
+        kotlin.test.assertTrue(isRecentSiteValidation(299_999))
+        kotlin.test.assertFalse(isRecentSiteValidation(300_000))
+    }
+
     @Test fun sameAccountAndSiteJoinUntilCompleted() = runTest {
         val tasks = SiteLoginTasks<String>(this)
         val finish = CompletableDeferred<Unit>()

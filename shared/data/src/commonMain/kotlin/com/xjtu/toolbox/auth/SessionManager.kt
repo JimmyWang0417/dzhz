@@ -140,7 +140,7 @@ class SessionManager {
      * 不会切到 WEBVPN：这类站点若域名当前仍仅限校内网络可达，校外需要用户自行连接校园官方 VPN
      * 或回到校园网——App 内置的 WebVPN 代理对它们不生效。打开 [allSitesViaWebVpn] 时全部跟随。
      */
-    fun followsAccessMode(site: SiteSession): Boolean = site.mustUseWebVpn || allSitesViaWebVpn
+    fun followsAccessMode(site: SiteSession): Boolean = followsCampusNetwork(site.mustUseWebVpn, allSitesViaWebVpn)
 
     private fun backendFor(site: SiteSession): SessionBackend {
         val mode = if (!followsAccessMode(site)) AccessMode.NORMAL else _currentAccessMode.value
@@ -577,7 +577,7 @@ class SessionManager {
         private const val WEBVPN_VALIDATE_TTL_MS = 120_000L
 
         /** 每轮预热几个常用站点（[warmUp]）。 */
-        const val WARM_SITES = 4
+        const val WARM_SITES = com.xjtu.toolbox.home.HomeSessionWarmup.SITE_COUNT
 
         /** 等校内外判定的上限。判定一般 1 秒内落定；卡住时按当前模式继续，交给失败自愈。 */
         private const val ACCESS_MODE_WAIT_MS = 15_000L

@@ -9,8 +9,8 @@ import io.ktor.http.Url
 /** The textbook CAS flow is the only client allowed to visit the approved external SSO origin. */
 internal class TextbookOrigins(vpn: WebVpnCodec? = null) : IsolatedOrigins(vpn) {
     override fun canPost(url: Url): Boolean = when (url.host.lowercase()) {
-        CAS_HOST -> url.isHttps && url.encodedPath.startsWith("/cas/")
-        Jiaocai1ApiCore.HOST -> url.isHttps && url.encodedPath == "/front/book/search/index"
+        XJTULogin.CAS_HOST -> url.isCasOrigin() && canPostCasPath(url.encodedPath)
+        Jiaocai1ApiCore.HOST -> url.isHttps && url.encodedPath == Jiaocai1ApiCore.SEARCH_PATH
         else -> false
     }
 
@@ -18,7 +18,7 @@ internal class TextbookOrigins(vpn: WebVpnCodec? = null) : IsolatedOrigins(vpn) 
         if (url.user != null || url.password != null || !safePath(url.encodedPath)) return false
         if (!url.isHttps || url.port != 443) return isLegacyReader(url)
         return when (url.host.lowercase()) {
-            CAS_HOST -> url.encodedPath.startsWith("/cas/")
+            XJTULogin.CAS_HOST -> acceptsCasPath(url.encodedPath)
             JiaocaiLogin.HOST, Jiaocai1ApiCore.HOST, PORTAL -> true
             else -> false
         }
@@ -26,11 +26,11 @@ internal class TextbookOrigins(vpn: WebVpnCodec? = null) : IsolatedOrigins(vpn) 
 
     private fun isLegacyReader(url: Url): Boolean =
         url.user == null && url.password == null &&
-            url.protocol == URLProtocol.HTTP && url.port == 9088 &&
-            url.host.equals(Jiaocai1ApiCore.HOST, ignoreCase = true) && url.encodedPath == "/guajie/common"
+            url.protocol == URLProtocol.HTTP && url.port == legacy.port &&
+            url.host.equals(Jiaocai1ApiCore.HOST, ignoreCase = true) && url.encodedPath == Jiaocai1ApiCore.LEGACY_PATH
 
     private companion object {
-        const val CAS_HOST = "login.xjtu.edu.cn"
+        val legacy = Url(Jiaocai1ApiCore.LEGACY_BASE)
         const val PORTAL = "portal.chaoxing.com"
     }
 }

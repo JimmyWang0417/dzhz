@@ -4,6 +4,9 @@ import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.community.CommunityActivity
+import com.xjtu.toolbox.community.CommunityActivityKind
+import com.xjtu.toolbox.notification.CommunityWatch
 import com.xjtu.toolbox.desktop.jiaocai1.DesktopJiaocai1ShelfStore
 import com.xjtu.toolbox.desktop.media.DesktopDownloadTaskStore
 import com.xjtu.toolbox.inbox.InboxStore
@@ -158,6 +161,32 @@ class DesktopAccountsJvmTest {
         assertNull(auth.sessionManager.credentials)
         assertFalse(auth.loggedIn)
         assertTrue(AccountStore().list().isEmpty())
+    }
+
+    @Test
+    fun deletingAccountCacheClearsOnlyItsCommunityBaseline() = runBlocking {
+        val oldRoot = keyValueStoreRootOverride
+        keyValueStoreRootOverride = dataRoot
+        try {
+            val deleted = "2210000001"
+            val retained = "2210000002"
+            seed(account(deleted), account(retained))
+            val sent = mutableListOf<String>()
+            val watch = CommunityWatch { _, owner -> sent += owner }
+            val kind = CommunityActivityKind.REPLY
+            watch.setEnabled(kind, true)
+            val owners = listOf(deleted, retained)
+            owners.forEach { owner -> watch.collect(owner, "alice", { true }) { Result.success(emptyList()) } }
+            assertTrue(DesktopAccounts(DesktopAuth()).removeAccount(deleted, deleteCache = true))
+            owners.forEach { owner ->
+                watch.collect(owner, "alice", { true }) {
+                    Result.success(listOf(CommunityActivity("comment", kind, "author", "title", "body", "", "", 1)))
+                }
+            }
+            assertEquals(listOf(retained), sent)
+        } finally {
+            keyValueStoreRootOverride = oldRoot
+        }
     }
 
     @Test

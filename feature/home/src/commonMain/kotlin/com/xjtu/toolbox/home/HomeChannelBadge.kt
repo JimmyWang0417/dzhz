@@ -18,6 +18,13 @@ import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import top.yukonga.miuix.kmp.basic.Text
 
+/** 发布版本名决定频道，Android 本地调试包另传 debug。Beta 优先于调试标记。 */
+fun homeChannel(versionName: String, debug: Boolean = false): String? = when {
+    versionName.contains("-beta") -> "Beta"
+    versionName.contains("-dev") || debug -> "Dev"
+    else -> null
+}
+
 /**
  * 首页副标题「第 N 周」后面那颗版本 Badge（#723）：Beta 琥珀、Dev 紫，浅底同色字，不抢头卡。
  * 文案拆成「渠道 版本 · 序号」：`6.6.6-dev.19` 写成「Dev 6.6.6 · 19」，本地包（`-dev.local`）写「本地」，

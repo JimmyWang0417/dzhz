@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.library.LibrarySeatFact
 import com.xjtu.toolbox.schedule.CourseItem
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -23,19 +24,84 @@ class DynamicSchedulePlanTest {
         courseCode = "custom_1", courseType = "日程", startMinuteOfDay = start, endMinuteOfDay = end,
     )
 
-    @Test fun localQuietHoursRespectPriorityAndEvidenceExpiry() {
-        val instant = now("08:05:00")
-        val at = instant.toEpochMilliseconds()
-        val lesson = todayScheduleItems(listOf(course()), monday, instant)
-        val seat = com.xjtu.toolbox.library.LibrarySeatFact("1", "A", "使用中", emptyList(), at)
-        assertTrue(silenceBulletin(false, at, lesson, null))
-        assertFalse(silenceBulletin(true, at, lesson, seat))
-        assertFalse(silenceBulletin(false, lesson.single().endAt, lesson, null))
-        assertTrue(silenceBulletin(false, at, emptyList(), seat))
-        assertFalse(silenceBulletin(false, at + 1_800_001, emptyList(), seat))
-        assertFalse(silenceBulletin(false, at, emptyList(), seat.copy(status = "暂离"), true))
-        assertFalse(silenceBulletin(false, at, emptyList(), seat.copy(status = "已预约")))
-        assertTrue(silenceBulletin(false, at, emptyList(), seat.copy(status = "已预约"), true))
+    @Test fun quietMarginsIncludeCoursesAndCustomAgendas() {
+        val items = todayScheduleItems(listOf(course(), agenda()), monday, now("08:00:00"))
+        fun until(time: String) = AutoQuietPolicy.bulletinUntil(true, false, now(time).toEpochMilliseconds(), items, null)
+        assertNull(until("07:56:59"))
+        assertEquals(now("09:53:00").toEpochMilliseconds(), until("07:57:00"))
+        assertEquals(now("09:53:00").toEpochMilliseconds(), until("09:52:59"))
+        assertNull(until("09:53:00"))
+        assertEquals(now("10:33:00").toEpochMilliseconds(), until("09:57:00"))
+        assertNull(until("10:33:00"))
+    }
+
+    @Test fun libraryRefreshThrottlesFailuresAndExpiresAtCampusClosing() {
+        val at = now("21:00:00").toEpochMilliseconds()
+        val seat = LibrarySeatFact("1", "A", "使用中", emptyList(), at)
+        val refresh = AutoQuietPolicy.LIBRARY_REFRESH_MS
+        val stale = AutoQuietPolicy.LIBRARY_STALE_MS
+        assertEquals(at + refresh, AutoQuietPolicy.libraryRefreshAt(at, at, null))
+        assertEquals(at + 2 * refresh, AutoQuietPolicy.libraryRefreshAt(at + refresh, at, at + refresh))
+        assertNull(AutoQuietPolicy.libraryRefreshAt(at + 2 * refresh, at, at + 2 * refresh))
+        assertEquals(at + stale, AutoQuietPolicy.libraryUntil(at + stale - 1, seat, false))
+        val renewed = seat.copy(at = at + refresh)
+        assertEquals(at + 2 * refresh, AutoQuietPolicy.libraryRefreshAt(renewed.at, renewed.at, at + refresh))
+        assertEquals(at + 2 * 60 * 60_000L, AutoQuietPolicy.libraryUntil(at + stale, renewed, false))
+        assertNull(AutoQuietPolicy.libraryUntil(at + stale, seat, false))
+        assertNull(AutoQuietPolicy.libraryUntil(at - 1, seat, false))
+
+        val confirmed = now("22:40:00").toEpochMilliseconds()
+        val close = now("23:00:00").toEpochMilliseconds()
+        assertEquals(close, AutoQuietPolicy.libraryUntil(close - 1, confirmed))
+        assertNull(AutoQuietPolicy.libraryUntil(close, confirmed))
+        assertNull(AutoQuietPolicy.libraryUntil(now("00:01:00", monday.plus(1, DateTimeUnit.DAY)).toEpochMilliseconds(), confirmed))
+        assertNull(AutoQuietPolicy.libraryRefreshAt(confirmed, confirmed, null))
+    }
+
+    @Test fun periodicReservationReadsDoNotRenewOrTransferDeskScanEvidence() {
+        val scanAt = now("17:00:00").toEpochMilliseconds()
+        val booked = LibrarySeatFact("1", "兴庆", "已预约", emptyList(), scanAt)
+        val later = booked.copy(at = now("18:00:00").toEpochMilliseconds())
+        val retained = AutoQuietPolicy.retainedDeskConfirmation(booked, later, scanAt)
+        assertEquals(scanAt, retained)
+        val evidence = assertNotNull(AutoQuietPolicy.libraryConfirmedAt(later, retained))
+        val staleAt = now("18:30:00").toEpochMilliseconds()
+        assertEquals(staleAt, AutoQuietPolicy.libraryUntil(staleAt - 1, evidence))
+        assertNull(AutoQuietPolicy.libraryUntil(staleAt, evidence))
+        assertNull(AutoQuietPolicy.libraryRefreshAt(later.at, evidence, later.at))
+        assertNull(AutoQuietPolicy.libraryRefreshAt(staleAt, evidence, null))
+        assertNull(AutoQuietPolicy.retainedDeskConfirmation(booked, later.copy(area = "雁塔"), scanAt))
+        assertNull(AutoQuietPolicy.retainedDeskConfirmation(booked, later.copy(seat = "2"), scanAt))
+        assertNull(AutoQuietPolicy.retainedDeskConfirmation(booked, later.copy(status = "暂离"), scanAt))
+        assertNull(AutoQuietPolicy.retainedDeskConfirmation(booked, null, scanAt))
+        assertNull(AutoQuietPolicy.libraryConfirmedAt(later, null))
+        assertEquals(later.at, AutoQuietPolicy.libraryConfirmedAt(later.copy(status = "使用中"), null))
+    }
+
+    @Test fun overlappingSourcesEndIndependentlyAndTurningOffBypassesAllOfThem() {
+        val at = now("08:30:00").toEpochMilliseconds()
+        val items = todayScheduleItems(listOf(course(), agenda(500, 540)), monday, now("08:30:00"))
+        val seat = LibrarySeatFact("1", "A", "使用中", emptyList(), at)
+        val focusUntil = now("10:20:00").toEpochMilliseconds()
+        val classUntil = now("09:53:00").toEpochMilliseconds()
+        fun until(booking: LibrarySeatFact?, desk: Boolean = false, time: Long = at) =
+            AutoQuietPolicy.bulletinUntil(true, false, time, items, booking, desk)
+
+        assertEquals(now("10:00:00").toEpochMilliseconds(), until(seat))
+        assertEquals(classUntil, until(seat.copy(status = "暂离")))
+        assertEquals(classUntil, until(seat.copy(status = "已完成")))
+        assertEquals(classUntil, until(seat.copy(status = "已离馆")))
+        assertEquals(classUntil, until(seat.copy(status = "已取消")))
+        assertEquals(classUntil, until(null))
+        assertEquals(classUntil, until(seat.copy(status = "已预约")))
+        assertEquals(now("10:00:00").toEpochMilliseconds(), until(seat.copy(status = "已预约"), desk = true))
+        assertEquals(now("10:00:00").toEpochMilliseconds(), until(seat, time = classUntil))
+        assertNull(until(null, time = classUntil))
+        assertEquals(focusUntil, AutoQuietPolicy.bulletinUntil(true, false, at, items, seat, focusUntilMs = focusUntil))
+        assertNull(AutoQuietPolicy.bulletinUntil(true, true, at, items, seat, focusUntilMs = focusUntil))
+        assertEquals(focusUntil, AutoQuietPolicy.bulletinUntil(false, false, at, items, seat, focusUntilMs = focusUntil))
+        assertNull(AutoQuietPolicy.bulletinUntil(false, false, at, items, seat))
+        assertNull(AutoQuietPolicy.bulletinUntil(false, false, focusUntil, items, seat, focusUntilMs = focusUntil))
     }
 
     @Test fun `课前展示下一项 精确到秒排开始边界`() {
@@ -124,7 +190,10 @@ class DynamicSchedulePlanTest {
         assertEquals("08:00–09:50 · 中二-1200", first.detail)
         assertEquals("${first.detail}\n今日剩余 1 项课程 · 1 项日程", first.expandedText)
         assertEquals(now("08:00:00").toEpochMilliseconds(), first.targetAt)
-        assertNull(beforePlan.noticeAt(first.expiresAt))
+        assertEquals(now("08:00:00").toEpochMilliseconds(), beforePlan.nextRefreshAt)
+        assertEquals(now("09:50:00").toEpochMilliseconds(), first.expiresAt)
+        assertEquals("课程进行中", first.countdownPresetTitle)
+        assertEquals("距结束", first.countdownPresetContent)
 
         val during = now("08:10:00")
         val duringPlan = planDynamicSchedule(listOf(course(), agenda()), monday, during)
@@ -132,6 +201,20 @@ class DynamicSchedulePlanTest {
         assertEquals("正在进行课程 · 高等数学", live.title)
         assertEquals("距结束", live.countdownLabel)
         assertEquals(now("09:50:00").toEpochMilliseconds(), live.targetAt)
+        assertEquals(now("09:50:00").toEpochMilliseconds(), live.expiresAt)
+        assertNull(live.countdownPresetTitle)
+        assertNull(live.countdownPresetContent)
+    }
+
+    @Test fun `自建日程仍在边界到期且不请求课程计时预设`() {
+        val before = now("09:59:00")
+        val plan = planDynamicSchedule(listOf(agenda(600, 630)), monday, before)
+        val notice = assertNotNull(plan.noticeAt(before.toEpochMilliseconds()))
+        assertEquals(now("10:00:00").toEpochMilliseconds(), notice.targetAt)
+        assertEquals(plan.nextRefreshAt, notice.expiresAt)
+        assertFalse(notice.courseCountdown)
+        assertNull(notice.countdownPresetTitle)
+        assertNull(notice.countdownPresetContent)
     }
 
     @Test fun `步行提示覆盖正文且空课表不产生通知`() {

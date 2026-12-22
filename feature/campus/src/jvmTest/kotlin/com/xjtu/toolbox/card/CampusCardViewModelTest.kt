@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.card
 
 import androidx.lifecycle.SavedStateHandle
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -9,7 +10,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -79,6 +83,44 @@ class CampusCardViewModelTest {
         assertNull(vm.cardInfo)
     }
 
+    @Test
+    fun lateRangeWriteCannotNotifyHomeOrWidgetsAfterSwitchingBack() = runBlocking {
+        val originalEpoch = AccountContext.switchEpoch
+        val originalId = AccountContext.activeAccountId
+        val writing = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        try {
+            AccountContext.activeAccountId = "synthetic-a"
+            val source = FakeCardSource()
+            var widgets = 0
+            val vm = CampusCardViewModel(source, SavedStateHandle(), onBalanceChanged = { widgets++ })
+            vm.awaitIdle()
+            assertEquals(1, widgets)
+            // 首轮 CacheUpdated 仍在队列中，第二轮区间写入正在挂起。
+            source.onPersist = {
+                writing.complete(Unit)
+                resume.await()
+            }
+            vm.selectRange(TimeRange.THREE_MONTHS)
+            withTimeout(5_000) { writing.await() }
+            AccountContext.activeAccountId = "synthetic-b"
+            AccountContext.advanceSwitchEpoch()
+            AccountContext.activeAccountId = "synthetic-a"
+            AccountContext.advanceSwitchEpoch()
+            resume.complete(Unit)
+            vm.awaitIdle()
+            assertEquals(1, widgets)
+            val delivered = mutableListOf<CampusCardEvent>()
+            val collector = launch(start = CoroutineStart.UNDISPATCHED) { vm.events.collect { delivered += it } }
+            collector.cancel()
+            assertTrue(delivered.isEmpty())
+        } finally {
+            resume.complete(Unit)
+            AccountContext.activeAccountId = originalId
+            AccountContext.switchEpoch = originalEpoch
+        }
+    }
+
     private fun CampusCardViewModel.awaitIdle() = runBlocking {
         withTimeout(5_000) {
             // 统计在 Dispatchers.Default 上算，等它落回来
@@ -90,6 +132,7 @@ class CampusCardViewModelTest {
         @Volatile var failTransactions = false
         @Volatile var failCard = false
         @Volatile var persistedCards = 0
+        var onPersist: suspend () -> Unit = {}
 
         override suspend fun card(): CardInfo {
             if (failCard) throw java.io.IOException("卡服务超时（假）")
@@ -108,6 +151,6 @@ class CampusCardViewModelTest {
             persistedCards++
         }
 
-        override suspend fun persist(card: CardInfo, transactions: List<Transaction>, from: LocalDate, to: LocalDate, accountId: String?) = Unit
+        override suspend fun persist(card: CardInfo, transactions: List<Transaction>, from: LocalDate, to: LocalDate, accountId: String?) = onPersist()
     }
 }

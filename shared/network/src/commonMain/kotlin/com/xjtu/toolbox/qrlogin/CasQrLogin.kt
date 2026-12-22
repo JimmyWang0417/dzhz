@@ -25,7 +25,31 @@ import kotlinx.serialization.json.*
  * 第 1 步必须在识别到码时立刻发，不能等到用户点确认——否则电脑一直停在「请扫码」。
  */
 object CasQrLogin {
-    private const val ORIGIN = "https://login.xjtu.edu.cn"
+    internal const val ORIGIN = "https://login.xjtu.edu.cn"
+    private const val BASE = "$ORIGIN/cas/qr"
+    private const val USER_AGENT = APP_UA + SUPERAPP_UA_SUFFIX
+    private const val SCAN_CLIENT = "com.supwisdom.xjtu"
+    private const val CONFIRM_CLIENT = "XMLHttpRequest"
+
+    private const val CLIENT_HEADER = "x-requested-with"
+    private const val AGENT_HEADER = "User-Agent"
+
+    internal fun isClientHeader(name: String, value: String) =
+        name.equals(AGENT_HEADER, true) && value == USER_AGENT ||
+            name.equals(CLIENT_HEADER, true) && (value == SCAN_CLIENT || value == CONFIRM_CLIENT)
+
+    private fun scanUrl(ticket: String) = "$BASE/scan/$ticket?locale=zh"
+    private fun authorizeUrl(ticket: String) = "$BASE/authorize/$ticket?locale=zh_CN"
+    private fun confirmUrl(ticket: String) = "$BASE/auth/$ticket"
+
+    /** Validate the exact generated URL, including locale. Only confirmation takes a body. */
+    internal fun acceptsRequest(url: String, post: Boolean): Boolean {
+        if (!url.startsWith("$BASE/")) return false
+        val ticket = url.substringBefore('?').substringAfterLast('/')
+        if (parseTicket(scanUrl(ticket)) != ticket) return false
+        return url == confirmUrl(ticket) || !post && (url == scanUrl(ticket) || url == authorizeUrl(ticket))
+    }
+
     private val link = Regex(
         """(?i:https://login[.]xjtu[.]edu[.]cn)(?::443)?/cas/qr/scan/([a-zA-Z0-9_~.-]{1,512})/?(?:[?][^#\s]*)?""",
     )
@@ -61,14 +85,14 @@ object CasQrLogin {
 
     suspend fun markScanned(transport: Transport, scanned: String): Result {
         val ticket = parseTicket(scanned) ?: return Result.Invalid("不是西安交大扫码登录二维码")
-        val authorize = "$ORIGIN/cas/qr/authorize/$ticket?locale=zh_CN"
+        val authorize = authorizeUrl(ticket)
         val headers = mapOf(
-            "User-Agent" to APP_UA + SUPERAPP_UA_SUFFIX,
-            "x-requested-with" to "com.supwisdom.xjtu",
+            AGENT_HEADER to USER_AGENT,
+            CLIENT_HEADER to SCAN_CLIENT,
             "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         )
         return guarded {
-            for (url in listOf("$ORIGIN/cas/qr/scan/$ticket?locale=zh", authorize)) {
+            for (url in listOf(scanUrl(ticket), authorize)) {
                 currentCoroutineContext().ensureActive()
                 val response = transport.execute(Request(url, headers, false))
                 failure(response)?.let { return@guarded it }
@@ -77,12 +101,12 @@ object CasQrLogin {
             Result.Scanned {
                 guarded {
                     val confirmHeaders = headers + mapOf(
-                        "x-requested-with" to "XMLHttpRequest",
+                        CLIENT_HEADER to CONFIRM_CLIENT,
                         "Accept" to "application/json, text/javascript, */*; q=0.01",
                         "Origin" to ORIGIN,
                         "Referer" to authorize,
                     )
-                    val response = transport.execute(Request("$ORIGIN/cas/qr/auth/$ticket", confirmHeaders, true))
+                    val response = transport.execute(Request(confirmUrl(ticket), confirmHeaders, true))
                     currentCoroutineContext().ensureActive()
                     failure(response) ?: parseAuthResult(response)
                 }

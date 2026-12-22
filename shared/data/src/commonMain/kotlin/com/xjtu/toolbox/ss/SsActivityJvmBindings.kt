@@ -1,16 +1,13 @@
 package com.xjtu.toolbox.ss
 
 import com.xjtu.toolbox.auth.SiteSession
-import okhttp3.FormBody
+import com.xjtu.toolbox.auth.executeBusinessRequest
 import okhttp3.Request
 
 typealias SsActivitySite = SiteSession
 
 internal suspend fun SsActivitySite.activityCall(query: SsActivityRequest): Pair<Int, String> {
-    val builder = Request.Builder().url(query.url)
-    query.headers.forEach { (name, value) -> builder.header(name, value) }
-    val request = builder.post(FormBody.Builder().add("data", query.data).build()).build()
-    return executeWithReAuth(request).use { it.code to it.body.string() }
+    return executeBusinessRequest(query.request, query.readOnly).use { it.code to it.body.string() }
 }
 
 internal suspend fun SsActivitySite.activityCover(url: String, referer: String): ByteArray? =

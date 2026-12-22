@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.emptyroom
 
+import com.xjtu.toolbox.auth.toOkHttpRequest
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -24,6 +26,48 @@ class LiveRoomParseTest {
           }
         }}
     """.trimIndent()
+
+    @Test
+    fun androidAndSharedCacheWindowsMatch() {
+        assertEquals(60_000L, LiveRoomQuery.FRESH_MS)
+        assertEquals(7_200_000L, LiveRoomQuery.STALE_MS)
+        assertEquals(LiveRoomQuery.FRESH_MS, LiveRoomApi.FRESH_MS)
+        assertEquals(LiveRoomQuery.STALE_MS, LiveRoomApi.STALE_MS)
+    }
+
+    @Test
+    fun sharedGetMatchesTheOriginalAndroidRequestForExactlyThreeCampuses() {
+        val campuses = mapOf("兴庆校区" to "兴庆校区", "雁塔校区" to "雁塔校区", "创新港校区" to "创新港")
+        val expected = campuses.map { (campus, name) ->
+            val url = "https://js.xjtu.edu.cn/server/classroomStatus/classroomStatusList".toHttpUrl()
+                .newBuilder().addQueryParameter("campusName", name).addQueryParameter("dayTime", "").build()
+            val query = LiveRoomQuery.request(campus)
+            assertEquals(url.toString(), query.url)
+            assertEquals(mapOf(
+                "Accept" to "application/json, text/plain, */*",
+                "Referer" to "https://js.xjtu.edu.cn/roomStatus",
+            ), query.headers)
+            assertNull(query.form)
+            assertNull(query.json)
+            val request = query.toOkHttpRequest()
+            assertEquals("GET", request.method)
+            assertEquals(url, request.url)
+            assertEquals("", request.url.queryParameter("dayTime"))
+            query.headers.forEach { (key, value) -> assertEquals(value, request.header(key)) }
+            url.toString()
+        }
+        assertEquals(expected.toSet(), LiveRoomQuery.urls)
+        for (unsupported in listOf("", "创新港", "兴庆校区 ", "雁塔校区&dayTime=1")) {
+            assertFailsWith<NoDataException> { LiveRoomQuery.request(unsupported) }
+        }
+    }
+
+    @Test
+    fun emptyClassroomDataIsNotAZeroOccupancySnapshot() {
+        for (response in listOf("""{"code":0}""", """{"code":0,"data":{"classroomStatusData":{"楼":[]}}}""")) {
+            assertFailsWith<NoDataException> { parseLiveSnapshot("兴庆校区", response, 0L) }
+        }
+    }
 
     @Test
     fun parsesRoomsInPlatformBuildingOrder() {

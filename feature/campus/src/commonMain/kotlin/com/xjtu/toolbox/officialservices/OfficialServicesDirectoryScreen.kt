@@ -66,8 +66,6 @@ import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.util.searchRanked
-import com.xjtu.toolbox.util.toDialableTel
-import com.xjtu.toolbox.util.withXianAreaCode
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
@@ -75,6 +73,8 @@ import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -115,10 +115,13 @@ fun OfficialServicesDirectoryScreen(
         }
     }
     // 进页先把统一认证的登录态补新；补不上（没网、取消了短信验证）也照样能点，网页里还能自己登录
-    val scope = rememberCoroutineScope()
-    var warmUp by remember { mutableStateOf<Job?>(null) }
-    LaunchedEffect(warmUpKey) {
-        warmUp = warmUpKey?.let {
+    val visible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    // Tie both authentication and waiting taps to one visible account session.
+    val session = vm.session
+    val scope = androidx.compose.runtime.key(vm, warmUpKey, visible.value) { rememberCoroutineScope() }
+    var warmUp by remember(scope) { mutableStateOf<Job?>(null) }
+    LaunchedEffect(scope) {
+        warmUp = warmUpKey?.takeIf { visible.value }?.let {
             scope.launch {
                 try {
                     warmUpSso()
@@ -131,18 +134,28 @@ fun OfficialServicesDirectoryScreen(
         }
     }
     // 补新途中点了服务：等它跑完再开，注进浏览器的才是新的 TGC；连点只开一次
-    var pendingOpen by remember { mutableStateOf<Job?>(null) }
-    val openUrl: (String) -> Unit = { url ->
-        if (pendingOpen?.isActive != true) pendingOpen = scope.launch { warmUp?.join(); onOpen(url) }
+    val loaded = vm.categories
+    val clickScope = androidx.compose.runtime.key(scope, session, loaded) { rememberCoroutineScope() }
+    var pendingOpen by remember(clickScope) { mutableStateOf<Job?>(null) }
+    val openUrl: (OfficialServiceEntry, String) -> Unit = { service, url ->
+        if (visible.value && pendingOpen?.isActive != true) pendingOpen = clickScope.launch {
+            warmUp?.join()
+            if (visible.value && vm.canOpen(loaded, service)) onOpen(url)
+        }
     }
 
-    var query by rememberSaveable { mutableStateOf("") }
-    var selected by rememberSaveable { mutableStateOf(ALL) }
-    var zone by remember { mutableStateOf<OfficialServiceEntry?>(null) }
-    var detail by remember { mutableStateOf<OfficialServiceEntry?>(null) }
+    var query by rememberSaveable(vm, session) { mutableStateOf("") }
+    var selected by rememberSaveable(vm, session) { mutableStateOf(ALL) }
+    var zone by remember(clickScope) { mutableStateOf<OfficialServiceEntry?>(null) }
+    var detail by remember(clickScope) { mutableStateOf<OfficialServiceEntry?>(null) }
+    // Keep only the redacted preview across list replacement, never a previous live URL.
+    var preview by remember(scope, session) { mutableStateOf<OfficialServiceEntry?>(null) }
+    var previewAsZone by remember(scope, session) { mutableStateOf(false) }
+    var openRequest by remember(scope, session) {
+        mutableStateOf<OfficialServicesDirectoryViewModel.OpenRequest?>(null)
+    }
 
     // null = 缓存也没有、接口还没回来（或失败）：下面分别出骨架屏 / 整页报错
-    val loaded = vm.categories
     val categories = loaded.orEmpty()
     // 搜索要搜到专区里的子服务；同一服务挂在多个分类下只出一次
     val everything = remember(categories) {
@@ -152,18 +165,36 @@ fun OfficialServicesDirectoryScreen(
     }
     val results = remember(everything, query) { everything.searchRanked(query, OfficialServiceEntry::searchFields) }
     // 收藏（#959）：只存本机，按收藏先后排；清单里已经没有的服务不显示
-    val favorites = remember { ServiceFavorites() }
-    val favoriteServices = remember(everything, favorites.keys) {
-        val byKey = everything.associateBy { favoriteKey(it) }
-        favorites.keys.mapNotNull { byKey[it] }
+    val favorites = remember(vm, session) { ServiceFavorites(vm.offlineIndex) }
+    val hasFavorites = favorites.keys.isNotEmpty()
+    val byFavoriteKey = if (vm.offlineIndex == null) {
+        remember(everything) { everything.associateBy { it.originalFavoriteKey() } }
+    } else {
+        // Native digests can be costly for a large directory. Never reuse links from a previous list.
+        var matches by remember(favorites, everything) { mutableStateOf(emptyMap<String, OfficialServiceEntry>()) }
+        LaunchedEffect(favorites, everything, hasFavorites) {
+            if (hasFavorites) matches = withContext(Dispatchers.Default) {
+                everything.mapNotNull { entry -> favorites.key(entry)?.let { it to entry } }.toMap()
+            }
+        }
+        matches
     }
+    val favoriteServices = remember(byFavoriteKey, favorites.keys) { favorites.keys.mapNotNull { byFavoriteKey[it] } }
     // 分类胶囊：选中某一类只画这一类；在线清单替换后原选择不在了就回到「全部」
     val shown = if (selected == ALL) categories else categories.filter { it.name == selected }.ifEmpty { categories }
     LaunchedEffect(categories.map { it.name }) {
-        if (selected != ALL && categories.none { it.name == selected }) selected = ALL
+        if (loaded != null && selected != ALL && categories.none { it.name == selected }) selected = ALL
     }
     // 只能校内访问的服务：App 判定在校外（全局走 WebVPN）时换成网关地址。
     fun openTarget(s: OfficialServiceEntry, viaVpn: Boolean) {
+        if (s.needsRefresh) {
+            if (visible.value && preview === s) {
+                openRequest = vm.refreshForOpen(loaded, s)
+                if (openRequest != null) showMessage("正在刷新服务目录")
+            }
+            return
+        }
+        if (!vm.canOpen(loaded, s)) return
         val url = try {
             if (viaVpn) toVpnUrl(s.url) else s.url
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -172,39 +203,75 @@ fun OfficialServicesDirectoryScreen(
             showMessage("WebVPN 网址转换失败")
             return
         }
-        openUrl(url)
+        openUrl(s, url)
     }
     val openIssue = { s: OfficialServiceEntry ->
-        if (s.isZone) null else officialServiceOpenIssue(s.url, cleartextAllowed, parseUrl)
+        s.openIssue(cleartextAllowed, parseUrl)
     }
     // 内置浏览器打不开的入口（微信小程序、校外明文地址）先进详情，让用户看到原因再决定
     val openDirect: (OfficialServiceEntry) -> Unit = { s ->
-        if (s.isZone) zone = s else openTarget(s, s.campusOnly && offCampus == true)
+        if (visible.value && vm.canUse(loaded, s)) {
+            when {
+                !s.isZone -> openTarget(s, s.campusOnly && offCampus == true)
+                s.isOfflineEntry && vm.offlineIndex != null -> {
+                    previewAsZone = true
+                    preview = s
+                }
+                else -> zone = s
+            }
+        }
     }
-    var checking by remember(vm) { mutableStateOf<Job?>(null) }
-    val visible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
-    androidx.compose.runtime.DisposableEffect(vm, visible.value) {
-        onDispose { checking?.cancel() }
-    }
+    var checking by remember(clickScope) { mutableStateOf<Job?>(null) }
     val showDetail: (OfficialServiceEntry) -> Unit = { s ->
         checking?.cancel()
+        openRequest = null
         zone = null
-        detail = s
+        previewAsZone = false
+        preview = null
+        if (visible.value && vm.canUse(loaded, s)) {
+            if (s.isOfflineEntry && vm.offlineIndex != null) preview = s else detail = s
+        }
     }
     val open: (OfficialServiceEntry) -> Unit = { s ->
         when {
             !visible.value || checking?.isActive == true || pendingOpen?.isActive == true -> Unit
             openIssue(s) != null -> showDetail(s)
             s.isZone || !s.campusOnly || offCampus != null || resolveOffCampus == null -> openDirect(s)
-            else -> checking = scope.launch {
+            else -> checking = clickScope.launch {
                 // Only automatic entry consults the network. The two detail actions are explicit choices.
                 val viaVpn = resolveOffCampus()
-                if (!visible.value) return@launch
+                if (!visible.value || !vm.canOpen(loaded, s)) return@launch
                 if (viaVpn == null) {
                     zone = null
                     detail = s
                 } else openTarget(s, viaVpn)
             }
+        }
+    }
+
+    LaunchedEffect(clickScope, preview, previewAsZone) {
+        val selectedPreview = preview ?: return@LaunchedEffect
+        val index = vm.offlineIndex ?: return@LaunchedEffect
+        if (loaded == null || loaded.any { group -> group.services.any { it === selectedPreview ||
+                it.children.any { child -> child === selectedPreview } } }) return@LaunchedEffect
+        val fresh = withContext(Dispatchers.Default) {
+            try {
+                index.resolveDetail(selectedPreview, loaded)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+        if (!visible.value || preview !== selectedPreview || loaded !== vm.categories) return@LaunchedEffect
+        val requested = vm.matchesRefresh(openRequest, selectedPreview)
+        openRequest = null
+        preview = null
+        when {
+            fresh == null || !vm.canUse(loaded, fresh) -> showMessage("服务信息已变化，请从新目录重新选择")
+            previewAsZone -> zone = fresh
+            requested -> open(fresh)
+            else -> detail = fresh
         }
     }
 
@@ -259,14 +326,22 @@ fun OfficialServicesDirectoryScreen(
                 }
 
                 // miuix 的 Overlay 只有 Scaffold 提供宿主，必须放在内容里
-                ZoneServicesSheet(zone, onDismiss = { zone = null }, onOpen = open, onDetail = showDetail)
+                val shownZone = zone ?: preview?.takeIf { previewAsZone && loaded != null }
+                val shownDetail = detail ?: preview?.takeIf { !previewAsZone && loaded != null }
+                ZoneServicesSheet(shownZone, onDismiss = {
+                    zone = null
+                    if (previewAsZone) preview = null
+                }, onOpen = open, onDetail = showDetail)
                 ServiceInfoSheet(
-                    detail,
-                    issue = detail?.let(openIssue),
-                    favored = detail?.let { favorites.has(it) } == true,
-                    onToggleFavorite = { favorites.toggle(it) },
+                    shownDetail,
+                    issue = shownDetail?.let(openIssue),
+                    favored = shownDetail?.let { favorites.has(it) } == true,
+                    onToggleFavorite = {
+                        if (visible.value && !vm.updateFavorite(loaded, it, favorites::toggle))
+                            showMessage("暂时无法保存收藏，请稍后重试")
+                    },
                     autoVpn = detail?.let { it.campusOnly && offCampus == true } == true,
-                    onDismiss = { detail = null },
+                    onDismiss = { detail = null; preview = null; openRequest = null },
                     // 详情里的「打开」是用户看过提示后的决定：直接开，不再绕回详情
                     onOpen = openDirect,
                     onOpenAlt = { s -> openTarget(s, !(s.campusOnly && offCampus == true)) },
@@ -369,7 +444,7 @@ private fun ServiceInfoSheet(
                 favored = favored,
                 onToggleFavorite = { onToggleFavorite(it) },
                 autoVpn = autoVpn,
-                onOpen = { onDismiss(); onOpen(it) },
+                onOpen = { if (!it.needsRefresh) onDismiss(); onOpen(it) },
                 onOpenAlt = { onDismiss(); onOpenAlt(it) },
             )
         }
@@ -420,7 +495,8 @@ private fun ServiceTile(s: OfficialServiceEntry, modifier: Modifier, onClick: ()
     Column(
         modifier
             .clip(RoundedCornerShape(14.dp))
-            .combinedClickable(onClickLabel = "打开", onLongClickLabel = "服务详情", onLongClick = onLongClick, onClick = onClick)
+            .combinedClickable(onClickLabel = if (s.needsRefresh) "服务详情" else "打开",
+                onLongClickLabel = "服务详情", onLongClick = onLongClick, onClick = onClick)
             .padding(horizontal = 2.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -469,41 +545,42 @@ private fun ServiceIcon(s: OfficialServiceEntry, size: Dp) {
     }
 }
 
-/**
- * 取联系串里的第一个可拨号码。
- *
- * 校方的联系串两种写法都有：「138 1234 5678」（空格是号码内分组）和
- * 「13812345678 13912345678」（空格分隔两个完整号码）。不能一律按空格切，也不能一律
- * 抹掉——这里先按「/、,；或」分号段，再判断空格隔开的是不是多个完整号码（每段 ≥7 位数字）。
- * 不是就当号码内分组，整段交给 [toDialableTel] 规整（它会补 029、处理 +86）。
- */
-private fun firstDialableTel(contact: String): String? {
-    for (chunk in contact.split(Regex("""[,，、/;；|]|或"""))) {
-        val groups = chunk.trim().split(Regex("""[\s\u3000]+""")).filter { it.isNotBlank() }
-        val multipleNumbers = groups.size > 1 && groups.all { g -> g.count(Char::isDigit) >= 7 }
-        for (candidate in if (multipleNumbers) groups else listOf(chunk)) {
-            val dialable = candidate.toDialableTel()
-            if (dialable.isNotBlank()) return dialable
-        }
-    }
-    return null
-}
-
-/** 收藏用的键：名称 + 地址（没有地址的专区用 id），清单刷新后还能对上。 */
-private fun favoriteKey(s: OfficialServiceEntry): String = s.name + "|" + s.url.ifEmpty { s.id }
-
-/** 收藏的官方服务（#959），只存本机，新收藏的排后面。 */
-private class ServiceFavorites {
-    private val store = com.xjtu.toolbox.platform.keyValueStore("official_service_favorites")
-    var keys by mutableStateOf(store.getString(KEY).orEmpty().split('\n').filter { it.isNotBlank() })
+/** Keep the original order when upgrading older on-device favorites. */
+private class ServiceFavorites(private val index: OfficialServiceIndex?) {
+    private val store = com.xjtu.toolbox.platform.keyValueStore("official_service_favorites", retainCorruptCopy = index == null)
+    var keys by mutableStateOf(emptyList<String>())
         private set
 
-    fun has(s: OfficialServiceEntry) = favoriteKey(s) in keys
+    init {
+        val existing = store.getString(KEY).orEmpty().split('\n').filter { it.isNotBlank() }
+        keys = runCatching { normalized(existing) }.getOrDefault(existing)
+        if (keys != existing) runCatching { persist(keys) }
+    }
 
-    fun toggle(s: OfficialServiceEntry) {
-        val k = favoriteKey(s)
-        keys = if (k in keys) keys - k else keys + k
-        store.putString(KEY, keys.joinToString("\n").ifEmpty { null })
+    private fun normalized(values: List<String>): List<String> {
+        val resolver = index ?: return values
+        return values.map(resolver::migrateKey).distinct()
+    }
+
+    fun key(s: OfficialServiceEntry): String? {
+        val resolver = index ?: return s.originalFavoriteKey()
+        return runCatching { resolver.key(s) }.getOrNull()
+    }
+
+    fun has(s: OfficialServiceEntry) = key(s) in keys
+
+    fun toggle(s: OfficialServiceEntry): Boolean {
+        val k = key(s) ?: return false
+        val updated = if (k in keys) keys - k else keys + k
+        return runCatching {
+            val safe = normalized(updated)
+            persist(safe)
+            keys = safe
+        }.isSuccess
+    }
+
+    private fun persist(values: List<String>) {
+        store.putStringDurably(KEY, values.joinToString("\n").ifEmpty { null })
     }
 
     private companion object { const val KEY = "keys" }
@@ -585,7 +662,7 @@ private fun ServiceDetail(
                 Text(s.description, style = MiuixTheme.textStyles.body2)
             }
             if (s.contact.isNotBlank()) {
-                val shown = s.contact.withXianAreaCode()
+                val shown = s.contact.displayDirectoryContact()
                 // 取不出号码时就不把号码画成可点的蓝色（toDialableTel 的约定）。
                 val first = firstDialableTel(s.contact)
                 Spacer(Modifier.height(12.dp))
@@ -604,6 +681,7 @@ private fun ServiceDetail(
         Button(onClick = onOpen, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
             Text(
                 when {
+                    s.needsRefresh -> "刷新并打开"
                     s.isZone -> "查看专区"
                     autoVpn -> "经 WebVPN 打开"
                     else -> "打开"
@@ -611,7 +689,7 @@ private fun ServiceDetail(
                 color = MiuixTheme.colorScheme.onPrimary,
             )
         }
-        if (!s.isZone) {
+        if (!s.isZone && !s.needsRefresh) {
             Spacer(Modifier.height(10.dp))
             // 和上面相反的那条路：校园网判错了也有退路
             Button(onClick = onOpenAlt, modifier = Modifier.fillMaxWidth(), colors = appTonalButtonColors()) {

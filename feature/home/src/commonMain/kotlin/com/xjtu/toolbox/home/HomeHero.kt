@@ -152,6 +152,7 @@ object HomeHero {
             holidayDates = holidayDates,
             now = now,
             calendar = calendarSlots(events, custom, start, now.date),
+            synced = term.synced,
         )
     }
 
@@ -163,10 +164,11 @@ object HomeHero {
         holidayDates: Set<LocalDate> = emptySet(),
         now: LocalDateTime = nowOnCampus(),
         calendar: List<CourseItem> = emptyList(),
+        synced: Boolean = true,
     ): MobileHomeSchedule = MobileHomeSchedule(
         next = find(courses + calendar, startOfTerm, holidayDates, now, route = AppRoute.Schedule),
         // 系统日历可成为下一项，空堂只按教务课和自建课计算。
-        freeGap = startOfTerm?.let { start ->
+        freeGap = startOfTerm?.takeIf { synced }?.let { start ->
             runCatching {
                 val instant = now.toInstant(CampusTimeZone)
                 freeGapHint(todayScheduleItems(courses, start, instant, holidayDates), instant.toEpochMilliseconds())
@@ -174,7 +176,7 @@ object HomeHero {
         },
         weekNumber = weekNumber(startOfTerm, today),
         loaded = true,
-        missing = startOfTerm == null,
+        missing = startOfTerm == null || !synced,
     )
 
     /** 系统日历仅参加首页下一项，已另存的自建日程沿用一份。 */

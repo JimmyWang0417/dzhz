@@ -25,8 +25,8 @@ import kotlinx.io.readByteArray
 
 internal data class LmsAttachment(val bytes: ByteArray, val mime: String)
 
-private const val MEDIA_HOST = "media.xjtu.edu.cn"
-private val lmsHost = Url(LMS_SITE_URL).host
+internal fun isLmsMediaUrl(url: String) = casAtSite(url, "media.xjtu.edu.cn")
+
 private val mimePattern = Regex("[a-zA-Z0-9!#$&^_.+*-]+/[a-zA-Z0-9!#$&^_.+*-]+")
 
 internal fun lmsMediaLocation(response: CasResponse): Url? {
@@ -38,7 +38,7 @@ internal fun lmsMediaLocation(response: CasResponse): Url? {
             parameters.clear()
             fragment = ""
         }.takeFrom(location).build()
-    }.getOrNull()?.takeIf { casAtSite(it.toString(), MEDIA_HOST) }
+    }.getOrNull()?.takeIf { isLmsMediaUrl(it.toString()) }
 }
 
 /** APK blob GET, with the official signed media hop on the existing anonymous Ktor client. */
@@ -51,11 +51,11 @@ internal suspend fun readLmsAttachment(
 ): LmsAttachment {
     val url = attachmentUrl(raw)
     val response = when {
-        casAtSite(url, lmsHost) -> readLms(url).let { response ->
+        casAtSite(url, LMS_SITE_HOST) -> readLms(url).let { response ->
             val media = lmsMediaLocation(response)
             if (media == null) response else readMedia(media)
         }
-        casAtSite(url, MEDIA_HOST) -> readMedia(Url(url))
+        isLmsMediaUrl(url) -> readMedia(Url(url))
         else -> throw IOException("附件地址无效")
     }
     if (response.code != 200) throw CampusHttpError(response.code)
@@ -129,14 +129,14 @@ internal suspend fun streamLmsAttachment(
 ): LmsSavedAttachment {
     val url = attachmentUrl(raw)
     val media = when {
-        casAtSite(url, lmsHost) -> lmsMediaLocation(readLms(url))
-        casAtSite(url, MEDIA_HOST) -> Url(url)
+        casAtSite(url, LMS_SITE_HOST) -> lmsMediaLocation(readLms(url))
+        isLmsMediaUrl(url) -> Url(url)
         else -> throw IOException("附件地址无效")
     }
     if (media != null) {
         anonymous.prepareGet(media) {
             downloadTimeout()
-            header(HttpHeaders.Referrer, "$LMS_SITE_URL/user/courses")
+            header(HttpHeaders.Referrer, LmsLogin.COURSES_URL)
         }.execute { body.receive(it, mayBeLogin = false) }
     }
     return body.result()
@@ -144,9 +144,9 @@ internal suspend fun streamLmsAttachment(
 
 /** This caller supplies the app's anonymous client with HTTP redirects disabled. */
 internal suspend fun HttpClient.readLmsMedia(url: Url): CasResponse {
-    require(casAtSite(url.toString(), MEDIA_HOST))
+    require(isLmsMediaUrl(url.toString()))
     return prepareGet(url) {
-        header(HttpHeaders.Referrer, "$LMS_SITE_URL/user/courses")
+        header(HttpHeaders.Referrer, LmsLogin.COURSES_URL)
     }.execute { response ->
         val bytes = if (response.status.value == 200) {
             response.bodyAsChannel().readRemaining(CAS_RESPONSE_LIMIT + 1).readByteArray()

@@ -75,6 +75,32 @@ class CommunityActivityTest {
     }
 
     @Test
+    fun eitherSearchCanSupplyBothKindsAndHiddenNodesDoNotDiscardOtherReplies() = runTest {
+        val floor = comment("c1", "other", "谢谢", "null," + node("r1", "other", "@ME 看看"))
+        val thread = post("d1", "me", "正文", "null,$floor")
+        for ((mine, at) in listOf(thread to "", "" to thread, thread to thread)) {
+            val payload = """{"data":{"mine":{"nodes":[$mine]},"at":{"nodes":[$at]}}}"""
+            val repo = GraphQlGithubDiscussionsRepository(
+                token = { "synthetic" },
+                transport = { _, _, _ -> GithubHttpResponse(200, payload) },
+            )
+            val events = repo.activity("o", "n", "Me").getOrThrow()
+            assertEquals(listOf("c1" to REPLY, "r1" to REPLY, "r1" to MENTION), events.map { it.id to it.kind })
+            assertEquals(listOf("r1"), communityDelta(events, setOf(MENTION), emptyMap(), both).fresh.map { it.id })
+            assertEquals(setOf("c1", "r1"), communityDelta(events, both, emptyMap(), both).fresh.map { it.id }.toSet())
+        }
+    }
+
+    @Test
+    fun missingActivityConnectionCannotBeMistakenForEmptyHistory() = runTest {
+        val repo = GraphQlGithubDiscussionsRepository(
+            token = { "synthetic" },
+            transport = { _, _, _ -> GithubHttpResponse(200, """{"data":{"mine":{"nodes":[]},"at":null}}""") },
+        )
+        assertTrue(repo.activity("o", "n", "me").isFailure)
+    }
+
+    @Test
     fun discussionNumberAndAnchorComeFromTheUrl() {
         assertEquals(42, discussionNumberOf("https://github.com/o/n/discussions/42"))
         assertEquals(42, discussionNumberOf("https://github.com/o/n/discussions/42#discussioncomment-123"))

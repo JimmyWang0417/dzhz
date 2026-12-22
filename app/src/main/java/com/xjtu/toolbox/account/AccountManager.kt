@@ -211,6 +211,7 @@ class AccountManager(
             val name = account.nickname ?: id
             if (deleteCache) {
                 com.xjtu.toolbox.notification.withExamReminderCacheCleared(id) {
+                    com.xjtu.toolbox.notification.CommunityWatch().clearAccount(id)
                     com.xjtu.toolbox.inbox.InboxStore.clearAccount(id)
                     val retainedSportsWrite = com.xjtu.toolbox.sports.SportsWriteStore.forAccount(context, id).read() != null
                     remove()

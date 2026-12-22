@@ -27,12 +27,12 @@ fun MobileHomePage(
     contentTopPadding: Dp,
     contentTopShift: () -> Dp,
     onRoute: (AppRoute) -> Unit,
-    onInbox: (ZoomOrigin) -> Unit,
+    canOpenInbox: () -> Boolean = { true },
     onAskAgent: (String) -> Unit,
     onOpenWithWebVpn: (String) -> Unit,
     onOpenUrl: (String) -> Unit = { onRoute(AppRoute.Browser(it)) },
     showInboxBadge: Boolean = true,
-    extraServices: @Composable () -> List<AppService> = { emptyList() },
+    extraServices: @Composable () -> List<AppService> = { host.extraServices },
     searchField: @Composable () -> Unit = { MobileSearchField(search) },
     searchButton: @Composable () -> Unit = { MobileSearchButton(search) },
     searchProgress: (() -> Float)? = null,
@@ -53,7 +53,10 @@ fun MobileHomePage(
                 readProgress
             }
             HomeTopActions(
-                onInbox = onInbox, progress = progress, searchButton = searchButton,
+                onInbox = { origin ->
+                    if (canOpenInbox()) origin.openSeamless(AppRoute.Inbox) { onRoute(AppRoute.Inbox) }
+                },
+                progress = progress, searchButton = searchButton,
                 searching = search.expanded, showInboxBadge = showInboxBadge,
             )
         },

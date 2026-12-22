@@ -313,6 +313,8 @@ private class LmsRetained(val cacheStore: LmsCacheStore?, initialCourseId: Int?)
     var currentPage by mutableStateOf<LmsPage>(LmsPage.CourseList)
     var entryPage by mutableStateOf<LmsPage?>(null)
     var pendingCourseId by mutableStateOf(initialCourseId)
+    var handledMessage = false
+    var handledMessageKey: String? = null
     var listPlaceholder by mutableStateOf(initialCourseId != null)
 }
 
@@ -358,28 +360,62 @@ fun MobileLmsPage(
     videoPlayer: VideoPlayerHost,
     onAskAgent: (com.xjtu.toolbox.agent.AgentForward) -> Unit,
     warmUpSso: (suspend () -> Unit)? = null,
+    sessionCurrent: () -> Boolean,
+    onInitialRouteResolved: () -> Unit = {},
 ) {
     val hint = remember { LmsFeatureHint() }
-    val scope = rememberCoroutineScope()
-    var opening by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    CompositionLocalProvider(LocalLmsRoute provides route) {
+    val web = LmsWebSession(sessionCurrent, warmUpSso, navigate)
+    CompositionLocalProvider(LocalLmsRoute provides route, LocalLmsWeb provides web) {
         LmsScreen(
             source = source, onBack = onBack,
             initialCourseId = route.courseId, initialActivityId = route.activityId,
+            initialBulletinId = route.bulletinId, initialMessages = route.messages,
             cacheStore = cacheStore, files = files, videoPlayer = videoPlayer,
             showFirstUseHint = hint.shouldShow, onFirstUseHintRead = hint::acknowledge,
             onAskAgent = onAskAgent,
-            onOpenUrl = { url ->
-                if (opening?.isActive != true) {
-                    if (warmUpSso == null) navigate(AppRoute.Browser(url))
-                    else opening = scope.launch { openLmsWeb(url, warmUpSso, navigate) }
-                }
-            },
+            onInitialRouteResolved = onInitialRouteResolved,
         )
     }
 }
 
-internal suspend fun openLmsWeb(url: String, warmUp: suspend () -> Unit, navigate: (AppRoute) -> Unit) {
+private class LmsWebSession(
+    val current: () -> Boolean,
+    val warmUp: (suspend () -> Unit)?,
+    val navigate: (AppRoute) -> Unit,
+)
+
+private val LocalLmsWeb = androidx.compose.runtime.staticCompositionLocalOf<LmsWebSession?> { null }
+
+// 外层路由仍可见时，用户也可能已从作业返回课程列表。预热只属于发起它的详情页。
+@Composable
+private fun homeworkOpener(
+    source: LmsSource,
+    currentPage: () -> Boolean,
+    fallback: ((String) -> Unit)?,
+): ((String) -> Unit)? {
+    val web = LocalLmsWeb.current ?: return fallback
+    val scope = rememberCoroutineScope()
+    val visible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    var opening by remember(source) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    DisposableEffect(source, visible, visible.value, currentPage()) {
+        onDispose { opening?.cancel() }
+    }
+    return { url ->
+        val current = { currentPage() && visible.value && web.current() }
+        if (opening?.isActive != true && current()) {
+            if (web.warmUp == null) web.navigate(AppRoute.Browser(url))
+            else opening = scope.launch { openLmsWeb(url, web.warmUp, web.navigate, current) }
+        }
+    }
+}
+
+internal suspend fun openLmsWeb(
+    url: String,
+    warmUp: suspend () -> Unit,
+    navigate: (AppRoute) -> Unit,
+    current: () -> Boolean = { true },
+) {
+    if (!current()) return
     try {
         warmUp()
     } catch (cancelled: CancellationException) {
@@ -389,7 +425,7 @@ internal suspend fun openLmsWeb(url: String, warmUp: suspend () -> Unit, navigat
         Log.w("Lms", "web SSO warm-up failed")
     }
     kotlinx.coroutines.currentCoroutineContext().ensureActive()
-    navigate(AppRoute.Browser(url))
+    if (current()) navigate(AppRoute.Browser(url))
 }
 
 @Composable
@@ -426,11 +462,16 @@ fun LmsScreen(
     files: com.xjtu.toolbox.media.DownloadedFilesHost? = null,
     /** 视频播放槽位：`:app` 传 ExoPlayer 全屏页，桌面交给系统播放器；都不传时给一句说明页。 */
     videoPlayer: VideoPlayerHost? = null,
+    initialBulletinId: Int? = null,
+    initialMessages: Boolean = false,
+    onInitialRouteResolved: () -> Unit = {},
 ) {
     val authExpiry = LocalAuthExpiry.current
 
-    val retained = rememberRetainedLms(cacheStore, initialCourseId)
+    val fromMessage = source.supportsMessages && (initialMessages || initialBulletinId != null)
+    val retained = rememberRetainedLms(cacheStore, initialCourseId.takeUnless { fromMessage })
     var currentPage by retained::currentPage
+    val webSession = LocalLmsWeb.current
     val lmsScope = rememberCoroutineScope()
     // 子页面切走即销毁：列表位置由 ScrollMemory 恢复，顶栏折叠等 rememberSaveable 状态靠它一起恢复
     val pageStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -490,6 +531,9 @@ fun LmsScreen(
             }
         }
         if (hit != null) entryPage = currentPage
+        if (hit != null && (initialActivityId == null || currentPage is LmsPage.ActivityDetail)) {
+            onInitialRouteResolved()
+        }
         // 活动列表拉取完成才消费意图，避免改变 effect 的 key 取消自己。
         pendingCourseId = null
     }
@@ -501,15 +545,48 @@ fun LmsScreen(
         onFirstUseHintRead()
     }
 
-    // 合并成一个 BackHandler：多个同时启用时后注册的先被调用，拆成两个很容易被顺序坑到
-    /** 从学堂消息打开公告（公告栏或消息里的公告通知）：点开才标已读（新站同一时机），标成功才从本地未读里拿掉。 */
-    fun openBulletin(b: LmsBulletin) {
+    fun openBulletin(b: LmsBulletin, course: LmsCourseSummary, returnPage: LmsPage? = null) {
+        currentPage = LmsPage.BulletinDetail(course, b, returnPage)
         lmsScope.launch {
             if (runCatching { source.markBulletinRead(b) }.getOrDefault(false)) {
                 cache.messages.unreadBulletins = cache.messages.unreadBulletins - if (b.courseId == 0) -b.id else b.id
             }
         }
-        currentPage = LmsPage.BulletinDetail(courseOf(b.courseId, if (b.courseId == 0) "全校公告" else ""), b, LmsPage.Messages)
+    }
+
+    suspend fun findBulletin(id: Int, courseId: Int): LmsBulletin? = try {
+        source.bulletinDetail(id, courseId)?.takeIf { it.id == id && it.courseId == courseId }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
+    LaunchedEffect(retained, source, fromMessage, initialBulletinId, initialCourseId, initialMessages) {
+        val messageKey = "${initialMessages}_${initialBulletinId}_${initialCourseId}"
+        if (!fromMessage || (retained.handledMessage && retained.handledMessageKey == messageKey)) return@LaunchedEffect
+        val id = initialBulletinId.takeUnless { initialMessages }
+        val courseId = initialCourseId ?: 0
+        if (id != null) listPlaceholder = true
+        val detail = if (id != null && id > 0 && courseId >= 0) findBulletin(id, courseId) else null
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if (webSession?.current?.invoke() == false) return@LaunchedEffect
+        if (detail != null) {
+            openBulletin(detail, courseOf(courseId, if (courseId == 0) "全校公告" else "课程公告"))
+            onInitialRouteResolved()
+        } else {
+            if (id != null) {
+                cache.messages.tab = MessagesTab.Bulletins
+                com.xjtu.toolbox.platform.showBriefMessage("未能打开这条公告，请在公告列表中查找")
+            } else if (initialMessages) {
+                cache.messages.tab = MessagesTab.Notifications
+            }
+            currentPage = LmsPage.Messages
+        }
+        entryPage = currentPage
+        listPlaceholder = false
+        retained.handledMessage = true
+        retained.handledMessageKey = messageKey
     }
 
     /** 系统返回与各页顶栏返回同一个去处：带了 returnPage 的回到来处。 */
@@ -612,7 +689,8 @@ fun LmsScreen(
                 // 标题栏返回箭头与系统返回键一致
                 onBack = { goBack() },
                 onActivitySelected = { currentPage = LmsPage.ActivityDetail(page.course, it) },
-                onBulletinSelected = { currentPage = LmsPage.BulletinDetail(page.course, it) },
+                onBulletinSelected = { openBulletin(it, page.course) },
+                onOpenUrl = homeworkOpener(source, { currentPage === page }, onOpenUrl),
                 onAskAgent = onAskAgent,
             )
             is LmsPage.ActivityDetail -> ActivityDetailPage(
@@ -628,7 +706,8 @@ fun LmsScreen(
                 onTopicSelected = { topic -> currentPage = LmsPage.ForumTopicDetail(page.course, page.activity, topic, page) },
                 onOpenActivity = { currentPage = LmsPage.ActivityDetail(page.course, it) },
                 onAskAgent = onAskAgent,
-                onOpenUrl = onOpenUrl,
+                onOpenUrl = homeworkOpener(source, { currentPage === page }, onOpenUrl),
+                sessionCurrent = { currentPage === page && (webSession?.current?.invoke() ?: true) },
                 files = files,
                 onPlayVideo = { request ->
                     currentPage = LmsPage.VideoPlayer(
@@ -643,24 +722,46 @@ fun LmsScreen(
                 course = page.course,
                 activity = page.activity,
                 topic = page.topic,
+                files = files,
                 onBack = { goBack() }
             )
             is LmsPage.BulletinDetail -> BulletinDetailPage(
                 source = source,
                 course = page.course,
                 bulletin = page.bulletin,
+                files = files,
                 onBack = { goBack() }
             )
             LmsPage.Messages -> LmsMessagesPage(
                 source = source,
                 state = cache.messages,
-                onBack = { currentPage = LmsPage.CourseList },
-                onOpenBulletin = ::openBulletin,
+                onBack = { goBack() },
+                onOpenBulletin = { b ->
+                    openBulletin(b, courseOf(b.courseId, if (b.courseId == 0) "全校公告" else ""), LmsPage.Messages)
+                },
                 onOpenNotification = { n ->
                     val course = courseOf(n.courseId, n.courseName)
-                    val bulletin = n.bulletinId?.let { id -> cache.messages.bulletins?.firstOrNull { it.id == id && it.courseId == n.courseId } }
-                    if (bulletin != null) openBulletin(bulletin) else currentPage = when {
-                        n.activityId != null -> LmsPage.ActivityDetail(
+                    val bulletinId = n.bulletinId
+                    if (bulletinId != null) {
+                        val cached = cache.messages.bulletins?.firstOrNull { it.id == bulletinId && it.courseId == n.courseId }
+                        if (cached != null) {
+                            openBulletin(cached, course, LmsPage.Messages)
+                        } else {
+                            lmsScope.launch {
+                                val detail = findBulletin(bulletinId, n.courseId)
+                                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                if (currentPage != LmsPage.Messages || cache.messages.openedNotification != n.id ||
+                                    webSession?.current?.invoke() == false
+                                ) return@launch
+                                if (detail != null) openBulletin(detail, course, LmsPage.Messages)
+                                else {
+                                    cache.messages.tab = MessagesTab.Bulletins
+                                    com.xjtu.toolbox.platform.showBriefMessage("未能打开这条公告，请在公告列表中查找")
+                                }
+                            }
+                        }
+                    } else currentPage = when {
+                        n.courseId > 0 && n.activityId != null -> LmsPage.ActivityDetail(
                             course,
                             LmsActivity(id = n.activityId!!, courseId = n.courseId, type = n.activityType, title = n.title),
                             LmsPage.Messages,
@@ -669,6 +770,7 @@ fun LmsScreen(
                         else -> LmsPage.Messages
                     }
                 },
+                onInitialLoadResolved = { if (initialMessages) onInitialRouteResolved() },
             )
             is LmsPage.VideoPlayer -> { /* handled above */ }
         } }
@@ -765,10 +867,15 @@ internal fun activityTypeVisual(type: LmsActivityType): Pair<ImageVector, Color>
     LmsActivityType.EXAM -> Icons.Default.FactCheck to Color(0xFFD84315)
     LmsActivityType.UNKNOWN -> Icons.AutoMirrored.Filled.HelpOutline to Color(0xFF757575)
 }
-internal fun downloadToast(result: LmsDownloadResult): String = when (result) {
-    LmsDownloadResult.Ok -> "已保存到下载"
+internal fun LmsSource.downloadToast(result: LmsDownloadResult, marked: Boolean = false): String = when (result) {
+    LmsDownloadResult.Ok -> when {
+        chooseDownloadLocation -> if (marked) "批改版已保存到所选位置" else "已保存到所选位置"
+        marked -> "批改版已保存到下载管理"
+        else -> "已保存到下载"
+    }
+    LmsDownloadResult.SavedWithoutRecord -> "文件已保存，但未能写入下载记录"
     LmsDownloadResult.Forbidden -> "活动已结束，学堂已关闭下载"
-    LmsDownloadResult.Failed -> "下载失败"
+    LmsDownloadResult.Failed -> if (marked) "批改版下载失败" else "下载失败"
 }
 
 /** 没有播放器槽位时的说明页（桌面端）。 */

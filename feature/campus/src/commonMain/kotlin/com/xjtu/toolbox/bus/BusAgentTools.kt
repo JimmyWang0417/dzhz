@@ -62,7 +62,7 @@ class BusAgentTools(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return ToolReply.failed(TOOL, e.message)
+            return ToolReply.failed(TOOL, null)
         }
         val from = arg("from")
         val to = arg("to")

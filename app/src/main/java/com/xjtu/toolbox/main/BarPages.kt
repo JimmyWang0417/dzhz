@@ -33,10 +33,8 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.kyant.backdrop.backdrops.LayerBackdrop
-import com.xjtu.toolbox.agent.AgentScreen
 import com.xjtu.toolbox.agent.AndroidAgentHost
-import com.xjtu.toolbox.agent.AndroidPidaiHero
-import com.xjtu.toolbox.agent.AndroidPokeWhisper
+import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.agent.PidaiAppearancePanel
 import com.xjtu.toolbox.agent.rememberAndroidAgentImagePicker
 import com.xjtu.toolbox.auth.AppLoginState
@@ -78,24 +76,19 @@ internal fun AndroidAgentScreen(
     localPromptInbox: com.xjtu.toolbox.agent.AgentPendingPrompt.LocalInbox? = null,
 ) {
     val context = LocalContext.current
-    AgentScreen(
+    MobileAgentScreen(
         // 端装配与端上资源：`:core` 的小岱只认这条缝（见 AgentHost）
         host = remember(demo) { AndroidAgentHost(context, loginState, demo) },
         // 系统相册挑图（`:app` 的适配器）：`:core` 拿不到 ActivityResultLauncher
         imagePicker = rememberAndroidAgentImagePicker(demo),
         voiceInput = com.xjtu.toolbox.agent.rememberAndroidAgentVoiceInput(),
         contentModifier = if (demo == null) com.xjtu.toolbox.agent.rememberAgentDropTarget() else Modifier,
-        // 小岱形象那三块（首屏问候头、戳一下的回应气泡、形象选择）认 `ProactiveBubbleHost` / 形象设置 / `PidaiPokes`
-        hero = { title, facts, now -> AndroidPidaiHero(title, facts, now) },
-        pokeWhisper = { AndroidPokeWhisper(it) },
+        heroLine = ProactiveBubbleHost.heroLine, heroPokes = ProactiveBubbleHost.heroPokes,
         appearanceSection = if (demo == null) ({ PidaiAppearancePanel() }) else null,
         pushPreferences = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiPushPreferences() }) else null,
         extraBottomPadding = extraBottomPadding,
         scrollBehavior = scrollBehavior,
-        onTitleChange = header.onTitleChange,
-        onActionsChange = header.onActionsChange,
-        onNavIconChange = header.onNavIconChange,
-        overlays = header.overlays,
+        header = header,
         onNavigate = onNavigate,
         contentTopPadding = contentTopPadding,
         localPromptInbox = localPromptInbox,

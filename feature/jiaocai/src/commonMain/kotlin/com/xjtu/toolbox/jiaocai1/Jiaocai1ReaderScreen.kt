@@ -123,6 +123,10 @@ fun Jiaocai1ReaderScreen(
     vm.bind(ssno, fallbackTitle)
     Jiaocai1UsageNotice(onDecline = onBack)
 
+    vm.progressWarning?.let { warning ->
+        LaunchedEffect(vm, warning) { com.xjtu.toolbox.platform.showBriefMessage(warning) }
+    }
+
     if (vm.authExpired) {
         LaunchedEffect(ssno) {
             vm.authExpired = false

@@ -179,6 +179,29 @@ fun DownloadManagerScreen(
         fileRefreshes.trySend(Unit)
     }
 
+    var playRequest by remember(host, accountId) { mutableStateOf<DownloadTask?>(null) }
+    val visible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val play by androidx.compose.runtime.rememberUpdatedState(onPlayTask)
+    LaunchedEffect(host, accountId, playRequest, visible.value) {
+        val selected = playRequest ?: return@LaunchedEffect
+        try {
+            if (host == null || !visible.value) return@LaunchedEffect
+            val verified = host.playbackTask(selected)
+            if (!visible.value || playRequest !== selected) return@LaunchedEffect
+            if (verified != null) play?.invoke(verified)
+            else {
+                notice = "回放文件不可用，请检查下载记录"
+                loadTasks()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            notice = DOWNLOAD_STORAGE_ERROR
+        } finally {
+            if (playRequest === selected) playRequest = null
+        }
+    }
+
     LaunchedEffect(taskRefreshes) {
         if (host == null || taskRefreshes == null) return@LaunchedEffect
         taskRefreshes.trySend(Unit)
@@ -495,7 +518,7 @@ fun DownloadManagerScreen(
                                         runTaskAction { host.resumeDownload(task.id) }
                                     },
                                     onLongPress = { if (!isDeleting) askDelete() },
-                                    onPlay = onPlayTask?.let { play -> { play(task) } },
+                                    onPlay = onPlayTask?.let { { if (playRequest == null) playRequest = task } },
                                 )
                             }
                         }

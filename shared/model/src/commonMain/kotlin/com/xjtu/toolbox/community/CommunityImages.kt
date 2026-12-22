@@ -7,8 +7,11 @@ fun communityImageMarkdown(url: String): String {
     return "\n![图片](<${value}>)\n"
 }
 
-private val MD_IMAGE_REGEX = Regex("""!\[[^\]]*]\(\s*<?(https?://[^)\s>]+)>?(?:\s+["'][^"']*["'])?\s*\)""")
-private val HTML_IMG_REGEX = Regex("""<img\b[^>]*\bsrc\s*=\s*["'](https?://[^"'\s>]+)["']""", RegexOption.IGNORE_CASE)
+// The editor emits angle-delimited URLs, where parentheses are part of the filename.
+private const val MD_IMAGE = """!\[[^\]]*]\(\s*(?:<(https?://[^\s<>]+)>|(https?://[^)\s>]+))(?:\s+["'][^"']*["'])?\s*\)"""
+private const val HTML_IMG = """<img\b[^>]*?\ssrc\s*=\s*["'](https?://[^"'\s>]+)["']"""
+private val IMAGE_REGEX = Regex("$MD_IMAGE|$HTML_IMG", RegexOption.IGNORE_CASE)
+private val MD_IMAGE_REGEX = Regex(MD_IMAGE, RegexOption.IGNORE_CASE)
 
 /** 从帖子 Markdown 正文提取图片 URL（跳过代码块，按出现顺序去重）。 */
 fun communityImageUrls(markdown: String): List<String> {
@@ -22,8 +25,9 @@ fun communityImageUrls(markdown: String): List<String> {
             continue
         }
         if (fenced) continue
-        MD_IMAGE_REGEX.findAll(line).forEach { m -> result += m.groupValues[1] }
-        HTML_IMG_REGEX.findAll(line).forEach { m -> result += m.groupValues[1] }
+        IMAGE_REGEX.findAll(line).forEach { match ->
+            result += match.groupValues.drop(1).first { it.isNotEmpty() }
+        }
     }
     return result.toList()
 }

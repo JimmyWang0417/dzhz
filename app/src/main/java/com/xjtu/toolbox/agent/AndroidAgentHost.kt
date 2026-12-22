@@ -81,11 +81,14 @@ internal class AndroidAgentHost(
             // 各 feature 自带的工具（只实现 :shared:model 的 AgentTools），在入口这里并进来
             extras = listOfNotNull(
                 com.xjtu.toolbox.inbox.SelfTodoAgentTools,
-                com.xjtu.toolbox.campusmap.CampusMapAgentTools(locate = { AgentLocation.current(context) }),
                 PidaiTaskAgentTools,
                 CommunityPostAgentTools,
-                com.xjtu.toolbox.bus.BusAgentTools(com.xjtu.toolbox.bus.appBusApi),
-                loginState.sessionManager?.let { com.xjtu.toolbox.degree.DegreeAgentTools(com.xjtu.toolbox.degree.appDegreeSource(context, it)) },
+                *mobileAgentModules(
+                    com.xjtu.toolbox.bus.appBusApi,
+                    loginState.sessionManager?.let { com.xjtu.toolbox.degree.appDegreeSource(context, it) },
+                    accountId, captureSession(),
+                    locate = { AgentLocation.current(context) },
+                ).toTypedArray(),
                 config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it, localFetch = wechat::readArticle) },
                 wechat,
                 // 已启用且允许小岱调用的插件工具；定义来自 plugin.json，不加载 dex
@@ -98,12 +101,27 @@ internal class AndroidAgentHost(
 
     override val supportsMcp get() = demo == null
     override fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools =
-        com.xjtu.toolbox.agent.McpAgentTools(config, confirm)
+        if (mcpConfigIsCurrent(config)) {
+            com.xjtu.toolbox.agent.McpAgentTools(config, confirm, active = { mcpConfigIsCurrent(config) })
+        } else AgentTools.None
     override suspend fun testMcp(config: AgentConfig): String =
         com.xjtu.toolbox.dev.DemoOptions.normalOperation {
-            com.xjtu.toolbox.agent.McpAgentTools(config, confirm = { _, _, _ -> false }).testConnection()
+            com.xjtu.toolbox.agent.McpAgentTools(
+                config,
+                confirm = { _, _, _ -> false },
+                active = { mcpConfigIsCurrent() },
+            ).testConnection()
                 .also { com.xjtu.toolbox.auth.checkSessionGuard() }
         }
+
+    private fun mcpConfigIsCurrent(expected: AgentConfig? = null): Boolean = runCatching {
+        if (demo != null) return false
+        com.xjtu.toolbox.auth.checkSessionGuard()
+        val saved = configStore.load()
+        expected == null || (saved.mcpEnabled == expected.mcpEnabled &&
+            saved.mcpEndpoint.trim() == expected.mcpEndpoint.trim() &&
+            saved.mcpToken.trim() == expected.mcpToken.trim())
+    }.getOrDefault(false)
 
     /** 「我的」学生资料工具：公开字段直接读，个人级每次确认，敏感级不返回（#721）。 */
     override fun studentInfoTools(config: AgentConfig, confirm: suspend (fields: List<String>) -> Boolean): AgentTools =
@@ -185,25 +203,10 @@ internal class AndroidAgentHost(
         else -> java.util.Calendar.SUNDAY
     }
 
-    /** `app_setting` 只认这几项：改名/新增都要两边一起动（工具表的 enum 与这里）。 */
-    private val writableSettingKeys = listOf(
-        "dark_mode", "dynamic_color", "nav_bar_style", "show_quick_actions",
-        "default_tab", "network_mode",
-        "update_channel", "update_track", "receive_preview_updates",
-    )
-
     override fun readAppSettings(): String {
         val cs = CredentialStore(context)
         return buildString {
-            append("当前应用设置：\n")
-            append("• dark_mode（深色模式）：${cs.darkMode}　可选 system/light/dark\n")
-            append("• dynamic_color（跟随系统取色）：${cs.dynamicColor}　可选 true/false\n")
-            append("• nav_bar_style（界面风格）：${cs.navBarStyle}　可选 floating（玻璃，默认）/classic（经典，不透明、更省电）\n")
-            append("• show_quick_actions（首页常用功能）：${cs.showQuickActions}　可选 true/false\n")
-            append("• default_tab（启动页）：${cs.defaultTab}　可选当前底栏上的格子 ${cs.bottomTabs.joinToString("/")}（底栏组成在 设置 → 外观 → 底栏 里改）\n")
-            append("• network_mode（网络模式）：${cs.networkMode}　可选 auto/direct/vpn\n")
-            // 账号类型按学校登记的身份自动识别（AccountTypeDetection），不是能改的设置
-            append("• 账号类型（只读，按学校登记的身份自动识别）：${loginState.accountType.displayName}\n")
+            append(AgentAppSettings(com.xjtu.toolbox.settings.SettingsStore(), loginState.accountType).read())
             append("• update_channel（下载线路）：${cs.updateChannel}（${com.xjtu.toolbox.update.AppUpdater.channelLabel(cs.updateChannel)}）　可选 ${com.xjtu.toolbox.update.AppUpdater.channelKeys.joinToString("/")}\n")
             if (com.xjtu.toolbox.BuildConfig.IS_DEV_APP) {
                 append("• update_track（更新版本类型，只读）：dev（开发版，独立应用「岱宗盒子 Dev」固定接收开发版）")
@@ -216,48 +219,7 @@ internal class AndroidAgentHost(
     override fun writeAppSetting(key: String, value: String): String {
         val cs = CredentialStore(context)
         return when (key.trim()) {
-            "dark_mode" -> {
-                val v = value.trim().lowercase()
-                if (v !in listOf("system", "light", "dark")) ToolReply.badValue("dark_mode", "system/light/dark")
-                else {
-                    cs.darkMode = v
-                    "已将深色模式设为 $v（已即时生效）。"
-                }
-            }
-            "dynamic_color" -> {
-                val b = agentParseBoolSetting(value) ?: return ToolReply.badValue("dynamic_color", "true/false")
-                cs.dynamicColor = b
-                "已${if (b) "开启" else "关闭"}跟随系统取色（已即时生效）。"
-            }
-            "nav_bar_style" -> {
-                val v = when (value.trim().lowercase()) {
-                    "floating", "悬浮", "悬浮胶囊", "玻璃", "液态玻璃" -> CredentialStore.NAV_STYLE_FLOATING
-                    "classic", "经典", "经典底栏", "不透明" -> CredentialStore.NAV_STYLE_CLASSIC
-                    else -> return ToolReply.badValue("nav_bar_style", "floating/classic")
-                }
-                cs.navBarStyle = v
-                "已将界面风格设为 $v（已即时生效）。"
-            }
-            "show_quick_actions" -> {
-                val b = agentParseBoolSetting(value) ?: return ToolReply.badValue("show_quick_actions", "true/false")
-                cs.showQuickActions = b
-                "已${if (b) "显示" else "隐藏"}首页常用功能（已即时生效）。"
-            }
-            "default_tab" -> {
-                val v = value.trim().uppercase()
-                if (v !in cs.bottomTabs) ToolReply.badValue("default_tab", cs.bottomTabs.joinToString("/"))
-                else { cs.defaultTab = v; "已将启动页设为 $v（下次冷启动生效）。" }
-            }
-            "network_mode" -> {
-                val v = when (value.trim().lowercase()) {
-                    "auto", "自动", "自动检测" -> CredentialStore.NETWORK_AUTO
-                    "direct", "直连", "强制直连" -> CredentialStore.NETWORK_DIRECT
-                    "vpn", "webvpn", "强制 webvpn" -> CredentialStore.NETWORK_VPN
-                    else -> return ToolReply.badValue("network_mode", "auto/direct/vpn")
-                }
-                cs.networkMode = v
-                "已将网络模式设为 $v。"
-            }
+            in AgentAppSettings.keys -> AgentAppSettings(com.xjtu.toolbox.settings.SettingsStore(), loginState.accountType).write(key, value)
             "update_channel" -> {
                 val raw = value.trim().lowercase()
                 val accepted = com.xjtu.toolbox.update.AppUpdater.channelKeys + listOf("stable", "beta")
@@ -289,7 +251,7 @@ internal class AndroidAgentHost(
                 cs.updateTrack = if (b) com.xjtu.toolbox.update.UpdateTrack.BETA else com.xjtu.toolbox.update.UpdateTrack.STABLE
                 "已将更新版本类型设为 ${cs.updateTrack.label}。"
             }
-            else -> ToolReply.badValue("key", writableSettingKeys.joinToString("/"))
+            else -> ToolReply.badValue("key", appSettingKeys.joinToString("/"))
         }
     }
 
@@ -444,7 +406,7 @@ private const val AGENT_IMAGE_DIR = "agent_images"
 
 private const val AGENT_IMAGE_TAG = "AgentVision"
 
-private fun agentImageDir(context: Context, suffix: String = AccountContext.safeSuffix()): File =
+internal fun agentImageDir(context: Context, suffix: String = AccountContext.safeSuffix()): File =
     File(context.filesDir, "$AGENT_IMAGE_DIR$suffix")
         .apply { mkdirs() }
 
@@ -561,23 +523,12 @@ private object AndroidWelcomeFactsLoader {
 
     fun load(ctx: Context, now: java.time.LocalDateTime = java.time.LocalDateTime.now(com.xjtu.toolbox.util.CampusZoneId)): WelcomeFacts = runCatching {
         val today = now.toLocalDate()
-        val cache = DataCache(ctx)
-        // 与桌面小组件同一口径：教务课 + 自建日程
         val agenda = com.xjtu.toolbox.schedule.LocalAgenda.load(ctx)
-        fun on(date: java.time.LocalDate): List<com.xjtu.toolbox.schedule.CourseItem> =
-            if (agenda?.start == null) emptyList()
-            else agenda.coursesOn(date.toKx()).distinctBy { Triple(it.courseName, it.startSection, it.location) }
-        // 按真实钟点比（自建日程有自己的分钟级时间，不能只看节次）
-        val nowMinute = now.hour * 60 + now.minute
-        val summer = com.xjtu.toolbox.schedule.XjtuTime.isSummerTime(today.monthValue)
-        val todayCourses = on(today)
-        val upcoming = todayCourses.filter { c -> c.clockMinutes(summer).first > nowMinute }
         val prefs = com.xjtu.toolbox.card.CampusCardCache.cardPrefs(ctx)
-        WelcomeFacts(
+        localWelcomeFacts(
+            now = now.toKx(),
+            agenda = agenda,
             chatter = ChatterFactsLoader.load(ctx, today, agenda),
-            nextToday = upcoming.firstOrNull(),
-            todayLeft = upcoming.size,
-            tomorrow = on(today.plusDays(1)),
             exam = com.xjtu.toolbox.schedule.cachedNextExam(DataCache(ctx)),
             balance = prefs.getFloat("card_balance_cache", -1f),
             todaySpend = prefs.todayCardFloat("card_today_spend_cache"),

@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.agent.AgentAnthropicFormat
+import com.xjtu.toolbox.agent.AgentConfig
+import com.xjtu.toolbox.agent.AgentResponsesFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -30,28 +33,37 @@ class NoticePresentation private constructor(
     }
 }
 
-/** A restricted Chat Completions request. This path has no profile, history or tool inputs. */
+/** Only the selected wire format and model affect the payload. No profile, history or tools. */
 object NoticeLabelRequest {
     suspend fun labels(
         items: List<Notification>,
-        model: String,
+        config: AgentConfig,
         allowed: () -> Boolean,
-        send: suspend (String) -> String,
+        send: suspend (JsonObject) -> String,
     ): Map<String, String> {
         if (items.isEmpty() || !allowed()) return emptyMap()
         val shown = items.take(NoticePresentation.MAX_SHOWN)
-        val body = buildJsonObject {
-            put("model", model)
-            put("stream", true)
-            putJsonArray("messages") {
-                addJsonObject { put("role", "system"); put("content", NoticeAiTags.INSTRUCTION) }
-                addJsonObject { put("role", "user"); put("content", NoticeAiTags.input(shown)) }
+        val messages = buildJsonArray {
+            addJsonObject { put("role", "system"); put("content", NoticeAiTags.INSTRUCTION) }
+            addJsonObject { put("role", "user"); put("content", NoticeAiTags.input(shown)) }
+        }
+        val format = AgentConfig(provider = config.provider, model = config.effectiveModel,
+            apiFormat = config.effectiveApiFormat, thinkingEnabled = false)
+        val body = when (format.effectiveApiFormat) {
+            AgentConfig.API_RESPONSES -> AgentResponsesFormat.request(format, messages, null)
+            AgentConfig.API_ANTHROPIC -> AgentAnthropicFormat.request(
+                format, messages, emptyList(), emptyList(), serverSearch = false, allowTools = false,
+            )
+            else -> buildJsonObject {
+                put("model", format.effectiveModel)
+                put("stream", true)
+                put("messages", messages)
             }
         }
         return try {
             val raw = withTimeoutOrNull(20_000L) {
                 currentCoroutineContext().ensureActive()
-                if (allowed()) send(body.toString()) else null
+                if (allowed()) send(body) else null
             } ?: return emptyMap()
             currentCoroutineContext().ensureActive()
             if (!allowed()) emptyMap() else NoticeAiTags.parse(Json.parseToJsonElement(raw).jsonObject, shown)

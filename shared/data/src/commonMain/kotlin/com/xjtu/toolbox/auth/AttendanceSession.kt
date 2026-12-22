@@ -13,7 +13,7 @@ import okhttp3.Request
 import okhttp3.Response
 
 /** 考勤（`kq.xjtu.edu.cn`）的站点会话。 */
-class AttendanceSession : CasSiteSession("new_attendance", "考勤", mustUseWebVpn = true) {
+class AttendanceSession : CasSiteSession("new_attendance", "考勤", mustUseWebVpn = LoginType.ATTENDANCE.followsNetworkByDefault) {
 
     /** 当前账号所属的考勤站点根地址（本科 bk-kq / 研究生 yjs-kq），登录成功时写入。原始域名，不含网关。 */
     fun baseUrl(): String =

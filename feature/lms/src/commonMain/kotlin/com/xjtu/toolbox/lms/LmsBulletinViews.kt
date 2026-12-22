@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Group
@@ -142,6 +143,7 @@ internal fun BulletinDetailPage(
     source: LmsSource,
     course: LmsCourseSummary,
     bulletin: LmsBulletin,
+    files: com.xjtu.toolbox.media.DownloadedFilesHost?,
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -213,7 +215,8 @@ internal fun BulletinDetailPage(
                         SectionHeader("附件 (${bulletin.uploads.size})")
                     }
                     items(bulletin.uploads, key = { it.id }) { upload ->
-                        var isDownloading by remember { mutableStateOf(false) }
+                        val attachment = rememberLmsAttachment(upload, files.takeIf { source.supportsDownload })
+                        var isDownloading by remember(attachment) { mutableStateOf(false) }
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -252,28 +255,40 @@ internal fun BulletinDetailPage(
                                 if (source.supportsDownload) Spacer(Modifier.width(8.dp))
                                 if (source.supportsDownload) Button(
                                     onClick = {
-                                        if (isDownloading) return@Button
+                                        if (isDownloading || !attachment.ready) return@Button
                                         isDownloading = true
                                         scope.launch {
                                             try {
+                                                if (attachment.saved) {
+                                                    if (!attachment.open()) showBriefMessage("文件已移除或无法读取")
+                                                    return@launch
+                                                }
                                                 val res = source.saveDownload(
                                                     LmsDownloadJob(name = upload.name, mimeType = upload.type, folder = "", upload = upload)
                                                 )
-                                                showBriefMessage(downloadToast(res))
+                                                if (res == LmsDownloadResult.Ok) attachment.refresh()
+                                                showBriefMessage(source.downloadToast(res))
+                                            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                                                throw cancel
                                             } catch (e: Exception) {
-                                                showBriefMessage("下载出错：${e.message}")
+                                                showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(e, if (attachment.saved) "打开" else "下载"))
                                             } finally {
                                                 isDownloading = false
                                             }
                                         }
                                     },
-                                    enabled = !isDownloading,
+                                    enabled = !isDownloading && attachment.ready,
                                     colors = com.xjtu.toolbox.ui.components.appTonalButtonColors(),
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Download, null, modifier = Modifier.size(16.dp))
+                                        Icon(if (attachment.saved) Icons.Default.OpenInNew else Icons.Default.Download, null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text(if (isDownloading) "保存中" else "下载")
+                                        Text(when {
+                                            !attachment.ready -> "查询中"
+                                            attachment.saved -> if (isDownloading) "打开中" else "打开"
+                                            isDownloading -> "保存中"
+                                            else -> "下载"
+                                        })
                                     }
                                 }
                             }

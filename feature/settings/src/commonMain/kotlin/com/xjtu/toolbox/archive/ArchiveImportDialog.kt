@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,24 +43,42 @@ fun ArchiveImportDialog(
     onImport: (ArchiveImportMode) -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    mergeOnlySummary: String? = null,
+    rowReplacementSummary: String? = null,
 ) {
     var mirrorStep by remember { mutableStateOf(false) }
     val summary = when {
         note != null -> note
+        mirrorStep && rowReplacementSummary != null -> rowReplacementSummary
+        mergeOnlySummary != null -> mergeOnlySummary
         mirrorStep -> mirrorDiff?.let(ArchiveImportPrompt::mirrorSummary) ?: "正在比对…"
         else -> mergeDiff?.let(ArchiveImportPrompt::mergeSummary) ?: "正在读这份备份…"
     }
     OverlayDialog(
         show = true,
-        title = if (mirrorStep) ArchiveImportPrompt.MIRROR_TITLE else ArchiveImportPrompt.TITLE,
-        summary = summary,
+        title = when {
+            !mirrorStep -> ArchiveImportPrompt.TITLE
+            rowReplacementSummary != null -> "替换匹配的日程"
+            else -> ArchiveImportPrompt.MIRROR_TITLE
+        },
+        summary = summary.takeIf { mergeOnlySummary == null },
         onDismissRequest = onCancel,
         modifier = modifier,
     ) {
         Column(Modifier.fillMaxWidth()) {
+            // Keep both actions reachable even for long lists of display preferences.
+            if (mergeOnlySummary != null) {
+                Text(
+                    text = summary,
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
+                        .padding(bottom = 12.dp).verticalScroll(rememberScrollState()),
+                    style = MiuixTheme.textStyles.body1,
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+            }
             if (mirrorStep && note == null) {
                 Text(
-                    ArchiveImportPrompt.NO_BACKUP,
+                    if (rowReplacementSummary != null) "替换前不会自动备份，原内容将被覆盖。" else ArchiveImportPrompt.NO_BACKUP,
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.error,
                     modifier = Modifier.padding(bottom = 12.dp),
@@ -75,7 +95,11 @@ fun ArchiveImportDialog(
                 if (note == null && diff != null && !diff.quiet) {
                     Spacer(Modifier.width(20.dp))
                     TextButton(
-                        text = if (mirrorStep) ArchiveImportPrompt.MIRROR_CONFIRM else ArchiveImportPrompt.CONFIRM,
+                        text = when {
+                            !mirrorStep -> ArchiveImportPrompt.CONFIRM
+                            rowReplacementSummary != null -> "确认替换"
+                            else -> ArchiveImportPrompt.MIRROR_CONFIRM
+                        },
                         onClick = { onImport(if (mirrorStep) ArchiveImportMode.MIRROR else ArchiveImportMode.MERGE) },
                         enabled = !busy,
                         colors = if (mirrorStep) ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.error)
@@ -84,9 +108,9 @@ fun ArchiveImportDialog(
                     )
                 }
             }
-            if (!mirrorStep && note == null && mergeDiff != null) {
+            if ((mergeOnlySummary == null || rowReplacementSummary != null) && !mirrorStep && note == null && mergeDiff != null) {
                 TextButton(
-                    text = ArchiveImportPrompt.MIRROR_ENTRY,
+                    text = if (rowReplacementSummary != null) "用备份替换匹配日程…" else ArchiveImportPrompt.MIRROR_ENTRY,
                     onClick = {
                         mirrorStep = true
                         onNeedMirror()

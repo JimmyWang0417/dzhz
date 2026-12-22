@@ -2,6 +2,12 @@ package com.xjtu.toolbox.degree
 
 import com.xjtu.toolbox.agent.AgentTools
 import com.xjtu.toolbox.agent.ToolReply
+import com.xjtu.toolbox.auth.StaleSessionOperation
+import com.xjtu.toolbox.auth.checkSessionGuard
+import com.xjtu.toolbox.error.AccountSwitchedFailure
+import com.xjtu.toolbox.error.SessionExpiredFailure
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.safeStringOrNull
 import kotlinx.coroutines.CancellationException
@@ -9,7 +15,19 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
 /** 小岱的 `get_degree_progress`：培养方案树、重算后的进度、没归位的课。只读，不触发教务重新计算。 */
-class DegreeAgentTools(private val source: DegreeSource) : AgentTools {
+class DegreeAgentTools(
+    private val source: DegreeSource,
+    private val current: () -> Boolean = { true },
+    private val confirmations: () -> Map<String, String> = {
+        DegreeConfirmations.load(source is com.xjtu.toolbox.demo.DemoDegreeSource)
+    },
+) : AgentTools {
+    private suspend fun checkOwner() {
+        currentCoroutineContext().ensureActive()
+        checkSessionGuard()
+        if (!current()) throw StaleSessionOperation()
+    }
+
 
     override val toolDefinitions: String = """
         [{"type":"function","function":{"name":"$TOOL",
@@ -30,16 +48,23 @@ class DegreeAgentTools(private val source: DegreeSource) : AgentTools {
         val group = arg("group")
         val planKeyword = arg("plan")
         return try {
-            if (planKeyword != null) otherPlan(planKeyword, arg("grade"), group) else ownPlan(group)
+            checkOwner()
+            val result = if (planKeyword != null) otherPlan(planKeyword, arg("grade"), group) else ownPlan(group)
+            checkOwner()
+            result
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            ToolReply.failed(TOOL, e.message)
+            if (e is AccountSwitchedFailure || e is SessionExpiredFailure) throw e
+            checkOwner()
+            ToolReply.failed(TOOL, null)
         }
     }
 
     private suspend fun ownPlan(group: String?): String {
-        val progress = DegreeBuilder.build(source.fetch(), DegreeConfirmations.load(source is com.xjtu.toolbox.demo.DemoDegreeSource))
+        val raw = source.fetch()
+        checkOwner()
+        val progress = DegreeBuilder.build(raw, confirmations())
         if (group == null) return DegreeAgentJson.overview(progress)
         return DegreeAgentJson.detail(progress, group)
             ?: ToolReply.notFound("group", group, progress.nodes.flatMap { it.flattened }.map { it.name })
@@ -47,7 +72,9 @@ class DegreeAgentTools(private val source: DegreeSource) : AgentTools {
 
     private suspend fun otherPlan(keyword: String, grade: String?, group: String?): String {
         val year = grade ?: source.fetch().grade.orEmpty()
+        checkOwner()
         val page = source.searchPlans(keyword, year)
+        checkOwner()
         val plan = page.plans.singleOrNull()
             ?: page.plans.firstOrNull { it.name.contains(keyword) && page.plans.size == 1 }
             ?: return when {

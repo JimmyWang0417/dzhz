@@ -24,8 +24,17 @@ object DegreeConfirmations {
         AccountContext.suffixFor(com.xjtu.toolbox.account.DEMO_ACCOUNT_ID)
     } else AccountContext.safeSuffix())
 
-    fun load(demo: Boolean = false): Map<String, String> = runCatching {
-        AppJson.parseToJsonElement(store(demo).getString(KEY) ?: "{}").jsonObject
+    fun load(demo: Boolean = false): Map<String, String> = decode { store(demo).getString(KEY) }
+
+    /** 工具查询可能跨越切号，读取发起时绑定的账号，不依赖全局活动账号。 */
+    fun loadForAccount(accountId: String): Map<String, String> {
+        // 上游历史后缀把非字母数字字符折叠为下划线，此时不能确认归属。
+        if (accountId.isBlank() || accountId.any { it !in '0'..'9' && it !in 'A'..'Z' && it !in 'a'..'z' }) return emptyMap()
+        return decode { keyValueStore("degree" + AccountContext.suffixFor(accountId)).getString(KEY) }
+    }
+
+    private fun decode(read: () -> String?): Map<String, String> = runCatching {
+        AppJson.parseToJsonElement(read() ?: "{}").jsonObject
             .mapNotNull { (k, v) -> v.safeStringOrNull()?.let { k to it } }.toMap()
     }.getOrDefault(emptyMap())
 

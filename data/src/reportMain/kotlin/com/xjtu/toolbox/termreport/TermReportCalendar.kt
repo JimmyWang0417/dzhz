@@ -93,19 +93,23 @@ class TermReportCalendar(
 
     suspend fun status(today: LocalDate, history: Boolean): TermStatus {
         val all = knownTerms()
-        val current = all.firstOrNull { today >= it.startDate && today <= it.endDate }
-        val ended = all.filter { it.endDate < today }.maxByOrNull { it.start }
-        val allEnded = if (history) {
-            knownTermsWithHistory(all).filter { it.endDate < today && it.code >= HISTORY_FLOOR && !it.code.endsWith("-3") }
-        } else {
-            all.filter { it.endDate < today }
-        }.sortedByDescending { it.start }
-        return TermStatus(
-            ended = ended,
-            current = current?.let { it to ((today.toEpochDays() - it.startDate.toEpochDays()) / 7 + 1).toInt() },
-            allEnded = allEnded,
-        )
+        val candidates = if (history) {
+            knownTermsWithHistory(all).filter { it.code >= HISTORY_FLOOR && !it.code.endsWith("-3") }
+        } else all
+        return reportStatusFor(today, all, candidates)
     }
+}
+
+/** 首页本地预览和校历刷新共用学期结束日与周次判定。历史列表不改变首页的最近学期。 */
+internal fun reportStatusFor(
+    today: LocalDate, terms: List<KnownTerm>, candidates: List<KnownTerm> = terms,
+): TermStatus {
+    val current = terms.firstOrNull { today >= it.startDate && today <= it.endDate }
+    return TermStatus(
+        ended = terms.filter { it.endDate < today }.maxByOrNull { it.start },
+        current = current?.let { it to ((today.toEpochDays() - it.startDate.toEpochDays()) / 7 + 1).toInt() },
+        allEnded = candidates.filter { it.endDate < today }.sortedByDescending { it.start },
+    )
 }
 
 /** 学期码 → 中文名：「2025-2026-2」→「2025-2026学年第二学期」。 */

@@ -34,6 +34,7 @@ import platform.posix.memcpy
 object Host {
     lateinit var directory: String
     lateinit var databaseDirectory: String
+    val windowCornerRadiusPx = androidx.compose.runtime.mutableFloatStateOf(0f)
     val brandColor = androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.Color?>(null)
     private val outgoingLock = SynchronizedObject()
     private val outgoing = ArrayDeque<Pair<Int, ByteArray>>()
@@ -65,9 +66,21 @@ object Host {
 
     // Before initial restoration the destination identity is unknown. Subsequent intents
     // belong only to the account generation at receipt, including while the vault is locked.
-    class Intent(val shared: Boolean, val text: String, val epoch: Long?)
-    var restored = false
-    private val intents = kotlinx.coroutines.channels.Channel<Intent>(capacity = 8)
+    class Intent(val shared: Boolean, val text: String, val generation: Long)
+    internal val launches = LaunchSession { AccountContext.switchEpoch }
+    private val intents = kotlinx.coroutines.channels.Channel<Intent>(
+        capacity = com.xjtu.toolbox.agent.AgentShareStore.MAX_ITEMS,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+    )
+
+    fun acceptLaunch(generation: Long, shared: Boolean, value: String) {
+        val text = launches.decode(generation) {
+            if (shared) com.xjtu.toolbox.nav.SharedMaterialText.fromRecordsJson(value)
+            else value.takeIf { it.length <= 8192 }
+        } ?: return
+        intents.trySend(Intent(shared, text, generation))
+    }
+
     suspend fun nextIntent() = intents.receive()
 
     // The old controller can still have requests in flight when an Ability is recreated.
@@ -113,9 +126,6 @@ object Host {
         }
     }
 
-    fun observeLocation(id: Int, url: String, raw: String, foreground: Boolean): Boolean =
-        waiting[id]?.takeIf { it.result.isActive }?.browser?.observeLocation(id, url, raw, foreground) == true
-
     fun read(out: CPointer<ByteVar>?, capacity: Int): Int = synchronized(outgoingLock) {
         val bytes = outgoing.firstOrNull()?.second
         if (bytes == null) 0 else {
@@ -126,6 +136,18 @@ object Host {
             bytes.size
         }
     }
+    fun webCanClose(id: Int): Boolean =
+        waiting[id]?.takeIf { it.result.isActive }?.browser?.canCloseFromPage(id) == true
+
+    fun download(id: Int, url: String, name: String, token: String, mime: String): String =
+        waiting[id]?.takeIf { it.result.isActive }?.browser?.download(url, name, token, mime).orEmpty()
+
+    fun observeLocation(id: Int, url: String, raw: String, foreground: Boolean): Boolean =
+        waiting[id]?.takeIf { it.result.isActive }?.browser?.observeLocation(id, url, raw, foreground) == true
+
+    fun takeSession(id: Int, url: String): String =
+        waiting[id]?.takeIf { it.result.isActive }?.browser?.takeSession(url).orEmpty()
+
     fun receive(id: Int, success: Int, value: String) {
         if (id < 0) {
             when (success) {
@@ -136,19 +158,16 @@ object Host {
             }
             return
         }
+        if (id == 0 && success == 51) {
+            windowCornerRadiusPx.floatValue = value.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0f } ?: 0f
+            return
+        }
         if (id == 0 && success == 50) {
             brandColor.value = value.toIntOrNull()?.takeIf { it in 0..0xFFFFFF }
                 ?.let { androidx.compose.ui.graphics.Color(0xFF000000.toInt() or it) }
             return
         }
-        if (id == 0) {
-            // A share is always a draft. Deep links still go through XjtuDeepLink's allowlist.
-            if (value.length <= 8192) {
-                val epoch = if (restored) AccountContext.switchEpoch else null
-                intents.trySend(Intent(success == 2, value, epoch))
-            }
-            return
-        }
+        if (id == 0) return
         if (success >= 10) {
             waiting[id]?.browser?.event(id, success, value)
             return
@@ -169,10 +188,37 @@ fun setHostWakeup(callback: CPointer<CFunction<() -> Unit>>?): Int = Host.setWak
 @CName("DzhzRead")
 fun read(out: CPointer<ByteVar>?, capacity: Int): Int = Host.read(out, capacity)
 
-@CName("DzhzWebLocation")
-fun webLocation(id: Int, url: CPointer<ByteVar>?, raw: CPointer<ByteVar>?, visible: Int): Int = try {
-    if (Host.observeLocation(id, url?.toKString().orEmpty(), raw?.toKString().orEmpty(), visible == 1)) 1 else 0
-} catch (_: Throwable) { 0 }
+@CName("DzhzWebCanClose")
+fun webCanClose(id: Int): Int = if (Host.webCanClose(id)) 1 else 0
+
+@CName("DzhzWebDownload")
+fun webDownload(id: Int, url: CPointer<ByteVar>?, name: CPointer<ByteVar>?, token: CPointer<ByteVar>?,
+                mime: CPointer<ByteVar>?, out: CPointer<ByteVar>?, capacity: Int): Int {
+    if (url == null || name == null || token == null || mime == null || out == null) return 0
+    return try {
+        val bytes = Host.download(id, url.toKString(), name.toKString(), token.toKString(), mime.toKString()).encodeToByteArray()
+        if (bytes.isEmpty() || bytes.size > capacity) return 0
+        bytes.usePinned { memcpy(out, it.addressOf(0), bytes.size.toULong()) }
+        bytes.size
+    } catch (_: Throwable) { 0 }
+}
+
+@CName("DzhzReadSession")
+fun readSession(id: Int, url: CPointer<ByteVar>?, out: CPointer<ByteVar>?, capacity: Int): Int {
+    if (url == null || out == null || capacity <= 0) return 0
+    val bytes = Host.takeSession(id, url.toKString()).encodeToByteArray()
+    if (bytes.isEmpty() || bytes.size > capacity) return 0
+    bytes.usePinned { memcpy(out, it.addressOf(0), bytes.size.toULong()) }
+    bytes.fill(0)
+    return bytes.size
+}
+
+@CName("DzhzLaunch")
+fun acceptLaunch(generation: Long, shared: Int, value: CPointer<ByteVar>?) =
+    Host.acceptLaunch(generation, shared == 1, value?.toKString().orEmpty())
+
+@CName("DzhzLaunchGeneration")
+fun launchGeneration(): Long = Host.launches.generation()
 
 @CName("DzhzReceive")
 fun receive(id: Int, success: Int, value: CPointer<ByteVar>?) = Host.receive(id, success, value?.toKString().orEmpty())
@@ -199,6 +245,11 @@ private fun detachController() {
     Host.detach()
 }
 
+@CName("DzhzWebLocation")
+fun webLocation(id: Int, url: CPointer<ByteVar>?, raw: CPointer<ByteVar>?, visible: Int): Int = try {
+    if (Host.observeLocation(id, url?.toKString().orEmpty(), raw?.toKString().orEmpty(), visible == 1)) 1 else 0
+} catch (_: Throwable) { 0 }
+
 @CName("DzhzBack")
 fun dispatchPhoneBack(): Int = try {
     if (currentBack?.action?.invoke() == true) 1 else 0
@@ -207,11 +258,22 @@ fun dispatchPhoneBack(): Int = try {
     0
 }
 
+@CName("DzhzWebAllowsViewport")
+fun webAllowsViewport(url: CPointer<ByteVar>?): Int = try {
+    val destination = url?.toKString().orEmpty()
+    if (destination.isNotBlank() && !com.xjtu.toolbox.browser.isBrowserAuthHop(destination)) 1 else 0
+} catch (_: Throwable) {
+    0
+}
+
 /** Inspect an in-memory batch preceding the current history entry. */
 @CName("DzhzWebBackSteps")
 fun webBackSteps(history: CPointer<ByteVar>?): Int = try {
-    val entries = Json.parseToJsonElement(history?.toKString().orEmpty()).jsonArray
-    browserBackSteps(entries.size, 1) { (entries[it] as? JsonPrimitive)?.contentOrNull } ?: 0
+    val input = Json.parseToJsonElement(history?.toKString().orEmpty())
+    val request = input as? JsonObject
+    val entries = request?.getValue("entries")?.jsonArray ?: input.jsonArray
+    val steps = request?.getValue("steps")?.jsonPrimitive?.int?.coerceIn(1, 50) ?: 1
+    browserBackSteps(entries.size, steps) { (entries[it] as? JsonPrimitive)?.contentOrNull } ?: 0
 } catch (_: Throwable) {
     0
 }
@@ -280,6 +342,7 @@ fun mainController(env: napi_env, directory: CPointer<ByteVar>?, database: CPoin
         val phoneWindow = remember(window, density) { PhoneWindowInfo(window, density) }
         CompositionLocalProvider(
             LocalWindowInfo provides phoneWindow,
+            com.xjtu.toolbox.platform.LocalWindowCornerRadiusPx provides Host.windowCornerRadiusPx.floatValue,
             LocalSkikoWindow provides remember(rootBack) { PhoneWindow(rootBack) },
         ) {
             com.xjtu.toolbox.main.MobileApplication(

@@ -1,4 +1,6 @@
-from io import BytesIO
+from contextlib import redirect_stdout
+from io import BytesIO, StringIO
+import json
 from server import Handler, PAYLOADS
 
 
@@ -27,9 +29,18 @@ def parse(response, size):
 ids = iter(range(1, 10))
 for size in PAYLOADS:
     for mode in ("fresh", "reuse"):
-        request = f"GET /bench/{mode}/{size} HTTP/1.1\r\nHost: fixture\r\n\r\n".encode()
+        request = (f"GET /bench/{mode}/{size} HTTP/1.1\r\nHost: fixture\r\n"
+                   "Accept: */*\r\nAccept-Encoding: identity\r\n\r\n").encode()
         output = BytesIO()
-        InMemoryHandler(BytesIO(request * 2), ("127.0.0.1", 0), None)
+        log = StringIO()
+        with redirect_stdout(log):
+            InMemoryHandler(BytesIO(request * 2), ("127.0.0.1", 0), None)
+        evidence = [json.loads(line) for line in log.getvalue().splitlines()]
+        assert [row["request"] for row in evidence] == ([1] if mode == "fresh" else [1, 2])
+        for row in evidence:
+            assert row["mode"] == mode and row["bytes"] == size
+            assert row["accept"] == "*/*" and row["accept_encoding"] == "identity"
+            assert row["tls"] is None and row["cipher"] is None
         first, tail = parse(output.getvalue(), size)
         if mode == "fresh":
             assert first[b"Connection"] == b"close"

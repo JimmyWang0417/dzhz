@@ -1,31 +1,20 @@
 package com.xjtu.toolbox.plugin
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import android.util.Log
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.browser.BrowserScreen
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
-import top.yukonga.miuix.kmp.basic.Scaffold
-import com.xjtu.toolbox.ui.glass.toPaddingValues
 
 /**
  * web 插件的那一页：就是盒子自己的内置浏览器，外面套一层「地址准备」。
@@ -54,7 +43,7 @@ internal fun PluginWebScreen(
 
     when (val current = state) {
         // 加载与出错都带顶栏：WebVPN 探活慢的时候也能返回
-        WebState.Loading, is WebState.Error -> WebStatusPage(pluginName, current, onBack)
+        WebState.Loading, is WebState.Error -> PluginWebStatusPage(pluginName, (current as? WebState.Error)?.message, onBack)
 
         is WebState.Ready -> BrowserScreen(
             initialUrl = current.url,
@@ -158,25 +147,6 @@ private data class SiteCookies(
     val hosts: List<String> = emptyList(),
     val accountEpoch: Long = com.xjtu.toolbox.account.AccountContext.switchEpoch,
 )
-
-/** 加载中 / 出错的占位页，带顶栏方便返回。 */
-@Composable
-private fun WebStatusPage(title: String, status: WebState, onBack: () -> Unit) {
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    PageScaffold(
-        title = title,
-        onBack = onBack,
-        scrollBehavior = scrollBehavior,
-    ) { page ->
-        Box(Modifier.fillMaxSize().padding(page.toPaddingValues()), contentAlignment = Alignment.Center) {
-            if (status is WebState.Error) {
-                EmptyState(title = "打不开这个网页", subtitle = status.message)
-            } else {
-                LoadingState(message = "正在打开网页…")
-            }
-        }
-    }
-}
 
 /** 地址准备到哪一步了。 */
 private sealed interface WebState {

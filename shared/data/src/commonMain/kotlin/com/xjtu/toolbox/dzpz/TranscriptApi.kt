@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.dzpz
 
 import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.auth.toOkHttpRequest
+import com.xjtu.toolbox.auth.executeBusinessRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -11,13 +11,7 @@ class TranscriptApi(site: SiteSession, accountEpoch: Long? = null) : TranscriptS
     private val api = TranscriptApiCore(
         getUserId = { site.localToken["user_id"] ?: error("未登录") },
         exchange = { request ->
-            val read = request.form == null
-            site.executeWithReAuth(
-                request.toOkHttpRequest(oneShot = !read),
-                followRedirects = read,
-                accountEpoch = accountEpoch,
-                replayOnAuthFailure = read,
-            )
+            site.executeBusinessRequest(request, readOnly = request.form == null, accountEpoch = accountEpoch)
         },
     )
 

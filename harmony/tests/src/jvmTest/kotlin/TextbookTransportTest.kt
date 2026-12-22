@@ -150,6 +150,62 @@ class TextbookTransportTest {
     }
 
     @Test
+    fun forcedModesSkipTheProbeAndAutomaticModeUsesTheServerVerdict() = runTest {
+        data class Case(val mode: String, val verdict: String?, val viaVpn: Boolean)
+        val cases = listOf(
+            Case(SettingsStore.NETWORK_DIRECT, null, false),
+            Case(SettingsStore.NETWORK_VPN, null, true),
+            Case(SettingsStore.NETWORK_AUTO, """{"code":0,"data":true}""", false),
+            Case(SettingsStore.NETWORK_AUTO, """{"code":0,"data":false}""", true),
+            Case(SettingsStore.NETWORK_AUTO, """{"code":-1}""", false),
+        )
+        val codec = vpnCodec()
+        for ((mode, verdict, viaVpn) in cases) {
+            var probes = 0
+            var entries = 0
+            val owner = CampusSession(
+                Account("fixture", "synthetic"), MfaCoordinator(),
+                CasClient.create(engine = MockEngine { request ->
+                    assertEquals(CampusNetworkCheck.URL, request.url.toString())
+                    assertNull(request.headers["x-id-token"])
+                    probes++
+                    respond(checkNotNull(verdict))
+                }),
+                textbookClientFactory = { useVpn ->
+                    assertEquals(viaVpn, useVpn)
+                    val origins = TextbookOrigins(codec.takeIf { useVpn })
+                    CasClient.create(isolatedOrigins = origins, engine = MockEngine { request ->
+                        assertTrue(request.url.isHttps)
+                        val logical = origins.logical(request.url).toString()
+                        when (logical) {
+                            WebVpnUrl.LOGIN_URL -> respond("", HttpStatusCode.Found,
+                                headersOf(HttpHeaders.Location, codec.toVpnUrl(JiaocaiLogin.ENTRY)))
+                            keyUrl -> respond(publicKey)
+                            JiaocaiLogin.ENTRY -> { entries++; respond("Synthetic landing") }
+                            else -> error("Unexpected fixture request")
+                        }
+                    })
+                },
+                networkMode = { mode },
+            )
+            try {
+                if (mode == SettingsStore.NETWORK_DIRECT) {
+                    assertFailsWith<IOException> {
+                        owner.textbookRequest(CasRequest("${Jiaocai1ApiCore.LEGACY_BASE}/guajie/common?ssno=42"))
+                    }
+                    assertEquals(0, entries)
+                }
+                repeat(2) { owner.loginSite(LoginType.JIAOCAI, interactive = false) }
+                assertTrue(owner.isSiteReady(LoginType.JIAOCAI))
+                assertEquals(if (mode == SettingsStore.NETWORK_AUTO) 1 else 0, probes)
+                assertEquals(if (mode == SettingsStore.NETWORK_VPN || viaVpn || verdict == """{"code":-1}""") 2 else 1, entries)
+            } finally {
+                owner.close()
+            }
+        }
+    }
+
+    @Test
     fun textbookSessionReauthenticatesAReadOnceAndDoesNotUseTheOrdinaryCookieJar() = runTest {
         var logins = 0
         var searches = 0
@@ -175,7 +231,7 @@ class TextbookTransportTest {
                     }
                 })
             },
-            textbookMode = { SettingsStore.NETWORK_DIRECT },
+            networkMode = { SettingsStore.NETWORK_DIRECT },
         )
         try {
             assertFailsWith<IllegalArgumentException> { owner.textbookRequest(CasRequest(loginUrl, form = form)) }
@@ -208,7 +264,7 @@ class TextbookTransportTest {
                     }
                 })
             },
-            textbookMode = { SettingsStore.NETWORK_DIRECT },
+            networkMode = { SettingsStore.NETWORK_DIRECT },
         )
         try {
             val call = async { owner.textbookRequest(CasRequest(search, form = emptyList())) }
@@ -266,6 +322,61 @@ class TextbookTransportTest {
             assertTrue(seen.first().endsWith("?pi=2&zoom=0"))
             assertEquals(setOf("cov001.img", "first-page"), home.resolve("jiaocai1/42").list()!!.toSet())
             pages.evictBook(book.ssno)
+            assertNull(pages.cachedFirstPageBytes(book.ssno))
+        } finally {
+            pages.closePages()
+            home.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun corruptCachedPageIsReplacedAndFreshOpenPrimesTheSameReaderPathAgain() = runTest {
+        val home = Files.createTempDirectory("reader-refresh").toFile()
+        val disk = Jiaocai1PageDisk({ Path(home.absolutePath) }) { 0 }
+        val book = Jiaocai1BookHandle("42", "Test", "signed/",
+            listOf(1..1, 1..0, 1..0, 1..0, 1..0, 1..0, 1..0, 1..0), 0)
+        val page = book.pages.first()
+        val image = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 1, 2, 3, 4, 5, 6)
+        val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val pages = Jiaocai1PageLoaderCore(TextbookImages { url, _, _ ->
+            calls.add(if (url.endsWith("?pi=2&zoom=0")) "prime" else "page")
+            TextbookImage(200, url, image)
+        }, disk) { null }
+        try {
+            disk.write(book.ssno, page.fileName, "bad data".encodeToByteArray(), first = true)
+            assertNull(pages.cachedFirstPageBytes(book.ssno))
+            val requests = List(3) { async { pages.pageBytes(book, page) } }
+            requests.forEach { assertContentEquals(image, it.await()) }
+            assertContentEquals(image, pages.cachedFirstPageBytes(book.ssno))
+            assertEquals(listOf("prime", "page"), calls.toList())
+            pages.evictBook(book.ssno)
+            assertContentEquals(image, pages.pageBytes(book, page))
+            assertEquals(listOf("prime", "page", "prime", "page"), calls.toList())
+        } finally {
+            pages.closePages()
+            home.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun evictCancelsAnInFlightPrefetchBeforeReopening() = runTest {
+        val home = Files.createTempDirectory("reader-prefetch").toFile()
+        val book = Jiaocai1BookHandle("42", "Test", "signed/",
+            listOf(1..1, 1..0, 1..0, 1..0, 1..0, 1..0, 1..0, 1..0), 0)
+        val started = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        val pages = Jiaocai1PageLoaderCore(TextbookImages { url, _, _ ->
+            if (url.endsWith("?pi=2&zoom=0")) TextbookImage(200, url, null)
+            else {
+                started.complete(Unit)
+                try { awaitCancellation() } finally { cancelled.complete(Unit) }
+            }
+        }, Jiaocai1PageDisk({ Path(home.absolutePath) }) { 0 }) { null }
+        try {
+            pages.prefetchWindow(book, 0)
+            started.await()
+            pages.evictBook(book.ssno)
+            cancelled.await()
             assertNull(pages.cachedFirstPageBytes(book.ssno))
         } finally {
             pages.closePages()

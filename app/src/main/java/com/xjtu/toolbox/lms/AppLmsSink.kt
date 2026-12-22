@@ -4,7 +4,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
-import com.xjtu.toolbox.media.replayDownloadStates
 import com.xjtu.toolbox.media.toDownloadItem
 import java.io.OutputStream
 
@@ -22,7 +21,13 @@ class AppLmsSink(context: Context) : LmsDownloadSink {
         mimeType: String,
         folder: String,
         write: suspend (OutputStream) -> LmsDownloadResult,
+    ): LmsDownloadResult = save(LmsDownloadJob(name, mimeType, folder), write)
+
+    override suspend fun save(
+        job: LmsDownloadJob,
+        write: suspend (OutputStream) -> LmsDownloadResult,
     ): LmsDownloadResult {
+        val (name, mimeType, folder) = job
         // 带 `/` 的原类型直接用，否则按扩展名猜。
         val mime = mimeType.takeIf { '/' in it }
             ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
@@ -64,6 +69,7 @@ class AppLmsSink(context: Context) : LmsDownloadSink {
                         savedAt = System.currentTimeMillis(),
                         category = LmsDownloadStore.CATEGORY_LMS,
                         size = written,
+                        lmsUploadName = job.originalUploadName(name),
                     ),
                 )
             } else {
@@ -93,5 +99,5 @@ class AppLmsSink(context: Context) : LmsDownloadSink {
     }
 
     override suspend fun replayDownloadStates(activityId: Int): Map<String, String> =
-        com.xjtu.toolbox.media.AppDownloadManager.getInstance(appContext).getAllTasks().replayDownloadStates(activityId)
+        com.xjtu.toolbox.media.AppDownloadManager.getInstance(appContext).replayDownloadStates(activityId)
 }

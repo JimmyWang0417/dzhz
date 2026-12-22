@@ -147,7 +147,7 @@ internal class Jiaocai1ApiCore(
             ?.let { return it }
         val fallback = legacyReaderBase ?: return null
         return try {
-            parseReader(ssno, get("$fallback/guajie/common?ssno=$ssno&cpage=1&channel=$CHANNEL"))
+            parseReader(ssno, get("$fallback$LEGACY_PATH?ssno=$ssno&cpage=1&channel=$CHANNEL"))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -179,7 +179,9 @@ internal class Jiaocai1ApiCore(
 
         const val HOST = "jiaocai1.lib.xjtu.edu.cn"
         const val BASE = "https://$HOST"
-        const val SEARCH_URL = "$BASE/front/book/search/index"
+        const val SEARCH_PATH = "/front/book/search/index"
+        const val SEARCH_URL = "$BASE$SEARCH_PATH"
+        const val LEGACY_PATH = "/guajie/common"
         const val LEGACY_BASE = "http://$HOST:9088"
 
         /** 图书频道 */

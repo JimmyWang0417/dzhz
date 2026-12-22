@@ -54,7 +54,6 @@ import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import com.xjtu.toolbox.html.HtmlContent
-import com.xjtu.toolbox.media.DownloadedFile
 import com.xjtu.toolbox.media.DownloadedFilesHost
 import com.xjtu.toolbox.media.VideoPlayRequest
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
@@ -84,6 +83,7 @@ internal fun ActivityDetailPage(
      * 没接浏览器那一层的端传 null，那个按钮就不出现。
      */
     onOpenUrl: ((String) -> Unit)? = null,
+    sessionCurrent: () -> Boolean = { true },
     /**
      * 已下载文件的登记表（与「我的-下载管理」同一份）。附件卡据此判断「这份资料是不是已经下过了」：
      * 下过且文件相同就**不再重复下载，点一下直接打开**（走的正是这一端下载管理里那同一条打开路径）。
@@ -170,20 +170,27 @@ internal fun ActivityDetailPage(
 
     // quiet = 手上已有缓存，后台再拉一遍：去网页交完作业回来要看到新状态（#1008）。
     // 静默刷新失败不打断，页面继续显示缓存
-    var detailJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val session by androidx.compose.runtime.rememberUpdatedState(sessionCurrent)
+    val requests = remember(source, cache, activity.id, pageVisible) {
+        LmsDetailRequests(scope) { pageVisible.value && session() }
+    }
     fun loadDetail(quiet: Boolean = false) {
-        if (detailJob?.isActive == true) return
-        detailJob = scope.launch {
-            if (!quiet) isLoading = true
+        requests.load { valid ->
+            isLoading = !quiet
             errorMsg = null
             try {
                 // 详情接口不返回 deadline，得把列表里那条一起传进去（见 LmsApi.mergeBrief）
                 val loaded = source.activityDetail(activity.id, activity)
+                if (!valid()) return@load
                 cache.details[activity.id] = loaded
-                scope.launch(kotlinx.coroutines.Dispatchers.Default) { recordSubmission(loaded, course.name) }
+                scope.launch(kotlinx.coroutines.Dispatchers.Default) {
+                    if (requests.ownsAccount()) recordSubmission(loaded, course.name, requests.account)
+                }
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (!valid()) return@load
                 if (e is com.xjtu.toolbox.error.SessionExpiredFailure) {
                     if (!quiet) authExpiry.onAuthExpired(lmsRoute, onBack)
                 } else {
@@ -191,19 +198,15 @@ internal fun ActivityDetailPage(
                     if (!quiet) errorMsg = com.xjtu.toolbox.error.FriendlyError.of(e, "加载课程详情")
                 }
             } finally {
-                isLoading = false
+                if (valid()) isLoading = false
             }
         }
     }
 
     // 进页面：没缓存就正常加载，有缓存就后台刷新；从别的页面（如学堂网页）回到这里时也刷新一次
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
-    LaunchedEffect(Unit) {
-        var wasVisible = false
-        androidx.compose.runtime.snapshotFlow { pageVisible.value }.collect { visible ->
-            if (visible && !wasVisible) loadDetail(quiet = cache.details[activity.id] != null)
-            wasVisible = visible
-        }
+    androidx.compose.runtime.DisposableEffect(requests, pageVisible.value, sessionCurrent()) {
+        if (pageVisible.value) loadDetail(quiet = cache.details[activity.id] != null)
+        onDispose { requests.cancel() }
     }
 
     // 已结束的直播自己的录播拿不到地址时，往同一时间找：学校重复排课时同一节课有两条直播、录像只挂在其中一条上；
@@ -321,6 +324,9 @@ internal fun ActivityDetailPage(
                     ) {
                         // 基本信息卡
                         item(key = "info") { ActivityInfoCard(d, course.name) }
+                        if (source.supportsLearningRecords &&
+                            (d.type == LmsActivityType.ONLINE_VIDEO || d.type == LmsActivityType.LESSON)
+                        ) item(key = "learning_records") { LmsVideoLearningRecords(source, d) }
 
                         // 正文（HTML 去标签后展示）
                         // 跨模块无法 smart cast（`public API property declared in different module`）：
@@ -421,21 +427,11 @@ internal fun ActivityDetailPage(
                         if (d.type == LmsActivityType.LECTURE_LIVE) {
 
                             // HLS 直播流 — 用视频播放器播放
-                            if (d.liveStreams.isNotEmpty()) {
+                            val dual = LmsLivePlayback.dual(d.title, d.liveStreams, lmsVideoHeaders)
+                            if (dual != null) {
                                 item(key = "live_play_btn") {
-                                    val instrStream = d.liveStreams.find { it.isInstructor }
-                                    val encStream = d.liveStreams.find { it.isEncoder }
                                     Button(
-                                        onClick = {
-                                            onPlayVideo(VideoPlayRequest(
-                                                title = d.title,
-                                                instructorUrl = instrStream?.src,
-                                                encoderUrl = encStream?.src ?: d.liveStreams.first().src,
-                                                isLive = true,
-                                                headers = lmsVideoHeaders,
-                                                startInDual = true,
-                                            ))
-                                        },
+                                        onClick = { onPlayVideo(dual) },
                                         colors = ButtonDefaults.buttonColorsPrimary(),
                                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                                     ) {
@@ -444,18 +440,12 @@ internal fun ActivityDetailPage(
                                         Text("多机位观看直播", color = MiuixTheme.colorScheme.onPrimary)
                                     }
                                 }
-                                // 单独的流列表
-                                // label 可能缺（解析时填空串）、几路同名：按地址认，同一地址只留一路
-                                items(d.liveStreams.distinctBy { it.src }, key = { "stream_${it.src}" }) { stream ->
-                                    LiveStreamCard(stream) {
-                                        onPlayVideo(VideoPlayRequest(
-                                            title = "${d.title} - ${stream.readableLabel}",
-                                            instructorUrl = stream.src.takeIf { stream.isInstructor },
-                                            encoderUrl = stream.src.takeUnless { stream.isInstructor },
-                                            isLive = true,
-                                            headers = lmsVideoHeaders,
-                                        ))
-                                    }
+                            }
+                            // 只有一路时仍可点该机位播放，不为同一地址创建两个播放器。
+                            val streams = d.liveStreams.filter { it.src.isNotBlank() }.distinctBy { it.src.trim() }
+                            items(streams, key = { "stream_${it.src}" }) { stream ->
+                                LiveStreamCard(stream) {
+                                    onPlayVideo(LmsLivePlayback.single(d.title, stream, lmsVideoHeaders))
                                 }
                             }
 
@@ -658,22 +648,20 @@ internal fun UploadCard(
      */
     files: DownloadedFilesHost? = null,
 ) {
+    val attachment = rememberLmsAttachment(upload, files)
+    key(attachment) { UploadCardContent(upload, source, activityClosed, attachment) }
+}
+
+@Composable
+private fun UploadCardContent(
+    upload: LmsUpload, source: LmsSource?, activityClosed: Boolean, attachment: LmsAttachmentState,
+) {
     val isImage = upload.type.startsWith("image", ignoreCase = true)
     var previewBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     var isDownloading by remember { mutableStateOf(false) }
-    // 已经下过的那一份；null = 没下过 / 还不知道
-    var saved by remember(upload.id, upload.name) { mutableStateOf<DownloadedFile?>(null) }
-    // 查过一次就不再查：每次重组都问一遍登记表，滑一下列表就是几十次 IO
-    var lookupDone by remember(upload.id, upload.name) { mutableStateOf(files == null) }
     val scope = rememberCoroutineScope()
     // 预览按两倍屏宽解：放大看得清，又不至于把手机原图整张解进内存
     val previewWidthPx = (androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width * 2).coerceIn(1, 3200)
-
-    LaunchedEffect(upload.id, upload.name, files) {
-        if (files == null) return@LaunchedEffect
-        saved = runCatching { files.findDownloaded(upload.name, upload.size) }.getOrNull()
-        lookupDone = true
-    }
 
     /** 一次点击要做的取数 / 落盘：同一时刻只跑一个，出错弹提示，结束一定放开按钮（不会卡在「下载中」）。 */
     fun runOnce(what: String, block: suspend () -> Unit) {
@@ -693,12 +681,13 @@ internal fun UploadCard(
     }
 
     fun save() = runOnce("下载") {
-        val result = source!!.saveDownload(LmsDownloadJob(name = upload.name, mimeType = upload.type, folder = "", upload = upload))
+        val jobSource = checkNotNull(source)
+        val result = jobSource.saveDownload(LmsDownloadJob(name = upload.name, mimeType = upload.type, folder = "", upload = upload))
         // 刚落盘这一份就记下来：再点一次应当打开它，而不是又下一份 (1)
         if (result == LmsDownloadResult.Ok) {
-            saved = runCatching { files?.findDownloaded(upload.name, upload.size) }.getOrNull()
+            attachment.refresh()
         }
-        showBriefMessage(downloadToast(result))
+        showBriefMessage(jobSource.downloadToast(result))
     }
 
     // 图片预览：全屏、可缩放，底部能直接保存
@@ -706,7 +695,7 @@ internal fun UploadCard(
         UploadImagePreview(
             bitmap = bitmap,
             name = upload.name,
-            canSave = source?.supportsDownload == true && saved == null,
+            canSave = source?.supportsDownload == true && !attachment.saved,
             saving = isDownloading,
             onSave = ::save,
             onDismiss = { previewBitmap = null },
@@ -717,8 +706,11 @@ internal fun UploadCard(
         onClick = {
             // 已经下过：点一下就打开，既不重复下载，也不受「活动已结束，学堂关了下载」影响
             // —— 文件早就在本机了，跟学堂关不关没关系。
-            saved?.let { already ->
-                files?.open(already)
+            if (!attachment.ready) return@Card
+            if (attachment.saved) {
+                runOnce("打开") {
+                    if (!attachment.open()) showBriefMessage("文件已移除或无法读取")
+                }
                 return@Card
             }
             if (activityClosed) {
@@ -748,15 +740,15 @@ internal fun UploadCard(
             Column(Modifier.weight(1f)) {
                 Text(upload.name, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 // 下过的那份写一句「已下载」，比只换个图标更明白：点它是打开，不是再下一份
-                if (saved != null) {
+                if (attachment.saved) {
                     Text("已下载", fontSize = 12.sp, color = Color(0xFF22C55E))
                 } else if (upload.readableSize.isNotEmpty()) {
                     Text(upload.readableSize, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
             }
-            if (isDownloading) {
+            if (isDownloading || !attachment.ready) {
                 CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp)
-            } else if (saved != null) {
+            } else if (attachment.saved) {
                 // 已经下过：图标换成「打开」，点一下就走「我的-下载管理」里那同一条 ACTION_VIEW
                 Icon(Icons.Default.OpenInNew, null, tint = Color(0xFF22C55E))
             } else if (source != null && (if (isImage) source.supportsImagePreview else source.supportsDownload)) {
@@ -766,9 +758,6 @@ internal fun UploadCard(
                     if (isImage) Icons.Default.ZoomIn else Icons.Default.Download,
                     null, tint = MiuixTheme.colorScheme.primary
                 )
-            } else if (!lookupDone) {
-                // 还在查「是不是已经下过」，先转一下，别把下载图标亮出来骗人点
-                CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp)
             }
         }
     }
@@ -905,7 +894,7 @@ private fun OpenOfficialPageButton(
     onOpenUrl: (String) -> Unit,
 ) {
     // 分组作业的 committerId 就在详情里（groupId），只有个人作业才需要问这一次
-    var myUserId by remember(activity.id) { mutableStateOf<Int?>(null) }
+    var myUserId by remember(source, activity.id, activity.submitByGroup) { mutableStateOf<Int?>(null) }
     LaunchedEffect(source, activity.id, activity.submitByGroup) {
         myUserId = if (activity.submitByGroup) null else source.currentUserIdOrNull()
     }
@@ -923,7 +912,10 @@ private fun OpenOfficialPageButton(
 
 /** [LmsSource.currentUserId] 的「取不到就当没有」包装：拼地址这一步失败不该拦住页面。 */
 private suspend fun LmsSource.currentUserIdOrNull(): Int? =
-    runCatching { currentUserId() }.onFailure { Log.w(TAG, "currentUserId failed", it) }.getOrNull()
+    runCatching { currentUserId() }.onFailure {
+        if (it is kotlin.coroutines.cancellation.CancellationException) throw it
+        Log.w(TAG, "currentUserId failed", it)
+    }.getOrNull()
 /** 四舍五入保留一位小数，跨端可用（不依赖 JVM 的 `String.format`）。 */
 private fun formatScore1f(value: Double): String {
     val tenths = (value * 10.0).roundToLong()
@@ -931,7 +923,7 @@ private fun formatScore1f(value: Double): String {
 }
 
 /** 交过的作业记下截止与最后一次提交的时刻，给学期总结用（详情本来就带提交列表，不额外请求）。 */
-private fun recordSubmission(a: LmsActivity, courseName: String) {
+private fun recordSubmission(a: LmsActivity, courseName: String, account: String?) {
     if (a.type != LmsActivityType.HOMEWORK) return
     val submitted = a.submissionList?.list.orEmpty().filter { !it.isDraft }
         .mapNotNull { s -> s.submittedAt?.let(::lmsInstant) }.maxOrNull() ?: return
@@ -940,6 +932,7 @@ private fun recordSubmission(a: LmsActivity, courseName: String) {
         com.xjtu.toolbox.util.LmsSubmitLog.record(
             a.id,
             com.xjtu.toolbox.util.LmsSubmitRecord(courseName, a.title, deadline?.toEpochMilliseconds(), submitted.toEpochMilliseconds()),
+            account = account,
         )
     }
 }
@@ -1038,19 +1031,20 @@ private fun SubmissionCard(
                             onClick = {
                                 downloadingMarked = true
                                 scope.launch {
-                                    val markedName = upload.name.substringBeforeLast('.', upload.name) +
-                                        "_批改版." + upload.name.substringAfterLast('.', "bin")
-                                    val result = jobSource.saveDownload(
-                                        LmsDownloadJob(name = markedName, mimeType = upload.type, folder = "", url = upload.attachmentUrl)
-                                    )
-                                    downloadingMarked = false
-                                    showBriefMessage(
-                                        when (result) {
-                                            LmsDownloadResult.Ok -> "批改版已保存到下载管理"
-                                            LmsDownloadResult.Forbidden -> "活动已结束，学堂已关闭下载"
-                                            LmsDownloadResult.Failed -> "批改版下载失败"
-                                        }
-                                    )
+                                    try {
+                                        val markedName = upload.name.substringBeforeLast('.', upload.name) +
+                                            "_批改版." + upload.name.substringAfterLast('.', "bin")
+                                        val result = jobSource.saveDownload(
+                                            LmsDownloadJob(name = markedName, mimeType = upload.type, folder = "", url = upload.attachmentUrl)
+                                        )
+                                        showBriefMessage(jobSource.downloadToast(result, marked = true))
+                                    } catch (cancel: kotlinx.coroutines.CancellationException) {
+                                        throw cancel
+                                    } catch (_: Exception) {
+                                        showBriefMessage(jobSource.downloadToast(LmsDownloadResult.Failed, marked = true))
+                                    } finally {
+                                        downloadingMarked = false
+                                    }
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()

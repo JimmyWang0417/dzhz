@@ -118,6 +118,19 @@ object ScheduleCards {
         return now.date.atStartOfDayIn(com.xjtu.toolbox.util.CampusTimeZone).toEpochMilliseconds() + next * 60_000L
     }
 
+    /** 小课表只恢复今天的翻页记录。跨日后的第一次点击以今天为起点，再应用方向。 */
+    fun browse(
+        today: LocalDate,
+        savedEpochDay: Long?,
+        delta: Int,
+        readSelection: (todayDay: Int) -> Pair<Int, Int>,
+    ): Pair<Int, Int> {
+        val weekday = today.dayOfWeek.isoDayNumber
+        val (day, offset) = if (savedEpochDay == today.toEpochDays().toLong()) readSelection(weekday)
+            else weekday to 0
+        return shift(day.coerceIn(1, 7), offset.coerceIn(MIN_WEEK_OFFSET, MAX_WEEK_OFFSET), delta)
+    }
+
     fun shift(currentDay: Int, currentOffset: Int, delta: Int): Pair<Int, Int> {
         require(delta in -7..7)
         var nextDay = currentDay + delta

@@ -52,8 +52,7 @@ class LmsLogin(
 
     override fun postLogin(response: CasResponse) {
         val url = casPlainUrl(response.casUrl)
-        // 学堂按语言把 /auth/callback 再重定向到 /en/auth/callback 之类，只认路径结尾
-        val code = url.takeIf { it.host.equals(HOST, ignoreCase = true) && it.casEncodedPath.endsWith(CALLBACK_PATH) }
+        val code = url.takeIf { isCallback(it, strictLocale = false) }
             ?.casParameter("code")
             ?: throw RuntimeException("登录失败：思源学堂没有返回授权码")
         if (url.casParameter("state") != pkce.state) throw RuntimeException("登录失败：思源学堂授权状态不一致")
@@ -80,7 +79,7 @@ class LmsLogin(
         } ?: throw RuntimeException("登录失败：思源学堂没有返回令牌")
 
         val loginRequest = CasRequest(
-            "$BASE_URL/next/api/login",
+            SESSION_URL,
             headers = mapOf("Accept" to "application/json", "Referer" to "$BASE_URL/"),
             json = buildJsonObject { put("access_token", accessToken) }.toString(),
         )
@@ -96,16 +95,30 @@ class LmsLogin(
     }
 
     companion object {
-        const val HOST = "lms-new.xjtu.edu.cn"
+        const val HOST = LMS_SITE_HOST
 
         /** 思源学堂基础地址。 */
-        const val BASE_URL = "https://$HOST"
+        const val BASE_URL = LMS_SITE_URL
+        internal const val COURSES_PATH = "/user/courses"
+        internal const val COURSES_URL = "$BASE_URL$COURSES_PATH"
+        internal val API_HEADERS = mapOf("Referer" to COURSES_URL, "Accept" to "application/json, text/plain, */*")
         const val CLIENT_ID = "lms-web"
         private const val CALLBACK_PATH = "/auth/callback"
         const val REDIRECT_URI = "$BASE_URL$CALLBACK_PATH"
         private const val OIDC = "https://identity1.xjtu.edu.cn/auth/realms/xjtu/protocol/openid-connect"
         const val AUTH_URL = "$OIDC/auth"
         const val TOKEN_URL = "$OIDC/token"
+        internal const val SESSION_URL = "$BASE_URL/next/api/login"
         const val SESSION_HEADER = "x-session-id"
+
+        // The APK checks the callback suffix after navigation. Before issuing a gateway
+        // request only an empty prefix or a single language tag is allowed.
+        private val localePrefix = Regex("/[a-z]{2}(?:-[a-zA-Z]{2})?")
+
+        internal fun isCallback(url: CasUrl, strictLocale: Boolean): Boolean {
+            val path = url.casEncodedPath
+            if (!url.host.equals(HOST, true) || !path.endsWith(CALLBACK_PATH)) return false
+            return !strictLocale || path == CALLBACK_PATH || localePrefix.matches(path.removeSuffix(CALLBACK_PATH))
+        }
     }
 }

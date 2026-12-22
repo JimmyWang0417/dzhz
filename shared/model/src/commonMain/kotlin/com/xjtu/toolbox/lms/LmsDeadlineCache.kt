@@ -1,6 +1,11 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.platform.CollectionRows
+import com.xjtu.toolbox.platform.rowEditorFor
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
@@ -61,16 +66,51 @@ object LmsDeadlineCache {
     fun save(items: List<LmsDue>, account: String): List<LmsDue>? {
         if (items.isEmpty()) return null
         return runCatching {
-            val kv = store(account)
-            kv.withFreshSnapshot {
-                val merged = mergeDue(readItems(kv), items)
-                writeItems(kv, merged)
-                merged
-            }
+            saveTo(store(account), items, Clock.System.now())
         }.onFailure { Log.w(TAG, "作业截止缓存写入失败", it) }.getOrNull()
     }
 
     fun load(account: String): List<LmsDue> = runCatching { readItems(store(account)) }.getOrDefault(emptyList())
+
+    fun find(account: String, courseId: Int, activityId: Int, exam: Boolean): LmsDue? =
+        runCatching { findIn(store(account), courseId, activityId, exam) }.getOrNull()
+
+    internal fun findIn(kv: KeyValueStore, courseId: Int, activityId: Int, exam: Boolean): LmsDue? {
+        val rows = kv.rowEditorFor(KEY)
+        return if (rows == null) readItems(kv).filter { it.key == Triple(courseId, activityId, exam) }
+            .maxByOrNull { it.fetchedAt }
+        else rows.editRows(KEY) {
+            find(emptyList(), CollectionRows.dueId(courseId, activityId, exam))
+                .mapNotNull { runCatching { AppJson.decodeFromJsonElement<LmsDue>(it) }.getOrNull() }
+                .maxByOrNull { it.fetchedAt }
+        }
+    }
+
+    internal fun saveTo(kv: KeyValueStore, items: List<LmsDue>, now: Instant): List<LmsDue> {
+        val rows = kv.rowEditorFor(KEY)
+        if (rows == null) return kv.withFreshSnapshot {
+            val next = mergeDue(readItems(kv), items, now)
+            writeItems(kv, next)
+            next
+        }
+        return rows.editRows(KEY) {
+            val raw = mutableMapOf<LmsDue, JsonElement>()
+            val elements = (get(emptyList()) as? JsonArray).orEmpty()
+            val existing = runCatching {
+                elements.map { element ->
+                    AppJson.decodeFromJsonElement<LmsDue>(element).also { item ->
+                        if (item !in raw) raw[item] = element
+                    }
+                }
+            }.onFailure {
+                raw.clear()
+                Log.w(TAG, "作业截止缓存解析失败", it)
+            }.getOrDefault(emptyList())
+            val next = mergeDue(existing, items, now)
+            put(emptyList(), JsonArray(next.map { raw[it] ?: AppJson.encodeToJsonElement(it) }))
+            next
+        }
+    }
 
     private fun readItems(kv: KeyValueStore): List<LmsDue> {
         return kv.getString(KEY)?.let { decode(it) }.orEmpty()

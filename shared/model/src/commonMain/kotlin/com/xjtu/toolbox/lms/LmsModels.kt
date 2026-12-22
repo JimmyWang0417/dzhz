@@ -245,6 +245,8 @@ data class LmsActivity(
 
 sealed class LmsDownloadResult {
     data object Ok : LmsDownloadResult()
+    /** 系统已完成文件写入，但下载管理没有登记成功。 */
+    data object SavedWithoutRecord : LmsDownloadResult()
     data object Forbidden : LmsDownloadResult()
     data object Failed : LmsDownloadResult()
 }
@@ -394,7 +396,8 @@ fun lmsVideoRequestHeaders(url: String, siteUrl: String = LMS_SITE_URL): Map<Str
 }
 
 /** 思源学堂站点（与登录用的 `LmsLogin.BASE_URL` 同一个）。 */
-const val LMS_SITE_URL = "https://lms-new.xjtu.edu.cn"
+const val LMS_SITE_HOST = "lms-new.xjtu.edu.cn"
+const val LMS_SITE_URL = "https://$LMS_SITE_HOST"
 
 @Serializable
 data class LmsReplayVideo(

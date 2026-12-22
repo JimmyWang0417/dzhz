@@ -54,6 +54,7 @@ fun MobileBrowserToolbar(
     onUseWebVpn: (() -> Unit)?,
     onExternal: () -> Unit,
     onMenuExpandedChange: (Boolean) -> Unit = {},
+    opensOriginalEntry: Boolean = false,
 ) {
     val host = remember(currentUrl, vpn) { browserDisplayHost(currentUrl, vpn) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -129,7 +130,7 @@ fun MobileBrowserToolbar(
                             option("分享", icon = Icons.Default.Share, onClick = onShare)
                             if (onAskAgent != null) option("问小岱", icon = Icons.Default.SmartToy, onClick = onAskAgent)
                             if (onUseWebVpn != null) option("通过 WebVPN 打开", icon = Icons.Default.VpnKey, onClick = onUseWebVpn)
-                            option("在外部浏览器打开", icon = Icons.AutoMirrored.Filled.OpenInNew, onClick = onExternal)
+                            option(if (opensOriginalEntry) OPEN_ORIGINAL else "在外部浏览器打开", icon = Icons.AutoMirrored.Filled.OpenInNew, onClick = onExternal)
                         }
                     }
                 }
@@ -147,4 +148,33 @@ fun MobileBrowserToolbar(
             }
         }
     }
+}
+
+@Composable
+fun BrowserLeaveDialog(show: Boolean, message: String?, stay: () -> Unit, leave: () -> Unit) {
+    top.yukonga.miuix.kmp.overlay.OverlayDialog(
+        show = show, title = "确认离开？", summary = message, onDismissRequest = stay,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            top.yukonga.miuix.kmp.basic.TextButton("留在页面", { stay() }, modifier = Modifier.fillMaxWidth())
+            top.yukonga.miuix.kmp.basic.TextButton("仍要离开", { leave() }, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+private const val OPEN_ORIGINAL = "用系统浏览器打开原入口"
+
+@Composable
+fun MobileBrowserError(
+    message: String,
+    retry: () -> Unit,
+    openOriginal: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    com.xjtu.toolbox.ui.components.ErrorState(
+        message, retry, modifier,
+        secondaryAction = if (openOriginal == null) null else {
+            { top.yukonga.miuix.kmp.basic.Button(onClick = openOriginal) { Text(OPEN_ORIGINAL) } }
+        },
+    )
 }

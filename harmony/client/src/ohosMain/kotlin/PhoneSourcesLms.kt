@@ -2,6 +2,7 @@ package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.lms.*
 import com.xjtu.toolbox.util.*
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /** Authenticated requests go only to the mobile host's LMS origin. The parsers
@@ -46,10 +47,11 @@ internal class PhoneLms(
 
     private suspend fun readResponse(path: String, body: String?) = http.lmsResponse(path, body)
 
-    override suspend fun myCourses() =
-        parseLmsCourses(request(LMS_MY_COURSES_PATH, "")) { error(it) }
+    private val overview = LmsOverview(get = { request(it) }, postJson = ::request, invalid = { error(it) })
 
-    override suspend fun todos() = parseLmsTodos(request(LMS_TODOS_PATH))
+    override suspend fun myCourses() = overview.courses()
+
+    override suspend fun todos() = overview.todos()
 
     private suspend fun <T> courseCatalog(read: suspend (LmsCourseCatalog) -> T): T {
         val version = identity.verify { profileId() }
@@ -87,6 +89,47 @@ internal class PhoneLms(
     override suspend fun activityDetail(activityId: Int, brief: LmsActivity?) =
         readActivity { it.detail(activityId, brief) }
 
+    private suspend fun <S, T> readLearning(
+        create: (suspend (String) -> JsonElement, suspend () -> Int?) -> S,
+        read: suspend (S) -> T,
+    ): T {
+        val version = identity.verify { profileId() }
+        val reader = create({ path ->
+            identity.checkVersion(version)
+            val raw = http.request("$LMS_SITE_URL/$path", null)
+            identity.checkVersion(version)
+            parseLmsValue(raw, expired = { throw Expired() }) { error(it) }
+        }, {
+            identity.checkVersion(version)
+            identity.checkProfile(version, profileId())
+        })
+        return read(reader).also { identity.checkVersion(version) }
+    }
+
+    override val classroom: LmsClassroomSource = object : LmsClassroomSource {
+        override suspend fun rollcallOngoing(courseId: Int) = readLearning(::LmsClassroomApi) { it.rollcallOngoing(courseId) }
+        override suspend fun rollcalls(courseId: Int) = readLearning(::LmsClassroomApi) { it.rollcalls(courseId) }
+        override suspend fun ongoingInteractions(courseId: Int) = readLearning(::LmsClassroomApi) { it.ongoingInteractions(courseId) }
+        override suspend fun interactions(courseId: Int) = readLearning(::LmsClassroomApi) { it.interactions(courseId) }
+    }
+
+    override val studyStats: LmsStudyStatsSource = object : LmsStudyStatsSource {
+        override suspend fun studentStats(courseId: Int) = readLearning(::LmsStudyStatsApi) { it.studentStats(courseId) }
+        override suspend fun myCompleteness(courseId: Int) = readLearning(::LmsStudyStatsApi) { it.myCompleteness(courseId) }
+    }
+
+    override val courseTools: LmsCourseTools = LmsCourseToolsApi { path ->
+        readLearning({ get, _ -> get }) { get -> get(path) }
+    }
+
+    override val supportsLearningRecords = true
+    override suspend fun recentCourses() = readLearning({ get, _ -> LmsLearningRecordsApi(get) }) { it.recentCourses() }
+    override suspend fun coursewareQuizzes(activityId: Int, onlineVideo: Boolean) =
+        readLearning({ get, _ -> LmsLearningRecordsApi(get) }) { it.coursewareQuizzes(activityId, onlineVideo) }
+    override suspend fun quizSubmission(quizId: Int, onlineVideo: Boolean) =
+        readLearning({ get, _ -> LmsLearningRecordsApi(get) }) { it.quizSubmission(quizId, onlineVideo) }
+    override suspend fun unplayedSegments(activityId: Int) = readLearning({ get, _ -> LmsLearningRecordsApi(get) }) { it.unplayedSegments(activityId) }
+
     override val supportsMessages = true
 
     private val messages = LmsMessageApi(
@@ -108,6 +151,10 @@ internal class PhoneLms(
     )
 
     override suspend fun courseBulletins(courseId: Int) = messages.courseBulletins(courseId)
+    override suspend fun bulletinDetail(id: Int, courseId: Int): LmsBulletin? {
+        val version = identity.verify { profileId() }
+        return messages.bulletinDetail(id, courseId).also { identity.checkVersion(version) }
+    }
     override suspend fun orgBulletins(page: Int) = messages.bulletins(true, page)
     override suspend fun allCourseBulletins(page: Int) = messages.bulletins(false, page)
     override suspend fun unreadBulletinIds(org: Boolean) = messages.unreadBulletinIds(org)
@@ -121,6 +168,7 @@ internal class PhoneLms(
     override suspend fun htmlToPlainText(html: String) = com.xjtu.toolbox.lms.htmlToPlainText(html)
 
     override val supportsDownload get() = files != null
+    override val chooseDownloadLocation = true
     override val supportsVideoQueue get() = replayDownloads != null
     override val replayQueueChanges get() = replayDownloads?.manager?.changes
     override suspend fun imageBytes(url: String) = files?.image(url)

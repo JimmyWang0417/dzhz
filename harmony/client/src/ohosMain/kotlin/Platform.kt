@@ -4,6 +4,7 @@ package com.xjtu.toolbox.platform
 
 import com.xjtu.toolbox.harmony.Host
 import com.xjtu.toolbox.harmony.SnapshotTransaction
+import com.xjtu.toolbox.harmony.RowSnapshotStore
 import com.xjtu.toolbox.harmony.snapshot.acquire_snapshot_lock
 import com.xjtu.toolbox.harmony.isPhoneSessionStore
 import com.xjtu.toolbox.harmony.obsoletePhoneCache
@@ -70,11 +71,11 @@ internal fun clearSessionStores() = synchronized(storeRegistry) {
         // LibraryLastSeat holds a lazy reference. Keep mixed namespaces registered
         // so that subsequent sign-outs clear that same object again.
         stores[name]?.clear()
-        if (name != "library_favorites" && name != "agent_page_sessions") stores.remove(name)
+        if (name != "agent_page_sessions") stores.remove(name)
     }
 }
 
-// Only the first controller of this process may reap abandoned exports. A
+// Only the first controller of this process may reap abandoned imports and exports. A
 // second window can be created while a picker still owns the current stage.
 private var firstController = true
 private val abandonedExport = Regex("export-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}[.]part")
@@ -89,7 +90,7 @@ internal fun discardLegacyCampusCaches(directory: String) {
         while (true) {
             val entry = readdir(dir) ?: break
             val file = entry.pointed.d_name.toKString()
-            if (cleanupExports && abandonedExport.matches(file)) {
+            if (cleanupExports && (abandonedExport.matches(file) || com.xjtu.toolbox.harmony.abandonedImport(file))) {
                 unlink("$directory/$file")
                 continue
             }
@@ -114,12 +115,11 @@ internal class FileStore(
     private val path: String? = null,
     private val retainCorrupt: Boolean = false,
     private val requireReadable: Boolean = false,
-) : ProcessSnapshotStore {
+) : RowSnapshotStore {
     // A notice transaction can post to InboxStore. Never hold the file registry
     // while entering that store's monitor: inbox readers acquire them in reverse.
     // Session-only stores keep the registry lock for atomic sign-out.
     private val guard = if (path == null) storeRegistry else SynchronizedObject()
-    private var readFailed = false
     private fun read(strict: Boolean = requireReadable): Map<String, String> {
         if (path == null) return emptyMap()
         val file = fopen(path, "rb") ?: run {
@@ -137,42 +137,55 @@ internal class FileStore(
         } finally { fclose(file) }
     }
     private fun initial(): Map<String, String> = runCatching { read() }.getOrElse {
-        readFailed = requireReadable
-        if (!readFailed && retainCorrupt && path != null) rename(path, "$path.bad")
+        if (requireReadable) throw IllegalStateException("本地办理记录无法读取", it)
+        if (retainCorrupt && path != null) rename(path, "$path.bad")
         emptyMap()
     }
 
-    private fun checkReadable() = check(!readFailed) { "本地办理记录无法读取" }
+    // Routed collection stores only need the old file before migration or for fallback keys.
     private val transaction = SnapshotTransaction(
-        initial(), reload = { read(strict = true) }, persist = ::persist,
+        ::initial, reload = { read(strict = true) }, persist = ::persist,
         acquire = { acquire_snapshot_lock("$path.lock") }, release = { close(it) },
     )
 
+    init {
+        if (!requireReadable) transaction.data
+    }
+
+    override fun <T> withRowCommit(commit: () -> Unit, block: () -> T): T = synchronized(guard) {
+        check(path != null)
+        transaction.withCommit(commit, block)
+    }
+
+    override fun hasPendingChange(key: String) = synchronized(guard) { transaction.hasPendingChange(key) }
+
     override fun <T> withFreshSnapshot(block: () -> T): T = synchronized(guard) {
-        checkReadable()
         if (path == null) block() else transaction.fresh(block)
     }
 
     private fun edit(change: MutableMap<String, String>.() -> Unit) = synchronized(guard) {
-        checkReadable()
         transaction.edit(change)
     }
 
-    private fun persist(next: Map<String, String>) {
-        if (path == null) return
+    private fun persist(next: Map<String, String>, commit: () -> Unit) {
+        if (path == null) return commit()
         val bytes = Json.encodeToString(next).encodeToByteArray()
         require(bytes.size <= 16_777_216)
-        val file = checkNotNull(fopen("$path.new", "wb"))
+        val staged = "$path.new"
+        val file = checkNotNull(fopen(staged, "wb"))
         try {
-            bytes.usePinned { check(fwrite(it.addressOf(0), 1uL, bytes.size.toULong(), file) == bytes.size.toULong()) }
-            check(fflush(file) == 0 && fsync(fileno(file)) == 0)
-        } finally { fclose(file) }
-        check(rename("$path.new", path) == 0)
+            try {
+                bytes.usePinned { check(fwrite(it.addressOf(0), 1uL, bytes.size.toULong(), file) == bytes.size.toULong()) }
+                check(fflush(file) == 0 && fsync(fileno(file)) == 0)
+            } finally { fclose(file) }
+            commit()
+            check(rename(staged, path) == 0)
+        } catch (failure: Throwable) {
+            unlink(staged)
+            throw failure
+        }
     }
-    override fun getString(key: String) = synchronized(guard) {
-        checkReadable()
-        transaction.data[key]
-    }
+    override fun getString(key: String) = synchronized(guard) { transaction.data[key] }
     override fun putString(key: String, value: String?) = edit { if (value == null) remove(key) else put(key, value) }
     override fun getBoolean(key: String, default: Boolean) = getString(key)?.toBooleanStrictOrNull() ?: default
     override fun putBoolean(key: String, value: Boolean) = putString(key, value.toString())
@@ -184,6 +197,16 @@ internal class FileStore(
     override fun contains(key: String) = getString(key) != null
     override fun keys() = synchronized(guard) { transaction.data.keys.toSet() }
     override fun clear() = edit { clear() }
+
+    override fun erasePartition() = synchronized(guard) {
+        if (path == null) transaction.edit { clear() }
+        else transaction.erasePartition {
+            // Keep the lock inode stable across processes. Remove the primary snapshot last.
+            for (file in listOf("$path.new", "$path.bad", path)) {
+                check(unlink(file) == 0 || errno == ENOENT) { "无法移除本地存储" }
+            }
+        }
+    }
 }
 
 internal actual val usesCollectionRows: Boolean get() = true

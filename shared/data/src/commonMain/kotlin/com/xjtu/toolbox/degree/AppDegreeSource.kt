@@ -59,6 +59,8 @@ class AppDegreeSource(
         return JwappApi(site).getGrade(null).degreeGrades()
     }
 
+    suspend fun fetchHome(): DegreeHomeData = withContext(Dispatchers.IO) { core.fetchHome() }
+
     override suspend fun fetch(): DegreeRaw = withContext(Dispatchers.IO) { core.fetch() }
 
     override suspend fun searchPlans(keyword: String, grade: String): DegreePlanPage =

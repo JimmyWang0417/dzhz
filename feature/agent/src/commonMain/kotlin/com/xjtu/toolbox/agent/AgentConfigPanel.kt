@@ -75,8 +75,10 @@ internal fun ConfigPanel(
     var relayWarningDismissed by remember { mutableStateOf(uiPrefs.getBoolean("relay_warning_dismissed", false)) }
 
     // 把面板上的当前值拼成一份配置交出去（写盘由宿主做）
+    // Disposal may flush a pending edit after the active account has changed.
+    val currentOwner = remember { host.captureConfigOwner() }
     fun writeConfig() {
-        onSave(AgentConfig(
+        val edit = AgentConfig(
             provider = provider,
             apiKey = apiKey.trim(),
             model = model.trim(),
@@ -94,7 +96,8 @@ internal fun ConfigPanel(
             persona = persona.trim(),
             voiceInputEnabled = voiceInputEnabled,
             offlineVoice = offlineVoice,
-        ))
+        )
+        host.savePanelConfig(edit, currentOwner)?.let(onSave)
     }
 
     // 防抖保存 + 离开时补存：刚改完名字 / 粘完 API Key 就按返回，没写的那次在离开组合时补上。
@@ -108,6 +111,22 @@ internal fun ConfigPanel(
     var availableModels by remember { mutableStateOf<List<String>>(emptyList()) }
     var fetchingModels by remember { mutableStateOf(false) }
     var fetchError by remember { mutableStateOf<String?>(null) }
+    var modelRequest by remember { mutableStateOf(0L) }
+    fun invalidateModels() {
+        modelRequest++
+        availableModels = emptyList()
+        fetchingModels = false
+        fetchError = null
+    }
+    fun changeEndpoint() {
+        invalidateModels()
+        // The built-in key field belongs to the previous destination. A custom key
+        // section manages its own credentials and is not modified here.
+        if (apiKeySection == null && apiKey.isNotEmpty()) {
+            apiKey = ""
+            fetchError = "服务地址已更改，请重新填写对应的 API Key"
+        }
+    }
     val scope = rememberCoroutineScope()
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
 
@@ -140,9 +159,7 @@ internal fun ConfigPanel(
                                 provider = next
                                 // 接口格式回到新服务商的默认：DeepSeek 选过的 Chat 带到 OpenAI，就不是它的默认 Responses 了
                                 apiFormat = ""
-                                // 上一家拉到的模型列表不适用了
-                                availableModels = emptyList()
-                                fetchError = null
+                                changeEndpoint()
                             }
                             saveNow()
                         }
@@ -174,6 +191,7 @@ internal fun ConfigPanel(
                     if (apiKeySection != null) apiKeySection() else TextField(
                         value = apiKey,
                         onValueChange = {
+                            if (apiKey != it) invalidateModels()
                             apiKey = it
                             scheduleSave()
                         },
@@ -232,16 +250,23 @@ internal fun ConfigPanel(
                                     onClick = {
                                         fetchError = null
                                         fetchingModels = true
+                                        val request = ++modelRequest
                                         val probe = AgentConfig(provider = provider, apiKey = apiKey.trim(),
                                             model = model.trim(), baseUrl = baseUrl.trim())
                                         scope.launch {
                                             try {
-                                                availableModels = host.fetchModels(probe)
+                                                if (!currentOwner() || request != modelRequest) return@launch
+                                                val models = host.fetchModels(probe)
+                                                if (request == modelRequest && currentOwner()) availableModels = models
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e
                                             } catch (e: Exception) {
-                                                fetchError = e.message ?: "拉取失败"
-                                                availableModels = emptyList()
+                                                if (request == modelRequest && currentOwner()) {
+                                                    fetchError = e.message ?: "拉取失败"
+                                                    availableModels = emptyList()
+                                                }
                                             } finally {
-                                                fetchingModels = false
+                                                if (request == modelRequest) fetchingModels = false
                                             }
                                         }
                                     },
@@ -304,6 +329,7 @@ internal fun ConfigPanel(
                         TextField(
                             value = baseUrl,
                             onValueChange = {
+                                if (baseUrl.trim().trimEnd('/') != it.trim().trimEnd('/')) changeEndpoint()
                                 baseUrl = it
                                 scheduleSave()
                             },
@@ -605,4 +631,10 @@ private fun AgentMemorySection(host: AgentHost) {
             }
         }
     }
+}
+
+internal fun AgentHost.captureConfigOwner(): () -> Boolean {
+    val owner = accountId
+    val current = captureSession()
+    return { owner == accountId && current() }
 }

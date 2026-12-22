@@ -1,6 +1,6 @@
 import { liveViewManager } from '@kit.LiveViewKit'
 import { common, WantAgent, wantAgent } from '@kit.AbilityKit'
-import { BusinessError, deviceInfo } from '@kit.BasicServicesKit'
+import { BusinessError, deviceInfo, power } from '@kit.BasicServicesKit'
 import { notificationManager } from '@kit.NotificationKit'
 
 export interface NoticeDestination {
@@ -10,13 +10,13 @@ export interface NoticeDestination {
 }
 
 interface TextNoticeInput {
-  quiet?: boolean
+  quietUntil?: number
   title: string
   detail: string
   expandedText: string
   clickUri: string
-  actionUri: string
-  actionLabel: string
+  actionUri?: string
+  actionLabel?: string
 }
 
 interface ScheduleNoticeInput {
@@ -25,6 +25,8 @@ interface ScheduleNoticeInput {
   expandedText: string
   courseCountdown?: boolean
   countdownLabel: string
+  countdownPresetTitle?: string | null
+  countdownPresetContent?: string | null
   targetAt: number
   expiresAt: number
   clickUri: string
@@ -56,7 +58,11 @@ export class ScheduleNotice {
     if (current !== 'disabled') return current
     try {
       await notificationManager.requestEnableNotification(context)
-    } catch (_) {}
+    } catch (_) {
+      // A dismissed prompt is not an explicit denial. Preserve a grant if the OS already applied it.
+      const after = await this.status(countdown)
+      return countdown && after === 'disabled' ? '' : after
+    }
     return this.status(countdown)
   }
 
@@ -92,28 +98,44 @@ export class ScheduleNotice {
     })
   }
 
+  private launchCode(id: number, uri: string, action: boolean = false): number {
+    let hash = 0x811c9dc5
+    const input = `${id}|${action ? 'action' : 'content'}|${uri}`
+    for (let index = 0; index < input.length; index++) {
+      hash = Math.imul(hash ^ input.charCodeAt(index), 0x01000193)
+    }
+    const code = (hash >>> 0) & 0x3fffffff
+    return code === 0 ? 1 : code
+  }
+
   async publishText(context: common.UIAbilityContext, value: string, body: string,
     active: () => boolean): Promise<void> {
     return this.publishTextFor(this.destination(context), value, body, active)
   }
 
   async publishTextFor(destination: NoticeDestination, value: string, body: string,
-    active: () => boolean): Promise<void> {
+    active: () => boolean, delivered?: () => Promise<boolean>): Promise<void> {
     const id = this.readId(value)
     const input = JSON.parse(body) as TextNoticeInput
+    const hasAction = input.actionUri !== undefined || input.actionLabel !== undefined
     if (typeof input.title !== 'string' || !input.title || typeof input.detail !== 'string' ||
-      typeof input.expandedText !== 'string' || typeof input.actionLabel !== 'string' || !input.actionLabel ||
+      typeof input.expandedText !== 'string' ||
       typeof input.clickUri !== 'string' || !input.clickUri.startsWith('xjtu://') ||
-      typeof input.actionUri !== 'string' || !input.actionUri.startsWith('xjtu://') || !active()) {
+      (hasAction && (typeof input.actionLabel !== 'string' || !input.actionLabel ||
+        typeof input.actionUri !== 'string' || !input.actionUri.startsWith('xjtu://'))) || !active()) {
       throw new Error('无效的通知')
     }
     this.ids.add(id)
     await this.run(async () => {
       if (!active() || await this.status(false) !== 'enabled' || !active()) return
-      const launch = await this.launch(destination, id, input.clickUri)
+      const launch = await this.launch(destination, this.launchCode(id, input.clickUri), input.clickUri)
       if (!active()) return
-      const action = await this.launch(destination, id ^ 0x40000000, input.actionUri)
+      const action = input.actionUri ? await this.launch(
+        destination, this.launchCode(id, input.actionUri, true), input.actionUri,
+      ) : undefined
       if (!active()) return
+      const quiet = this.supported() && typeof input.quietUntil === 'number' &&
+        Number.isSafeInteger(input.quietUntil) && input.quietUntil > Date.now() && this.screenOff()
       await notificationManager.publish({
         id: id,
         notificationSlotType: notificationManager.SlotType.OTHER_TYPES,
@@ -125,14 +147,27 @@ export class ScheduleNotice {
           }
         },
         wantAgent: launch,
-        actionButtons: [{ title: input.actionLabel, wantAgent: action }],
-        notificationFlags: input.quiet === true ? {
+        actionButtons: action && input.actionLabel ? [{ title: input.actionLabel, wantAgent: action }] : undefined,
+        notificationFlags: quiet ? {
           soundEnabled: CLOSE_FLAG, vibrationEnabled: CLOSE_FLAG, bannerEnabled: CLOSE_FLAG
         } : undefined,
         tapDismissed: true,
         isAlertOnce: true
       })
+      // The owner may have changed while the system was publishing. Retract within
+      // the same serial queue so a late callback cannot cancel the next owner's item.
+      if (!active() || (delivered && !(await delivered())) || !active()) {
+        await this.cancelOrdinary(id)
+      }
     })
+  }
+
+  private screenOff(): boolean {
+    try {
+      return power.isActive() === false
+    } catch (_) {
+      return false
+    }
   }
 
   async publish(context: common.UIAbilityContext, value: string, body: string,
@@ -161,7 +196,6 @@ export class ScheduleNotice {
         return
       }
       if (await this.countdown(id, notice, launch, active)) {
-        await this.cancelOrdinary(id)
         return
       }
       if (!active() || notice.expiresAt <= Date.now()) return
@@ -227,23 +261,40 @@ export class ScheduleNotice {
       let previous: liveViewManager.LiveView | undefined = undefined
       try { previous = await liveViewManager.getActiveLiveView(id) } catch (_) {}
       const now = Date.now()
-      const seconds = Math.floor((Math.min(notice.expiresAt, notice.targetAt) - now) / 1000)
-      if (!active() || seconds < 15 || seconds > 28800) {
+      const targetSeconds = Math.floor((notice.targetAt - now) / 1000)
+      const aliveSeconds = Math.floor((notice.expiresAt - now) / 1000)
+      if (!active() || targetSeconds < 15 || targetSeconds > 28800 || aliveSeconds < 15 || aliveSeconds > 28800) {
         await this.stopCountdown(id)
         return false
       }
       const label = notice.countdownLabel === '距结束' ? '距结束' : '距开始'
       const timer: liveViewManager.TimerCapsule = {
         type: liveViewManager.CapsuleType.CAPSULE_TYPE_TIMER, status: 1,
-        time: notice.targetAt - now, isCountdown: true, isPaused: false, content: label
+        icon: 'schedule.svg', backgroundColor: '#FFAF342A',
+        time: notice.targetAt - now, isCountdown: true, isPaused: false, content: label,
       }
       const view: liveViewManager.LiveView = {
         id: id, event: 'SCHEDULE', isMute: true,
+        timer: {
+          time: notice.targetAt - now,
+          isCountdown: true,
+          isPaused: false,
+          capsuleCountdownPreset: notice.countdownPresetTitle && notice.countdownPresetContent ? {
+            presetTitle: notice.countdownPresetTitle,
+            presetContent: notice.countdownPresetContent,
+          } : undefined,
+        },
         liveViewData: {
-          primary: { title: '课程提醒', keepTime: 0, aliveTime: seconds, clickAction: launch },
+          primary: {
+            title: '课程提醒', content: [{ text: label }], keepTime: 0, aliveTime: aliveSeconds, clickAction: launch,
+            layoutData: { layoutType: liveViewManager.LayoutType.LAYOUT_TYPE_DEFAULT }
+          },
           capsule: timer
         }
       }
+      // Live views share the notification ID. Cancelling after start also removes the new view.
+      if (!previous) await this.cancelOrdinary(id)
+      if (!active()) return false
       const result = previous?.event === view.event ?
         await liveViewManager.updateLiveView(view) : await liveViewManager.startLiveView(view)
       if (result.resultCode === 0 && active() && notice.expiresAt > Date.now()) return true

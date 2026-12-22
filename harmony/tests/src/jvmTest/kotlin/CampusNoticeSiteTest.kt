@@ -16,6 +16,17 @@ class CampusNoticeSiteTest {
     private val list = """<div class="list_rnr"><ul>$rows</ul></div>"""
     private val form = """<form action='/search.jsp?wbtreeid=123'><input name='lucenenewssearchkey'></form>"""
 
+    @Test fun boundedFetchMarksAnUnresponsiveSourceSkipped() = runTest {
+        val http = HttpClient(MockEngine { kotlinx.coroutines.awaitCancellation() }) {
+            followRedirects = false
+        }
+        try {
+            val page = KtorNoticeSource(http).mergedWithin(listOf(source), 1, 100L)
+            assertTrue(page.items.isEmpty())
+            assertEquals(setOf(source), page.skipped)
+        } finally { http.close() }
+    }
+
     @Test fun nativeAdapterUsesSchoolSearchAndAnonymousRequests() = runTest {
         val urls = mutableListOf<String>()
         val http = HttpClient(MockEngine { call ->

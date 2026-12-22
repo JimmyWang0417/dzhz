@@ -1,12 +1,13 @@
 package com.xjtu.toolbox.home
 
 import com.xjtu.toolbox.auth.AccountType
-import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.coupon.CouponSource
+import com.xjtu.toolbox.inbox.InboxCategories
+import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.iclassface.IclassfaceSource
 import com.xjtu.toolbox.judge.JudgeSource
 import com.xjtu.toolbox.judge.JudgeStatus
-import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.Dispatchers
@@ -35,49 +36,98 @@ class AccountHomeFeeds(
     private val checkins: IclassfaceSource? = null,
     private val judge: JudgeSource<*>? = null,
     private val lms: (suspend () -> HomeStat?)? = null,
+    private val attendance: (suspend () -> List<com.xjtu.toolbox.attendance.CourseAttendanceStat>)? = null,
+    private val scores: (suspend () -> ScoreHomeReading)? = null,
+    private val degree: (suspend () -> HomeStat?)? = null,
+    private val library: (suspend () -> LibraryHomeReading)? = null,
+    private val fitness: (suspend () -> HomeStat?)? = null,
+    private val campusCard: (suspend () -> HomeStat?)? = null,
+    cachedAttendance: (suspend (String, Long) -> CachedHomeStat?)? = null,
+    cachedLibrary: ((Long, Long) -> CachedHomeStat?)? = null,
+    cachedTermReport: (suspend (Long) -> CachedHomeStat?)? = null,
 ) {
+    internal val refreshState = HomeRefreshState(
+        account, publishIfCurrent, learningCache = cache, cachedAttendance = cachedAttendance,
+        cachedLibrary = cachedLibrary, cachedTermReport = cachedTermReport,
+    ) { MobileHomeSummaries.read(cache, it) != null }
+
     internal fun entries(type: AccountType) = listOfNotNull(
+        campusCard?.let { load -> feed(HomeFeedSpec.CAMPUS_CARD) { Result(load()) } },
+        attendance?.let { load ->
+            feed(HomeFeedSpec.ATTENDANCE) {
+                val stats = load()
+                Result(attendanceHomeStat(stats)) { publishAttendanceChange(stats, account) }
+            }
+        },
+        scores?.let { load ->
+            feed(HomeFeedSpec.SCORES) {
+                val reading = load()
+                Result { reading.publish(account) }
+            }
+        },
+        degree?.let { load -> feed(HomeFeedSpec.DEGREE) { Result(homeStatOrEmpty(load)) } },
+        fitness?.let { load -> feed(HomeFeedSpec.FITNESS) { Result(homeStatOrEmpty(load)) } },
+        library?.let { load ->
+            feed(HomeFeedSpec.LIBRARY) {
+                val previous = InboxStore.load(account).todos[InboxCategories.LIBRARY]
+                val result = load()
+                Result(result.stat) {
+                    if (previous == InboxStore.load(account).todos[InboxCategories.LIBRARY]) {
+                        OwnInbox.publishLibrary(result.booking, account)
+                    }
+                }
+            }
+        },
         judge?.let { source ->
-            feed(AppRoute.Judge, JudgeStatus.TTL_MS, LoginType.QMS) {
+            feed(HomeFeedSpec.JUDGE) {
                 val counts = JudgeStatus.counts(source)
                 Result(counts.summary) { JudgeStatus.publishTodo(counts.todo, account) }
             }
         },
         lms?.let { load ->
-            feed(AppRoute.Lms(), HomeRefreshPolicy.LMS_MS, LoginType.LMS) {
+            feed(HomeFeedSpec.LMS) {
                 Result(load())
             }
         },
         checkins?.let { source ->
-            feed(AppRoute.Iclassface, CheckinHome.TTL_MS, LoginType.ICLASSFACE) {
+            feed(HomeFeedSpec.CHECKINS) {
                 Result(CheckinHome.load(source))
             }
         },
-        feed(AppRoute.Coupon, CouponHome.TTL_MS, LoginType.COUPON) {
+        feed(HomeFeedSpec.COUPON) {
             CouponHome.load(coupons, canQuery)?.let { result ->
                 Result(result.stat) { result.publishTodos(account) }
             }
         },
     ).filter { it.appliesTo(type) }
 
-    private class Result(val stat: HomeStat?, val publish: () -> Unit = {})
+    private class Result(val publish: () -> HomeStat?) {
+        constructor(stat: HomeStat?, sideEffect: () -> Unit = {}) : this({
+            sideEffect()
+            stat
+        })
+    }
 
-    private fun feed(route: AppRoute, ttl: Long, login: LoginType, query: suspend () -> Result?) =
-        HomeFeed(route, ttl, login) {
-            withContext(Dispatchers.Default) {
-                if (!canQuery()) return@withContext null
-                val before = MobileHomeSummaries.read(cache, route.id)
-                val result = query() ?: return@withContext null
-                currentCoroutineContext().ensureActive()
-                if (!canQuery()) return@withContext null
-                publishIfCurrent {
-                    if (before == MobileHomeSummaries.read(cache, route.id)) {
-                        result.publish()
-                        val stat = result.stat
-                        MobileHomeSummaries.push(cache, route, stat?.value, stat?.detail, stat?.lines.orEmpty(), stat?.count)
-                    }
+    private fun feed(
+        spec: HomeFeedSpec,
+        query: suspend () -> Result?,
+    ) = HomeFeed(spec, account, enabled = canQuery) {
+        val route = spec.route
+        withContext(Dispatchers.Default) {
+            if (!canQuery()) return@withContext null
+            val before = MobileHomeSummaries.read(cache, route.id)
+            val result = query() ?: return@withContext null
+            currentCoroutineContext().ensureActive()
+            if (!canQuery()) return@withContext null
+            var summary: HomeStat? = null
+            publishIfCurrent {
+                if (before == MobileHomeSummaries.read(cache, route.id)) {
+                    val stat = result.publish()
+                    MobileHomeSummaries.publish(cache, route, stat)
+                    summary = stat
                 }
-                result.stat
             }
+            summary
         }
+    }
 }

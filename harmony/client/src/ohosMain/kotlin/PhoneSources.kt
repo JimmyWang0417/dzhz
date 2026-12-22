@@ -11,14 +11,15 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.LocalDate
 
 internal class PhoneCard private constructor(
+    private val accounts: KtorAccounts,
+    private val epoch: Long,
     private val store: CardMemory,
-    source: CampusCardSource,
-) : CampusCardSource by source {
+) : CampusCardSource by accounts.campusCard(epoch, store) {
     constructor(accounts: KtorAccounts, epoch: Long, owner: String?) : this(accounts, epoch, CardMemory(epoch, owner))
-    private constructor(accounts: KtorAccounts, epoch: Long, store: CardMemory) :
-        this(store, accounts.campusCard(epoch, store))
 
     fun homeSnapshot(accountId: String) = store.current(accountId)
+
+    fun homeSource(): CampusCardSource = accounts.campusCard(epoch, store.homeStore(), interactive = false)
 }
 
 private class CardMemory(private val epoch: Long, private val owner: String?) : CampusCardStore {
@@ -47,9 +48,30 @@ private class CardMemory(private val epoch: Long, private val owner: String?) : 
         if (validOwner(account)) Host.post("updateForms", "BalanceCard")
     }
 
-    override suspend fun persistCard(card: CardInfo, accountId: String?) {
+    // 首页请求发出后，详情页可能已写入更近的数据。
+    fun homeStore(): CampusCardStore {
+        val before = cached.value
+        val unchanged = { cached.value === before }
+        return object : CampusCardStore by this@CardMemory {
+            override suspend fun persistCard(card: CardInfo, accountId: String?) =
+                this@CardMemory.persistCard(card, accountId, unchanged)
+
+            override suspend fun persist(
+                card: CardInfo,
+                transactions: List<Transaction>,
+                from: LocalDate,
+                to: LocalDate,
+                accountId: String?,
+            ) = this@CardMemory.persist(card, transactions, from, to, accountId, unchanged)
+        }
+    }
+
+    override suspend fun persistCard(card: CardInfo, accountId: String?) =
+        persistCard(card, accountId) { true }
+
+    private suspend fun persistCard(card: CardInfo, accountId: String?, accept: () -> Boolean) {
         lock.withLock {
-            if (!validOwner(accountId)) return@withLock
+            if (!validOwner(accountId) || !accept()) return@withLock
             val at = Clock.System.now().toEpochMilliseconds()
             cached.value = current(accountId)?.copy(cardInfo = card)
                 ?: CampusCardSnapshot(cardInfo = card, savedAt = at)
@@ -63,10 +85,19 @@ private class CardMemory(private val epoch: Long, private val owner: String?) : 
         from: LocalDate,
         to: LocalDate,
         accountId: String?,
+    ) = persist(card, transactions, from, to, accountId) { true }
+
+    private suspend fun persist(
+        card: CardInfo,
+        transactions: List<Transaction>,
+        from: LocalDate,
+        to: LocalDate,
+        accountId: String?,
+        accept: () -> Boolean,
     ) {
-        if (!coversCurrentCardPeriod(to)) return persistCard(card, accountId)
+        if (!coversCurrentCardPeriod(to)) return persistCard(card, accountId, accept)
         lock.withLock {
-            if (!validOwner(accountId)) return@withLock
+            if (!validOwner(accountId) || !accept()) return@withLock
             val at = Clock.System.now().toEpochMilliseconds()
             cached.value = CampusCardSnapshot(card, transactions.toList(), from.toString(), to.toString(),
                 at, transactionsComplete = true)

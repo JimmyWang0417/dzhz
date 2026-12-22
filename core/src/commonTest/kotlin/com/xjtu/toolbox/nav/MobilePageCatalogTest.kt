@@ -87,17 +87,29 @@ class MobilePageCatalogTest {
                 hasCredentials = { true }, recordSiteUse = {}, notify = { error(it) },
                 showPayment = { events += "payment" },
                 browser = { page, _ -> assertSame(browser, page); events += "browser" },
-                webPlugin = { events += it }, dexUnavailable = { events += "unsupported" },
+                dexUnavailable = { events += "unsupported" },
                 onLanding = { events += "land" },
             )
         }
         open(browser)
-        open(AppRoute.PluginWeb("web"))
+        val web = AppRoute.PluginWeb("web")
+        open(web)
+        assertEquals(web, navigator.current)
+        assertTrue(navigator.isVisibleRoute(tabs, web, null, visible = true))
+        navigator.selectBarTab(tabs, BottomTab.COURSES.name)
+        assertFalse(navigator.isVisibleRoute(tabs, web, null, visible = true))
+        val pinned = checkNotNull(BarTab.of(web.id))
+        tabs.bar = tabs.bar + pinned
+        navigator.selectBarTab(tabs, pinned.id)
+        assertEquals(AppRoute.Main, navigator.current)
+        assertTrue(navigator.isVisibleRoute(tabs, web, pinned.id, visible = true))
+        navigator.selectBarTab(tabs, BottomTab.HOME.name)
+        assertFalse(navigator.isVisibleRoute(tabs, web, pinned.id, visible = true))
         open(AppRoute.PluginTools("tools"))
         open(AppRoute.Plugin("test"))
         open(AppRoute.PaymentCode)
         assertEquals(AppRoute.Main, navigator.current)
-        assertEquals(listOf("browser", "web", "unsupported", "unsupported", "land", "payment"), events)
+        assertEquals(listOf("browser", "land", "unsupported", "unsupported", "land", "payment"), events)
         open(AppRoute.Jiaocai1Reader("local:one"))
         assertTrue(navigator.popBackStack())
         assertFalse(navigator.popBackStack())

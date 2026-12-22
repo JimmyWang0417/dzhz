@@ -9,10 +9,22 @@ import com.xjtu.toolbox.util.safeInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 
+/** The course list uses an empty JSON POST. Keep a failed or malformed response
+ * distinct from a valid empty list. The dashboard also needs non-course todos. */
+internal class LmsOverview(
+    private val get: suspend (String) -> JsonObject?,
+    private val postJson: suspend (String, String) -> JsonObject,
+    private val invalid: (String) -> Nothing,
+) {
+    suspend fun courses() = parseLmsCourses(postJson(LMS_MY_COURSES_PATH, ""), invalid)
+
+    suspend fun todos() = parseLmsTodos(get(LMS_TODOS_PATH) ?: throw RuntimeException("获取待办失败"))
+}
+
 /** APK course outline queries and classification. The clients supply only the authenticated GET. */
 internal class LmsCourseCatalog(private val get: suspend (String) -> JsonObject?) {
     suspend fun activities(courseId: Int): List<LmsActivity>? =
-        get("api/courses/$courseId/activities")?.arr("activities")
+        get(LmsPath.ACTIVITIES.path(courseId))?.arr("activities")
             ?.mapNotNull { row ->
                 val data = row.safeObject() ?: return@mapNotNull null
                 runCatching { extractActivityBrief(data) }.getOrNull()
@@ -32,12 +44,12 @@ internal class LmsCourseCatalog(private val get: suspend (String) -> JsonObject?
             Log.w(LMS_API_LOG_TAG, "课程分栏 $name 未返回，按活动类型归类")
             null
         }
-        val exams = tab("exams") { pagedItems("api/courses/$courseId/exams", "exams") }
+        val exams = tab("exams") { pagedItems(LmsPath.EXAMS.path(courseId), "exams") }
         val coursewares = tab("coursewares") {
-            pagedItems("api/course/$courseId/coursewares", "activities",
+            pagedItems(LmsPath.COURSEWARES.path(courseId), "activities",
                 "conditions" to """{"category":"all","itemsSortBy":{"predicate":"chapter","reverse":false}}""")
         }
-        val homeworks = tab("homework-activities") { pagedItems("api/courses/$courseId/homework-activities", "homework_activities") }
+        val homeworks = tab("homework-activities") { pagedItems(LmsPath.HOMEWORKS.path(courseId), "homework_activities") }
 
         val baseIds = base.mapTo(HashSet()) { it.id }
         val examActivities = exams.orEmpty().map { o ->
@@ -63,7 +75,7 @@ internal class LmsCourseCatalog(private val get: suspend (String) -> JsonObject?
         val rest = all.filter { it.id !in taken }
         val restTypes = rest.map { it.typeValue }.filter { it.isNotEmpty() }.distinct()
         claimed[LmsCategoryKeys.LIVE] = if (restTypes.isEmpty()) emptyList() else tab("live-activities") {
-            pagedItems("api/courses/$courseId/live-activities", "items", *restTypes.map { "types[]" to it }.toTypedArray())
+            pagedItems(LmsPath.LIVE.path(courseId), "items", *restTypes.map { "types[]" to it }.toTypedArray())
         }?.map { it.get("id").safeInt() } ?: byType[LmsCategoryKeys.LIVE].orEmpty()
         val liveTaken = claimed.getValue(LmsCategoryKeys.LIVE).toHashSet()
         claimed[LmsCategoryKeys.OTHER] = rest.map { it.id }.filter { it !in liveTaken }

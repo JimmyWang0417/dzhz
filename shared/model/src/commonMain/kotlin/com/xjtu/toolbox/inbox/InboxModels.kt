@@ -1,6 +1,14 @@
 package com.xjtu.toolbox.inbox
 
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.CollectionRows
+import com.xjtu.toolbox.platform.rowEditorFor
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.longOrNull
 import com.xjtu.toolbox.platform.ProcessSnapshotStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.platform.synchronizedBlock
@@ -424,6 +432,144 @@ object InboxWidgetHook {
  * 收纳的存储：按账号一份 SharedPreferences，整份 JSON 读写，内存里缓存当前那份。
  * 写入方在后台线程，界面读 [version] 订阅变化。
  */
+internal class InboxRowEdits(private val rows: CollectionRows.Editor) {
+    fun set(field: String, value: String, present: Boolean): Boolean = with(rows) {
+        val path = listOf(field)
+        val id = CollectionRows.stringValue(value)
+        if (find(path, id).isNotEmpty() == present) return@with false
+        if (present) append(path, JsonPrimitive(value)) else delete(path, id)
+        true
+    }
+
+    private fun editFields(fields: List<String>, transform: (InboxData) -> InboxData) {
+        val old = JsonObject(fields.mapNotNull { field -> rows.get(listOf(field))?.let { field to it } }.toMap())
+        val previous = AppJson.decodeFromJsonElement<InboxData>(old)
+        val before = AppJson.encodeToJsonElement(previous) as JsonObject
+        val next = AppJson.encodeToJsonElement(transform(previous)) as JsonObject
+        for (field in fields) {
+            if (before[field] == next[field]) continue
+            if (field == "todos") {
+                val oldTodos = before.getValue(field) as JsonObject
+                val newTodos = next.getValue(field) as JsonObject
+                for ((category, value) in newTodos) {
+                    if (oldTodos[category] != value) rows.put(listOf(field, category), value)
+                }
+            } else rows.put(listOf(field), next.getValue(field))
+        }
+    }
+
+    fun mergeMessages(items: List<InboxItem>, now: Long, category: String? = null) {
+        editFields(listOf("messages", "readAt", "bubbled", "cleared")) { before ->
+            val filtered = if (category == null) before else {
+                val keep = items.mapTo(HashSet()) { it.id }
+                before.copy(messages = before.messages.filter { it.category != category || it.id in keep })
+            }
+            InboxRules.merge(filtered, items, now)
+        }
+    }
+
+    fun replaceTodos(category: String, items: List<InboxItem>, now: Long) =
+        editFields(listOf("todos", "finished", "ignored", "seenTodos", "importance")) {
+            InboxRules.replaceTodos(it, category, items, now)
+        }
+
+    fun setSwipe(kind: InboxSwipeKind, left: Boolean, action: InboxSwipeAction) {
+        val path = listOf("swipe")
+        val previous = rows.get(path) as? JsonObject
+        val settings = previous?.let { AppJson.decodeFromJsonElement<InboxSwipeSettings>(it) } ?: InboxSwipeSettings()
+        val next = AppJson.encodeToJsonElement(settings.with(kind, left, action)) as JsonObject
+        rows.put(path, JsonObject(previous.orEmpty() + next))
+    }
+
+    fun setSchoolFetchedAt(at: Long) = rows.put(listOf("schoolFetchedAt"), JsonPrimitive(at))
+
+    fun readTimes(ids: Collection<String>): Map<String, Long> = buildMap {
+        for (id in ids) {
+            val at = (rows.get(listOf("readAt", id)) as? JsonPrimitive)?.longOrNull
+            if (at != null) put(id, at)
+        }
+    }
+
+    fun setReadTime(id: String, at: Long?) = rows.put(listOf("readAt", id), at?.let(::JsonPrimitive))
+
+    fun migrateRead(now: Long) {
+        val legacy = rows.mapRows(listOf("read")) { (it as? JsonPrimitive)?.content }
+        if (legacy.isEmpty()) return
+        val existing = readTimes(legacy)
+        for (id in legacy) if (id !in existing) setReadTime(id, now)
+        rows.put(listOf("read"), null)
+    }
+
+    fun markRead(ids: Collection<String>, now: Long) {
+        migrateRead(now)
+        val existing = readTimes(ids)
+        for (id in ids) if (id !in existing) setReadTime(id, now)
+    }
+
+    fun acknowledge(ids: Collection<String>, category: String, now: Long) {
+        val messages = rows.mapRows(listOf("messages")) { element ->
+            val message = element as? JsonObject
+            if ((message?.get("category") as? JsonPrimitive)?.content != category) null
+            else (message?.get("id") as? JsonPrimitive)?.content
+        }
+        markRead(ids.toSet() + messages, now)
+        val todos = rows.mapRows(listOf("todos", category)) { element ->
+            ((element as? JsonObject)?.get("id") as? JsonPrimitive)?.content
+        }
+        for (id in todos) set("seenTodos", id, true)
+    }
+
+    fun clearMessages(ids: Collection<String>, now: Long): Map<String, Long> {
+        migrateRead(now)
+        val before = readTimes(ids)
+        for (id in ids) {
+            set("cleared", id, true)
+            if (id !in before) setReadTime(id, now)
+        }
+        return before
+    }
+
+    fun unclearMessages(ids: Collection<String>, before: Map<String, Long>, now: Long) {
+        migrateRead(now)
+        for (id in ids) {
+            set("cleared", id, false)
+            setReadTime(id, before[id])
+        }
+    }
+
+    fun setImportance(id: String, level: Int) =
+        rows.put(listOf("importance", id), level.takeUnless { it == InboxRules.IMPORTANCE_NONE }?.let(::JsonPrimitive))
+
+    fun ignore(id: String, now: Long) = with(rows) {
+        val identity = CollectionRows.id(id)
+        val item = objectKeys(listOf("todos")).firstNotNullOfOrNull { category ->
+            find(listOf("todos", category), identity).firstOrNull()
+        } ?: return@with
+        set("ignored", id, true)
+        delete(listOf("finished"), identity)
+        append(listOf("finished"), JsonObject(mapOf("item" to item, "at" to JsonPrimitive(now), "ignored" to JsonPrimitive(true))))
+    }
+
+    fun unignore(id: String) {
+        set("ignored", id, false)
+        rows.update(listOf("finished"), CollectionRows.id(id)) {
+            if (((it as? JsonObject)?.get("ignored") as? JsonPrimitive)?.booleanOrNull == true) null else it
+        }
+    }
+
+    fun drop(id: String): Int = with(rows) {
+        val importance = get(listOf("importance", id))?.let { AppJson.decodeFromJsonElement<Int>(it) }
+            ?: InboxRules.IMPORTANCE_NONE
+        val identity = CollectionRows.id(id)
+        for (category in objectKeys(listOf("todos"))) delete(listOf("todos", category), identity)
+        delete(listOf("finished"), identity)
+        set("seenTodos", id, false)
+        set("ignored", id, false)
+        setImportance(id, InboxRules.IMPORTANCE_NONE)
+        importance
+    }
+}
+
 object InboxStore {
     private var cached: Pair<String, InboxData>? = null
 
@@ -474,23 +620,49 @@ object InboxStore {
         return data
     }
 
-    private fun update(account: String?, durable: Boolean = false, block: (InboxData) -> InboxData) {
-        synchronizedBlock(lock) {
+    private fun <T> edit(
+        account: String?,
+        rows: (InboxRowEdits.() -> T)? = null,
+        durable: Boolean = false,
+        changed: (T) -> Boolean = { true },
+        block: (InboxData) -> Pair<InboxData, T>,
+    ): T {
+        val result = synchronizedBlock(lock) {
             val store = prefs(account)
-            val next = store.withFreshSnapshot {
-                // A worker may have merged messages since the UI decoded its copy.
-                if (store is ProcessSnapshotStore) cached = null
-                val updated = block(loadLocked(account))
-                val data = AppJson.encodeToString(updated)
-                if (durable) store.putStringDurably("data", data) else store.putString("data", data)
-                updated
+            val rowStore = if (rows == null) null else store.rowEditorFor("data")
+            if (rowStore != null && rows != null) {
+                rowStore.editRows("data") {
+                    val editor = InboxRowEdits(this)
+                    editor.migrateRead(Clock.System.now().toEpochMilliseconds())
+                    editor.rows()
+                }.also {
+                    if (changed(it)) {
+                        if (cached?.first == com.xjtu.toolbox.platform.collectionSuffix(account)) cached = null
+                        version++
+                    }
+                }
+            } else {
+                val (next, value) = store.withFreshSnapshot {
+                    // A worker may have merged messages since the UI decoded its copy.
+                    if (store is ProcessSnapshotStore) cached = null
+                    val change = block(loadLocked(account))
+                    val data = AppJson.encodeToString(change.first)
+                    if (durable) store.putStringDurably("data", data) else store.putString("data", data)
+                    change
+                }
+                cached = com.xjtu.toolbox.platform.collectionSuffix(account) to next
+                version++
+                value
             }
-            cached = com.xjtu.toolbox.platform.collectionSuffix(account) to next
-            version++
         }
-        // 当前账号的待办变了就重画桌面小组件（宿主槽位见 [InboxWidgetHook]）
-        if (com.xjtu.toolbox.platform.collectionSuffix(account) == com.xjtu.toolbox.platform.collectionSuffix(AccountContext.activeAccountId)) runCatching { InboxWidgetHook.onTodosChanged?.invoke() }
+        if (changed(result) && com.xjtu.toolbox.platform.collectionSuffix(account) ==
+            com.xjtu.toolbox.platform.collectionSuffix(AccountContext.activeAccountId)
+        ) runCatching { InboxWidgetHook.onTodosChanged?.invoke() }
+        return result
     }
+
+    private fun updateRows(account: String?, rows: InboxRowEdits.() -> Unit, block: (InboxData) -> InboxData) =
+        edit(account, rows) { block(it) to Unit }
 
     /** 删除账号缓存时同时丢掉磁盘和进程内的收纳记录。[account] 为 null 是不分账号的那一份（网页端）。 */
     fun clearAccount(account: String?) = synchronizedBlock(lock) {
@@ -508,81 +680,131 @@ object InboxStore {
 
     fun post(items: List<InboxItem>, account: String? = AccountContext.activeAccountId) {
         if (items.isEmpty()) return
-        update(account) { InboxRules.merge(it, items, Clock.System.now().toEpochMilliseconds()) }
+        val now = Clock.System.now().toEpochMilliseconds()
+        updateRows(account, { mergeMessages(items, now) }) { InboxRules.merge(it, items, now) }
     }
 
     fun post(item: InboxItem, account: String? = AccountContext.activeAccountId) = post(listOf(item), account)
 
     /** 后台提醒等到收纳真正写入后才推进自己的待投递记录。 */
-    fun postDurably(item: InboxItem, account: String?) =
-        update(account, durable = true) { InboxRules.merge(it, listOf(item), Clock.System.now().toEpochMilliseconds()) }
+    fun postDurably(item: InboxItem, account: String?) = postDurably(listOf(item), account)
 
-    /** 整类替换：[items] 里没有的该类旧消息删掉，其余照常合并。给公告这种「当前有效的全集」用。 */
-    fun replace(category: String, items: List<InboxItem>, account: String? = AccountContext.activeAccountId) {
-        val keep = items.mapTo(HashSet()) { it.id }
-        update(account) { d ->
-            val pruned = d.copy(messages = d.messages.filter { it.category != category || it.id in keep })
-            InboxRules.merge(pruned, items, Clock.System.now().toEpochMilliseconds())
+    fun postDurably(items: List<InboxItem>, account: String?) {
+        if (items.isEmpty()) return
+        val now = Clock.System.now().toEpochMilliseconds()
+        edit(account, rows = { mergeMessages(items, now) }, durable = true) {
+            InboxRules.merge(it, items, now) to Unit
         }
     }
 
-    fun setTodos(category: String, items: List<InboxItem>, account: String? = AccountContext.activeAccountId) =
-        update(account) { InboxRules.replaceTodos(it, category, items, Clock.System.now().toEpochMilliseconds()) }
+    /** 整类替换：[items] 里没有的该类旧消息删掉，其余照常合并。给公告这种「当前有效的全集」用。 */
+    fun replace(category: String, items: List<InboxItem>, account: String? = AccountContext.activeAccountId) {
+        val now = Clock.System.now().toEpochMilliseconds()
+        val keep = items.mapTo(HashSet()) { it.id }
+        updateRows(account, { mergeMessages(items, now, category) }) { d ->
+            val pruned = d.copy(messages = d.messages.filter { it.category != category || it.id in keep })
+            InboxRules.merge(pruned, items, now)
+        }
+    }
+
+    fun setTodos(category: String, items: List<InboxItem>, account: String? = AccountContext.activeAccountId) {
+        val now = Clock.System.now().toEpochMilliseconds()
+        updateRows(account, { replaceTodos(category, items, now) }) { InboxRules.replaceTodos(it, category, items, now) }
+    }
+
+    /** 后台任务只有在待办写入成功后才能推进提醒游标。 */
+    fun setTodosDurably(category: String, items: List<InboxItem>, account: String?) {
+        val now = Clock.System.now().toEpochMilliseconds()
+        edit(account, rows = { replaceTodos(category, items, now) }, durable = true) {
+            InboxRules.replaceTodos(it, category, items, now) to Unit
+        }
+    }
 
     fun markRead(ids: Collection<String>) = markRead(ids, AccountContext.activeAccountId)
 
     fun markRead(ids: Collection<String>, account: String?) {
         if (ids.isEmpty()) return
         val now = Clock.System.now().toEpochMilliseconds()
-        update(account) { d -> d.copy(readAt = ids.filter { it !in d.readAt }.associateWith { now } + d.readAt) }
+        updateRows(account, { markRead(ids, now) }) { d ->
+            d.copy(readAt = ids.filter { it !in d.readAt }.associateWith { now } + d.readAt)
+        }
     }
 
     fun markAllRead() = markRead(load().messages.map { it.id })
 
     /** 待办页看过的待办不再算进首页红点。 */
     fun markTodosSeen(ids: Collection<String>) {
-        val d = load()
-        if (ids.any { it !in d.seenTodos }) update(AccountContext.activeAccountId) { it.copy(seenTodos = it.seenTodos + ids) }
+        val account = AccountContext.activeAccountId
+        if (ids.isEmpty()) return
+        if (prefs(account).rowEditorFor("data") == null && ids.all { it in load(account).seenTodos }) return
+        edit(account, rows = {
+            var changed = false
+            for (id in ids) if (set("seenTodos", id, true)) changed = true
+            changed
+        }, changed = { it }) { it.copy(seenTodos = it.seenTodos + ids) to true }
     }
 
-    fun ignoreTodo(id: String) = update(AccountContext.activeAccountId) { InboxRules.ignore(it, id, Clock.System.now().toEpochMilliseconds()) }
+    fun ignoreTodo(id: String) {
+        val now = Clock.System.now().toEpochMilliseconds()
+        updateRows(AccountContext.activeAccountId, { ignore(id, now) }) { InboxRules.ignore(it, id, now) }
+    }
 
-    fun unignoreTodo(id: String, account: String? = AccountContext.activeAccountId) = update(account) { InboxRules.unignore(it, id) }
+    fun unignoreTodo(id: String, account: String? = AccountContext.activeAccountId) =
+        updateRows(account, { unignore(id) }) { InboxRules.unignore(it, id) }
 
-    fun dropTodo(id: String, account: String? = AccountContext.activeAccountId) = update(account) { InboxRules.dropTodo(it, id) }
+    fun dropTodo(id: String, account: String? = AccountContext.activeAccountId) {
+        dropTodoWithImportance(id, account)
+    }
+
+    internal fun dropTodoWithImportance(id: String, account: String?): Int =
+        edit(account, { drop(id) }) { InboxRules.dropTodo(it, id) to InboxRules.importanceOf(it, id) }
 
     /** 滑掉一组消息。返回清除前这些消息的已读记录，撤销时交给 [unclearMessages]。 */
     fun clearMessages(ids: Collection<String>): Map<String, Long> {
-        val readBefore = load().readAt.filterKeys { it in ids }
-        update(AccountContext.activeAccountId) { InboxRules.clear(it, ids, Clock.System.now().toEpochMilliseconds()) }
-        return readBefore
+        val now = Clock.System.now().toEpochMilliseconds()
+        return edit(AccountContext.activeAccountId, { clearMessages(ids, now) }) {
+            InboxRules.clear(it, ids, now) to it.readAt.filterKeys { id -> id in ids }
+        }
     }
 
     fun unclearMessages(ids: Collection<String>, readBefore: Map<String, Long>) =
-        update(AccountContext.activeAccountId) { InboxRules.unclear(it, ids, readBefore) }
+        updateRows(AccountContext.activeAccountId, { unclearMessages(ids, readBefore, Clock.System.now().toEpochMilliseconds()) }) {
+            InboxRules.unclear(it, ids, readBefore)
+        }
 
     fun setSwipe(kind: InboxSwipeKind, left: Boolean, action: InboxSwipeAction) =
-        update(AccountContext.activeAccountId) { it.copy(swipe = it.swipe.with(kind, left, action)) }
+        updateRows(AccountContext.activeAccountId, { setSwipe(kind, left, action) }) {
+            it.copy(swipe = it.swipe.with(kind, left, action))
+        }
 
     /** 给一条待办标重要程度；只影响角标与通知措辞，不影响排序。 */
     fun setImportance(id: String, level: Int, account: String? = AccountContext.activeAccountId) =
-        update(account) { InboxRules.setImportance(it, id, level) }
+        updateRows(account, { setImportance(id, level) }) { InboxRules.setImportance(it, id, level) }
 
-    fun markBubbled(id: String) = update(AccountContext.activeAccountId) { it.copy(bubbled = it.bubbled + id) }
+    fun markBubbled(id: String) = updateRows(AccountContext.activeAccountId, { set("bubbled", id, true) }) { it.copy(bubbled = it.bubbled + id) }
 
     /** 在收纳以外看过了（点了小岱气泡等）：对应消息标已读、待办标已看。见 [InboxRules.acknowledge]。 */
-    fun acknowledge(ids: Collection<String> = emptyList(), category: String? = null) {
+    fun acknowledge(
+        ids: Collection<String> = emptyList(),
+        category: String? = null,
+        account: String? = AccountContext.activeAccountId,
+    ) {
         if (ids.isEmpty() && category == null) return
-        update(AccountContext.activeAccountId) { InboxRules.acknowledge(it, ids, category, Clock.System.now().toEpochMilliseconds()) }
+        val now = Clock.System.now().toEpochMilliseconds()
+        if (category == null) markRead(ids, account)
+        else updateRows(account, { acknowledge(ids, category, now) }) {
+            InboxRules.acknowledge(it, ids, category, now)
+        }
     }
 
     fun setEnabled(category: String, enabled: Boolean) =
-        update(AccountContext.activeAccountId) { it.copy(off = if (enabled) it.off - category else it.off + category) }
+        updateRows(AccountContext.activeAccountId, { set("off", category, !enabled) }) { it.copy(off = if (enabled) it.off - category else it.off + category) }
 
     fun setPinned(category: String, pinned: Boolean) =
-        update(AccountContext.activeAccountId) { it.copy(pinned = if (pinned) it.pinned + category else it.pinned - category) }
+        updateRows(AccountContext.activeAccountId, { set("pinned", category, pinned) }) { it.copy(pinned = if (pinned) it.pinned + category else it.pinned - category) }
 
-    fun setSchoolFetchedAt(at: Long, account: String?) = update(account) { it.copy(schoolFetchedAt = at) }
+    fun setSchoolFetchedAt(at: Long, account: String?) =
+        updateRows(account, { setSchoolFetchedAt(at) }) { it.copy(schoolFetchedAt = at) }
 
     /** 学校消息里出现过的来源，给开关列表自动加行。 */
     fun schoolCategories(data: InboxData): List<String> =

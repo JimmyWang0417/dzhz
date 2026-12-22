@@ -10,7 +10,9 @@ from check_shell import ROOT
 RESTRICTED = {
     'H05b': r'@ohos\.net\.http\b|@kit\.RemoteCommunicationKit\b|\bhttp\b[^}]*}\s*from\s*["\']@kit\.NetworkKit',
     'H08b': r'\b(?:relationalStore|sendableRelationalStore)\b',
+    'H12b': r'\bbackgroundTaskManager\b|ohos\.permission\.KEEP_BACKGROUND_RUNNING\w*|["\']dataTransfer["\']',
     'H16c': r'\.\s*(?:deleteEvent|deleteEvents|deleteCalendar)\s*\(',
+    'H17b': r'\breminderAgentManager\b|ohos\.permission\.PUBLISH_AGENT_REMINDER',
     'H17d': r'\.\s*setDoNotDisturb\w*\s*\(',
     'H18c': r'@kit\.LiveViewKit\b|@hms\.core\.liveview\.',
     'H19b': r'@ohos\.bluetooth\.ble\b|\bble\b[^}]*}\s*from\s*["\']@kit\.ConnectivityKit|ohos\.permission\.ACCESS_BLUETOOTH\b',
@@ -33,6 +35,11 @@ class ApprovalBoundaries(unittest.TestCase):
         for path in paths:
             with self.subTest(file=path.relative_to(host)):
                 expected = {'H19b'} if path in (main/'ets/pages/BleGatt.ets', main/'module.json5') else set()
+                if path in (main/'ets/pages/BackgroundTransfer.ets', main/'ets/pages/WebLocationLease.ets', main/'module.json5'):
+                    expected.add('H12b')
+                self.assertNotRegex(path.read_text(), r'\brequest\s*\.\s*agent\b')
+                if path in (main/'ets/pages/PluginNotice.ets', main/'module.json5'):
+                    expected.add('H17b')
                 if path == main/'ets/pages/ScheduleNotice.ets':
                     expected = {'H18c'}
                 if path == main/'ets/pages/OfflineSpeech.ets':
@@ -51,6 +58,18 @@ class ApprovalBoundaries(unittest.TestCase):
         self.assertIn('lmsReplayTaskActivity(it.videoUrl) == it.activityId', binding)
         self.assertNotIn('JsonDownloadTaskStore(', binding)
 
+    def test_background_transfer_manifest_is_limited_to_entry_ability(self):
+        import json
+        main = ROOT / 'host/entry/src/main'
+        module = json.loads((main/'module.json5').read_text())['module']
+        permissions = [p for p in module['requestPermissions'] if 'KEEP_BACKGROUND_RUNNING' in p['name']]
+        self.assertEqual(permissions, [{'name': 'ohos.permission.KEEP_BACKGROUND_RUNNING'}])
+        modes = {a['name']: a['backgroundModes'] for a in module['abilities'] if 'backgroundModes' in a}
+        self.assertEqual(modes, {'EntryAbility': ['dataTransfer', 'location']})
+        self.assertNotIn('ohos.permission.LOCATION_IN_BACKGROUND', [p['name'] for p in module['requestPermissions']])
+        location = (main/'ets/pages/WebLocationLease.ets').read_text()
+        self.assertEqual(re.findall(r"startBackgroundRunning\(context, \['(\w+)'\]", location), ['location'])
+
     def test_ble_is_a_foreground_transport_only(self):
         import json
         main = ROOT / 'host/entry/src/main'
@@ -67,7 +86,9 @@ class ApprovalBoundaries(unittest.TestCase):
         samples = {
             'H05b': "import { http as transport } from '@kit.NetworkKit'",
             'H08b': "import { relationalStore as db } from '@kit.ArkData'",
+            'H12b': "backgroundTaskManager.startBackgroundRunning(context, ['dataTransfer'], destination)",
             'H16c': "calendar.deleteEvents(ids)",
+            'H17b': 'reminderAgentManager.publishReminder(request)',
             'H17d': "notifications.setDoNotDisturbDate(date)",
             'H18c': "import { liveViewManager } from '@kit.LiveViewKit'",
             'H19b': '{"name": "ohos.permission.ACCESS_BLUETOOTH"}',
@@ -104,3 +125,21 @@ class ApprovalBoundaries(unittest.TestCase):
         self.assertIn('removeMatching(ASSET_TAG_DATA_LABEL_CRITICAL_1, namespaceBytes)', assets)
         self.assertIn('removeMatching(ASSET_TAG_DATA_LABEL_CRITICAL_2, assetName(group))', assets)
         self.assertNotRegex(assets, r'\b(?:keyValueStore|println|print|Log\.\w+)\s*\(')
+
+    def test_platform_bindings_do_not_select_specific_plugins_or_browser_sessions(self):
+        main = ROOT / 'host/entry/src/main'
+        for folder, pattern in [(main / 'ets', '*.ets'), (ROOT / 'client/src', '*.kt')]:
+            for path in folder.rglob(pattern):
+                self.assertNotRegex(path.read_text(), r'(?i)top\.dzhz\.plugin\.|\bpomodoro\w*\b', str(path))
+        shared = ROOT.parent / 'core/src/commonMain/kotlin/com/xjtu/toolbox/plugin'
+        for path in shared.glob('*.kt'):
+            # The upstream demo catalog includes a sample ID. Guard executable bindings.
+            self.assertNotRegex(path.read_text(), r'(?i)top\.dzhz\.plugin\.pomodoro|\bpomodoro\w*\b|\bBundledPluginRelease\b|(?:id|pluginId)\s*==\s*"top\.dzhz\.plugin\.', str(path))
+        host = (ROOT / 'client/src/ohosMain/kotlin/PluginHost.ohos.kt').read_text()
+        self.assertIn('supportedApi = 0', host)
+        self.assertNotIn('releaseForArchive', host)
+        browser = (ROOT / 'client/src/ohosMain/kotlin/PhoneBrowser.kt').read_text()
+        self.assertNotIn('officialBrowserCookies', browser)
+        self.assertNotIn('mobileAccounts', browser)
+        self.assertNotRegex((main / 'module.json5').read_text(),
+                            r'ohos\.permission\.(?:ACCESS_NOTIFICATION_POLICY|GET_DONOTDISTURB_STATE)')

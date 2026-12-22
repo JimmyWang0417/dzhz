@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.degree
 
+import com.xjtu.toolbox.auth.CasRequest
+import com.xjtu.toolbox.auth.JwxtEndpoint
+import com.xjtu.toolbox.auth.JwxtSite
 import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.jwapp.TermScore
 import com.xjtu.toolbox.platform.Log
@@ -62,13 +65,13 @@ class AppDegreeSourceCore internal constructor(
 
     private suspend fun post(
         site: DegreeJwxtRequest,
-        app: String,
-        path: String,
+        app: JwxtEndpoint,
+        endpoint: JwxtEndpoint,
         form: Map<String, String> = emptyMap(),
-    ): JsonObject = traced("POST ${path.substringAfterLast('/')}") {
-        site.request("$BASE/$path", form, mapOf(
-            "X-Requested-With" to "XMLHttpRequest",
-            "Referer" to "$BASE/sys/$app/*default/index.do",
+    ): JsonObject = traced("POST ${endpoint.url.substringAfterLast('/')}") {
+        site.request(endpoint.url, form, mapOf(
+            CasRequest.AJAX_HEADER,
+            "Referer" to app.url,
         )).parseDegreeJson()
     }
 
@@ -76,9 +79,9 @@ class AppDegreeSourceCore internal constructor(
      * 移动教务登录可能把服务端身份切成「移动应用学生」；培养方案和学业完成需要「学生」身份。
      * 首页的 changeAppRole 切换全局身份，setJwCommonAppRole 设置应用身份。
      */
-    private suspend fun enterApp(site: DegreeJwxtRequest, app: String) {
+    private suspend fun enterApp(site: DegreeJwxtRequest, app: JwxtEndpoint) {
         val student = traced("GET currentUser") {
-            val text = site.request("$BASE/sys/homeapp/api/home/currentUser.do", null, emptyMap())
+            val text = site.request(JwxtEndpoint.CURRENT_USER.url, null, emptyMap())
             val groups = text.parseDegreeJson()["datas"]?.jsonObject?.get("userGroups") as? JsonArray
             groups?.map { it.jsonObject }?.firstOrNull { it["roleName"].safeStringOrNull() == "学生" }
         }
@@ -87,15 +90,15 @@ class AppDegreeSourceCore internal constructor(
             traceRoleChange()
             traced("POST changeAppRole(学生)") {
                 site.request(
-                    "$BASE/sys/homeapp/api/home/changeAppRole.do",
+                    JwxtEndpoint.CHANGE_ROLE.url,
                     mapOf("appRole" to roleId),
-                    mapOf("X-Requested-With" to "XMLHttpRequest"),
+                    mapOf(CasRequest.AJAX_HEADER),
                 )
             }
         }
-        if (roleId != null) post(site, app, "sys/jwpubapp/pub/setJwCommonAppRole.do", mapOf("ROLEID" to roleId))
-        traced("GET $app/index.do") {
-            site.request("$BASE/sys/$app/*default/index.do", null, emptyMap())
+        if (roleId != null) post(site, app, JwxtEndpoint.SET_APP_ROLE, mapOf("ROLEID" to roleId))
+        traced("GET ${app.url.substringAfter("/sys/").substringBefore('/')}/index.do") {
+            site.request(app.url, null, emptyMap())
         }
     }
 
@@ -119,15 +122,15 @@ class AppDegreeSourceCore internal constructor(
         return (module_?.get("rows") as? JsonArray).orEmpty().map { it.jsonObject }
     }
 
-    private suspend fun plan(site: DegreeJwxtRequest): Plan {
-        enterApp(site, PLAN_APP)
+    private suspend fun plan(site: DegreeJwxtRequest, legacyPermissionHint: Boolean = true): Plan {
+        enterApp(site, JwxtEndpoint.PLAN_INDEX)
         val root = try {
-            post(site, PLAN_APP, "sys/xsfacx/modules/pyfacxepg/grpyfacx.do")
+            post(site, JwxtEndpoint.PLAN_INDEX, JwxtEndpoint.MY_PLAN)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // CampusSession 的 HTTP 错误没有单独的状态字段。匹配固定文案，避免把真正的会话失效误判为角色问题。
-            if ((e is CampusHttpError && e.status == 403) || legacyPlanPermissionFailure(e)) {
+            if ((e is CampusHttpError && e.status == 403) || (legacyPermissionHint && legacyPlanPermissionFailure(e))) {
                 throw RuntimeException(PLAN_PERMISSION, e)
             }
             throw e
@@ -149,14 +152,20 @@ class AppDegreeSourceCore internal constructor(
 
     override suspend fun fetch(): DegreeRaw = traced("fetch") { fetchMine() }
 
+    /** 详情允许缺少成绩，首页则必须区分没有成绩与认证失败。 */
+    suspend fun fetchHome(): DegreeHomeData = traced("fetchHome") {
+        val plan = plan(openJwxt(), legacyPermissionHint = false)
+        DegreeHomeData(plan.name, plan.required, grades())
+    }
+
     private suspend fun fetchMine(): DegreeRaw {
         val site = openJwxt()
         val plan = plan(site)
         val byPlan = mapOf("PYFADM" to plan.code)
-        val groups = rows(post(site, PLAN_APP, "sys/jwpubapp/modules/pyfa/kzcx.do", byPlan), "kzcx")
-        val courses = rows(post(site, PLAN_APP, "sys/jwpubapp/modules/pyfa/kzkccx.do", byPlan), "kzkccx")
+        val groups = rows(post(site, JwxtEndpoint.PLAN_INDEX, JwxtEndpoint.PLAN_GROUPS, byPlan), "kzcx")
+        val courses = rows(post(site, JwxtEndpoint.PLAN_INDEX, JwxtEndpoint.PLAN_COURSES, byPlan), "kzkccx")
         val notes = optional("方案说明") {
-            val row = rows(post(site, PLAN_APP, "sys/jwpubapp/modules/pyfa/qxpyfacx.do", byPlan), "qxpyfacx").firstOrNull()
+            val row = rows(post(site, JwxtEndpoint.PLAN_INDEX, JwxtEndpoint.PLAN_DETAIL, byPlan), "qxpyfacx").firstOrNull()
             listOf("KZZD1", "KZZD2", "FATS", "XDYQ").mapNotNull { row?.get(it).safeStringOrNull()?.takeIf { s -> s.isNotBlank() } }.joinToString("\n")
         }.orEmpty()
         val grades = optional("成绩") { grades() }
@@ -177,7 +186,7 @@ class AppDegreeSourceCore internal constructor(
 
     override suspend fun searchPlans(keyword: String, grade: String): DegreePlanPage {
         val site = openJwxt()
-        enterApp(site, CATALOG_APP)
+        enterApp(site, JwxtEndpoint.CATALOG_INDEX)
         val setting = buildJsonArray {
             if (keyword.isNotEmpty()) {
                 add(buildJsonArray {
@@ -189,7 +198,7 @@ class AppDegreeSourceCore internal constructor(
             add(buildJsonObject { put("name", "FAZTDM"); put("linkOpt", "AND"); put("builder", "equal"); put("value", "99") })
             add(buildJsonObject { put("name", "XDLXDM"); put("linkOpt", "AND"); put("builder", "equal"); put("value", "01") })
         }
-        val root = post(site, CATALOG_APP, "sys/qxfacx/modules/pyfacxepg/qxpyfacxzl.do", mapOf(
+        val root = post(site, JwxtEndpoint.CATALOG_INDEX, JwxtEndpoint.CATALOG, mapOf(
             "querySetting" to setting.toString(),
             "*order" to "-NJDM,+DWDM,+ZYDM",
             "pageSize" to PLAN_PAGE_SIZE.toString(),
@@ -210,16 +219,16 @@ class AppDegreeSourceCore internal constructor(
 
     override suspend fun fetchPlan(plan: DegreePlanSummary): DegreeRaw {
         val site = openJwxt()
-        enterApp(site, CATALOG_APP)
+        enterApp(site, JwxtEndpoint.CATALOG_INDEX)
         val byPlan = mapOf("PYFADM" to plan.code)
-        val detail = optional("方案说明") { rows(post(site, CATALOG_APP, "sys/jwpubapp/modules/pyfa/qxpyfacx.do", byPlan), "qxpyfacx").firstOrNull() }
+        val detail = optional("方案说明") { rows(post(site, JwxtEndpoint.CATALOG_INDEX, JwxtEndpoint.PLAN_DETAIL, byPlan), "qxpyfacx").firstOrNull() }
         return DegreeRaw(
             planCode = plan.code,
             planName = plan.name,
             required = detail?.get("ZSYQXF").safeDoubleOrNull(),
             notes = listOf("KZZD1", "KZZD2", "FATS", "XDYQ").mapNotNull { detail?.get(it).safeStringOrNull()?.takeIf { s -> s.isNotBlank() } }.joinToString("\n"),
-            groups = rows(post(site, CATALOG_APP, "sys/jwpubapp/modules/pyfa/kzcx.do", byPlan), "kzcx"),
-            courses = rows(post(site, CATALOG_APP, "sys/jwpubapp/modules/pyfa/kzkccx.do", byPlan), "kzkccx"),
+            groups = rows(post(site, JwxtEndpoint.CATALOG_INDEX, JwxtEndpoint.PLAN_GROUPS, byPlan), "kzcx"),
+            courses = rows(post(site, JwxtEndpoint.CATALOG_INDEX, JwxtEndpoint.PLAN_COURSES, byPlan), "kzkccx"),
             report = null,
             grades = optional("成绩") { grades() }.orEmpty(),
             grade = plan.grade,
@@ -241,7 +250,7 @@ class AppDegreeSourceCore internal constructor(
     }
 
     private suspend fun report(site: DegreeJwxtRequest, plan: Plan): JsonObject? {
-        enterApp(site, REPORT_APP)
+        enterApp(site, JwxtEndpoint.REPORT_INDEX)
         val param = buildJsonObject {
             put("fromPage", "grxyjcbg")
             put("XH", plan.studentId)
@@ -251,7 +260,7 @@ class AppDegreeSourceCore internal constructor(
             put("BYNJDM", "-")
             put("SCLBDM", CHECK_TYPE)
         }.toString()
-        val root = post(site, REPORT_APP, "sys/xywccx/api/grbg/queryXyzhbx.do", mapOf("requestParamStr" to param))
+        val root = post(site, JwxtEndpoint.REPORT_INDEX, JwxtEndpoint.DEGREE_REPORT, mapOf("requestParamStr" to param))
         if (root["code"].safeStringOrNull() != "0") return null
         return root["data"] as? JsonObject
     }
@@ -259,13 +268,13 @@ class AppDegreeSourceCore internal constructor(
     override suspend fun recalculate(): Boolean {
         val site = openJwxt()
         val plan = plan(site)
-        enterApp(site, REPORT_APP)
-        post(site, REPORT_APP, "sys/xywccx/modules/xywccx/bysc.do", mapOf(
+        enterApp(site, JwxtEndpoint.REPORT_INDEX)
+        post(site, JwxtEndpoint.REPORT_INDEX, JwxtEndpoint.RECALCULATE, mapOf(
             "PYFADM" to plan.code, "BYNJDM" to "-", "SCLBDM" to CHECK_TYPE, "XH" to plan.studentId,
         ))
         repeat(POLL_TIMES) {
             delay(POLL_INTERVAL_MS)
-            val row = rows(post(site, REPORT_APP, "sys/xywccx/modules/xywccx/byscjd.do", mapOf("ZXJDKEY" to "BYSC_${plan.studentId}")), "byscjd").firstOrNull()
+            val row = rows(post(site, JwxtEndpoint.REPORT_INDEX, JwxtEndpoint.PROGRESS, mapOf("ZXJDKEY" to "BYSC_${plan.studentId}")), "byscjd").firstOrNull()
             val done = row?.get("YWCS").safeDoubleOrNull()
             val total = row?.get("ZS").safeDoubleOrNull()
             if (done != null && total != null && total > 0 && done >= total) return true
@@ -275,11 +284,11 @@ class AppDegreeSourceCore internal constructor(
 
     internal companion object {
         const val TAG = "AppDegreeSource"
-        const val BASE = "https://jwxt.xjtu.edu.cn/jwapp"
+        const val BASE = JwxtSite.BASE
         const val PLAN_PERMISSION = "教务暂不让查培养方案：到网页版教务首页把身份切换成「学生」后再试"
-        const val PLAN_APP = "xsfacx"
-        const val REPORT_APP = "xywccx"
-        const val CATALOG_APP = "qxfacx"
+        const val PLAN_APP = JwxtSite.PLAN_APP
+        const val REPORT_APP = JwxtSite.REPORT_APP
+        const val CATALOG_APP = JwxtSite.CATALOG_APP
         const val PLAN_PAGE_SIZE = 40
         /** 抓包里页面固定传的检测类别。 */
         const val CHECK_TYPE = "04"

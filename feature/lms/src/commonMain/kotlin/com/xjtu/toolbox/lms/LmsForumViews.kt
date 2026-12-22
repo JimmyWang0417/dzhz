@@ -332,6 +332,7 @@ internal fun LmsForumTopicDetailPage(
     course: LmsCourseSummary,
     activity: LmsActivity,
     topic: LmsForumTopic,
+    files: com.xjtu.toolbox.media.DownloadedFilesHost?,
     onBack: () -> Unit,
 ) {
     val listState = rememberRetainedLazyListState("lms_topic_${topic.id}")
@@ -444,7 +445,7 @@ internal fun LmsForumTopicDetailPage(
                 if (topic.uploads.isNotEmpty()) {
                     item(key = "uploads_header") { SectionHeader("附件 (${topic.uploads.size})") }
                     items(topic.uploads, key = { "topic_upload_${it.id}" }) { upload ->
-                        UploadCard(upload, source)
+                        UploadCard(upload, source, files = files)
                     }
                 }
 

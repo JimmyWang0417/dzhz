@@ -76,7 +76,7 @@ internal suspend fun XJTULogin.authenticateSite(
 class PasswordInvalidatedException(
     val siteName: String = "",
     message: String = "账号或密码无效",
-) : IOException(message), UserFacingFailure
+) : IOException(message), UserFacingFailure, com.xjtu.toolbox.error.CampusAuthenticationBlocked
 
 /** 用户在短信验证码弹窗里点了取消（或等待超时）。 */
 class MfaCancelledException(val siteName: String) : IOException("${siteName}的登录验证已取消"), UserFacingFailure
@@ -87,7 +87,7 @@ class AccountSwitchedException(val siteName: String) : IOException("已切换账
 class LoginCooldownException(
     val siteName: String,
     val retryAfterSeconds: Long,
-) : IOException("${siteName}登录刚刚失败，请 ${retryAfterSeconds} 秒后再试"), UserFacingFailure
+) : IOException("${siteName}登录刚刚失败，请 ${retryAfterSeconds} 秒后再试"), UserFacingFailure, com.xjtu.toolbox.error.SiteAuthenticationDeferred
 
 /** 保留 HTTP 状态，业务判据不依赖本地化文案。 */
 internal class CampusHttpError(val status: Int) : IOException("服务返回 HTTP $status")

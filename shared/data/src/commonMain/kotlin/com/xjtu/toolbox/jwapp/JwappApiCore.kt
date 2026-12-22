@@ -32,17 +32,26 @@ fun interface JwappRequest {
     suspend fun request(url: String, json: String?, headers: Map<String, String>): String
 }
 
+/** 直连和网关共享同一组 HTTPS 接口，登录回调不属于可携带 Authorization 的接口。 */
+internal object JwappEndpoints {
+    private const val BASE = "https://jwapp.xjtu.edu.cn/api/biz/v410"
+    const val SCHOOL_TIME = "$BASE/common/school/time"
+    const val TERM_SCORE = "$BASE/score/termScore"
+    const val SCORE_DETAIL = "$BASE/score/scoreDetail"
+
+    fun matches(url: String, post: Boolean): Boolean =
+        if (post) url == TERM_SCORE || url == SCORE_DETAIL else url == SCHOOL_TIME
+}
+
 /** 移动教务的成绩、分项成绩与学期查询。 */
 class JwappApiCore(private val request: JwappRequest) {
 
-    // 直连请求使用 HTTPS，避免跨协议重定向丢失 Authorization。
-    private val baseUrl = "https://jwapp.xjtu.edu.cn/api/biz/v410"
     private val jsonHeaders = mapOf("Content-Type" to "application/json")
 
     suspend fun getGrade(termCode: String? = null): List<TermScore> {
         val code = termCode ?: "*"
         val json = buildJsonObject { put("termCode", code) }.toString()
-        val responseBody = request.request("$baseUrl/score/termScore", json, jsonHeaders)
+        val responseBody = request.request(JwappEndpoints.TERM_SCORE, json, jsonHeaders)
         val root = responseBody.safeParseJsonObject()
 
         val resultCode = root.get("code").intValue
@@ -94,7 +103,7 @@ class JwappApiCore(private val request: JwappRequest) {
 
     suspend fun getDetail(courseId: String): ScoreDetail {
         val json = buildJsonObject { put("id", courseId) }.toString()
-        val responseBody = request.request("$baseUrl/score/scoreDetail", json, jsonHeaders)
+        val responseBody = request.request(JwappEndpoints.SCORE_DETAIL, json, jsonHeaders)
         val root = responseBody.safeParseJsonObject()
 
         val resultCode = root.get("code").safeInt(-1)
@@ -149,7 +158,7 @@ class JwappApiCore(private val request: JwappRequest) {
 
     /** 移动教务认的当前学期代码，首页成绩卡只报本学期用。 */
     suspend fun getCurrentTerm(): String {
-        val root = request.request("$baseUrl/common/school/time", json = null, headers = emptyMap())
+        val root = request.request(JwappEndpoints.SCHOOL_TIME, json = null, headers = emptyMap())
             .safeParseJsonObject()
         val resultCode = root.get("code").intValue
         if (resultCode != 200) throw RuntimeException(root.get("msg")?.stringValue ?: "服务器错误 ($resultCode)")

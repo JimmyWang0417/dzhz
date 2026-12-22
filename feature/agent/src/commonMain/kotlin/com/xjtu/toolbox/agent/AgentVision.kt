@@ -103,7 +103,7 @@ object AgentVision {
     /** Build a request from visible chat bubbles when a host does not send the runner's hidden context. */
     fun visibleChatHistory(messages: List<ChatMessage>, withImages: Boolean): MutableList<JsonElement> =
         messages.mapNotNullTo(mutableListOf<JsonElement>()) { message ->
-            if (message.isToolCall || message.role !in setOf("user", "assistant")) return@mapNotNullTo null
+            if (message.localOnly || message.isToolCall || message.role !in setOf("user", "assistant")) return@mapNotNullTo null
             val images = if (withImages && message.role == "user") message.images.take(MAX_IMAGES_PER_MESSAGE)
                 else emptyList()
             if (message.content.isBlank() && images.isEmpty()) return@mapNotNullTo null

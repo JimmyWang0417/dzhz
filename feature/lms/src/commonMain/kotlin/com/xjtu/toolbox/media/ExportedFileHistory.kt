@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.media
 
+import com.xjtu.toolbox.lms.LmsDownloadResult
 import com.xjtu.toolbox.platform.KeyValueStore
+import kotlinx.coroutines.CancellationException
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -22,6 +24,22 @@ class ExportedFileHistory(
             check(isCurrent()) { "账号状态已变化" }
             (listOf(local) + rows.filterNot { it.uri == local.uri }).latest()
         }
+    }
+
+    /** 选择器返回已完成写入的 URI 后，区分文件保存和历史登记的结果。 */
+    suspend fun recordLmsExport(file: DownloadedFile, isCurrent: () -> Boolean): LmsDownloadResult {
+        if (file.uri.isEmpty() || !isCurrent()) throw CancellationException()
+        if (file.category != DownloadedFile.CATEGORY_LMS || file.localRecordOrNull() == null) return LmsDownloadResult.Failed
+        val result = try {
+            record(file, isCurrent)
+            LmsDownloadResult.Ok
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            LmsDownloadResult.SavedWithoutRecord
+        }
+        if (!isCurrent()) throw CancellationException()
+        return result
     }
 
     fun records(): List<DownloadedFile> = runCatching { read() }.getOrDefault(emptyList())

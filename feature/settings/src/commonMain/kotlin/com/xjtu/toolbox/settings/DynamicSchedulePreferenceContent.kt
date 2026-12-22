@@ -10,41 +10,52 @@ import com.xjtu.toolbox.ui.components.CouiSettingsCard
 import com.xjtu.toolbox.ui.components.SmallTitle
 import com.xjtu.toolbox.ui.components.SwitchPreference
 
+data class BulletinQuietPreference(
+    val checked: Boolean,
+    val available: Boolean,
+    val onCheckedChange: (Boolean) -> Unit,
+)
+
+enum class ScheduleTiming(val summary: String) {
+    EXACT("已经允许在课程和日程开始时切换"),
+    APPROXIMATE("还没允许精确闹钟，后台切换可能晚一点，倒计时照常更新"),
+    FOREGROUND("应用在前台时按课程时间切换，离开应用后系统会收起过期通知"),
+}
+
 @Composable
 fun DynamicSchedulePreferenceContent(
-    enabled: Boolean,
+    controls: DynamicScheduleControls,
     canPost: Boolean,
-    walkHint: Boolean,
-    onEnabledChange: (Boolean) -> Unit,
-    onWalkHintChange: (Boolean) -> Unit,
+    requestPermission: ((Boolean?) -> Unit) -> Unit,
     openNotificationSettings: () -> Unit,
-    timingSummary: String,
+    timing: ScheduleTiming,
     openTimingSettings: (() -> Unit)? = null,
     grantedSettingsSummary: String = "可以单独关掉动态课程和日程的通知",
     available: Boolean = true,
-    unavailableSummary: String? = null,
+    bulletinQuiet: BulletinQuietPreference? = null,
 ) {
+    val enabled = controls.enabled
     SmallTitle("动态通知")
     CouiSettingsCard {
         SwitchPreference(
             title = "动态课程与日程通知",
-            summary = unavailableSummary ?: "在通知栏显示当前或下节日程倒计时",
+            summary = if (available) "在通知栏显示当前或下节日程倒计时" else "当前系统无法隐藏锁屏课程详情，暂无法启用",
             checked = enabled,
             startAction = { SettingsIcon(Icons.Default.EventNote, SettingsColors.Blue) },
-            onCheckedChange = onEnabledChange,
+            onCheckedChange = { controls.changeEnabled(it, canPost, requestPermission) },
             enabled = available || enabled,
         )
         if (enabled && available) {
             SwitchPreference(
                 title = "跨楼时提醒出发",
                 summary = "上一节和下一节不在一栋楼时，按步行时间提醒你该出发了",
-                checked = walkHint,
+                checked = controls.walkHint,
                 startAction = { SettingsIcon(Icons.Default.EventNote, SettingsColors.Green) },
-                onCheckedChange = onWalkHintChange,
+                onCheckedChange = controls::changeWalkHint,
             )
             ArrowPreference(
                 title = "准时切换通知",
-                summary = timingSummary,
+                summary = timing.summary,
                 startAction = { SettingsIcon(Icons.Default.Alarm, SettingsColors.Orange) },
                 onClick = openTimingSettings ?: {},
                 enabled = openTimingSettings != null,
@@ -54,6 +65,22 @@ fun DynamicSchedulePreferenceContent(
                 summary = if (canPost) grantedSettingsSummary else "系统通知还没允许，现在没法展示",
                 startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Teal) },
                 onClick = openNotificationSettings,
+            )
+        }
+    }
+    if (bulletinQuiet != null) {
+        SmallTitle("应用内静默")
+        CouiSettingsCard {
+            SwitchPreference(
+                title = "上课与在馆时静默",
+                summary = if (bulletinQuiet.available) {
+                    "课程和自建日程从开始前 3 分钟到结束后 3 分钟，以及确认在馆期间，熄屏时静默普通教务通知。重要提醒照常。"
+                } else {
+                    "当前系统不支持单条教务通知静默"
+                },
+                checked = bulletinQuiet.checked,
+                onCheckedChange = bulletinQuiet.onCheckedChange,
+                enabled = bulletinQuiet.available || bulletinQuiet.checked,
             )
         }
     }

@@ -36,50 +36,225 @@ object CollectionRows {
         }
     }
 
-    fun split(raw: String): Map<String, String> {
+    interface Store : KeyValueStore {
+        fun supportsRows(key: String): Boolean
+
+        /** Runs a synchronous edit. The editor is valid only inside this callback. */
+        fun <T> editRows(key: String, block: Editor.() -> T): T
+    }
+
+    fun id(value: String): String = id(JsonPrimitive(value))
+    fun id(value: Long): String = id(JsonPrimitive(value))
+    fun id(value: JsonPrimitive): String = "id:$value"
+    fun stringValue(value: String): String = "value:${JsonPrimitive(value)}"
+    fun dueId(courseId: Int, activityId: Int, exam: Boolean): String =
+        "due:$courseId:$activityId:$exam"
+
+    private fun identity(item: JsonElement): String? {
+        val obj = item as? JsonObject
+        val id = obj?.get("id") ?: obj?.get("ssno") ?: (obj?.get("item") as? JsonObject)?.get("id")
+        return when {
+            id != null -> "id:$id"
+            obj != null && "activityId" in obj ->
+                "due:${obj["courseId"]}:${obj["activityId"]}:${obj["exam"] ?: false}"
+            item is JsonPrimitive -> "value:$item"
+            else -> null
+        }
+    }
+
+    private fun child(path: String, key: String) = "$path/${JsonPrimitive(key)}"
+    private fun manifest(kind: Char, keys: List<String>) =
+        "$kind" + JsonArray(keys.map(::JsonPrimitive))
+
+    private fun keys(entry: String, kind: Char): List<String> {
+        require(entry.first() == kind) { "Unexpected collection row type" }
+        return Json.parseToJsonElement(entry.substring(1)).jsonArray.map { it.jsonPrimitive.content }
+    }
+
+    /** Paths contain object keys, with the empty path naming the document root. */
+    class Editor internal constructor(
+        private val read: (String) -> String?,
+        private val write: (String, String?) -> Unit,
+        private val readStamp: () -> Long?,
+        private val writeStamp: (Long?) -> Unit,
+    ) {
+        var stamp: Long?
+            get() = readStamp()
+            set(value) = writeStamp(value)
+
+        private fun address(path: List<String>) = path.fold("", ::child)
+
+        fun get(path: List<String>): JsonElement? =
+            address(path).let { p -> read(p)?.let { decode(p, it, read) } }
+
+        fun put(path: List<String>, value: JsonElement?) {
+            val target = address(path)
+            val previous = read(target)
+            if (previous == null && value == null) return
+
+            if (path.isNotEmpty() && (previous == null || value == null)) {
+                val parentPath = path.dropLast(1)
+                val parent = address(parentPath)
+                val parentKeys = read(parent)?.let { keys(it, 'm') }
+                if (parentKeys == null) put(parentPath, JsonObject(emptyMap()))
+                val key = path.last()
+                val next = if (value == null) parentKeys.orEmpty() - key else parentKeys.orEmpty() + key
+                write(parent, manifest('m', next))
+            }
+
+            val next = value?.let { split(it, target) }.orEmpty()
+            if (previous != null) removeObsolete(target, previous, next)
+            next.forEach { (p, row) -> write(p, row) }
+        }
+
+        private fun removeObsolete(path: String, entry: String, next: Map<String, String>) {
+            when (entry.first()) {
+                'm' -> keys(entry, 'm').forEach { key ->
+                    val p = child(path, key)
+                    removeObsolete(p, checkNotNull(read(p)), next)
+                }
+                'a' -> keys(entry, 'a').forEach { key ->
+                    val p = child(path, key)
+                    if (p !in next) write(p, null)
+                }
+            }
+            if (path !in next) write(path, null)
+        }
+
+        private fun arrayKeys(path: String) = read(path)?.let { keys(it, 'a') }.orEmpty()
+
+        fun objectKeys(path: List<String>): List<String> =
+            read(address(path))?.let { keys(it, 'm') }.orEmpty()
+
+        /** Visits array payloads in persisted order inside the editor lifetime. */
+        fun <T : Any> mapRows(path: List<String>, transform: (JsonElement) -> T?): List<T> {
+            val p = address(path)
+            return arrayKeys(p).mapNotNull { key ->
+                transform(Json.parseToJsonElement(checkNotNull(read(child(p, key)))))
+            }
+        }
+
+        fun append(path: List<String>, value: JsonElement) {
+            val p = address(path)
+            val entry = read(p)
+            val keys = entry?.let { keys(it, 'a') }.orEmpty()
+            val candidate = identity(value) ?: "position:${keys.size}"
+            var index = keys.size
+            var key = candidate
+            while (key in keys) key = "duplicate:${index++}"
+            if (entry == null) put(path, JsonArray(emptyList()))
+            write(child(p, key), value.toString())
+            write(p, manifest('a', keys + key))
+        }
+
+        private fun rowIdentity(value: JsonElement, expected: String): String? {
+            if (!expected.startsWith("due:") || value !is JsonObject) return identity(value)
+            val course = (value["courseId"] as? JsonPrimitive)?.intOrNull ?: 0
+            val activity = (value["activityId"] as? JsonPrimitive)?.intOrNull ?: 0
+            val exam = (value["exam"] as? JsonPrimitive)?.booleanOrNull ?: false
+            return dueId(course, activity, exam)
+        }
+
+        private fun canonicalDueKey(key: String): String? {
+            if (!key.startsWith("due:")) return null
+            val parts = key.split(':', limit = 5)
+            if (parts.size != 4) return null
+            val course = parts[1].trim('"').toIntOrNull() ?: if (parts[1] == "null") 0 else return null
+            val activity = parts[2].trim('"').toIntOrNull() ?: if (parts[2] == "null") 0 else return null
+            val exam = parts[3].trim('"').toBooleanStrictOrNull() ?: if (parts[3] == "null") false else return null
+            return dueId(course, activity, exam)
+        }
+
+        private fun matching(path: String, keys: List<String>, id: String): Sequence<Pair<String, JsonElement>> {
+            val deadline = id.startsWith("due:")
+            val missingActivity = deadline && id.substringBeforeLast(':').endsWith(":0")
+            return keys.asSequence().filter {
+                it == id || it.startsWith("duplicate:") ||
+                    deadline && canonicalDueKey(it) == id ||
+                    missingActivity && it.startsWith("position:")
+            }.mapNotNull { key ->
+                val value = Json.parseToJsonElement(checkNotNull(read(child(path, key))))
+                (key to value).takeIf { rowIdentity(value, id) == id }
+            }
+        }
+
+        fun find(path: List<String>, identity: String): List<JsonElement> {
+            val p = address(path)
+            return matching(p, arrayKeys(p), identity).map { it.second }.toList()
+        }
+
+        /** Updates every matching row in place. Returning null deletes the row. */
+        fun update(path: List<String>, identity: String, transform: (JsonElement) -> JsonElement?) {
+            val p = address(path)
+            val keys = arrayKeys(p)
+            val removed = HashSet<String>()
+            for ((key, value) in matching(p, keys, identity)) {
+                val next = transform(value)
+                require(next == null || rowIdentity(next, identity) == identity) { "Row identity changed" }
+                if (next == null) removed += key
+                if (next != value) write(child(p, key), next?.toString())
+            }
+            if (removed.isNotEmpty()) write(p, manifest('a', keys.filterNot { it in removed }))
+        }
+
+        fun delete(path: List<String>, identity: String) = update(path, identity) { null }
+
+        /** Replaces the first matching row in place, or appends a new row. */
+        fun upsert(path: List<String>, value: JsonElement) {
+            val id = requireNotNull(identity(value)) { "Row needs an identity" }
+            val p = address(path)
+            val entry = read(p)
+            val keys = entry?.let { keys(it, 'a') }.orEmpty()
+            val match = matching(p, keys, id).firstOrNull()
+            if (match != null) {
+                if (match.second != value) write(child(p, match.first), value.toString())
+            } else {
+                append(path, value)
+            }
+        }
+    }
+
+    fun split(raw: String): Map<String, String> = split(Json.parseToJsonElement(raw), "")
+
+    private fun split(root: JsonElement, rootPath: String): Map<String, String> {
         val rows = linkedMapOf<String, String>()
         fun visit(path: String, node: JsonElement) {
             when (node) {
                 is JsonArray -> {
                     val used = mutableSetOf<String>()
                     val keys = node.mapIndexed { index, item ->
-                        val obj = item as? JsonObject
-                        val id = obj?.get("id") ?: obj?.get("ssno") ?: (obj?.get("item") as? JsonObject)?.get("id")
-                        val identity = when {
-                            id != null -> "id:$id"
-                            obj != null && "activityId" in obj ->
-                                "due:${obj["courseId"]}:${obj["activityId"]}:${obj["exam"] ?: false}"
-                            item is JsonPrimitive -> "value:$item"
-                            else -> "position:$index"
-                        }
-                        val key = if (used.add(identity)) identity else "duplicate:$index"
-                        rows["$path/${JsonPrimitive(key)}"] = item.toString()
-                        JsonPrimitive(key)
+                        val id = identity(item) ?: "position:$index"
+                        val key = if (used.add(id)) id else "duplicate:$index"
+                        rows[child(path, key)] = item.toString()
+                        key
                     }
-                    rows[path] = "a" + JsonArray(keys)
+                    rows[path] = manifest('a', keys)
                 }
                 is JsonObject -> {
-                    rows[path] = "m" + JsonArray(node.keys.map { JsonPrimitive(it) })
-                    node.forEach { (key, value) -> visit("$path/${JsonPrimitive(key)}", value) }
+                    rows[path] = manifest('m', node.keys.toList())
+                    node.forEach { (key, value) -> visit(child(path, key), value) }
                 }
                 else -> rows[path] = "v$node"
             }
         }
-        visit("", Json.parseToJsonElement(raw))
+        visit(rootPath, root)
         return rows
     }
 
-    fun join(rows: Map<String, String>): String {
-        fun read(path: String): JsonElement {
-            val entry = rows.getValue(path)
-            val value = Json.parseToJsonElement(entry.substring(1))
-            return when (entry.first()) {
-                'a' -> JsonArray(value.jsonArray.map { Json.parseToJsonElement(rows.getValue("$path/$it")) })
-                'm' -> JsonObject(value.jsonArray.associate { it.jsonPrimitive.content to read("$path/$it") })
-                'v' -> value
-                else -> error("无法读取本地记录")
-            }
+    private fun decode(path: String, entry: String, read: (String) -> String?): JsonElement =
+        when (entry.first()) {
+            'a' -> JsonArray(keys(entry, 'a').map { Json.parseToJsonElement(checkNotNull(read(child(path, it)))) })
+            'm' -> JsonObject(keys(entry, 'm').associateWith {
+                val p = child(path, it)
+                decode(p, checkNotNull(read(p)), read)
+            })
+            'v' -> Json.parseToJsonElement(entry.substring(1))
+            else -> error("无法读取本地记录")
         }
-        return read("").toString()
-    }
+
+    fun join(rows: Map<String, String>): String = decode("", rows.getValue(""), rows::get).toString()
 }
+
+
+internal fun KeyValueStore.rowEditorFor(key: String): CollectionRows.Store? =
+    (this as? CollectionRows.Store)?.takeIf { it.supportsRows(key) }

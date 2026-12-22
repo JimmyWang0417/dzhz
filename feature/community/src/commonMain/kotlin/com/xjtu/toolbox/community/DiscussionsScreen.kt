@@ -3,6 +3,8 @@ package com.xjtu.toolbox.community
 // 改编自 JoyinJoester/Etoile（GPL-3.0）：github/feature/discussions/DiscussionsScreen.kt。
 // 界面改用 MIUIX，按论坛帖子列表重排：作者头像、时间、分类、回复数、点赞、状态标签，分类筛选，下拉刷新，滑到底自动翻页。
 
+import com.xjtu.toolbox.feedback.DiagnosticsPreview
+import com.xjtu.toolbox.feedback.DiagnosticsToggle
 import com.xjtu.toolbox.ui.glass.CouiToolbarTextButton
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
@@ -59,6 +61,7 @@ import com.xjtu.toolbox.ui.components.sharedReveal
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.shape.CircleShape
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
+import com.xjtu.toolbox.ui.markdown.supportsMarkdownImage
 import com.xjtu.toolbox.ui.markdown.markdownSummary
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.window.WindowDialog
@@ -647,7 +650,10 @@ private fun DiscussionPollPreview(poll: GithubPoll) {
     }
 }
 
-internal fun extractDiscussionImages(markdown: String): List<String> = communityImageUrls(markdown)
+internal fun extractDiscussionImages(
+    markdown: String,
+    supports: (String) -> Boolean = ::supportsMarkdownImage,
+): List<String> = communityImageUrls(markdown).filter(supports)
 
 /** GitHub 的「已解答」绿、「已关闭」紫、置顶橙。 */
 val COMMUNITY_GREEN = Color(0xFF2DA44E)
@@ -695,7 +701,7 @@ internal fun splitDiagnostics(body: String): Pair<String, String?> {
 fun DiscussionComposer(
     state: DiscussionsUiState,
     onEdit: (String, String, String?) -> Unit,
-    onSubmit: () -> Unit,
+    onSubmit: (CommunityDeviceAttachment?) -> Unit,
     onBack: () -> Unit,
     onRetryCategories: () -> Unit,
 ) {
@@ -716,17 +722,22 @@ fun DiscussionComposer(
     val canSubmit = !state.submitting && postable.any { it.id == state.categoryId } &&
         state.title.isNotBlank() && state.body.isNotBlank()
     // 反馈类分类可附诊断信息（#463）；宿主没提供（桌面 / 网页）就不出现
-    val diagnosticsSource = LocalCommunityDiagnostics.current
-    val diagnostics = diagnosticsSource?.takeIf {
-        state.categoryId in DiscussionSection.FEEDBACK.categoryIds && postable.any { c -> c.id == state.categoryId }
+    val feedbackCategory = state.categoryId?.takeIf { id ->
+        id in DiscussionSection.FEEDBACK.categoryIds && postable.any { c -> c.id == id }
     }
+    val deviceSource = LocalCommunityDeviceDiagnostics.current?.takeIf {
+        feedbackCategory != null && !hasDiagnostics(state.body)
+    }
+    val diagnostics = LocalCommunityDiagnostics.current?.takeIf { feedbackCategory != null && deviceSource == null }
+    var attachment by remember(feedbackCategory, deviceSource) { mutableStateOf<CommunityDeviceAttachment?>(null) }
+    var details by remember(attachment) { mutableStateOf<String?>(null) }
     var askDiagnostics by remember { mutableStateOf(false) }
     // 「确定」后先把诊断信息写进正文，等正文更新到 state 里再发，免得发出去的还是旧正文
     var pendingSubmit by remember { mutableStateOf(false) }
     LaunchedEffect(pendingSubmit, state.body) {
         if (pendingSubmit && hasDiagnostics(state.body)) {
             pendingSubmit = false
-            onSubmit()
+            onSubmit(null)
         }
     }
     CommunityPage(
@@ -736,11 +747,12 @@ fun DiscussionComposer(
             // 顶栏文字动作：与右侧圆钮同一套 COUI 玻璃材质（原版 text 分支，40dp 高胶囊）
             CouiToolbarTextButton(
                 text = if (state.submitting) "发布中…" else "发布",
-                onClick = { if (diagnostics != null && !hasDiagnostics(state.body)) askDiagnostics = true else onSubmit() },
+                onClick = { if (diagnostics != null && !hasDiagnostics(state.body)) askDiagnostics = true else onSubmit(attachment) },
                 enabled = canSubmit,
             )
         },
     ) { top ->
+        details?.let { text -> DiagnosticsPreview(text) { details = null } }
         if (askDiagnostics && diagnostics != null) {
             WindowDialog(
                 show = true,
@@ -749,7 +761,7 @@ fun DiscussionComposer(
                 onDismissRequest = { askDiagnostics = false },
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(text = "取消", modifier = Modifier.weight(1f), onClick = { askDiagnostics = false; onSubmit() })
+                    TextButton(text = "取消", modifier = Modifier.weight(1f), onClick = { askDiagnostics = false; onSubmit(null) })
                     TextButton(
                         text = "确定",
                         colors = ButtonDefaults.textButtonColorsPrimary(),
@@ -809,6 +821,22 @@ fun DiscussionComposer(
                     mentionCandidates = candidates,
                     diagnostics = diagnostics,
                 )
+                if (deviceSource != null && feedbackCategory != null && !state.submitting) {
+                    DiagnosticsToggle(
+                        on = attachment != null,
+                        onChange = { checked ->
+                            attachment = if (checked) CommunityDeviceAttachment(feedbackCategory, deviceSource) else null
+                        },
+                        onPreview = {
+                            attachment?.let { details = it.preview ?: "这次没取到诊断信息，发布时不会附加。" }
+                        },
+                    )
+                    Text(
+                        "勾选后，预览或发布时会读取机型和系统版本，并随应用版本一起公开发布在 GitHub 上。",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
             }
             if (postable.firstOrNull { it.id == state.categoryId }?.acceptsAnswers == true) {
                 Text(

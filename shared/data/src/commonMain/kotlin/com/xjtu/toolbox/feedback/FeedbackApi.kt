@@ -58,14 +58,15 @@ object FeedbackApi {
         anonId: String,
         version: String? = null,
         fingerprint: String? = null,
-    ) = send(ticket, category, content, contact, anonId, version, null, fingerprint)
+    ) = send(ticket, category, content, contact, anonId, version, null, fingerprint, includeStartup = category == "崩溃")
 
     internal suspend fun send(
         ticket: String, category: String, content: String, contact: String, anonId: String,
         version: String?, device: FeedbackDeviceInfo?, fingerprint: String? = null,
+        includeStartup: Boolean = false,
     ): Unit = withContext(Dispatchers.IO) {
         val cfg = requireConfig()
-        val diag = if (device != null || cfg.osLabel.isBlank()) "" else runCatching { cfg.diagnostics() }.getOrDefault("")
+        val diag = if (!includeStartup || device != null || cfg.osLabel.isBlank()) "" else runCatching { cfg.diagnostics() }.getOrDefault("")
         val system = if (diag.isBlank()) cfg.osLabel else "${cfg.osLabel} · $diag"
         val body = buildJsonObject {
             put("ticket", ticket)

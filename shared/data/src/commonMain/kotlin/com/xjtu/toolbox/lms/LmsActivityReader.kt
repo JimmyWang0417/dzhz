@@ -15,7 +15,7 @@ internal class LmsActivityReader(
 ) {
     private suspend fun activity(id: Int): JsonObject {
         require(id > 0)
-        return read("api/activities/$id").also {
+        return read(LmsPath.ACTIVITY.path(id)).also {
             check(it["id"].safeIntOrNull() == id) { "思源学堂未返回对应的活动详情" }
         }
     }
@@ -70,17 +70,17 @@ internal class LmsActivityReader(
     }
 
     private suspend fun submissions(activity: LmsActivity): LmsSubmissionListResponse {
-        val owner = if (activity.submitByGroup) {
+        val path = if (activity.submitByGroup) {
             val group = activity.groupId?.takeIf { it > 0 } ?: error("无法确认小组信息")
-            "groups/$group"
+            LmsPath.GROUP_SUBMISSIONS.path(activity.id, group)
         } else {
             val user = currentUser()?.takeIf { it > 0 } ?: error("无法获取学堂用户信息")
-            "students/$user"
+            LmsPath.STUDENT_SUBMISSIONS.path(activity.id, user)
         }
-        val data = read("api/activities/${activity.id}/$owner/submission_list")
+        val data = read(path)
         val list = data.requireArr("list")
         return extractSubmissionList(data, baseUrl).also {
             check(it.list.size == list.size) { "提交记录不完整" }
-        }.withMarkedAttachments { id -> read("api/submissions/$id/marked_attachments") }
+        }.withMarkedAttachments { id -> read(LmsPath.MARKED.path(id)) }
     }
 }

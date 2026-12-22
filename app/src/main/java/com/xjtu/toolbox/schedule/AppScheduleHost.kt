@@ -69,8 +69,9 @@ internal class AppScheduleHost(
 
     override fun systemCalendarChanges(): Flow<Unit> = com.xjtu.toolbox.calendar.SystemCalendar.changes(app)
 
-    override fun openSystemCalendar(event: SystemCalendarEvent): Boolean =
+    override val systemCalendarOpener = SystemCalendarOpener.Exact { event ->
         com.xjtu.toolbox.calendar.SystemCalendar.open(app, event)
+    }
 
     override fun onSystemCalendarChanged() = com.xjtu.toolbox.calendar.SystemCalendar.refreshSurfaces(app)
 
@@ -91,20 +92,19 @@ internal class AppScheduleHost(
         com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(app)
     }
 
-    override fun shareFile(content: String, fileName: String, mimeType: String): Boolean {
+    override suspend fun shareFile(content: String, fileName: String, mimeType: String, current: () -> Boolean): Boolean {
+        if (!current()) return false
         return try {
-            val dir = File(app.cacheDir, "exports").apply { mkdirs() }
-            val file = File(dir, fileName)
-            file.writeText(content, Charsets.UTF_8)
-
-            val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = mimeType
-                putExtra(Intent.EXTRA_STREAM, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            shareScheduleFile(app.cacheDir, fileName, content) { file ->
+                val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = mimeType
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                // 从 Application 启动：NEW_TASK 要加在真正启动的选择器上，加在里层 intent 上不算
+                app.startActivity(Intent.createChooser(intent, "导出 $fileName").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-            // 从 Application 启动：NEW_TASK 要加在真正启动的选择器上，加在里层 intent 上不算
-            app.startActivity(Intent.createChooser(intent, "导出 $fileName").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             true
         } catch (e: Exception) {
             com.xjtu.toolbox.platform.showBriefMessage(FriendlyError.of(e, "导出日历"))
@@ -114,6 +114,22 @@ internal class AppScheduleHost(
 
     override fun postScheduleChange(message: String) {
         InboxStore.post(OwnInbox.scheduleChange(message))
+    }
+}
+
+/** A receiver may still hold the first URI when another account exports the same term. */
+internal fun shareScheduleFile(cache: File, fileName: String, content: String, launch: (File) -> Unit) {
+    require(com.xjtu.toolbox.util.safeDocumentName(fileName) == fileName)
+    val root = java.nio.file.Files.createDirectories(File(cache, "exports").toPath())
+    val dir = java.nio.file.Files.createTempDirectory(root, "ics-").toFile()
+    val file = File(dir, fileName)
+    try {
+        file.writeText(content, Charsets.UTF_8)
+        launch(file)
+    } catch (e: Exception) {
+        file.delete()
+        dir.delete()
+        throw e
     }
 }
 

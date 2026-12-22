@@ -11,6 +11,10 @@ data class DzpzDocument(
 )
 
 object DzpzDocuments {
+    const val HOST = "dzpz.xjtu.edu.cn"
+    const val BASE_URL = "https://$HOST"
+    const val FORM_PAGE = "/spa/workflow/static4form/index.html"
+
     val TRANSCRIPT = DzpzDocument(id = "transcript", title = "成绩单", workflowId = 29)
 
     val all = listOf(TRANSCRIPT)

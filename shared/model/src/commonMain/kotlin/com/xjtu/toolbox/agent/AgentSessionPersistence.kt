@@ -34,6 +34,8 @@ data class StoredMessage(
     val images: List<String>? = null,
     /** 这条用户消息随附了 App 带进来的上下文（只发给模型）：气泡上方标的那个来源名。 */
     val contextLabel: String? = null,
+    /** A reply based on one-time consent may be displayed again, but not sent in later turns. */
+    val localOnly: Boolean = false,
 )
 
 /** 一个会话的完整内容：UI 消息 + 供续聊的 LLM 历史（JsonArray 的字符串形式）。 */
@@ -50,6 +52,8 @@ const val AGENT_SESSION_DEFAULT_TITLE = "新对话"
 
 /** 多会话落盘 —— 屁岱这一屏与 ViewModel 认的那一格缝。 */
 interface AgentSessionPersistence {
+    /** Pin dynamic storage paths before handing a conversation to a background writer. */
+    fun forCurrentAccount(): AgentSessionPersistence = this
 
     /** 全部会话，按最近更新降序。 */
     fun list(): List<AgentSession>

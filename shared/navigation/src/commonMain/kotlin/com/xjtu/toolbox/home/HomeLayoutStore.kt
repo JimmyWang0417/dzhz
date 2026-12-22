@@ -359,12 +359,12 @@ class HomeLayoutStore(
         // 与格位快照，必须换个键，否则两边会互相覆盖（合并 dev 时踩到过）。
         private const val KEY_LAYOUT = "home_cards_layout"
 
-private const val KEY_CARD_CORNER = "home_card_corner"
-        private const val KEY_LIQUID_REFRACTION = "home_liquid_refraction"
+        const val KEY_CARD_CORNER = "home_card_corner"
+        const val KEY_LIQUID_REFRACTION = "home_liquid_refraction"
         private const val KEY_BACKGROUND_MODE = "home_background_mode"
         private const val KEY_BACKGROUND_IMAGE = "home_background_image"
-        private const val KEY_BACKGROUND_BLUR = "home_background_blur"
-        private const val KEY_BACKGROUND_OPACITY = "home_background_opacity"
+        const val KEY_BACKGROUND_BLUR = "home_background_blur"
+        const val KEY_BACKGROUND_OPACITY = "home_background_opacity"
 
         /**
          * 「插件组只自动补一次」的标记，见 [withPluginGroup]。

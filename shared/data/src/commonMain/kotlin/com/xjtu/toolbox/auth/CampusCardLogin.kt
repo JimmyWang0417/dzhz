@@ -25,15 +25,16 @@ class CampusCardLogin(
     visitorId = visitorId
 ) {
     companion object {
-        private const val HOST = "ncard.xjtu.edu.cn"
+        internal const val HOST = "ncard.xjtu.edu.cn"
         /** 校园卡登录入口（触发 SSO 重定向链到 login.xjtu.edu.cn） */
         const val LOGIN_URL =
             "https://ncard.xjtu.edu.cn/berserker-base/redirect?type=login&loginFrom=h5&synAccessSource=h5"
         const val BASE_URL = "https://$HOST"
-        private const val TOKEN_URL = "$BASE_URL/berserker-auth/oauth/token"
+        internal const val TOKEN_URL = "$BASE_URL/berserker-auth/oauth/token"
         /** OAuth2 client Basic Auth: mobile_service_platform:mobile_service_platform_secret */
         private const val TOKEN_BASIC_AUTH = "Basic bW9iaWxlX3NlcnZpY2VfcGxhdGZvcm06bW9iaWxlX3NlcnZpY2VfcGxhdGZvcm1fc2VjcmV0"
-        private const val USER_URL = "$BASE_URL/berserker-base/user?synAccessSource=h5"
+        internal const val USER_URL = "$BASE_URL/berserker-base/user?synAccessSource=h5"
+        internal fun isTokenAuthorization(value: String) = value == TOKEN_BASIC_AUTH
     }
 
     /** JWT Bearer 访问令牌 */

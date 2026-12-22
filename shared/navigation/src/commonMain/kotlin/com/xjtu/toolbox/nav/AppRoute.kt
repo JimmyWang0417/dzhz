@@ -2,6 +2,7 @@ package com.xjtu.toolbox.nav
 
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.bulletin.Bulletin
+import com.xjtu.toolbox.home.EnrollmentCertificate
 import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
 import com.xjtu.toolbox.util.decodeUrlComponentOrNull
 import com.xjtu.toolbox.util.encodeUrlComponent
@@ -121,8 +122,13 @@ sealed interface AppRoute : NavKey {
     }
 
     /** 思源学堂（2.0，lms-new）；课程及活动 ID 可用于从待办直达作业详情。 */
-    @Serializable data class Lms(val courseId: Int? = null, val activityId: Int? = null) : AppRoute {
-        override val id get() = lmsRouteId("lms", courseId, activityId)
+    @Serializable data class Lms(
+        val courseId: Int? = null,
+        val activityId: Int? = null,
+        val bulletinId: Int? = null,
+        val messages: Boolean = false,
+    ) : AppRoute {
+        override val id get() = lmsRouteId(this)
         override val loginType get() = LoginType.LMS
     }
     @Serializable data object Jiaocai : AppRoute {
@@ -173,7 +179,7 @@ sealed interface AppRoute : NavKey {
     /** [then] 非空时，[url] 先加载完并走完登录，再自动跳到 [then]（支付页要先过一遍登录）。 */
     @Serializable data class Browser(val url: String = "", val then: String = "") : AppRoute {
         override val id get() = "browser?url=${encode(url)}" + (if (then.isEmpty()) "" else "&then=${encode(then)}")
-        override val loginType get() = LoginType.DZPZ.takeIf { url.startsWith("https://dzpz.xjtu.edu.cn/") }
+        override val loginType get() = LoginType.DZPZ.takeIf { url.startsWith(EnrollmentCertificate.HOME) }
     }
     /**
      * 插件自己的一级公开页（`page` 空串 = 清单里的第一页）。
@@ -314,9 +320,23 @@ fun appRouteOf(id: String): AppRoute? {
     return when {
         // `lms_new` 是并存期「新思源」的 id：旧快捷方式、通知、待办里存着的照样打开思源学堂
         path == "lms" || path == "lms_new" -> {
-            val courseId = param("courseId")?.toIntOrNull()?.takeIf { it > 0 }
-            val activityId = param("activityId")?.toIntOrNull()?.takeIf { it > 0 }
-            AppRoute.Lms(courseId, activityId)
+            val rawCourse = param("courseId")
+            val courseId = rawCourse?.toIntOrNull()?.takeIf { it > 0 }
+            val bulletin = param("bulletinId")
+            when {
+                param("messages") == "1" -> AppRoute.Lms(messages = true)
+                bulletin != null -> {
+                    val id = bulletin.toIntOrNull()?.takeIf { it > 0 }
+                    if (id == null || (rawCourse != null && courseId == null)) AppRoute.Lms(messages = true)
+                    else AppRoute.Lms(courseId, bulletinId = id)
+                }
+                else -> {
+                    val activityId = param("activityId")?.toIntOrNull()?.takeIf {
+                        it > 0 || (courseId != null && it in -Int.MAX_VALUE..-1)
+                    }
+                    AppRoute.Lms(courseId, activityId)
+                }
+            }
         }
         path == "browser" -> AppRoute.Browser(param("url").orEmpty(), param("then").orEmpty())
         path == "plugins" -> AppRoute.Plugins
@@ -363,8 +383,12 @@ val maintenanceRoutes: Map<AppRoute, String> = mapOf()
 private fun encode(value: String): String = encodeUrlComponent(value)
 
 /** 新旧思源同一种 id：`lms?courseId=&activityId=`，只换前缀。 */
-private fun lmsRouteId(prefix: String, courseId: Int?, activityId: Int?): String = buildString {
-    append(prefix)
-    if (courseId != null) append("?courseId=$courseId")
-    if (activityId != null) append(if (courseId == null) "?" else "&").append("activityId=$activityId")
+private fun lmsRouteId(route: AppRoute.Lms): String {
+    val query = listOfNotNull(
+        route.courseId?.let { "courseId=$it" },
+        route.activityId?.let { "activityId=$it" },
+        route.bulletinId?.let { "bulletinId=$it" },
+        if (route.messages) "messages=1" else null,
+    )
+    return if (query.isEmpty()) "lms" else query.joinToString("&", prefix = "lms?")
 }

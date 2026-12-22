@@ -34,6 +34,13 @@ class NoticeWatchState(private val store: KeyValueStore = keyValueStore(PREFS)) 
     }
 
     fun setSources(sources: Set<NotificationSource>) {
+        // 来源改变后，旧标题和上次同步时间不能阻止新订阅立即建立基线。
+        // 保留各来源的已见链接和日期水位，切回原来源时仍能识别新通知。
+        if (this.sources() != sources) {
+            store.remove("last_sync_at")
+            store.remove("last_titles")
+            store.remove("notice_card")
+        }
         store.putBoolean(KEY_SOURCES_SET, true)
         store.putStringSet(KEY_SOURCES, sources.map { it.name }.toSet())
     }

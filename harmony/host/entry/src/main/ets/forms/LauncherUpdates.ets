@@ -111,11 +111,14 @@ async function instances(directory: string): Promise<LauncherInstance[]> {
   return (JSON.parse(native.launcherForm(directory, 'registry:list')) as LauncherList).forms
 }
 
-export function updateForms(directory: string, changed: string = '', context?: common.Context): Promise<void> {
+// After a shared selection changes, render the other instances without replaying the action.
+export function updateForms(directory: string, changed: string = '', context?: common.Context,
+  updatedInstance?: string): Promise<void> {
   pending = pending.then(async () => {
     const forms = (await instances(directory)).filter(item =>
       ['NoticeCard', 'TodoCard', 'BalanceCard', 'ScheduleCard', 'TwoDayCard', 'SmartCard', 'StackCard'].includes(item.formName) &&
-      (!changed || item.formName === changed ||
+      (updatedInstance !== undefined ? item.formName === changed && item.formId !== updatedInstance :
+        !changed || item.formName === changed ||
         (changed !== 'NoticeCard' && (item.formName === 'SmartCard' || item.formName === 'StackCard')) ||
         (changed === 'schedule' && ['ScheduleCard', 'TwoDayCard'].includes(item.formName))))
     for (const item of forms) {

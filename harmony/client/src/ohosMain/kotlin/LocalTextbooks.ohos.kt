@@ -74,7 +74,9 @@ internal suspend fun importLocalPdf(shelf: Jiaocai1ShelfStore): Jiaocai1ShelfRec
     }
 }
 
-internal suspend fun textbookPageCacheDirectory(): String = "${appCacheDirectory()}/textbook-pages"
+internal const val PAGE_TEMP_PREFIX = "pdf-page-"
+internal const val TEXTBOOK_PAGE_CACHE = "textbook-pages"
+internal suspend fun textbookPageCacheDirectory(): String = "${appCacheDirectory()}/$TEXTBOOK_PAGE_CACHE"
 
 internal class HarmonyLocalPdfStore : LocalPdfBookStore {
     private val pages = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -117,15 +119,7 @@ internal class HarmonyLocalPdfStore : LocalPdfBookStore {
         }
         for (index in keep) {
             if (pending[index]?.isActive == true) continue
-            pending[index] = pages.launch {
-                try {
-                    render(handle.ssno, index, LocalPdfPolicy.renderWidth)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    // The visible page loader reports an error when the page is actually requested.
-                }
-            }
+            pending[index] = pages.launch { pageBytesOrNull(handle, handle.pages[index]) }
         }
     }
 
@@ -190,7 +184,7 @@ internal class HarmonyLocalPdfStore : LocalPdfBookStore {
         val saved = withContext(Dispatchers.Default) { readPage(cache) }
         if (saved != null) return saved
         val token = Uuid.random().toString()
-        val result = "${textbookPageCacheDirectory()}/pdf-page-$token.jpg"
+        val result = "${textbookPageCacheDirectory()}/$PAGE_TEMP_PREFIX$token.jpg"
         try {
             val ok = Host.call("renderPdfPage", token, AppJson.encodeToString(PdfPageRequest(id, index, width)))
             if (ok != "1") return null

@@ -13,6 +13,20 @@ class MarkdownPicturesTest {
         ImageIO.write(BufferedImage(4, 7, BufferedImage.TYPE_INT_ARGB), "png", it)
     }.toByteArray()
 
+    @Test fun unsupportedSourceIsNotFetchedButAllowedSourcesCanRetry() = runBlocking {
+        var calls = 0
+        val images = ByteMarkdownPictures(BitmapLruCache(1024), accepts = { it == "allowed" }) {
+            if (++calls == 1) null else png
+        }
+        assertFalse(images.supports("denied"))
+        assertNull(images.read("denied", 4))
+        assertEquals(0, calls)
+        assertTrue(images.supports("allowed"))
+        assertNull(images.read("allowed", 4))
+        assertNotNull(images.read("allowed", 4))
+        assertEquals(2, calls)
+    }
+
     @Test fun previewsUseWidthAndNeverReplaceTheThumbnailOrCacheOriginals() = runBlocking {
         val cache = BitmapLruCache(1024)
         var reads = 0

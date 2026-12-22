@@ -3,8 +3,21 @@ package com.xjtu.toolbox.agent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 
 class CampusGuideTest {
+
+    @Test
+    fun sharedToolArgumentsPreserveCatalogSectionAndLimit() {
+        fun invoke(raw: String) = campusGuideText(Json.parseToJsonElement(raw).jsonObject)
+        assertEquals(campusGuideText(null, null, null), invoke("{}"))
+        assertEquals(campusGuideText(null, "选课", null), invoke("""{"section":"选课","query":null}"""))
+        val first = campusGuideText("学生", null, 1)
+        assertEquals(first, invoke("""{"query":"学生","limit":"1"}"""))
+        assertEquals(first, invoke("""{"query":"学生","limit":1}"""))
+        assertEquals(campusGuideText("学生", "选课", 2), invoke("""{"query":"学生","section":"选课","limit":2}"""))
+    }
 
     private fun top(query: String) =
         rankCampusGuide(CAMPUS_GUIDE, query).firstOrNull()?.title ?: error("「$query」没有命中")

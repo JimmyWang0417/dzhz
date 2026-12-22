@@ -108,7 +108,8 @@ internal fun ExamDetailSheet(
 @Composable
 internal fun SystemCalendarEventSheet(
     entry: DetailSheet<SystemCalendarEvent>,
-    onOpen: () -> Unit,
+    opener: SystemCalendarOpener?,
+    onOpen: (SystemCalendarOpener) -> Unit,
     onSave: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
@@ -126,14 +127,19 @@ internal fun SystemCalendarEventSheet(
             if (event.location.isNotBlank()) FactRow(Icons.Default.Place, event.location, selectable = true)
             if (event.calendarName.isNotBlank()) FactRow(Icons.Default.Event, "来自系统日历「${event.calendarName}」")
         }
-        Spacer(Modifier.height(14.dp))
-        // 去系统日历：页面马上要换走，不演收起
-        TextButton(
-            text = "在系统日历中打开",
-            onClick = { onDismiss(); onOpen() },
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.textButtonColorsPrimary(),
-        )
+        if (opener != null) {
+            Spacer(Modifier.height(14.dp))
+            if (opener is SystemCalendarOpener.Home) {
+                Text("打开后，请按日期和标题手动查找这条日程。", style = MiuixTheme.textStyles.body2)
+                Spacer(Modifier.height(8.dp))
+            }
+            TextButton(
+                text = if (opener is SystemCalendarOpener.Home) "打开系统日历首页" else "在系统日历中打开",
+                onClick = { onDismiss(); onOpen(opener) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
+        }
         if (onSave != null) {
             Spacer(Modifier.height(8.dp))
             TextButton(

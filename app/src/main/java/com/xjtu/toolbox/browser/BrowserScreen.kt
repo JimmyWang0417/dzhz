@@ -18,7 +18,9 @@ import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -29,6 +31,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
@@ -51,11 +54,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.lms.LmsDownloadStore
+import com.xjtu.toolbox.ui.components.ErrorState
+import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.glass.coui.menu.WithoutCouiMenuBackdrop
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.zyxf.AndroidZyxfSaver
 import com.xjtu.toolbox.zyxf.ZyxfDownloader
-import com.xjtu.toolbox.zyxf.isCmsOneShotDownload
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -215,12 +219,14 @@ fun BrowserScreen(
     /** 受控站点的定位、离开确认、注入脚本等约定。 */
     policy: BrowserSitePolicy? = null,
     demoProfile: Boolean = false,
+    // Only the normal app browser opts in. A plugin may have an empty origin list.
+    allowGatewayLogin: Boolean = false,
+    canContinue: (String) -> Boolean = { !isAuthHop(it) },
     onBack: () -> Unit
 ) {
     com.xjtu.toolbox.main.PidaiAvoidWebView()
-    var currentUrl by remember { mutableStateOf(initialUrl) }
+    val document = remember { BrowserDocument(initialUrl) }
     var isLoading by remember { mutableStateOf(waiting) }
-    var pageTitle by remember { mutableStateOf("浏览器") }
     var progress by remember { mutableFloatStateOf(if (waiting) 10f else 0f) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     // 每个访问方式（直连 / WebVPN）一份 cookie 仓库：声明的站点分布在两边时逐个同步
@@ -233,14 +239,23 @@ fun BrowserScreen(
         allCookieClients.forEach { syncCookiesToWebView(it, domains) }
         return true
     }
-    if (policy == null) PidaiBrowserReport(webViewRef, { currentUrl }, { pageTitle })
+    if (policy == null) PidaiBrowserReport(webViewRef, { document.url }, { document.title })
+    if (policy?.bind != null) SideEffect {
+        (webViewRef as? GestureLockedWebView)?.checkBinding()
+    }
     // 桌面版：只改写 viewport、不换 UA（统一认证登录态绑定 UA）
-    var desktop by remember { mutableStateOf(BrowserPreferences.desktopByDefault(normalizeUrl(initialUrl))) }
+    var desktop by remember { mutableStateOf(BrowserPreferences.desktopByDefault(normalizeUrl(initialUrl), WebVpnUtil)) }
     val desktopState = rememberUpdatedState(desktop)
     val clipboard = LocalClipboard.current
     val isDark = LocalIsDarkTheme.current
     val darkState = rememberUpdatedState(isDark)
     val context = LocalContext.current
+    fun openInSystemBrowser(url: String) {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }.onFailure { com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器") }
+    }
+
     val requireConfirmedStorage = policy != null || browserRequiresConfirmedStorage(
         initialUrl, thenUrl, hasAccountSession = site != null || allCookieClients.isNotEmpty(),
     )
@@ -273,6 +288,9 @@ fun BrowserScreen(
             }
             check(epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch) { "账号已切换，请重新打开网页。" }
             if (policy != null) {
+                check(policy.permits(initialUrl) && (thenUrl.isBlank() || policy.permits(thenUrl))) {
+                    "无法打开此站点的网页"
+                }
                 preparationStarted = true
                 policy.prepare()
             }
@@ -290,31 +308,33 @@ fun BrowserScreen(
     }
     val scope = rememberCoroutineScope()
     val prepareSsoState = rememberUpdatedState(prepareWebSso)
-    val currentUrlState = rememberUpdatedState(currentUrl)
+    val currentUrlState = rememberUpdatedState(document.url)
 
-    val saveHttpDownload = rememberUpdatedState { url: String, fallbackName: String, userAgent: String? ->
-        if (policy?.active?.invoke() == false) return@rememberUpdatedState
-        if (!url.startsWith("http://") && !url.startsWith("https://")) return@rememberUpdatedState
+    val saveHttpDownload = rememberUpdatedState { url: String, disposition: String?, mime: String?, userAgent: String? ->
+        val suggestion = runCatching { URLUtil.guessFileName(url, disposition, mime) }.getOrNull()
+        val download = browserDownload(url, policy != null, disposition, suggestion)
+        if (download !is BrowserDownload.Http) {
+            if (download == BrowserDownload.Blob) com.xjtu.toolbox.platform.showBriefMessage(BrowserDownload.Blob.message)
+            return@rememberUpdatedState
+        }
         val cookie = runCatching {
             if (demoProfile) webViewRef?.let { androidx.webkit.WebViewCompat.getProfile(it).cookieManager.getCookie(url) }
             else CookieManager.getInstance().getCookie(url)
         }.getOrNull()
         val referer = currentUrlState.value.ifBlank { url }
         scope.launch {
-            if (policy?.active?.invoke() == false) return@launch
-            com.xjtu.toolbox.platform.showBriefMessage("开始下载 ${fallbackName.ifBlank { "文件" }}")
+            com.xjtu.toolbox.platform.showBriefMessage(download.startMessage)
             val ok = withContext(Dispatchers.IO) {
-                if (policy?.active?.invoke() == false) return@withContext null
                 ZyxfDownloader.download(
                     saver = AndroidZyxfSaver(context, LmsDownloadStore.CATEGORY_OTHER),
                     url = url,
-                    fallbackName = fallbackName,
+                    fallbackName = download.fileName,
                     userAgent = userAgent,
                     cookie = cookie,
                     referer = referer,
                 )
             }
-            com.xjtu.toolbox.platform.showBriefMessage(if (ok != null) "已保存 ${ok.name}" else "下载失败")
+            com.xjtu.toolbox.platform.showBriefMessage(browserDownloadResult(ok?.name))
         }
     }
 
@@ -353,7 +373,7 @@ fun BrowserScreen(
             WebViewNightMode.apply(it, isDark)
         }
     }
-    val siteDarkOn = remember(currentUrl, darkRevision) { WebViewNightMode.enabledFor(currentUrl) }
+    val siteDarkOn = remember(document.url, darkRevision) { WebViewNightMode.enabledFor(document.url) }
 
     val initialHost = remember(initialUrl) { hostOf(initialUrl) }
     val cookieDomains = remember(initialHost, extraCookieDomains) {
@@ -396,6 +416,8 @@ fun BrowserScreen(
         if (!storageReady) return@LaunchedEffect
         val web = webViewRef ?: return@LaunchedEffect
         if (initialLoaded || initialUrl.isBlank()) return@LaunchedEffect
+        if (policy != null && !policy.permits(initialUrl)) return@LaunchedEffect
+        if (web is GestureLockedWebView && !web.checkBinding()) return@LaunchedEffect
         initialLoaded = true
         syncCookiesToWebView(site, cookieDomains)
         syncExtraCookies(cookieDomains)
@@ -460,7 +482,7 @@ fun BrowserScreen(
     fun guarded(leave: () -> Unit) {
         val guard = policy?.leaveGuard
         val web = webViewRef
-        if (policy == null || !policy.busy(web?.url ?: currentUrl)) return leave()
+        if (policy == null || !policy.busy(web?.url ?: document.url)) return leave()
         if (guard == null || web == null) {
             confirmLeave = leave
             return
@@ -472,7 +494,8 @@ fun BrowserScreen(
     BackHandler { guardedNavigateBack.value(1) }
     val pageScript = rememberUpdatedState(policy?.pageScript)
     val locationRequest = remember { mutableStateOf<Pair<String, GeolocationPermissions.Callback>?>(null) }
-    fun canGrantLocation(origin: String): Boolean = policy?.location == true && policy.active() &&
+    fun canGrantLocation(origin: String): Boolean = policy?.location == true &&
+        policy.permits(origin) && policy.permits(webViewRef?.url.orEmpty()) &&
         browserLocationOriginAllowed(origin, webViewRef?.url, allowedOrigins, allowSubdomains)
     fun answerLocation(granted: Boolean) {
         locationRequest.value?.let { (origin, callback) -> callback.invoke(origin, granted && canGrantLocation(origin), false) }
@@ -481,13 +504,20 @@ fun BrowserScreen(
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (!granted) com.xjtu.toolbox.platform.showBriefMessage("请在应用设置中允许精确定位，再重试网页定位")
+        if (!granted) com.xjtu.toolbox.platform.showBriefMessage(BrowserPreferences.PRECISE_LOCATION_REQUIRED)
         answerLocation(granted)
     }
     fun injectPage(view: WebView, url: String) {
-        if (policy?.active?.invoke() == false || !isOriginAllowed(url, allowedOrigins, allowSubdomains)) return
-        view.keepScreenOn = policy?.busy?.invoke(url) == true
+        if (policy != null && !policy.permits(url)) return
+        if (!isOriginAllowed(url, allowedOrigins, allowSubdomains)) return
+        val busy = policy?.busy?.invoke(url) == true
+        if (view is GestureLockedWebView) view.setPageBusy(busy) else view.keepScreenOn = busy
         pageScript.value?.invoke(url)?.let { view.evaluateJavascript(it, null) }
+    }
+
+    fun forwardPage(send: (String) -> Unit) {
+        if (policy == null) send(browserActionUrl(document.actionLocation))
+        else com.xjtu.toolbox.platform.showBriefMessage("当前网页地址无法转发")
     }
 
     Scaffold(
@@ -495,13 +525,13 @@ fun BrowserScreen(
             // Sampling the Android WebView into the menu backdrop causes surface flicker.
             WithoutCouiMenuBackdrop {
                 MobileBrowserToolbar(
-                    currentUrl = currentUrl,
-                    title = pageTitle,
+                    currentUrl = document.url,
+                    title = document.title,
                     vpn = WebVpnUtil,
-                    isWebVpn = WebVpnUtil.isWebVpnUrl(currentUrl),
+                    isWebVpn = WebVpnUtil.isWebVpnUrl(document.url),
                     progress = (progress / 100f).takeIf { isLoading },
                     desktop = desktop,
-                    siteDark = BrowserPreferences.darkChoice(currentUrl, isDark, siteDarkOn),
+                    siteDark = BrowserPreferences.darkChoice(document.url, isDark, siteDarkOn),
                     onClose = { guarded(onBack) },
                     onRefresh = { guarded { webViewRef?.reload() } },
                     onToggleDesktop = {
@@ -512,39 +542,50 @@ fun BrowserScreen(
                         }
                     },
                     onToggleSiteDark = {
-                        WebViewNightMode.setEnabledFor(currentUrl, !siteDarkOn)
+                        WebViewNightMode.setEnabledFor(document.url, !siteDarkOn)
                         darkRevision++
                     },
-                    onShare = { shareWebPage(context, pageTitle, browserActionUrl(currentUrl)) },
-                    onAskAgent = if (onAskAgent != null) {
+                    onShare = { forwardPage { shareWebPage(context, document.shareTitle(it), it) } },
+                    onAskAgent = if (policy == null && onAskAgent != null) {
                         {
-                            val title = pageTitle
-                            val link = browserActionUrl(currentUrl)
-                            val needsLogin = WebVpnUtil.isWebVpnUrl(currentUrl)
-                            val send = { text: String -> onAskAgent(com.xjtu.toolbox.agent.AgentForward.webPage(title, link, text, needsLogin)) }
+                            val location = document.actionLocation
+                            val link = browserActionUrl(location)
+                            val title = document.shareTitle(link)
+                            val needsLogin = WebVpnUtil.isWebVpnUrl(location)
+                            val source = webViewRef
+                            val send = { text: String ->
+                                if (source === webViewRef && document.actionLocation == location) {
+                                    onAskAgent(com.xjtu.toolbox.agent.AgentForward.webPage(title, link, text, needsLogin))
+                                }
+                            }
                             // innerText 不含表单中填入的内容。
                             webViewRef?.evaluateJavascript(PAGE_TEXT_JS) { raw ->
                                 send(runCatching { com.xjtu.toolbox.util.AppJson.parseToJsonElement(raw).jsonPrimitive.content }.getOrDefault(""))
                             } ?: send("")
                         }
                     } else null,
-                    onUseWebVpn = if (policy == null && !demoProfile && !WebVpnUtil.isWebVpnUrl(currentUrl)) {
-                        { webViewRef?.loadUrl(WebVpnUtil.toVpnUrl(browserActionUrl(currentUrl))) }
+                    onUseWebVpn = if (policy == null && !demoProfile && !WebVpnUtil.isWebVpnUrl(document.url)) {
+                        { webViewRef?.loadUrl(WebVpnUtil.toVpnUrl(browserActionUrl(document.actionLocation))) }
                     } else null,
-                    onExternal = {
-                        runCatching {
-                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse(browserActionUrl(currentUrl))))
-                        }.onFailure { com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器") }
-                    },
+                    onExternal = { forwardPage(::openInSystemBrowser) },
                 )
             }
         },
     ) { padding ->
         if (!storageReady) {
-            val message = storageError
-            if (message != null) com.xjtu.toolbox.ui.components.ErrorState(message, { storageAttempt++ },
-                modifier = Modifier.fillMaxSize().padding(padding))
+            storageError?.let { message ->
+                val externalUrl = if (policy == null && !demoProfile) {
+                    browserActionUrl(initialUrl).toHttpUrlOrNull()?.toString()
+                } else null
+                ErrorState(
+                    message = message,
+                    onRetry = { storageAttempt++ },
+                    modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()),
+                    secondaryAction = if (externalUrl != null) {
+                        { TextLink("用系统浏览器打开", onClick = { openInSystemBrowser(externalUrl) }) }
+                    } else null,
+                )
+            }
         } else Box(Modifier.fillMaxSize()) {
             AndroidView(
             factory = { context ->
@@ -576,39 +617,66 @@ fun BrowserScreen(
                     cookieManager.setAcceptThirdPartyCookies(this, policy == null && !demoProfile)
 
                     webViewClient = object : WebViewClient() {
-                        /** 自动跳过 WebVPN 登录前页的次数上限：统一认证失败时网关会再把人送回来，别来回兜圈。 */
-                        private var webVpnAutoLogins = 0
+                        private val continuation = com.xjtu.toolbox.webvpn.BrowserContinuation(thenUrl, canContinue)
+                        private val gatewayLogin = BrowserPreferences.allowsGatewayLogin(
+                            initialUrl, restricted = !allowGatewayLogin || demoProfile || policy != null || allowedOrigins.isNotEmpty(),
+                        )
 
-                        /** 还没跳去 [thenUrl]：等首个页面加载完、且已经离开登录页（登录页上要用户自己输）。 */
-                        private var thenPending = thenUrl.isNotBlank()
+                        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                            if (request.isForMainFrame && response.statusCode >= 400) continuation.fail(request.url.toString())
+                            super.onReceivedHttpError(view, request, response)
+                        }
 
-                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                            if (policy?.active?.invoke() == false) WebResourceResponse("text/plain", "utf-8", 403, "Account changed",
-                                emptyMap(), java.io.ByteArrayInputStream(byteArrayOf())) else null
+                        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                            if (request.isForMainFrame) continuation.fail(request.url.toString())
+                            super.onReceivedError(view, request, error)
+                        }
+
+                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                            if (policy == null) return null
+                            val allowed = if (request.isForMainFrame) policy.permits(request.url.toString()) else policy.active()
+                            if (!allowed && view is GestureLockedWebView) view.post { view.checkBinding() }
+                            return if (allowed) null else WebResourceResponse("text/plain", "utf-8", 403, "Forbidden",
+                                emptyMap(), java.io.ByteArrayInputStream(byteArrayOf()))
+                        }
 
                         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                             super.doUpdateVisitedHistory(view, url, isReload)
                             // 单页应用换路由不触发 onPageFinished，这里补一次
-                            if (policy != null && url != null) { currentUrl = url; injectPage(view, url) }
+                            if (url != null) {
+                                if (policy != null) {
+                                    (view as? GestureLockedWebView)?.pageChanged?.invoke(url)
+                                    document.navigate(url)
+                                    injectPage(view, url)
+                                } else document.history(url)
+                            }
                         }
 
-                        override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean =
-                            view.recoverFromRendererGone {
+                        override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                            (view as? GestureLockedWebView)?.disposeBinding()
+                            return view.recoverFromRendererGone {
                                 webViewRef = null
                                 com.xjtu.toolbox.platform.showBriefMessage("网页崩溃了，已关闭")
                                 onBack()
                             }
+                        }
 
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                             super.onPageStarted(view, url, favicon)
+                            (view as? GestureLockedWebView)?.pageChanged?.invoke(null)
+                            url?.let(continuation::start)
+                            if (policy != null && !policy.permits(url.orEmpty())) {
+                                view?.stopLoading()
+                                return
+                            }
                             isLoading = true
                             // 页面自己跳走了（后退、点别的链接、脚本跳转）：等补新的那次点击作废
                             cancelPendingCampusOpen()
                             url?.let {
                                 // 微信小程序入口页 servicewechat.com 在 WebView 里无法真正打开，提示用户去外部浏览器
                                 val host = hostOf(it)
-                                if (host == "servicewechat.com" || host?.endsWith(".servicewechat.com") == true) {
-                                    com.xjtu.toolbox.platform.showBriefMessage("小程序链接请用外部浏览器打开")
+                                BrowserPreferences.pageHint(host)?.let { hint ->
+                                    com.xjtu.toolbox.platform.showBriefMessage(hint)
                                 }
                                 syncCookiesToWebView(site, listOfNotNull(host))
                                 if (!syncExtraCookies(listOfNotNull(host))) {
@@ -617,7 +685,7 @@ fun BrowserScreen(
                                     onBack()
                                     return
                                 }
-                                currentUrl = it
+                                document.navigate(it)
                             }
                             view?.let { WebViewNightMode.prepare(it, url, darkState.value) }
                         }
@@ -626,12 +694,11 @@ fun BrowserScreen(
                             super.onPageFinished(view, url)
                             isLoading = false
                             if (policy == null) view?.evaluateJavascript(WebBackBridge.HOOK_JS, null)
-                            url?.let { currentUrl = it }
+                            url?.let { document.navigate(it) }
                             view?.let { WebViewNightMode.apply(it, darkState.value) }
                             if (desktopState.value && url != null && !isAuthHop(url)) view?.evaluateJavascript(DESKTOP_VIEWPORT_JS, null)
-                            if (thenPending && url != null && !isAuthHop(url)) {
-                                thenPending = false
-                                view?.loadUrl(normalizeUrl(thenUrl))
+                            url?.let { continuation.finish(it) }?.let { next ->
+                                if (policy == null || policy.permits(next)) view?.loadUrl(normalizeUrl(next))
                             }
                             if (policy != null && view != null && url != null) injectPage(view, url)
                         }
@@ -641,37 +708,36 @@ fun BrowserScreen(
                             request: WebResourceRequest?
                         ): Boolean {
                             val url = request?.url?.toString() ?: return false
-                            if (policy?.active?.invoke() == false) return true
+                            // 先检查受控站点，避免通过 WebVPN、下载或外部协议绕过主框架限制。
+                            if (policy != null) return !policy.permits(url) ||
+                                !isOriginAllowed(url, allowedOrigins, allowSubdomains)
+                            if (request.isForMainFrame && allowedOrigins.isNotEmpty() &&
+                                !isOriginAllowed(url, allowedOrigins, allowSubdomains)
+                            ) {
+                                com.xjtu.toolbox.platform.showBriefMessage("这个插件只能待在 ${allowedOrigins.joinToString("、")} 里")
+                                return true
+                            }
                             // WebVPN 网关的「登录前页」（/login，不带参数）只有一颗「登录」按钮，
                             // 按下去就是 /login?cas_login=true：走统一认证，拿到 ticket 后网关按事先记下的
                             // 目标地址跳回去。网关会话过期时直接替用户按下这一步，不在中间停一页。
                             if (demoProfile && request.isForMainFrame && WebVpnUtil.isWebVpnUrl(url)) return true
-                            if (request.isForMainFrame && url.toHttpUrlOrNull()?.let(WebVpnUtil::isLoginLanding) == true &&
-                                webVpnAutoLogins < 2
-                            ) {
-                                webVpnAutoLogins++
-                                view?.loadUrl(WebVpnUtil.WEBVPN_LOGIN_URL)
-                                return true
+                            if (gatewayLogin && request.isForMainFrame) {
+                                continuation.gatewayRedirect(url, request.method)?.let { login ->
+                                    view?.loadUrl(login)
+                                    return true
+                                }
                             }
                             // 验证码一次性地址：拦在 WebView 发出 GET 之前，只由 App 请求一次。
-                            if (isCmsOneShotDownload(url)) {
-                                val name = URLUtil.guessFileName(url, null, null)
-                                saveHttpDownload.value(url, name, view?.settings?.userAgentString)
+                            if (isBrowserOneShotDownload(url)) {
+                                saveHttpDownload.value(url, null, null, view?.settings?.userAgentString)
                                 return true
                             }
                             if (url.startsWith("http://") || url.startsWith("https://")) {
-                                // 主框架跳到白名单外：拦下来，别把用户带出插件声明的站点
-                                if (request.isForMainFrame &&
-                                    !isOriginAllowed(url, allowedOrigins, allowSubdomains)
-                                ) {
-                                    com.xjtu.toolbox.platform.showBriefMessage("这个插件只能待在 ${allowedOrigins.joinToString("、")} 里")
-                                    return true
-                                }
                                 // 「网站导航」里点开的校内链接：等统一认证补新跑完、注完新 cookie 再加载（#1020）。
                                 // 必须是用户手势：第三方目录脚本自己跳去校内地址时，不替它升级成带补新会话的请求
                                 if (request.isForMainFrame && !request.isRedirect && request.hasGesture() &&
                                     prepareSsoState.value != null &&
-                                    needsCampusWarmUp(view?.url ?: currentUrl, url)
+                                    needsCampusWarmUp(view?.url ?: document.url, url)
                                 ) {
                                     val target = view ?: return false
                                     openCampusAfterWarmUp(target, url)
@@ -693,7 +759,7 @@ fun BrowserScreen(
                         }
 
                         override fun onReceivedTitle(view: WebView?, title: String?) {
-                            title?.let { pageTitle = it }
+                            document.receiveTitle(title)
                         }
 
                         override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
@@ -728,15 +794,14 @@ fun BrowserScreen(
                                     when {
                                         demoProfile && (WebVpnUtil.isWebVpnUrl(u) ||
                                             !isOriginAllowed(u, allowedOrigins, allowSubdomains)) -> Unit
-                                        isCmsOneShotDownload(u) -> {
-                                            val name = URLUtil.guessFileName(u, null, null)
-                                            saveHttpDownload.value(u, name, parent.settings.userAgentString)
+                                        isBrowserOneShotDownload(u) -> {
+                                            saveHttpDownload.value(u, null, null, parent.settings.userAgentString)
                                         }
                                         // 网站导航里点向校内站点：先等统一认证补新，再把新 cookie 注进去加载（#1020）。
                                         // 只认用户手势点开的窗口（target=_blank）；脚本开的窗口不替它升级会话
                                         u.startsWith("http://") || u.startsWith("https://") ->
                                             if (isUserGesture && prepareSsoState.value != null &&
-                                                needsCampusWarmUp(parent.url ?: currentUrl, u)
+                                                needsCampusWarmUp(parent.url ?: document.url, u)
                                             ) {
                                                 openCampusAfterWarmUp(parent, u)
                                             } else {
@@ -789,6 +854,7 @@ fun BrowserScreen(
                         }
                     }
 
+                    if (this is GestureLockedWebView && policy != null) bindSite(policy)
                     webViewRef = this
                     // Android exposes JavaScript interfaces to every frame, including embedded origins.
                     if (policy == null) {
@@ -798,14 +864,7 @@ fun BrowserScreen(
                     }
 
                     setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-                        if (url.startsWith("blob:")) {
-                            com.xjtu.toolbox.platform.showBriefMessage("无法保存此链接，请用系统浏览器打开")
-                            return@setDownloadListener
-                        }
-                        val name = runCatching {
-                            URLUtil.guessFileName(url, contentDisposition, mimeType)
-                        }.getOrNull().orEmpty()
-                        saveHttpDownload.value(url, name, userAgent)
+                        saveHttpDownload.value(url, contentDisposition, mimeType, userAgent)
                     }
 
                     // 加载 URL（受控站点要等 prepare 完成，由下方补加载那一路负责）
@@ -823,6 +882,7 @@ fun BrowserScreen(
                 }
             },
             onRelease = { view ->
+                (view as? GestureLockedWebView)?.disposeBinding()
                 if (webViewRef === view) webViewRef = null
                 answerLocation(false)
                 view.keepScreenOn = false
@@ -856,12 +916,10 @@ fun BrowserScreen(
                 }
             }
         }
-        top.yukonga.miuix.kmp.overlay.OverlayDialog(show = confirmLeave != null, title = "确认离开？", summary = policy?.leaveMessage,
-            onDismissRequest = { confirmLeave = null }) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                top.yukonga.miuix.kmp.basic.TextButton("留在页面", { confirmLeave = null }, modifier = Modifier.fillMaxWidth())
-                top.yukonga.miuix.kmp.basic.TextButton("仍要离开", { val leave = confirmLeave; confirmLeave = null; leave?.invoke() }, modifier = Modifier.fillMaxWidth())
-            }
+        BrowserLeaveDialog(confirmLeave != null, policy?.leaveMessage, { confirmLeave = null }) {
+            val leave = confirmLeave
+            confirmLeave = null
+            leave?.invoke()
         }
     }
 }
@@ -897,10 +955,7 @@ internal class WebBackBridge(
         private const val MAX_STEPS = 50
 
         /** 每页加载完挂一次；同一文档里重复执行不会重复包装。 */
-        const val HOOK_JS = """(function(){var b=window.XjtuToolboxBack,h=window.history;
-if(!b||!h||h.__xtbBack)return;h.__xtbBack=true;var go=h.go.bind(h);
-h.back=function(){b.back(1);};
-h.go=function(n){n=Number(n)||0;if(n<0)b.back(-n);else go(n);};})()"""
+        const val HOOK_JS = BROWSER_BACK_HOOK + "(window.XjtuToolboxBack)"
     }
 }
 
@@ -1008,8 +1063,8 @@ private fun hostOf(url: String): String? =
  * 标题是 WebView 还没拿到时的占位「浏览器」，或者就是网址本身时，只发链接。
  */
 internal fun shareWebPage(context: android.content.Context, title: String, url: String) {
-    val link = shareableUrl(url, WebVpnUtil)
-    val cleanTitle = title.trim().takeIf { it.isNotEmpty() && it != "浏览器" && it != url && it != link }
+    val link = browserActionUrl(url)
+    val cleanTitle = title.takeIf { it.isNotEmpty() }
     val text = if (cleanTitle != null) "$cleanTitle\n$link" else link
     val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
         type = "text/plain"
@@ -1038,7 +1093,7 @@ internal fun browserRequiresConfirmedStorage(
  */
 internal fun isXjtuLinksNavigation(url: String): Boolean {
     val host = hostOf(url) ?: return false
-    return host == "xjtu-links.com" || host == "www.xjtu-links.com"
+    return BrowserPreferences.isDirectoryHost(host)
 }
 
 /** 点开后可能要靠统一认证的 TGC 免密进入的校内地址：`xjtu.edu.cn` 及其子域（含 WebVPN 网关地址）。 */
@@ -1061,26 +1116,10 @@ internal fun needsCampusWarmUp(fromUrl: String?, targetUrl: String): Boolean =
  * [viaGateway] 必须取自**加载这一刻**的同一份 backend 快照（[SiteSession.backend] 的 accessMode）：
  * 页面打开后换网会让站点重绑后端，组合期拍下的快照会与实际取 cookie 的那一份对不上。
  */
-internal fun campusLoadTarget(url: String, viaGateway: Boolean): String {
-    if (!viaGateway || !isCampusWebTarget(url) || WebVpnUtil.isWebVpnUrl(url)) return url
-    // 网关自己的页面（登录前页、网关首页）不能再套一层代理，与 #1015 的 throughGateway 同一口径
-    if (hostOf(url) == "webvpn.xjtu.edu.cn") return url
-    return WebVpnUtil.toVpnUrl(url)
-}
+internal fun campusLoadTarget(url: String, viaGateway: Boolean): String =
+    if (viaGateway) campusBrowserTarget(url, WebVpnUtil) else url
 
-/** Sports module launches put session identifiers in the query; downstream actions must not forward them. */
-internal fun browserActionUrl(url: String): String {
-    val shareable = shareableUrl(url, WebVpnUtil)
-    val parsed = shareable.toHttpUrlOrNull() ?: return shareable
-    if (parsed.host != "tyxylp.xjtu.edu.cn" ||
-        (!parsed.encodedPath.startsWith("/bdlp_h5_fitness_test/") && !parsed.encodedPath.startsWith("/v3/index.php/"))) {
-        return shareable
-    }
-    val builder = parsed.newBuilder()
-    listOf("timestamp", "nonce", "uid", "card_id", "login_type", "school_id", "student_num", "user_type", "token", "sign")
-        .forEach { key -> builder.removeAllQueryParameters(key) }
-    return builder.build().toString()
-}
+internal fun browserActionUrl(url: String): String = browserActionUrl(url, WebVpnUtil)
 
 /** 读当前页显示的文字。多取一些留给 [com.xjtu.toolbox.agent.AgentForward.webPage] 判断是否截断。 */
 private const val PAGE_TEXT_JS = "document.body ? document.body.innerText.slice(0, 20000) : ''"

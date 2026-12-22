@@ -8,6 +8,9 @@ import kotlinx.serialization.json.contentOrNull
 
 /** An optional portal header, never a substitute for authenticating the token. */
 object YwtbToken {
+    internal const val HEADER = YwtbHeaders.ID_TOKEN
+    internal const val SUBJECT_HEADER = YwtbHeaders.SUBJECT
+
     fun subject(token: String): String? = runCatching {
         val payload = token.split('.').getOrNull(1) ?: return null
         val json = Base64.UrlSafe.decode(payload.padEnd((payload.length + 3) / 4 * 4, '='))

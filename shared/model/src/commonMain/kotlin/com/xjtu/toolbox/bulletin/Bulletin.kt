@@ -2,6 +2,10 @@ package com.xjtu.toolbox.bulletin
 
 import com.xjtu.toolbox.util.isNumber
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.util.intValue
 import com.xjtu.toolbox.util.booleanValue
@@ -103,14 +107,22 @@ data class Bulletin(
 data class PollResult(val option: String, val votes: Int)
 
 /** 这条公告在消息收纳里的条目 id（首页、弹窗、收纳三处对账都靠它）。 */
-val Bulletin.inboxId: String get() = "bulletin:$id"
+val Bulletin.inboxId: String get() = bulletinInboxId(id)
+
+fun bulletinInboxId(id: String) = "bulletin:$id"
 
 object BulletinRules {
     private val beijing = CampusTimeZone
 
     fun parsePayload(json: String): List<Bulletin> = parseFeedOrNull(json).orEmpty()
 
-    /** Only an explicit empty list may clear the last successful feed. */
+    /** A withdrawal can omit every display field. Invalid rows must not clear the last good feed. */
+    fun withdrawnId(row: JsonElement): String? {
+        val obj = row as? JsonObject ?: return null
+        if ((obj["active"] as? JsonPrimitive)?.booleanOrNull != false) return null
+        return (obj["id"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
     fun parseFeedOrNull(json: String): List<Bulletin>? {
         val root = runCatching { AppJson.parseToJsonElement(json.trim()) }.getOrNull() ?: return null
         val array = when {
@@ -160,7 +172,7 @@ object BulletinRules {
                 resultsAt = obj.get("resultsAt")?.takeIf { it.isPrimitive }?.stringValue?.trim()?.ifBlank { null },
                 discussionUrl = obj.get("discussionUrl")?.takeIf { it.isPrimitive }?.stringValue?.trim()?.ifBlank { null },
             )
-        }.takeIf { array.isEmpty() || it.isNotEmpty() }
+        }.takeIf { it.isNotEmpty() || array.all { row -> withdrawnId(row) != null } }
     }
 
     fun isActive(

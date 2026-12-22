@@ -8,7 +8,7 @@ import okhttp3.Request
 import okhttp3.Response
 
 /** 学生评教 QMS（畅评）qms.xjtu.edu.cn，本科生和研究生共用；公网可直连。 */
-class QmsSession : CasSiteSession(SITE_KEY, "学生评教", mustUseWebVpn = false) {
+class QmsSession : CasSiteSession(SITE_KEY, "学生评教", mustUseWebVpn = LoginType.QMS.followsNetworkByDefault) {
     override fun createLogin(client: OkHttpClient, visitorId: String?, cachedRsaKey: String?): XJTULogin =
         LandingCasLogin(LOGIN_URL, HOST, client, visitorId, cachedRsaKey)
 

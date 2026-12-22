@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ywtb
 
+import com.xjtu.toolbox.auth.YwtbHeaders
 import com.xjtu.toolbox.util.requireObj
 import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.util.safeParseJsonObject
@@ -15,8 +16,8 @@ data class UserInfo(
 object YwtbProfile {
     const val URL = "https://authx-service.xjtu.edu.cn/personal/api/v1/personal/me/user"
     val headers = mapOf(
-        "x-device-info" to "PC",
-        "x-terminal-info" to "PC",
+        YwtbHeaders.DEVICE to "PC",
+        YwtbHeaders.TERMINAL to "PC",
         "Referer" to "https://ywtb.xjtu.edu.cn/main.html",
     )
 

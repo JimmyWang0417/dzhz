@@ -14,7 +14,7 @@ internal fun lmsUploadContentUrl(
     baseUrl: String = LMS_SITE_URL,
 ): String? {
     if (upload.downloadUrl.isNotBlank()) return upload.downloadUrl
-    if (upload.id > 0) return "$baseUrl/api/uploads/${upload.id}/blob"
+    if (upload.id > 0) return "$baseUrl/${LmsPath.BLOB.path(upload.id)}"
     if (upload.attachmentUrl.isNotBlank()) return upload.attachmentUrl
     return upload.previewUrl.takeIf { allowPreview && it.isNotBlank() }
 }
@@ -68,7 +68,7 @@ internal suspend fun readLmsInlineImage(
     if (target.protocol != URLProtocol.HTTPS || target.port != 443 || target.host.isBlank() ||
         target.user != null || target.password != null) return null
     return try {
-        if (target.host.equals(Url(LMS_SITE_URL).host, ignoreCase = true)) authenticated(target.toString())
+        if (target.host.equals(LMS_SITE_HOST, ignoreCase = true)) authenticated(target.toString())
         else anonymous(target.toString())
     } catch (cancel: CancellationException) {
         throw cancel

@@ -189,6 +189,25 @@ class AgentConfigStoreJvmTest {
     }
 
     @Test
+    fun switchingWhileOpeningPlainStoreCannotMixEndpointsAndCredentials() {
+        var active = "_first"
+        val store = AgentConfigStore(
+            plainStoreOf = { name -> active = "_second"; keyValueStore(name) },
+            secureStoreOf = { suffix -> keyValueStore("fixture_credentials" + suffix) },
+            suffixOf = { active },
+        )
+        val first = AgentConfig(baseUrl = "https://first.invalid", apiKey = "first-token",
+            searchApiKey = "first-search", mcpToken = "first-mcp")
+        val second = AgentConfig(baseUrl = "https://second.invalid", apiKey = "second-token")
+        store.save(first)
+        assertEquals(AgentConfig(), store.load())
+        store.save(second)
+        active = "_first"
+        assertEquals(first, store.load())
+        assertEquals(second, store.load())
+    }
+
+    @Test
     fun `按账号分开命名空间，换账号看不到上一个人的配置`() {
         val names = mutableListOf<String>()
         val s = store(plain = { name -> names += name; keyValueStore(name) })

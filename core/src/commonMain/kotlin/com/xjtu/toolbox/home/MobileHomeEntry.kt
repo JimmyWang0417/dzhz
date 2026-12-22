@@ -1,10 +1,13 @@
 package com.xjtu.toolbox.home
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
 import com.xjtu.toolbox.card.CampusCardSnapshot
@@ -14,6 +17,8 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.ui.VisiblePageEffect
 import com.xjtu.toolbox.util.formatFixed
 import kotlinx.datetime.LocalDate
 
@@ -53,6 +58,49 @@ abstract class MobileHomeEntry(
     }
 }
 
+/** 仅汇总现有会话。首页状态行和点开后的明细取自同一次快照，不触发登录或网络请求。 */
+fun mobileHomeStatus(
+    loggedIn: Boolean,
+    hasNetwork: Boolean?,
+    networkMode: String,
+    onCampus: Boolean?,
+    allSitesViaWebVpn: Boolean,
+    isRestoring: Boolean = false,
+    demo: Boolean = false,
+    isReady: (LoginType) -> Boolean,
+): HomeStatusLine? {
+    if (!loggedIn || demo) return null
+    val (label, tone) = when {
+        hasNetwork == false -> "无网络连接" to HomeTone.ALERT
+        networkMode == SettingsStore.NETWORK_VPN -> "强制 WebVPN" to HomeTone.ACCENT
+        networkMode == SettingsStore.NETWORK_DIRECT -> "强制直连" to HomeTone.NORMAL
+        onCampus == true -> "校园网" to HomeTone.NORMAL
+        onCampus == false && allSitesViaWebVpn -> "全经 WebVPN" to HomeTone.ACCENT
+        onCampus == false -> "非校园网" to HomeTone.ACCENT
+        else -> "检测中" to HomeTone.MUTED
+    }
+    val subsystems = LoginType.entries.map { HomeSubsystem(it.label, isReady(it)) }
+    val ready = subsystems.count { it.ready }
+    val detail = when {
+        isRestoring -> "连接中…"
+        ready > 0 -> "$ready/${subsystems.size} 就绪"
+        else -> "未连接"
+    }
+    return HomeStatusLine(label, detail, tone, subsystems)
+}
+
+/** 有实时设置流就直接订阅传入值。缓存的首页从设置返回时也要重新读取普通键值偏好。 */
+@Composable
+internal fun rememberQuickActionsEnabled(enabled: Boolean?, read: () -> Boolean): State<Boolean> {
+    val current = remember { mutableStateOf(enabled ?: read()) }
+    if (enabled == null) {
+        VisiblePageEffect { current.value = read() }
+    } else {
+        current.value = enabled
+    }
+    return current
+}
+
 /** 两端首页共用的宿主。调用方提交已有数据并接入导航和公告动作。 */
 @Composable
 fun rememberMobileHome(
@@ -83,8 +131,12 @@ fun rememberMobileHome(
     paymentCode: suspend () -> String? = { null },
     mealHint: String? = null,
     classDndEnabled: () -> Boolean = { false },
+    pluginServices: List<AppService> = emptyList(),
     formatBalance: (Float) -> String = { formatFixed(it, 2) },
+    channelBadge: HomeChannelBadge? = null,
+    statusLine: HomeStatusLine? = null,
 ): HomeHost {
+    val servicesNow = rememberUpdatedState(pluginServices)
     val todayNow = rememberUpdatedState(today)
     val audienceNow = rememberUpdatedState(audience)
     val greetingNow = rememberUpdatedState(demoName ?: HomeHero.mobileGreetingName(nickname, fullName, fallbackName))
@@ -98,11 +150,15 @@ fun rememberMobileHome(
     val inboxNow = rememberUpdatedState(if (demo) null else rememberMobileInboxSummary(inboxAccountId))
     val statsNow = rememberUpdatedState(stats)
     val glancesNow = rememberUpdatedState(remember(showGlances, card, stats, formatBalance) {
-        MobileHomeSummary.glances(showGlances, card.balance, card.dailyRate, stats, formatBalance)
+        MobileHomeSummary.glances(showGlances, card.balance, card.dailyRate, stats, card.hasBalance, formatBalance)
     })
+    val statusNow = rememberUpdatedState(statusLine)
+    val badgeNow = rememberUpdatedState(channelBadge)
     val bulletinsNow = rememberUpdatedState(bulletins)
-    val quickActionsNow = rememberUpdatedState(quickActionsEnabled)
-    val quickSuggestionsNow = rememberUpdatedState(quickSuggestions)
+    val quickActionsNow = rememberQuickActionsEnabled(quickActionsEnabled) { SettingsStore().showQuickActions }
+    val quickSuggestionsNow = rememberUpdatedState(
+        if (demo) HomeQuickRoutes.FALLBACK_KEYS else quickSuggestions ?: remember { mobileHomeQuickSuggestions() },
+    )
     val navigateNow = rememberUpdatedState(navigate)
     val coursesNow = rememberUpdatedState(courses)
     val profileNow = rememberUpdatedState(profile)
@@ -112,7 +168,7 @@ fun rememberMobileHome(
     val dismissNow = rememberUpdatedState(onBulletinDismiss)
     val tapNow = rememberUpdatedState(onBulletinTap)
 
-    return remember(demo, refresh) {
+    return remember(demo, refresh, com.xjtu.toolbox.settings.HomeLayoutRevision.current) {
         object : MobileHomeEntry(
             today = { todayNow.value },
             demo = demo,
@@ -126,6 +182,7 @@ fun rememberMobileHome(
             override val canPullRefresh get() = !demo && refresh != null
             override val pullRefreshing get() = refresh?.refreshing == true
             override fun onPullRefresh() { if (canPullRefresh) refresh?.request(force = true) }
+            override val extraServices get() = servicesNow.value
             override val audience get() = audienceNow.value
             override val greetingName get() = greetingNow.value
             override val weekNumber get() = weekNow.value
@@ -134,11 +191,12 @@ fun rememberMobileHome(
             override val inbox get() = inboxNow.value
             override val stats get() = statsNow.value
             override val glances get() = glancesNow.value
+            override val statusLine get() = statusNow.value
+            override val channelBadge get() = badgeNow.value
+            override val onChannelBadgeTap: () -> Unit = { showBriefMessage("可在「设置 › 外观」中关闭版本角标") }
             override val bulletins get() = bulletinsNow.value
-            override val quickEditable get() = quickActionsNow.value ?: super.quickEditable
-            override val suggestedQuickRoutes: List<String>
-                get() = if (demo) HomeQuickRoutes.FALLBACK_KEYS
-                else quickSuggestionsNow.value ?: super.suggestedQuickRoutes
+            override val quickEditable get() = quickActionsNow.value
+            override val suggestedQuickRoutes get() = quickSuggestionsNow.value
 
             override fun onBulletinTap(bulletin: Bulletin) = tapNow.value(bulletin)
 

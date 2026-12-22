@@ -45,13 +45,15 @@ internal object PrivatePluginFiles : PluginFiles {
 private val liveImports = mutableSetOf<String>()
 private val temporaryImport = Regex("import-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}[.]part")
 
+internal fun abandonedImport(name: String) = temporaryImport.matches(name) && name !in liveImports
+
 internal fun clearAbandonedImports(): Int {
     val dir = opendir(Host.directory) ?: return 0
     var count = 0
     try {
         while (true) {
             val name = readdir(dir)?.pointed?.d_name?.toKString() ?: break
-            if (temporaryImport.matches(name) && name !in liveImports && unlink("${Host.directory}/$name") == 0) count++
+            if (abandonedImport(name) && unlink("${Host.directory}/$name") == 0) count++
         }
     } finally { closedir(dir) }
     return count

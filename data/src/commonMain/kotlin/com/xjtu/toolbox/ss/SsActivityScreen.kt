@@ -51,11 +51,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.ui.components.LocalPageVisible
@@ -97,6 +99,7 @@ fun SsActivityScreen(
     onOpenWeb: (String) -> Unit,
     /** 当前位置（WGS84 纬度, 经度）；null = 这一端没有定位，要定位的活动只能去手机上签到。 */
     locate: (suspend (maxErrorMeters: Int) -> Pair<Double, Double>?)? = null,
+    onSchoolSessionLink: (String) -> Unit = onOpenWeb,
 ) {
     val vm: SsActivityViewModel = viewModel { SsActivityViewModel(site) }
     val authExpiry = LocalAuthExpiry.current
@@ -128,8 +131,16 @@ fun SsActivityScreen(
     }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 网页上办完（或取消）报名回来，重拉详情与「我的报名」
-    val openWeb: (String) -> Unit = { url -> vm.markWebPending(); onOpenWeb(url) }
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { vm.refreshAfterWeb() }
+    val openWeb: (SsActivityDetail, SsApplyMode?) -> Unit = { detail, registration ->
+        if (vm.markWebPending(detail)) {
+            openActivityWeb(detail.base.id, registration, onOpenWeb, onSchoolSessionLink)
+        }
+    }
+    // 选完文件仍在网页，宿主恢复并不代表网页已关闭。栈内返回也未必有新的 ON_RESUME。
+    val visible = LocalPageVisible.current.value
+    val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState().value ==
+        androidx.lifecycle.Lifecycle.State.RESUMED
+    LaunchedEffect(vm, visible, resumed) { vm.refreshAfterWeb(visible, resumed) }
     PageScaffold(
         title = "活动报名",
         onBack = onBack,
@@ -384,20 +395,39 @@ private fun signLocationBlocker(d: SsActivityDetail, here: Pair<Double, Double>?
 private const val GUESSED_GROUP = "疑似集体活动"
 private const val NO_APPLY = "无需报名"
 
+/** The attachment and group-registration forms use the current school session. */
+internal fun openActivityWeb(
+    activityId: String,
+    registration: SsApplyMode?,
+    ordinary: (String) -> Unit,
+    schoolSession: (String) -> Unit,
+) {
+    val url = SsActivityApi.detailWebUrl(activityId)
+    if (registration == SsApplyMode.ATTACHMENT || registration == SsApplyMode.GROUP) schoolSession(url)
+    else ordinary(url)
+}
+
 @Composable
-private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend (maxErrorMeters: Int) -> Pair<Double, Double>?)?, onOpenWeb: (String) -> Unit) {
-    val visible = LocalPageVisible.current.value
-    val owner = vm.detailId
-    var signing by remember(owner, visible) { mutableStateOf(false) }
-    var code by remember(owner, visible) { mutableStateOf("") }
-    var locating by remember(owner, visible) { mutableStateOf(false) }
-    val scope = androidx.compose.runtime.key(owner, visible) { rememberCoroutineScope() }
+private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend (maxErrorMeters: Int) -> Pair<Double, Double>?)?, onOpenWeb: (SsActivityDetail, SsApplyMode?) -> Unit) {
+    val page = LocalPageVisible.current
+    val visible = page.value
+    val revision = vm.detailRevision
     val d = vm.detail
+    var signing by remember(revision, visible, vm.detailId) { mutableStateOf<SsActivityDetail?>(null) }
+    var code by remember(revision, visible, vm.detailId) { mutableStateOf("") }
+    var locating by remember(revision, visible, vm.detailId) { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.key(revision, visible, vm.detailId) { rememberCoroutineScope() }
+    fun active(detail: SsActivityDetail) = scope.isActive && page.peek() && vm.canAct(detail)
+    fun available(detail: SsActivityDetail) = !locating && signing == null && active(detail)
+    fun dismissSign() {
+        signing = null
+        code = ""
+    }
     // 需定位的活动和官方页同一条规则：先用手机真实定位确认人在签到范围内，再让输验证码
     fun startSign(detail: SsActivityDetail) {
-        if (!visible || locating || owner != detail.base.id) return
+        if (!available(detail) || !detail.canSignOnSite) return
         code = ""
-        if (!detail.locationRequired) { signing = true; return }
+        if (!detail.locationRequired) { signing = detail; return }
         if (locate == null) { vm.toast = "这个活动要按定位确认在场，这里没有定位，请在手机上签到"; return }
         val radius = detail.signRadiusMeters
         if (detail.signSpot == null || radius == null || radius <= 0) {
@@ -407,10 +437,11 @@ private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend (maxErrorMet
         locating = true
         scope.launch {
             try {
+                if (!active(detail)) return@launch
                 vm.toast = "正在确认位置…"
                 val blocker = signLocationBlocker(detail, locate(radius))
-                if (vm.detail !== detail || vm.detailId != owner) return@launch
-                if (blocker == null) signing = true else vm.toast = blocker
+                if (!active(detail)) return@launch
+                if (blocker == null) signing = detail else vm.toast = blocker
             } finally {
                 locating = false
             }
@@ -421,11 +452,17 @@ private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend (maxErrorMet
             when {
                 vm.detailError != null -> Text(vm.detailError.orEmpty(), color = MiuixTheme.colorScheme.error)
                 d == null -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                else -> DetailBody(d, vm, onOpenWeb, onSign = { startSign(d) })
+                else -> DetailBody(
+                    d, vm, enabled = visible && available(d),
+                    onOpenWeb = { mode -> if (available(d)) onOpenWeb(d, mode) },
+                    onApply = { if (available(d)) vm.apply(d) },
+                    onCancel = { if (available(d)) vm.cancel(d) },
+                    onSign = { startSign(d) },
+                )
             }
         }
     }
-    OverlayDialog(show = signing, title = "现场签到 / 签退", summary = "输入现场给出的 6 位验证码", onDismissRequest = { signing = false }) {
+    OverlayDialog(show = signing != null && signing === d, title = "现场签到 / 签退", summary = "输入现场给出的 6 位验证码", onDismissRequest = { dismissSign() }) {
         TextField(
             value = code,
             onValueChange = { code = it.filter(Char::isLetterOrDigit).take(6) },
@@ -436,12 +473,17 @@ private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend (maxErrorMet
         )
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth()) {
-            TextButton(text = "取消", onClick = { signing = false }, modifier = Modifier.weight(1f))
+            TextButton(text = "取消", onClick = { dismissSign() }, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(20.dp))
             TextButton(
                 text = "提交",
                 enabled = code.length == 6,
-                onClick = { signing = false; vm.signIn(code) },
+                onClick = {
+                    val confirmed = signing
+                    val input = code
+                    dismissSign()
+                    if (confirmed != null && active(confirmed)) vm.signIn(confirmed, input)
+                },
                 modifier = Modifier.weight(1f),
                 colors = ButtonDefaults.textButtonColorsPrimary(),
             )
@@ -450,7 +492,10 @@ private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend (maxErrorMet
 }
 
 @Composable
-private fun ColumnScope.DetailBody(d: SsActivityDetail, vm: SsActivityViewModel, onOpenWeb: (String) -> Unit, onSign: () -> Unit) {
+private fun ColumnScope.DetailBody(
+    d: SsActivityDetail, vm: SsActivityViewModel, enabled: Boolean,
+    onOpenWeb: (SsApplyMode?) -> Unit, onApply: () -> Unit, onCancel: () -> Unit, onSign: () -> Unit,
+) {
     val a = d.base
     val facts = listOfNotNull(
         "状态" to a.status.label,
@@ -495,25 +540,24 @@ private fun ColumnScope.DetailBody(d: SsActivityDetail, vm: SsActivityViewModel,
     }
     Spacer(Modifier.height(14.dp))
     val blocker = d.applyBlocker(nowOnCampus())
-    val web = "${SsActivityApi.ACTIVITY_INDEX}#/hdxq?HDDM=${a.id}"
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
-            d.applied && d.onsiteSignIn && a.status != SsActivityStatus.ENDED ->
-                Button(onClick = onSign, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
+            d.canSignOnSite ->
+                Button(onClick = onSign, enabled = enabled, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
                     Text(if (d.locationRequired) "现场签到 / 签退（需定位）" else "现场签到 / 签退", color = MiuixTheme.colorScheme.onPrimary)
                 }
             d.needApply && !d.applied && d.applyMode != SsApplyMode.ONE_CLICK ->
-                Button(onClick = { onOpenWeb(web) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
+                Button(onClick = { onOpenWeb(d.applyMode) }, enabled = enabled, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
                     Text(if (d.applyMode == SsApplyMode.GROUP) "去网页团体报名" else "去网页上传附件报名", color = MiuixTheme.colorScheme.onPrimary)
                 }
             d.needApply && !d.applied ->
-                Button(onClick = { vm.apply() }, enabled = blocker == null && !vm.busy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
+                Button(onClick = onApply, enabled = blocker == null && enabled, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
                     Text(if (vm.busy) "提交中…" else blocker ?: "一键报名", color = MiuixTheme.colorScheme.onPrimary)
                 }
         }
         if (d.canCancel) {
-            TextButton(text = "取消报名", onClick = { vm.cancel() }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth())
+            TextButton(text = "取消报名", onClick = onCancel, enabled = enabled, modifier = Modifier.fillMaxWidth())
         }
-        TextButton(text = "在网页中打开", onClick = { onOpenWeb(web) }, modifier = Modifier.fillMaxWidth())
+        TextButton(text = "在网页中打开", onClick = { onOpenWeb(null) }, enabled = enabled, modifier = Modifier.fillMaxWidth())
     }
 }

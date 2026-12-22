@@ -2,6 +2,8 @@ package com.xjtu.toolbox.harmony
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.SystemZipCodec
 import com.xjtu.toolbox.platform.decodeImage
@@ -17,16 +19,18 @@ import kotlinx.io.readByteArray
 import kotlin.time.Instant
 
 private fun archive(bytes: ByteArray) = PluginArchive(bytes, SystemZipCodec, supportedApi = 0)
+
 private fun unsupported(type: String): String? = when (type) {
     "web" -> null
     "dex" -> "此版本需要 Android DEX 运行环境"
     else -> "当前平台不支持网页脚本扩展"
 }
 
+private fun unsupportedManifest(manifest: PluginManifest): String? =
+    unsupported(manifest.type) ?: if (manifest.webCasSites.isNotEmpty()) "当前平台不支持插件独立认证" else null
+
 private val store by lazy {
-    PluginArchiveStore(PrivatePluginFiles, PHONE_CODE, { archive(it).inspected }) { manifest ->
-        unsupported(manifest.type) ?: if (manifest.webCasSites.isNotEmpty()) "当前平台不支持插件独立认证" else null
-    }
+    PluginArchiveStore(PrivatePluginFiles, PHONE_CODE, { archive(it).inspected }, ::unsupportedManifest)
 }
 private val market by lazy {
     KtorPluginCatalog(campusPublicClient.engine,
@@ -35,7 +39,27 @@ private val market by lazy {
 }
 private val pluginWork = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+internal val pluginBindings = PluginHostBindings(
+    read = PrivatePluginFiles::read,
+    replace = PrivatePluginFiles::replace,
+    remove = PrivatePluginFiles::remove,
+) { id, next, completed, dismiss ->
+    Host.post("pluginReminderSync", id.toString(), buildJsonObject {
+        if (dismiss) put("dismiss", true)
+        next?.let { put("next", it.payload()) }
+        completed?.let { put("completed", it.payload()) }
+    }.toString())
+}
+
+private fun PluginHostReminder.payload() = buildJsonObject {
+    put("deadlineMs", deadlineMs)
+    put("title", title)
+    put("text", text)
+}
+
 internal class OhosPluginHost(private val navigate: (AppRoute) -> Unit) : DocumentPluginHost() {
+    override fun supportsHomeEntry(manifest: PluginManifest) = unsupportedManifest(manifest) == null
+
     override val work get() = pluginWork
     override val hostVersion get() = PHONE_CODE
     override var records by mutableStateOf(emptyList<PluginRecord>())
@@ -44,6 +68,17 @@ internal class OhosPluginHost(private val navigate: (AppRoute) -> Unit) : Docume
         private set
     private val avatars = mutableStateMapOf<PluginRecord, ImageBitmap>()
     private val refreshLock = kotlinx.coroutines.sync.Mutex()
+
+    // An older test build may have left reminders for an adapter no longer available.
+    fun reconcileInactive() {
+        try {
+            PluginQuietRequests.retainOwners(pluginBindings.activeIds)
+        } catch (_: Exception) {
+            showBriefMessage("无法清理停用插件的静默状态")
+        } finally {
+            Host.post("pluginReminderPrune", pluginBindings.activeSlots.joinToString(","))
+        }
+    }
 
     override fun cached(url: String) = market.catalog.cached(url)
     override suspend fun load(force: Boolean) = withContext(Dispatchers.Default) {
@@ -66,9 +101,11 @@ internal class OhosPluginHost(private val navigate: (AppRoute) -> Unit) : Docume
     override suspend fun inspectMarket(entry: MarketEntry) = withContext(Dispatchers.Default) {
         store.prepare(market.download(entry), entry)
     }
-    override suspend fun commit(pending: PluginInstallReview) = withContext(Dispatchers.Default) {
-        store.commit(pending as PluginArchiveStore.Review)
+    override suspend fun commit(pending: PluginInstallReview) {
+        val review = pending as PluginArchiveStore.Review
+        withContext(Dispatchers.Default) { store.commit(review) }
     }
+
     override fun cancel(pending: PluginInstallReview) {
         (pending as PluginArchiveStore.Review).archive.fill(0)
     }
@@ -97,6 +134,14 @@ internal class OhosPluginHost(private val navigate: (AppRoute) -> Unit) : Docume
                     }
                 }
             }
+            for (record in list) {
+                if (record.manifest.type == "dex" && unsupportedManifest(record.manifest) != null) {
+                    try { pluginBindings.retire(record.id, uninstall = false) }
+                    catch (_: Exception) { showBriefMessage("无法清理停用插件的提醒状态") }
+                }
+            }
+            // The last uninstall may have removed its row before the OS accepted cancellation.
+            reconcileInactive()
             avatars.clear()
             avatars.putAll(images)
             brokenIds = bad
@@ -107,23 +152,32 @@ internal class OhosPluginHost(private val navigate: (AppRoute) -> Unit) : Docume
 
     override suspend fun setEnabled(id: String, enabled: Boolean) {
         withContext(Dispatchers.Default) { store.update(id) { it.copy(enabled = enabled) } }
+        if (!enabled) {
+            try {
+                pluginBindings.retire(id, uninstall = false)
+            } catch (_: Exception) {
+                showBriefMessage("无法清理停用插件的提醒状态")
+            }
+        }
         refresh()
     }
+
     override suspend fun setVpnEnabled(id: String, enabled: Boolean) {
         withContext(Dispatchers.Default) { store.update(id) { if (it.webVpnLocked()) it else it.copy(vpnOverride = enabled) } }
         refresh()
     }
+
     override suspend fun uninstall(id: String) {
-        withContext(Dispatchers.Default) { store.update(id) { null } }
+        withContext(NonCancellable) {
+            val previous = store.records.value.firstOrNull { it.id == id }
+            withContext(Dispatchers.Default) { store.update(id) { null } }
+            if (previous?.manifest?.type == "dex") {
+                try { pluginBindings.retire(id, uninstall = true) }
+                finally { reconcileInactive() }
+            }
+        }
         refresh()
     }
-
 }
 
-internal suspend fun webRecord(id: String): PluginRecord = withContext(Dispatchers.Default) {
-    store.refresh()
-    val item = requireNotNull(store.records.value.firstOrNull { it.id == id }) { "插件不存在" }
-    check(item.enabled) { "插件已停用，请先启用" }
-    store.verifyInstalled(item)
-    item
-}
+internal suspend fun webRecord(id: String) = withContext(Dispatchers.Default) { store.openWeb(id) }

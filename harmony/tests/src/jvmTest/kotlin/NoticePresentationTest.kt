@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.agent.AgentConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
@@ -53,6 +54,7 @@ class NoticePresentationTest {
 }
 
 class NoticeLabelRequestTest {
+    private val chat = AgentConfig(model = "model", apiFormat = AgentConfig.API_CHAT)
     private val items = (1..8).map {
         Notification("标题$it", "https://private.invalid/$it", NotificationSource.JWC, "正文不能外发", listOf("分类"))
     }
@@ -60,7 +62,7 @@ class NoticeLabelRequestTest {
 
     @Test fun minimalPayload() = runTest {
         var body = ""
-        val tags = NoticeLabelRequest.labels(items, "model", { true }) { body = it; response }
+        val tags = NoticeLabelRequest.labels(items, chat, { true }) { body = it.toString(); response }
         val request = Json.parseToJsonElement(body).jsonObject
         assertEquals(setOf("model", "messages", "stream"), request.keys)
         val messages = request.getValue("messages").jsonArray
@@ -71,18 +73,41 @@ class NoticeLabelRequestTest {
         assertEquals(mapOf(items.first().link to "要报名"), tags)
     }
 
+    @Test fun selectedFormatNeverImportsIdentityToolsOrConversation() = runTest {
+        for (provider in listOf(AgentConfig.PROVIDER_OPENAI, AgentConfig.PROVIDER_DEEPSEEK)) {
+            val selected = AgentConfig(provider = provider, model = "chosen", apiKey = "hidden-key",
+                assistantName = "hidden-name", persona = "hidden-persona", mcpEnabled = true,
+                mcpToken = "hidden-token", searchApiKey = "hidden-search")
+            val requests = mutableListOf<JsonObject>()
+            val tags = NoticeLabelRequest.labels(items, selected, { true }) { requests += it; response }
+            val request = requests.single()
+            assertEquals("chosen", request.getValue("model").jsonPrimitive.content)
+            assertFalse("tools" in request)
+            if (provider == AgentConfig.PROVIDER_OPENAI) {
+                assertEquals(JsonPrimitive(false), request["store"])
+                assertTrue("input" in request)
+            } else {
+                assertTrue("system" in request && "messages" in request)
+            }
+            val body = request.toString()
+            assertTrue("标题5" in body)
+            assertFalse(listOf("hidden-", "标题6", "正文不能外发", "private.invalid").any { it in body })
+            assertEquals(mapOf(items.first().link to "要报名"), tags)
+        }
+    }
+
     @Test fun disabledOrSwitchedDoesNotUseOldLabels() = runTest {
-        assertTrue(NoticeLabelRequest.labels(items, "model", { false }) { fail("disabled") }.isEmpty())
+        assertTrue(NoticeLabelRequest.labels(items, chat, { false }) { fail("disabled") }.isEmpty())
         var current = true
-        assertTrue(NoticeLabelRequest.labels(items, "model", { current }) { current = false; response }.isEmpty())
+        assertTrue(NoticeLabelRequest.labels(items, chat, { current }) { current = false; response }.isEmpty())
     }
 
     @Test fun generationFailuresLeavePlainNoticesAndCancellationEscapes() = runTest {
-        assertTrue(NoticeLabelRequest.labels(items, "model", { true }) { error("network") }.isEmpty())
-        assertTrue(NoticeLabelRequest.labels(items, "model", { true }) { "invalid" }.isEmpty())
-        assertTrue(NoticeLabelRequest.labels(items, "model", { true }) { kotlinx.coroutines.delay(21_000); response }.isEmpty())
+        assertTrue(NoticeLabelRequest.labels(items, chat, { true }) { error("network") }.isEmpty())
+        assertTrue(NoticeLabelRequest.labels(items, chat, { true }) { "invalid" }.isEmpty())
+        assertTrue(NoticeLabelRequest.labels(items, chat, { true }) { kotlinx.coroutines.delay(21_000); response }.isEmpty())
         assertFailsWith<CancellationException> {
-            NoticeLabelRequest.labels(items, "model", { true }) { throw CancellationException() }
+            NoticeLabelRequest.labels(items, chat, { true }) { throw CancellationException() }
         }
     }
 }

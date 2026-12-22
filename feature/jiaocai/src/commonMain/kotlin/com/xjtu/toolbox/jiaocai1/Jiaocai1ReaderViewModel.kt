@@ -11,6 +11,8 @@ import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.util.LatestRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
@@ -35,6 +37,9 @@ class Jiaocai1ReaderViewModel(
     var pageIndex by mutableIntStateOf(0)
         private set
     var authExpired by mutableStateOf(false)
+    var progressWarning by mutableStateOf<String?>(null)
+        private set
+    private var hasShelfRow = false
 
     /** 页图（字节来自 [source]，解码与内存 LRU 在这一层）。屏用它取页面与封面。 */
     val images: Jiaocai1PageImages by lazy { Jiaocai1PageImages(source) }
@@ -55,7 +60,8 @@ class Jiaocai1ReaderViewModel(
         open(restoreShelf = true)
     }
 
-    fun retry() = open(restoreShelf = true)
+    // 刷新阅读令牌失败后，重试仍应沿用屏上的页码，不能读回防抖写入前的旧值。
+    fun retry() = open(restoreShelf = handle == null)
 
     /** 单页重试也不行（多半是阅读令牌过期）：丢掉这本书的本地缓存，重新开一次，停在当前页。 */
     fun reopenFresh() {
@@ -86,10 +92,11 @@ class Jiaocai1ReaderViewModel(
                     error = "暂时无法阅读，请稍后重试。"
                 } else {
                     if (restoreShelf) restoreShelfRow(h) else keepPage(h)
+                    if (!isCurrent) return@restart
                     handle = h
                     images.setPrefetchWindow(h, pageIndex)
                     // 首页落进磁盘缓存，书架据此画缩略图（#206）；在预取窗口（±2）内就交给预取
-                    if (pageIndex > 2) launch { source.pageBytes(h, h.pages.first()) }
+                    if (pageIndex > 2) launch { source.pageBytesOrNull(h, h.pages.first()) }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -105,28 +112,42 @@ class Jiaocai1ReaderViewModel(
     }
 
     /** 打开一本书时对齐书架那一行：已有行就沿用它的书名（新拿到的标题为空时），没有就新建一行；两种情况的进度都从存的那一页接着读。 */
-    private suspend fun restoreShelfRow(h: Jiaocai1BookHandle) {
+    private suspend fun LatestRequest.Round.restoreShelfRow(h: Jiaocai1BookHandle) {
         val existing = shelfStore.get(h.ssno)
+        if (!isCurrent) return
         val now = Clock.System.now().toEpochMilliseconds()
         val index = existing?.lastReadIndex?.coerceIn(0, h.pages.lastIndex) ?: 0
-        pageIndex = index
-        shelfStore.upsert(
-            (existing ?: Jiaocai1ShelfRecord(
-                ssno = h.ssno,
-                title = h.title.ifBlank { fallbackTitle },
-                author = "",
-                coverUrl = "",
-                totalPages = h.pages.size,
-                lastReadIndex = index,
-                lastReadAt = now,
-                addedAt = now,
-            )).copy(
-                title = h.title.ifBlank { existing?.title ?: fallbackTitle },
-                totalPages = h.pages.size,
-                lastReadIndex = index,
-                lastReadAt = now,
-            )
+        val row = existing?.copy(
+            title = h.title.ifBlank { existing.title },
+            totalPages = h.pages.size,
+            lastReadIndex = index,
+            lastReadAt = now,
+        ) ?: Jiaocai1ShelfRecord(
+            ssno = h.ssno,
+            title = h.title.ifBlank { fallbackTitle },
+            author = "",
+            coverUrl = "",
+            totalPages = h.pages.size,
+            lastReadIndex = index,
+            lastReadAt = now,
+            addedAt = now,
         )
+        val saved = try {
+            shelfStore.upsert(row)
+            true
+        } catch (failure: Exception) {
+            if (failure is CancellationException || failure is SessionExpiredFailure) throw failure
+            currentCoroutineContext().ensureActive()
+            false
+        }
+        if (!isCurrent) return
+        pageIndex = index
+        hasShelfRow = saved || existing != null
+        progressWarning = when {
+            saved -> null
+            hasShelfRow -> "书架更新失败，翻页时将重试保存进度"
+            else -> "未能加入书架，本次阅读不记录进度"
+        }
     }
 
     private fun keepPage(h: Jiaocai1BookHandle) {
@@ -134,6 +155,7 @@ class Jiaocai1ReaderViewModel(
     }
 
     private fun scheduleProgress() {
+        if (!hasShelfRow) return
         progressJob?.cancel()
         progressJob = viewModelScope.launch {
             delay(PROGRESS_DEBOUNCE_MS)
@@ -143,12 +165,17 @@ class Jiaocai1ReaderViewModel(
 
     private suspend fun writeProgress() {
         val h = handle ?: return
-        shelfStore.updateProgress(
-            h.ssno,
-            pageIndex,
-            Clock.System.now().toEpochMilliseconds(),
-            h.pages.size,
-        )
+        try {
+            shelfStore.updateProgress(h.ssno, pageIndex, Clock.System.now().toEpochMilliseconds(), h.pages.size)
+            currentCoroutineContext().ensureActive()
+            progressWarning = null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (failure is SessionExpiredFailure) authExpired = true
+            else progressWarning = "阅读进度未保存，翻页时将重试"
+        }
     }
 
     override fun onCleared() {
@@ -156,7 +183,7 @@ class Jiaocai1ReaderViewModel(
         val h = handle
         val index = pageIndex
         // viewModelScope 此时已取消，最后一次进度交给实现方在页面之外完成（不阻塞主线程）
-        if (h != null) {
+        if (h != null && hasShelfRow) {
             shelfStore.saveProgressOnLeave(
                 ssno = h.ssno,
                 index = index,

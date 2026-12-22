@@ -116,6 +116,32 @@ class PublicHomeCardsTest {
         assertEquals(2, queries)
     }
 
+    @Test fun detailReturnWaitsForTheActiveRound() = runTest {
+        var tick = 0L
+        var calls = 0
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val round = PublicHomeRound(listOf(HomeFeed(AppRoute.CampusBus, 600_000L) {
+            if (++calls == 2) {
+                entered.complete(Unit)
+                release.await()
+            }
+            HomeStat("v$calls")
+        }), { true }, { true }, { tick })
+        round.refresh(false)
+        tick += 600_000
+        val inFlight = launch { round.refresh(false) }
+        entered.await()
+        val returning = launch(start = CoroutineStart.UNDISPATCHED) {
+            round.refresh(false, AppRoute.CampusBus)
+        }
+        assertFalse(returning.isCompleted)
+        release.complete(Unit)
+        inFlight.join()
+        returning.join()
+        assertEquals(2, calls)
+    }
+
     @Test fun staleResultAndCancellationDoNotPublishOrFetchAnotherCard() = runTest {
         var active = true
         val entered = CompletableDeferred<Unit>()
@@ -171,6 +197,39 @@ class PublicHomeCardsTest {
         }
         assertEquals(feed.ttlMs, feed.interval(true, null) { false })
         assertEquals(30_000L, feed.interval(false, feed.route) { true })
+    }
+
+    @Test fun onlyAcceptedPullsInvalidateNetworkStatus() = runTest {
+        val requests = MobileHomeRefresh()
+        requests.request(false)
+        assertEquals(0L, requests.manualRevision)
+        requests.request(true)
+        requests.request(true)
+        assertEquals(1L, requests.manualRevision)
+        requests.consume(assertNotNull(requests.pending)) {}
+        requests.request(true)
+        assertEquals(2L, requests.manualRevision)
+    }
+
+    @Test fun unrelatedReturnsCannotDisplaceTrackedReturnsWhileRefreshing() = runTest {
+        val requests = MobileHomeRefresh()
+        val round = PublicHomeRound(listOf(HomeFeed(AppRoute.Lms(), 600_000L) { null }), { true }, { true })
+        val discussions = PublicHomeRound(listOf(HomeFeed(AppRoute.Community, 600_000L) { null }), { true }, { true })
+        requests.request(true)
+        requests.consume(assertNotNull(requests.pending)) {
+            requests.requestReturn(AppRoute.Lms(), round, discussions)
+            requests.requestReturn(AppRoute.Settings, round, discussions)
+            requests.requestReturn(AppRoute.Lms(courseId = 42), round, discussions)
+        }
+        requests.consume(assertNotNull(requests.pending)) {
+            assertFalse(it.force)
+            assertEquals<AppRoute?>(AppRoute.Lms(), it.from)
+            requests.requestReturn(AppRoute.Community, round, null)
+            assertNull(requests.pending)
+            requests.requestReturn(AppRoute.Community, round, discussions)
+            requests.requestReturn(AppRoute.Settings, round, discussions)
+        }
+        assertEquals<AppRoute?>(AppRoute.Community, requests.pending?.from)
     }
 
     @Test fun returnDoesNotOverridePullAndCancellationStopsSpinner() = runTest {

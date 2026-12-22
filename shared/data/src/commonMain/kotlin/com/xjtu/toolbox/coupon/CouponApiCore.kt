@@ -3,6 +3,7 @@ package com.xjtu.toolbox.coupon
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.CouponLogin
+import com.xjtu.toolbox.util.encodeUrlComponent
 import com.xjtu.toolbox.util.safeGet
 import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.util.safeString
@@ -12,15 +13,21 @@ import kotlinx.serialization.json.put
 
 internal object CouponProtocol {
     const val BASE_URL = "https://egc.xjtu.edu.cn"
+    const val RECEIVE_URL = "$BASE_URL/page/cas/receiveCas.html?version=SAFT_VERSION"
+    const val TOKEN_URL = "$BASE_URL/sso/login"
     const val LIST_URL = "$BASE_URL/app/voucher/query.page.list"
     const val DETAIL_URL = "$BASE_URL/app/voucher/query.details"
     const val ACTIVATE_URL = "$BASE_URL/app/voucher/activate"
+
+    fun tokenUrl(code: String, userType: String, employeeNo: String) =
+        "$TOKEN_URL?code=${encodeUrlComponent(code)}" +
+            "&userType=${encodeUrlComponent(userType)}&employeeNo=${encodeUrlComponent(employeeNo)}"
 
     val headers = mapOf(
         "Accept" to "application/json, text/javascript, */*; q=0.01",
         "Content-Type" to "application/json;charset=UTF-8",
         "Origin" to BASE_URL,
-        "Referer" to "$BASE_URL/page/cas/receiveCas.html?version=SAFT_VERSION",
+        "Referer" to RECEIVE_URL,
         "X-Requested-With" to "XMLHttpRequest",
     )
 

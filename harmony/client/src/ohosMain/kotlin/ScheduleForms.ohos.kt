@@ -9,7 +9,6 @@ import com.xjtu.toolbox.schedule.*
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.widget.*
 import kotlinx.coroutines.runBlocking
-import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.LocalDate
 import com.xjtu.toolbox.auth.casSha256
 import kotlinx.serialization.json.*
@@ -35,12 +34,17 @@ private fun JsonObjectBuilder.column(prefix: String, courses: List<WidgetCourse>
 }
 
 // Synchronous FormKit binding. The only suspend call reads a local KeyValueCustomCourseStore.
-internal fun launcherTerm(owner: String?, at: Long): Pair<String?, ScheduleCards.TermSchedule?> {
-    val now = campusDateTimeOf(at)
+internal fun launcherAgenda(owner: String?): Pair<TermAgenda?, KeyValueScheduleCacheStore> {
     val files = PrivateScheduleStorage(owner) { true }
     files.reloadExternal()
     val cache = KeyValueScheduleCacheStore(FileStore(), timetable = files)
     val agenda = runBlocking { TermAgenda.load(cache, files.customCourses, owner, rememberCourseNames = false) }
+    return agenda to cache
+}
+
+internal fun launcherTerm(owner: String?, at: Long): Pair<String?, ScheduleCards.TermSchedule?> {
+    val now = campusDateTimeOf(at)
+    val (agenda, cache) = launcherAgenda(owner)
     val term = agenda?.takeIf { it.synced }?.let {
         val colors = CourseColors.forWidget(owner, termCourseColorNames(it.courses))
         ScheduleCards.TermSchedule(now, { key -> colors.colorOf(key).toArgb() }, it.courses, it.start,
@@ -112,17 +116,17 @@ internal fun scheduleForm(name: String, owner: String?, at: Long, calendar: Form
         } else {
             val prefs = browseStore(owner)
             val (day, offset) = prefs.withFreshSnapshot {
-                val fresh = prefs.getString("date") == today.toString()
-                val day = if (fresh) prefs.getInt("day", today.dayOfWeek.isoDayNumber).coerceIn(1, 7)
-                    else today.dayOfWeek.isoDayNumber
-                val offset = if (fresh) prefs.getInt("offset", 0)
-                    .coerceIn(ScheduleCards.MIN_WEEK_OFFSET, ScheduleCards.MAX_WEEK_OFFSET) else 0
+                val savedDate = prefs.getString("date")?.let {
+                    runCatching { parseIsoDateToEpochDay(it) }.getOrNull()
+                }
                 val delta = when (name) {
                     "ScheduleCard:prev" -> -1
                     "ScheduleCard:next" -> 1
                     else -> 0
                 }
-                ScheduleCards.shift(day, offset, delta).also {
+                ScheduleCards.browse(today, savedDate, delta) { weekday ->
+                    prefs.getInt("day", weekday) to prefs.getInt("offset", 0)
+                }.also {
                     if (delta != 0) {
                         prefs.putString("date", today.toString())
                         prefs.putInt("day", it.first)

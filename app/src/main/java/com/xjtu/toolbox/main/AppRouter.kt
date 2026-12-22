@@ -12,6 +12,8 @@ import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.data.CredentialStore
+import com.xjtu.toolbox.library.LibraryFocus
+import com.xjtu.toolbox.library.LibrarySeatQr
 import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.appRouteOf
@@ -72,7 +74,23 @@ class AppRouter(
         return false
     }
 
-    private fun open(route: AppRoute, asPage: Boolean) {
+    internal val seatRequests get() = navigator.seatRequests
+
+    internal fun isScanning() = navigator.current == AppRoute.QrScan
+
+    internal fun scannedSeat(seat: LibrarySeatQr, dismiss: () -> Unit) {
+        val standalone = offMain?.takeIf { navigator.backStack.size == 1 && navigator.current == AppRoute.QrScan }
+        // At the root of a separate window the handoff itself closes the scanner.
+        com.xjtu.toolbox.qrlogin.openScannedSeat(seat, { if (standalone == null) dismiss() }) {
+            if (standalone != null) standalone(MainHandoff.Request.Seat(it)) else openSeat(it)
+        }
+    }
+
+    internal fun openSeat(request: LibraryFocus.Request) {
+        if (request.current()) open(AppRoute.Library, asPage = false, seat = request)
+    }
+
+    private fun open(route: AppRoute, asPage: Boolean, seat: LibraryFocus.Request? = null) {
         navigator.openMobileRoute(
             tabs, route, demo, com.xjtu.toolbox.dev.DemoOptions.isActive(),
             isOnline = ::isOnline,
@@ -80,12 +98,13 @@ class AppRouter(
             recordSiteUse = { recordSiteUse(credentialStore, it) },
             asPage = asPage, showPayment = { showPaymentCode = true },
             notify = ::notify,
+            scannedSeat = seat,
             intercept = { target ->
                 val handOff = offMain
                 when {
                     target == AppRoute.Agent && pidaiOverlay?.invoke() == true -> true
                     handOff != null && (target == AppRoute.Main || !asPage && landsOnBar(target)) -> {
-                        handOff(MainHandoff.Request.Route(target))
+                        handOff(if (seat != null) MainHandoff.Request.Seat(seat) else MainHandoff.Request.Route(target))
                         true
                     }
                     else -> false

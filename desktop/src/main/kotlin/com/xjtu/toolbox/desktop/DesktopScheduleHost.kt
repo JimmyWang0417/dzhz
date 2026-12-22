@@ -82,7 +82,8 @@ internal class DesktopScheduleHost(private val auth: DesktopAuth) : ScheduleHost
      * 但**有系统保存框** —— 所以这一格做的不是「分享」而是「另存为」，结果一样：用户拿到了那份 .ics，
      * 拖进任何日历应用都能导入。取消 = 不算成功（那一行菜单不声称「已导出」）。
      */
-    override fun shareFile(content: String, fileName: String, mimeType: String): Boolean {
+    override suspend fun shareFile(content: String, fileName: String, mimeType: String, current: () -> Boolean): Boolean {
+        if (!current()) return false
         val ext = if (mimeType == "text/calendar") "ics" else "txt"
         val name = if (fileName.endsWith(".$ext", ignoreCase = true)) fileName else "$fileName.$ext"
         val saved = DesktopFileDialogs.saveBytes("导出日历", name, content.toByteArray(Charsets.UTF_8))

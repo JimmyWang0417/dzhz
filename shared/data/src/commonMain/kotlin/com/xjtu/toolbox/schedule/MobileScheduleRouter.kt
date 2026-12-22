@@ -27,6 +27,8 @@ internal object MobileScheduleRouter {
         userInitiated: Boolean,
         isCurrent: () -> Boolean,
         source: ScheduleSource = ScheduleSource.of(),
+        // 后台任务没有前台的 AccountContext，只读指定账号的上次来源，不写前台记录。
+        readOnlyOwner: String? = null,
     ): ServedSchedule = withContext(Dispatchers.IO) {
         val epoch = AccountContext.switchEpoch
         val suffix = AccountContext.safeSuffix()
@@ -38,7 +40,7 @@ internal object MobileScheduleRouter {
         }
         suspend fun serve(actual: ScheduleSource, result: SourceSchedule): ServedSchedule {
             checkOwner()
-            if (isCurrent()) {
+            if (readOnlyOwner == null && isCurrent()) {
                 keyValueStore(PREFS_SERVED + suffix).putString(KEY_SERVED, actual.key)
                 rememberChanges(termCode, result.changes, suffix)
             }
@@ -60,7 +62,11 @@ internal object MobileScheduleRouter {
         } catch (e: Exception) {
             checkOwner()
             // 这个源以前拿到过课表：报错让调用方留着上次的，别拿教务覆盖（教务没有调休日之类的安排）
-            if (servedSource() == source) {
+            val previous = if (readOnlyOwner == null) servedSource() else {
+                val ownerSuffix = AccountContext.scheduleSuffix(readOnlyOwner)
+                ScheduleSource.fromKey(keyValueStore(PREFS_SERVED + ownerSuffix).getString(KEY_SERVED))
+            }
+            if (previous == source) {
                 Log.w(TAG, "${source.label}取课表失败，保留上次的")
                 throw kotlinx.io.IOException("${source.label}暂时连不上", e)
             }
@@ -96,9 +102,18 @@ internal object MobileScheduleRouter {
      * 这学期最近一次拉到的调课/停课/补课记录。只有教务给；别的源服务时写空表，
      * 免得拿上一份记录去对不相干的课表。
      */
-    fun changeEvents(termCode: String): List<ScheduleChangeEvent> {
+    fun changeEvents(termCode: String): List<ScheduleChangeEvent> = readChanges(termCode, AccountContext.safeSuffix())
+
+    /** 工具固定读取发起查询的账号。老文件名可能把 a-b 和 a_b 合并，归属不明时省略附注。 */
+    fun changeEvents(termCode: String, accountId: String): List<ScheduleChangeEvent> {
+        val suffix = AccountContext.scheduleSuffix(accountId)
+        if (accountId.isBlank() || suffix != AccountContext.suffixFor(accountId)) return emptyList()
+        return readChanges(termCode, suffix)
+    }
+
+    private fun readChanges(termCode: String, suffix: String): List<ScheduleChangeEvent> {
         if (termCode.isBlank()) return emptyList()
-        val json = prefs(PREFS_CHANGES).getString(termCode) ?: return emptyList()
+        val json = keyValueStore(PREFS_CHANGES + suffix).getString(termCode) ?: return emptyList()
         // 逐条解码：缺了 kind 的条目单独丢掉，不连累整份
         return runCatching { AppJson.parseToJsonElement(json).jsonArray }.getOrNull().orEmpty()
             .mapNotNull { runCatching { AppJson.decodeFromJsonElement<ScheduleChangeEvent>(it) }.getOrNull() }

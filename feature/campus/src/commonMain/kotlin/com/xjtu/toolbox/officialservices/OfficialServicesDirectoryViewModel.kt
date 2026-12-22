@@ -26,9 +26,10 @@ data class OfficialServicesAccountSnapshot(val epoch: Long, val accountId: Strin
 }
 
 interface OfficialServicesSource {
+    val offlineIndex: OfficialServiceIndex? get() = null
     fun accountSnapshot(): OfficialServicesAccountSnapshot
-    fun readCache(accountId: String?): String?
-    fun writeCache(accountId: String?, raw: String)
+    fun readCache(accountId: String?): String? = null
+    fun writeCache(accountId: String?, raw: String) = Unit
     suspend fun fetchRaw(accountEpoch: Long): String
 
     /** 与本端推进账号代数的操作互斥；核对账号后才能提交缓存或界面。 */
@@ -42,27 +43,68 @@ open class OfficialServicesDirectoryViewModel(
     private val source: OfficialServicesSource,
     private val workerDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
-    /** null = 还没有任何数据（缓存也没有）。 */
-    var categories by mutableStateOf<List<OfficialServiceGroup>?>(null); private set
+    private data class Directory(val owner: OfficialServicesAccountSnapshot, val groups: List<OfficialServiceGroup>)
+    private var directory by mutableStateOf<Directory?>(null)
+    internal val session get() = source.accountSnapshot()
+
+    /** 身份变化后，即使旧页面还没离开，也不能沿用上一轮缓存、链接或收藏操作。 */
+    val categories: List<OfficialServiceGroup>?
+        get() = directory?.takeIf { it.owner == session }?.groups
     var refreshing by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
     var toast by mutableStateOf<String?>(null)
 
+    internal val offlineIndex get() = source.offlineIndex
+
+    // A delayed network choice or SSO result belongs to the exact list from which the tap came.
+    internal fun canUse(list: List<OfficialServiceGroup>?, entry: OfficialServiceEntry): Boolean =
+        list != null && list === categories &&
+            list.any { group -> group.services.any { it == entry || entry in it.children } }
+
+    internal fun canOpen(list: List<OfficialServiceGroup>?, entry: OfficialServiceEntry): Boolean =
+        !entry.isZone && !entry.needsRefresh && canUse(list, entry)
+
+    internal fun updateFavorite(
+        list: List<OfficialServiceGroup>?, entry: OfficialServiceEntry, toggle: (OfficialServiceEntry) -> Boolean,
+    ): Boolean = source.withAccountLock { canUse(list, entry) && toggle(entry) }
+
     private val expired = Channel<Unit>(Channel.CONFLATED)
     val authExpired = expired.receiveAsFlow()
     private var job: Job? = null
+    private var refreshId = 0L
+    private var publishedId = 0L
+
+    /** An explicit tap can follow only the matching result of this one refresh. */
+    internal class OpenRequest(
+        val preview: OfficialServiceEntry, val refreshId: Long, val owner: OfficialServicesAccountSnapshot,
+    )
+
+    internal fun refreshForOpen(list: List<OfficialServiceGroup>?, preview: OfficialServiceEntry): OpenRequest? {
+        if (offlineIndex == null || !preview.needsRefresh || !canUse(list, preview)) return null
+        val owner = session
+        refresh()
+        return OpenRequest(preview, refreshId, owner)
+    }
+
+    internal fun matchesRefresh(request: OpenRequest?, preview: OfficialServiceEntry): Boolean =
+        request != null && request.owner == session && request.preview === preview &&
+            request.refreshId == refreshId && request.refreshId == publishedId
+
 
     init {
         viewModelScope.launch {
             val start = source.accountSnapshot()
             val cached = withContext(workerDispatcher) {
-                source.readCache(start.accountId)?.let { raw ->
+                val index = offlineIndex
+                if (index != null) {
+                    if (start.settled && start.accountId != null) index.read(start) else null
+                } else source.readCache(start.accountId)?.let { raw ->
                     runCatching { OfficialServicesQuery.parse(raw) }.getOrNull()
                 }
             }
             if (!cached.isNullOrEmpty()) {
                 source.withAccountLock {
-                    if (source.accountSnapshot() == start) categories = cached
+                    if (source.accountSnapshot() == start) directory = Directory(start, cached)
                 }
             }
             refresh()
@@ -77,6 +119,7 @@ open class OfficialServicesDirectoryViewModel(
      */
     fun refresh() {
         if (job?.isActive == true) return
+        val requestId = ++refreshId
         job = viewModelScope.launch {
             refreshing = categories != null
             error = null
@@ -92,9 +135,11 @@ open class OfficialServicesDirectoryViewModel(
                     withContext(workerDispatcher) {
                         val raw = source.fetchRaw(start.epoch)
                         val parsed = OfficialServicesQuery.parse(raw)
+                        val preview = if (parsed.isNotEmpty()) bestEffortIndex { offlineIndex?.prepare(start, parsed) } else null
                         source.withAccountLock {
                             if (source.accountSnapshot() != start) return@withAccountLock null
-                            if (parsed.isNotEmpty()) source.writeCache(start.accountId, raw)
+                            if (offlineIndex == null && parsed.isNotEmpty()) source.writeCache(start.accountId, raw)
+                            if (parsed.isNotEmpty()) bestEffortIndex { offlineIndex?.publish(preview) }
                             parsed
                         }
                     }
@@ -104,7 +149,10 @@ open class OfficialServicesDirectoryViewModel(
                     source.withAccountLock {
                         when {
                             source.accountSnapshot() != start -> Unit
-                            parsed.isNotEmpty() -> categories = parsed
+                            parsed.isNotEmpty() -> {
+                                publishedId = requestId
+                                directory = Directory(start, parsed)
+                            }
                             // 空清单不覆盖已有目录（也没写缓存）
                             categories != null -> toast = "刷新失败：学校返回的服务列表为空"
                             else -> error = "学校暂时没有返回任何服务，请稍后重试"
@@ -124,4 +172,13 @@ open class OfficialServicesDirectoryViewModel(
             }
         }
     }
+}
+
+/** An unavailable private cache must not hide a valid live response. */
+private inline fun <T> bestEffortIndex(block: () -> T): T? = try {
+    block()
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    null
 }

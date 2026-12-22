@@ -423,6 +423,11 @@ private fun AskForm(
     var attachDiagnostics by remember(category, deviceDiagnostics) {
         mutableStateOf(deviceDiagnostics == null && category == CATEGORIES.first())
     }
+    // 预览与正文复用同一份快照。关闭后丢弃，重新勾选再读取。
+    var snapshot by remember(category, attachDiagnostics) { mutableStateOf<String?>(null) }
+    fun details(): String? = if (!attachDiagnostics) null else snapshot ?: diagnostics?.let {
+        runCatching(it).getOrDefault("").also { value -> snapshot = value }
+    }?.takeIf { it.isNotBlank() }
     val submitting = submission.submitting
     // 填写时的提示（太短）；发送失败记在 [submission] 上，切走再回来还看得到
     var hint by remember { mutableStateOf<String?>(null) }
@@ -461,7 +466,7 @@ private fun AskForm(
         submission.error = null
         // 诊断信息只进提交内容，不进本地「我的反馈」
         val payload = deviceDiagnostics?.prepare(text, attachDiagnostics)
-            ?: FeedbackFormPayload(text, diagnostics?.takeIf { attachDiagnostics }?.let { runCatching(it).getOrNull() })
+            ?: FeedbackFormPayload(text, details()?.takeIf { it.isNotBlank() })
         val sentCategory = category
         submitScope.launch {
             val ticket = store.newTicket()
@@ -493,6 +498,9 @@ private fun AskForm(
 
     // 发完不换页：写作卡原地清空，发送键亮一下「已发送」，卡下面滑出一条回执
     Column(verticalArrangement = Arrangement.spacedBy(ITEM_GAP)) {
+        if (diagnostics != null && deviceDiagnostics == null) {
+            Text("每次都会发送应用版本、厂商、机型和系统版本。开启详细诊断还会附上系统构建号、可用的冷启动统计和近期崩溃日志。", style = MiuixTheme.textStyles.footnote1)
+        }
         ComposerCard(
             category = category,
             onCategory = { category = it },
@@ -504,7 +512,7 @@ private fun AskForm(
                 if (deviceDiagnostics == null || attachDiagnostics) {
                     previewDiagnostics = (if (deviceDiagnostics != null) {
                         deviceDiagnostics.preview(attachDiagnostics)
-                    } else diagnostics?.let { runCatching(it).getOrNull() }) ?: "（这次没取到诊断信息）"
+                    } else details()?.takeIf { it.isNotBlank() }) ?: "（这次没取到诊断信息）"
                 }
             },
             submitting = submitting,
@@ -552,13 +560,16 @@ private fun AskForm(
             }
         }
     }
-    previewDiagnostics?.let { text ->
-        BackHandler { previewDiagnostics = null }
-        OverlayDialog(show = true, title = "会附上的诊断信息", onDismissRequest = { previewDiagnostics = null }) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(text, style = MiuixTheme.textStyles.footnote1, fontFamily = FontFamily.Monospace, maxLines = 18, overflow = TextOverflow.Ellipsis)
-                TextButton(text = "知道了", onClick = { previewDiagnostics = null }, colors = ButtonDefaults.textButtonColorsPrimary(), modifier = Modifier.fillMaxWidth())
-            }
+    previewDiagnostics?.let { text -> DiagnosticsPreview(text) { previewDiagnostics = null } }
+}
+
+@Composable
+internal fun DiagnosticsPreview(text: String, onDismiss: () -> Unit) {
+    BackHandler { onDismiss() }
+    OverlayDialog(show = true, title = "会附上的诊断信息", onDismissRequest = { onDismiss() }) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(text, style = MiuixTheme.textStyles.footnote1, fontFamily = FontFamily.Monospace, maxLines = 18, overflow = TextOverflow.Ellipsis)
+            TextButton(text = "知道了", onClick = onDismiss, colors = ButtonDefaults.textButtonColorsPrimary(), modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -662,7 +673,7 @@ private fun CategorySegment(category: String, selected: Boolean, modifier: Modif
 
 /** 诊断信息胶囊：开着是浅主色底加勾，关着是灰底加回形针；开着时后面跟「预览」。 */
 @Composable
-private fun DiagnosticsToggle(on: Boolean, onChange: (Boolean) -> Unit, onPreview: () -> Unit) {
+internal fun DiagnosticsToggle(on: Boolean, onChange: (Boolean) -> Unit, onPreview: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     val fg = if (on) colors.primary else colors.onSurfaceVariantSummary
     val bg by animateColorAsState(if (on) colors.primary.copy(alpha = 0.12f) else colors.onSurface.copy(alpha = 0.06f), tween(180), label = "diagBg")
@@ -674,7 +685,7 @@ private fun DiagnosticsToggle(on: Boolean, onChange: (Boolean) -> Unit, onPrevie
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Icon(if (on) Icons.Filled.CheckCircle else Icons.Outlined.AttachFile, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
-            Text("诊断信息", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = fg)
+            Text("附加详细诊断", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = fg)
         }
         AnimatedVisibility(on, enter = fadeIn(), exit = fadeOut()) {
             Text(
@@ -809,7 +820,7 @@ private fun AboutDialog(onDismiss: () -> Unit) {
             Text("怎么写更容易被修好", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
             listOf(
                 "先搜「大家在问」，已有回答的问题不用再提；",
-                "一条反馈只说一件事，问题附上复现步骤（诊断信息默认附带）；",
+                "一条反馈只说一件事，问题附上复现步骤（可附加详细诊断）；",
                 "开发者是本校学生志愿者，用课余时间维护，把信息写全比催促更管用；",
                 "回复会出现在「我的反馈」，可能隔几天；",
                 "精选反馈会公开，请勿填写个人信息（发送时也会自动打码）。",

@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.community
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import com.xjtu.toolbox.feedback.FeedbackDeviceDiagnostics
+import com.xjtu.toolbox.feedback.FeedbackDeviceInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -17,6 +20,116 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DiscussionsViewModelTest {
+    @Test
+    fun publicDiagnosticsArePreviewedOnceAndNeverAddedToTheDraft() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val category = DiscussionSection.FEEDBACK.categoryIds.first()
+        val repository = RenamingCategoryRepository().apply {
+            extra = listOf(GithubDiscussionCategory(category, "反馈", false))
+        }
+        val saved = SavedStateHandle()
+        val vm = DiscussionsViewModel("fixture", "community", repository, saved)
+        try {
+            runCurrent()
+            vm.edit("标题", "正文", category)
+            var reads = 0
+            val selected = CommunityDeviceAttachment(category, FeedbackDeviceDiagnostics("1.2") {
+                FeedbackDeviceInfo("device-${++reads}", "os")
+            })
+            assertEquals(0, reads)
+            val expected = "应用版本 1.2\n机型 device-1\n系统版本 os"
+            assertEquals(expected, selected.preview)
+            runCurrent()
+            assertFalse(vm.state.value.submitting)
+            assertEquals(null, vm.state.value.created)
+            vm.create(selected)
+            assertEquals("正文", vm.state.value.body)
+            assertEquals("正文", saved.get<ArrayList<String>>("discussion.draft")?.get(1))
+            runCurrent()
+            assertEquals(withDiagnostics("正文", expected), vm.state.value.created?.body)
+            assertEquals(1, reads)
+
+            // Deselecting drops the selection. Publishing without it cannot reuse a preview.
+            vm.edit("标题", "下一篇", category)
+            vm.create()
+            runCurrent()
+            assertEquals("下一篇", vm.state.value.created?.body)
+            assertEquals(1, reads)
+        } finally {
+            vm.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun publicDiagnosticsSkipIneligibleOrDuplicatePostsAndRespectFailedPreviews() {
+        val feedback = DiscussionSection.FEEDBACK.categoryIds
+        val chat = DiscussionSection.CHAT.categoryIds.first()
+        var reads = 0
+        val source = FeedbackDeviceDiagnostics("1.2") {
+            reads++
+            error("unavailable")
+        }
+        val selected = CommunityDeviceAttachment(feedback.first(), source)
+        assertEquals("正文", selected.forPublication(feedback.last(), "正文"))
+        assertEquals("正文", CommunityDeviceAttachment(chat, source).forPublication(chat, "正文"))
+        val existing = withDiagnostics("正文", "旧诊断")
+        assertEquals(existing, selected.forPublication(feedback.first(), existing))
+        assertEquals(0, reads)
+        assertEquals(null, selected.preview)
+        assertEquals("正文", selected.forPublication(feedback.first(), "正文"))
+        assertEquals(1, reads)
+        assertEquals("正文", CommunityDeviceAttachment(feedback.first(), source).forPublication(feedback.first(), "正文"))
+        assertEquals(2, reads)
+    }
+
+    @Test
+    fun lateListRefreshPreservesReplyAndDoesNotRestoreDeletedOrClosedPosts() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repo = RenamingCategoryRepository()
+        val kept = repo.create("repo", "category", "置顶", "正文").getOrThrow().copy(pinned = true)
+        val deleted = kept.copy(id = "deleted", pinned = false)
+        val closed = kept.copy(id = "closed", pinned = false)
+        repo.listed = listOf(kept, deleted, closed)
+        val vm = DiscussionsViewModel("fixture", "community", repo)
+        try {
+            runCurrent()
+            vm.load()
+            vm.replace(kept.copy(pinned = false, comments = 4))
+            vm.remove(deleted.id)
+            vm.replace(closed.copy(closedReason = "RESOLVED"))
+            runCurrent()
+            assertEquals(listOf(kept.copy(comments = 4)), vm.state.value.items)
+            repo.listed = listOf(kept.copy(comments = 5))
+            vm.load()
+            runCurrent()
+            assertEquals(repo.listed, vm.state.value.items)
+        } finally {
+            vm.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun failedListLikeDoesNotUndoLaterDetailReactions() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repo = RenamingCategoryRepository().apply { failReact = true }
+        val item = repo.create("repo", "category", "示例", "正文").getOrThrow().copy(canReact = true)
+        repo.listed = listOf(item)
+        val vm = DiscussionsViewModel("fixture", "community", repo)
+        try {
+            runCurrent()
+            vm.toggleLike(item.id)
+            val latest = item.copy(reactions = listOf(GithubReaction(LIKE, 5, mine = false)))
+            vm.replace(latest)
+            runCurrent()
+            assertEquals(latest, vm.state.value.items.single())
+        } finally {
+            vm.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test
     fun detailUpdatesKeepTheListsPinnedStatus() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))

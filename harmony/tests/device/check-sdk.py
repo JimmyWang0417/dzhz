@@ -11,7 +11,7 @@ api = tools/'sdk/default/openharmony/ets'
 config = dict(compilerOptions=dict(strict=True, noEmit=True, skipLibCheck=True, target='ES2022',
               module='ESNext', moduleResolution='node',
               paths={'@kit.*':[str(api/'kits/@kit.*')], '@ohos.*':[str(api/'api/@ohos.*')]}),
-              files=[str(f) for f in sorted(base.rglob('*.ts'))])
+              files=[str(api / 'build-tools/ets-loader/declarations/global.d.ts'), *[str(f) for f in sorted(base.rglob('*.ts'))]])
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp)/'tsconfig.json'
     path.write_text(json.dumps(config))

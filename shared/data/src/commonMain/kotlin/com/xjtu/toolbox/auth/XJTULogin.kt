@@ -48,7 +48,7 @@ class AuthExpiredException(
  * [UserFacingFailure]：它的 message 就是给用户看的中文短句，界面原样显示。
  */
 class MfaRequiredException(val siteName: String) :
-    IOException("$siteName 需要短信验证码"), UserFacingFailure
+    IOException("$siteName 需要短信验证码"), UserFacingFailure, com.xjtu.toolbox.error.SiteAuthenticationDeferred
 
 /**
  * postLogin/SSO 路径上遇到 CAS 「Safety Verify」二次安全验证页面时抛出。
@@ -87,7 +87,30 @@ enum class LoginState {
  */
 enum class MFAFlow(val pathSegment: String) {
     MFA_DETECT("mfa"),
-    SAFETY_VERIFY("sec")
+    SAFETY_VERIFY("sec");
+
+    internal val phonePath get() = "/cas/$pathSegment/initByType/securephone"
+}
+
+/** 同一份 CAS 请求定义用于发起认证和检查受限会话的跳转、表单。 */
+internal enum class CasEndpoint(val path: String, val acceptsBody: Boolean = false) {
+    LOGIN(XJTULogin.LOGIN_PATH, true),
+    DETECT("/cas/mfa/detect", true),
+    AUTHORIZE("/cas/oauth2.0/authorize", true),
+    SEND("/attest/api/guard/securephone/send", true),
+    VERIFY("/attest/api/guard/securephone/valid", true),
+    PUBLIC_KEY("/cas/jwt/publicKey"),
+    CALLBACK("/cas/oauth2.0/callbackAuthorize");
+
+    val url get() = "https://${XJTULogin.CAS_HOST}$path"
+
+    companion object {
+        fun accepts(path: String, post: Boolean): Boolean {
+            if (path == "${LOGIN.path}/") return true
+            return entries.any { it.path == path && (!post || it.acceptsBody) } ||
+                (!post && MFAFlow.entries.any { it.phonePath == path })
+        }
+    }
 }
 
 /**
@@ -152,7 +175,7 @@ class MFAContext(
         phoneNumber?.let { return it }
 
         val queryState = secState ?: state
-        val url = "https://login.xjtu.edu.cn/cas/${flow.pathSegment}/initByType/securephone?state=$queryState"
+        val url = "https://${XJTULogin.CAS_HOST}${flow.phonePath}?state=$queryState"
         val request = CasRequest(url)
 
         val response = login.client.casCall(request)
@@ -171,7 +194,7 @@ class MFAContext(
     fun sendVerifyCode(): String {
         val phone = getPhoneNumber()
         val json = buildJsonObject { put("gid", gid) }.toString()
-        val request = CasRequest("https://login.xjtu.edu.cn/attest/api/guard/securephone/send", json = json)
+        val request = CasRequest(CasEndpoint.SEND.url, json = json)
 
         val response = login.client.casCall(request)
         val result = response.casText().safeParseJsonObject()
@@ -191,7 +214,7 @@ class MFAContext(
         if (gid == null) throw RuntimeException("必须先发送验证码")
 
         val json = buildJsonObject { put("gid", gid); put("code", code) }.toString()
-        val request = CasRequest("https://login.xjtu.edu.cn/attest/api/guard/securephone/valid", json = json)
+        val request = CasRequest(CasEndpoint.VERIFY.url, json = json)
 
         val response = login.client.casCall(request)
         val result = response.casText().safeParseJsonObject()
@@ -213,7 +236,7 @@ class MFAContext(
                 ?: run {
                     // 兜底（不应走到这里）：构造 cas/login?service=...
                     val encodedService = casUrlEncoded(login.serviceUrl.ifEmpty { "https://webvpn.xjtu.edu.cn" })
-                    "https://login.xjtu.edu.cn/cas/login?service=$encodedService"
+                    "${CasEndpoint.LOGIN.url}?service=$encodedService"
                 }
 
             val formBody = listOf(
@@ -493,7 +516,7 @@ open class XJTULogin(
                 "fpVisitorId" to fpVisitorId,
             )
 
-            val request = CasRequest("https://login.xjtu.edu.cn/cas/mfa/detect", headers = mapOf("Referer" to postUrl), form = formBody)
+            val request = CasRequest(CasEndpoint.DETECT.url, headers = mapOf("Referer" to postUrl), form = formBody)
 
             // mfa/detect 携带密码，同样计入风控闸门
             val response = CasGate.withCredentialPost(submittedCredential(), client = client) { client.casCall(request) }
@@ -670,7 +693,7 @@ open class XJTULogin(
             "useDefault" to "false",
         )
 
-        val request = CasRequest("https://login.xjtu.edu.cn/cas/login", form = formBody)
+        val request = CasRequest(CasEndpoint.LOGIN.url, form = formBody)
 
         val response = client.casCall(request)
         val responseBody = response.casText()
@@ -707,7 +730,7 @@ open class XJTULogin(
     protected fun casAuthenticate(serviceUrl: String): Pair<String, String>? {
         // 凭据只在 TGC 过期、要重新提交密码时才用得上：免密（init 阶段 SSO）走到子类 postLogin 时
         // 凭据还没存下（见 [login]），这时 TGC 有效，照样能跳到 service，不能一上来就判无凭据
-        val casUrl = "https://login.xjtu.edu.cn/cas/login?service=${
+        val casUrl = "${CasEndpoint.LOGIN.url}?service=${
             casUrlEncoded(serviceUrl)
         }"
         val casResp = client.casCall(CasRequest(casUrl))
@@ -774,7 +797,7 @@ open class XJTULogin(
      * 从服务器获取 RSA 公钥
      */
     private fun fetchRsaPublicKeyFromServer(): String {
-        val request = CasRequest("https://login.xjtu.edu.cn/cas/jwt/publicKey", headers = mapOf("Referer" to postUrl))
+        val request = CasRequest(CasEndpoint.PUBLIC_KEY.url, headers = mapOf("Referer" to postUrl))
         val response = client.casCall(request)
         val body = response.casText()
         // 检测 HTML 错误页面 / 非 PEM 响应
@@ -835,6 +858,8 @@ open class XJTULogin(
     companion object {
         /** 统一认证的主机名：只有落在它上面的 401 才算密码被拒。 */
         const val CAS_HOST = "login.xjtu.edu.cn"
+        internal const val LOGIN_PATH = "/cas/login"
+        internal const val LOGIN_URL = "https://$CAS_HOST$LOGIN_PATH"
 
         /** 统一认证页面提示里表示「账号密码不对」的说法。 */
         private val CREDENTIAL_ALERT_PHRASES = listOf("用户名或密码", "密码错误", "账号或密码", "密码不正确")
@@ -863,15 +888,15 @@ open class XJTULogin(
          */
         @JvmStatic
         fun isCasLoginUrl(url: CasUrl): Boolean =
-            casPath(url)?.trimEnd('/') == "/cas/login"
+            casPath(url)?.trimEnd('/') == CasEndpoint.LOGIN.path
 
         /** 停在统一认证的任意页面上（登录、短信验证、报错页…），直连或经网关；不是则返回 null，是则返回路径。 */
         @JvmStatic
         fun casPath(url: CasUrl): String? {
             val plain = casPlainUrl(url)
-            return plain.encodedPath.takeIf { plain.host == "login.xjtu.edu.cn" }
+            return plain.encodedPath.takeIf { plain.host == CAS_HOST }
         }
 
-        const val JWXT_URL = "https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do"
+        const val JWXT_URL = "${JwxtSite.BASE}/sys/homeapp/index.do"
     }
 }

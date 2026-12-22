@@ -10,9 +10,9 @@ class SnapshotTransactionTest {
     private var failRead = false
     private var failWrite = false
     private fun store() = SnapshotTransaction(
-        emptyMap(),
+        { emptyMap() },
         reload = { check(locks == 1 && !failRead); disk },
-        persist = { check(locks == 1 && !failWrite); writes++; disk = it },
+        persist = { next, commit -> check(locks == 1 && !failWrite); commit(); writes++; disk = next },
         acquire = { if (descriptor >= 0) locks++; descriptor },
         release = { assertEquals(descriptor, it); locks-- },
     )
@@ -42,6 +42,37 @@ class SnapshotTransactionTest {
         assertFailsWith<IllegalStateException> { store.fresh { fail("read failed") } }
         assertEquals(0, locks)
         assertEquals(0, writes)
+    }
+
+    @Test fun erasingUnreadableDataUsesTheSameLockAndDoesNotRewriteTheFile() {
+        val store = store()
+        store.fresh { assertEquals(disk, store.data) }
+        failRead = true
+        store.erasePartition {
+            assertEquals(1, locks)
+            disk = emptyMap()
+        }
+        assertTrue(store.data.isEmpty())
+        assertEquals(0, writes)
+        assertEquals(0, locks)
+        failRead = false
+        store.fresh { assertTrue(store.data.isEmpty()) }
+    }
+
+    @Test fun failedOrNestedEraseDoesNotPublishEmptyDataAndCanBeRetried() {
+        val store = store()
+        store.fresh {
+            assertFailsWith<IllegalStateException> { store.erasePartition { fail("nested") } }
+        }
+        descriptor = -1
+        assertFailsWith<IllegalStateException> { store.erasePartition { fail("no lock") } }
+        descriptor = 5
+        assertFailsWith<IllegalStateException> { store.erasePartition { error("unlink") } }
+        assertEquals(disk, store.data)
+        assertEquals(0, locks)
+        store.erasePartition { disk = emptyMap() }
+        assertTrue(store.data.isEmpty())
+        assertEquals(0, locks)
     }
 
     @Test fun interruptedOrFailedWriteRollsBackAndAllowsRetry() {

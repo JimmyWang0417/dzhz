@@ -6,6 +6,10 @@ import com.xjtu.toolbox.home.BottomBarRules
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.nav.AppRoute
 
+/** 设置页显示和长按复制共用同一个版本标识。预览标记由构建变体提供。 */
+fun mobileVersionText(name: String, code: Int, preview: Boolean): String =
+    "v$name ($code)" + if (preview) "（预览版）" else ""
+
 /** 设置页里那些只有某些端才真会照着办的行。 */
 enum class SettingsRow {
     /** 深色模式（`:app` 的 `AppearanceSettings` / 桌面外壳都按它切主题）。 */
@@ -98,6 +102,8 @@ interface SettingsHost {
     val onNetworkModeChanged: (() -> Unit)?
 
     /** 外观设置（深色模式 / 取色 / 界面风格）写完之后的回调。 */
+    /** Re-read controls after an external preferences import. */
+    val appearanceRevision: Int get() = 0
     fun onAppearanceChanged() {}
 
     /** 打开一个外链（关于与致谢那几行的项目主页 / 许可证）。 */
@@ -110,8 +116,8 @@ interface SettingsHost {
     val serviceIcon: ((AppRoute) -> ImageVector)? get() = null
     val launcherShortcutPreference: (@Composable () -> Unit)? get() = null
 
-    /** 外观里转场相关的一行（Android 的「一镜到底」开关与本机检测结果）；没有的端为 null。 */
-    val transitionPreference: (@Composable () -> Unit)? get() = null
+    /** 金标联盟共享元素协议版本。非手机页面不展示，手机未接入该协议时显示不可用原因。 */
+    val sharedViewKitProtocol: Int? get() = null
 
     /** 「小岱」整页设置；没接小岱的端（桌面 / Web）为 null，整条不出现。 */
     val agentPage: (@Composable (onBack: () -> Unit) -> Unit)? get() = null
@@ -137,6 +143,7 @@ interface SettingsHost {
 
 /** Phone settings follow the shared defaults. Only platform-dependent rows need capabilities. */
 interface MobileSettingsHost : SettingsHost {
+    override val sharedViewKitProtocol: Int get() = 0
     override val scheduleSourceOptions: List<ScheduleSourceOption>
         get() = com.xjtu.toolbox.schedule.ScheduleSource.entries.map { ScheduleSourceOption(it.key, it.label) }
     override val changelog: List<ChangelogEntry> get() = ChangelogSource.entries

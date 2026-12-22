@@ -7,16 +7,24 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.casSha256
 import com.xjtu.toolbox.library.*
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.notification.AutoQuietPolicy
+import com.xjtu.toolbox.notification.BulletinQuietPreferences
+import com.xjtu.toolbox.notification.todayScheduleItems
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.schedule.*
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.widget.*
 import com.xjtu.toolbox.widget.smart.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.*
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Instant
 
-private fun smartPrefs(owner: String) = keyValueStore("widget_smart" + AccountContext.scheduleSuffix(owner))
+private const val DESK_CONFIRMED_AT = com.xjtu.toolbox.notification.LibraryReminderWork.DESK_CONFIRMED_AT
+
+internal fun smartPrefs(owner: String) = keyValueStore("widget_smart" + AccountContext.scheduleSuffix(owner))
 internal fun clearSmartCard(owner: String) = smartPrefs(owner).clear()
 
 // The launcher never opens the credential table to resolve the attendance cache partition.
@@ -27,21 +35,30 @@ internal fun publishAttendancePartition(owner: String, type: AccountType) {
     }
 }
 
-internal fun updateSeatCard(owner: String?, booking: MyBookingInfo?, desk: Boolean = false) {
-    if (owner == null) return
+internal fun updateSeatCard(owner: String?, booking: MyBookingInfo?, expectedSeat: LibrarySeatFact? = null): LibraryRegistration? {
+    if (owner == null) return null
+    val plan = runCatching {
+        observeLibraryReminders(owner, booking, expectedSeat)
+    }.getOrNull()
+    Host.post("updateForms", "SmartCard")
+    return plan
+}
+
+internal fun confirmQuietSeatAtDesk(owner: String?, booking: MyBookingInfo, confirmedAtMs: Long) {
+    if (owner == null || booking.area.isNullOrBlank()) return
     runCatching {
-        val fact = booking?.seatId?.takeIf { it.isNotBlank() }?.let {
-            LibrarySeatFact(it, booking.area.orEmpty(), booking.statusText.orEmpty(),
-                booking.actionUrls.keys.toList(), Clock.System.now().toEpochMilliseconds())
-        }
         val prefs = smartPrefs(owner)
         prefs.withFreshSnapshot {
-            val atDesk = fact != null && fact.status == "已预约" && (desk || prefs.getString("desk") == fact.seat)
-            prefs.putString("desk", fact?.seat?.takeIf { atDesk })
-            prefs.putString("seat", fact?.let { Json.encodeToString(it) })
+            val seat = decodeSeat(prefs.getString("seat")) ?: return@withFreshSnapshot
+            if (seat.seat != booking.seatId || seat.area != booking.area || seat.status != "已预约") {
+                return@withFreshSnapshot
+            }
+            val previousAt = prefs.getString(DESK_CONFIRMED_AT)?.toLongOrNull()
+            if (confirmedAtMs <= seat.at && (previousAt == null || confirmedAtMs > previousAt)) {
+                prefs.putString(DESK_CONFIRMED_AT, confirmedAtMs.toString())
+            }
         }
     }
-    Host.post("updateForms", "SmartCard")
 }
 
 private fun facts(owner: String?, at: Long): SmartFacts {
@@ -144,18 +161,59 @@ internal fun smartForm(name: String): JsonObject {
     }
 }
 
-internal fun quietForBulletin(owner: String?, important: Boolean): Boolean {
-    if (owner.isNullOrEmpty() || important) return false
+internal fun bulletinQuietEnabled(): Boolean = BulletinQuietPreferences().enabled
+
+internal val bulletinQuietChanges by lazy { MutableStateFlow(bulletinQuietEnabled()) }
+
+internal fun setBulletinQuietEnabled(enabled: Boolean) {
+    BulletinQuietPreferences().enabled = enabled
+    bulletinQuietChanges.value = enabled
+}
+
+private fun decodeSeat(raw: String?): LibrarySeatFact? =
+    raw?.let { runCatching { Json.decodeFromString<LibrarySeatFact>(it) }.getOrNull() }
+
+internal fun quietForBulletin(owner: String?, important: Boolean): Long? {
+    if (owner.isNullOrEmpty() || important || !bulletinQuietEnabled()) return null
     val now = Clock.System.now()
-    val term = launcherTerm(owner, now.toEpochMilliseconds()).second
-    val items = term?.let {
-        com.xjtu.toolbox.notification.todayScheduleItems(it.all, it.startDate, now, it.holidays.keys)
-    }.orEmpty()
+    val items = runCatching {
+        val (agenda, cache) = launcherAgenda(owner)
+        agenda?.let {
+            val holidays = HolidayCalendar { null }.peekCached(cache).keys
+            // A custom event's margin can extend into the adjacent campus day.
+            listOf(now - 1.days, now, now + 1.days).flatMap { day ->
+                todayScheduleItems(it.courses, it.start, day, holidays)
+            }
+        }.orEmpty()
+    }.getOrDefault(emptyList())
+    val (seat, desk) = runCatching {
+        val prefs = smartPrefs(owner)
+        prefs.withFreshSnapshot {
+            val fact = decodeSeat(prefs.getString("seat"))
+            val confirmedAt = AutoQuietPolicy.libraryConfirmedAt(fact, prefs.getString(DESK_CONFIRMED_AT)?.toLongOrNull())
+            val confirmedSeat = if (confirmedAt != null) fact?.copy(at = confirmedAt) else null
+            confirmedSeat to (confirmedSeat?.status == "已预约")
+        }
+    }.getOrDefault(null to false)
+    return AutoQuietPolicy.bulletinUntil(bulletinQuietEnabled(), important,
+        now.toEpochMilliseconds(), items, seat, desk)
+}
+
+internal data class QuietSeatRefresh(val at: Long, val seat: LibrarySeatFact)
+
+/** Claim an attempt before fetching, so lifecycle restarts don't reset the retry interval. */
+internal fun claimQuietSeatRefresh(owner: String, now: Instant): QuietSeatRefresh? {
     val prefs = smartPrefs(owner)
+    val nowMs = now.toEpochMilliseconds()
     return prefs.withFreshSnapshot {
-        val fact = prefs.getString("seat")?.let { Json.decodeFromString<LibrarySeatFact>(it) }
-        com.xjtu.toolbox.notification.silenceBulletin(
-            important, now.toEpochMilliseconds(), items, fact, fact != null && prefs.getString("desk") == fact.seat,
-        )
+        val seat = decodeSeat(prefs.getString("seat"))
+        if (seat == null) return@withFreshSnapshot null
+        val confirmedAt = AutoQuietPolicy.libraryConfirmedAt(seat, prefs.getString(DESK_CONFIRMED_AT)?.toLongOrNull())
+            ?: return@withFreshSnapshot null
+        val key = "quiet_seat_attempt"
+        val at = AutoQuietPolicy.libraryRefreshAt(nowMs, confirmedAt, prefs.getString(key)?.toLongOrNull())
+            ?: return@withFreshSnapshot null
+        if (at <= nowMs) prefs.putString(key, nowMs.toString())
+        QuietSeatRefresh(at, seat)
     }
 }

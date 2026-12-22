@@ -1,6 +1,6 @@
 import { Want } from '@kit.AbilityKit'
 import { FormExtensionAbility, formBindingData, formProvider, formInfo } from '@kit.FormKit'
-import { launcherData, registerLauncher, cancelFormRead } from './LauncherUpdates'
+import { launcherData, registerLauncher, cancelFormRead, updateForms } from './LauncherUpdates'
 
 export default class LauncherExtension extends FormExtensionAbility {
   protected formName: string = ''
@@ -38,6 +38,7 @@ export default class LauncherExtension extends FormExtensionAbility {
       if (step !== 'prev' && step !== 'next') return
       const data = launcherData(this.context.filesDir, this.formName + ':' + step, undefined, formId, undefined, this.context)
       formProvider.updateForm(formId, data).catch(() => {})
+      updateForms(this.context.filesDir, this.formName, this.context, formId).catch(() => {})
     } catch (_) {
       // Ignore malformed form actions.
     }

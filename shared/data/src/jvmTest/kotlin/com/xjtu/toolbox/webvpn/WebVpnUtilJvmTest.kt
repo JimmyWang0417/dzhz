@@ -43,10 +43,20 @@ class WebVpnUtilJvmTest {
         originals.forEach { original ->
             val vpn = codec.toVpnUrl(original)
             assertEquals(
-                original.trimEnd('/'),
-                codec.fromVpnUrl(vpn)?.trimEnd('/'),
+                original,
+                codec.fromVpnUrl(vpn),
                 "来回一趟应当回到原网址：$original",
             )
+        }
+    }
+
+    @Test
+    fun rootPathPreservesAnExplicitSlashWithoutChangingTheSuffix() {
+        val origin = "https://jwxt.xjtu.edu.cn"
+        val gatewayRoot = codec.toVpnUrl("$origin/")
+        assertEquals(origin, codec.fromVpnUrl(gatewayRoot.removeSuffix("/")))
+        for (suffix in listOf("/", "/?next=%2F", "/#section", "/path//?a=b#c")) {
+            assertEquals(origin + suffix, codec.fromVpnUrl(codec.toVpnUrl(origin + suffix)))
         }
     }
 

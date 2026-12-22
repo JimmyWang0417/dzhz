@@ -60,6 +60,26 @@ internal fun CasClient.casCall(request: CasAuthRequest): CasResponse = newCall(r
 @Suppress("UNUSED_PARAMETER")
 internal fun casAuthRequest(request: CasRequest, host: String): CasAuthRequest = request.toOkHttpRequest()
 
+/** 已知查询保留原有续登。提交只执行一次，禁用连接重试、自动跳转和鉴权重放。 */
+internal suspend fun SiteSession.executeBusinessRequest(
+    request: CasRequest,
+    readOnly: Boolean,
+    accountEpoch: Long? = null,
+): CasResponse = executeWithReAuth(
+    request.toOkHttpRequest(oneShot = !readOnly),
+    followRedirects = readOnly,
+    replayOnAuthFailure = readOnly,
+    accountEpoch = accountEpoch,
+)
+
+/** 写请求不跟随跳转，仍须从 Location 识别登录失效。 */
+internal fun CasResponse.redirectsToLogin(siteLogin: (CasUrl) -> Boolean = { false }): Boolean {
+    if (!isRedirect) return false
+    val target = header("Location")?.let(casUrl::resolve) ?: return false
+    return XJTULogin.isCasLoginUrl(target) || com.xjtu.toolbox.webvpn.WebVpnUtil.isLoginLanding(target) ||
+        siteLogin(target)
+}
+
 internal fun CasRequest.toOkHttpRequest(oneShot: Boolean = false): Request {
     val builder = Request.Builder().url(url)
     for ((name, value) in headers) builder.header(name, value)

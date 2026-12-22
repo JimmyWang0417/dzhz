@@ -10,7 +10,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.R
-import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.inbox.notificationRoute
 import com.xjtu.toolbox.util.RequestCodes
 
 /**
@@ -41,7 +41,7 @@ internal object NoticeNotifier {
         batch.lines.forEach { inbox.addLine(it) }
         val launch = MainActivity.internalLaunchIntent(
             context,
-            batch.singleLink?.let { AppRoute.Browser(it).id } ?: AppRoute.Notification.id,
+            batch.notificationRoute().id,
         )
         val pending = PendingIntent.getActivity(
             context,

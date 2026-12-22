@@ -3,6 +3,9 @@ package com.xjtu.toolbox.auth
 import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.safeParseJsonObject
+import io.ktor.http.URLProtocol
+import io.ktor.http.Url
+import io.ktor.http.encodedPath
 import kotlin.io.encoding.Base64
 
 private const val TAG = "YwtbLogin"
@@ -23,9 +26,7 @@ class YwtbLogin(
         private set
 
     override fun postLogin(response: CasResponse) {
-        // 使用 OkHttp HttpUrl 解析 query parameter，自动处理 URL 编码
-        val ticketJwt = response.casUrl.casParameter("ticket")
-            ?.takeIf { it.isNotEmpty() }
+        val ticketJwt = landingTicket(response.casUrl)
             ?: throw RuntimeException("登录失败：无法获取 YWTB ticket")
 
         val parts = ticketJwt.split(".")
@@ -49,11 +50,23 @@ class YwtbLogin(
     }
 
     companion object {
+        /** Only the service embedded in the login request may return the portal ticket. */
+        internal fun landingTicket(url: CasUrl): String? {
+            val target = Url(casPlainUrl(url).toString())
+            if (target.protocol != URLProtocol.HTTPS || target.port != 443 ||
+                target.user != null || target.password != null || target.fragment.isNotEmpty() ||
+                target.host != service.host || target.encodedPath != service.encodedPath ||
+                target.parameters.names().any { it != "ticket" && it !in service.parameters.names() }
+            ) return null
+            return target.parameters.getAll("ticket")?.singleOrNull()?.takeIf { it.isNotBlank() }
+        }
+
         internal fun webSsoFresh(at: Long, now: Long): Boolean = now - at in 0 until WEB_SSO_TTL_MS
         internal fun webSsoAlive(url: CasUrl): Boolean = XJTULogin.casPath(url) == null
         private const val WEB_SSO_TTL_MS = 5 * 60_000L
 
         const val YWTB_LOGIN_URL =
-            "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fywtb.xjtu.edu.cn%2F%3Fpath%3Dhttps%253A%252F%252Fywtb.xjtu.edu.cn%252Fmain.html%2523%252FIndex"
+            "${XJTULogin.LOGIN_URL}?service=https%3A%2F%2Fywtb.xjtu.edu.cn%2F%3Fpath%3Dhttps%253A%252F%252Fywtb.xjtu.edu.cn%252Fmain.html%2523%252FIndex"
+        private val service = Url(requireNotNull(Url(YWTB_LOGIN_URL).parameters["service"]))
     }
 }

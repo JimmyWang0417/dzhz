@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.officialservices
 
+import com.xjtu.toolbox.auth.YwtbHeaders
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.io.IOException
 import kotlinx.serialization.json.JsonArray
@@ -9,6 +10,18 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
+
+/** 缓存只保存提示类别。实时入口总是重新解析，并检查当前宿主的明文策略。 */
+enum class OfficialServiceHint(internal val warning: String, internal val previous: String) {
+    WECHAT(
+        "这是微信小程序入口，内置浏览器打不开，请在微信里使用。",
+        "上次更新时，此服务需要在微信小程序中打开。",
+    ),
+    CLEARTEXT(
+        "这个服务最后会跳到不受信任的明文（http）地址，内置浏览器出于安全不会打开，请改用学校官方 App。",
+        "上次更新时，此服务会跳到明文（HTTP）地址，内置浏览器可能无法打开。",
+    ),
+}
 
 data class OfficialServiceEntry(
     val id: String,
@@ -22,6 +35,8 @@ data class OfficialServiceEntry(
     /** 学校标成只能校内访问（`needLocalNetWork`）：校外要经 WebVPN 打开。 */
     val campusOnly: Boolean = false,
     val children: List<OfficialServiceEntry> = emptyList(),
+    /** 只供离线详情提示，不能作为实时打开依据。 */
+    val offlineHint: OfficialServiceHint? = null,
 ) {
     val isZone: Boolean get() = children.isNotEmpty()
 
@@ -46,8 +61,8 @@ object OfficialServicesQuery {
         put("Accept", CONTENT_TYPE)
         put("Origin", ORIGIN)
         put("Referer", "$ORIGIN/")
-        put("x-terminal-info", "h5")
-        subject?.let { put("x-user-name", it) }
+        put(YwtbHeaders.TERMINAL, "h5")
+        subject?.let { put(YwtbHeaders.SUBJECT, it) }
     }
 
     /** `{code, message, data: [{label, services: [...]}]}`；`code` 非 0 抛出服务端那句话。 */

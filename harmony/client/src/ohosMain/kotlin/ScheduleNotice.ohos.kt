@@ -7,6 +7,7 @@ import com.xjtu.toolbox.notification.DYNAMIC_SCHEDULE_NOTIFICATION_ID
 import com.xjtu.toolbox.notification.DynamicScheduleNotice
 import com.xjtu.toolbox.notification.DynamicSchedulePreferences
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.settings.DynamicScheduleControls
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.encodeToJsonElement
@@ -17,52 +18,55 @@ private val noticeId = DYNAMIC_SCHEDULE_NOTIFICATION_ID.toString()
 
 internal class ScheduleNotifications {
     private val preferences = DynamicSchedulePreferences()
-    var enabled by mutableStateOf(preferences.enabled)
-        private set
-    var walkHint by mutableStateOf(preferences.walkHint)
-        private set
+    val controls = DynamicScheduleControls(
+        enabled = preferences.enabled,
+        walkHint = preferences.walkHint,
+        saveEnabled = { preferences.enabled = it },
+        saveWalkHint = { preferences.walkHint = it },
+    )
     var access by mutableStateOf("")
         private set
-    private var inPermissionRequest by mutableStateOf(false)
 
-    suspend fun changeEnabled(value: Boolean) {
-        if (inPermissionRequest) return
-        if (value && access != "enabled") {
-            inPermissionRequest = true
-            try {
-                access = Host.call("scheduleNoticePermission", "")
-            } catch (_: HostError) {
-                access = "disabled"
-            } finally {
-                inPermissionRequest = false
-            }
-            if (access != "enabled") {
-                showBriefMessage("未授予通知权限，动态通知未开启")
-                return
-            }
+    // 系统设置可能以面板形式返回，没有新的 ON_RESUME。即便状态相同也要重新检查一次。
+    var settingsRevision by mutableStateOf(0L)
+        private set
+
+    suspend fun requestPermission(): Boolean? {
+        val result = try {
+            Host.call("scheduleNoticePermission", "")
+        } catch (_: HostError) {
+            showBriefMessage("无法申请通知权限，请稍后重试")
+            return null
         }
-        preferences.enabled = value
-        enabled = value
-    }
-
-    fun changeWalkHint(value: Boolean) {
-        preferences.walkHint = value
-        walkHint = value
+        if (result.isEmpty()) return null
+        access = result
+        // Discard any status query started before the permission prompt returned.
+        settingsRevision++
+        return when (result) {
+            "enabled" -> true
+            "disabled" -> false
+            else -> null
+        }
     }
 
     suspend fun refreshAccess(): Boolean {
-        return try {
-            access = Host.call("scheduleNoticeStatus", "")
-            access == "enabled"
+        val revision = settingsRevision
+        val result = try {
+            Host.call("scheduleNoticeStatus", "")
         } catch (_: HostError) {
-            access = "disabled"
-            false
+            "disabled"
         }
+        if (revision == settingsRevision) access = result
+        return access == "enabled"
     }
 
     suspend fun openSettings() {
         try {
-            access = Host.call("scheduleNoticeSettings", "")
+            val result = Host.call("scheduleNoticeSettings", "")
+            if (result.isNotEmpty()) {
+                access = result
+                settingsRevision++
+            }
         } catch (_: HostError) {
             showBriefMessage("无法打开系统设置，请在应用信息中调整")
         }

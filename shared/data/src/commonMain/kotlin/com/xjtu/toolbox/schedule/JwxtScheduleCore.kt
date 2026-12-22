@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.auth.JwxtEndpoint
 import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.XJTULogin
@@ -14,7 +15,6 @@ import kotlinx.serialization.json.JsonObject
 
 private const val TAG = "JwxtScheduleApi"
 private const val MAX_CREDIT_PAGES = 5
-private const val BASE = "https://jwxt.xjtu.edu.cn/jwapp/sys"
 
 /** 保留重复隐藏字段，null 是 GET，空列表是空表单 POST。 */
 internal fun interface JwxtTransport {
@@ -36,8 +36,8 @@ internal class JwxtScheduleCore(
     override fun termNames() = synchronizedBlock(cacheLock) { names.toMap() }
     override fun termWeeksOf(term: String) = synchronizedBlock(cacheLock) { weeks[term] }
 
-    private suspend fun post(path: String, form: Map<String, String>, headers: Map<String, String> = emptyMap()): JsonObject {
-        val body = request.request("$BASE/$path.do", form, headers)
+    private suspend fun post(endpoint: JwxtEndpoint, form: Map<String, String>, headers: Map<String, String> = emptyMap()): JsonObject {
+        val body = request.request(endpoint.url, form, headers)
         if (body.trimStart().startsWith("<") || XJTULogin.isAuthFailureResponse(body)) throw AuthExpiredException("教务系统")
         val root = body.safeParseJsonObject()
         if (root["code"].safeString().trim() in setOf("401", "403")) throw AuthExpiredException("教务系统")
@@ -46,7 +46,7 @@ internal class JwxtScheduleCore(
 
     override suspend fun currentTerm(): String {
         synchronizedBlock(cacheLock) { cachedTermCode }?.let { return it }
-        val root = post("wdkb/modules/jshkcb/dqxnxq", emptyMap(),
+        val root = post(JwxtEndpoint.CURRENT_TERM, emptyMap(),
             mapOf("Accept" to "application/json, text/javascript, */*; q=0.01"))
         val term = JwxtScheduleParser.currentTerm(root) ?: return JwxtScheduleParser.termFromDate(todayOnCampus())
         require(JwxtScheduleParser.isTermCode(term.code))
@@ -81,15 +81,16 @@ internal class JwxtScheduleCore(
 
     override suspend fun termStart(term: String): TermStartData {
         val code = JwxtScheduleParser.requireTermCode(term)
-        val root = post("wdkb/modules/jshkcb/cxjcs", mapOf("XN" to code.substringBeforeLast('-'), "XQ" to code.substringAfterLast('-')))
+        val root = post(JwxtEndpoint.TERM_START, mapOf("XN" to code.substringBeforeLast('-'), "XQ" to code.substringAfterLast('-')))
         val start = JwxtScheduleParser.termStart(root, code)
         if (start.totalWeeks > 0) synchronizedBlock(cacheLock) { weeks[code] = start.totalWeeks }
         return start
     }
 
-    private suspend fun courseResponse(model: String, term: String): JsonObject {
+    private suspend fun courseResponse(endpoint: JwxtEndpoint, term: String): JsonObject {
         require(JwxtScheduleParser.isTermCode(term))
-        val root = post("wdkb/modules/xskcb/$model", mapOf("XNXQDM" to term))
+        val model = endpoint.url.substringAfterLast('/').removeSuffix(".do")
+        val root = post(endpoint, mapOf("XNXQDM" to term))
         root.requireObj("datas").requireObj(model).requireArr("rows")
         return root
     }
@@ -98,7 +99,7 @@ internal class JwxtScheduleCore(
         val code = term ?: currentTerm()
         require(JwxtScheduleParser.isTermCode(code))
         val changes = async { rawChanges(code) }
-        val rows = JwxtScheduleParser.scheduleRows(courseResponse("xskcb", code))
+        val rows = JwxtScheduleParser.scheduleRows(courseResponse(JwxtEndpoint.COURSES, code))
         JwxtChanges.apply(rows, changes.await())
     }
 
@@ -108,12 +109,12 @@ internal class JwxtScheduleCore(
     }
 
     override suspend fun unscheduled(term: String) =
-        JwxtScheduleParser.unscheduled(courseResponse("xswpkc", term))
+        JwxtScheduleParser.unscheduled(courseResponse(JwxtEndpoint.UNSCHEDULED, term))
 
     override suspend fun examSchedule(term: String?): List<ExamItem> {
         val code = term ?: currentTerm()
         require(JwxtScheduleParser.isTermCode(code))
-        val root = post("studentWdksapApp/modules/wdksap/wdksap",
+        val root = post(JwxtEndpoint.EXAMS,
             mapOf("XNXQDM" to code, "*order" to "-KSRQ,-KSSJMS"))
         root.requireObj("datas").requireObj("wdksap").requireArr("rows")
         return JwxtScheduleParser.exams(root)
@@ -161,7 +162,7 @@ internal class JwxtScheduleCore(
 
     /** 调停课记录。拿不到就当没有：课表照原样给，比整张课表出不来强。 */
     private suspend fun rawChanges(term: String): List<JwxtChange> = try {
-        JwxtScheduleParser.rawChanges(courseResponse("xsdkkc", term))
+        JwxtScheduleParser.rawChanges(courseResponse(JwxtEndpoint.CHANGES, term))
     } catch (e: CancellationException) {
         throw e
     } catch (e: AccountSwitchedException) {

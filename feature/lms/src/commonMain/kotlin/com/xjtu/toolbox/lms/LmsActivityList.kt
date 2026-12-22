@@ -73,6 +73,7 @@ internal fun ActivityListPage(
     onBack: () -> Unit,
     onActivitySelected: (LmsActivity) -> Unit,
     onBulletinSelected: (LmsBulletin) -> Unit,
+    onOpenUrl: ((String) -> Unit)? = null,
     onAskAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
@@ -209,7 +210,7 @@ internal fun ActivityListPage(
                 // 位置固定留着：这一页能不能批量下载随分类变（切到「公告」就不能），按钮出没会把左边的调色盘挤来挤去。
                 // 不能用时走按钮原生的禁用态（图标变灰、不响应），不设透明度：玻璃按钮半透明时投影画不出来；
                 // 「下载 / 关闭」两个图标原地交叉淡化
-                if (activities.any { it.type in BATCH_TYPES } && source.supportsDownload) {
+                if (activities.any { source.canBatch(it.type) } && source.supportsDownload) {
                     val batchAvailable = filter !is CourseContentFilter.Bulletin
                     CouiToolbarActionButton(
                         enabled = batchAvailable,
@@ -252,10 +253,9 @@ internal fun ActivityListPage(
         if (showBatchDialog) {
             BatchDownloadDialog(
                 count = picked.size,
-                pathLabel = source.publicPathLabel(),
-                supportsVideoQueue = source.supportsVideoQueue,
+                source = source,
                 hasHomework = activities.any { it.id in picked && it.type == LmsActivityType.HOMEWORK },
-                hasLesson = activities.any { it.id in picked && it.type == LmsActivityType.LESSON },
+                hasLesson = activities.any { it.id in picked && it.type in REPLAY_TYPES },
                 onDismiss = { showBatchDialog = false },
                 onStart = { options ->
                     showBatchDialog = false
@@ -287,12 +287,13 @@ internal fun ActivityListPage(
         ) {
         Box(Modifier.fillMaxSize()) {
             val hasContent = activities.isNotEmpty() || bulletins.isNotEmpty()
+            val hasCourseSections = source.classroom != null || source.studyStats != null || source.courseTools != null
             when {
                 // 两边都到了才出列表：先回来的一边单独露面，另一边再插进来，整页会跳
                 isLoading && (cache.activities[course.id] == null || cache.bulletins[course.id] == null) ->
                     LoadingIndicator("加载课程内容…")
-                errorMsg != null && activities.isEmpty() -> ErrorRetry(errorMsg!!) { loadActivities() }
-                !hasContent -> EmptyState(Icons.Default.Inbox, "暂无活动或公告", "")
+                errorMsg != null && !hasContent && !hasCourseSections -> ErrorRetry(errorMsg!!) { loadActivities() }
+                !hasContent && !hasCourseSections -> EmptyState(Icons.Default.Inbox, "暂无活动或公告", "")
                 else -> {
                     // 宽屏卡片分两三列（见 AdaptiveCardGrid）；卡片自带外边距，间距给 0
                     AdaptiveCardGrid(
@@ -304,9 +305,21 @@ internal fun ActivityListPage(
                     ) {
                         // 课程色带：从课程卡飞过来的那一块（一镜到底）
                         fullLineItem(key = "hero") { CourseHero(course) }
+                        if (!selecting && source.classroom != null) fullLineItem(key = "classroom") {
+                            LmsClassroomSection(source, course.id, onOpenUrl)
+                        }
+                        if (!selecting && source.studyStats != null) fullLineItem(key = "study_stats") {
+                            LmsStudyStatsSection(source, course.id)
+                        }
+                        if (!selecting && source.courseTools != null) fullLineItem(key = "course_tools") {
+                            LmsCourseToolsSection(source, course.id, onOpenUrl)
+                        }
+                        if (!hasContent && errorMsg != null) fullLineItem(key = "course_content_retry") {
+                            TextButton(text = "课程内容暂时不可用，点击重试", onClick = { loadActivities() })
+                        }
                         val batch = batchState
                         if (batch !is LmsBatchDownload.State.Idle) fullLineItem(key = "batch") {
-                            BatchProgressCard(batch, source.publicPathLabel())
+                            BatchProgressCard(batch, source)
                         }
                         fullLineItem(key = "count") {
                             val countLabel = when {
@@ -349,7 +362,7 @@ internal fun ActivityListPage(
                             }
                             is CourseContentFilter.Category -> {
                                 activityGroups(groups) { activity, shape, divider ->
-                                    val canPick = activity.type in BATCH_TYPES
+                                    val canPick = source.canBatch(activity.type)
                                     LmsActivityCard(
                                         activity,
                                         courseName = course.name,
@@ -381,7 +394,7 @@ internal fun ActivityListPage(
                                     }
                                 }
                                 activityGroups(groups) { activity, shape, divider ->
-                                    val canPick = activity.type in BATCH_TYPES
+                                    val canPick = source.canBatch(activity.type)
                                     LmsActivityCard(
                                         activity,
                                         courseName = course.name,
@@ -410,7 +423,7 @@ internal fun ActivityListPage(
             }
             if (selecting) {
                 // 底部操作条：全选当前筛选下能下的 / 开始下载
-                val pickable = filteredActivities.filter { it.type in BATCH_TYPES }
+                val pickable = filteredActivities.filter { source.canBatch(it.type) }
                 val allPicked = pickable.isNotEmpty() && pickable.all { it.id in picked }
                 Row(
                     Modifier
@@ -447,21 +460,22 @@ internal fun ActivityListPage(
         }
     }
 }
-/** 能批量下的活动：课件、作业有附件，课堂有回放。其余（讨论、问卷、页面…）没有文件。 */
-private val BATCH_TYPES = setOf(LmsActivityType.MATERIAL, LmsActivityType.HOMEWORK, LmsActivityType.LESSON)
+private val REPLAY_TYPES = setOf(LmsActivityType.LESSON, LmsActivityType.LECTURE_LIVE)
+
+internal fun LmsSource.canBatch(type: LmsActivityType): Boolean =
+    type == LmsActivityType.MATERIAL || type == LmsActivityType.HOMEWORK || type == LmsActivityType.LESSON ||
+        (type == LmsActivityType.LECTURE_LIVE && supportsVideoQueue)
+
 @Composable
 private fun BatchDownloadDialog(
     count: Int,
-    /** 「下载到哪儿」的展示前缀（Android = `Download/XJTUToolBox/`，桌面 = `~/Downloads/`）。 */
-    pathLabel: String,
-    /** 本端能不能把回放排进下载队列 —— 不能时「课堂回放」那一行不露出（桌面端）。 */
-    supportsVideoQueue: Boolean,
+    source: LmsSource,
     hasHomework: Boolean,
     hasLesson: Boolean,
     onDismiss: () -> Unit,
     onStart: (LmsBatchDownload.Options) -> Unit,
 ) {
-    var perActivity by remember { mutableStateOf(true) }
+    var perActivity by remember(source.chooseDownloadLocation) { mutableStateOf(!source.chooseDownloadLocation) }
     var uploads by remember { mutableStateOf(true) }
     var submissions by remember { mutableStateOf(true) }
     var marked by remember { mutableStateOf(false) }
@@ -470,17 +484,19 @@ private fun BatchDownloadDialog(
     top.yukonga.miuix.kmp.overlay.OverlayDialog(
         show = true,
         title = "批量下载 $count 个活动",
-        summary = "存到「${pathLabel}课程名/」",
+        summary = source.batchDestination(),
         onDismissRequest = onDismiss,
     ) {
         Column {
-            BatchOptionRow("按活动分文件夹", "关掉就全放在课程文件夹里", perActivity) { perActivity = it }
+            if (!source.chooseDownloadLocation) {
+                BatchOptionRow("按活动分文件夹", "关掉就全放在课程文件夹里", perActivity) { perActivity = it }
+            }
             BatchOptionRow("课件与作业附件", "老师上传的文件", uploads) { uploads = it }
             if (hasHomework) {
                 BatchOptionRow("我的提交", "自己交过的作业文件", submissions) { submissions = it }
                 BatchOptionRow("批阅附件", "老师批改后的标注版", marked) { marked = it }
             }
-            if (hasLesson && supportsVideoQueue) {
+            if (hasLesson && source.supportsVideoQueue) {
                 BatchOptionRow("课堂回放", "视频较大，加入下载管理排队下载", replays) { replays = it }
             }
             Spacer(Modifier.height(16.dp))
@@ -490,7 +506,7 @@ private fun BatchDownloadDialog(
                 TextButton(
                     text = "开始下载",
                     onClick = {
-                        onStart(LmsBatchDownload.Options(perActivity, uploads, submissions && hasHomework, marked && hasHomework, replays && hasLesson && supportsVideoQueue))
+                        onStart(LmsBatchDownload.Options(perActivity, uploads, submissions && hasHomework, marked && hasHomework, replays && hasLesson && source.supportsVideoQueue))
                     },
                     enabled = uploads || (hasHomework && (submissions || marked)) || (hasLesson && replays),
                     modifier = Modifier.weight(1f),
@@ -510,8 +526,14 @@ private fun BatchOptionRow(title: String, summary: String, checked: Boolean, onC
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }
+internal fun LmsSource.batchDestination(course: String? = null): String = when {
+    chooseDownloadLocation -> if (course == null) "逐份选择附件保存位置" else "附件已保存到所选位置"
+    course == null -> "存到「${publicPathLabel()}课程名/」"
+    else -> "在「${publicPathLabel()}${LmsBatchDownload.sanitize(course)}」"
+}
+
 @Composable
-private fun BatchProgressCard(state: LmsBatchDownload.State, pathLabel: String) {
+private fun BatchProgressCard(state: LmsBatchDownload.State, source: LmsSource) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor),
@@ -519,7 +541,11 @@ private fun BatchProgressCard(state: LmsBatchDownload.State, pathLabel: String) 
         Column(Modifier.padding(14.dp)) {
             when (state) {
                 is LmsBatchDownload.State.Collecting -> {
-                    Text("正在整理 ${state.courseName}（${state.done + 1}/${state.total}）", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("正在整理 ${state.courseName}（${state.done + 1}/${state.total}）",
+                            style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                        com.xjtu.toolbox.ui.components.TextLink(text = "停止", onClick = { LmsBatchDownload.cancel() })
+                    }
                     Text(state.current, style = MiuixTheme.textStyles.footnote1, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                     Spacer(Modifier.height(8.dp))
@@ -547,15 +573,17 @@ private fun BatchProgressCard(state: LmsBatchDownload.State, pathLabel: String) 
                                 style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
                             )
                             val notes = buildList {
+                                if (state.unrecorded > 0) add("${state.unrecorded} 个文件已保存但未写入下载记录")
                                 if (state.forbidden > 0) add("${state.forbidden} 个活动已结束、学堂关闭了下载")
                                 if (state.failed - state.forbidden > 0) add("${state.failed - state.forbidden} 个失败")
                                 if (state.detailFailed > 0) add("${state.detailFailed} 个活动没加载出来，没能下载")
                                 if (state.videosQueued > 0) add("${state.videosQueued} 段回放已加入下载管理")
-                                if (state.ok == 0 && state.failed == 0 && state.videosQueued == 0 && state.detailFailed == 0) add("选中的活动里没有可下载的文件")
+                                if (state.videosFailed > 0) add("${state.videosFailed} 段回放未能加入下载管理")
+                                if (!state.cancelled && state.ok == 0 && state.failed == 0 && state.videosFailed == 0 && state.videosQueued == 0 && state.detailFailed == 0) add("选中的活动里没有可下载的文件")
                             }
                             if (notes.isNotEmpty()) Text(notes.joinToString("；"), style = MiuixTheme.textStyles.footnote1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                            Text("在「${pathLabel}${state.courseName}」",
+                            if (state.ok > 0) Text(source.batchDestination(state.courseName),
                                 style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                         }
                         com.xjtu.toolbox.ui.components.TextLink(text = "知道了", onClick = { LmsBatchDownload.dismiss() })

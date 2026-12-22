@@ -9,10 +9,10 @@ import platform.posix.free
 
 /** The caller serializes complete transactions, including the lifetime of each cursor. */
 internal class ReplayRdb(partition: String, lifetime: Job? = null, collection: Boolean = false) : ReplayDatabase {
+    override val readsOwnWrites = replay_has_transactions() != 0
     private val name = if (collection) "rows_$partition.db" else "replays_$partition.db"
     private var handle: COpaquePointer? = null
     private var closed = false
-
 
     init {
         require(partition.length == 64 && partition.all { it in "0123456789abcdef" })
@@ -32,7 +32,16 @@ internal class ReplayRdb(partition: String, lifetime: Job? = null, collection: B
 
     override fun begin() = check(replay_begin(db()) == 0)
     override fun commit() = check(replay_commit(db()) == 0)
-    override fun rollback() = check(replay_rollback(db()) == 0)
+    override fun rollback() {
+        val connection = db()
+        val status = replay_rollback(connection)
+        if (status != 0) {
+            // A connection with an unresolved transaction cannot serve the next edit.
+            handle = null
+            val closeStatus = replay_close(connection)
+            error("RDB rollback failed ($status, close $closeStatus)")
+        }
+    }
     override fun execute(sql: String) = check(replay_exec(db(), sql) == 0)
     override fun <T> query(sql: String, read: (ReplayRow) -> T): List<T> {
         val cursor = checkNotNull(replay_query(db(), sql))

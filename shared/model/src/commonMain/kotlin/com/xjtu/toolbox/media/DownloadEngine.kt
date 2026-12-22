@@ -5,10 +5,11 @@ data class DownloadRequest(
     val url: String,
     /**
      * 下完后的正式文件（含目录）。目录由 [DownloadFileSystem.ensureDirectory] 在排队时就建好。
-     * 没下完的部分由执行器自己放在旁边的临时文件里续传，下完核对过大小才换成这个名字——
-     * 正式路径上有文件就说明是完整的。
+     * 没下完的部分由执行器放在旁边的临时文件里续传，下完核对过大小才替换正式文件。
      */
     val filePath: String,
+    /** 上次确认完整的正式文件字节数。非正数表示未知，不能据此复用已有文件。 */
+    val expectedSize: Long = -1L,
 )
 
 /** 一次传输的结果。 */
@@ -46,6 +47,9 @@ interface DownloadFileSystem {
 
     /** 文件现有字节数；不存在 = 0（断点续传的起点）。 */
     suspend fun fileSize(path: String): Long
+
+    /** 仅可自动清理当前账号独占目录内、已明确请求删除的下载文件。 */
+    fun ownsPrivateDownload(path: String): Boolean = false
 
     /** 删掉一个文件（不存在算成功）。 */
     suspend fun deleteFile(path: String): Boolean

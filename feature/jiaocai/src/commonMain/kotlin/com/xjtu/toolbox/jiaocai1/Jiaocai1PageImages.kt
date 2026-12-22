@@ -27,7 +27,7 @@ class Jiaocai1PageImages(private val source: Jiaocai1Source) {
     ): ImageBitmap? {
         val memKey = "${handle.ssno}/${page.fileName}@$targetWidthPx/$tier"
         images[memKey]?.let { return it }
-        val bytes = source.pageBytes(handle, page) ?: return null
+        val bytes = source.pageBytesOrNull(handle, page) ?: return null
         return decodeInto(memKey, bytes, targetWidthPx, tier)
     }
 

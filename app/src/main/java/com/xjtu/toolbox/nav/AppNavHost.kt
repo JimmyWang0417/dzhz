@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.nav
 
-import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.main.MobileRouteContent
 import com.xjtu.toolbox.main.mobileLoginSession
 import com.xjtu.toolbox.main.sendToPidai
@@ -49,6 +48,8 @@ import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureLmsWebSso
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.ensureYwtbWebSso
+import com.xjtu.toolbox.auth.siteKey
+import com.xjtu.toolbox.browser.BrowserDestination
 import com.xjtu.toolbox.browser.BrowserScreen
 import com.xjtu.toolbox.browser.isXjtuLinksNavigation
 import com.xjtu.toolbox.bulletin.MobileBulletinDetail
@@ -169,7 +170,7 @@ fun AppNavHost(
 ) {
     val back: () -> Unit = deps.router::back
     androidx.compose.runtime.CompositionLocalProvider(LocalAppNavBack provides back) {
-        MobileNavDisplay(backStack, back, rememberScreenCornerPx(),
+        MobileNavDisplay(backStack, back,
             main = { MainEntry(backStack, mainContent) }, overlay = { ExpandOriginPopOverlay(it) },
         ) { transitions -> appPageEntries(deps, back, transitions) }
     }
@@ -356,6 +357,7 @@ private class PageEnv(
                     WithSite("library") { site ->
                         val libraryEpoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
                         provide(MobileLibrary(
+                            seatRequests = router.seatRequests,
                             source = remember(site, libraryEpoch) { AppLibrarySource(site, context) },
                             onBookingChanged = { booking, atDesk -> LibraryStatus.publish(context, booking, bookedAtDesk = atDesk) },
                             reAuthenticate = {
@@ -440,7 +442,7 @@ private class PageEnv(
                     val site = loginState.sessionManager?.getSiteOrNull("venue")
                     remember(site) { site?.let { AppVenueSource(it) } }
                 },
-                venueUrl = { it },
+                openVenueOrder = router::open,
                 scores = {
                     val source = if (demo == null) remember(loginState.sessionManager) {
                         loginState.sessionManager?.let { AppJwappScoreSource(it) { loginState.activeUsername } }
@@ -476,6 +478,13 @@ private class PageEnv(
                 },
                 openCertificateLink = router::open,
                 tipRoutes = { demo?.let { com.xjtu.toolbox.demo.demoTipRouteIds() } },
+                bulletinHistory = if (demo != null || destination != MobileCampusPage.TIPS) null else remember {
+                    com.xjtu.toolbox.bulletin.BulletinHistorySource(
+                        com.xjtu.toolbox.BuildConfig.VERSION_NAME, com.xjtu.toolbox.BuildConfig.VERSION_CODE,
+                    ) {
+                        com.xjtu.toolbox.bulletin.BulletinApi.fetch(com.xjtu.toolbox.BuildConfig.VERSION_NAME)?.rawJson
+                    }
+                },
                 vpn = WebVpnUtil, openVpn = onOpenWithWebVpn,
                 demoOpenUrl = if (demo != null) ({ url -> openPublicUrl(context, url) }) else null,
             )
@@ -494,7 +503,12 @@ private class PageEnv(
             } else {
                 val lmsContext = LocalContext.current
                 val accountId = loginState.accountId
+                val lmsEpoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
                 MobileLmsPage(
+                    sessionCurrent = {
+                        loginState.sessionManager === manager && loginState.accountId == accountId &&
+                            com.xjtu.toolbox.account.AccountContext.switchEpoch == lmsEpoch
+                    },
                     route = route, navigate = router::open,
                     // 第一次取数时才登录，页面不用等
                     source = remember(manager) {
@@ -590,33 +604,35 @@ private class PageEnv(
             val fitnessContext = LocalContext.current
             val account = loginState.accountId.takeIf { it.isNotEmpty() }
             val sportsEpoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
-            val sportsCalendar = remember(account, sportsEpoch) {
+            val page = remember(account, sportsEpoch, router, fitnessContext) {
                 val session = com.xjtu.toolbox.schedule.DataScheduleSession(
                     { loginState.sessionManager }, { loginState.sessionManager?.credentials },
                 )
-                com.xjtu.toolbox.sports.SportsScheduleCalendar(
-                    com.xjtu.toolbox.data.DataCache(fitnessContext, account),
-                    { session.ensureLogin(userInitiated = false) },
-                    { com.xjtu.toolbox.account.AccountContext.switchEpoch == sportsEpoch },
-                    dispatcher = Dispatchers.IO,
-                )
+                com.xjtu.toolbox.sports.MobileFitnessPage(
+                    account.orEmpty(), sportsEpoch, com.xjtu.toolbox.data.DataCache(fitnessContext, account),
+                    teaching = { session.ensureLogin(userInitiated = false) },
+                    current = {
+                        com.xjtu.toolbox.account.AccountContext.switchEpoch == sportsEpoch &&
+                            loginState.accountId == account.orEmpty()
+                    },
+                    navigate = router::open, dispatcher = Dispatchers.IO,
+                ) { stat ->
+                    HomeStats.push(fitnessContext, AppRoute.Fitness, stat.value, stat.detail, account, stat.lines)
+                    HomeStats.markFetched(fitnessContext, AppRoute.Fitness, account)
+                    com.xjtu.toolbox.home.HomeSignals.bumpStatsVersion()
+                }
             }
             WithSite("fitness") { site ->
                 com.xjtu.toolbox.sports.CampusSportsScreen(
                     source = remember(site, account, sportsEpoch) { com.xjtu.toolbox.fitness.CampusSportsApi(site) },
                     fitnessSource = remember(site, account, sportsEpoch) { com.xjtu.toolbox.fitness.FitnessApi(site) },
-                    accountKey = "${account.orEmpty()}_$sportsEpoch",
+                    accountKey = page.accountKey,
                     runningAccountId = account.orEmpty(),
                     runningWebSession = site,
                     onBack = back,
-                    onOpenWeb = { url -> router.open(AppRoute.Browser(url)) },
-                    loadTermStart = sportsCalendar::start,
-                    onScoreLoaded = { year, score ->
-                        val stat = com.xjtu.toolbox.home.fitnessHomeStat(year.name, score)
-                        HomeStats.push(fitnessContext, AppRoute.Fitness, stat.value, stat.detail, account, stat.lines)
-                        HomeStats.markFetched(fitnessContext, AppRoute.Fitness, account)
-                        com.xjtu.toolbox.home.HomeSignals.bumpStatsVersion()
-                    },
+                    onOpenWeb = page::openWeb,
+                    loadTermStart = page.calendar::start,
+                    onScoreLoaded = page::scoreLoaded,
                 )
             }
         },
@@ -645,21 +661,18 @@ private class PageEnv(
             )
         },
         browser = { browser ->
-            val host = remember(browser.url) { runCatching { Uri.parse(browser.url).host?.lowercase() }.getOrNull() }
-            val destinationHost = remember(browser.then) { runCatching { Uri.parse(browser.then).host?.lowercase() }.getOrNull() }
-            val site = loginState.sessionManager?.getSiteOrNull(siteKeyForHost(destinationHost ?: host.orEmpty()))
+            val destination = remember(browser.url, browser.then) { BrowserDestination(browser.url, browser.then) }
+            val host = destination.initialHost
+            val destinationHost = destination.destinationHost
+            val site = loginState.sessionManager?.getSiteOrNull(destination.site.siteKey())
                 ?: loginState.sessionManager?.getSiteOrNull("jwxt")
-            // 这个站点走着 WebVPN（「校外全部经 WebVPN」）时，它的登录态在网关会话里，直连地址上一个 cookie 都没有，
-            // 浏览器打开直连地址就得重新登录（#1015）。改成网关地址打开，cookie 用网关那份
             val viaGateway = site?.currentAccessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN
-            fun throughGateway(raw: String): String {
-                if (!viaGateway || raw.isBlank() || com.xjtu.toolbox.webvpn.WebVpnUtil.isWebVpnUrl(raw)) return raw
-                val h = runCatching { Uri.parse(raw).host?.lowercase() }.getOrNull() ?: return raw
-                if (!h.endsWith(".xjtu.edu.cn") || h == "webvpn.xjtu.edu.cn") return raw
-                return runCatching { com.xjtu.toolbox.webvpn.WebVpnUtil.toVpnUrl(raw) }.getOrDefault(raw)
+            val targets = remember(destination, viaGateway) {
+                runCatching { destination.resolve(viaGateway, WebVpnUtil) }
+                    .getOrElse { destination.resolve(false, WebVpnUtil) }
             }
-            val url = remember(browser.url, viaGateway) { throughGateway(browser.url) }
-            val thenUrl = remember(browser.then, viaGateway) { throughGateway(browser.then) }
+            val url = targets.url
+            val thenUrl = targets.then
             val manager = loginState.sessionManager
             // 「网站导航」（xjtu-links.com）里点开的都是校内服务：进页时先把统一认证的登录态补新，
             // 点开时注进 WebView 的 TGC 才是活的；补不上（没网、取消短信验证、未登录）也照常打开，
@@ -676,8 +689,10 @@ private class PageEnv(
             BrowserScreen(
                 initialUrl = url,
                 thenUrl = thenUrl,
+                canContinue = targets::canContinue,
+                allowGatewayLogin = demo == null,
                 site = site,
-                cookieClient = if (url.contains("webvpn.xjtu.edu.cn", ignoreCase = true)) loginState.webVpnClientOrNull else null,
+                cookieClient = if (WebVpnUtil.isWebVpnUrl(url)) loginState.webVpnClientOrNull else null,
                 extraCookieDomains = listOfNotNull(host, destinationHost, "webvpn.xjtu.edu.cn".takeIf { viaGateway }),
                 prepareWebSso = prepareWebSso,
                 onAskAgent = { sendToPidai(it, router::open) },
@@ -727,8 +742,7 @@ private class PageEnv(
                 sessionManager = loginState.sessionManager,
                 onBack = back,
                 onLibrarySeat = { qr ->
-                    com.xjtu.toolbox.library.LibraryFocus.request(qr.focusTarget())
-                    router.open(AppRoute.Library)
+                    if (router.isScanning()) router.scannedSeat(qr, back)
                 },
             )
         },
@@ -826,6 +840,8 @@ private fun communityDiagnostics(context: android.content.Context): String = lis
     "预览版：${if (com.xjtu.toolbox.BuildConfig.IS_PREVIEW) "是" else "否"}",
     "设备型号：${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
     "系统版本：${android.os.Build.DISPLAY}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+    runCatching { com.xjtu.toolbox.feedback.FeedbackApi.config?.diagnostics?.invoke() }
+        .getOrNull()?.takeIf { it.isNotBlank() },
     com.xjtu.toolbox.error.CrashReporter.latestCrash(context)?.let {
         "<details><summary>最近一次崩溃日志</summary>\n\n```\n${it.trim()}\n```\n</details>"
     },
@@ -834,18 +850,3 @@ private fun communityDiagnostics(context: android.content.Context): String = lis
 /** 教材中心会话；没账号时为 null，教材页只剩书架里的本地 PDF 可用。 */
 private fun jiaocaiSite(loginState: AppLoginState): SiteSession? =
     loginState.sessionManager?.getSiteOrNull("jiaocai")?.takeIf { loginState.hasCredentials }
-
-private fun siteKeyForHost(host: String): String = when {
-    host == "dzpz.xjtu.edu.cn" -> "dzpz"
-    "tyxylp.xjtu.edu.cn" in host -> "fitness"
-    "rg.lib.xjtu.edu.cn" in host -> "library"
-    "jwapp.xjtu.edu.cn" in host -> "jwapp"
-    "ywtb.xjtu.edu.cn" in host || "workflow.xjtu.edu.cn" in host -> "ywtb"
-    "ncard.xjtu.edu.cn" in host -> "campus_card"
-    "kq.xjtu.edu.cn" in host -> "new_attendance"
-    // 学堂与它的移动端站点（作业提交页在那儿）同一个站点会话：不写这一条会落到 else 的
-    // 「jwxt」，虽然眼下两者都锁在 NORMAL backend、拿的是同一罐 cookie，但那是巧合不是语义。
-    "lms-new.xjtu.edu.cn" in host || "lms-h5.xjtu.edu.cn" in host -> "lms"
-    "202.117.17.144" in host -> "venue"
-    else -> "jwxt"
-}

@@ -142,8 +142,8 @@ object ProactiveRules {
     private const val LOW_BALANCE = 50.0
     private const val CLASS_AHEAD_MIN = 30L
 
-    private const val PREFS = "pidai_proactive"
-    private const val LEVEL_KEY = "level"
+    private const val PREFS = PIDAI_PROACTIVE_STORE
+    private const val LEVEL_KEY = PIDAI_LEVEL_KEY
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -475,7 +475,6 @@ object ProactiveRules {
     }
 
     private const val INBOX_ID = "inbox"
-    private const val COMBO_HINT_KEY = "combo_hint_shown"
 
     /**
      * 用户**主动点**屁岱时的闲话，和自动冒泡走两套规则。
@@ -491,27 +490,19 @@ object ProactiveRules {
      * 戳一下只是想切到屁岱 tab。
      */
     fun pickOnTap(ctx: Context): ProactiveMessage? {
-        if (readProactiveLevel(ctx) == ProactiveLevel.OFF) return null
-        // 头一回戳它，先透露连戳有彩蛋，之后不再说
-        if (!prefs(ctx).getBoolean(COMBO_HINT_KEY, false)) {
-            prefs(ctx).edit().putBoolean(COMBO_HINT_KEY, true).apply()
-            return ProactiveMessage(id = CHATTER_ID, text = "悄悄告诉你：连戳我三下有彩蛋", prompt = "", fullReveal = true)
-        }
-        val line = ChatterPool.pick(
-            java.time.LocalDateTime.now(com.xjtu.toolbox.util.CampusZoneId).toKx(),
-            chatterRecent(ctx),
-            null,
-            null,
-            ChatterFactsLoader.load(ctx),
+        val reply = pickPidaiPoke(
+            prefs = com.xjtu.toolbox.platform.keyValueStore(PREFS),
+            recentIds = { chatterRecent(ctx) },
+            facts = { ChatterFactsLoader.load(ctx) },
         ) ?: return null
         return ProactiveMessage(
             id = CHATTER_ID,
-            text = line.text,
+            text = reply.text,
             prompt = "",
             fullReveal = true,
-            chatterLineId = line.id,
-            birthdayOf = line.birthdayOf,
-            chatterOnce = line.once,
+            chatterLineId = reply.line?.id,
+            birthdayOf = reply.line?.birthdayOf,
+            chatterOnce = reply.line?.once,
         )
     }
 

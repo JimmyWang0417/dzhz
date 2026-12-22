@@ -1,14 +1,17 @@
 package com.xjtu.toolbox.harmony
 
-import com.xjtu.toolbox.schedule.SystemCalendarEvent
 import com.xjtu.toolbox.schedule.CalendarSyncChange
+import com.xjtu.toolbox.schedule.CalendarSyncIds
 import com.xjtu.toolbox.schedule.CalendarSyncKey
+import com.xjtu.toolbox.schedule.CalendarSyncReview
 import com.xjtu.toolbox.schedule.CalendarSyncSnapshot
+import com.xjtu.toolbox.schedule.SystemCalendarEvent
 import com.xjtu.toolbox.schedule.SystemCalendarPreferences
 import com.xjtu.toolbox.schedule.SystemCalendarRow
 import com.xjtu.toolbox.schedule.SystemCalendarRules
 import com.xjtu.toolbox.schedule.SystemCalendarSource
 import com.xjtu.toolbox.schedule.SystemCalendarWriter
+import com.xjtu.toolbox.schedule.calendarSyncDisplayName
 import com.xjtu.toolbox.settings.CalendarReadPermission
 import com.xjtu.toolbox.settings.IcsPicker
 import com.xjtu.toolbox.settings.CalendarReadHost
@@ -37,7 +40,9 @@ internal object PhoneCalendar : CalendarReadHost {
     val changes = MutableStateFlow(0L)
     override val preferences = SystemCalendarPreferences(onChanged = { changes.value++; Host.post("updateForms", "schedule") })
 
-    override suspend fun hasReadPermission(): Boolean = call("calendarReadStatus") in setOf("own", "whole")
+    override val supportsAgentCalendar = true
+    suspend fun readScope(): String? = call("calendarReadStatus")?.takeIf { it == "own" || it == "whole" }
+    override suspend fun hasReadPermission(): Boolean = readScope() != null
 
     override suspend fun requestRead(): CalendarReadPermission =
         if (call("calendarReadRequest", "own") in setOf("own", "whole")) CalendarReadPermission.GRANTED
@@ -97,11 +102,28 @@ internal object PhoneCalendar : CalendarReadHost {
 }
 
 internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : SystemCalendarWriter {
+    override val visitCalendar: suspend (Long, Long) -> Boolean = { requestedAt, launchBefore ->
+        call("calendarOpen", "$requestedAt,$launchBefore") == "1"
+    }
+
     override suspend fun authorize(readOnly: Boolean): Boolean =
         call("calendarSyncPermission", if (readOnly) "read" else "write") == "1"
 
     override suspend fun read(key: CalendarSyncKey): List<CalendarSyncSnapshot> =
-        Json.decodeFromString(call("calendarSyncPreview", Json.encodeToString(key)))
+        preview(key).matches
+
+    override suspend fun preview(key: CalendarSyncKey): CalendarSyncReview {
+        val snapshot = mobileAccounts.withIdentityLock {
+            mobileAccounts.state.value.takeIf { isCurrent() }
+        } ?: throw CancellationException("账号已切换")
+        val account = snapshot.active ?: throw CancellationException("账号已切换")
+        if (CalendarSyncIds.knownNamespace(account.accountId) != key.accountNamespace) {
+            throw CancellationException("日历账号归属已变化")
+        }
+        val name = if (snapshot.accounts.size == 1) "岱宗盒子课表" else calendarSyncDisplayName(key, null)
+        val request = CalendarPreviewRequest(key, name)
+        return Json.decodeFromString(call("calendarSyncPreview", Json.encodeToString(request)))
+    }
 
     override suspend fun write(change: CalendarSyncChange, isCurrent: () -> Boolean): Long =
         call("calendarSyncWrite", Json.encodeToString(change), isCurrent).toLongOrNull()
@@ -116,4 +138,6 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
         if (!valid()) throw CancellationException("账号或学期已切换")
         return value
     }
+
+    @Serializable private data class CalendarPreviewRequest(val key: CalendarSyncKey, val newDisplayName: String)
 }

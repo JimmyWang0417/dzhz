@@ -11,18 +11,24 @@ internal val mobileAccounts by lazy {
     KtorAccounts(
         clearBrowser = { Host.post("reset", "") },
         clearMemory = ::clearSessionStores,
+        onOwnerChanged = ::revokeLocalReminders,
         vpn = CampusWebVpnCodec(::aesCfb128),
         deleteData = { account ->
             com.xjtu.toolbox.profile.StudentInfoCache.publicStore(account).clear()
             com.xjtu.toolbox.widget.BalanceCardStore(account).clear()
+            com.xjtu.toolbox.home.HomeRefreshState.clearAccount(account)
             clearPhoneInbox(account)
             com.xjtu.toolbox.social.FriendTimetables.clearAccount(account)
-            com.xjtu.toolbox.schedule.PrivateScheduleStorage.clearAccount(account)
+            com.xjtu.toolbox.notification.ReminderState().clearLmsAccount(account)
+            com.xjtu.toolbox.notification.withExamReminderCacheCleared(account) {
+                com.xjtu.toolbox.schedule.PrivateScheduleStorage.clearAccount(account)
+            }
             clearScheduleBrowse(account)
             clearSmartCard(account)
             com.xjtu.toolbox.schedule.CalendarSyncIds.clearAccount(account)
             clearProfileAvatarFiles(account)
             deleteAgentAccountFiles(account)
+            com.xjtu.toolbox.agent.SecureAgentConfig().clear(account)
             speechPreferences(account).clear()
             clearReportArchives(account)
             com.xjtu.toolbox.zyxf.clearDownloadHistory(account)
@@ -34,7 +40,3 @@ internal val mobileAccounts by lazy {
 
 internal suspend fun publicRequest(url: String, form: String? = null) =
     campusPublicClient.publicText(url, form)
-
-internal fun campusTransport(epoch: Long, interactive: Boolean) = Transport { url, body ->
-    mobileAccounts.request(epoch, url, body, interactive)
-}

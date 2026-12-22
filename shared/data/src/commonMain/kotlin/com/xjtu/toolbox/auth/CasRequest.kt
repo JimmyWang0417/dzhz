@@ -11,6 +11,12 @@ internal class CasRequest(
     val json: String? = null,
     val transcriptPdf: Boolean = false,
 ) {
+    companion object {
+        val AJAX_HEADER = "X-Requested-With" to "XMLHttpRequest"
+        fun isAjaxHeader(name: String, value: String) =
+            name.equals(AJAX_HEADER.first, ignoreCase = true) && value == AJAX_HEADER.second
+    }
+
     init {
         require(form == null || json == null)
         require(!transcriptPdf || (form == null && json == null))

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.jiaocai1
 
+import com.xjtu.toolbox.platform.synchronizedBlock
 import io.ktor.http.URLBuilder
 import io.ktor.http.URLProtocol
 import io.ktor.http.Url
@@ -39,15 +40,21 @@ internal class Jiaocai1PageLoaderCore(
 ) : Jiaocai1PageBytes {
     private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val prefetchJobs = mutableMapOf<String, Job>()
+    private var prefetchBook: String? = null
     private val gate = Semaphore(3)
     private val primeLock = Mutex()
-    private val primed = mutableSetOf<String>()
+    private val primed = mutableMapOf<String, String>()
+    // 预取、屏幕页和高清页可同时请求同一文件。按页分锁，先到者落盘后复用，不串行化整本书。
+    private val pageLocks = Array(32) { Mutex() }
 
     override suspend fun pageBytes(handle: Jiaocai1BookHandle, page: Jiaocai1Page): ByteArray? =
         withContext(Dispatchers.IO) {
-            disk.read(handle.ssno, page.fileName)
-                ?.also { if (page.index == 0) disk.markFirstPage(handle.ssno, page.fileName) }
-                ?: gate.withPermit { download(handle, page) }
+            val stripe = (handle.ssno.hashCode() * 31 + page.fileName.hashCode()).and(pageLocks.lastIndex)
+            pageLocks[stripe].withLock {
+                cachedImage(handle.ssno, page.fileName)
+                    ?.also { if (page.index == 0) disk.markFirstPage(handle.ssno, page.fileName) }
+                    ?: gate.withPermit { download(handle, page) }
+            }
         }
 
     override suspend fun coverBytes(url: String): ByteArray? {
@@ -55,14 +62,26 @@ internal class Jiaocai1PageLoaderCore(
         return withContext(Dispatchers.IO) { gate.withPermit { fetchCover(target) } }
     }
 
+    // 缓存也要通过下载时的图片头检查，截断文件或错误页不能令单页重试永久命中坏数据。
+    private suspend fun cachedImage(ssno: String, name: String) =
+        disk.read(ssno, name)?.takeIf { it.looksLikeImage() }
+
     override suspend fun cachedFirstPageBytes(ssno: String): ByteArray? = withContext(Dispatchers.IO) {
-        disk.firstPageName(ssno)?.let { name -> disk.read(ssno, name)?.let { return@withContext it } }
+        disk.firstPageName(ssno)?.let { name -> cachedImage(ssno, name)?.let { return@withContext it } }
         (0 until Jiaocai1Paging.TYPE_COUNT - 1).firstNotNullOfOrNull { type ->
-            disk.read(ssno, Jiaocai1Paging.fileName(1, type))
+            cachedImage(ssno, Jiaocai1Paging.fileName(1, type))
         }
     }
 
-    override fun prefetchWindow(handle: Jiaocai1BookHandle, center: Int) {
+    private fun cancelWindow() {
+        prefetchJobs.values.forEach { it.cancel() }
+        prefetchJobs.clear()
+        prefetchBook = null
+    }
+
+    override fun prefetchWindow(handle: Jiaocai1BookHandle, center: Int) = synchronizedBlock(prefetchJobs) {
+        if (prefetchBook != handle.ssno) cancelWindow()
+        prefetchBook = handle.ssno
         val pages = handle.pages
         val keep = (center - 2..center + 2).mapNotNull { pages.getOrNull(it) }
         val first = pages.firstOrNull()?.fileName
@@ -74,14 +93,19 @@ internal class Jiaocai1PageLoaderCore(
         }
         for (page in keep) {
             if (prefetchJobs[page.fileName]?.isActive == true) continue
-            prefetchJobs[page.fileName] = prefetchScope.launch { pageBytes(handle, page) }
+            prefetchJobs[page.fileName] = prefetchScope.launch { pageBytesOrNull(handle, page) }
         }
     }
 
-    override suspend fun evictBook(ssno: String) = withContext(Dispatchers.IO) { disk.remove(ssno) }
+    override suspend fun evictBook(ssno: String) = withContext(Dispatchers.IO) {
+        // 清除前先取消旧窗口，避免过期令牌的预取结果重新写回。
+        synchronizedBlock(prefetchJobs) { if (prefetchBook == ssno) cancelWindow() }
+        primeLock.withLock { primed.remove(ssno) }
+        disk.remove(ssno)
+    }
 
     override fun closePages() {
-        prefetchJobs.clear()
+        synchronizedBlock(prefetchJobs) { cancelWindow() }
         prefetchScope.cancel()
     }
 
@@ -96,14 +120,10 @@ internal class Jiaocai1PageLoaderCore(
 
     private suspend fun prime(handle: Jiaocai1BookHandle) = primeLock.withLock {
         val first = handle.pages.firstOrNull() ?: return@withLock
-        if (!primed.add(handle.jpgPath)) return@withLock
-        try {
-            val url = Jiaocai1ApiCore.pageUrl(handle, first).replace("?zoom=0", "?pi=2&zoom=0")
-            fetch(url, mapOf("Referer" to IMAGE_REFERER), cover = false)
-        } catch (cancelled: CancellationException) {
-            primed.remove(handle.jpgPath)
-            throw cancelled
-        }
+        if (primed[handle.ssno] == handle.jpgPath) return@withLock
+        val url = Jiaocai1ApiCore.pageUrl(handle, first).replace("?zoom=0", "?pi=2&zoom=0")
+        val response = fetch(url, mapOf("Referer" to IMAGE_REFERER), cover = false)
+        if (response != null && response.status in 200..299) primed[handle.ssno] = handle.jpgPath
     }
 
     private suspend fun fetchCover(url: String): ByteArray? {

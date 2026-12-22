@@ -1,6 +1,10 @@
 package com.xjtu.toolbox.home
 
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
+import com.xjtu.toolbox.ui.components.LocalPageVisible
+import com.xjtu.toolbox.ui.components.PageSignal
+import kotlinx.coroutines.test.*
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.Lifecycle
@@ -41,6 +45,56 @@ class MobilePageLifetimeTest {
         override fun remove(index: Int, count: Int) {}
         override fun move(from: Int, to: Int, count: Int) {}
         override fun onClear() {}
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun retainedHomeReadsTheQuickActionsSwitchWhenReturningFromSettings() = runTest {
+        val owner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry.createUnsafe(this)
+        }
+        owner.lifecycle.currentState = Lifecycle.State.RESUMED
+        val host = Recomposer(coroutineContext)
+        val composition = Composition(EmptyTree(), host)
+        val visible = mutableStateOf(true)
+        var enabled = true
+        lateinit var setting: State<Boolean>
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            composition.setContent {
+                CompositionLocalProvider(
+                    LocalLifecycleOwner provides owner,
+                    LocalPageVisible provides PageSignal { visible.value },
+                ) {
+                    setting = rememberQuickActionsEnabled(null) { enabled }
+                }
+            }
+            runCurrent()
+            assertTrue(setting.value)
+            visible.value = false
+            Snapshot.sendApplyNotifications()
+            runCurrent()
+            enabled = false
+            assertTrue(setting.value)
+            visible.value = true
+            Snapshot.sendApplyNotifications()
+            runCurrent()
+            assertFalse(setting.value)
+            owner.lifecycle.currentState = Lifecycle.State.CREATED
+            runCurrent()
+            enabled = true
+            owner.lifecycle.currentState = Lifecycle.State.RESUMED
+            runCurrent()
+            assertTrue(setting.value)
+            composition.setContent {
+                setting = rememberQuickActionsEnabled(false) { error("explicit setting must win") }
+            }
+            assertFalse(setting.value)
+        } finally {
+            composition.dispose()
+            host.cancel()
+            runCurrent()
+            Dispatchers.resetMain()
+        }
     }
 
     @Test fun chatTabUsesItsHostInsetAndNeverSharesActionsWithAnotherOwner() = runBlocking {
@@ -231,24 +285,26 @@ class MobilePageLifetimeTest {
         val reads = mutableListOf<String>()
         val cache = KeyValueScheduleCacheStore(keyValueStore("test_home_lifetime")) { 1L }
         val public = mapOf(AppRoute.Notification.id to HomeStat("公开", null))
+        var preview by mutableStateOf(emptyMap<String, HomeStat>())
         var data = MobileDashboard()
-        var owner: String? = "A"
+        var owner: String? = "pending"
         suspend fun render(id: String?) {
             repeat(8) {
                 composition.setContent {
                     CompositionLocalProvider(LocalLifecycleOwner provides window) {
                         data = rememberMobileDashboard(
                             owner = id, accountId = id, now = LocalDateTime(2026, 3, 2, 10, 0),
-                            revision = 0, calendarRevision = 0, io = Dispatchers.Unconfined,
+                            revision = owner, calendarRevision = 0, io = Dispatchers.Unconfined,
                             cache = { id?.let { cache } }, custom = { error("no term") },
                             calendar = { _, _ -> error("no calendar") }, holidays = { emptyMap() },
                             snapshot = { null }, notices = { emptyList() },
                             shelf = {
                                 reads += checkNotNull(id)
-                                if (id == "no-shelf") kotlinx.coroutines.flow.emptyFlow()
+                                if (id == "pending") kotlinx.coroutines.flow.flow { awaitCancellation() }
+                                else if (id == "no-shelf") kotlinx.coroutines.flow.emptyFlow()
                                 else shelves.getOrPut(id) { MutableStateFlow(emptyList()) }
                             },
-                            publicStats = public, current = { owner == id },
+                            initialStats = { preview }, publicStats = public, current = { owner == id },
                         )
                     }
                 }
@@ -257,7 +313,15 @@ class MobilePageLifetimeTest {
         }
         fun book(title: String) = Jiaocai1ShelfRecord(title, title, "", "", 0, 0, 0, 0)
         try {
+            render(owner)
+            assertNull(data.stats[EXAM_KEY])
+            preview = mapOf(EXAM_KEY to HomeStat("考试预读"))
+            Snapshot.sendApplyNotifications()
+            render(owner)
+            assertEquals(preview[EXAM_KEY], data.stats[EXAM_KEY])
+            owner = "A"
             render("A")
+            assertNull(data.stats[EXAM_KEY])
             val a = shelves.getValue("A")
             a.value = listOf(book("A 的书"))
             render("A")
@@ -274,7 +338,12 @@ class MobilePageLifetimeTest {
             owner = null
             render(null)
             assertEquals("公开", data.stats[AppRoute.Notification.id]?.value)
-            assertEquals(listOf("A", "B", "no-shelf"), reads)
+            assertEquals("3月2日", data.stats[AppRoute.SchoolCalendar.id]?.value)
+            assertNull(data.stats[AppRoute.Jiaocai.id])
+            owner = "B"
+            render(null)
+            assertTrue(data.stats.isEmpty())
+            assertEquals(listOf("pending", "A", "B", "no-shelf"), reads)
             assertEquals(0, shelves.getValue("B").subscriptionCount.value)
         } finally {
             composition.dispose()

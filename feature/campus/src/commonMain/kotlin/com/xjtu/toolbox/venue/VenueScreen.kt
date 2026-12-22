@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.nav.AppRoute
@@ -136,9 +137,9 @@ fun VenueScreen(
         }
     }
 
-    /** 先在内置浏览器里过一遍登录（带着 App 的统一认证 cookie，一般免输），再落到支付页。 */
-    fun pay(order: OrderInfo) =
-        onOpenBrowser(source.browserLoginUrl, source.paymentUrl(order.orderId))
+    fun pay(orderId: String) {
+        if (vm.beginPayment(orderId)) onOpenBrowser(source.browserLoginUrl, source.paymentUrl(orderId))
+    }
 
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 和顶栏同级：选时段时场馆列表离开组合，返回后列表位置要和仍折叠着的顶栏对得上
@@ -157,7 +158,11 @@ fun VenueScreen(
         }
     }
     val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
-    BackHandler(enabled = pageVisible.value && (selectedTab == 1 || vm.page == VenuePage.SlotSelection), onBack = navigateBack)
+    val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState().value ==
+        androidx.lifecycle.Lifecycle.State.RESUMED
+    val visible = pageVisible.value
+    LaunchedEffect(vm, visible, resumed) { vm.refreshAfterPayment(visible, resumed) }
+    BackHandler(enabled = visible && (selectedTab == 1 || vm.page == VenuePage.SlotSelection), onBack = navigateBack)
     PageScaffold(
         title = if (selectedTab == 1) "我的订单" else when (vm.page) {
             VenuePage.VenueList -> "场馆预订"
@@ -247,7 +252,7 @@ fun VenueScreen(
                         onLoadMore = { vm.loadOrders(reset = false) },
                         onDetail = { orderDetail = it },
                         onCancel = { cancelTarget = it },
-                        onPay = ::pay,
+                        onPay = { pay(it.orderId) },
                         // 只读端不画这两个按钮（点了必然失败）：见 :core VenueSource 的 KDoc
                         canPay = canBook,
                         canCancel = source.canCancel,
@@ -371,11 +376,15 @@ fun VenueScreen(
 
         // ─── 预订结果弹窗（只读端进不来：没有可用的下单入口）───
         vm.bookingResult?.let { result ->
-            BackHandler { vm.dismissResult(refresh = true) }
+            BackHandler { vm.dismissResult() }
             OverlayDialog(
-                title = if (result.success) "预订成功" else "预订失败",
+                title = when {
+                    result.success -> "预订成功"
+                    result.outcomeUnknown -> "预订结果待确认"
+                    else -> "预订失败"
+                },
                 show = true,
-                onDismissRequest = { vm.dismissResult(refresh = true) },
+                onDismissRequest = { vm.dismissResult() },
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -413,25 +422,17 @@ fun VenueScreen(
                     if (canBook && result.success && result.orderId != null && result.price > 0) {
                         TextButton(
                             text = "去支付",
-                            onClick = {
-                                vm.dismissResult(refresh = false)
-                                pay(
-                                    OrderInfo(
-                                        orderId = result.orderId!!,
-                                        status = 0,
-                                        createdAt = "",
-                                        price = result.price,
-                                        details = emptyList()
-                                    )
-                                )
-                            },
+                            onClick = { pay(result.orderId!!) },
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.textButtonColorsPrimary()
                         )
                     }
                     TextButton(
-                        text = "确定",
-                        onClick = { vm.dismissResult(refresh = true) },
+                        text = if (result.outcomeUnknown) "查看我的订单" else "确定",
+                        onClick = {
+                            vm.dismissResult()
+                            if (result.outcomeUnknown) onSelectTab(1)
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -536,7 +537,7 @@ fun VenueScreen(
                                     text = "去支付",
                                     onClick = {
                                         orderDetail = null
-                                        pay(order)
+                                        pay(order.orderId)
                                     },
                                     modifier = Modifier.weight(1f),
                                     colors = ButtonDefaults.textButtonColorsPrimary()

@@ -38,16 +38,13 @@ internal object AutoDndScheduler {
     private const val KEY_LIBRARY_CONFIRMED_AT = "library_confirmed_at"
     /** 亮屏推迟中：熄屏时要立刻补切（见 [onScreenOff]）。 */
     private const val KEY_DEFERRED = "deferred_for_screen"
-    private const val MARGIN_MS = 3 * 60_000L
     /** 亮屏暂不切勿扰时，隔多久复查一次；进程活着时熄屏会立刻补切，这只是兜底。 */
     private const val SCREEN_ON_RETRY_MS = 2 * 60_000L
     /**
      * 「在馆」的确认有效期。入座后人可能直接刷闸机走了、再没打开 App：兜底任务每 30 分钟查一次预约续期，
      * 查不到（断网、掉登录）就在这之后还原，不让勿扰一直开到第二天。
      */
-    internal const val LIBRARY_STALE_MS = 90 * 60_000L
-    /** 闭馆时刻（校园时间，分钟）：过了这个点「在馆」一律不算。 */
-    private const val LIBRARY_CLOSE_MINUTE = 23 * 60
+    internal const val LIBRARY_STALE_MS = AutoQuietPolicy.LIBRARY_STALE_MS
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
@@ -86,11 +83,7 @@ internal object AutoDndScheduler {
     private fun libraryInsideUntil(context: Context, nowMs: Long): Long? {
         val p = prefs(context)
         if (!p.getBoolean(KEY_LIBRARY_INSIDE, false)) return null
-        val stale = p.getLong(KEY_LIBRARY_CONFIRMED_AT, 0L) + LIBRARY_STALE_MS
-        val at = com.xjtu.toolbox.util.campusDateTimeOf(nowMs)
-        val minuteOfDay = at.hour * 60 + at.minute
-        val close = nowMs + (LIBRARY_CLOSE_MINUTE - minuteOfDay) * 60_000L - at.second * 1000L
-        return minOf(stale, close).takeIf { it > nowMs }
+        return AutoQuietPolicy.libraryUntil(nowMs, p.getLong(KEY_LIBRARY_CONFIRMED_AT, 0L))
     }
 
     /** 熄屏了：亮屏推迟中的那一次马上补切（进程活着时由 App 注册的熄屏广播调）。 */
@@ -103,7 +96,7 @@ internal object AutoDndScheduler {
      * 没开或没有授权时只做还原，不排闹钟。
      */
     fun apply(context: Context, items: List<DynamicScheduleItem>, nowMs: Long): Long? {
-        val windows = items.map { it.startAt - MARGIN_MS to it.endAt + MARGIN_MS }
+        val windows = items.map { it.startAt - AutoQuietPolicy.SCHEDULE_MARGIN_MS to it.endAt + AutoQuietPolicy.SCHEDULE_MARGIN_MS }
         val p = prefs(context)
         val libraryUntil = libraryInsideUntil(context, nowMs)
         val inside = windows.any { nowMs in it.first until it.second } || libraryUntil != null

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.media.DownloadedFile
+import com.xjtu.toolbox.media.matchesUpload
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -73,5 +75,22 @@ class LmsBatchDownloadTest {
         assertEquals("第一章课件.pdf", deduped[0].name)
         assertEquals("第一章课件 (2).pdf", deduped[1].name)
         assertEquals("第一章课件.pdf", deduped[2].name)
+    }
+
+    @Test fun renamedUploadsKeepTheirOriginalLookupNameAndReserveGeneratedNames() {
+        val names = listOf("题:目.pdf", "题?目.pdf", "题_目 (2).pdf", "题_目.pdf")
+        val jobs = names.mapIndexed { i, name ->
+            LmsDownloadJob(name, "application/pdf", "", upload = LmsUpload(id = i + 1, name = name))
+        }
+        val saved = LmsBatchDownload.dedupe(jobs)
+        assertEquals(listOf("题_目.pdf", "题_目 (2).pdf", "题_目 (2) (2).pdf", "题_目 (3).pdf"), saved.map { it.name })
+        saved.forEachIndexed { i, job ->
+            val file = DownloadedFile(
+                name = job.name, mimeType = job.mimeType, uri = "content://example/$i", savedAt = 1L,
+                size = 120L, category = DownloadedFile.CATEGORY_LMS, lmsUploadName = job.originalUploadName(job.name),
+            )
+            assertEquals(listOf(names[i]), names.filter { file.matchesUpload(it, 120L) })
+        }
+        assertEquals(null, jobs.first().originalUploadName(names.first()))
     }
 }

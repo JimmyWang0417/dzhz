@@ -33,6 +33,41 @@ class AppDegreeSourceCoreTest {
     }
 
     @Test
+    fun homeRequiresGradesButTheDetailPageCanStillShowThePlan() = runTest {
+        val fixture = Fixture { call ->
+            when (call.endpoint) {
+                "grpyfacx.do" -> PLAN
+                "kzcx.do" -> rows("kzcx")
+                "kzkccx.do" -> rows("kzkccx")
+                "qxpyfacx.do" -> rows("qxpyfacx")
+                "queryXyzhbx.do" -> """{"code":"0","data":{}}"""
+                else -> warmup(call)
+            }
+        }
+        val expired = AuthExpiredException("合成成绩")
+        val source = AppDegreeSourceCore(fixture.request, grades = { throw expired })
+        assertSame(expired, assertFailsWith<AuthExpiredException> { source.fetchHome() })
+        assertEquals(listOf("currentUser.do", "index.do", "grpyfacx.do"), fixture.calls.map { it.endpoint })
+        assertTrue(source.fetch().gradesMissing)
+        val empty = AppDegreeSourceCore(fixture.request, grades = { emptyList() }).fetchHome()
+        assertEquals(DegreeHomeData("合成主修", null, emptyList()), empty)
+    }
+
+    @Test
+    fun homeDoesNotRelabelExpiredPlanAsAPermissionError() = runTest {
+        val expired = AuthExpiredException("教务")
+        val fixture = Fixture { call ->
+            if (call.endpoint == "grpyfacx.do") throw expired else warmup(call)
+        }
+        val source = AppDegreeSourceCore(
+            openJwxt = { fixture.request }, grades = { emptyList() }, currentCourses = { emptyList() },
+            legacyPlanPermissionFailure = { it is AuthExpiredException }, traceFailure = { _, _ -> }, traceRoleChange = {},
+        )
+        assertSame(expired, assertFailsWith<AuthExpiredException> { source.fetchHome() })
+        assertSame(expired, assertFailsWith<RuntimeException> { source.fetch() }.cause)
+    }
+
+    @Test
     fun `读取主修并切换学生身份且只读取既有报告`() = runTest {
         val fixture = Fixture { call ->
             when (call.endpoint) {

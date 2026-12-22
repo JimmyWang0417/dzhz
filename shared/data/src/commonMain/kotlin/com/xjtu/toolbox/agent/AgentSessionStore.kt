@@ -9,13 +9,20 @@ import java.util.UUID
 
 /** JVM file operations for the existing app-private conversation directories. */
 class AgentSessionStore(
-    rootDirOf: () -> File = { dataFilesDir() },
-    extraImageDirsOf: () -> List<File> = { emptyList() },
-    suffixOf: () -> String = AccountContext::safeSuffix,
+    private val rootDirOf: () -> File = { dataFilesDir() },
+    private val extraImageDirsOf: () -> List<File> = { emptyList() },
+    private val suffixOf: () -> String = AccountContext::safeSuffix,
 ) : AgentSessionPersistence by AgentFileSessions(
     JvmAgentSessionFiles(rootDirOf, extraImageDirsOf, suffixOf),
     newId = { UUID.randomUUID().toString() },
 ) {
+    override fun forCurrentAccount(): AgentSessionPersistence {
+        val root = rootDirOf()
+        val suffix = suffixOf()
+        val images = extraImageDirsOf().toList()
+        return AgentSessionStore({ root }, { images }, { suffix })
+    }
+
     companion object {
         const val DEFAULT_TITLE = AGENT_SESSION_DEFAULT_TITLE
 

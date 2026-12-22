@@ -13,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.xjtu.toolbox.util.campusClockText
+import com.xjtu.toolbox.util.campusDateTimeOf
 
 /**
  * 空教室：数据源（实时状态 / CDN 课表 / 直查教务）× 校区 × 楼 × 日期，任一变化就取消旧查询重查。
@@ -22,8 +23,8 @@ internal class EmptyRoomViewModel(
     /** 本端的三档取数实现；屏只画 [EmptyRoomSource.availableSources] 里的那几档。 */
     private val source: EmptyRoomSource,
     private val accountType: AccountType?,
+    private val prefs: com.xjtu.toolbox.platform.KeyValueStore = keyValueStore(if (source.isDemo) "empty_room_demo" else "empty_room"),
 ) : ViewModel() {
-    private val prefs = keyValueStore(if (source.isDemo) "empty_room_demo" else "empty_room")
 
     var rooms by mutableStateOf<List<RoomInfo>>(emptyList()); private set
     var isLoading by mutableStateOf(false); private set
@@ -51,6 +52,8 @@ internal class EmptyRoomViewModel(
     var combined by mutableStateOf(RoomSource.LIVE in availableSources && prefs.getString(KEY_COMBINED) == "1"); private set
     /** 综合模式下课表的来路（改走直查、或拿不到）；null = CDN 正常。 */
     var scheduleNote by mutableStateOf<String?>(null); private set
+
+    private var buildingScoped = false
 
     fun selectCombined() {
         if (RoomSource.LIVE !in availableSources) return
@@ -123,6 +126,10 @@ internal class EmptyRoomViewModel(
             combined = false
             prefs.putString(KEY_COMBINED, "0")
             scheduleNote = null
+            if (buildingScoped && next == sourceKind) {
+                liveSchedule = emptyMap()
+                query()
+            }
         }
         if (next == sourceKind) return
         if (next != RoomSource.LIVE) {
@@ -156,8 +163,14 @@ internal class EmptyRoomViewModel(
 
     fun setSheetSelected(value: Set<String>) {
         if (isLive) {
+            val before = liveEffective
             liveSelected = if (value.size >= liveBuildings.size) emptySet() else value
             prefs.putString("empty_room_live_buildings_$campus", liveSelected.joinToString("|"))
+            if (combined && buildingScoped && before != liveEffective) {
+                liveSchedule = emptyMap()
+                scheduleNote = null
+                query()
+            }
         } else {
             selectedBuildings = value
             prefs.putString(KEY_CAMPUS, campus)
@@ -195,6 +208,11 @@ internal class EmptyRoomViewModel(
         try {
             val snapshot = source.liveSnapshot(campus, force)
             if (!latest()) return
+            if (liveSnapshot?.campus != campus) {
+                liveSchedule = emptyMap()
+                scheduleNote = null
+                buildingScoped = false
+            }
             liveSnapshot = snapshot
             staleNote = null
             // 当天课表：单纯实况下只做点缀，拿不到照样显示实时状态
@@ -203,6 +221,8 @@ internal class EmptyRoomViewModel(
                 source.rooms(campus, snapshot.buildings.toSet(), today, direct = false, force = false) { _, _ -> }
                     .associateBy { it.name }
             }.getOrDefault(emptyMap())
+            if (!latest()) return
+            buildingScoped = combined && schedule.isEmpty() && RoomSource.DIRECT in availableSources
             var note: String? = null
             // 综合模式要靠课表算「接下来空闲」：CDN 拿不到就改直查教务。直查按楼逐个查、很慢，
             // 只查用户圈定的楼（实况里选的，没选就用按节查询时记住的那几栋）
@@ -363,7 +383,9 @@ internal class EmptyRoomViewModel(
             return false
         }
         rooms = stale.first.sortedBy { it.name }
-        staleNote = "数据可能不是最新 · 缓存于今天 ${campusClockText(stale.second)} · $reason"
+        val day = campusDateTimeOf(stale.second).date
+        val label = if (day == todayOnCampus()) "今天" else day.toString()
+        staleNote = "数据可能不是最新 · 缓存于$label ${campusClockText(stale.second)} · $reason"
         return true
     }
 

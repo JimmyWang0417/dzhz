@@ -27,6 +27,7 @@ class DiscussionCommentsLoader(
     val state = mutable.asStateFlow()
     private var job: Job? = null
     private var request = 0L
+    private var retryReset = true
     private var revision = 0L
     private val edits = mutableMapOf<String, Pair<Long, GithubDiscussionComment?>>()
 
@@ -40,10 +41,16 @@ class DiscussionCommentsLoader(
         mutable.update { it.copy(items = it.items.filterNot { old -> old.id == id }) }
     }
 
+    /** 首屏刷新失败时可能仍显示旧楼层，按失败请求重试，不能从旧游标继续。 */
+    fun retry() {
+        if (mutable.value.failed) fetch(retryReset)
+    }
+
     fun fetch(reset: Boolean) {
         val before = mutable.value
         if (!reset && (before.loading || before.cursor == null)) return
         job?.cancel()
+        retryReset = reset
         val ticket = ++request
         val startedAt = revision
         val cursor = if (reset) null else before.cursor

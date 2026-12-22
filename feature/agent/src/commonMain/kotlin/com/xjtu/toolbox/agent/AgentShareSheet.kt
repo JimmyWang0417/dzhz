@@ -27,7 +27,9 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.nav.SharedMaterialText
 import com.xjtu.toolbox.platform.rememberCopyText
+import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
@@ -39,6 +41,7 @@ import kotlin.time.Clock
 internal fun AgentShareSheet(
     store: AgentShareStore,
     host: AgentHost,
+    current: () -> Boolean,
     canSend: Boolean,
     supportsImages: Boolean,
     sendHint: String?,
@@ -47,20 +50,55 @@ internal fun AgentShareSheet(
     onDismiss: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    var entries by remember(store) { mutableStateOf(store.all()) }
+    var entries by remember(store) { mutableStateOf(emptyList<AgentSharedMaterial>()) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val phase by lifecycle.currentStateFlow.collectAsState()
+    val resumed = phase == androidx.lifecycle.Lifecycle.State.RESUMED
+    val stillCurrent by rememberUpdatedState(current)
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    LaunchedEffect(store, AgentShareInbox.generation) {
-        entries = store.all()
-        listState.scrollToItem(0)
+    fun reload() {
+        entries = try {
+            if (stillCurrent()) store.all() else emptyList()
+        } catch (_: Exception) {
+            showBriefMessage("分享材料读取失败，请重新打开")
+            emptyList()
+        }
+    }
+    LaunchedEffect(store, AgentShareInbox.generation, resumed) {
+        if (resumed) reload()
+    }
+    LaunchedEffect(store, AgentShareInbox.generation) { listState.scrollToItem(0) }
+    // 只等到最早过期时间。离开前台或有编辑时取消等待并按最新列表计算。
+    LaunchedEffect(store, entries, resumed) {
+        if (!resumed || !stillCurrent()) return@LaunchedEffect
+        val wait = AgentShareStore.nextExpiryDelay(entries, Clock.System.now().toEpochMilliseconds())
+            ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(wait)
+        reload()
+    }
+    fun applyEdit(item: AgentSharedMaterial, text: String?): Boolean {
+        if (!current()) return false
+        return try {
+            val accepted = store.editVisible(item, text, current)
+            if (!current()) return false
+            entries = store.all()
+            if (!accepted) showBriefMessage("分享材料已更新或过期，请重新选择")
+            accepted
+        } catch (_: Exception) {
+            showBriefMessage("分享材料保存失败，请重试")
+            false
+        }
     }
     val copy = rememberCopyText()
     val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val retention = if (store.sessionOnly) "仅本次运行可用，切号或重启后清除，连续 7 天未使用后失效"
+        else "仅存本机，连续 7 天未使用后失效"
     val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     OverlayBottomSheet(show = true, title = "分享材料", onDismissRequest = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(sendHint ?: "仅存本机，7 天后自动清理", style = MiuixTheme.textStyles.footnote1, color = summary,
+                Text(listOfNotNull(sendHint, retention).joinToString("\n"), style = MiuixTheme.textStyles.footnote1, color = summary,
                     modifier = Modifier.weight(1f))
                 IconButton(onClick = { expanded = !expanded }, modifier = Modifier.size(32.dp)) {
                     Icon(if (expanded) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
@@ -70,18 +108,21 @@ internal fun AgentShareSheet(
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = windowHeight * if (expanded) .75f else .5f), state = listState,
                 verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
                 if (entries.isEmpty()) item {
-                    Text("从其他应用分享或拖入文字、链接、图片，会先收在这里。", style = MiuixTheme.textStyles.body2, color = summary,
+                    Text(if (host.acceptsSharedImages) "从其他应用分享或拖入文字、链接、图片，会先收在这里。"
+                        else "从其他应用分享的文字和链接会先收在这里。", style = MiuixTheme.textStyles.body2, color = summary,
                         modifier = Modifier.padding(vertical = 24.dp))
                 }
                 items(entries, key = { it.id }) { item ->
                     MaterialCard(
                         item = item, host = host, expanded = expanded, canSend = canSend, supportsImages = supportsImages,
-                        onRemove = { store.remove(item.id); entries = store.all() },
+                        onRemove = { applyEdit(item, null) },
                         onCopy = { text ->
-                            copy(text); store.touch(item.id, text); entries = store.all()
-                            scope.launch { listState.scrollToItem(0) }
+                            if (applyEdit(item, text)) {
+                                copy(text)
+                                scope.launch { listState.scrollToItem(0) }
+                            }
                         },
-                        onSend = { text -> store.touch(item.id, text); onSend(item.copy(text = text)) },
+                        onSend = { text -> if (applyEdit(item, text)) onSend(item.copy(text = text)) },
                     )
                 }
             }
@@ -100,7 +141,7 @@ private fun MaterialCard(
     onCopy: (String) -> Unit,
     onSend: (String) -> Unit,
 ) {
-    var text by remember(item.id) { mutableStateOf(item.text) }
+    var text by remember(item.id, item.text) { mutableStateOf(item.text) }
     var editing by remember(item.id) { mutableStateOf(false) }
     var confirmed by remember(item.id, text) { mutableStateOf(false) }
     val hints = remember(text) { sharePrivacyHints(text) }
@@ -122,7 +163,7 @@ private fun MaterialCard(
             Text(shareTimeLabel(item.updatedAt), style = MiuixTheme.textStyles.footnote2, color = summary)
         }
         if (editing) {
-            TextField(value = text, onValueChange = { text = it.take(30_000) }, maxLines = if (expanded) 14 else 8,
+            TextField(value = text, onValueChange = { text = SharedMaterialText.limit(it) }, maxLines = if (expanded) 14 else 8,
                 textStyle = MiuixTheme.textStyles.body2, modifier = Modifier.fillMaxWidth().padding(end = 6.dp))
         } else if (lines.size > 1) {
             Text(lines.drop(1).joinToString("\n"), style = MiuixTheme.textStyles.footnote1, color = summary,

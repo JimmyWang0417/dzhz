@@ -1,46 +1,86 @@
 package com.xjtu.toolbox.harmony
 
+import com.xjtu.toolbox.platform.ProcessSnapshotStore
+
+/** Keep the file lock through the row commit. A read-only row operation need not open the file. */
+internal interface RowSnapshotStore : ProcessSnapshotStore {
+    fun <T> withRowCommit(commit: () -> Unit, block: () -> T): T
+    fun hasPendingChange(key: String): Boolean
+}
+
 /** The caller serializes local access. A nested edit joins the outer snapshot. */
 internal class SnapshotTransaction(
-    initial: Map<String, String>,
+    private val initial: () -> Map<String, String>,
     private val reload: () -> Map<String, String>,
-    private val persist: (Map<String, String>) -> Unit,
+    private val persist: (Map<String, String>, () -> Unit) -> Unit,
     private val acquire: () -> Int,
     private val release: (Int) -> Unit,
 ) {
-    var data = initial
-        private set
+    private var cached: Map<String, String>? = null
     private var active = false
+    private var descriptor = -1
+    private var original: Map<String, String>? = null
 
-    fun edit(change: MutableMap<String, String>.() -> Unit) {
-        if (active) data = data.toMutableMap().apply(change)
-        else {
-            val next = data.toMutableMap().apply(change)
-            persist(next)
-            data = next
+    val data: Map<String, String>
+        get() {
+            if (active) loadLocked()
+            return cached ?: initial().also { cached = it }
+        }
+
+    private fun loadLocked() {
+        if (original != null) return
+        if (descriptor < 0) descriptor = acquire()
+        check(descriptor >= 0) { "无法锁定本地存储" }
+        original = reload()
+        cached = original
+    }
+
+    fun hasPendingChange(key: String) = original?.let { it[key] != data[key] } ?: false
+
+    /** Explicit partition removal must work even when the previous snapshot cannot be decoded. */
+    fun erasePartition(remove: () -> Unit) {
+        check(!active)
+        val lock = acquire()
+        check(lock >= 0) { "无法锁定本地存储" }
+        try {
+            remove()
+            cached = emptyMap()
+        } finally {
+            release(lock)
         }
     }
 
+    fun edit(change: MutableMap<String, String>.() -> Unit) {
+        val next = data.toMutableMap().apply(change)
+        if (!active) persist(next) {}
+        cached = next
+    }
+
     fun <T> fresh(block: () -> T): T {
-        if (active) return block()
-        val descriptor = acquire()
-        check(descriptor >= 0) { "无法锁定本地存储" }
+        if (!active) return withCommit({}) {
+            loadLocked()
+            block()
+        }
+        loadLocked()
+        return block()
+    }
+
+    fun <T> withCommit(commit: () -> Unit, block: () -> T): T {
+        check(!active)
+        active = true
         try {
-            val original = reload()
-            data = original
-            active = true
-            try {
-                val result = block()
-                if (data != original) persist(data)
-                return result
-            } catch (failure: Throwable) {
-                data = original
-                throw failure
-            } finally {
-                active = false
-            }
+            val result = block()
+            if (original != null && cached != original) persist(data, commit) else commit()
+            return result
+        } catch (failure: Throwable) {
+            original?.let { cached = it }
+            throw failure
         } finally {
-            release(descriptor)
+            active = false
+            original = null
+            val lock = descriptor
+            descriptor = -1
+            if (lock >= 0) release(lock)
         }
     }
 }

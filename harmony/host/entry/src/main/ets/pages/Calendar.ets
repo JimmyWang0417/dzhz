@@ -30,13 +30,32 @@ interface CalendarSnapshot {
   fields: CalendarFields
 }
 
+interface CalendarDestination {
+  displayName: string
+  calendarId?: number
+}
+
+interface CalendarPreviewRequest {
+  key: CalendarKey
+  newDisplayName: string
+}
+
+interface CalendarReview {
+  matches: CalendarSnapshot[]
+  destination: CalendarDestination
+}
+
 interface CalendarChange {
   key: CalendarKey
   fields: CalendarFields
   previous?: CalendarSnapshot
+  destination: CalendarDestination
 }
 
 class CalendarWriteError extends Error {}
+
+// CalendarKit's single-event removal takes only an ID. A separate read cannot
+// guard against an edit or ID reuse between the read and the mutation.
 
 // Only the user-selected .ics file takes this path. The shared IcsImport parser
 // handles external calendar formats, recurrence, exclusions and term filtering.
@@ -117,6 +136,23 @@ function marker(key: CalendarKey): string {
   return EVENT_PREFIX + SOURCE + '/' + key.accountNamespace + '/' + key.term + '/' + key.uid
 }
 
+function validDisplayName(value: string): boolean {
+  return typeof value === 'string' && value.length <= 64 && !!value.trim() &&
+    !/[\u0000-\u001f\u007f-\u009f]/.test(value)
+}
+
+function validNewDisplayName(key: CalendarKey, value: string): boolean {
+  if (value === '岱宗盒子课表') return true
+  if (!validDisplayName(value) || !value.startsWith('岱宗盒子课表（')) return false
+  const suffix = key.accountNamespace.slice(0, 8) + '）'
+  return value === '岱宗盒子课表（' + suffix || value.endsWith(' · ' + suffix)
+}
+
+function displayName(calendar: cal.Calendar): string {
+  const value = calendar.getAccount().displayName
+  return value && validDisplayName(value) ? value : '未命名日历'
+}
+
 function sameFields(first: CalendarFields, second: CalendarFields): boolean {
   return first.title === second.title && first.location === second.location && first.description === second.description &&
     first.startMs === second.startMs && first.endMs === second.endMs
@@ -138,19 +174,28 @@ async function ownCalendar(manager: cal.CalendarManager, name: string): Promise<
 }
 
 async function readOwnedEvent(calendar: cal.Calendar, identifier: string): Promise<CalendarSnapshot[]> {
-  const rows = await calendar.getEvents(undefined, ['id', 'identifier'])
+  // API 26 rejects an explicit undefined filter. Only scan the verified app-owned calendar.
+  const rows = await calendar.getEvents()
   const matches = rows.filter((stored: cal.Event) => stored.identifier === identifier)
   if (rows.some((stored: cal.Event) => !stored.identifier || !Number.isSafeInteger(stored.id) ||
     (stored.id ?? 0) <= 0)) throw new CalendarWriteError('日历事件归属无法确认')
   if (matches.length === 0) return []
   if (matches.length !== 1) throw new CalendarWriteError('系统日历中有重复记录，无法确认归属')
   const id = matches[0].id as number
+  // The default projection can omit real recurrence rules. Request them explicitly.
   const entries = await calendar.getEvents(cal.EventFilter.filterById([id]),
-    ['id', 'identifier', 'title', 'startTime', 'endTime', 'location', 'description'])
+    ['id', 'identifier', 'title', 'startTime', 'endTime', 'location', 'description',
+      'isAllDay', 'isLunar', 'recurrenceRule'])
   if (entries.length !== 1 || entries[0].id !== id || entries[0].identifier !== identifier) {
     throw new CalendarWriteError('日历事件归属无法确认')
   }
   const event = entries[0]
+  // API 26 projects exactly { recurrenceFrequency: -1 } for a single event.
+  const rule = event.recurrenceRule
+  const absentRule = rule === undefined || ((rule.recurrenceFrequency as number) === -1 && Object.keys(rule).length === 1)
+  if (event.isAllDay || event.isLunar || !absentRule) {
+    throw new CalendarWriteError('系统日历事件归属无法确认')
+  }
   const fields: CalendarFields = {
     title: event.title ?? '', startMs: event.startTime, endMs: event.endTime,
     location: event.location?.location ?? '', description: event.description ?? '',
@@ -162,13 +207,21 @@ async function readOwnedEvent(calendar: cal.Calendar, identifier: string): Promi
 export async function previewCalendarEvent(context: common.UIAbilityContext, body: string,
   active: () => boolean): Promise<string> {
   try {
-    const key = JSON.parse(body) as CalendarKey
+    const request = JSON.parse(body) as CalendarPreviewRequest
+    if (!request) throw new CalendarWriteError('日历操作参数无效')
+    const key = request.key
     validateKey(key)
+    if (!validNewDisplayName(key, request.newDisplayName)) throw new CalendarWriteError('日历操作参数无效')
     checkAccess(context, active, false)
     const calendar = await ownCalendar(cal.getCalendarManager(context), ACCOUNT_PREFIX + key.accountNamespace)
     const rows = calendar ? await readOwnedEvent(calendar, marker(key)) : []
     checkAccess(context, active, false)
-    return JSON.stringify(rows)
+    const review: CalendarReview = {
+      matches: rows,
+      destination: calendar ? { calendarId: calendar.id, displayName: displayName(calendar) }
+        : { displayName: request.newDisplayName },
+    }
+    return JSON.stringify(review)
   } catch (error) {
     if (error instanceof CalendarWriteError) throw error
     throw new CalendarWriteError('系统日历预览未完成')
@@ -190,6 +243,12 @@ export async function writeCalendarEvent(context: common.UIAbilityContext, body:
   validateKey(request.key)
   validateFields(request.fields)
   const previous = request.previous
+  const destination = request.destination
+  if (!destination || !validDisplayName(destination.displayName) ||
+    (destination.calendarId === undefined ? (previous || !validNewDisplayName(request.key, destination.displayName))
+      : (!Number.isSafeInteger(destination.calendarId) || destination.calendarId <= 0))) {
+    throw new CalendarWriteError('日历操作参数无效')
+  }
   if (previous) {
     if (!Number.isSafeInteger(previous.eventId) || previous.eventId <= 0) throw new CalendarWriteError('日历操作参数无效')
     validateFields(previous.fields)
@@ -203,12 +262,16 @@ export async function writeCalendarEvent(context: common.UIAbilityContext, body:
     const manager = cal.getCalendarManager(context)
     let calendar = await ownCalendar(manager, name)
     checkAccess(context, active, true)
+    if (calendar?.id !== destination.calendarId || (calendar && displayName(calendar) !== destination.displayName)) {
+      throw new CalendarWriteError('系统日历已变化，日历归属无法确认，请重新预览')
+    }
     if (!calendar) {
-      if (previous) throw new CalendarWriteError('日历归属无法确认')
-      calendar = await manager.createCalendar({
-        name, displayName: '岱宗盒子课表', type: cal.CalendarType.LOCAL
+      const created = await manager.createCalendar({
+        name, displayName: destination.displayName, type: cal.CalendarType.LOCAL
       })
-      if (!isAppCalendar(calendar, name) || !Number.isSafeInteger(calendar.id) || calendar.id <= 0) {
+      calendar = await ownCalendar(manager, name)
+      if (!calendar || calendar.id !== created.id || !isAppCalendar(created, name) ||
+        displayName(calendar) !== destination.displayName) {
         throw new CalendarWriteError('日历归属无法确认')
       }
     }
@@ -233,8 +296,10 @@ export async function writeCalendarEvent(context: common.UIAbilityContext, body:
     }
     checkAccess(context, active, true)
     const saved = await readOwnedEvent(calendar, identifier)
+    const verifiedCalendar = await ownCalendar(manager, name)
     checkAccess(context, active, true)
-    if (saved.length !== 1 || saved[0].eventId !== id || !sameFields(saved[0].fields, fields)) {
+    if (verifiedCalendar?.id !== calendar.id || saved.length !== 1 || saved[0].eventId !== id ||
+      !sameFields(saved[0].fields, fields)) {
       throw new CalendarWriteError('系统日历结果无法确认，请重新预览')
     }
     return String(id)

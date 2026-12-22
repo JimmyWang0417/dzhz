@@ -30,7 +30,35 @@ import com.xjtu.toolbox.util.CampusTimeZone
 import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toLocalDateTime
+import kotlin.io.encoding.Base64
 import kotlin.time.Instant
+import xjtutoolbox.shared.designsystem.generated.resources.Res
+
+internal suspend fun loadReportLogo(): String? = try {
+    val icon = Res.readBytes("drawable/app_icon")
+    val mime = when (icon.firstOrNull()?.toInt()?.and(255)) {
+        137 -> "image/png"
+        '<'.code -> "image/svg+xml"
+        else -> null
+    }
+    mime?.let { "data:$it;base64," + Base64.encode(icon) }
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    null
+}
+
+internal suspend fun loadInstallDate(): LocalDate? = try {
+    Host.call("reportInstalled", "").toLongOrNull()?.takeIf { it > 0 }
+        ?.let { Instant.fromEpochMilliseconds(it).toLocalDateTime(CampusTimeZone).date }
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    null
+}
+
+internal suspend fun loadProjectStory(refresh: Boolean) =
+    resolveProjectStory(keyValueStore("project_story"), refresh) { publicRequest(it) }
 
 internal class HarmonyReportEnvironment(
     override val reportAccountId: String?,
@@ -39,13 +67,13 @@ internal class HarmonyReportEnvironment(
     private val card: PhoneCard,
     private val accounts: KtorAccounts,
     private val epoch: Long,
-    schoolCalendar: SchoolCalendarSource,
-    private val installedAt: () -> Instant?,
+    private val reports: PhoneReportArchives,
+    private val installedAt: () -> LocalDate?,
 ) : ReportPageEnv {
     private val current = schedule.captureSession()
     private val scores = KtorScores(accounts, epoch, interactive = false, preciseInteractive = false)
     private val sports = HarmonySports(accounts, epoch)
-    override val calendar = TermReportCalendar(keyValueStore("term_calendar"), schoolCalendar::terms)
+    override val calendar get() = reports.calendar
 
     private fun owns(account: String?) = account == reportAccountId && current()
 
@@ -64,7 +92,7 @@ internal class HarmonyReportEnvironment(
         if (owns(account)) MobileHomeSummaries.push(cache(account), AppRoute.Fitness, stat.value, stat.detail, stat.lines)
     }
 
-    override fun installDate() = installedAt()?.toLocalDateTime(CampusTimeZone)?.date
+    override fun installDate() = installedAt()
     override fun majorHistory(account: String?): List<TermMajorRecord> =
         if (!owns(account)) emptyList() else MajorHistoryStore.read(account).map {
             TermMajorRecord(it.at, it.profession, it.department)
@@ -93,16 +121,10 @@ internal class HarmonyReportEnvironment(
         if (history) calendar.knownTermsWithHistory() else calendar.knownTerms()
     override fun rememberReportTerm(term: KnownTerm) = calendar.rememberResolved(term)
 
-    override suspend fun projectStory(refresh: Boolean) =
-        resolveProjectStory(keyValueStore("project_story"), refresh) { publicRequest(it) }
+    override suspend fun projectStory(refresh: Boolean) = loadProjectStory(refresh)
 
-    private fun archive(prefix: String, account: String?): ReportArchive {
-        val store = reportStore(prefix, reportAccountId)
-        return ReportArchive(PhoneReportDocuments(store) { owns(account) })
-    }
-
-    override fun termArchive(account: String?) = archive("term_reports", account)
-    override fun yearArchive(account: String?) = archive("year_reports", account)
+    override fun termArchive(account: String?) = reports.termArchive(account)
+    override fun yearArchive(account: String?) = reports.yearArchive(account)
     override fun termMeta(account: String?, code: String) = termArchive(account).termMeta(code)
     override suspend fun attendanceForReport() =
         reportAccountId?.takeIf { schedule.isLoggedIn }?.let { accounts.attendance(epoch, it) }
@@ -134,11 +156,44 @@ internal class HarmonyReportEnvironment(
     }
 }
 
+internal class PhoneReportArchives(
+    private val owner: String?,
+    schoolCalendar: SchoolCalendarSource,
+    private val current: () -> Boolean,
+) {
+    val calendar = TermReportCalendar(keyValueStore("term_calendar"), schoolCalendar::terms)
+
+    private fun archive(prefix: String, account: String?) =
+        ReportArchive(PhoneReportDocuments(reportStore(prefix, owner)) { account == owner && current() })
+
+    fun termArchive(account: String?) = archive(TERM_REPORTS, account)
+    fun yearArchive(account: String?) = archive(YEAR_REPORTS, account)
+
+    suspend fun cachedHomeStat(now: Long): com.xjtu.toolbox.home.CachedHomeStat? {
+        if (owner == null || !current()) return null
+        return com.xjtu.toolbox.termreport.cachedTermReportHomeStat(
+            calendar = calendar,
+            hasYear = { it in yearArchive(owner).years() },
+            hasTerm = { it in termArchive(owner).termCodes() },
+            now = now,
+        )?.takeIf { current() }
+    }
+
+    suspend fun homeStat() = com.xjtu.toolbox.termreport.termReportHomeStat(
+        status = { calendar.status(it, history = false) },
+        hasYear = { it in yearArchive(owner).years() },
+        hasTerm = { it in termArchive(owner).termCodes() },
+    )
+}
+
+private const val TERM_REPORTS = "term_reports"
+private const val YEAR_REPORTS = "year_reports"
+
 private fun reportStore(prefix: String, account: String?) = keyValueStore(prefix + AccountContext.suffixFor(account))
 
 internal fun clearReportArchives(account: String) {
-    reportStore("term_reports", account).clear()
-    reportStore("year_reports", account).clear()
+    reportStore(TERM_REPORTS, account).clear()
+    reportStore(YEAR_REPORTS, account).clear()
     MajorHistoryStore.clear(account)
 }
 

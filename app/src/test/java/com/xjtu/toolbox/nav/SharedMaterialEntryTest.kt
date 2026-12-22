@@ -4,6 +4,18 @@ import org.junit.Test
 import org.junit.Assert.*
 
 class SharedMaterialEntryTest {
+    @Test fun recordsAndHttpUrisShareOneTextBudgetWithoutBecomingDeepLinks() {
+        val url = "xjtu://schedule"
+        val body = "文".repeat(30_000)
+        val target = DeepLinkRouter.sharedTarget(listOf(" $url ", url, body), emptyList())!!
+        assertEquals(("$url\n\n$body").take(30_000), target.prompt)
+        assertEquals(AppRoute.Agent, target.route)
+        assertTrue(target.sharedMaterial)
+        assertFalse(target.autoSend)
+        assertEquals("正文\n\nhttps://example.org",
+            DeepLinkRouter.sharedTarget(listOf("正文"), listOf("https://example.org"))!!.prompt)
+    }
+
     @Test fun textAndImagesGoToLocalPreviewWithoutAutoSending() {
         val target = DeepLinkRouter.sharedTarget(listOf(" 明天开班会 ", "明天开班会"),
             listOf("content://gallery/1", "content://gallery/1", "file:///private/secret"))!!

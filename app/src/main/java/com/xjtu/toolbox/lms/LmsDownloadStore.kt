@@ -59,6 +59,7 @@ object LmsDownloadStore {
                             savedAt = item.optLong("savedAt"),
                             category = item.optString("category", inferCategory(item.optString("name"), item.optString("mimeType"))),
                             size = item.optLong("size"),
+                            lmsUploadName = item.optString("lmsUploadName").takeIf { it.isNotBlank() },
                             zyxfFileId = item.optInt("zyxfFileId").takeIf { it > 0 },
                         )
                     )
@@ -207,6 +208,7 @@ object LmsDownloadStore {
                     .put("savedAt", record.savedAt)
                     .put("category", record.category)
                     .put("size", record.size)
+                    .put("lmsUploadName", record.lmsUploadName)
                     .put("zyxfFileId", record.zyxfFileId)
             )
         }

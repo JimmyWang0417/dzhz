@@ -23,7 +23,7 @@ object WebVpnUtil : WebVpnCodec {
     private const val INSTITUTION = WebVpnUrl.INSTITUTION
 
     /** 网关自身的 origin。WEBVPN 模式下所有请求在网关看来都来自这里。 */
-    const val GATEWAY_ORIGIN = "https://$INSTITUTION"
+    const val GATEWAY_ORIGIN = WebVpnUrl.GATEWAY_ORIGIN
     private val codec = CampusWebVpnCodec { _, input, decrypt ->
         if (decrypt) cfb128Decrypt(input) else cfb128Encrypt(input)
     }

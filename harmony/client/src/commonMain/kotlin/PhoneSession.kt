@@ -3,12 +3,28 @@ package com.xjtu.toolbox.harmony
 
 class HostError(message: String) : Exception(message)
 
+/** Bind cold-start deliveries to the first usable account, even if consumption is deferred. */
+internal class LaunchSession(private val currentEpoch: () -> Long) {
+    private var initial: Long? = null
+
+    fun restored(epoch: Long) {
+        if (initial == null && epoch == currentEpoch()) initial = epoch
+    }
+
+    fun generation(): Long = initial?.let { currentEpoch() - it } ?: 0L
+
+    fun decode(owner: Long, read: () -> String?): String? {
+        if (owner != generation()) return null
+        return read()?.takeIf { owner == generation() }
+    }
+}
+
 // AccountContext.suffixFor("session-3") is "_session_3". The number is process-local,
 // so no namespace carrying that suffix is safe to reopen after another launch.
 private val privateSuffix = Regex("_session_[0-9]+$")
 
 internal fun isPhoneSessionStore(name: String): Boolean =
-    privateSuffix.containsMatchIn(name) || name == "library_favorites" || name == "agent_page_sessions"
+    privateSuffix.containsMatchIn(name) || name == "agent_page_sessions"
 
 internal fun obsoletePhoneCache(name: String): Boolean =
     privateSuffix.containsMatchIn(name) && name.substringBeforeLast("_session_") in setOf(
@@ -44,6 +60,11 @@ internal class LmsIdentity {
             validated = version
         }
         return version
+    }
+
+    fun checkProfile(version: Long, user: Int?): Int {
+        checkVersion(version)
+        return user?.takeIf { it == owner } ?: throw Expired()
     }
 
     fun checkVersion(version: Long) {

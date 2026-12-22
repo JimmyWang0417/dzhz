@@ -76,43 +76,47 @@ fun AgentScreen(
      */
     contentTopPadding: Dp = 0.dp,
     localPromptInbox: AgentPendingPrompt.LocalInbox? = null,
+    /** Reports whether the shared router accepted the page, including network and login gates. */
+    onToolNavigate: ((AppRoute) -> Boolean)? = null,
 ) {
-    var config by remember { mutableStateOf(host.loadConfig()) }
+    var config by remember(host, host.accountId) { mutableStateOf(host.loadConfig()) }
     // 不要 rememberSaveable：冷启动第一帧可能读到空 key，之后会把设置页钉死。
-    var showConfig by remember { mutableStateOf(false) }
+    var showConfig by remember(host, host.accountId) { mutableStateOf(false) }
     var showPushPreferences by remember { mutableStateOf(false) }
     // 宿主侧 remember，key 固定即可（切 tab 不丢）。
     val vm: AgentChatSession = session ?: viewModel(key = "agent") { AgentViewModel(host) }
 
     vm.externalToolRequest?.let { request ->
-        com.xjtu.toolbox.ui.overlay.MorphDialog(
-            show = true,
-            title = request.title ?: "允许调用远程工具？",
-            summary = request.summary ?: "确认后，以下参数将发送至此服务。服务返回的数据也会交给当前 AI 模型。",
-            onDismissRequest = { vm.answerExternalTool(false) },
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f, fill = false).heightIn(max = 280.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                    Text(request.body ?: "服务：${request.endpoint}\n工具：${request.tool}\n参数：${request.arguments}")
-                }
-                val leaks = remember(request.arguments) { personalDataHints(request.arguments) }
-                if (leaks.isNotEmpty()) {
-                    Text(
-                        "参数里像是有${leaks.joinToString("、")}，确认是你要发出去的再允许",
-                        color = MiuixTheme.colorScheme.error,
-                        style = MiuixTheme.textStyles.body2,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(text = "拒绝", onClick = { vm.answerExternalTool(false) }, modifier = Modifier.weight(1f))
-                    TextButton(text = "允许这一次", onClick = { vm.answerExternalTool(true) }, modifier = Modifier.weight(1f))
+        key(request.dialogKey) {
+            com.xjtu.toolbox.ui.overlay.MorphDialog(
+                show = true,
+                title = request.title ?: "允许调用远程工具？",
+                summary = request.summary ?: "确认后，以下参数将发送至此服务。服务返回的数据也会交给当前 AI 模型。",
+                onDismissRequest = { vm.answerExternalTool(request, false) },
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f, fill = false).heightIn(max = 280.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                        Text(request.body ?: "服务：${request.endpoint}\n工具：${request.tool}\n参数：${request.arguments}")
+                    }
+                    val leaks = remember(request.arguments) { personalDataHints(request.arguments) }
+                    if (leaks.isNotEmpty()) {
+                        Text(
+                            "参数里像是有${leaks.joinToString("、")}，确认是你要发出去的再允许",
+                            color = MiuixTheme.colorScheme.error,
+                            style = MiuixTheme.textStyles.body2,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        TextButton(text = "拒绝", onClick = { vm.answerExternalTool(request, false) }, modifier = Modifier.weight(1f))
+                        TextButton(text = "允许这一次", onClick = { vm.answerExternalTool(request, true) }, modifier = Modifier.weight(1f))
+                    }
                 }
             }
         }
     }
 
     // 多会话持久化：加载会话列表并恢复最近会话，换账号时重新加载
-    LaunchedEffect(host.accountId) {
+    LaunchedEffect(host.accountId, com.xjtu.toolbox.account.AccountContext.switchEpoch) {
         vm.bind(host.sessions())
         config = host.loadConfig()
         // 刻意不再「没配 key 就自动跳设置页」：那样每次进来都是一屏表单，
@@ -135,6 +139,12 @@ fun AgentScreen(
             pending.abandon()
             return@LaunchedEffect
         }
+        fun conflict(): Boolean {
+            if (!vm.rejectDraftConflict(pending)) return false
+            com.xjtu.toolbox.platform.showBriefMessage("已保留原草稿，请处理后再试")
+            return true
+        }
+        if (vm.currentSessionId == null && conflict()) return@LaunchedEffect
         showConfig = false
         val page = pending.label.takeIf { pending.fromPage }
         val context = pending.snapshot?.let {
@@ -150,6 +160,7 @@ fun AgentScreen(
         }
         if (page == null && (!pending.keepSession || vm.contextExhausted ||
                 vm.currentSessionId == AgentPushFocus.SESSION_ID)) vm.newSession()
+        if (conflict()) return@LaunchedEffect
         if (pending.draftOnly || !config.isConfigured) {
             host.deleteImageFiles(vm.draftImages)
             vm.draftImages = pending.images
@@ -197,6 +208,17 @@ fun AgentScreen(
     // 宽屏下会话列表是常驻左栏，根本没有「抽屉开没开」这回事。
     val isWide = com.xjtu.toolbox.ui.isWideLayout()
     var drawerOpen by remember { mutableStateOf(false) }
+    if (vm is AgentViewModel && onToolNavigate != null && AgentCapability.OPEN_PAGE in host.honored) {
+        val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+        val navigate by rememberUpdatedState(onToolNavigate)
+        DisposableEffect(vm, host, lifecycle, pageVisible) {
+            val detach = vm.attachPageOpener { route ->
+                pageVisible.value && !showConfig && !drawerOpen && !showPushPreferences &&
+                    lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED && navigate(route)
+            }
+            onDispose { detach() }
+        }
+    }
     // 长按会话 → 操作菜单 / 改名 / 删除确认（同一弹窗内切换，避免连环关闭再打开）
     var actionTarget by remember { mutableStateOf<AgentSession?>(null) }
     var actionMode by remember { mutableStateOf(0) } // 0=菜单 1=重命名 2=删除确认
@@ -292,15 +314,7 @@ fun AgentScreen(
                     apiKeySection = apiKeySection,
                     memorySection = memorySection,
                     onBack = { showConfig = false },
-                    onSave = { newConfig ->
-                        // 即改即存：每次配置变动立即写入，不必等到用户点「保存」
-                        host.saveConfig(newConfig)
-                        // 「这一端配没配 Key」是宿主提供的一格（浏览器上 Key 在 serve 侧，本端拿不到）：
-                        // 面板自己拼的那份不带它 ⇒ 保存后按宿主那份补回来，否则页面会当「没配」显示
-                        config = newConfig.copy(
-                            keyConfigured = newConfig.keyConfigured || host.loadConfig().keyConfigured,
-                        )
-                    },
+                    onSave = { config = it },
                 )
               }
             }

@@ -40,7 +40,7 @@ fun AgentSettingsStandalone(
     apiKeySection: (@Composable () -> Unit)? = null,
     memorySection: (@Composable () -> Unit)? = null,
 ) {
-    var config by remember { mutableStateOf(host.loadConfig()) }
+    var config by remember(host, host.accountId) { mutableStateOf(host.loadConfig()) }
     AgentSettingsPage(
         config = config,
         host = host,
@@ -48,11 +48,7 @@ fun AgentSettingsStandalone(
         apiKeySection = apiKeySection,
         memorySection = memorySection,
         onBack = onBack,
-        onSave = { newConfig ->
-            host.saveConfig(newConfig)
-            // 「这一端配没配 Key」由宿主定（Web 端 Key 在 serve 上），保存后按宿主那份补回来
-            config = newConfig.copy(keyConfigured = newConfig.keyConfigured || host.loadConfig().keyConfigured)
-        },
+        onSave = { config = it },
     )
 }
 
@@ -66,7 +62,7 @@ internal fun AgentSettingsPage(
     appearanceSection: (@Composable () -> Unit)? = null,
     apiKeySection: (@Composable () -> Unit)? = null,
     memorySection: (@Composable () -> Unit)? = null,
-) {
+) = androidx.compose.runtime.key(host, host.accountId) {
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     PageScaffold(
         title = SETTINGS_TITLE,
@@ -96,4 +92,17 @@ internal fun AgentSettingsPage(
             listTopPadding = page.top,
         )
     }
+}
+
+/** 聊天浮层和独立设置共用。浏览器端只拿得到宿主的密钥状态，面板没有密钥字段。 */
+internal fun AgentHost.savePanelConfig(edit: AgentConfig, current: () -> Boolean): AgentConfig? {
+    if (!current()) return null
+    saveConfig(edit)
+    if (!current()) return null
+    val stored = loadConfig()
+    if (!current()) return null
+    return edit.copy(
+        keyConfigured = edit.keyConfigured || stored.keyConfigured,
+        searchKeyConfigured = edit.searchKeyConfigured || stored.searchKeyConfigured,
+    )
 }

@@ -50,6 +50,9 @@ interface DownloadsHost {
      */
     suspend fun snapshot(): DownloadsSnapshot
 
+    /** 按点击时的记录重新检查本机文件。远端任务不交给本机播放器。 */
+    suspend fun playbackTask(selected: DownloadTask): DownloadTask? = null
+
     suspend fun pauseDownload(taskId: Long)
 
     suspend fun resumeDownload(taskId: Long)

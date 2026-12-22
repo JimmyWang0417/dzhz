@@ -152,11 +152,7 @@ internal object ChatterFactsLoader {
      * 否则放假当中会算出「距中秋节 1 天」。
      */
     internal fun nextHoliday(holidays: Map<LocalDate, String>, today: LocalDate): Pair<String, Int>? =
-        (1..14).firstNotNullOfOrNull { d ->
-            val date = today.plusDays(d.toLong())
-            val name = holidays[date] ?: return@firstNotNullOfOrNull null
-            if (holidays[date.minusDays(1)] == name) null else name to d
-        }
+        nextWelcomeHoliday { holidays[today.plusDays(it.toLong())] }
 
     /**
      * 生日、星座、年级阶段、入学日期：都从智慧社区档案的本地缓存读（年度报告同一来源）。

@@ -23,11 +23,16 @@ object DegreeAgentJson {
     /** 学号、姓名、操作人这类，给模型没有用。 */
     private val PRIVATE_KEYS = Regex("^(XH|XM|XSXM|SFZH|ZJHM|SJH|LXDH|EMAIL|CZR|CZRXM|CZIP|SHR|SHRXM|WID|CSRQ|STUDENTID|USERID|USERNAME)$", RegexOption.IGNORE_CASE)
 
-    private fun clean(raw: JsonObject): JsonObject = JsonObject(
-        raw.filter { (key, value) ->
-            !PRIVATE_KEYS.matches(key) && value !is JsonNull && (value as? JsonPrimitive)?.content?.isNotBlank() != false
-        },
-    )
+    /** 同一份隐私过滤也适用于课组的嵌套属性和课程明细数组。 */
+    private fun clean(raw: JsonElement): JsonElement = when (raw) {
+        is JsonObject -> JsonObject(
+            raw.filter { (key, value) ->
+                !PRIVATE_KEYS.matches(key) && value !is JsonNull && (value as? JsonPrimitive)?.content?.isNotBlank() != false
+            }.mapValues { clean(it.value) },
+        )
+        is JsonArray -> JsonArray(raw.map(::clean))
+        else -> raw
+    }
 
     private fun num(value: Double): JsonElement =
         if (value == kotlin.math.floor(value)) JsonPrimitive(value.toLong()) else JsonPrimitive(value)

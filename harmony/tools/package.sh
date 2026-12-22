@@ -4,6 +4,13 @@ cd "$(dirname "$0")/.."
 abi=${1:?expected arm64-v8a}
 case "$abi" in
     arm64-v8a) target=ohosArm64 ;;
+    x86_64)
+        if [[ ${DZHZ_SIMULATOR_PACKAGE:-false} != true ]]; then
+            echo 'x86_64 is reserved for the simulator-only package entry point' >&2
+            exit 2
+        fi
+        target=ohosX64
+        ;;
     *) exit 2 ;;
 esac
 publish="$PWD/build/artifacts/$abi"
@@ -39,7 +46,7 @@ app.write_text(json.dumps(info))
 profile = stage / 'entry/build-profile.json5'
 config = json.loads(profile.read_text())
 config['buildOption']['externalNativeOptions']['abiFilters'] = [abi]
-other = "x86_64"  # Exclude foreign libraries bundled in vendor dependencies.
+other = "arm64-v8a" if abi == "x86_64" else "x86_64"
 config["buildOption"]["nativeLib"] = {"filter":{"excludes":[f"**/{other}/*.so",f"{other}/*.so"]}}
 profile.write_text(json.dumps(config))
 PY
@@ -49,18 +56,23 @@ cp "$native/libkn.so" "$entry/libs/$abi/"
 cp "$native/libkn_api.h" "$entry/src/main/cpp/include/$abi/"
 resources="$entry/src/main/resources/rawfile/composeResources/xjtutoolbox.shared.designsystem.generated.resources"
 mkdir -p "$resources/drawable"
+cp "$stage/AppScope/resources/base/media/icon.svg" "$entry/src/main/resources/rawfile/schedule.svg"
 fonts=.deps/latex-fonts-katex-jvm.jar
 printf '%s  %s\n' 03283ea17e4d52fc4b78750c2afe8f4ed102965fcb6214736117de338a343e4c "$fonts" | sha256sum -c --status
 unzip -q "$fonts" 'composeResources/com.hrm.latex.fonts.katex.resources/font/*.ttf' -d "$entry/src/main/resources/rawfile"
 python3 -B tools/game_assets.py "$entry/src/main/resources/rawfile"
 cp ../shared/designsystem/src/jvmMain/composeResources/drawable/hero_forest.webp "$resources/drawable/"
+media="$stage/AppScope/resources/base/media"
+app_icon="$media/icon.svg"
 if [[ ${DZHZ_ARTWORK_AUTHORIZED:-false} == true ]]; then
     # Both desktop launch and the starting window reference $media:icon.
-    media="$stage/AppScope/resources/base/media"
-    rm -- "$media/icon.svg"
-    cp ../web/src/wasmJsMain/resources/icons/icon-512.png "$media/icon.png"
+    rm -- "$app_icon"
+    app_icon="$media/icon.png"
+    cp ../web/src/wasmJsMain/resources/icons/icon-512.png "$app_icon"
     cp ../shared/designsystem/src/jvmMain/composeResources/drawable/daizong_avatar.webp "$resources/drawable/"
 fi
+# Keep the same offline icon for Compose as the staged launcher, including the default SVG.
+cp "$app_icon" "$resources/drawable/app_icon"
 notice="$entry/src/main/resources/rawfile/NOTICE"
 mkdir -p "$notice"
 cp -R NOTICE/. "$notice/"

@@ -22,6 +22,23 @@ import com.xjtu.toolbox.util.todayOnCampus
 /** [OwnInbox] 的行为钉子。 */
 class OwnInboxTest {
 
+    @Test fun scheduleChangesAreDeduplicatedForTheExplicitOwnerAndOpenSchedule() {
+        val owner = "scheduleA${System.nanoTime()}"
+        val other = "scheduleB${System.nanoTime()}"
+        try {
+            val item = OwnInbox.scheduleChange("周二高数换教室")
+            repeat(2) { InboxStore.post(item, owner) }
+            val change = InboxStore.load(owner).messages.single()
+            assertEquals(InboxCategories.SCHEDULE, change.category)
+            assertEquals(AppRoute.Schedule.id, change.route)
+            assertEquals(item.body, change.body)
+            assertTrue(InboxStore.load(other).messages.isEmpty())
+        } finally {
+            InboxStore.clearAccount(owner)
+            InboxStore.clearAccount(other)
+        }
+    }
+
     /** 每一条提醒的 id 形状（见类 KDoc 第 1 条）。 */
     @Test
     fun everyIdKeepsItsExactShape() {

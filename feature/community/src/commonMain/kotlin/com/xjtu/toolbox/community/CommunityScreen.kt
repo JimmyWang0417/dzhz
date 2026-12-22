@@ -9,8 +9,12 @@ import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -31,10 +35,10 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import androidx.compose.ui.text.style.TextDecoration
-import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.ui.sensitive
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.markdown.LocalIssueRefs
-import io.ktor.client.network.sockets.SocketTimeoutException
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.xjtu.toolbox.platform.classifyNetworkFailure
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
@@ -65,13 +69,16 @@ private fun CommunityContent(
     onBack: () -> Unit,
     discussionNumber: Int?,
 ) {
-    val login by session.login.collectAsStateWithLifecycle()
+    val bound = session.viewer
+    val login = if (bound == null) {
+        session.login.collectAsStateWithLifecycle().value?.let { GithubViewer(it) }
+    } else bound.collectAsStateWithLifecycle().value
     // 登录 / 退出时两套界面淡入淡出地换
     Crossfade(targetState = login, animationSpec = tween(300), label = "communityLogin") { signedIn ->
         if (signedIn == null) {
             CommunityLoginScreen(session, deviceAuth, onBack)
         } else {
-            CommunityForum(session, signedIn, onBack, discussionNumber)
+            key(signedIn, discussionNumber) { CommunityForum(session, signedIn, onBack, discussionNumber) }
         }
     }
 }
@@ -81,22 +88,101 @@ private sealed interface ForumPage {
     val depth: Int
     data object Home : ForumPage { override val depth = 0 }
     data object Compose : ForumPage { override val depth = 1 }
-    data class Detail(val discussion: GithubDiscussion) : ForumPage { override val depth = 1 }
+    data class Detail(val discussion: GithubDiscussion, val fetched: Boolean) : ForumPage { override val depth = 1 }
 }
 
 /** 同一篇帖子的内容更新（点赞数之类）还是同一页：不重播转场、不换存档。 */
 private fun pageKey(page: ForumPage): String =
     if (page is ForumPage.Detail) "detail:${page.discussion.id}" else page.toString()
 
+/** 正文里本仓库的帖子链接走站内跳转。顶栏指定浏览器时直接交还平台。 */
+internal class CommunityPostLinks(
+    private val current: () -> Boolean,
+    private val external: (String) -> Unit,
+    private val follow: (Int, () -> Unit) -> Unit,
+) : androidx.compose.ui.platform.UriHandler {
+    fun openInBrowser(uri: String) {
+        if (current()) external(uri)
+    }
+
+    override fun openUri(uri: String) {
+        if (!current()) return
+        val number = discussionNumberOf(uri)
+        // 保留原链接里的评论锚点、查询参数和其他仓库地址。
+        if (number != null && uri == "${CommunityRepo.WEB_URL}/$number") {
+            follow(number) { openInBrowser(uri) }
+        } else openInBrowser(uri)
+    }
+}
+
+/** Only the discussion number and return destination survive restoration. Reload viewer-specific data. */
+internal class CommunityPosts(private var number: Int?, private var direct: Boolean = number != null) {
+    var open by mutableStateOf<GithubDiscussion?>(null)
+        private set
+    var fetched by mutableStateOf(false)
+        private set
+    private var pending: Any? = null
+
+    fun snapshot() = listOf(number ?: 0, if (direct) 1 else 0)
+
+    fun select(post: GithubDiscussion?) {
+        pending = null
+        number = post?.number
+        fetched = false
+        open = post
+        direct = false
+    }
+
+    suspend fun restore(fetch: suspend (Int) -> Result<GithubDiscussion>, failed: () -> Unit) {
+        val target = number ?: return
+        request(target, fetch) {
+            select(null)
+            failed()
+        }
+    }
+
+    suspend fun follow(from: String, target: Int, fetch: suspend (Int) -> Result<GithubDiscussion>, failed: () -> Unit) {
+        if (open?.id == from) request(target, fetch, failed)
+    }
+
+    private suspend fun request(target: Int, fetch: suspend (Int) -> Result<GithubDiscussion>, failed: () -> Unit) {
+        val ticket = Any()
+        pending = ticket
+        val result = fetch(target)
+        if (pending !== ticket) return
+        pending = null
+        // Switching GitHub accounts ends this page's request, not a reason to open a browser.
+        if (result.exceptionOrNull() is GithubSignedOutException) return
+        val post = result.getOrNull()
+        if (post == null || post.number != target) return failed()
+        number = target
+        fetched = true
+        open = post
+    }
+
+    fun close(id: String, exit: () -> Unit) {
+        if (open?.id != id) return
+        val leave = direct
+        select(null)
+        if (leave) exit()
+    }
+
+    companion object {
+        fun restored(saved: List<Int>) = CommunityPosts(saved[0].takeIf { it > 0 }, saved[1] == 1)
+        val saver = listSaver<CommunityPosts, Int>(save = { it.snapshot() }, restore = ::restored)
+    }
+}
+
 @Composable
 private fun CommunityForum(
     session: GithubSession,
-    signedIn: String,
+    owner: GithubViewer,
     onBack: () -> Unit,
     discussionNumber: Int?,
 ) {
-    val repo = session.repository
-    val vm: DiscussionsViewModel = viewModel(key = "community-$signedIn") {
+    val signedIn = owner.login
+    val repo = remember(session, owner) { session.repositoryFor(owner) }
+    val vm: DiscussionsViewModel = viewModel(key = "community-$signedIn:${owner.generation}") {
         // miuix-nav 的页面没有 SavedStateRegistryOwner，不能 createSavedStateHandle()（会直接崩），草稿只放内存
         DiscussionsViewModel(
             owner = CommunityRepo.OWNER,
@@ -106,7 +192,13 @@ private fun CommunityForum(
         )
     }
     val state by vm.state.collectAsStateWithLifecycle()
-    var open by remember { mutableStateOf<GithubDiscussion?>(null) }
+    val posts = rememberSaveable(saver = CommunityPosts.saver) { CommunityPosts(discussionNumber) }
+    val open = posts.open
+    suspend fun fetch(number: Int): Result<GithubDiscussion> {
+        if (!session.isCurrent(owner)) return Result.failure(GithubSignedOutException())
+        val result = repo.detail(CommunityRepo.OWNER, CommunityRepo.NAME, number)
+        return if (session.isCurrent(owner)) result else Result.failure(GithubSignedOutException())
+    }
     // 各页在 AnimatedContent 里，换页时会被销毁：页内 rememberSaveable 的状态（滚动位置、大标题折叠）按页存在这里，回来原样恢复
     val saved = rememberSaveableStateHolder()
     var accountDialog by remember { mutableStateOf(false) }
@@ -118,24 +210,14 @@ private fun CommunityForum(
     LaunchedEffect(refs, state.items) { refs.prefetch(state.items.map(GithubDiscussion::body)) }
     // 发帖成功直接进新帖
     LaunchedEffect(state.created) {
-        state.created?.let { open = it; vm.consumeCreated() }
+        state.created?.let { posts.select(it); vm.consumeCreated() }
     }
-    // 直达某帖：拉到详情就进；取不到就留在列表并说一声
-    LaunchedEffect(discussionNumber) {
-        val number = discussionNumber ?: return@LaunchedEffect
-        repo.detail(CommunityRepo.OWNER, CommunityRepo.NAME, number)
-            .onSuccess { open = it }
-            .onFailure { showBriefMessage("帖子加载失败，已打开社区列表") }
-    }
-    val closeDetail: () -> Unit = {
-        // 关掉的帖子不留状态，下次打开从头看
-        open?.let { saved.removeState(pageKey(ForumPage.Detail(it))) }
-        if (discussionNumber != null) onBack() else open = null
-        Unit
+    LaunchedEffect(posts) {
+        if (posts.open == null) posts.restore(::fetch) { showBriefMessage("帖子加载失败，已打开社区列表") }
     }
 
     val page: ForumPage = when {
-        open != null -> ForumPage.Detail(open!!)
+        open != null -> ForumPage.Detail(open, posts.fetched)
         state.composing -> ForumPage.Compose
         else -> ForumPage.Home
     }
@@ -155,24 +237,18 @@ private fun CommunityForum(
         saved.SaveableStateProvider(pageKey(shown)) {
         when (shown) {
             is ForumPage.Detail -> {
+                val closeDetail = {
+                    saved.removeState(pageKey(shown))
+                    posts.close(shown.discussion.id) { if (session.isCurrent(owner)) onBack() }
+                }
                 BackHandler(onBack = closeDetail)
                 val linkScope = androidx.compose.runtime.rememberCoroutineScope()
-                // 帖子里的 #编号：讨论留在 App 内，issue 和 PR 交给浏览器
-                val discussionUrl = "https://github.com/${CommunityRepo.OWNER}/${CommunityRepo.NAME}/discussions/"
-                val links = remember(uriHandler) {
-                    object : androidx.compose.ui.platform.UriHandler {
-                        override fun openUri(uri: String) {
-                            val number = uri.removePrefix(discussionUrl).takeIf { uri.startsWith(discussionUrl) }?.toIntOrNull()
-                            if (number == null) {
-                                uriHandler.openUri(uri)
-                            } else {
-                                linkScope.launch {
-                                    repo.detail(CommunityRepo.OWNER, CommunityRepo.NAME, number)
-                                        .onSuccess { open = it }
-                                        .onFailure { uriHandler.openUri(uri) }
-                                }
-                            }
-                        }
+                val links = remember(uriHandler, posts, shown.discussion.id, session, owner) {
+                    CommunityPostLinks(
+                        current = { posts.open?.id == shown.discussion.id && session.isCurrent(owner) },
+                        external = uriHandler::openUri,
+                    ) { number, fallback ->
+                        linkScope.launch { posts.follow(shown.discussion.id, number, ::fetch, fallback) }
                     }
                 }
                 androidx.compose.runtime.CompositionLocalProvider(
@@ -181,9 +257,14 @@ private fun CommunityForum(
                 ) {
                     DiscussionDetailScreen(
                         initial = shown.discussion,
+                        fetched = shown.fetched,
+                        viewer = owner,
                         repo = repo,
+                        current = { session.isCurrent(owner) },
                         onChanged = vm::replace,
-                        onDeleted = { vm.remove(shown.discussion.id); closeDetail() },
+                        onRemoved = vm::remove,
+                        onOpenInBrowser = links::openInBrowser,
+                        onDeleted = closeDetail,
                         onBack = closeDetail,
                     )
                 }
@@ -203,8 +284,8 @@ private fun CommunityForum(
                 onBack = onBack,
                 onRefresh = { vm.load(); vm.loadCategories() },
                 onLoadMore = { vm.load(more = true) },
-                onCreate = { vm.setComposing(true) },
-                onOpen = { open = it },
+                onCreate = { posts.select(null); vm.setComposing(true) },
+                onOpen = { posts.select(it) },
                 onToggleLike = vm::toggleLike,
                 onFilter = vm::selectFilter,
                 onSections = vm::selectSections,
@@ -213,7 +294,7 @@ private fun CommunityForum(
                 onSort = vm::selectSort,
                 onAuthor = vm::selectAuthor,
                 me = signedIn,
-                onAccount = { accountDialog = true },
+                onAccount = { posts.select(null); accountDialog = true },
             )
         }
         }
@@ -239,7 +320,7 @@ private fun CommunityForum(
                         text = "退出登录",
                         onClick = {
                             try {
-                                session.signOut()
+                                session.signOutIfCurrent(owner)
                                 accountDialog = false
                             } catch (_: IllegalStateException) {
                                 showBriefMessage("无法清除 GitHub 登录信息，请解锁设备后重试")
@@ -317,19 +398,8 @@ private fun CommunityLoginScreen(
                         color = colors.error,
                         style = MiuixTheme.textStyles.body2)
 
-                // 手机端：用户点了灰色链接，主动切到 token 登录
-                showManualToken && pending == null -> ManualTokenLogin(
-                    auth = auth,
-                    session = session,
-                    busy = busy,
-                    onBusyChange = { busy = it },
-                    onMessage = { message = it },
-                )
-
-                // 走不通设备码流程的端（Web）：同一个登录页多一条「粘贴 token」的路，
-                // 而不是在那一端另写一个登录界面 —— 用户看到的都是「社区 → 登录」。
-                // Web：平台本身不支持设备码，直接给 token 登录，不给取消
-                auth.supportsManualToken && pending == null -> ManualTokenLogin(
+                // Web 默认使用令牌，手机端由用户选择。
+                (showManualToken || auth.supportsManualToken) && pending == null -> ManualTokenLogin(
                     auth = auth,
                     session = session,
                     busy = busy,
@@ -395,24 +465,33 @@ private fun CommunityLoginScreen(
                 modifier = Modifier.clickable { uriHandler.openUri("https://github.com/signup") },)
 
             // 仅手机端：设备码 / token 两种方式互切，Web 端不显示
-            if (!auth.supportsManualToken && pending == null) {
-                val (label, onClick) = if (showManualToken) {
-                    "改用设备码登录" to { showManualToken = false }
-                } else {
-                    "手动输入token登录" to { showManualToken = true }
-                }
+            if (auth.isConfigured && !auth.supportsManualToken && pending == null) {
                 Text(
-                    text = label,
+                    text = if (showManualToken) "改用设备码登录" else "手动输入token登录",
                     style = MiuixTheme.textStyles.footnote1,
                     color = colors.onSurfaceVariantSummary,
-                    modifier = Modifier.clickable(onClick = onClick),
+                    modifier = Modifier.clickable(enabled = !busy) {
+                        if (!busy && authorization == null) {
+                            message = null
+                            showManualToken = !showManualToken
+                        }
+                    },
                 )
             }
         }
     }
 }
 
-/** 「粘贴 token」登录——只有 [GithubDeviceAuthRepository.supportsManualToken] 的端会走到（目前是 Web：浏览器直连 `github.com/login/device` 拿不到 CORS 头）。 */
+/** Never echo an exception message from a request containing a credential. */
+internal fun githubTokenFailure(error: Throwable): String = when {
+    error is GithubApiException && (error.rateLimited || error.statusCode == 429) ->
+        "GitHub 请求太频繁，请稍后重试。"
+    error is GithubApiException && error.statusCode == 401 -> "token 无效或已过期，请检查后重试。"
+    error is GithubApiException && error.statusCode == 403 -> "GitHub 拒绝了登录请求，请检查 token 权限。"
+    classifyNetworkFailure(error) != null -> "连不上 GitHub，检查网络后重试。"
+    else -> "GitHub 登录失败，请稍后重试。"
+}
+
 @Composable
 private fun ManualTokenLogin(
     auth: GithubDeviceAuthRepository,
@@ -428,7 +507,9 @@ private fun ManualTokenLogin(
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            "粘贴一个有 discussions 写权限的 GitHub token 登录，只存在这台设备的浏览器里。",
+            if (auth.supportsManualToken && !auth.isConfigured)
+                "粘贴有讨论区写权限的 GitHub token 登录。令牌会保存在当前浏览器中。"
+            else "粘贴有讨论区写权限的 GitHub token 登录。令牌会保存在本机的安全存储中。",
             style = MiuixTheme.textStyles.body2,
             color = colors.onSurfaceVariantSummary,
             textAlign = TextAlign.Center,
@@ -438,7 +519,10 @@ private fun ManualTokenLogin(
             onValueChange = { text = it },
             label = "GitHub token",
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            enabled = !busy,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth().sensitive(),
         )
         Button(
             onClick = {
@@ -462,14 +546,7 @@ private fun ManualTokenLogin(
                                 // 登录成功，session.login 变了，外层 Crossfade 会自动切界面
                                 onMessage(null)
                             },
-                            onFailure = { e ->
-                                onMessage(when {
-                                    classifyNetworkFailure(e) != null -> "连不上 GitHub，检查网络后重试。"
-                                    e.message?.contains("401") == true -> "token 无效或已过期，重新创建一个。"
-                                    e.message?.contains("403") == true -> "token 权限不足：需要 public_repo + write:discussion。"
-                                    else -> "登录失败：${e.message}"
-                                })
-                            }
+                            onFailure = { onMessage(githubTokenFailure(it)) },
                         )
                         onBusyChange(false)
                     }

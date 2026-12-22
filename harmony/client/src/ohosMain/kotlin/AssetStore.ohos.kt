@@ -18,24 +18,20 @@ actual fun wipeSecureStore(name: String) {
     secureKeyValueStore(name).clear()
 }
 
-private class AccountAssetStore(private val partition: AssetPartition) : KeyValueStore, AssetChunks.Storage {
+private class AccountAssetStore(private val partition: AssetPartition) : KeyValueStore {
     private val namespace = partition.prefix
     private val namespaceBytes = namespace.encodeToByteArray()
-    private val values = AssetChunks(this)
 
-    private fun assetName(key: String) = (namespace + key).encodeToByteArray()
-
-    // Only the selected store's fixed keys may reach Asset aliases or group labels.
-    private fun accountKey(key: String): String {
+    private fun entries(key: String): NativeAssetEntries {
         if (!partition.allows(key)) throw SecureStoreUnavailable("key", ASSET_INVALID_ARGUMENT.toInt())
-        return key
+        return NativeAssetEntries(partition, key)
     }
 
-    override fun getString(key: String): String? = checkData("query") { values.read(accountKey(key)) }
+    override fun getString(key: String): String? = checkData("query") { entries(key).read() }
 
     override fun putString(key: String, value: String?) {
         if (value == null) return remove(key)
-        checkData("write") { values.write(accountKey(key), value) }
+        checkData("write") { entries(key).write(value) }
     }
 
     override fun getBoolean(key: String, default: Boolean): Boolean {
@@ -45,8 +41,24 @@ private class AccountAssetStore(private val partition: AssetPartition) : KeyValu
 
     override fun putBoolean(key: String, value: Boolean) = putString(key, value.toString())
     override fun contains(key: String) = getString(key) != null
-    override fun remove(key: String) = values.remove(accountKey(key))
+    override fun remove(key: String) = entries(key).remove()
     override fun clear() = removeMatching(ASSET_TAG_DATA_LABEL_CRITICAL_1, namespaceBytes)
+
+    override fun getInt(key: String, default: Int): Int = unsupportedType()
+    override fun putInt(key: String, value: Int): Unit = unsupportedType()
+    override fun getStringSet(key: String): Set<String>? = unsupportedType()
+    override fun putStringSet(key: String, value: Set<String>): Unit = unsupportedType()
+
+    private fun unsupportedType(): Nothing =
+        throw UnsupportedOperationException("Account assets support strings and Booleans")
+}
+
+private class NativeAssetEntries(partition: AssetPartition, key: String) : AssetEntries(partition, key) {
+    private val namespace = partition.prefix
+    private val namespaceBytes = namespace.encodeToByteArray()
+    private fun assetName(key: String) = (namespace + key).encodeToByteArray()
+
+    override fun removeOwner(label: ByteArray) = removeMatching(ASSET_TAG_DATA_LABEL_CRITICAL_3, label)
 
     override fun readSecret(alias: String): ByteArray? = memScoped {
         val query = allocArray<Asset_Attr>(2)
@@ -73,7 +85,7 @@ private class AccountAssetStore(private val partition: AssetPartition) : KeyValu
     }
 
     override fun writeSecret(alias: String, secret: ByteArray, group: String?) = memScoped {
-        val count = if (group == null) 6 else 7
+        val count = (if (group == null) 6 else 7) + (if (ownerBytes == null) 0 else 1)
         val attrs = allocArray<Asset_Attr>(count)
         setBlob(attrs[0], ASSET_TAG_ALIAS, assetName(alias))
         setBlob(attrs[1], ASSET_TAG_SECRET, secret)
@@ -82,6 +94,7 @@ private class AccountAssetStore(private val partition: AssetPartition) : KeyValu
         attrs[4].setNumber(ASSET_TAG_SYNC_TYPE, ASSET_SYNC_TYPE_NEVER)
         attrs[5].setNumber(ASSET_TAG_CONFLICT_RESOLUTION, ASSET_CONFLICT_OVERWRITE)
         if (group != null) setBlob(attrs[6], ASSET_TAG_DATA_LABEL_CRITICAL_2, assetName(group))
+        if (ownerBytes != null) setBlob(attrs[count - 1], ASSET_TAG_DATA_LABEL_CRITICAL_3, ownerBytes)
         checkAssetResult("write", OH_Asset_Add(attrs, count.toUInt()).toUInt())
     }
 
@@ -89,21 +102,13 @@ private class AccountAssetStore(private val partition: AssetPartition) : KeyValu
 
     override fun removeGroup(group: String) =
         removeMatching(ASSET_TAG_DATA_LABEL_CRITICAL_2, assetName(group))
+}
 
-    private fun removeMatching(tag: UInt, bytes: ByteArray) = memScoped {
-        val query = alloc<Asset_Attr>()
-        setBlob(query, tag, bytes)
-        val code = OH_Asset_Remove(query.ptr, 1u).toUInt()
-        if (code != ASSET_NOT_FOUND) checkAssetResult("remove", code)
-    }
-
-    override fun getInt(key: String, default: Int): Int = unsupportedType()
-    override fun putInt(key: String, value: Int): Unit = unsupportedType()
-    override fun getStringSet(key: String): Set<String>? = unsupportedType()
-    override fun putStringSet(key: String, value: Set<String>): Unit = unsupportedType()
-
-    private fun unsupportedType(): Nothing =
-        throw UnsupportedOperationException("Account assets support strings and Booleans")
+private fun removeMatching(tag: UInt, bytes: ByteArray) = memScoped {
+    val query = alloc<Asset_Attr>()
+    setBlob(query, tag, bytes)
+    val code = OH_Asset_Remove(query.ptr, 1u).toUInt()
+    if (code != ASSET_NOT_FOUND) checkAssetResult("remove", code)
 }
 
 private fun MemScope.setBlob(attr: Asset_Attr, tag: UInt, bytes: ByteArray) {

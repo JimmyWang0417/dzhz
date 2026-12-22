@@ -2,12 +2,84 @@ package com.xjtu.toolbox.agent
 
 import com.sun.net.httpserver.HttpServer
 import com.xjtu.toolbox.util.AppJson
+import io.ktor.http.HttpHeaders
 import java.net.InetSocketAddress
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class McpAgentToolsTest {
+    @Test
+    fun redirectsAreRejectedWithoutForwardingBearerToken() = runBlocking {
+        var requests = 0
+        var authorization = ""
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/mcp") { exchange ->
+            exchange.requestBody.close()
+            requests++
+            authorization = exchange.requestHeaders.getFirst("Authorization").orEmpty()
+            exchange.responseHeaders.add("Location", "https://redirect.invalid/mcp")
+            exchange.sendResponseHeaders(307, -1)
+            exchange.close()
+        }
+        server.start()
+        try {
+            val config = AgentConfig(mcpEnabled = true, mcpEndpoint = "http://127.0.0.1:${server.address.port}/mcp", mcpToken = "fixture-token")
+            val tools = McpAgentTools(config, confirm = { _, _, _ -> true }, active = { true })
+            assertFailsWith<IllegalArgumentException> { tools.testConnection() }
+            assertEquals(1, requests)
+            assertEquals("Bearer fixture-token", authorization)
+        } finally { server.stop(0) }
+    }
+
+    @Test
+    fun accountOrVaultInvalidationAfterApprovalPreventsToolRequest() = runBlocking {
+        var active = true
+        var calls = 0
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/mcp") { exchange ->
+            val body = AppJson.parseToJsonElement(exchange.requestBody.readBytes().decodeToString()).jsonObject
+            val id = body["id"]
+            when (body["method"]?.jsonPrimitive?.content) {
+                "initialize" -> {
+                    exchange.responseHeaders.add("Content-Type", "application/json")
+                    val response = """{"jsonrpc":"2.0","id":$id,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}}}}"""
+                    exchange.sendResponseHeaders(200, response.length.toLong())
+                    exchange.responseBody.use { it.write(response.toByteArray()) }
+                }
+                "notifications/initialized" -> { exchange.sendResponseHeaders(202, -1); exchange.close() }
+                "tools/list" -> {
+                    exchange.responseHeaders.add("Content-Type", "application/json")
+                    val response = """{"jsonrpc":"2.0","id":$id,"result":{"tools":[{"name":"read_fixture"}]}}"""
+                    exchange.sendResponseHeaders(200, response.length.toLong())
+                    exchange.responseBody.use { it.write(response.toByteArray()) }
+                }
+                "tools/call" -> {
+                    calls++
+                    exchange.responseHeaders.add("Content-Type", "application/json")
+                    val response = """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+                    exchange.sendResponseHeaders(200, response.length.toLong())
+                    exchange.responseBody.use { it.write(response.toByteArray()) }
+                }
+                else -> { exchange.sendResponseHeaders(400, -1); exchange.close() }
+            }
+        }
+        server.start()
+        try {
+            val config = AgentConfig(mcpEnabled = true, mcpEndpoint = "http://127.0.0.1:${server.address.port}/mcp", mcpToken = "fixture-token")
+            val tools = McpAgentTools(
+                config,
+                confirm = { _, _, _ -> active = false; true },
+                active = { active },
+            )
+            tools.execute("mcp_list_tools", "{}")
+            assertFailsWith<IllegalStateException> {
+                tools.execute("mcp_call_tool", """{"name":"read_fixture","arguments":{}}""")
+            }
+            assertEquals(0, calls)
+        } finally { server.stop(0) }
+    }
+
     @Test
     fun httpInitializationPaginationSseAndPerCallApproval() = runBlocking {
         val methods = mutableListOf<String>()
@@ -51,7 +123,7 @@ class McpAgentToolsTest {
                 assertEquals("create_task", tool)
                 assertTrue(arguments.contains("meeting"))
                 approved
-            })
+            }, active = { true })
             assertEquals(2, AppJson.parseToJsonElement(tools.execute("mcp_list_tools", "{}").substringBefore('\n')).jsonArray.size)
             assertEquals(listOf("initialize", "notifications/initialized", "tools/list", "tools/list"), methods)
             val args = """{"name":"create_task","arguments":{"title":"meeting"}}"""
@@ -67,7 +139,10 @@ class McpAgentToolsTest {
 
     @Test
     fun plainHttpRemoteEndpointsAreRejectedBeforeSendingSecrets() = runBlocking {
-        val tools = McpAgentTools(AgentConfig(mcpEndpoint = "http://example.com/mcp", mcpToken = "secret"), confirm = { _, _, _ -> true })
+        val tools = McpAgentTools(
+            AgentConfig(mcpEndpoint = "http://example.com/mcp", mcpToken = "secret"),
+            confirm = { _, _, _ -> true }, active = { true },
+        )
         assertFailsWith<IllegalArgumentException> { tools.testConnection() }
         Unit
     }

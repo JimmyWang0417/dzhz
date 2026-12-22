@@ -118,6 +118,8 @@ class DiscussionsViewModel(
     private val mutable = MutableStateFlow(restoreDraft())
     val state = mutable.asStateFlow()
     private var loadJob: Job? = null
+    /** Only edits received since the current page request started. null marks removal. */
+    private val duringLoad = mutableMapOf<String, GithubDiscussion?>()
     private var categoriesJob: Job? = null
     private var createJob: Job? = null
     /** 正在提交点赞请求的帖子 ID，避免连点造成并发翻转。 */
@@ -188,16 +190,22 @@ class DiscussionsViewModel(
         val current = mutable.value
         if (current.loading || (more && current.nextCursor == null)) return
         val cursor = if (more) current.nextCursor else null
+        duringLoad.clear()
         mutable.update { it.copy(loading = true, loadError = false) }
         loadJob = viewModelScope.launch {
             val result = repository.list(owner, name, cursor, current.listQuery())
             if (!isActive) return@launch
             result.fold(onSuccess = { page ->
+                val incoming = page.items.mapNotNull { item ->
+                    if (item.id !in duringLoad) item
+                    else duringLoad[item.id]?.copy(pinned = item.pinned)
+                }
                 mutable.update { it.copy(loading = false, repositoryId = page.repositoryId,
                     viewerPermission = page.viewerPermission ?: it.viewerPermission,
-                    items = (if (more) it.items + page.items else page.items).distinctBy(GithubDiscussion::id),
+                    items = (if (more) it.items + incoming else incoming).distinctBy(GithubDiscussion::id),
                     nextCursor = page.nextCursor?.takeUnless { next -> next == cursor }) }
             }, onFailure = { mutable.update { it.copy(loading = false, loadError = true) } })
+            duringLoad.clear()
         }
     }
 
@@ -242,11 +250,14 @@ class DiscussionsViewModel(
 
     /** 帖子被删了：从列表里拿掉。 */
     fun remove(id: String) {
+        if (mutable.value.loading) duringLoad[id] = null
         mutable.update { state -> state.copy(items = state.items.filterNot { it.id == id }) }
     }
 
     /** 详情页里点赞、回复、编辑后，把最新的帖子写回列表。 */
     fun replace(discussion: GithubDiscussion) {
+        if (!mutable.value.admits(discussion)) return remove(discussion.id)
+        if (mutable.value.loading) duringLoad[discussion.id] = discussion
         // 详情接口不提供置顶状态，由列表接口决定帖子所在的分组。
         mutable.update { state ->
             state.copy(items = state.items.map { item ->
@@ -264,20 +275,13 @@ class DiscussionsViewModel(
         val previous = target.reactions
         val optimistic = previous.toggled(LIKE)
         reactingIds += discussionId
-        mutable.update { state ->
-            state.copy(items = state.items.map { item ->
-                if (item.id == discussionId) item.copy(reactions = optimistic) else item
-            })
-        }
+        replace(target.copy(reactions = optimistic))
         viewModelScope.launch {
             try {
                 val result = repository.react(discussionId, LIKE, add)
-                if (result.isFailure) {
-                    mutable.update { state ->
-                        state.copy(items = state.items.map { item ->
-                            if (item.id == discussionId) item.copy(reactions = previous) else item
-                        })
-                    }
+                if (result.isFailure && isActive) {
+                    val item = mutable.value.items.firstOrNull { it.id == discussionId }
+                    if (item != null && item.reactions == optimistic) replace(item.copy(reactions = previous))
                 }
             } finally {
                 reactingIds -= discussionId
@@ -312,7 +316,7 @@ class DiscussionsViewModel(
         saveDraft()
     }
 
-    fun create() {
+    fun create(attachment: CommunityDeviceAttachment? = null) {
         val current = mutable.value
         if (current.submitting) return
         val repositoryId = current.repositoryId ?: return
@@ -322,8 +326,9 @@ class DiscussionsViewModel(
             mutable.update { it.copy(submitError = true, submitMessage = if (denied) "该分类仅管理员可发帖" else null) }; return
         }
         mutable.update { it.copy(submitting = true, submitError = false, submitMessage = null) }
+        val body = attachment?.forPublication(category.id, current.body) ?: current.body
         createJob = viewModelScope.launch {
-            val result = repository.create(repositoryId, category.id, current.title, current.body)
+            val result = repository.create(repositoryId, category.id, current.title, body)
             if (!isActive) return@launch
             result.fold(onSuccess = { created ->
                 mutable.update { state ->

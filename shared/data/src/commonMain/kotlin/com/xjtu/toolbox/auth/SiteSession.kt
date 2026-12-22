@@ -146,7 +146,7 @@ abstract class SiteSession(
 
     /**
      * 上次「确认会话有效」的时刻（登录成功 / validate 通过）。
-     * [VALIDATE_TTL_MS] 内的 ensureLogin 直接复用，不再重复探活。
+     * [isRecentSiteValidation] 窗口内的 ensureLogin 直接复用，不再重复探活。
      *
      * 为什么安全：探活只是**乐观预检**，不是安全边界——真正的兜底是 [executeWithReAuth]，
      * 它按响应判定认证失效并自动重登+重放。TTL 内会话若已失效，代价是一次重放，
@@ -205,9 +205,9 @@ abstract class SiteSession(
     /** 为业务请求注入本站 header（默认不注入）。 */
     open fun decorateRequest(builder: Request.Builder): Request.Builder = builder
 
-    /** 判断响应是否表示认证失效（401 / CAS 登录页 / Safety Verify）。子类可根据业务返回格式重写。 */
+    /** 判断响应是否表示认证失效（401、403 / CAS 登录页 / Safety Verify）。子类可根据业务返回格式重写。 */
     open fun isAuthFailureResponse(response: Response, bodyPreview: String?): Boolean {
-        if (response.code == 401 || response.code == 403) return true
+        if (CasLoginPages.isAuthStatus(response.code)) return true
         if (XJTULogin.isCasLoginUrl(response.request.url) || WebVpnUtil.isLoginLanding(response.request.url)) return true
         if (bodyPreview != null) return XJTULogin.isAuthFailureResponse(bodyPreview)
         return false
@@ -432,7 +432,7 @@ abstract class SiteSession(
     /** 会话是否处于「近期确认有效」窗口内。 */
     private fun isFresh(): Boolean {
         val age = elapsedRealtimeMs() - lastValidatedAt
-        return age in 0 until VALIDATE_TTL_MS
+        return isRecentSiteValidation(age)
     }
 
     /** 本站点会话已失效：清内存状态、删掉当前 backend 下的快照，不动共享 cookies。 */
@@ -754,12 +754,6 @@ abstract class SiteSession(
         private const val TAG = "SiteSession"
         /** 整份缓冲的上限：比这大的文本（声明了长度的）照旧流式交出。 */
         private const val MAX_BUFFERED_BODY = 8L * 1024 * 1024
-
-        /**
-         * 会话新鲜度窗口。窗口内跳过探活往返；失效由 [executeWithReAuth] 兜底自愈。
-         * 预热（[SessionManager.warmUp]）在冷启动、回前台时把常用站点确认进这个窗口。
-         */
-        private const val VALIDATE_TTL_MS = 5 * 60_000L
     }
 }
 

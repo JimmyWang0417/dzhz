@@ -4,7 +4,7 @@ import com.xjtu.toolbox.platform.KeyValueStore
 import kotlinx.coroutines.CancellationException
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.toLocalDateTime
+import kotlinx.datetime.LocalDateTime
 import kotlinx.serialization.Serializable
 
 /**
@@ -68,13 +68,31 @@ data class ProjectStory(
 /** 同一份公开项目统计地址，设备宿主只提供请求。 */
 internal const val STORY_URL = "https://dl.dzhz.top/project_story.json"
 
+/** 在进入缓存或交给界面之前校验整份数据。旧快照的 born 可能只有日期。 */
+internal fun parseProjectStory(text: String?): ProjectStory? {
+    if (text == null) return null
+    return try {
+        AppJson.decodeFromString<ProjectStory>(text).also { story ->
+            LocalDate.parse(story.date)
+            LocalDate.parse(story.born.take(10))
+            if (story.born.length > 10) LocalDateTime.parse(story.born)
+            story.releases.forEach { LocalDate.parse(it.d) }
+            story.stars.forEach { LocalDate.parse(it) }
+            story.firstIssue?.let { LocalDate.parse(it.date) }
+            // 生成脚本只为首个 issue 提供日期，热门 issue 可以省略。
+            story.hottestIssue?.date?.takeIf { it.isNotEmpty() }?.let { LocalDate.parse(it) }
+        }
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+}
+
 /** 线上、上次缓存与源码快照中选择最新的有效数据。 */
 internal suspend fun resolveProjectStory(
     store: KeyValueStore,
     refresh: Boolean,
     fetch: suspend (String) -> String?,
 ): ProjectStory? {
-    fun parse(text: String?) = text?.let { runCatching { AppJson.decodeFromString<ProjectStory>(it) }.getOrNull() }
     val online = if (refresh) try {
         fetch(STORY_URL)
     } catch (cancelled: CancellationException) {
@@ -82,7 +100,10 @@ internal suspend fun resolveProjectStory(
     } catch (_: Exception) {
         null
     } else null
-    val current = parse(online)
-    if (current != null) store.putString("json", online)
-    return listOfNotNull(current, parse(store.getString("json")), parse(PROJECT_STORY_SNAPSHOT)).maxByOrNull { it.date }
+    val current = parseProjectStory(online)
+    val cached = parseProjectStory(store.getString("json"))
+    val bundled = parseProjectStory(PROJECT_STORY_SNAPSHOT)
+    val latest = listOfNotNull(current, cached, bundled).maxByOrNull { LocalDate.parse(it.date) }
+    if (current != null && latest === current) store.putString("json", online)
+    return latest
 }

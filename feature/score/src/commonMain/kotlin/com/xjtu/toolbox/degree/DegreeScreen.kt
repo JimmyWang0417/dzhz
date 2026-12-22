@@ -295,7 +295,7 @@ private fun HeroCore(p: DegreeProgress, headline: String, onChoose: () -> Unit, 
     }
     SegmentBar(p.counted, pending, p.required, height = 10.dp)
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Legend(cs.primary, "已修 ${credits(p.counted)}")
+        Legend(cs.primary, "计入方案 ${credits(p.counted)}")
         if (pending > 0) Legend(cs.primary.copy(alpha = 0.35f), "在修 ${credits(pending)}")
         if (remaining > 0) Legend(cs.onSurface.copy(alpha = 0.12f), "还差 ${credits(remaining)}")
     }
@@ -525,7 +525,11 @@ private fun RootCard(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(node.name, style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
                     Text(
-                        (if (node.required > 0) "已修 ${credits(node.counted)} / 要求 ${credits(node.required)} 学分" else "已修 ${credits(node.earned)} 学分") +
+                        (when {
+                            node.earned > node.counted -> "本组已修 ${credits(node.earned)} · 封顶后 ${credits(node.counted)} 学分"
+                            node.required > 0 -> "已修 ${credits(node.counted)} / 要求 ${credits(node.required)} 学分"
+                            else -> "已修 ${credits(node.earned)} 学分"
+                        }) +
                             node.pendingCredits.takeIf { it > 0 }?.let { " · 在修 ${credits(it)}" }.orEmpty(),
                         style = MiuixTheme.textStyles.footnote1,
                         color = cs.onSurfaceVariantSummary,

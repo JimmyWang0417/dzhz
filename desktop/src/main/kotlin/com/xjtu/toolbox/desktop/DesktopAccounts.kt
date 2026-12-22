@@ -141,6 +141,7 @@ internal class DesktopAccounts(
 
     private suspend fun removeKnownAccount(accountId: String, deleteCache: Boolean): Boolean {
         if (deleteCache) {
+            com.xjtu.toolbox.notification.CommunityWatch().clearAccount(accountId)
             InboxStore.clearAccount(accountId)
             val quarantined = File(keyValueStoreRoot(), "${InboxStore.accountStoreName(accountId)}.properties.corrupt")
             Files.deleteIfExists(quarantined.toPath())

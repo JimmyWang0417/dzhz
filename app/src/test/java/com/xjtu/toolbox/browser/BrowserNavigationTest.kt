@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.browser
 
+import com.xjtu.toolbox.fitness.SportsRunWeb
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -80,6 +81,27 @@ class BrowserNavigationTest {
             "https://reservation.xjtu.edu.cn/h5/pages/index/homeCenter?serviceId=1",
             "https://www.example.com/castle/blog?code=promo",
         ).forEach { assertFalse(it, isAuthHop(it)) }
+    }
+
+    @Test fun controlledRunNavigationRequiresTheActiveAccountAndExactHttpsOrigin() {
+        var current = true
+        val policy = BrowserSitePolicy(allowsNavigation = SportsRunWeb::allows, active = { current })
+        val origin = SportsRunWeb.ORIGIN
+        assertTrue(policy.permits("$origin:443/#/pages/run/index"))
+        for (url in listOf("$origin:8443/", "http://${SportsRunWeb.HOST}/", "$origin.example.org/",
+            "https://webvpn.xjtu.edu.cn/login", "intent://open", "https://user@${SportsRunWeb.HOST}/")) {
+            assertFalse(url, policy.permits(url))
+        }
+        current = false
+        assertFalse(policy.permits("$origin/"))
+    }
+
+    @Test fun sportsWebEntryCannotForwardItsFragmentCredentials() {
+        val entry = SportsRunWeb.entry(mapOf(
+            "uid" to "test", "token" to "test&secret", "school_id" to "school", "term_id" to "term",
+            "student_num" to "student", "card_id" to "card", "user_type" to "2",
+        ))
+        assertEquals(entry.substringBefore('?'), browserActionUrl(entry))
     }
 
     @Test fun sportsActionLinksNeverForwardLaunchCredentials() {

@@ -138,14 +138,15 @@ fun SettingsScreen(
     val showScheduleSource = scheduleOptions.isNotEmpty()
     val showScheduleAttendance = SettingsRow.SCHEDULE_ATTENDANCE in honoredRows
     val launcherShortcuts = host.launcherShortcutPreference
-    val transitionPreference = host.transitionPreference
+    val sharedViewKitProtocol = host.sharedViewKitProtocol
 
-    var navBarStyle by remember { mutableStateOf(store.navBarStyle) }
-    var reducedEffects by remember { mutableStateOf(store.reducedEffects) }
-    var darkMode by remember { mutableStateOf(store.darkMode) }
-    var browserFollowDark by remember { mutableStateOf(store.browserFollowDark) }
+    val appearanceRevision = host.appearanceRevision
+    var navBarStyle by remember(appearanceRevision) { mutableStateOf(store.navBarStyle) }
+    var reducedEffects by remember(appearanceRevision) { mutableStateOf(store.reducedEffects) }
+    var darkMode by remember(appearanceRevision) { mutableStateOf(store.darkMode) }
+    var browserFollowDark by remember(appearanceRevision) { mutableStateOf(store.browserFollowDark) }
     var colorFromHomeWallpaper by remember { mutableStateOf(store.colorFromHomeWallpaper) }
-    var dynamicColor by remember { mutableStateOf(store.dynamicColor) }
+    var dynamicColor by remember(appearanceRevision) { mutableStateOf(store.dynamicColor) }
     var customColorEnabled by remember { mutableStateOf(store.customColorEnabled) }
     // 浅色 / 深色各存一份自选色，弹窗里分别设置
     var customLightHex by remember { mutableStateOf(store.customColorHex(dark = false)) }
@@ -154,15 +155,15 @@ fun SettingsScreen(
     var showHomeHeroDialog by remember { mutableStateOf(false) }
     val accountType = host.accountType
     val barRules = host.bottomBarRules
-    var bottomTabs by remember { mutableStateOf(BottomBarTabs.barIds(store.bottomBar, accountType, barRules)) }
-    var defaultTab by remember { mutableStateOf(BottomBarTabs.defaultTab(store.defaultTab, bottomTabs)) }
+    var bottomTabs by remember(appearanceRevision, accountType, barRules) { mutableStateOf(BottomBarTabs.barIds(store.bottomBar, accountType, barRules)) }
+    var defaultTab by remember(appearanceRevision, accountType, barRules) { mutableStateOf(BottomBarTabs.defaultTab(store.defaultTab, bottomTabs)) }
     var showBottomBarDialog by remember { mutableStateOf(false) }
     var networkMode by remember { mutableStateOf(store.networkMode) }
     var allSitesViaWebVpn by remember { mutableStateOf(store.allSitesViaWebVpn) }
-    var showQuickActionsOn by remember { mutableStateOf(store.showQuickActions) }
-    var channelBannerOn by remember { mutableStateOf(store.showChannelBanner) }
-    var attendanceBadge by remember { mutableStateOf(store.scheduleAttendanceBadge) }
-    var openWeekView by remember { mutableStateOf(store.scheduleOpenWeekView) }
+    var showQuickActionsOn by remember(appearanceRevision) { mutableStateOf(store.showQuickActions) }
+    var channelBannerOn by remember(appearanceRevision) { mutableStateOf(store.showChannelBanner) }
+    var attendanceBadge by remember(appearanceRevision) { mutableStateOf(store.scheduleAttendanceBadge) }
+    var openWeekView by remember(appearanceRevision) { mutableStateOf(store.scheduleOpenWeekView) }
     var scheduleSource by remember { mutableStateOf(store.scheduleSource) }
     // 二级页：NO_PAGE、CREDITS_PAGE 或 groups 下标
     var page by rememberSaveable { mutableIntStateOf(NO_PAGE) }
@@ -242,7 +243,7 @@ fun SettingsScreen(
 
     // 外观一页分三段：主题（全局配色与质感）→ 首页 → 底栏
     val appearanceGroup: @Composable () -> Unit = {
-        val themeRows = showDarkMode || showDynamicColor || showNavStyle || showChannelBanner || transitionPreference != null
+        val themeRows = showDarkMode || showDynamicColor || showNavStyle || showChannelBanner || sharedViewKitProtocol != null
         if (themeRows) SmallTitle("主题")
         if (themeRows) SettingsCard {
             if (showDarkMode) {
@@ -349,7 +350,7 @@ fun SettingsScreen(
                     )
                 }
             }
-            transitionPreference?.invoke()
+            sharedViewKitProtocol?.let { SeamlessPreference(store, it) }
             if (showChannelBanner) {
                     SwitchPreference(
                         title = "频道 Badge",
@@ -429,7 +430,7 @@ fun SettingsScreen(
             SmallTitle("通用")
             SettingsCard {
                 // 触感开关自带偏好存储，不经 SettingsStore
-                if (showHaptics) HapticsSettingItem()
+                if (showHaptics) androidx.compose.runtime.key(appearanceRevision) { HapticsSettingItem() }
                 if (showNetworkMode) {
                     AppDropdownPreference(
                         title = "连接模式",

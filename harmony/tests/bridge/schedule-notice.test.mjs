@@ -19,7 +19,7 @@ const notice = {
 }
 const context = { abilityInfo: { bundleName: 'fixture.app', moduleName: 'entry', name: 'EntryAbility' } }
 
-function setup({ version = 23, allowed = true, clock = () => now, getAgent, publish, liveViewManager } = {}) {
+function setup({ version = 23, allowed = true, clock = () => now, screenOn = () => false, getAgent, publish, liveViewManager } = {}) {
   let asked = 0
   const messages = [], cancels = [], wants = []
   const manager = {
@@ -32,6 +32,7 @@ function setup({ version = 23, allowed = true, clock = () => now, getAgent, publ
   }
   const binder = runInNewContext(script, {
     notificationManager: manager,
+    power: { isActive: screenOn },
     liveViewManager,
     deviceInfo: { sdkApiVersion: version },
     wantAgent: {
@@ -72,6 +73,27 @@ test('publishing never requests permission and prompts only via the original ena
   assert.equal(await host.binder.request(context), 'enabled')
   assert.equal(await host.binder.request(context), 'enabled')
   assert.equal(host.asks(), 1)
+})
+
+test('dismissing a countdown prompt permits retry and leaves text notification results unchanged', async () => {
+  const host = setup({ allowed: false })
+  const ask = host.manager.requestEnableNotification
+  host.manager.requestEnableNotification = async () => { throw Error('dismissed') }
+  assert.equal(await host.binder.request(context), '')
+  assert.equal(await host.binder.request(context, false), 'disabled')
+  host.manager.requestEnableNotification = ask
+  assert.equal(await host.binder.request(context), 'enabled')
+  assert.equal(host.asks(), 1)
+})
+
+test('settings return checks actual access in both directions without another prompt', async () => {
+  const host = setup({ allowed: false })
+  let granted = false
+  host.manager.isNotificationEnabled = async () => granted
+  host.manager.openNotificationSettingsWithResult = async () => { granted = !granted }
+  assert.equal(await host.binder.settings(context), 'enabled')
+  assert.equal(await host.binder.settings(context), 'disabled')
+  assert.equal(host.asks(), 0)
 })
 
 test('publishes one ordinary silent notification with private lock-screen flags and the shared route', async () => {
@@ -193,10 +215,17 @@ test('text action rejects external URLs and stops after account teardown', async
   assert.equal(host.messages.length, 0)
 })
 
-const course = { ...notice, courseCountdown: true, targetAt: now + 60000, expiresAt: now + 60000 }
+const course = {
+  ...notice,
+  courseCountdown: true,
+  targetAt: now + 60000,
+  expiresAt: now + 600000,
+  countdownPresetTitle: '课程进行中',
+  countdownPresetContent: '距结束',
+}
 function live() {
   return {
-    CapsuleType: { CAPSULE_TYPE_TIMER: 1 }, active: undefined, calls: [],
+    LayoutType: { LAYOUT_TYPE_DEFAULT: -1 }, CapsuleType: { CAPSULE_TYPE_TIMER: 1 }, active: undefined, calls: [],
     async isLiveViewEnabled() { return true },
     async getActiveLiveView() { return this.active },
     async startLiveView(view) { this.calls.push('start'); this.active = view; return {resultCode: 0} },
@@ -207,15 +236,47 @@ function live() {
 test('course timer is anonymous, updates in place and stops on cancellation', async () => {
   const api = live()
   const host = setup({version: 24, liveViewManager: api})
+  host.manager.cancel = async current => {
+    if (api.active?.id === current) api.active = undefined
+  }
   await host.publish(course)
+  assert.equal(api.active.liveViewData.primary.layoutData.layoutType, -1)
+  assert.equal(api.active.liveViewData.primary.content[0].text, '距开始')
+  assert.equal(api.active.liveViewData.primary.aliveTime, 600)
+  assert.equal(api.active.liveViewData.capsule.icon, 'schedule.svg')
+  assert.equal(api.active.liveViewData.capsule.time, 60000)
+  assert.equal(api.active.timer.time, 60000)
+  assert.equal(api.active.timer.isCountdown, true)
+  assert.equal(api.active.timer.capsuleCountdownPreset.presetTitle, '课程进行中')
+  assert.equal(api.active.timer.capsuleCountdownPreset.presetContent, '距结束')
+  assert.equal(api.active.liveViewData.capsule.capsuleCountdownPreset, undefined)
+  assert.match(api.active.liveViewData.capsule.backgroundColor, /^#[0-9A-F]{8}$/)
   assert.equal(api.active.event, 'SCHEDULE')
-  assert.equal(api.active.liveViewData.primary.aliveTime, 60)
   assert.doesNotMatch(JSON.stringify(api.active), /合成|地点/)
-  await host.publish({...course, targetAt: now + 30000})
-  assert.equal(api.active.liveViewData.capsule.time, 30000)
+  await host.publish({
+    ...course,
+    title: '正在进行课程',
+    countdownLabel: '距结束',
+    targetAt: course.expiresAt,
+    countdownPresetTitle: null,
+    countdownPresetContent: null,
+  })
+  assert.equal(api.active.liveViewData.capsule.time, course.expiresAt - now)
+  assert.equal(api.active.liveViewData.capsule.content, '距结束')
+  assert.equal(api.active.timer.time, course.expiresAt - now)
+  assert.equal(api.active.timer.capsuleCountdownPreset, undefined)
+  assert.equal(api.active.liveViewData.capsule.capsuleCountdownPreset, undefined)
+  assert.equal(api.active.liveViewData.primary.aliveTime, 600)
   await host.binder.cancel(String(id))
   assert.deepEqual(api.calls, ['start', 'update', 'stop'])
   assert.equal(host.messages.length, 0)
+})
+test('course live view falls back when system lifetime cannot reach course expiry', async () => {
+  const api = live()
+  const host = setup({version: 24, liveViewManager: api})
+  await host.publish({ ...course, expiresAt: now + 28801000 })
+  assert.deepEqual(api.calls, [])
+  assert.equal(host.messages.length, 1)
 })
 test('missing entitlement falls back to an ordinary private notice', async () => {
   const api = live()
@@ -232,12 +293,62 @@ test('late timer on account change is withdrawn without fallback', async () => {
   assert.equal(host.messages.length, 0)
 })
 
-test('silence is scoped to the requested notification and does not affect the next alert', async () => {
-  const host = setup()
-  for (const quiet of [true, false]) {
-    await host.binder.publishText(context, '3101', JSON.stringify({...textNotice, quiet}), () => true)
+test('bulletins are silenced only while the quiet window is current and the screen is off', async () => {
+  let screenOn = true
+  let time = now
+  const host = setup({ clock: () => time, screenOn: () => screenOn })
+  const quietUntil = now + 1000
+  const publish = input => host.binder.publishText(context, '3101', JSON.stringify(input), () => true)
+  await publish({...textNotice, quietUntil})
+  screenOn = false
+  await publish({...textNotice, quietUntil})
+  await publish(textNotice)
+  time = quietUntil
+  await publish({...textNotice, quietUntil})
+  assert.equal(host.messages[0].notificationFlags, undefined)
+  assert.equal(host.messages[1].notificationFlags.soundEnabled, 2)
+  assert.equal(host.messages[1].notificationFlags.vibrationEnabled, 2)
+  assert.equal(host.messages[1].notificationFlags.bannerEnabled, 2)
+  assert.equal(host.messages[2].notificationFlags, undefined)
+  assert.equal(host.messages[3].notificationFlags, undefined)
+})
+
+test('a failed screen state read or unsupported flags leave the bulletin audible', async () => {
+  for (const host of [setup({version: 22}), setup({screenOn: () => { throw new Error('unavailable') }})]) {
+    const body = JSON.stringify({...textNotice, quietUntil: now + 1000})
+    await host.binder.publishText(context, '3101', body, () => true)
+    assert.equal(host.messages[0].notificationFlags, undefined)
   }
-  assert.equal(host.messages[0].notificationFlags.soundEnabled, 2)
-  assert.equal(host.messages[0].notificationFlags.vibrationEnabled, 2)
-  assert.equal(host.messages[1].notificationFlags, undefined)
+})
+
+test('one destination reminders need no secondary action, partial actions are rejected', async () => {
+  const host = setup()
+  const plain = { title: '新消息', detail: '摘要', expandedText: '正文', clickUri: 'xjtu://score' }
+  const send = value => host.binder.publishText(context, '3102', JSON.stringify(value), () => true)
+  await send(plain)
+  assert.equal(host.wants.length, 1)
+  assert.equal(host.messages[0].actionButtons, undefined)
+  await assert.rejects(send({ ...plain, actionUri: 'xjtu://score' }))
+  await assert.rejects(send({ ...plain, actionLabel: '更多' }))
+  assert.equal(host.messages.length, 1)
+})
+
+test('replacement of one grouped notice gets a distinct click identity', async () => {
+  const host = setup()
+  const send = token => host.binder.publishText(context, '3104', JSON.stringify({
+    title: '学堂公告', detail: '新公告', expandedText: '新公告', clickUri: `xjtu://lms?handoff=${token}`,
+  }), () => true)
+  await send('00000000-0000-0000-0000-000000000001')
+  await send('00000000-0000-0000-0000-000000000002')
+  assert.notEqual(host.wants[0].requestCode, host.wants[1].requestCode)
+  assert.equal(host.messages[0].id, host.messages[1].id)
+})
+
+test('cancellation during publication retracts before a replacement with the same ID', async () => {
+  let active = true
+  const host = setup({ publish: async () => { active = false } })
+  await host.binder.publishTextFor(context.abilityInfo, '3103', JSON.stringify(textNotice), () => active)
+  assert.deepEqual(host.cancels, [3103])
+  await host.binder.publishTextFor(context.abilityInfo, '3103', JSON.stringify(textNotice), () => true, async () => false)
+  assert.deepEqual(host.cancels, [3103, 3103])
 })

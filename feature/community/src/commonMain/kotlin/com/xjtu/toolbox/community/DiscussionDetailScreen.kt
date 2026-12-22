@@ -59,7 +59,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.ui.platform.LocalUriHandler
 import com.xjtu.toolbox.platform.rememberShareLink
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -95,22 +94,26 @@ sealed interface EditorTarget {
 @Composable
 fun DiscussionDetailScreen(
     initial: GithubDiscussion,
+    fetched: Boolean,
+    viewer: GithubViewer,
     repo: GithubDiscussionsRepository,
+    current: () -> Boolean,
     onChanged: (GithubDiscussion) -> Unit,
+    onRemoved: (String) -> Unit,
     onDeleted: () -> Unit,
+    onOpenInBrowser: (String) -> Unit,
     onBack: () -> Unit,
 ) {
-    val uriHandler = LocalUriHandler.current
     // 系统分享面板（Android = ACTION_SEND，见 platform/Share.kt）；这里不再需要 Context
     val share = rememberShareLink()
-    val vm: DiscussionDetailViewModel = viewModel(key = "discussion-${initial.id}") { DiscussionDetailViewModel(initial, repo) }
+    val vm: DiscussionDetailViewModel = viewModel(key = "discussion-${viewer.login}:${viewer.generation}:${initial.id}") {
+        DiscussionDetailViewModel(initial, repo, current, onChanged, onRemoved, fetched)
+    }
     val discussion = vm.discussion
     val loader = vm.loader
     val comments by loader.state.collectAsStateWithLifecycle()
-    LaunchedEffect(vm) { vm.onShown() }
-    LaunchedEffect(vm) { vm.deleted.collect { onDeleted() } }
-    // 点赞、回复、编辑后把最新的帖子写回列表
-    LaunchedEffect(discussion) { onChanged(discussion) }
+    LaunchedEffect(vm, initial) { vm.onShown(initial, fetched) }
+    LaunchedEffect(vm) { vm.deleted.collect { if (current()) onDeleted() } }
 
     var refreshing by remember { mutableStateOf(false) }
     var editor by remember { mutableStateOf<EditorTarget?>(null) }
@@ -133,7 +136,7 @@ fun DiscussionDetailScreen(
     // 楼层和楼中楼共用的「…」菜单
     fun commentMenu(comment: GithubDiscussionComment) = buildList {
         add(MenuAction("引用回复") { editor = EditorTarget.Quote(comment) })
-        if (comment.url.isNotEmpty()) add(MenuAction("分享") { share(discussion.title, comment.url) })
+        if (comment.url.isNotEmpty()) add(MenuAction("分享") { if (current()) share(discussion.title, comment.url) })
         if (comment.canEdit) add(MenuAction("编辑") { editor = EditorTarget.EditComment(comment) })
         if (comment.canUnminimize && comment.minimized) add(MenuAction("取消折叠") { vm.unminimize(comment) })
         else if (comment.canMinimize && !comment.minimized) add(MenuAction("折叠", options = MINIMIZE_REASONS, onPick = { vm.minimize(comment, it) }))
@@ -170,16 +173,15 @@ fun DiscussionDetailScreen(
     LaunchedEffect(nearEnd, comments.cursor, comments.failed) {
         if (nearEnd && comments.cursor != null && !comments.failed && !comments.loading) loader.fetch(false)
     }
-    LaunchedEffect(vm.scrollToEnd, comments.loading, comments.items.size) {
-        if (vm.scrollToEnd && !comments.loading && comments.items.isNotEmpty()) {
-            // 按新回复在排好的列表里的位置滚：有置顶的采纳回答时，「最新」的第一条并不是它。前面有主帖和「评论」两项
-            val newest = comments.items.last().id
-            val at = shown.indexOfFirst { it.id == newest }.takeIf { it >= 0 } ?: (comments.items.size - 1)
-            listState.animateScrollToItem(2 + at)
-            vm.scrollToEnd = false
-        }
+    LaunchedEffect(vm.pendingReplyId, comments, shown, commentsReady, sort) {
+        val id = vm.pendingReplyId ?: return@LaunchedEffect
+        if (!commentsReady || comments.loading || comments.failed || comments != loader.state.value) return@LaunchedEffect
+        // 最新、最热必须等排序所需的分页完成。主帖和评论栏占前两项。
+        if (sort != CommentSort.OLDEST && comments.cursor != null) return@LaunchedEffect
+        val at = vm.locateReply(shown) ?: return@LaunchedEffect
+        listState.animateScrollToItem(2 + at)
+        vm.replyLocated(id)
     }
-
 
     deleting?.let { comment ->
         ConfirmDialog(
@@ -254,8 +256,8 @@ fun DiscussionDetailScreen(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CommunityBarAction(Icons.Outlined.Share, "分享") { share(discussion.title, discussion.url) }
-                CommunityBarAction(Icons.Outlined.OpenInBrowser, "在浏览器打开") { uriHandler.openUri(discussion.url) }
+                CommunityBarAction(Icons.Outlined.Share, "分享") { if (current()) share(discussion.title, discussion.url) }
+                CommunityBarAction(Icons.Outlined.OpenInBrowser, "在浏览器打开") { onOpenInBrowser(discussion.url) }
             }
         },
         bottomBar = {
@@ -343,8 +345,8 @@ fun DiscussionDetailScreen(
                     ) {
                         when {
                             comments.failed && comments.items.isEmpty() ->
-                                ErrorState("回复加载失败", onRetry = { loader.fetch(true) }, modifier = Modifier.fillMaxWidth())
-                            comments.failed -> com.xjtu.toolbox.ui.components.TextLink(text = "加载失败，点这里重试", onClick = { loader.fetch(false) })
+                                ErrorState("回复加载失败", onRetry = loader::retry, modifier = Modifier.fillMaxWidth())
+                            comments.failed -> com.xjtu.toolbox.ui.components.TextLink(text = "加载失败，点这里重试", onClick = loader::retry)
                             comments.loading || !commentsReady -> CircularProgressIndicator(size = 22.dp)
                             comments.loaded && comments.items.isEmpty() -> Text(
                                 "还没有人回复，来抢沙发",

@@ -4,17 +4,22 @@ package com.xjtu.toolbox.webvpn
 object WebVpnUrl {
 
     internal const val INSTITUTION = "webvpn.xjtu.edu.cn"
-    internal const val LOGIN_URL = "https://$INSTITUTION/login?cas_login=true"
+    internal const val GATEWAY_ORIGIN = "https://$INSTITUTION"
+    private const val LOGIN_PATH = "/login"
+    internal const val LOGIN_URL = "$GATEWAY_ORIGIN$LOGIN_PATH?cas_login=true"
+
+    internal fun isLoginPath(path: String) = path == LOGIN_PATH || path == "$LOGIN_PATH/"
+    internal fun isGatewayRoot(path: String) = path == "/" || isLoginPath(path)
 
     internal fun isLoginLanding(host: String, path: String, login: String?, ticket: String?): Boolean =
-        host == INSTITUTION && path.trimEnd('/') == "/login" && login == null && ticket == null
+        host == INSTITUTION && path.trimEnd('/') == LOGIN_PATH && login == null && ticket == null
 
     internal fun isLoginLanding(url: io.ktor.http.Url): Boolean =
         isLoginLanding(url.host, url.encodedPath, url.parameters["cas_login"], url.parameters["ticket"])
 
     /** 这个地址是不是 `webvpn.xjtu.edu.cn` 上的（即经网关转发过的）。 */
     private val gateway = Regex(
-        """^https?://webvpn\.xjtu\.edu\.cn(?=[/?#]|$)""", RegexOption.IGNORE_CASE,
+        """^https?://${Regex.escape(INSTITUTION)}(?=[/?#]|$)""", RegexOption.IGNORE_CASE,
     )
 
     fun isWebVpnUrl(url: String): Boolean = gateway.containsMatchIn(url.trim())

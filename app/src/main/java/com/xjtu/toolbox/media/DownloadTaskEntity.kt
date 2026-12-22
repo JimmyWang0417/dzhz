@@ -42,6 +42,9 @@ interface DownloadTaskDao {
     @Query("SELECT * FROM download_tasks WHERE id = :id")
     suspend fun getById(id: Long): DownloadTaskEntity?
 
+    @Query("SELECT EXISTS(SELECT 1 FROM download_tasks WHERE filePath = :path AND id != :exceptId)")
+    suspend fun hasOtherTaskAtPath(path: String, exceptId: Long): Boolean
+
     @Query("SELECT * FROM download_tasks WHERE status IN ('downloading', 'paused', 'pending') ORDER BY createTime DESC")
     suspend fun getActiveTasks(): List<DownloadTaskEntity>
 

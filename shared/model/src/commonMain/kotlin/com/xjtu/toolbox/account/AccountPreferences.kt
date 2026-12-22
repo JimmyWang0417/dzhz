@@ -13,10 +13,12 @@ object AccountPreferences {
         "campus_card_data_cache", "agent_shares", "degree",
     )
 
+    private val losslessNames = setOf("schedule_diff", "attendance_records_ug", "attendance_records_pg", "score_cursor")
+
     /** Course names and chosen colours share one retention choice. */
     fun stores(name: String, accountId: String): List<String> {
-        if (name == "schedule_diff" || name == "attendance_records_ug" || name == "attendance_records_pg") return listOf(name + AccountContext.scheduleSuffix(accountId))
-        if (name == "inbox" || name == "self_todos") return listOf(name + com.xjtu.toolbox.platform.collectionSuffix(accountId))
+        if (name in losslessNames) return listOf(name + AccountContext.scheduleSuffix(accountId))
+        if (name == "inbox" || name == "self_todos" || name == "agent_shares") return listOf(name + com.xjtu.toolbox.platform.collectionSuffix(accountId))
         if (name != "course_colors") return listOf(name + AccountContext.suffixFor(accountId))
         val suffix = AccountContext.scheduleSuffix(accountId)
         return listOf("course_colors$suffix", "course_colors_seen$suffix")
@@ -26,7 +28,7 @@ object AccountPreferences {
     // another saved account could own it. A locked account table cannot prove sole ownership.
     fun cleanupStores(name: String, accountId: String, savedIds: Collection<String>?): List<String> {
         val current = stores(name, accountId)
-        if (name !in setOf("schedule_diff", "attendance_records_ug", "attendance_records_pg")) return current
+        if (name !in losslessNames) return current
         val legacy = AccountContext.suffixFor(accountId)
         if (name + legacy in current || savedIds == null ||
             savedIds.any { it != accountId && AccountContext.suffixFor(it) == legacy }) return current
@@ -41,8 +43,10 @@ object AccountPreferences {
                 continue
             }
             for (key in cleanupStores(name, accountId, savedIds)) {
-                val store = keyValueStore(key)
-                if (store.keys().isNotEmpty()) store.clear()
+                val retainCorruptCopy = name != "agent_shares"
+                val store = keyValueStore(key, retainCorruptCopy)
+                if (!retainCorruptCopy) store.erasePartition()
+                else if (store.keys().isNotEmpty()) store.clear()
             }
         }
     }

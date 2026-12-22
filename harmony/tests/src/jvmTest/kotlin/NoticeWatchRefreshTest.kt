@@ -73,6 +73,34 @@ class NoticeWatchRefreshTest {
         assertEquals(setOf(other.name), state.baselinedSources())
     }
 
+    @Test fun sourceChangeRefreshesImmediatelyWithoutDiscardingExistingBaselines() = runTest {
+        val prefs = keyValueStore("test_notice_source_change").also { it.clear() }
+        val preferences = NoticeWatchState(prefs)
+        fun lastSync() = prefs.getString("last_sync_at")?.toLongOrNull() ?: 0L
+        val refresh = NoticeWatchRefresh(preferences, ::lastSync,
+            saveSync = { prefs.putString("last_sync_at", it.toString()) }, now = { now })
+        suspend fun load(force: Boolean = false, read: suspend (NotificationSource) -> NotificationPage) =
+            refresh.refresh(force, { it() }, { rows -> posted += rows.map { it.title } }, read = read)
+
+        load { page("jwc") }
+        preferences.configure(setOf(jwc), "changed keywords", false)
+        assertEquals("jwc", load { fail("same source") }.newestTitle)
+        assertEquals(42L, lastSync())
+        val late = load(true) {
+            preferences.configure(setOf(other), "", false)
+            page("stale")
+        }
+        assertTrue(late.titles.isEmpty())
+        assertTrue(preferences.cachedTitles().isEmpty())
+        assertEquals(NoticeWatchSchedule.Plan.PERIODIC_AND_INITIAL, NoticeWatchSchedule.plan(preferences, ::lastSync))
+        assertEquals("oa", load { page("oa", it) }.newestTitle)
+        assertTrue(posted.isEmpty())
+        assertEquals(setOf(jwc.name, other.name), preferences.baselinedSources())
+        preferences.setSources(setOf(jwc))
+        assertEquals(1, load { page("new") }.newCount)
+        assertEquals(listOf("new"), posted)
+    }
+
     @Test fun twoIndependentRefreshersCannotPublishTheSameDeltaTwice() = runTest {
         poll { page("baseline") }
         now++

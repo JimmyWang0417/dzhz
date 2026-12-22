@@ -141,8 +141,10 @@ class SchoolInboxCoreTest {
     @Test
     fun sourceGatesSilentReadsAndGuardsSingleTodoPublish() = runBlocking {
         val modes = mutableListOf<Boolean>()
+        val calls = mutableListOf<SchoolInboxEndpoint>()
         val dispatcher = kotlinx.coroutines.Dispatchers.Default
         val transport = SchoolInboxTransport { endpoint ->
+            calls += endpoint
             if (endpoint == MESSAGES) ok("""{"data":[]}""")
             else if (endpoint == TODOS) ok("""{"data":[{"title":"test"}]}""")
             else ok("""{"data":{"total":0}}""")
@@ -156,12 +158,20 @@ class SchoolInboxCoreTest {
             dispatcher = dispatcher, silent = silent, core = core,
             publishIfCurrent = { if (publish) it() },
         )
+        val oldMessage = InboxItem("lms-message:fixture", InboxCategories.school("思源学堂"), "思源学堂", "历史消息")
+        val readAt = mapOf(oldMessage.id to 123L)
+        store[account] = InboxData(messages = listOf(oldMessage), readAt = readAt)
         source(false, false).refreshSchoolTodos(account)
         assertTrue(store[account].todos.isEmpty())
+        assertEquals(listOf(TODOS), calls)
         source(true, true).refresh(account)
         source(true, true).refresh(account)
         source(false, true).refresh(account)
         assertEquals(listOf(false, false, true), modes)
+        val fullRefresh = listOf(MESSAGES, TODOS, BOOKINGS, BUS)
+        assertEquals(listOf(TODOS) + fullRefresh + fullRefresh, calls)
+        assertEquals(listOf(oldMessage), store[account].messages)
+        assertEquals(readAt, store[account].readAt)
         assertTrue(store[account].schoolFetchedAt > 0)
     }
 

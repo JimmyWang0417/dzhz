@@ -97,4 +97,28 @@ class MobileHomeSummaryTest {
         assertEquals("校园卡余额", noHistory(20.0).detail)
         assertTrue(noHistory(20.0).lines.isEmpty())
     }
+
+    @Test fun debtIsShownEvenWhenItEqualsTheLegacyMissingValue() {
+        val today = LocalDate(2026, 12, 20)
+        for (amount in listOf(-1.0, -0.25, -12.34)) {
+            val snapshot = CampusCardSnapshot(CardInfo(balance = amount), emptyList())
+            val card = MobileHomeCardCache.fromSnapshot(snapshot, today)
+            val item = MobileHomeSummary.glances(true, card.balance, card.dailyRate, emptyMap(), card.hasBalance).single()
+            assertEquals(HomeTone.ALERT, item.tone)
+            assertEquals(MobileHomeSummary.cardStat(snapshot).value, item.value)
+            assertEquals(item.value, yuanText(item.number!!.toFloat()))
+        }
+        val missing = MobileHomeCardCache.fromSnapshot(null, today)
+        val item = MobileHomeSummary.glances(true, missing.balance, missing.dailyRate, emptyMap(), missing.hasBalance).single()
+        assertEquals("—", item.value)
+        assertNull(item.number)
+        assertEquals(HomeTone.NORMAL, item.tone)
+    }
+
+    @Test fun transactionMerchantFallsBackToTheSameLabelAsCardDetail() {
+        val row = Transaction(description = "食堂消费-终端", amount = -1.0)
+        val stat = MobileHomeSummary.cardStat(CampusCardSnapshot(CardInfo(balance = 50.0), listOf(row)))
+        assertEquals("最近 食堂 -1.00", stat.detail)
+        assertEquals("食堂  -1.00", stat.lines.single().text)
+    }
 }

@@ -6,9 +6,12 @@ import com.xjtu.toolbox.error.SessionExpiredFailure
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -50,6 +53,50 @@ class Jiaocai1ReaderViewModelTest {
         assertEquals(8, row.totalPages)
         assertEquals(0, row.lastReadIndex)
         assertEquals(listOf(SSNO), shelf.upserts, "打开即把这一行写进书架")
+    }
+
+    @Test
+    fun `单页渲染异常允许重新取页并传播翻页取消`() = runTest {
+        val source = FakeJiaocai1Source()
+        val handle = assertNotNull(source.openBook(SSNO))
+        val page = handle.pages.first()
+        val images = Jiaocai1PageImages(source)
+        val cancelled = CancellationException("已翻页")
+        var attempts = 0
+        source.readPage = {
+            if (++attempts == 1) error("渲染失败")
+            throw cancelled
+        }
+
+        assertNull(images.load(handle, page, 720))
+        assertSame(cancelled, assertFailsWith<CancellationException> { images.load(handle, page, 720) })
+        assertEquals(2, attempts)
+    }
+
+    @Test
+    fun `从后页恢复时首页预取失败不影响继续阅读`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val source = FakeJiaocai1Source()
+        val requested = mutableListOf<Int>()
+        source.readPage = {
+            requested += it.index
+            error("预取首页失败")
+        }
+        val shelf = FakeJiaocai1ShelfStore()
+        val vm = Jiaocai1ReaderViewModel(source, shelf)
+        vm.bind(SSNO, "示例教材")
+        advanceUntilIdle()
+        vm.setPage(4)
+        advanceUntilIdle()
+        vm.reopenFresh()
+        advanceUntilIdle()
+
+        assertEquals(listOf(0), requested)
+        assertEquals(4, vm.pageIndex)
+        assertNotNull(vm.handle)
+        assertNull(vm.error)
+        assertTrue(!vm.loading)
+        closeViewModel(vm)
     }
 
     @Test
@@ -190,6 +237,69 @@ class Jiaocai1ReaderViewModelTest {
         assertEquals(2, vm.pageIndex, "停在原页，不读回书架的旧进度")
         assertEquals(listOf(SSNO), shelf.upserts, "只 upsert 过一次——重开不再写书架行")
         assertEquals(8, assertNotNull(vm.handle).pages.size)
+    }
+
+    @Test
+    fun retryAfterFailedRefreshKeepsThePageBeforeTheDebouncedWrite() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val source = FakeJiaocai1Source()
+        val shelf = FakeJiaocai1ShelfStore()
+        val vm = Jiaocai1ReaderViewModel(source, shelf)
+        vm.bind(SSNO, "教材")
+        advanceUntilIdle()
+        vm.setPage(5)
+        source.openReturnsNull = true
+        vm.reopenFresh()
+        testScheduler.runCurrent()
+        assertNotNull(vm.error)
+        assertEquals(0, shelf.rows.getValue(SSNO).lastReadIndex)
+        source.openReturnsNull = false
+        vm.retry()
+        advanceUntilIdle()
+        assertNull(vm.error)
+        assertEquals(5, vm.pageIndex)
+        assertEquals(5, shelf.rows.getValue(SSNO).lastReadIndex)
+        assertEquals(listOf(SSNO), source.evicted)
+        assertEquals(listOf(SSNO), shelf.upserts)
+    }
+
+    @Test
+    fun failedProgressWriteDoesNotStopReadingAndTheNextTurnSavesTheLatestPage() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val shelf = FakeJiaocai1ShelfStore(Jiaocai1ShelfRecord(SSNO, "教材", "", "", 8, 3, 1, 1))
+        shelf.writeFailure = IllegalStateException("disk full")
+        val vm = Jiaocai1ReaderViewModel(FakeJiaocai1Source(), shelf)
+        vm.bind(SSNO, "教材")
+        advanceUntilIdle()
+        assertEquals(3, vm.pageIndex)
+        assertNotNull(vm.handle)
+        assertNotNull(vm.progressWarning)
+        vm.setPage(4)
+        advanceUntilIdle()
+        assertNull(vm.error)
+        assertNotNull(vm.progressWarning)
+        assertEquals(3, shelf.rows.getValue(SSNO).lastReadIndex)
+        shelf.writeFailure = null
+        vm.setPage(6)
+        advanceUntilIdle()
+        assertNull(vm.progressWarning)
+        assertEquals(6, shelf.rows.getValue(SSNO).lastReadIndex)
+    }
+
+    @Test
+    fun failedShelfInsertionDoesNotClaimToSaveProgressForAMissingRow() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val shelf = FakeJiaocai1ShelfStore().apply { writeFailure = IllegalStateException("disk full") }
+        val vm = Jiaocai1ReaderViewModel(FakeJiaocai1Source(), shelf)
+        vm.bind(SSNO, "教材")
+        advanceUntilIdle()
+        assertNotNull(vm.handle)
+        assertNotNull(vm.progressWarning)
+        vm.setPage(4)
+        advanceUntilIdle()
+        closeViewModel(vm)
+        assertTrue(shelf.progressWrites.isEmpty())
+        assertTrue(shelf.savedOnLeave.isEmpty())
     }
 
     @Test
@@ -346,7 +456,9 @@ private class FakeJiaocai1Source : Jiaocai1Source {
         )
     }
 
-    override suspend fun pageBytes(handle: Jiaocai1BookHandle, page: Jiaocai1Page): ByteArray? = null
+    var readPage: (Jiaocai1Page) -> ByteArray? = { null }
+
+    override suspend fun pageBytes(handle: Jiaocai1BookHandle, page: Jiaocai1Page): ByteArray? = readPage(page)
 
     override suspend fun coverBytes(url: String): ByteArray? = null
 
@@ -371,6 +483,7 @@ private class FakeJiaocai1ShelfStore(initial: Jiaocai1ShelfRecord? = null) : Jia
 
     val rows = linkedMapOf<String, Jiaocai1ShelfRecord>()
     val upserts = mutableListOf<String>()
+    var writeFailure: Exception? = null
 
     /** (ssno, index, totalPages) */
     val progressWrites = mutableListOf<Triple<String, Int, Int>>()
@@ -388,11 +501,13 @@ private class FakeJiaocai1ShelfStore(initial: Jiaocai1ShelfRecord? = null) : Jia
     override suspend fun get(ssno: String): Jiaocai1ShelfRecord? = rows[ssno]
 
     override suspend fun upsert(row: Jiaocai1ShelfRecord) {
+        writeFailure?.let { throw it }
         rows[row.ssno] = row
         upserts += row.ssno
     }
 
     override suspend fun updateProgress(ssno: String, index: Int, at: Long, totalPages: Int) {
+        writeFailure?.let { throw it }
         progressWrites += Triple(ssno, index, totalPages)
         rows[ssno]?.let { rows[ssno] = it.copy(lastReadIndex = index, lastReadAt = at, totalPages = totalPages) }
     }

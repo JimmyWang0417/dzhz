@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.judge
 
+import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.util.arr
 import com.xjtu.toolbox.util.obj
 import com.xjtu.toolbox.util.safeBoolean
@@ -23,22 +24,51 @@ import kotlin.math.roundToLong
 internal object QmsProtocol {
     const val HOST = "qms.xjtu.edu.cn"
     const val BASE = "https://$HOST"
-    const val LOGIN_URL = "$BASE/quality-client/my/tasks"
+    const val LOGIN_PATH = "/quality-client/my/tasks"
+    const val LOGIN_URL = BASE + LOGIN_PATH
     const val TASKS_PATH = "/api/quality/my/tasks?planStatus=IN_PROGRESS"
     const val TASKS_API = BASE + TASKS_PATH
+    const val BUSINESS = "student-evaluation"
+
+    // The API and the isolated gateway must agree on the entire path, including the query.
+    private val idPattern = Regex("[A-Za-z0-9_~-]+(?:\\.[A-Za-z0-9_~-]+)*")
+    class Endpoint(val method: String, private val prefix: String, private val suffix: String = "") {
+        fun path(id: String): String {
+            if (!idPattern.matches(id)) throw QmsException("QMS 标识格式异常")
+            return prefix + id + suffix
+        }
+
+        fun matches(path: String): Boolean = path.length > prefix.length + suffix.length &&
+            path.startsWith(prefix) && path.endsWith(suffix) &&
+            idPattern.matches(path.substring(prefix.length, path.length - suffix.length))
+    }
+
+    val groups = listOf("DRAFT", "ENABLED").associateWith { status ->
+        Endpoint("GET", "/api/quality/tasks/", "/$BUSINESS/grouped-courses?status=$status&page=0&size=1000&tableMode=CARD")
+    }
+    val detail = Endpoint("GET", "/api/quality/responses/")
+    val submit = Endpoint("PUT", "/api/quality/more-survey/responses/")
+    val recall = Endpoint("PATCH", "/api/quality/$BUSINESS/surveys/", "/status")
+    private val endpoints = groups.values + listOf(detail, submit, recall)
+
+    fun methodFor(path: String): String? =
+        if (path == TASKS_PATH) "GET" else endpoints.firstOrNull { it.matches(path) }?.method
 }
 
-internal class QmsRequest(val method: String, path: String, val json: String?) {
+internal class QmsRequest(val method: String, path: String, json: String?) {
     init {
-        require(path.startsWith("/api/quality/") && ".." !in path &&
-            path.none { it.isISOControl() || it in "%#\\" })
-        require(if (json == null) method == "GET" else method == "PUT" || method == "PATCH")
+        require(method == QmsProtocol.methodFor(path))
+        require((json == null) == (method == "GET"))
     }
-    val url = QmsProtocol.BASE + path
-    val headers = mapOf(
-        "Accept" to "application/json, text/plain, */*",
-        "Referer" to QmsProtocol.LOGIN_URL,
-        "X-Requested-With" to "XMLHttpRequest",
+    val readOnly = method == "GET"
+    val request = CasRequest(
+        QmsProtocol.BASE + path,
+        mapOf(
+            "Accept" to "application/json, text/plain, */*",
+            "Referer" to QmsProtocol.LOGIN_URL,
+            CasRequest.AJAX_HEADER,
+        ),
+        json = json,
     )
 }
 
@@ -93,10 +123,10 @@ class QmsJudgeApi(private val site: QmsSite) {
     /** 进行中的学生评教任务（QMS 里还有别的业务的任务，按 business_code 筛掉）。 */
     private suspend fun tasks(): List<JsonObject> =
         request("GET", QmsProtocol.TASKS_PATH).dataArray("任务列表")
-            .filter { it.plan()?.get("business_code").safeString() == BUSINESS }
+            .filter { it.plan()?.get("business_code").safeString() == QmsProtocol.BUSINESS }
 
     private suspend fun groupedCourses(taskId: String, status: String): List<JsonObject> =
-        request("GET", "/api/quality/tasks/${segment(taskId)}/$BUSINESS/grouped-courses?status=$status&page=0&size=1000&tableMode=CARD")
+        request("GET", QmsProtocol.groups.getValue(status).path(taskId))
             .dataArray("课程列表")
 
     /** (未评, 已评)。 */
@@ -107,7 +137,7 @@ class QmsJudgeApi(private val site: QmsSite) {
             val planTitle = localized(task.plan()?.get("primary_name"))
             val before = all.size
             val errors = mutableListOf<QmsException>()
-            for (status in listOf("DRAFT", "ENABLED")) {
+            for (status in QmsProtocol.groups.keys) {
                 val courses = try { groupedCourses(taskId, status) } catch (e: QmsException) { errors += e; continue }
                 for (course in courses) {
                     val name = course["course_name"].safeStringOrNull() ?: course["primary_plan_course_name"].safeString()
@@ -145,7 +175,7 @@ class QmsJudgeApi(private val site: QmsSite) {
 
     /** 全部按最好一档填好并提交（主观题填 [comment]）。 */
     suspend fun submitBest(q: QmsQuestionnaire, comment: String = DEFAULT_COMMENT) {
-        val detail = (request("GET", "/api/quality/responses/${segment(q.responseId)}") as? JsonObject)?.obj("data")
+        val detail = (request("GET", QmsProtocol.detail.path(q.responseId)) as? JsonObject)?.obj("data")
         val response = detail?.obj("response") ?: throw QmsException("无法读取 QMS 问卷详情")
         val payload = buildJsonObject {
             put("response", response)
@@ -158,12 +188,12 @@ class QmsJudgeApi(private val site: QmsSite) {
             put("more_survey_answers", surveyAnswers(detail, comment))
             put("status", "ENABLED")
         }
-        request("PUT", "/api/quality/more-survey/responses/${segment(q.responseId)}", payload)
+        request("PUT", QmsProtocol.submit.path(q.responseId), payload)
     }
 
     /** 撤回成草稿，之后可以重新提交。 */
     suspend fun recall(q: QmsQuestionnaire) {
-        request("PATCH", "/api/quality/$BUSINESS/surveys/${segment(q.responseId)}/status", buildJsonObject { put("status", "DRAFT") })
+        request("PATCH", QmsProtocol.recall.path(q.responseId), buildJsonObject { put("status", "DRAFT") })
     }
 
     private fun surveyAnswers(detail: JsonObject, comment: String): JsonArray {
@@ -270,10 +300,6 @@ class QmsJudgeApi(private val site: QmsSite) {
     }
 
     companion object {
-        private val ID = Regex("[A-Za-z0-9_~-]+(?:\\.[A-Za-z0-9_~-]+)*")
-        private fun segment(id: String): String =
-            id.takeIf(ID::matches) ?: throw QmsException("QMS 标识格式异常")
-        private const val BUSINESS = "student-evaluation"
         const val DEFAULT_COMMENT = "该课程整体教学情况良好，暂无进一步建议。"
 
         /** 不够字数时依次接上的补充句：每句意思不同，要求五十字、一百字也能补够而不是一句话重复。 */

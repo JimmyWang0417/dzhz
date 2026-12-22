@@ -45,23 +45,17 @@ class LmsApi(private val site: SiteSession) {
         return resolved
     }
 
-    /**
-     * 获取我的课程列表
-     */
-    suspend fun getMyCourses(): List<LmsCourseSummary> {
-        // 错误页、非 JSON、缺 courses 键都抛：不能显示成「没有课程」（#1008）
-        val data = requireJson(authenticatedRequest("$baseUrl/$LMS_MY_COURSES_PATH").post(EMPTY_JSON_BODY).build())
-        return parseLmsCourses(data) { throw LmsBadResponse(it) }
-    }
+    private val overview = LmsOverview(
+        get = { getJson("$baseUrl/$it") },
+        postJson = { path, body ->
+            requireJson(authenticatedRequest("$baseUrl/$path").post(body.toRequestBody("application/json".toMediaType())).build())
+        },
+        invalid = { throw LmsBadResponse(it) },
+    )
 
-    /**
-     * 学堂首页待办：网页上的「测试」不在课程活动列表的作业里，只能从这里拿。
-     * 响应不是 `{todo_list:[…]}` 时抛错，调用方别把它当成「没有待办」。
-     */
-    suspend fun getTodos(): List<LmsTodo> {
-        val data = getJson("$baseUrl/$LMS_TODOS_PATH") ?: throw RuntimeException("获取待办失败")
-        return parseLmsTodos(data)
-    }
+    suspend fun getMyCourses(): List<LmsCourseSummary> = overview.courses()
+
+    suspend fun getTodos(): List<LmsTodo> = overview.todos()
 
     /** 获取课程活动列表，区分失败与合法空列表。 */
     suspend fun getCourseActivities(courseId: Int): List<LmsActivity> =
@@ -78,6 +72,7 @@ class LmsApi(private val site: SiteSession) {
         post = { receipt -> postStatus("$baseUrl/${receipt.path}") },
     )
 
+    suspend fun bulletinDetail(id: Int, courseId: Int) = messages.bulletinDetail(id, courseId, baseUrl)
     suspend fun getOrgBulletins(page: Int = 1) = messages.bulletins(true, page)
     suspend fun getAllCourseBulletins(page: Int = 1) = messages.bulletins(false, page)
     suspend fun unreadBulletinIds(org: Boolean) = messages.unreadBulletinIds(org)
@@ -223,11 +218,18 @@ class LmsApi(private val site: SiteSession) {
         }
     }
 
-    private val EMPTY_JSON_BODY = "".toRequestBody("application/json".toMediaType())
+    internal suspend fun readJsonValue(path: String): kotlinx.serialization.json.JsonElement {
+        val req = authenticatedRequest("$baseUrl/$path").get().build()
+        return site.executeWithReAuth(req).use { response ->
+            if (!response.isSuccessful) throw LmsBadResponse("思源学堂返回 HTTP ${response.code}")
+            parseLmsValue(response.body?.string(), expired = { throw LmsBadResponse("思源学堂登录态已失效") }) {
+                throw LmsBadResponse(it)
+            }
+        }
+    }
 
     private fun authenticatedRequest(url: String): Request.Builder =
         Request.Builder()
             .url(url)
-            .header("Referer", "$baseUrl/user/courses")
-            .header("Accept", "application/json, text/plain, */*")
+            .apply { LmsLogin.API_HEADERS.forEach { (name, value) -> header(name, value) } }
 }

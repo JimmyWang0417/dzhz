@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.agent.SecureAgentConfig
 import com.xjtu.toolbox.card.*
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.dzpz.TranscriptApiCore
@@ -14,6 +15,7 @@ import com.xjtu.toolbox.schedule.SchoolCourseApiCore
 import com.xjtu.toolbox.schedule.JwxtTransport
 import com.xjtu.toolbox.schedule.JwxtScheduleCore
 import com.xjtu.toolbox.schedule.SchoolCourseSource
+import com.xjtu.toolbox.settings.SettingsStore
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,6 +37,11 @@ internal class KtorAccounts(
     private val clearMemory: () -> Unit,
     private val deleteData: suspend (String) -> Unit,
     private val vpn: com.xjtu.toolbox.webvpn.WebVpnCodec? = null,
+    private val networkMode: () -> String = { SettingsStore().networkMode },
+    private val allSitesViaWebVpn: () -> Boolean = { SettingsStore().allSitesViaWebVpn },
+    private val hasAgentConfig: (String) -> Boolean = SecureAgentConfig()::contains,
+    private val clearAgentConfig: (String) -> Unit = SecureAgentConfig()::clear,
+    private val onOwnerChanged: () -> Unit = {},
     private val clientFactory: () -> CasClient = { CasClient.create() },
 ) : AccountsController {
     val mfa = MfaCoordinator()
@@ -58,6 +65,12 @@ internal class KtorAccounts(
             committed.value?.account?.accountId == accountId && AccountContext.activeAccountId == accountId &&
             !state.value.unavailable
 
+    fun browserUsesGateway(epoch: Long, accountId: String?, site: LoginType): Boolean {
+        val owner = committed.value ?: return false
+        return accountId != null && ownsSession(epoch, accountId) &&
+            owner.account.accountId == accountId && owner.browserUsesGateway(site)
+    }
+
     fun profileFor(epoch: Long, accountId: String) = committed.value?.takeIf {
         it.account.accountId == accountId && ownsSession(epoch, accountId)
     }?.cachedHello
@@ -75,6 +88,12 @@ internal class KtorAccounts(
                 withAccount(epoch) { it.requestPayment(endpoint, json, interactive) }
             },
         )
+
+    fun readySites(epoch: Long, accountId: String) =
+        committed.value?.takeIf { it.account.accountId == accountId && ownsSession(epoch, accountId) }?.readySites
+
+    fun recentlyValidated(epoch: Long, type: LoginType): Boolean =
+        committedEpoch.value == epoch && committed.value?.recentlyValidated(type) == true
 
     fun isSiteReady(epoch: Long, type: LoginType): Boolean =
         committedEpoch.value == epoch && committed.value?.isSiteReady(type) == true
@@ -116,14 +135,38 @@ internal class KtorAccounts(
         clearMemory()
     }
 
-    private fun newSession(account: Account) = CampusSession(
+    private fun newSession(
+        account: Account,
+        mode: String = networkMode(),
+        allSites: Boolean = allSitesViaWebVpn(),
+    ) = CampusSession(
         account, mfa, clientFactory(),
         textbookClientFactory = { viaVpn ->
             CasClient.create(isolatedOrigins = TextbookOrigins(if (viaVpn) checkNotNull(vpn) else null))
         },
         venueClientFactory = { CasClient.create(isolatedOrigins = VenueOrigins(checkNotNull(vpn))) },
-        classroomClientFactory = { CasClient.create(isolatedOrigins = ClassroomOrigins(checkNotNull(vpn))) },
+        classroomClientFactory = { viaVpn ->
+            CasClient.create(isolatedOrigins = ClassroomOrigins(if (viaVpn) checkNotNull(vpn) else null))
+        },
+        gatewayCodec = vpn,
+        allSitesViaWebVpn = allSites,
+        networkMode = { mode },
     )
+
+    /** Rebind the committed account under the same lock used by account transitions. */
+    suspend fun applyNetworkMode() = change {
+        val previous = liveSession() ?: return@change
+        val mode = networkMode()
+        val allSites = allSitesViaWebVpn()
+        if (previous.usesNetworkMode(mode, allSites)) return@change
+        val replacement = newSession(previous.account, mode, allSites)
+        replacement.applyIdentityType(AccountContext.activeAccountType)
+        detach()
+        session = replacement
+    }
+
+    internal fun existingAccountData(accountId: String): Set<String> =
+        if (hasAgentConfig(accountId)) setOf("secure") else emptySet()
 
     private val host = object : IsolatedAccountVerificationHost {
         private var pending: CampusSession? = null
@@ -161,7 +204,8 @@ internal class KtorAccounts(
             discarded?.close()
         }
 
-        override suspend fun existingAccountData(accountId: String) = emptySet<String>()
+        override suspend fun existingAccountData(accountId: String) =
+            this@KtorAccounts.existingAccountData(accountId)
         override suspend fun wipeAccountFiles(accountId: String, cookiesOnly: Boolean, keep: Set<String>) {
             if (!cookiesOnly) {
                 val savedIds = runCatching { store.list().map { it.accountId } }.getOrNull()
@@ -180,6 +224,11 @@ internal class KtorAccounts(
         val rows = store.list().map { it.redacted() }
         val current = liveSession()
         val active = rows.firstOrNull { it.accountId == current?.account?.accountId }
+        // Initial restoration and a fresh session for the same account retain scheduled work.
+        val previous = updates.value
+        if (previous.ready && !previous.unavailable && previous.active?.accountId != active?.accountId) {
+            onOwnerChanged()
+        }
         committed.value = current.takeIf { active != null }
         visibleEpoch.value = active?.let { AccountContext.switchEpoch }
         updates.value = AccountSnapshot(active, rows, ready = true)
@@ -258,8 +307,18 @@ internal class KtorAccounts(
         change { transactions.addAccount(username, password, accountType) }
     override suspend fun updatePassword(accountId: String, newPassword: String) =
         change { transactions.updatePassword(accountId, newPassword) { CasGate.forgetRejected(accountId) } }
-    override suspend fun removeAccount(accountId: String, deleteCache: Boolean) =
-        change { transactions.removeAccount(accountId, deleteCache) }
+    override suspend fun removeAccount(accountId: String, deleteCache: Boolean) = change {
+        val target = store.getForWrite(accountId) ?: return@change false
+        // Drain pending writes and deny new ones until the transaction publishes its result.
+        withIdentityLock {
+            if (committed.value?.account?.accountId == target.accountId) visibleEpoch.value = null
+        }
+        // Secrets never follow the ordinary cache retention choice. If the vault is
+        // unavailable, the account must still exist so the user can retry removal.
+        // Even an unpublished write may have left chunks outside the live inventory.
+        clearAgentConfig(target.accountId)
+        transactions.removeAccount(target.accountId, deleteCache)
+    }
     suspend fun logout() = change { transactions.logoutCurrent() }
 
     // The profile refresh is optional. Never hold the account transaction lock during network I/O.
@@ -287,13 +346,18 @@ internal class KtorAccounts(
         }
     }
 
-    suspend fun request(epoch: Long, url: String, body: String?, interactive: Boolean): String =
-        withAccount(epoch) { it.request(url, body, interactive) }
-
     fun transcript(epoch: Long): TranscriptSource = TranscriptApiCore(
         getUserId = { withAccount(epoch) { it.transcriptUserId() } },
         exchange = { request -> withAccount(epoch) { it.requestTranscript(request) } },
     )
+
+    internal suspend fun prepareLmsBrowserSso(epoch: Long, accountId: String) = withAccount(epoch) { owner ->
+        if (!ownsSession(epoch, accountId) || owner.account.accountId != accountId) {
+            throw AccountSwitchedException("")
+        }
+        owner.prepareLmsBrowserSso()
+        if (!ownsSession(epoch, accountId)) throw AccountSwitchedException("")
+    }
 
     fun checkins(epoch: Long, interactive: Boolean) = com.xjtu.toolbox.iclassface.AppIclassfaceSource(
         com.xjtu.toolbox.auth.IclassfaceSite { request ->
@@ -301,8 +365,10 @@ internal class KtorAccounts(
         },
     )
 
-    fun campusCard(epoch: Long, store: CampusCardStore): CampusCardSource =
-        AppCampusCardSourceCore(CampusCardApiCore { url -> withAccount(epoch) { it.readCard(url) } }, store)
+    fun campusCard(epoch: Long, store: CampusCardStore, interactive: Boolean = true): CampusCardSource =
+        AppCampusCardSourceCore(
+            CampusCardApiCore { url -> withAccount(epoch) { it.readCard(url, interactive) } }, store,
+        )
 
     private fun teachingTransport(epoch: Long, interactive: Boolean) = JwxtTransport { url, form, headers ->
         withAccount(epoch) { it.requestJwxt(CasRequest(url, headers, form), interactive) }
@@ -320,8 +386,8 @@ internal class KtorAccounts(
         com.xjtu.toolbox.schedule.MobileScheduleRouter.fetch(source, term, alternatives, userInitiated, isCurrent)
     }
 
-    fun schoolCourses(epoch: Long): SchoolCourseSource =
-        AppSchoolCourseSourceCore(SchoolCourseApiCore(teachingTransport(epoch, interactive = true).courses()))
+    fun schoolCourses(epoch: Long, interactive: Boolean = true): SchoolCourseSource =
+        AppSchoolCourseSourceCore(SchoolCourseApiCore(teachingTransport(epoch, interactive).courses()))
 
     fun timetable(epoch: Long, interactive: Boolean) =
         JwxtScheduleCore(teachingTransport(epoch, interactive))

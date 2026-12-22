@@ -83,6 +83,19 @@ class ExamChangeTrackerTest {
     }
 
     @Test
+    fun accountNamesWithTheSameLegacySuffixKeepSeparateSnapshots() = runTest {
+        val h = Harness("exam_distinct_owners")
+        h.account = "test-one"
+        h.check(listOf(original))
+        h.account = "test_one"
+        h.check(listOf(updated))
+        assertTrue(h.notifications.isEmpty())
+        h.tracker().withCacheCleared("test-one") {}
+        h.check(listOf(original))
+        assertEquals(1, h.notifications.size)
+    }
+
+    @Test
     fun persistedBaselineIgnoresDisplayCacheAndSurvivesAcrossDays() = runTest {
         val h = Harness("exam_display_cache")
         h.check(listOf(original))

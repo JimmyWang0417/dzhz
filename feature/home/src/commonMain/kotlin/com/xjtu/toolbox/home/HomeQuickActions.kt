@@ -288,7 +288,7 @@ private fun HomeQuickAction(
 }
 
 private const val QUICK_COLUMNS = 4
-private const val MAX_QUICK = 8
+private const val MAX_QUICK = com.xjtu.toolbox.settings.SettingsStore.MAX_PINNED_QUICK_ROUTES
 
 /** 「常用功能」那一排的候选与默认：各端共用，使用记录与置顶由各端自己存。 */
 object HomeQuickRoutes {

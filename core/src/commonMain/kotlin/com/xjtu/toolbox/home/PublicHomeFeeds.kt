@@ -12,10 +12,11 @@ import com.xjtu.toolbox.emptyroom.EmptyRoomSource
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.yellowpage.YellowPageSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlin.time.Clock
 
 /** 保留一份公开源供详情和首页使用。生命周期与当前账号绑定，切号时不迁移内存结果。 */
@@ -27,11 +28,11 @@ class PublicHomeFeeds(
     val notices: suspend (PublicHomeCards) -> HomeStat?,
 ) {
     internal fun entries(cards: PublicHomeCards) = listOf(
-        HomeFeed(AppRoute.Notification, HomeRefreshPolicy.NOTICES_MS) { notices(cards) },
-        HomeFeed(AppRoute.EmptyRoom, PublicHomeCards.ROOM_MS) { cards.emptyRoom(rooms) },
-        HomeFeed(AppRoute.CampusBus, PublicHomeCards.BUS_MS) { cards.bus(bus) },
-        HomeFeed(AppRoute.YellowPage, PublicHomeCards.YELLOW_PAGE_MS) { cards.yellowPage(yellowPage) },
-        HomeFeed(AppRoute.SchoolCalendar, PublicHomeCards.CALENDAR_MS) { cards.calendar(calendar) },
+        HomeFeed(HomeFeedSpec.NOTICES) { notices(cards) },
+        HomeFeed(HomeFeedSpec.EMPTY_ROOM) { cards.emptyRoom(rooms) },
+        HomeFeed(HomeFeedSpec.BUS) { cards.bus(bus) },
+        HomeFeed(HomeFeedSpec.YELLOW_PAGE) { cards.yellowPage(yellowPage) },
+        HomeFeed(HomeFeedSpec.CALENDAR) { cards.calendar(calendar) },
     )
 }
 
@@ -39,15 +40,26 @@ interface MobileHomeFeed {
     val route: AppRoute
     val ttlMs: Long
     val loginType: LoginType?
-    val ttlNow: () -> Long
+    val ttlNow: (() -> Long)?
 
-    fun appliesTo(type: AccountType): Boolean =
-        loginType != LoginType.ICLASSFACE || type == AccountType.UNDERGRADUATE
+    /** 隐藏的搜索入口也可有摘要，但不为当前身份不可用的服务登录。 */
+    fun appliesTo(type: AccountType): Boolean {
+        val audience = AppServices.all.firstOrNull { it.route.id == route.id }?.audience
+        return audience == null || audience == type
+    }
 
     fun interval(force: Boolean, focus: AppRoute?, validated: (LoginType) -> Boolean): Long {
         val site = loginType
         val early = (force || route.id == focus?.id) && (site == null || validated(site))
-        return HomeRefreshPolicy.interval(ttlNow(), early)
+        val ttl = try {
+            ttlNow?.invoke() ?: ttlMs
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // 缓存不可读时使用该源默认间隔，后续源仍能刷新。
+            ttlMs
+        }
+        return HomeRefreshPolicy.interval(ttl, early)
     }
 
     companion object {
@@ -62,6 +74,9 @@ interface MobileHomeFeed {
             AppRoute.Iclassface, AppRoute.Coupon, AppRoute.EmptyRoom,
         )
 
+        fun hasCardFor(feeds: List<MobileHomeFeed>, route: AppRoute): Boolean =
+            feeds.any { it.route.id == route.id }
+
         fun <T : MobileHomeFeed> ordered(feeds: List<T>): List<T> =
             feeds.sortedWith(compareBy<T> { it.loginType != null }.thenBy { feed ->
                 runOrder.indexOf(feed.route).takeIf { it >= 0 } ?: Int.MAX_VALUE
@@ -73,9 +88,16 @@ internal class HomeFeed(
     override val route: AppRoute,
     override val ttlMs: Long,
     override val loginType: LoginType? = null,
+    override val ttlNow: (() -> Long)? = null,
+    val enabled: () -> Boolean = { true },
     val read: suspend () -> HomeStat?,
 ) : MobileHomeFeed {
-    override val ttlNow = { ttlMs }
+    constructor(
+        spec: HomeFeedSpec,
+        account: String? = null,
+        enabled: () -> Boolean = { true },
+        read: suspend () -> HomeStat?,
+    ) : this(spec.route, spec.ttlMs, spec.loginType, spec.dynamicInterval { account }, enabled, read)
 }
 
 internal class PublicHomeRound(
@@ -83,51 +105,63 @@ internal class PublicHomeRound(
     private val current: () -> Boolean,
     private val online: () -> Boolean?,
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val state: HomeRefreshState = HomeRefreshState(clock = clock),
     private val validated: (LoginType) -> Boolean = { false },
 ) {
-    private val lock = Mutex()
-    private val stamps = mutableMapOf<String, Long>()
-    var stats by mutableStateOf<Map<String, HomeStat>>(emptyMap())
-        private set
+    private val lock = state.lock
+    val stats get() = state.stats
+    suspend fun observeExpiry() = state.observeExpiry()
+    suspend fun observeAcademicNotices() = state.observeAcademicNotices()
+
+    fun hasCardFor(route: AppRoute): Boolean = MobileHomeFeed.hasCardFor(feeds, route)
 
     suspend fun refresh(force: Boolean, from: AppRoute? = null) {
-        if (from != null && feeds.none { it.route.id == from.id }) return
-        if (force) lock.lock() else if (!lock.tryLock()) return
+        if (from != null && !hasCardFor(from)) return
+        if (force || from != null) lock.lock() else if (!lock.tryLock()) return
         try {
+            if (!current()) return
+            state.restorePublic(feeds, from?.id)
             if (!current()) return
             val now = clock()
             val connected by lazy { online() != false }
             for (feed in MobileHomeFeed.ordered(feeds)) {
                 val key = feed.route.id
-                val interval = feed.interval(force, from, validated)
-                if (!HomeRefreshPolicy.due(now, stamps[key], interval)) continue
+                val interval = if (feed.ttlNow == null) feed.interval(force, from, validated)
+                else withContext(Dispatchers.Default) { feed.interval(force, from, validated) }
+                if (!HomeRefreshPolicy.due(now, state.last(key), interval)) continue
                 currentCoroutineContext().ensureActive()
-                if (!current() || !connected) return
+                if (!current()) return
+                if (!feed.enabled()) continue
+                if (!connected) return
                 val stat = try {
                     feed.read()
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    when (homeRefreshFailure(e)) {
+                        HomeRefreshFailure.STOP -> return
+                        HomeRefreshFailure.SKIP -> continue
+                        HomeRefreshFailure.RETRY -> Unit
+                    }
                     currentCoroutineContext().ensureActive()
                     if (!current() || online() == false) return
-                    stamps[key] = HomeRefreshPolicy.retryStamp(clock(), feed.ttlMs, failed = true)
+                    state.mark(key, HomeRefreshPolicy.retryStamp(clock(), feed.ttlMs, failed = true))
                     continue
                 }
                 currentCoroutineContext().ensureActive()
                 if (!current()) return
-                if (stat == null) {
-                    stats = stats - key
-                    stamps[key] = HomeRefreshPolicy.retryStamp(clock(), feed.ttlMs, failed = false)
-                } else {
-                    // 登录源由功能页与首页共用同一条摘要，不能让旧的刷新结果覆盖页面回写。
-                    if (feed.loginType == null) stats = stats + (key to stat)
-                    stamps[key] = clock()
-                }
+                if (!feed.enabled()) continue
+                state.complete(feed, stat, clock())
             }
         } finally {
             lock.unlock()
         }
     }
+}
+
+/** 队列只保留最近一次返回，先过滤无卡片的页面，避免覆盖正在等待的详情刷新。 */
+internal fun MobileHomeRefresh.requestReturn(from: AppRoute, round: PublicHomeRound, discussions: PublicHomeRound?) {
+    if (round.hasCardFor(from) || discussions?.hasCardFor(from) == true) request(force = false, from = from)
 }
 
 @Composable
@@ -142,14 +176,20 @@ fun rememberPublicHomeStats(
     accountType: AccountType,
     validated: (LoginType) -> Boolean = { false },
     community: GithubSession? = null,
+    termReport: (suspend () -> HomeStat?)? = null,
 ): Map<String, HomeStat> {
     if (!enabled) return emptyMap()
     val current by rememberUpdatedState(isCurrent)
     val online by rememberUpdatedState(isOnline)
     val ready by rememberUpdatedState(validated)
-    val round = remember(feeds, accountFeeds, accountType) {
-        val entries = feeds.entries(PublicHomeCards()) + accountFeeds?.entries(accountType).orEmpty()
-        PublicHomeRound(entries, { current() }, { online() }, validated = { ready(it) })
+    val report by rememberUpdatedState(termReport)
+    val round = remember(feeds, accountFeeds, accountType, termReport != null) {
+        val reports = if (termReport == null) emptyList() else listOf(
+            HomeFeed(HomeFeedSpec.TERM_REPORT) { report?.invoke() },
+        )
+        val entries = feeds.entries(PublicHomeCards()) + reports + accountFeeds?.entries(accountType).orEmpty()
+        PublicHomeRound(entries, { current() }, { online() },
+            state = accountFeeds?.refreshState ?: HomeRefreshState(), validated = { ready(it) })
     }
     // GitHub logout discards only its summary. It must not reset campus TTLs or restart login.
     val githubLogin = community?.login?.collectAsState()?.value
@@ -160,12 +200,14 @@ fun rememberPublicHomeStats(
     LaunchedEffect(discussions) { discussions?.refresh(false) }
     key(round) {
         val scope = rememberCoroutineScope()
+        LaunchedEffect(round) { round.observeExpiry() }
+        LaunchedEffect(round) { round.observeAcademicNotices() }
         LaunchedEffect(round) { round.refresh(false) }
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
             scope.launch { round.refresh(false) }
             if (discussions != null) scope.launch { discussions.refresh(false) }
         }
-        RefreshHomeOnReturn(currentRoute) { requests.request(force = false, from = it) }
+        RefreshHomeOnReturn(currentRoute) { requests.requestReturn(it, round, discussions) }
         ConsumeHomeRefresh(requests, onError = { /* 公开源刷新失败时保留上次内容。 */ }) {
             round.refresh(it.force, it.from)
             discussions?.refresh(it.force, it.from)

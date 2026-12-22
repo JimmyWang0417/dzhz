@@ -173,6 +173,8 @@ internal class JvmFileKeyValueStore(
 
     override fun clear() = mutate { it.clear() }
 
+    override fun erasePartition() = wipe()
+
     internal fun wipe() = synchronized(lock) {
         if (StoreWriteGate.allowsWrites) {
             Files.deleteIfExists(file.toPath())

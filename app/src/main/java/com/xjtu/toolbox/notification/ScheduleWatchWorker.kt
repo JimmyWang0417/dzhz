@@ -43,7 +43,7 @@ class ScheduleWatchWorker(context: Context, params: WorkerParameters) : Coroutin
 }
 
 object ScheduleWatchScheduler {
-    private const val UNIQUE = "schedule_watch"
+    private val UNIQUE = CampusWatch.TIMETABLE.workName
 
     fun apply(context: Context) {
         val app = context.applicationContext
@@ -54,7 +54,7 @@ object ScheduleWatchScheduler {
         }
 
         val request = PeriodicWorkRequestBuilder<ScheduleWatchWorker>(
-            4, TimeUnit.HOURS,
+            CampusWatch.TIMETABLE.intervalHours, TimeUnit.HOURS,
             1, TimeUnit.HOURS,
         )
             .setConstraints(

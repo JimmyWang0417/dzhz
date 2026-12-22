@@ -1,13 +1,12 @@
 package com.xjtu.toolbox.auth
 
-import com.xjtu.toolbox.webvpn.WebVpnUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /** 教务系统（`jwxt.xjtu.edu.cn`）的站点会话 —— 全校课表与成绩报表两条路由共用的那一个站点。 */
-class JwxtSession : CasSiteSession("jwxt", "教务系统", mustUseWebVpn = false) {
+class JwxtSession : CasSiteSession("jwxt", "教务系统", mustUseWebVpn = LoginType.JWXT.followsNetworkByDefault) {
     override fun createLogin(client: OkHttpClient, visitorId: String?, cachedRsaKey: String?): XJTULogin =
         JwxtLogin(session = client, visitorId = visitorId, cachedRsaKey = cachedRsaKey)
 
@@ -16,9 +15,8 @@ class JwxtSession : CasSiteSession("jwxt", "教务系统", mustUseWebVpn = false
             Request.Builder().url(VALIDATE_URL).get().build()
         ).execute()
         try {
-            val finalUrl = resp.request.url.toString()
             // WebVPN 下被踢回 CAS 时 URL 里没有明文 "login.xjtu.edu.cn"，`!in` 会把失效会话误判为有效。
-            resp.code == 200 && WebVpnUtil.isAtTargetSite(finalUrl, "jwxt.xjtu.edu.cn")
+            resp.code == 200 && JwxtLogin.atSite(resp.request.url)
         } finally { resp.close() }
     }
 

@@ -57,6 +57,9 @@ data class CourseItem(
     /** 用户自己建的日程（日程页手动添加、屁岱代加），不是教务排的课。 */
     val isUserCreated: Boolean get() = courseCode.startsWith(CUSTOM_COURSE_CODE_PREFIX)
 
+    /** 用日程编辑器创建的事项，和旧版自定义课程区分。 */
+    val isAgenda: Boolean get() = isUserCreated && courseType == "日程"
+
     /** 教务考试同步进日程的条目，不参与自定义日程编辑存储与考勤统计。 */
     val isExam: Boolean get() = courseCode.startsWith(EXAM_COURSE_CODE_PREFIX)
 

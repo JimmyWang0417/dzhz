@@ -23,6 +23,17 @@ class MainTabState(initialId: String) {
     var returning by mutableStateOf(false)
         private set
 
+    // A pending handoff belongs to this visit only, including back and direct tab selection.
+    internal var onSelectedTabExit: (() -> Unit)? = null
+
+    private fun changeSelection(id: String) {
+        if (current.value == id) return
+        val exit = onSelectedTabExit
+        onSelectedTabExit = null
+        current.value = id
+        exit?.invoke()
+    }
+
     var selectedId: String
         get() = current.value
         set(value) {
@@ -33,7 +44,7 @@ class MainTabState(initialId: String) {
             while (history.size > limit) history.removeFirst()
             history.remove(value)
             returning = false
-            current.value = value
+            changeSelection(value)
         }
 
     /** 底栏从左到右的格子，跟着设置变（MainScreen 收集）。 */
@@ -43,10 +54,15 @@ class MainTabState(initialId: String) {
         selectedId = tab.name
     }
 
+    /** 页面按钮先退出详情，底栏内的页面直接选首页。系统返回另走 consumeBack。 */
+    fun pageBack(popPage: () -> Boolean = { false }) {
+        if (!popPage()) select(BottomTab.HOME)
+    }
+
     /** 兜底回首页：不记入历史。记了的话，返回键会在首页和原页之间来回切，永远退不出 App。 */
     fun jumpHome() {
         returning = false
-        current.value = BottomTab.HOME.name
+        changeSelection(BottomTab.HOME.name)
     }
 
     /** 退回上一格；没有可退的（或那几格已经不在底栏上）返回 false。 */
@@ -55,7 +71,7 @@ class MainTabState(initialId: String) {
             val previous = history.removeLast()
             if (previous == current.value || previous !in onBar) continue
             returning = true
-            current.value = previous
+            changeSelection(previous)
             return true
         }
         return false

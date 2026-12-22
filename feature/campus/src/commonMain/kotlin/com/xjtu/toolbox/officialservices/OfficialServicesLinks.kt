@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.officialservices
 
+import com.xjtu.toolbox.browser.isWeChatMiniProgramHost
 import io.ktor.http.Url
 import io.ktor.http.decodeURLQueryComponent
 
@@ -11,6 +12,18 @@ class OfficialServiceUrl(
     val queryParameter: (String) -> String?,
 )
 
+/** 离线目录只展示详情，用户可在详情里主动刷新。专区仍先展示子服务。 */
+internal fun OfficialServiceEntry.openIssue(
+    cleartextAllowed: (String) -> Boolean,
+    parseUrl: (String) -> OfficialServiceUrl?,
+): String? = when {
+    isZone -> null
+    needsRefresh -> listOfNotNull(
+        offlineHint?.previous, "这是离线目录。联网刷新后，只有服务信息匹配时才会继续打开。",
+    ).joinToString("\n")
+    else -> officialServiceOpenIssue(url, cleartextAllowed, parseUrl)
+}
+
 /** 打开前提示微信入口和系统不允许的明文落地地址。 */
 fun officialServiceOpenIssue(url: String, cleartextAllowed: (host: String) -> Boolean): String? =
     officialServiceOpenIssue(url, cleartextAllowed, ::parseOfficialServiceUrl)
@@ -19,19 +32,25 @@ fun officialServiceOpenIssue(
     url: String,
     cleartextAllowed: (host: String) -> Boolean,
     parseUrl: (String) -> OfficialServiceUrl?,
-): String? {
+): String? = officialServiceHint(url, cleartextAllowed, parseUrl)?.warning
+
+internal fun officialServiceHint(
+    url: String,
+    cleartextAllowed: (host: String) -> Boolean,
+    parseUrl: (String) -> OfficialServiceUrl?,
+): OfficialServiceHint? {
     val entry = parseUrl(url.trim()) ?: return null
     if ((entry.host.equals("ywtb.xjtu.edu.cn", ignoreCase = true) &&
             entry.encodedPath.startsWith("/dataService/H5/wechart")) ||
-        entry.host.endsWith("servicewechat.com", ignoreCase = true)
+        isWeChatMiniProgramHost(entry.host)
     ) {
-        return "这是微信小程序入口，内置浏览器打不开，请在微信里使用。"
+        return OfficialServiceHint.WECHAT
     }
 
     val redirect = entry.queryParameter("redirectUri") ?: entry.queryParameter("redirect_uri")
     val landing = redirect?.trim()?.let(parseUrl) ?: entry
     if (landing.scheme == "http" && !cleartextAllowed(landing.host.lowercase())) {
-        return "这个服务最后会跳到不受信任的明文（http）地址，内置浏览器出于安全不会打开，请改用学校官方 App。"
+        return OfficialServiceHint.CLEARTEXT
     }
     return null
 }

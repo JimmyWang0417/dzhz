@@ -3,6 +3,34 @@ linkerOpts = -lnative_rdb_ndk.z
 ---
 #include <database/rdb/relational_store.h>
 #include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+#include "snapshot_lock.h"
+
+// The old store-level query can borrow a reader that cannot see this writer's changes.
+// Resolve the optional API 18 transaction family together, keeping the API 17 loader usable.
+#pragma weak OH_Rdb_CreateTransaction
+#pragma weak OH_RdbTrans_CreateOptions
+#pragma weak OH_RdbTrans_DestroyOptions
+#pragma weak OH_RdbTransOption_SetType
+#pragma weak OH_RdbTrans_Execute
+#pragma weak OH_RdbTrans_QuerySql
+#pragma weak OH_RdbTrans_Commit
+#pragma weak OH_RdbTrans_Rollback
+#pragma weak OH_RdbTrans_Destroy
+#pragma weak OH_Value_Destroy
+
+static inline int replay_has_transactions(void) {
+    return OH_Rdb_CreateTransaction && OH_RdbTrans_CreateOptions && OH_RdbTrans_DestroyOptions &&
+        OH_RdbTransOption_SetType && OH_RdbTrans_Execute && OH_RdbTrans_QuerySql &&
+        OH_RdbTrans_Commit && OH_RdbTrans_Rollback && OH_RdbTrans_Destroy && OH_Value_Destroy;
+}
+typedef struct {
+    OH_Rdb_Store *store;
+    OH_Rdb_Transaction *tx;
+    int writer;
+    char lockPath[];
+} ReplayHandle;
 
 static inline void *replay_open(const char *dir, const char *name) {
     OH_Rdb_Config config = {0};
@@ -14,14 +42,93 @@ static inline void *replay_open(const char *dir, const char *name) {
     int error = -1;
     OH_Rdb_Store *db = OH_Rdb_GetOrOpen(&config, &error);
     if (error && db) OH_Rdb_CloseStore(db);
-    return error ? NULL : db;
+    if (error || !db) return NULL;
+    size_t size = strlen(dir) + strlen(name) + sizeof("/.writer");
+    ReplayHandle *handle = calloc(1, sizeof(ReplayHandle) + size);
+    if (!handle) { OH_Rdb_CloseStore(db); return NULL; }
+    handle->store = db;
+    handle->writer = -1;
+    snprintf(handle->lockPath, size, "%s/%s.writer", dir, name);
+    return handle;
 }
-static inline int replay_close(void *db) { return OH_Rdb_CloseStore(db); }
-static inline int replay_begin(void *db) { return OH_Rdb_BeginTransaction(db); }
-static inline int replay_commit(void *db) { return OH_Rdb_Commit(db); }
-static inline int replay_rollback(void *db) { return OH_Rdb_RollBack(db); }
-static inline int replay_exec(void *db, const char *sql) { return OH_Rdb_Execute(db, sql); }
-static inline void *replay_query(void *db, const char *sql) { return OH_Rdb_ExecuteQuery(db, sql); }
+static inline int replay_close(void *raw) {
+    ReplayHandle *db = raw;
+    if (db->tx) OH_RdbTrans_Destroy(db->tx);
+    int status = OH_Rdb_CloseStore(db->store);
+    if (db->writer >= 0) close(db->writer);
+    free(db);
+    return status;
+}
+// Store-level transactions may be nested across two handles to the same database.
+// Keep a separate writer lock through commit/rollback, even on an error path.
+static inline int replay_begin_legacy(void *raw) {
+    ReplayHandle *db = raw;
+    if (db->writer >= 0) return -1;
+    int fd = acquire_snapshot_lock(db->lockPath);
+    if (fd < 0) return -1;
+    int status = OH_Rdb_BeginTransaction(db->store);
+    if (status) close(fd);
+    else db->writer = fd;
+    return status;
+}
+static inline int replay_finish_legacy(ReplayHandle *db, int commit) {
+    if (db->writer < 0) return -1;
+    int status = commit ? OH_Rdb_Commit(db->store) : OH_Rdb_RollBack(db->store);
+    if (!status) {
+        close(db->writer);
+        db->writer = -1;
+    }
+    return status;
+}
+static inline int replay_begin(void *raw) {
+    ReplayHandle *db = raw;
+    if (!replay_has_transactions()) return replay_begin_legacy(raw);
+    if (db->tx) return -1;
+    OH_RDB_TransOptions *options = OH_RdbTrans_CreateOptions();
+    if (!options) return -1;
+    int status = OH_RdbTransOption_SetType(options, RDB_TRANS_IMMEDIATE);
+    if (!status) status = OH_Rdb_CreateTransaction(db->store, options, &db->tx);
+    OH_RdbTrans_DestroyOptions(options);
+    return status;
+}
+static inline int replay_commit(void *raw) {
+    ReplayHandle *db = raw;
+    if (!db->tx) return replay_finish_legacy(db, 1);
+    int status = OH_RdbTrans_Commit(db->tx);
+    if (!status) {
+        OH_RdbTrans_Destroy(db->tx);
+        db->tx = NULL;
+    }
+    return status;
+}
+static inline int replay_rollback(void *raw) {
+    ReplayHandle *db = raw;
+    if (!db->tx) return replay_finish_legacy(db, 0);
+    int status = OH_RdbTrans_Rollback(db->tx);
+    OH_RdbTrans_Destroy(db->tx);
+    db->tx = NULL;
+    return status;
+}
+static inline int replay_exec(void *raw, const char *sql) {
+    ReplayHandle *db = raw;
+    if (!db->tx) {
+        if (db->writer >= 0 || replay_has_transactions()) return OH_Rdb_Execute(db->store, sql);
+        // Empty schema creation precedes the first legacy query.
+        int fd = acquire_snapshot_lock(db->lockPath);
+        if (fd < 0) return -1;
+        int status = OH_Rdb_Execute(db->store, sql);
+        close(fd);
+        return status;
+    }
+    OH_Data_Value *result = NULL;
+    int status = OH_RdbTrans_Execute(db->tx, sql, NULL, &result);
+    if (result) OH_Value_Destroy(result);
+    return status;
+}
+static inline void *replay_query(void *raw, const char *sql) {
+    ReplayHandle *db = raw;
+    return db->tx ? OH_RdbTrans_QuerySql(db->tx, sql, NULL) : OH_Rdb_ExecuteQuery(db->store, sql);
+}
 static inline int replay_count(void *raw) {
     OH_Cursor *c = raw;
     int count = -1;

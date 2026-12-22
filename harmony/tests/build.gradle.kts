@@ -5,7 +5,8 @@ plugins {
 
 // Compile the production parsers and original model against JVM actuals, without the SDK or AGP.
 val campusSources = tasks.register<Sync>("campusSources") {
-    from("../client/src/commonMain/kotlin") { include("RowDocuments.kt", "ReplayTaskStore.kt", "IdentityMonitors.kt", "LauncherRegistry.kt", "StackForm.kt", "SnapshotTransaction.kt", "PluginArchive.kt", "BoundedZip.kt", "AssetChunks.kt", "AssetPartition.kt", "Campus.kt", "PhoneSession.kt") }
+    from("../../feature/webvpn/src/commonMain/kotlin") { include("**/browser/BrowserDownload.kt", "**/browser/BrowserPreferences.kt", "**/browser/ShareableUrl.kt", "**/browser/BrowserBack.kt", "**/browser/BrowserDestination.kt") }
+    from("../client/src/commonMain/kotlin") { include("RowDocuments.kt", "ReplayTaskStore.kt", "IdentityMonitors.kt", "LauncherRegistry.kt", "StackForm.kt", "SnapshotTransaction.kt", "PluginArchive.kt", "BoundedZip.kt", "SelectedZip.kt", "AssetChunks.kt", "AssetPartition.kt", "Campus.kt", "PhoneSession.kt") }
     from("../../feature/lms/src/commonMain/kotlin") {
         include(
             "**/media/DownloadModels.kt", "**/media/DownloadedFilesHost.kt", "**/media/ExportedFileHistory.kt",
@@ -14,12 +15,14 @@ val campusSources = tasks.register<Sync>("campusSources") {
         )
     }
     from("../../feature/campus/src/commonMain/kotlin") { include("**/officialservices/OfficialServicesQuery.kt") }
+    from("../../feature/settings/src/commonMain/kotlin") { include("**/archive/ArchivePaths.kt", "**/archive/StoredArchiveZip.kt") }
+    from("../../data/src/commonMain/kotlin") { include("**/archive/ArchiveIo.kt") }
     from("../../feature/schedule/src/commonMain/kotlin") { include("**/ScheduleExport.kt", "**/ScheduleDiff.kt") }
     from("../../shared/data/src/commonMain/kotlin") {
         include(file("../cas-sources.txt").readLines())
         include("**/auth/CasJvmCrypto.kt", "**/plugin/PluginJvmCrypto.kt")
     }
-    from("../../shared/navigation/src/commonMain/kotlin") { include("**/home/AppServices.kt", "**/nav/AppRoute.kt", "**/nav/NoticeCardRoute.kt", "**/nav/TodoCardRoute.kt", "**/widget/StackWidgetCard.kt", "**/widget/smart/*.kt") }
+    from("../../shared/navigation/src/commonMain/kotlin") { include("**/home/AppServices.kt", "**/home/EnrollmentCertificate.kt", "**/nav/AppRoute.kt", "**/nav/NoticeCardRoute.kt", "**/nav/TodoCardRoute.kt", "**/widget/StackWidgetCard.kt", "**/widget/smart/*.kt") }
     from("../../shared/network/src/commonMain/kotlin") {
         include("**/plugin/*.kt", "**/qrlogin/CasQrLogin.kt", "**/library/SeatQrLink.kt", "**/media/KtorDownloadChunks.kt")
     }
@@ -31,19 +34,22 @@ val campusSources = tasks.register<Sync>("campusSources") {
 }
 
 val sharedTests = tasks.register<Sync>("sharedTests") {
+    from("../../feature/webvpn/src/commonTest/kotlin") { include("**/browser/BrowserDownloadTest.kt", "**/browser/BrowserDirectoryTest.kt") }
     from("../../feature/lms/src/commonTest/kotlin") {
         include("**/media/ExportedFileHistoryTest.kt", "**/media/DownloadManagerTest.kt")
     }
     from("../../app/src/test/java") { include("**/plugin/MarketIndexParserTest.kt") }
     from("../../shared/model/src/jvmTest/kotlin") { include("**/media/DownloadByteRangeTest.kt") }
-    from("../../shared/model/src/commonTest/kotlin") { include("**/schedule/SystemCalendarSyncTest.kt") }
+    from("../../shared/model/src/commonTest/kotlin") { include("**/schedule/SystemCalendarSyncTest.kt", "**/bulletin/MobileUpdatesTest.kt") }
     from("../../shared/data/src/jvmTest/kotlin") {
+        include("**/sports/RunSessionTest.kt", "**/sports/RunStartDetectorTest.kt")
         include("**/bulletin/BulletinFileRequestTest.kt", "**/inbox/SchoolInboxCoreTest.kt")
         include("**/schedule/JwxtScheduleParserTest.kt", "**/schedule/SchoolCourseApiCoreTest.kt", "**/faculty/FacultyDirectSourceTest.kt")
         include("**/library/LibraryPagesTest.kt", "**/library/LibraryPortableTest.kt")
         include("**/degree/AppDegreeSourceCoreTest.kt", "**/jwapp/ScoreApiCoreTest.kt")
         include("**/auth/CasFormTest.kt", "**/account/AccountTransactionsJvmTest.kt")
         include("**/jiaocai/TextbookQueryTest.kt")
+        include("**/lms/LmsStudyStatsTest.kt", "**/lms/LmsClassroomTest.kt", "**/lms/LmsLearningRecordsTest.kt", "**/lms/LmsCourseToolsTest.kt")
         include("**/lms/LmsActivityMediaTest.kt", "**/lms/LmsReplayApiTest.kt", "**/lms/LmsCourseCatalogTest.kt")
     }
     into(layout.buildDirectory.dir("sharedTests"))

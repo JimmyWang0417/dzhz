@@ -31,6 +31,11 @@ class AccountStore internal constructor(openStore: () -> KeyValueStore) {
 
     fun get(accountId: String): Account? = list().firstOrNull { it.accountId == accountId }
 
+    /** 执行关联数据清理前按写入规则检查整张账号表，不能跳过损坏的记录。 */
+    internal fun getForWrite(accountId: String): Account? = synchronizedBlock(lock) {
+        readAccounts(forWrite = true).firstOrNull { it.accountId == accountId }
+    }
+
     fun activeAccountId(): String? = synchronizedBlock(lock) { prefs.getString(KEY_ACTIVE) }
 
     fun activeAccount(): Account? = synchronizedBlock(lock) {

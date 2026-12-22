@@ -185,9 +185,11 @@ internal sealed interface PostPart {
     data class Math(val tex: String, val raw: String) : PostPart
 }
 
-private val MD_IMAGE_LINE = Regex("""^!\[([^\]]*)]\(<?(https://[^\s)>]+)>?(?:\s+"[^"]*")?\)$""")
+// The community editor wraps URLs in angle brackets to preserve parentheses in filenames.
+private const val MD_IMAGE = """!\[([^\]]*)]\(\s*(<https://[^\s<>]+>|https://[^\s)<>]+)(?:\s+"[^"]*")?\s*\)"""
+private val MD_IMAGE_LINE = Regex("^$MD_IMAGE$")
 /** 套了链接的图片 `[![说明](图)](链接)`（star-history、徽章常这么写），取里面的图。 */
-private val LINKED_MD_IMAGE = Regex("""^\[(!\[[^\]]*]\([^)]+\))]\([^)\s]+\)$""")
+private val LINKED_MD_IMAGE = Regex("""^\[($MD_IMAGE)]\([^)\s]+\)$""")
 private val HTML_IMAGE_LINE = Regex("""^(?:<p[^>]*>\s*)?(?:<a\b[^>]*>\s*)?<img\b([^>]*?)/?>(?:\s*</a>)?(?:\s*</p>)?$""", RegexOption.IGNORE_CASE)
 private val QUOTE_PREFIX = Regex("""^(?:>\s?)+""")
 private val DETAILS_OPEN = Regex("""^<details\b[^>]*>""", RegexOption.IGNORE_CASE)
@@ -310,7 +312,9 @@ internal fun splitPostParts(markdown: String): List<PostPart> {
         }
         i++
         val body = LINKED_MD_IMAGE.matchEntire(stripped)?.groupValues?.get(1) ?: stripped
-        val image = if (fenced) null else MD_IMAGE_LINE.matchEntire(body)?.let { PostPart.Image(it.groupValues[2], it.groupValues[1], null, null) }
+        val image = if (fenced) null else MD_IMAGE_LINE.matchEntire(body)?.let {
+            PostPart.Image(it.groupValues[2].removeSurrounding("<", ">"), it.groupValues[1], null, null)
+        }
             ?: HTML_IMAGE_LINE.matchEntire(body)?.groupValues?.get(1)?.let { attrs ->
                 htmlAttr(attrs, "src")?.takeIf { it.startsWith("https://") }?.let { src ->
                     PostPart.Image(src, htmlAttr(attrs, "alt").orEmpty(),
@@ -489,7 +493,10 @@ private enum class ImageStatus { LOADING, FAILED, READY }
 private fun PostImage(image: PostPart.Image) {
     val known = image.width?.takeIf { it > 0 }?.let { w -> image.height?.takeIf { it > 0 }?.let { h -> w.toFloat() / h } }
     var ratio by remember(image.url) { mutableStateOf(known) }
-    var status by remember(image.url) { mutableStateOf(ImageStatus.LOADING) }
+    val supported = remember(image.url) { githubPictures.supports(image.url) }
+    var status by remember(image.url) {
+        mutableStateOf(if (supported) ImageStatus.LOADING else ImageStatus.FAILED)
+    }
     // 换个 attempt 就重建 AsyncImage 重新请求；失败的请求 Coil 不缓存
     var attempt by remember(image.url) { mutableStateOf(0) }
     var viewing by remember { mutableStateOf(false) }
@@ -510,12 +517,12 @@ private fun PostImage(image: PostPart.Image) {
             .then(extra)
             .clip(RoundedCornerShape(12.dp))
             .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.05f))
-            .clickable(enabled = status != ImageStatus.LOADING) {
+            .clickable(enabled = supported && status != ImageStatus.LOADING) {
                 if (status == ImageStatus.FAILED) { status = ImageStatus.LOADING; attempt++ } else viewing = true
             },
         contentAlignment = Alignment.Center,
     ) {
-        key(attempt) {
+        if (supported) key(attempt) {
             githubPictures.Render(
                 image.url, image.alt.ifBlank { null }, Modifier.fillMaxSize(), decodeWidth,
                 onLoading = { placeholder = it },
@@ -530,7 +537,10 @@ private fun PostImage(image: PostPart.Image) {
             ImageStatus.LOADING -> if (!placeholder) CircularProgressIndicator(size = 24.dp)
             ImageStatus.FAILED -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Outlined.BrokenImage, contentDescription = null, tint = summary)
-                Text("图片加载失败，点按重试", style = MiuixTheme.textStyles.footnote1, color = summary)
+                Text(
+                    if (supported) "图片加载失败，点按重试" else "暂不支持在应用内加载此来源的图片",
+                    style = MiuixTheme.textStyles.footnote1, color = summary,
+                )
                 Text(
                     "在浏览器中打开",
                     style = MiuixTheme.textStyles.footnote1,

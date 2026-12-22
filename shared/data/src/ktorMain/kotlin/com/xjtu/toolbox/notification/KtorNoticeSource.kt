@@ -70,9 +70,17 @@ internal class KtorNoticeSource(private val public: HttpClient) : NoticeSource {
 
     override suspend fun page(source: NotificationSource, page: Int) = load(source, page, null)
 
-    override suspend fun merged(sources: List<NotificationSource>, page: Int) = coroutineScope {
+    override suspend fun merged(sources: List<NotificationSource>, page: Int) =
+        mergedWithin(sources, page, null)
+
+    suspend fun mergedWithin(sources: List<NotificationSource>, page: Int, deadlineMs: Long?) = coroutineScope {
         NoticeResults.merge(sources.map { site ->
-            async(Dispatchers.Default) { site to Result.success(load(site, page, null)) }
+            async(Dispatchers.Default) {
+                val result = if (deadlineMs == null) load(site, page, null)
+                    else withTimeoutOrNull(deadlineMs) { load(site, page, null) }
+                        ?: NotificationPage(emptyList(), false, failed = true)
+                site to Result.success(result)
+            }
         }.awaitAll())
     }
 

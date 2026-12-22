@@ -144,6 +144,13 @@ internal fun CourseListPage(
             when {
                 courses.isEmpty() -> Column(Modifier.fillMaxSize().padding(top = page.top)) {
                     messagesEntry?.invoke(Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                    if (!isLoading && source.supportsLearningRecords) {
+                        Box(Modifier.padding(horizontal = 16.dp).weight(1f, fill = false)) {
+                            androidx.compose.foundation.lazy.LazyColumn {
+                                item { LmsRecentCourses(source, onCourseSelected) }
+                            }
+                        }
+                    }
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         when {
                             isLoading -> LoadingIndicator("加载课程列表…")
@@ -172,6 +179,9 @@ internal fun CourseListPage(
                             }
                         }
                         if (messagesEntry != null) fullLineItem(key = "messages") { messagesEntry(Modifier) }
+                        if (source.supportsLearningRecords) fullLineItem(key = "recent_courses") {
+                            LmsRecentCourses(source, onCourseSelected)
+                        }
                         if (semesters.size > 1) {
                             fullLineItem(key = "semesters") {
                                 AppChipTabRow(

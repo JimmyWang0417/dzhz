@@ -100,6 +100,20 @@ class DegreeBuilderTest {
         assertEquals(listOf("力学"), p.failedCourses)
     }
 
+    @Test fun overlappingRequirementsHaveIndependentProgress() {
+        val groups = listOf(group("root", "-1", "通识", 2.0), group("a", "root", "修读", 2.0), group("b", "root", "版块", 2.0))
+        for (order in listOf(groups, groups.reversed())) {
+            val p = DegreeBuilder.build(raw(order,
+                listOf(course("a", "X", "同一门课", 2.0), course("b", "X", "同一门课", 2.0)),
+                listOf(grade("X", "同一门课", 2.0))))
+            for (id in listOf("a", "b", "root")) {
+                assertEquals(2.0, p.node(id).earned)
+                assertTrue(p.node(id).satisfied)
+            }
+            assertEquals(2.0, p.earned)
+        }
+    }
+
     @Test fun sameCourseInTwoGroupsCountsOnce() {
         val p = DegreeBuilder.build(raw(
             groups = listOf(group("a", "-1", "甲组", 0.0), group("b", "-1", "乙组", 0.0)),
@@ -258,6 +272,16 @@ class DegreeBuilderTest {
         val p = DegreeBuilder.build(electives.copy(report = report))
         assertEquals(11.0, p.node("e").required)
         assertTrue(p.warnings.any { "专业选修课程" in it && "12" in it }, p.warnings.toString())
+    }
+
+    @Test fun detailFiltersIdentifiersInsideNestedRecords() {
+        val p = DegreeBuilder.build(raw(
+            groups = listOf(group("g", "-1", "合成组", 1.0, ""","extra":[{"studentId":"private-id","rule":"选两门"}]""")),
+            courses = listOf(obj("""{"KZH":"g","KCH":"K1","KCM":"课","XF":"1.0","more":{"XM":"private-name","level":2}}""")),
+        ))
+        val json = assertNotNull(DegreeAgentJson.detail(p, "g"))
+        assertTrue("选两门" in json && "level" in json)
+        assertFalse("private-id" in json || "private-name" in json)
     }
 
     @Test fun detailPassesOddFieldsThroughButStripsPrivateOnes() {

@@ -10,13 +10,13 @@ import okhttp3.Response
  * 应用首页 → ss 发起 CAS OAuth2（client_id=1707）→ org 中转 → pubauthapp 落地写 `_WEU` → 回应用首页，
  * 之后还要像页面脚本那样调 getSelRoleConfig + getMenuInfo 把角色写进会话，否则要身份的接口一律 403。
  */
-class SsSession : CasSiteSession(SITE_KEY, "智慧社区", mustUseWebVpn = false) {
+class SsSession : CasSiteSession(SITE_KEY, "智慧社区", mustUseWebVpn = LoginType.SS.followsNetworkByDefault) {
     override fun createLogin(client: OkHttpClient, visitorId: String?, cachedRsaKey: String?): XJTULogin =
         SsLogin(client, visitorId, cachedRsaKey)
 
     /** EMAP 会话失效时接口被 302 到 CAS 或回一张 HTML 页。 */
     override fun isAuthFailureResponse(response: Response, bodyPreview: String?): Boolean =
-        super.isAuthFailureResponse(response, bodyPreview) ||
+        super.isAuthFailureResponse(response, bodyPreview) || response.redirectsToLogin() ||
             (response.request.url.encodedPath.endsWith(".do") && response.request.url.encodedPath.contains("Controller") &&
                 response.header("Content-Type")?.contains("text/html", ignoreCase = true) == true)
 

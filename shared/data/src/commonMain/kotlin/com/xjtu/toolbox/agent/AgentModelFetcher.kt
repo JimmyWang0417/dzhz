@@ -2,7 +2,6 @@ package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.util.obj
-import com.xjtu.toolbox.util.arr
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.json.jsonObject
 import com.xjtu.toolbox.network.HttpClients
@@ -46,13 +45,6 @@ object AgentModelFetcher {
             throw RuntimeException(msg)
         }
 
-        val data = runCatching {
-            AppJson.parseToJsonElement(body).jsonObject.arr("data")
-        }.getOrNull() ?: throw RuntimeException("响应格式无法解析")
-
-        data.mapNotNull { it.jsonObject.get("id")?.stringValue }
-            .distinct()
-            .sorted()
-            .ifEmpty { throw RuntimeException("服务商未返回任何模型") }
+        parseAgentModels(body)
     }
 }

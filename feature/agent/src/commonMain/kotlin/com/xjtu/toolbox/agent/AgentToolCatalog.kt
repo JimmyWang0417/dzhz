@@ -11,23 +11,32 @@ private const val DOC_PAGES_PROP = "页码从 1 起：5、3-5、1,3,7-8。缺省
 private const val DOC_MODE_PROP = "PDF：info=每页首行；search=按 query 找页；text=只要文字；images=页面图（公式、图表）；auto=默认。"
 private const val DOC_QUERY_PROP = "mode=search 的检索词。"
 private const val DOC_OFFSET_PROP = "单页文字太长时，按上次返回的 next 从这个字符偏移续读。"
+internal val ACTIVITY_READ_ACTIONS = listOf("group_proof", "search", "detail", "mine")
 private val DOC_MODES = arrayOf("auto", "info", "search", "text", "images")
 
 /** 送给模型的工具清单（OpenAI function calling 的那一份 JSON 串）。 */
 /** `app_setting` 认的全部设置项（手机上的）；各端按自己真有的收窄。 */
-val AGENT_ALL_SETTING_KEYS = listOf(
-    "dark_mode", "dynamic_color", "nav_bar_style", "show_quick_actions",
-    "default_tab", "network_mode", "update_channel", "update_track", "receive_preview_updates",
+val AGENT_ALL_SETTING_KEYS = AgentAppSettings.keys + listOf(
+    "update_channel", "update_track", "receive_preview_updates",
 )
 
-fun agentToolDefinitions(honored: Set<AgentCapability>, settingKeys: List<String> = AGENT_ALL_SETTING_KEYS): String {
+fun agentToolDefinitions(
+    honored: Set<AgentCapability>,
+    settingKeys: List<String> = AGENT_ALL_SETTING_KEYS,
+    readFiles: Boolean = true,
+    systemCalendar: Boolean = true,
+    roomLocation: Boolean = true,
+    liveRoomStatus: Boolean = true,
+    switchLibraryCampus: Boolean = true,
+    readOnlyActivities: Boolean = false,
+): String {
     val arr = mutableListOf<JsonObject>()
     // 描述只写事实：返回什么、参数含义、前置条件与限制。不教模型何时调、怎么答，也不叮嘱。
     arr.add(agentTool("get_calendar",
         "校历与作息：当前教学周、当前和下一节次、今天的作息时间、开学天数、放假与考试周。",
         agentParams("term" to agentStrProp("学年或学期，如 2025-2026、第一学期。缺省：当前学期。"))))
     arr.add(agentTool("get_schedule",
-        "本人课表，含自建日程；用户允许时按天、按周查还含系统日历日程。",
+        if (!systemCalendar) "本人课表，含自建日程。" else "本人课表，含自建日程；用户允许时按天、按周查还含系统日历日程。",
         agentParams(
             "date" to agentStrProp("yyyy-MM-dd，只看这一天。缺省：本周；给了 term 则整学期。"),
             "term" to agentStrProp("学期代码，如 2024-2025-1。缺省：当前学期。"),
@@ -57,11 +66,11 @@ fun agentToolDefinitions(honored: Set<AgentCapability>, settingKeys: List<String
         "空闲教室，可按教学楼、日期、节次筛选；有起点时按步行距离由近到远，只查最近的 5 栋。" +
             "结果首行写明起点和校区的来历（given/origin/preference/profile/default）以及当前节次。",
         agentParams(
-            "from"     to agentStrProp("起点：楼名、教室（主楼A-403）、食堂、宿舍、「我的位置」。缺省：不给 campus 和 building 时为用户此刻位置（能定位的端）。"),
+            "from"     to agentStrProp(if (!roomLocation) "起点：楼名、教室、食堂、宿舍。需提供地点名称。" else "起点：楼名、教室（主楼A-403）、食堂、宿舍、「我的位置」。缺省：不给 campus 和 building 时为用户此刻位置（能定位的端）。"),
             "campus"   to agentEnumProp("缺省：起点所在校区，其次偏好里的校区、学籍校区，都没有为兴庆校区。", "兴庆校区", "雁塔校区", "曲江校区", "创新港校区"),
             "building" to agentStrProp("楼名，课表、地图的叫法都认，如 主楼A、中心二楼、1号巨构。缺省：全校区。"),
             "date"     to agentStrProp("今天/明天/yyyy-MM-dd。缺省：今天。"),
-            "view" to agentEnumProp("slots=按课表的全天各节空闲，可查未来；status=此刻实时占用，仅今天且仅兴庆、雁塔、创新港；both=两者；auto=自动。", "auto", "slots", "status", "both"),
+            "view" to if (!liveRoomStatus) agentEnumProp("按课表查询空闲节次，不代表现场占用。", "auto", "slots") else agentEnumProp("slots=按课表的全天各节空闲，可查未来；status=此刻实时占用，仅今天且仅兴庆、雁塔、创新港；both=两者；auto=自动。", "auto", "slots", "status", "both"),
             "section"  to agentIntProp("只看这一节空闲的，1–11。"),
             "sections" to buildJsonObject { put("type", "array"); put("description", "这些节次都要空闲，1–11。"); put("items", buildJsonObject { put("type", "integer") }) },
             "min_free_sections" to agentIntProp("至少连续空闲几节，1–11。"),
@@ -143,11 +152,11 @@ fun agentToolDefinitions(honored: Set<AgentCapability>, settingKeys: List<String
     arr.add(agentTool("get_library",
         "图书馆：本人当前座位预约和各区域空座；给 area 返回该区域的空座和平面图。需图书馆登录。",
         agentParams(
-            "campus" to agentEnumProp("缺省：偏好里的校区，没有时为账号在图书馆系统里的当前校区。", "兴庆", "雁塔", "创新港"),
+            "campus" to agentEnumProp(if (!switchLibraryCampus) "仅查询图书馆账号的当前校区，不切换校区。" else "缺省：偏好里的校区，没有时为账号在图书馆系统里的当前校区。", "兴庆", "雁塔", "创新港"),
             "area" to agentStrProp("区域名，模糊，如 北楼二层外文库。缺省：列出全部区域和空座数。"),
         )))
     arr.add(agentTool("list_zyxf",
-        "仲英学辅资料站（同学共享的历年卷、复习资料、课件、笔记）：给 keyword 时按文件名和目录名搜索，否则浏览目录。返回的文件 ID 用于 read_zyxf_file。",
+        "仲英学辅资料站（同学共享的历年卷、复习资料、课件、笔记）：给 keyword 时按文件名和目录名搜索，否则浏览目录。" + if (readFiles) "返回的文件 ID 用于 read_zyxf_file。" else "仅列目录和文件信息。",
         agentParams(
             "keyword" to agentStrProp("关键词。文件和目录多以课程名命名。"),
             "folder_id" to agentIntProp("目录 ID。缺省：根目录。"),
@@ -194,30 +203,37 @@ fun agentToolDefinitions(honored: Set<AgentCapability>, settingKeys: List<String
             "scope" to agentEnumProp("assignments=作业与测试汇总。", "assignments"),
         )))
     arr.add(agentTool("get_lms_activity",
-        "思源某个活动的详情：截止时间、提交状态、分数、评语，以及本人已交的内容和附件。给 file 读附件（老师发的、本人交的都行），参数同 read_zyxf_file。" +
-            "${DOC_READ_NOTE}需思源登录。",
+        "思源某个活动的详情：截止时间、提交状态、分数、评语，以及本人已交的内容和附件。" +
+            (if (readFiles) "给 file 读附件（老师发的、本人交的都行），参数同 read_zyxf_file。$DOC_READ_NOTE" else "附件仅列名称、大小和编号。") +
+            "需思源登录。",
         agentParams(
             "course" to agentStrProp("课程名，模糊。同名课跨学期时取开课最晚的一门。"),
             "course_id" to agentIntProp("课程 id，优先于 course。"),
             "activity" to agentStrProp("活动标题，模糊；多个匹配时返回候选。"),
             "activity_id" to agentIntProp("活动 id，优先于 activity；测试的 id 为负数。"),
-            "file" to agentStrProp("附件 ID 或完整名称，也可用唯一关键词；多个匹配时返回候选。"),
-            "pages" to agentStrProp(DOC_PAGES_PROP),
-            "mode" to agentEnumProp(DOC_MODE_PROP, *DOC_MODES),
-            "query" to agentStrProp(DOC_QUERY_PROP),
-            "text_offset" to agentIntProp(DOC_OFFSET_PROP),
+            *(if (readFiles) arrayOf(
+                "file" to agentStrProp("附件 ID 或完整名称，也可用唯一关键词；多个匹配时返回候选。"),
+                "pages" to agentStrProp(DOC_PAGES_PROP),
+                "mode" to agentEnumProp(DOC_MODE_PROP, *DOC_MODES),
+                "query" to agentStrProp(DOC_QUERY_PROP),
+                "text_offset" to agentIntProp(DOC_OFFSET_PROP),
+            ) else emptyArray()),
         )))
-    if (AgentCapability.SS_ACTIVITY in honored) {
+    if (AgentCapability.SS_ACTIVITY in honored || readOnlyActivities) {
+        val writes = !readOnlyActivities
+        val actions = if (writes) ACTIVITY_READ_ACTIONS + listOf("apply", "cancel") else ACTIVITY_READ_ACTIONS
         arr.add(agentTool("activity",
-            "智慧社区活动：搜索、详情、本人报名记录、报名与取消报名。这里的活动是集体活动证明和课外学分（本科共需 8 分）的主要来源；" +
-                "活动描述里很少写明能否开集体活动证明，积分认定以学院、书院规定为准。apply / cancel 核对条件后展示确认卡片，用户点卡片上的按钮才提交。需智慧社区登录。",
+            "智慧社区活动：搜索、详情、本人报名记录" + (if (writes) "、报名与取消报名。" else "（只读）。") +
+                "这里的活动是集体活动证明和课外学分（本科共需 8 分）的主要来源；活动描述里很少写明能否开集体活动证明，积分认定以学院、书院规定为准。" +
+                (if (writes) "apply / cancel 核对条件后展示确认卡片，用户点卡片上的按钮才提交。" else "") + "需智慧社区登录。",
             agentParams(
                 "action" to agentEnumProp(
-                    "search=按名称搜，不给 keyword 列近期；group_proof=搜还没结束、通常能开集体活动证明的活动；detail=详情（报名时间、名额、是否已报、地点、积分）；mine=本人报名记录；apply=报名（出确认卡片）；cancel=取消报名（出确认卡片）。",
-                    "group_proof", "search", "detail", "apply", "cancel", "mine",
+                    "search=按名称搜，不给 keyword 列近期；group_proof=搜还没结束、通常能开集体活动证明的活动；detail=详情（报名时间、名额、是否已报、地点、积分）；mine=本人报名记录。" +
+                        (if (writes) "apply=报名（出确认卡片）；cancel=取消报名（出确认卡片）。" else ""),
+                    *actions.toTypedArray(),
                 ),
                 "keyword" to agentStrProp("search 的活动名关键词。"),
-                "id" to agentStrProp("活动 ID（HDDM），来自 search 或 mine。detail / apply / cancel 必填。"),
+                "id" to agentStrProp("活动 ID（HDDM），来自 search 或 mine。" + if (writes) "detail / apply / cancel 必填。" else "detail 必填。"),
                 "order" to agentEnumProp("search 排序：time（默认）、hot 热度、points 积分。", "time", "hot", "points"),
                 required = listOf("action"),
             )))

@@ -18,7 +18,7 @@ class JwxtLogin(
         // CAS 服务端常返回 200 + form auto-submit，OkHttp 不会自动提交 form，
         // finalUrl 卡在 cas/login?service=callbackAuthorize 阶段。
         // 此时 TGC 已建立——重访 JWXT_URL，CAS 看到 TGC 直接 302 把整条链走完。
-        if (casAtSite(finalUrl, "jwxt.xjtu.edu.cn")) return
+        if (atSite(response.casUrl)) return
         Log.w("JwxtLogin", "postLogin: finalUrl not at jwxt (${finalUrl.redactUrl()}), retry LOGIN_URL with TGC")
         val retryResp: CasResponse
         val retryBody: String
@@ -36,11 +36,18 @@ class JwxtLogin(
             Log.w("JwxtLogin", "postLogin: retry hit SAFETY_VERIFY, escalating")
             throw SafetyVerifyRequiredException(retryResp, retryBody)
         }
-        if (retryResp.code in 200..299 && casAtSite(retryUrl, "jwxt.xjtu.edu.cn")) {
+        if (retryResp.code in 200..299 && atSite(retryResp.casUrl)) {
             Log.d("JwxtLogin", "postLogin: retry succeeded, finalUrl=${retryUrl.redactUrl()})")
             return
         }
         Log.w("JwxtLogin", "postLogin: retry still not at jwxt, finalUrl=${retryUrl.redactUrl()})")
         throw RuntimeException("教务系统登录没有完成，请重新登录")
+    }
+
+    companion object {
+        private val entry = checkNotNull(casUrlOrNull(XJTULogin.JWXT_URL))
+
+        internal fun atSite(url: CasUrl): Boolean =
+            casPlainUrl(url).host == entry.host && casAtSite(url.toString(), entry.host)
     }
 }

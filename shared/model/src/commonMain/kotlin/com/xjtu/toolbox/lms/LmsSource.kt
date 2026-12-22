@@ -9,6 +9,16 @@ interface LmsSource {
     /** 站点根，富文本相对地址和视频同源头按它补。 */
     val siteUrl: String get() = LMS_SITE_URL
 
+    val classroom: LmsClassroomSource? get() = null
+    val studyStats: LmsStudyStatsSource? get() = null
+
+    val courseTools: LmsCourseTools? get() = null
+    val supportsLearningRecords: Boolean get() = false
+    suspend fun recentCourses(): List<LmsCourseSummary> = emptyList()
+    suspend fun coursewareQuizzes(activityId: Int, onlineVideo: Boolean = false): List<LmsCoursewareQuiz> = emptyList()
+    suspend fun quizSubmission(quizId: Int, onlineVideo: Boolean = false): LmsQuizSubmission? = null
+    suspend fun unplayedSegments(activityId: Int): List<LmsUnplayedSegment> = emptyList()
+
     /** 我的课程列表（`POST /api/my-courses`）。 */
     suspend fun myCourses(): List<LmsCourseSummary>
 
@@ -32,6 +42,9 @@ interface LmsSource {
 
     /** 本端能不能看学校公告与学堂消息（下面这组方法）；不能时屏上那一块不出现。 */
     val supportsMessages: Boolean get() = false
+    suspend fun bulletinDetail(id: Int, courseId: Int): LmsBulletin? =
+        if (id > 0 && courseId > 0) courseBulletins(courseId).firstOrNull { it.id == id && it.courseId == courseId }
+        else null
 
     /** 全校公告第 [page] 页（新到旧）。 */
     suspend fun orgBulletins(page: Int = 1): List<LmsBulletin> = emptyList()
@@ -95,6 +108,9 @@ interface LmsSource {
 
     /** 本端能不能把附件落下来（[uploadBytes] 的图片预览与 [saveDownload] 的下载那一整档）。 */
     val supportsDownload: Boolean get() = true
+
+    /** 附件由用户逐份另存时，不能拼接预设目录或并发弹出多个选择器。 */
+    val chooseDownloadLocation: Boolean get() = false
     val supportsImagePreview: Boolean get() = supportsDownload
 
     /** 本端能不能拿到作业的提交记录（详情里的 `submissionList`）。 */
@@ -136,7 +152,11 @@ data class LmsDownloadJob(
     val folder: String,
     val upload: LmsUpload? = null,
     val url: String? = null,
-)
+) {
+    /** 批量下载可能改名或加序号，附件卡仍以学堂里的原名和大小查找。 */
+    fun originalUploadName(savedAs: String): String? =
+        (upload?.name ?: name).takeIf { it != savedAs && it.isNotBlank() && it.none(Char::isISOControl) }
+}
 
 /** 课程列表 / 活动列表的落盘缓存缝。 */
 interface LmsCacheStore {

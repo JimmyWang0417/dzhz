@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.auth.JwxtEndpoint
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.core.net.ScheduleRow
 import com.xjtu.toolbox.core.net.TermStartData
@@ -11,9 +12,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.jsonObject
 import okhttp3.FormBody
 import okhttp3.Request
-
-
-private const val BASE_URL = "https://jwxt.xjtu.edu.cn"
 
 /** [term] 是不是一个学期号（`2026-2027-1`）。 */
 fun isTermCode(term: String): Boolean = JwxtScheduleParser.isTermCode(term)
@@ -58,7 +56,7 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
     /** 整学期课表行（`wdkb` 的 `xskcb.do`）。 */
     suspend fun rows(term: String): List<ScheduleRow> {
         val request = Request.Builder()
-            .url("$BASE_URL/jwapp/sys/wdkb/modules/xskcb/xskcb.do")
+            .url(JwxtEndpoint.COURSES.url)
             .post(FormBody.Builder().add("XNXQDM", term).build())
             .build()
         val rows = execute(request).safeParseJsonObject()

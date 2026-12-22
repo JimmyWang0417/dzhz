@@ -11,6 +11,7 @@ import com.xjtu.toolbox.community.MobileCommunityPage
 import com.xjtu.toolbox.feedback.*
 import com.xjtu.toolbox.fitness.SportsRunWeb
 import com.xjtu.toolbox.sports.MobileSportsRunWebScreen
+import com.xjtu.toolbox.sports.publishFitness
 import com.xjtu.toolbox.nav.MobileJudge
 import com.xjtu.toolbox.judge.judge
 import com.xjtu.toolbox.game.OhosGameAudio
@@ -22,24 +23,25 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.xjtu.toolbox.account.*
+import com.xjtu.toolbox.archive.buildPhoneSettingsArchiveZip
 import com.xjtu.toolbox.agent.*
 import com.xjtu.toolbox.attendance.attendance
 import com.xjtu.toolbox.auth.*
+import com.xjtu.toolbox.browser.BrowserDestination
 import com.xjtu.toolbox.browser.BrowserPreferences
 import com.xjtu.toolbox.browser.MobileBrowserToolbar
 import com.xjtu.toolbox.bulletin.MobileBulletins
 import com.xjtu.toolbox.bulletin.MobileBulletinDetail
 import com.xjtu.toolbox.calendar.SchoolCalendarImageSlot
 import com.xjtu.toolbox.nav.MobileCard
+import com.xjtu.toolbox.inbox.refreshInboxBooking
 import com.xjtu.toolbox.nav.MobileInbox
 import com.xjtu.toolbox.home.*
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.officialservices.*
 import com.xjtu.toolbox.webvpn.*
-import com.xjtu.toolbox.library.LibraryFocus
 import com.xjtu.toolbox.library.LibrarySeatQr
 import com.xjtu.toolbox.library.MobileLibrary
-import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.qrlogin.MobileQrLoginScreen
 import com.xjtu.toolbox.lms.MobileLmsPage
 import com.xjtu.toolbox.lms.StoreLmsCache
@@ -52,11 +54,13 @@ import com.xjtu.toolbox.account.venues
 import com.xjtu.toolbox.account.textbooks
 import com.xjtu.toolbox.account.textbookLibrary
 import com.xjtu.toolbox.main.*
-import com.xjtu.toolbox.media.DownloadDirInfo
 import com.xjtu.toolbox.media.DownloadManagerScreen
 import com.xjtu.toolbox.media.VideoPlayRequest
 import com.xjtu.toolbox.plugin.MobilePluginManagement
 import com.xjtu.toolbox.plugin.webTarget
+import com.xjtu.toolbox.plugin.PluginWebStatusPage
+import com.xjtu.toolbox.browser.BrowserReturnPositions
+import com.xjtu.toolbox.plugin.homeServices
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.MobileCampusPage
 import com.xjtu.toolbox.nav.MobileScores
@@ -75,7 +79,6 @@ import com.xjtu.toolbox.settings.*
 import com.xjtu.toolbox.shell.*
 import com.xjtu.toolbox.termreport.SharedReportViewer
 import com.xjtu.toolbox.termreport.TermReportPage
-import kotlin.time.Instant
 import com.xjtu.toolbox.ui.components.*
 import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.ui.theme.*
@@ -177,7 +180,19 @@ private fun bindPhoneAccount(
         } else null
         val loggedIn = active != null
         val committedEpoch by accounts.committedEpoch.collectAsState()
+        val remindersReady = identity.ready && !identity.unavailable && (active == null || committedEpoch == epoch)
+        LaunchedEffect(lifecycle, epoch, active?.accountId, remindersReady) {
+            if (remindersReady) bindLocalReminders(lifecycle, epoch, active?.accountId)
+        }
         val homeAccount = active?.takeIf { committedEpoch == epoch && epoch == AccountContext.switchEpoch && it.accountId == AccountContext.activeAccountId }
+        homeAccount?.let { owner ->
+            BindMobileHomeSessionWarmup(
+                epoch, owner.accountId, mainTabs.bar, siteUsage, lifecycle,
+                online = ::defaultNetworkOnline,
+                canRefresh = { accounts.canRefreshSilently(epoch, owner.accountId) },
+                probe = { site -> accounts.withAccount(epoch) { it.warmExistingSite(site) } },
+            )
+        }
         LaunchedEffect(epoch, active?.accountId, identity.ready, identity.unavailable) {
             if (loggedIn && identity.ready && !identity.unavailable) {
                 try {
@@ -217,18 +232,18 @@ private fun bindPhoneAccount(
                 // 静默预热失败时沿用当前账号的档案，档案页仍可主动加载。
             }
         }
-        val http = remember(epoch) { campusTransport(epoch, interactive = false) }
-        val foreground = remember(epoch) { campusTransport(epoch, interactive = true) }
         val coupon = remember(epoch) { accounts.coupons(epoch, interactive = true) }
         val lmsIdentity = remember(epoch) { LmsIdentity() }
         fun lmsSource(
-            transport: Transport, files: HarmonyLmsFiles? = null, replays: HarmonyReplayDownloads? = null,
-        ) = PhoneLms(transport, lmsIdentity, files, replays, postReceipt = { receipt ->
+            interactive: Boolean, files: HarmonyLmsFiles? = null, replays: HarmonyReplayDownloads? = null,
+        ) = PhoneLms(Transport { url, body ->
+            accounts.withAccount(epoch) { it.requestLms(url, body, interactive) }
+        }, lmsIdentity, files, replays, postReceipt = { receipt ->
             accounts.withAccount(epoch) { it.markLmsRead(receipt) }
         }) { request ->
             accounts.withAccount(epoch) { campusPublicClient.readLmsReplay(request) }
         }
-        val lms = remember(epoch) { lmsSource(http) }
+        val lms = remember(epoch) { lmsSource(interactive = false) }
         val lmsPlayer = remember(epoch, active?.accountId) {
             val owner = active?.accountId
             HarmonyVideoPlayer { owner != null && accounts.ownsSession(epoch, owner) }
@@ -236,7 +251,14 @@ private fun bindPhoneAccount(
         val library = remember(epoch, active?.accountId, windowScope) {
             PhoneLibrary(accounts, epoch, active?.accountId, windowScope)
         }
-        val inboxFeeds = remember(epoch, active?.accountId) { InboxFeedState() }
+        val quietEnabled by bulletinQuietChanges.collectAsState()
+        LaunchedEffect(library, lifecycle, quietEnabled, homeAccount?.accountId, identity.unavailable) {
+            if (quietEnabled && homeAccount != null && !identity.unavailable) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    withContext(Dispatchers.IO) { library.refreshQuietSeatWhileActive() }
+                }
+            }
+        }
         val teaching = remember(epoch, active?.accountId) { accounts.timetable(epoch, interactive = false) }
         val agent = remember(epoch, active?.accountId, identity.ready && !identity.unavailable) {
             PhoneAgent(epoch, active?.accountId.orEmpty())
@@ -244,6 +266,8 @@ private fun bindPhoneAccount(
         val notices = remember(agent, windowScope) { NoticeDelivery(agent, windowScope) }
         LaunchedEffect(notices, lifecycle) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { notices.observeCommunity() }
+                launch { notices.campus.reconcile() }
                 notices.schedule(report = false)
                 if (agent.isCurrentAccount() && agent.accountId.isNotEmpty()) {
                     withContext(Dispatchers.IO) { runCatching { com.xjtu.toolbox.inbox.InboxStore.reloadExternal(agent.accountId) } }
@@ -259,6 +283,87 @@ private fun bindPhoneAccount(
                 )
             }
         }
+        val campusCard = remember(accounts, epoch, active?.accountId) { PhoneCard(accounts, epoch, active?.accountId) }
+        val noticeSource = remember(schedule) { com.xjtu.toolbox.notification.KtorNoticeSource(campusPublicClient) }
+        val foreground = com.xjtu.toolbox.agent.rememberForegroundSession(lifecycle)
+        DisposableEffect(agent, schedule, library, homeAccount?.accountId, profileData, accountType, campusCard, lms, foreground) {
+            if (homeAccount != null && agent.isCurrentAccount()) {
+                val appSettings = com.xjtu.toolbox.agent.AgentAppSettings(
+                    settings, accountType, refreshAppearance,
+                    networkChanged = { scope.action { accounts.applyNetworkMode() } },
+                )
+                agent.academicQueries = com.xjtu.toolbox.agent.AcademicQueries(
+                    modules = com.xjtu.toolbox.agent.mobileAgentModules(
+                        schedule.publicFeeds.bus,
+                        accounts.degree(epoch, teaching, schedule.screenCache, interactive = false),
+                        homeAccount.accountId, agent::isCurrentAccount,
+                    ),
+                    advisor = { com.xjtu.toolbox.agent.advisorContactText(profileData?.value) },
+                    publicProfile = { if (agent.isCurrentAccount()) profileData?.value else null },
+                    cachedStudentInfo = {
+                        accounts.withIdentityLock {
+                            val owner = homeAccount.accountId
+                            if (!agent.isCurrentAccount() || !accounts.ownsSession(epoch, owner)) {
+                                throw com.xjtu.toolbox.auth.StaleSessionOperation()
+                            }
+                            if (owner.isBlank() || owner == com.xjtu.toolbox.account.DEMO_ACCOUNT_ID) null
+                            else com.xjtu.toolbox.profile.StudentInfoCache.cachedPublic(
+                                KeyValueScheduleCacheStore(com.xjtu.toolbox.profile.StudentInfoCache.publicStore(owner))
+                            )
+                        }
+                    },
+                    todoAccount = homeAccount.accountId,
+                    settings = { args ->
+                        accounts.withIdentityLock {
+                            if (!agent.isCurrentAccount()) throw com.xjtu.toolbox.auth.StaleSessionOperation()
+                            appSettings.query(args)
+                        }
+                    },
+                    calendarSharing = PhoneCalendar.supportsAgentCalendar,
+                    schedule = { name, args -> schedule.agentScheduleQuery(name, args, foreground) },
+                    grades = { term -> readAgentGrades(accounts, epoch, term) },
+                    calendar = { args ->
+                        kotlinx.coroutines.withContext(Dispatchers.IO) {
+                            com.xjtu.toolbox.agent.CalendarAgentQueries(schedule.screenCache, schedule.publicFeeds.calendar).query(args)
+                        }
+                    },
+                    textbooks = schedule::agentTextbooksQuery,
+                    notices = com.xjtu.toolbox.agent.AgentNoticeQueries(
+                        schedule.screenCache,
+                        { com.xjtu.toolbox.agent.AgentNoticeQueries.profileSources(accountType, profileData?.value) },
+                        { sites, deadline -> noticeSource.mergedWithin(sites, 1, deadline) },
+                        noticeSource::search,
+                    )::query,
+                    liveRoomStatus = com.xjtu.toolbox.emptyroom.RoomSource.LIVE in schedule.roomTools.availableSources,
+                    rooms = { args -> com.xjtu.toolbox.agent.RoomAgentQueries.query(
+                        schedule.roomTools, args, profileCampus = profileData?.value?.campusName,
+                    ) },
+                    yellowPage = { query, category, limit -> com.xjtu.toolbox.agent.yellowPageAgentQuery(
+                        schedule.publicFeeds.yellowPage, query, category, limit,
+                    ) },
+                    schoolCourses = { args -> readAgentSchoolCourses(accounts, epoch, homeAccount.accountId, args) },
+                    attendance = { limit -> readAgentAttendance(accounts, epoch, homeAccount.accountId, schedule.screenCache, limit) },
+                    fitness = { year -> readAgentFitnessScore(accounts, epoch, homeAccount.accountId, year) },
+                    coupons = { status -> readAgentCoupons(accounts, epoch, homeAccount.accountId, schedule.screenCache, status) },
+                    library = library::agentAvailability,
+                    card = { days, detail -> com.xjtu.toolbox.agent.CardAgentQuery.query(
+                        campusCard.homeSource(), schedule.screenCache, days, detail, agent::isCurrentAccount,
+                    ) },
+                    activity = { args -> readAgentActivities(accounts, epoch, homeAccount.accountId, args) },
+                    materials = ::readAgentZyxf,
+                    faculty = ::readAgentFaculty,
+                    lms = com.xjtu.toolbox.agent.LmsAgentQueries(
+                        lms, schedule.screenCache,
+                        storedDues = { com.xjtu.toolbox.lms.LmsDeadlineCache.load(homeAccount.accountId) },
+                    )::query,
+                    welcome = { now ->
+                        cachedWelcomeFacts(now, agent.accountId, schedule.screenCache, schedule.customCourses,
+                            schedule.holidays, agent::isCurrentAccount)
+                    },
+                )
+            }
+            onDispose { agent.academicQueries = null }
+        }
         LaunchedEffect(schedule) {
             combine(schedule.cacheRevision, com.xjtu.toolbox.schedule.KeyValueCustomCourseStore.revisions) { a, b -> a to b }
                 .collect { if (it.first != 0L || it.second != 0L) Host.post("updateForms", "schedule") }
@@ -273,20 +378,49 @@ private fun bindPhoneAccount(
                 isCurrent = { accounts.ownsSession(epoch, schedule.accountId) },
             )
         }
-        BindForegroundScheduleNotice(
-            scheduleNotifications.enabled, scheduleNotifications.walkHint, scheduleNoticeSource,
-            scheduleNotifications::refreshAccess, scheduleNotifications::show,
-        )
+        key(scheduleNotifications.settingsRevision) {
+            BindForegroundScheduleNotice(
+                scheduleNotifications.controls.enabled, scheduleNotifications.controls.walkHint, scheduleNoticeSource,
+                scheduleNotifications::refreshAccess, scheduleNotifications::show,
+            )
+        }
         val couponPage = remember(schedule) { MobileHomeSummaries.coupons(schedule.screenCache) }
         val publicFeeds = schedule.publicFeeds
         val homeReady = identity.ready && !identity.unavailable && (!loggedIn || homeAccount != null)
         val homeRefresh = remember(schedule, homeReady) { MobileHomeRefresh() }
+        LaunchedEffect(schedule, homeReady) {
+            val owner = homeAccount?.accountId ?: return@LaunchedEffect
+            if (!homeReady || defaultNetworkOnline() == false) return@LaunchedEffect
+            val current = schedule.captureSession()
+            withContext(Dispatchers.IO) {
+                if (!accounts.canRefreshSilently(epoch, owner) ||
+                    ScheduleCache.isComplete(schedule.screenCache)
+                ) return@withContext
+                try {
+                    ensureScheduleCache(
+                        schedule.screenCache, teaching, term = null, studentId = owner,
+                        isCurrent = current,
+                        fetchCourses = { schedule.fetchSchedule(teaching, it, userInitiated = false).courses },
+                        holidays = { schedule.holidays.peekCached(schedule.screenCache) },
+                    )
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    // The schedule page can retry through its existing login gate.
+                }
+            }
+        }
+        val reports = remember(schedule, homeAccount?.accountId, publicFeeds.calendar) {
+            PhoneReportArchives(homeAccount?.accountId, publicFeeds.calendar, schedule.captureSession())
+        }
         val accountFeeds = remember(schedule, homeReady) {
             homeAccount?.takeIf { homeReady }?.let { owner ->
                 val current = { accounts.ownsSession(epoch, owner.accountId) }
                 val publish: (() -> Unit) -> Unit = { write ->
                     accounts.withIdentityLock { if (current()) write() }
                 }
+                val sources = PhoneHomeSources(accounts, epoch, owner.accountId, schedule.screenCache)
+                val fitnessSource = phoneFitnessSource(accounts, epoch, interactive = false)
                 AccountHomeFeeds(
                     owner.accountId, schedule.screenCache, accounts.coupons(epoch, interactive = false),
                     canQuery = { accounts.canRefreshSilently(epoch, owner.accountId) },
@@ -298,16 +432,31 @@ private fun bindPhoneAccount(
                     },
                     checkins = accounts.checkins(epoch, interactive = false),
                     judge = accounts.judge(epoch, interactive = false),
+                    attendance = sources::attendance,
+                    cachedAttendance = sources::cachedAttendance,
+                    scores = sources::scores,
+                    degree = sources::degree,
+                    library = sources::library,
+                    cachedLibrary = sources::cachedLibrary,
+                    cachedTermReport = reports::cachedHomeStat,
+                    fitness = { loadFitnessHome(fitnessSource) },
+                    campusCard = { refreshHomeCampusCard(campusCard.homeSource(), owner.accountId, current) },
                 )
             }
         }
+        val homePreview = rememberHomePreview(
+            schedule, homeAccount?.accountId?.takeIf { homeReady && schedule.isLoggedIn },
+            schedule.screenCache, schedule.cacheRevision, schedule.captureSession(),
+            accountType = accountType,
+        )
         val publicStats = rememberPublicHomeStats(
             community = remember(homeReady, navigator.current == AppRoute.Main) {
                 if (homeReady) com.xjtu.toolbox.community.SecureGithubSession.available() else null
             },
             accountFeeds = accountFeeds,
+            termReport = reports::homeStat,
             accountType = accountType,
-            validated = { accounts.isSiteReady(epoch, it) },
+            validated = { accounts.recentlyValidated(epoch, it) },
             feeds = publicFeeds,
             requests = homeRefresh,
             enabled = homeReady,
@@ -341,7 +490,6 @@ private fun bindPhoneAccount(
         }
         DisposableEffect(voice, target) { onDispose { voice.discard() } }
         val agentOwner = key(agent) { rememberMobilePageOwner() }
-        DisposableEffect(epoch, active?.accountId) { onDispose { LibraryFocus.take() } }
         DisposableEffect(agentOwner) {
             onDispose {
                 // Compose and incoming intents own these signals on main. Never race them
@@ -358,13 +506,13 @@ private fun bindPhoneAccount(
             val owner = active?.accountId
             if (owner == null || !loggedIn || identity.unavailable) null else {
                 HarmonyReplayDownloads(accounts, epoch, owner, replayScope) { activity ->
-                    withContext(Dispatchers.Main.immediate) { lmsSource(foreground).activityDetail(activity) }
+                    withContext(Dispatchers.Main.immediate) { lmsSource(interactive = true).activityDetail(activity) }
                 }
             }
         }
-        val foregroundLms = remember(studyHost, foreground, replayDownloads) {
+        val foregroundLms = remember(studyHost, epoch, replayDownloads) {
             val files = active?.accountId?.let { HarmonyLmsFiles(accounts, epoch, it, studyHost.files) }
-            lmsSource(foreground, files, replayDownloads)
+            lmsSource(interactive = true, files, replayDownloads)
         }
         val study: ZyxfBrowseViewModel = androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = studyOwner) {
             ZyxfBrowseViewModel(studyHost)
@@ -372,7 +520,7 @@ private fun bindPhoneAccount(
         var showPaymentCode by remember(epoch, active?.accountId, identity.unavailable) { mutableStateOf(false) }
         val homeSettings = remember(epoch, active?.accountId) { mutableStateOf(false) }
         fun back() {
-            if (!navigator.popBackStack()) mainTabs.select(BottomTab.HOME)
+            mainTabs.pageBack(navigator::popBackStack)
         }
         fun external(url: String) { scope.action { Host.call("external", url) } }
         val links = remember(scope) {
@@ -381,8 +529,9 @@ private fun bindPhoneAccount(
             }
         }
         val bulletinScope = key(agent) { rememberCoroutineScope() }
+        val updates = remember(agent) { phoneUpdates(PHONE_VERSION, PHONE_CODE, marketEnabled = APPGALLERY_CHANNEL, current = agent::isCurrentAccount) }
         val announcements = remember(agent, bulletinScope) {
-            MobileBulletins(PHONE_VERSION, PHONE_CODE, bulletinScope, openUrl = ::external,
+            MobileBulletins(PHONE_VERSION, PHONE_CODE, bulletinScope, openUrl = ::external, updates = updates,
                 commit = { write -> accounts.withIdentityLock { if (agent.isCurrentAccount()) write() } })
         }
         LaunchedEffect(announcements, homeReady) {
@@ -393,43 +542,81 @@ private fun bindPhoneAccount(
             announcements.observeInbox()
         }
         // Persist only a browser marker in the navigation stack. The URL can hold a one-use ticket.
+        val directory = remember(schedule, accounts) {
+            KtorDirectory(accounts, epoch, active?.accountId, schedule.screenCache)
+        }
+        // Return from a child page without saving URLs in navigation state or restoring a revoked plugin.
+        val pluginPositions = remember(epoch, active?.accountId, identity.ready, identity.unavailable) {
+            BrowserReturnPositions()
+        }
+        SideEffect {
+            pluginPositions.retain(navigator.backStack)
+        }
         val browserPage = AppRoute.Browser()
         var browser by remember(epoch, active?.accountId) { mutableStateOf<PhoneBrowser?>(null) }
         LaunchedEffect(navigator.current, navigator.backStack.size, browser) {
             if (navigator.current == browserPage && browser == null) navigator.popBackStack()
             if (browserPage !in navigator.backStack) browser = null
         }
-        fun openBrowser(route: AppRoute.Browser, staticLink: Boolean = false) {
+        fun openBrowser(
+            route: AppRoute.Browser,
+            staticLink: Boolean = false,
+            handoff: BrowserSessionHandoff? = null,
+            parent: PhoneBrowser? = null,
+            followLinks: Boolean = false,
+            publicEntry: String? = null,
+            sessionScope: BrowserLoginScope? = null,
+            onOpened: () -> Unit = {},
+        ) {
             if (route.url.isBlank()) return
-            browser = PhoneBrowser(route.url, route.then, staticLink, epoch, active?.accountId)
-            navigator.land(mainTabs, browserPage, asPage = true) { }
+            val destination = BrowserDestination(route.url, route.then)
+            // An explicitly handed-off URL has already been selected by its source.
+            val gateway = sessionScope?.forceGateway == true || !staticLink && handoff == null &&
+                accounts.browserUsesGateway(epoch, active?.accountId, destination.site)
+            val targets = runCatching { destination.resolve(gateway, vpn) }.getOrElse {
+                showBriefMessage(BrowserDestination.CONVERSION_ERROR)
+                return
+            }
+            val session = if (parent != null && active != null) {
+                directory.browserSession(targets.url, BrowserLoginScope.DIRECTORY_TAP)
+            } else sessionScope?.let { directory.browserSession(targets.url, it) } ?: handoff
+            browser = PhoneBrowser(targets.url, targets.then, staticLink, epoch, active?.accountId,
+                handoff = session, exports = studyHost.files, parentPage = parent, publicEntry = publicEntry,
+                followLinks = followLinks, canContinue = targets::canContinue)
+            if (parent == null) navigator.land(mainTabs, browserPage, asPage = true) { }
+            onOpened()
         }
-        fun navigate(route: AppRoute, onLanding: () -> Unit) {
+        fun navigate(
+            route: AppRoute,
+            handoff: BrowserSessionHandoff? = null,
+            sessionScope: BrowserLoginScope? = null,
+            asPage: Boolean = false,
+            scannedSeat: com.xjtu.toolbox.library.LibraryFocus.Request? = null,
+            onLanding: () -> Unit,
+        ) {
             navigator.openMobileRoute(
                 mainTabs, route, demo = false, demoActive = false,
                 isOnline = ::defaultNetworkOnline, hasCredentials = { loggedIn },
                 recordSiteUse = siteUsage::recordSiteUse, notify = ::showBriefMessage,
-                search = search, onLanding = onLanding, showPayment = { showPaymentCode = true },
-                browser = ::openBrowser,
+                search = search, asPage = asPage, onLanding = onLanding, scannedSeat = scannedSeat, showPayment = { showPaymentCode = true },
+                browser = { page, directory -> openBrowser(page, directory, handoff, followLinks = directory, sessionScope = sessionScope, onOpened = onLanding) },
                 dexUnavailable = { Host.notify("此插件需要 Android DEX 运行环境") },
-                webPlugin = { pluginId ->
-                    val source = navigator.current
-                    scope.action {
-                        val record = webRecord(pluginId)
-                        val webTarget = record.webTarget("https://" + WebVpnUrl.INSTITUTION, vpn::toVpnUrl)
-                        val page = PhoneBrowser(webTarget.url, "", true, epoch, active?.accountId, webTarget)
-                        if (page.current() && navigator.current == source && !identity.unavailable) {
-                            browser = page
-                            onLanding()
-                            navigator.land(mainTabs, browserPage, asPage = true) { }
-                        }
-                    }
-                },
             )
         }
         fun open(route: AppRoute) = navigate(route) {}
+        fun openAsPage(route: AppRoute) = navigate(route, asPage = true) {}
+        var pendingLmsNoticeAck by remember { mutableStateOf<Triple<AppRoute.Lms, String, List<String>>?>(null) }
+        val lmsNoticeAckState = remember { com.xjtu.toolbox.notification.LmsNoticeAckState() }
+        LaunchedEffect(navigator.current, active?.accountId) {
+            val pending = pendingLmsNoticeAck
+            if (pending != null && (pending.first != navigator.current || pending.second != active?.accountId)) {
+                pendingLmsNoticeAck = null
+            }
+            lmsNoticeAckState.retainOnly(navigator.current, active?.accountId)
+        }
         val pluginNavigate by rememberUpdatedState<(AppRoute) -> Unit>(::open)
         val plugins = remember { OhosPluginHost { pluginNavigate(it) } }
+        LaunchedEffect(plugins) { plugins.reconcileInactive() }
         fun beginAgentVoice() {
             voice.begin(agent.loadConfig().voiceKey) { text ->
                 AgentPendingPrompt.offer(AgentPendingPrompt.Pending(
@@ -443,9 +630,22 @@ private fun bindPhoneAccount(
         fun forwardToAgent(forward: AgentForward) = sendToPidai(forward, ::open, agent::isCurrentAccount)
         fun locateDownload(uri: String) = open(AppRoute.DownloadManager(focusFileUri = uri))
         val handleIntent: (Host.Intent) -> Unit = { intent ->
-            if (agent.isCurrentAccount() && (intent.epoch == null || intent.epoch == epoch)) {
+            if (agent.isCurrentAccount() && intent.generation == Host.launches.generation()) {
                 if (intent.shared) {
                     if (agent.receiveSharedText(intent.text)) open(AppRoute.Agent)
+                } else if (com.xjtu.toolbox.notification.LmsNoticeHandoff.tokenFromUri(intent.text) != null) {
+                    val token = checkNotNull(com.xjtu.toolbox.notification.LmsNoticeHandoff.tokenFromUri(intent.text))
+                    val owner = active?.accountId
+                    val target = com.xjtu.toolbox.notification.LmsNoticeHandoff.forOwner(owner).consume(token)
+                    val route = target?.route ?: AppRoute.Lms(messages = true)
+                    if (target != null && owner != null) {
+                        if (navigator.current == route && lmsNoticeAckState.isResolved(route, owner) && agent.isCurrentAccount()) {
+                            com.xjtu.toolbox.inbox.InboxStore.markRead(target.inboxIds, owner)
+                        } else {
+                            pendingLmsNoticeAck = Triple(route, owner, target.inboxIds)
+                        }
+                    }
+                    open(route)
                 } else if (!notices.handle(intent.text, ::open, ::forwardToAgent)) {
                     val link = com.xjtu.toolbox.nav.XjtuDeepLink.parse(intent.text)
                     if (link == null) Host.notify("无法识别该链接")
@@ -463,7 +663,7 @@ private fun bindPhoneAccount(
         // Publish only after old page owners have disposed and cleared their signals.
         val composedIdentity = identity
         SideEffect {
-            if (composedIdentity.ready && !composedIdentity.unavailable) Host.restored = true
+            if (composedIdentity.ready && !composedIdentity.unavailable) Host.launches.restored(composedIdentity.epoch)
             handlers.value = composedIdentity to handleIntent
         }
         fun login(username: String, password: String) {
@@ -483,8 +683,6 @@ private fun bindPhoneAccount(
                 job::await
             },
         )
-        val campusCard = remember { PhoneCard(accounts, epoch, active?.accountId) }
-        val directory = remember { KtorDirectory(accounts, epoch, active?.accountId) }
         fun textbookLibraryFor(id: String) =
             accounts.textbookLibrary(epoch, id, textbookDisk(id), vpn::fromVpnUrl, ::decodeCampusText)
 
@@ -508,7 +706,86 @@ private fun bindPhoneAccount(
                 }
             }
         }
+        val renderBrowser: @Composable (PhoneBrowser, () -> Boolean) -> Unit = { page, isVisible ->
+            val visible = isVisible() && identity.ready && !identity.unavailable
+            fun ownsPage() = isVisible() && page.current()
+            val darkTheme = LocalIsDarkTheme.current
+            // Compose owns Back while the child is mounting or hidden behind an error.
+            if (page.parentPage != null) {
+                com.xjtu.toolbox.platform.BackHandler(visible && !page.menuOpen) {
+                    if (ownsPage()) {
+                        browser = page.parentPage
+                    }
+                }
+            }
+            LaunchedEffect(page, visible, page.attempt) {
+                if (!visible) return@LaunchedEffect
+                snapshotFlow { page.bounds }.first { !it.isEmpty }
+                if (ownsPage() && page.show(lmsIdentity) && ownsPage()) {
+                    if (page.parentPage != null) browser = page.parentPage else back()
+                }
+            }
+            LaunchedEffect(page, page.requestedLink, visible) {
+                val link = page.takeLink() ?: return@LaunchedEffect
+                if (visible && ownsPage()) {
+                    openBrowser(AppRoute.Browser(link), parent = page)
+                }
+            }
+            SideEffect { page.updateArea(darkTheme) }
+            val share = rememberShareLink()
+            val openOriginal: (() -> Unit)? = page.publicEntry?.let { entry ->
+                { if (ownsPage()) external(entry) }
+            }
+            val displayedUrl = page.actionLocation
+            fun useLink(action: (String) -> Unit) {
+                if (!ownsPage() || displayedUrl != page.actionLocation) return
+                val link = page.actionUrl(vpn)
+                if (link != null) action(link)
+                else showBriefMessage("当前网页地址无法转发")
+            }
+            Column(Modifier.fillMaxSize()) {
+                val inVpn = vpn.fromVpnUrl(page.url) != null
+                MobileBrowserToolbar(
+                    currentUrl = page.url,
+                    title = page.title,
+                    vpn = vpn,
+                    isWebVpn = inVpn,
+                    progress = page.progress,
+                    desktop = page.desktop,
+                    siteDark = BrowserPreferences.darkChoice(page.url, darkTheme, page.siteDark),
+                    onClose = { if (ownsPage()) back() },
+                    onRefresh = page::retry,
+                    onToggleDesktop = page::toggleDesktop,
+                    onToggleSiteDark = page::toggleDark,
+                    onShare = { useLink { share(page.shareTitle(it), it) } },
+                    onAskAgent = {
+                        useLink { link ->
+                            AgentPendingPrompt.offer(AgentPendingPrompt.Pending(
+                                AgentForward.webPageQuestion(page.shareTitle(link), link, includeLink = true),
+                                draftOnly = true, isCurrent = agent::isCurrentAccount,
+                            ))
+                            open(AppRoute.Agent)
+                        }
+                    },
+                    onUseWebVpn = if (page.canUseVpn && !inVpn) {
+                        { useLink { url -> scope.action { page.load(vpn.toVpnUrl(url)) } } }
+                    } else null,
+                    onExternal = openOriginal ?: { useLink(::external) },
+                    opensOriginalEntry = openOriginal != null,
+                    onMenuExpandedChange = { page.menuOpen = it },
+                )
+                Box(Modifier.fillMaxWidth().weight(1f).onGloballyPositioned {
+                    page.bounds = it.boundsInWindow()
+                }) {
+                    page.failure?.let { message ->
+                        com.xjtu.toolbox.browser.MobileBrowserError(message, page::retry, openOriginal, Modifier.fillMaxSize())
+                    }
+                }
+            }
+        }
+        val pokes = remember(agent) { PidaiPokeState() }
         MobileWindowBindings(
+            pokes = pokes,
             open = ::open, login = ::loginSession, online = ::defaultNetworkOnline,
             scheduleKey = schedule, voice = voice,
             holdStart = { (::beginAgentVoice).takeIf { agent.voiceAvailable(agent.loadConfig()) } },
@@ -596,10 +873,40 @@ private fun bindPhoneAccount(
                     home = {
                         val now = com.xjtu.toolbox.ui.rememberCampusNow()
                         val owner = homeAccount?.accountId?.takeIf { homeReady && schedule.isLoggedIn }
+                        val status = owner?.let { id ->
+                            accounts.readySites(epoch, id)?.let { sites ->
+                                key(sites) {
+                                    val ready by sites.collectAsState()
+                                    val mode = settings.networkMode
+                                    var online by remember { mutableStateOf<Boolean?>(null) }
+                                    var onCampus by remember(mode) { mutableStateOf<Boolean?>(null) }
+                                    val revision = homeRefresh.manualRevision
+                                    var checked by remember(homeRefresh) { mutableLongStateOf(0L) }
+                                    com.xjtu.toolbox.ui.VisiblePageEffect(mode to revision) {
+                                        online = defaultNetworkOnline()
+                                        onCampus = try {
+                                            accounts.withAccount(epoch) { it.displayOnCampus(mode, online, force = checked != revision) }
+                                        } catch (cancel: CancellationException) {
+                                            throw cancel
+                                        } catch (_: AccountSwitchedException) {
+                                            null
+                                        } catch (_: AuthExpiredException) {
+                                            null
+                                        }
+                                        checked = revision
+                                    }
+                                    mobileHomeStatus(true, online, mode, onCampus, settings.allSitesViaWebVpn,
+                                        isReady = ready::contains)
+                                }
+                            }
+                        }
                         val snapshot = owner?.let { campusCard.homeSnapshot(it) }
+                        val revision = schedule.cacheRevision.collectAsState().value
+                        val preview = (if (owner == null) HomePreview.Empty else homePreview)
+                            .display(publicStats, snapshot, now.date, revision)
                         val dashboard = rememberMobileDashboard(
                             owner = schedule, accountId = owner, now = now,
-                            revision = schedule.cacheRevision.collectAsState().value to snapshot,
+                            revision = revision to snapshot,
                             calendarRevision = PhoneCalendar.changes.collectAsState().value,
                             io = Dispatchers.Default,
                             cache = { owner?.let { schedule.screenCache } },
@@ -609,17 +916,33 @@ private fun bindPhoneAccount(
                             snapshot = { snapshot },
                             notices = { NoticeWatchBinding.state.card().entries },
                             shelf = { textbookShelf.observeAll() },
-                            publicStats = publicStats,
+                            initialStats = preview.initialStats,
+                            publicStats = preview.publicStats,
                             current = schedule.captureSession(),
                         )
+                        // Keep the next cold start on the same account-bound snapshot as Android.
+                        // This is a shared cache contract, not a site-specific Harmony branch.
+                        LaunchedEffect(owner, epoch, dashboard.stats) {
+                            if (owner != null && schedule.captureSession()()) {
+                                withContext(Dispatchers.Default) {
+                                    if (schedule.captureSession()()) {
+                                        MobileHomeSummaries.writeSnapshot(schedule.screenCache, dashboard.stats)
+                                    }
+                                }
+                            }
+                        }
                         MobileHomePage(
                             host = rememberMobileHome(
                                 refresh = homeRefresh.takeIf { homeReady },
+                                statusLine = status,
+                                pluginServices = plugins.homeServices(),
+                                channelBadge = homeChannel(PHONE_VERSION)?.takeIf { settings.showChannelBanner }
+                                    ?.let { HomeChannelBadge(it, PHONE_VERSION) },
                                 today = now.date, audience = accountType,
-                                nickname = homeAccount?.nickname, fullName = null,
+                                nickname = homeAccount?.nickname, fullName = hello?.name,
                                 fallbackName = owner, inboxAccountId = owner, loggedIn = owner != null,
                                 schedule = dashboard.schedule, mealHint = dashboard.mealHint,
-                                stats = dashboard.stats, card = MobileHomeCardCache.fromSnapshot(snapshot, now.date),
+                                stats = dashboard.stats, card = preview.card,
                                 bulletins = announcements.visible, navigate = ::open,
                                 courses = { navigator.selectTab(mainTabs, BottomTab.COURSES, ::open) },
                                 profile = { navigator.selectTab(mainTabs, BottomTab.PROFILE, ::open) },
@@ -638,7 +961,6 @@ private fun bindPhoneAccount(
                             search = search,
                             accountType = accountType,
                             onRoute = ::open,
-                            onInbox = { open(AppRoute.Inbox) },
                             onOpenUrl = ::external,
                             onOpenWithWebVpn = { url ->
                                 scope.action { web(vpn.toVpnUrl(url)) }
@@ -653,7 +975,45 @@ private fun bindPhoneAccount(
                         plugins = { current -> MobilePluginManagement(current, plugins, ::back, ::open) },
                         plugin = restorePlugin,
                         pluginTools = restorePlugin,
-                        webPlugin = restorePlugin,
+                        webPlugin = { route ->
+                            val signal = LocalPageVisible.current
+                            val visible = { navigator.isVisibleRoute(mainTabs, route, tab?.id, signal.value) }
+                            if (visible() && identity.ready && !identity.unavailable) {
+                                key(route, epoch, active?.accountId) {
+                                    var page by remember { mutableStateOf<PhoneBrowser?>(null) }
+                                    var failure by remember { mutableStateOf<String?>(null) }
+                                    LaunchedEffect(Unit) {
+                                        try {
+                                            val session = webRecord(route.pluginId)
+                                            if (!visible()) return@LaunchedEffect
+                                            check(session.current())
+                                            val entry = session.record.webTarget(WebVpnUrl.GATEWAY_ORIGIN, vpn::toVpnUrl)
+                                            val previous = pluginPositions.take(route, session.record)
+                                            val opened = PhoneBrowser(previous ?: entry.url, "", true, epoch, active?.accountId,
+                                                target = entry, plugin = session, pluginVisible = visible)
+                                            page = opened
+                                            try {
+                                                session.awaitRemoval()
+                                            } finally {
+                                                if (session.current() && navigator.backStack.any { it === route } &&
+                                                    opened.actionUrl(vpn) != null) {
+                                                    pluginPositions.save(route, session.record, opened.url)
+                                                }
+                                            }
+                                            page = null
+                                            failure = "插件已变更，请重新打开"
+                                        } catch (cancel: CancellationException) {
+                                            throw cancel
+                                        } catch (_: Exception) {
+                                            failure = "请检查插件是否已安装、已启用且文件完整"
+                                        }
+                                    }
+                                    val current = page
+                                    if (current == null) PluginWebStatusPage("插件", failure, ::back)
+                                    else renderBrowser(current, visible)
+                                }
+                            }
+                        },
                         accounts = {
                             MobileAccountManagerScreen(
                                 accountManager = accounts, activeAccountId = active?.accountId,
@@ -680,59 +1040,16 @@ private fun bindPhoneAccount(
                         },
                         browser = { _ ->
                             browser?.let { page ->
-                                val visible = navigator.current == browserPage && identity.ready && !identity.unavailable
-                                val darkTheme = LocalIsDarkTheme.current
-                                LaunchedEffect(page, visible, page.attempt) {
-                                    if (!visible) return@LaunchedEffect
-                                    snapshotFlow { page.bounds }.first { !it.isEmpty }
-                                    if (page.show(lmsIdentity) && browser === page && navigator.current == browserPage) back()
-                                }
-                                SideEffect { page.updateArea(darkTheme) }
-                                val share = rememberShareLink()
-                                val link = page.actionUrl(vpn)
-                                fun useLink(action: (String) -> Unit) {
-                                    if (link != null) action(link)
-                                    else showBriefMessage("当前网页地址无法转发")
-                                }
-                                Column(Modifier.fillMaxSize()) {
-                                    val inVpn = vpn.fromVpnUrl(page.url) != null
-                                    MobileBrowserToolbar(
-                                        currentUrl = page.url,
-                                        title = page.title,
-                                        vpn = vpn,
-                                        isWebVpn = inVpn,
-                                        progress = page.progress,
-                                        desktop = page.desktop,
-                                        siteDark = BrowserPreferences.darkChoice(page.url, darkTheme, page.siteDark),
-                                        onClose = ::back,
-                                        onRefresh = page::retry,
-                                        onToggleDesktop = page::toggleDesktop,
-                                        onToggleSiteDark = page::toggleDark,
-                                        onShare = { useLink { share(page.title.takeUnless { it == "浏览器" }.orEmpty(), it) } },
-                                        onAskAgent = {
-                                            useLink { forwardToAgent(AgentForward.webPage(page.title, it, "", inVpn)) }
-                                        },
-                                        onUseWebVpn = if (page.canUseVpn && !inVpn) {
-                                            { useLink { url -> scope.action { page.load(vpn.toVpnUrl(url)) } } }
-                                        } else null,
-                                        onExternal = { useLink(::external) },
-                                        onMenuExpandedChange = { page.menuOpen = it },
-                                    )
-                                    Box(Modifier.fillMaxWidth().weight(1f).onGloballyPositioned {
-                                        page.bounds = it.boundsInWindow()
-                                    }) {
-                                        page.failure?.let { message ->
-                                            ErrorState(message, page::retry, modifier = Modifier.fillMaxSize())
-                                        }
-                                    }
-                                }
+                                renderBrowser(page) { navigator.current == browserPage && browser === page }
                             }
                         },
                         bulletin = { current ->
-                            MobileBulletinDetail(
-                                current, PHONE_VERSION, PHONE_CODE, hasUpdater = false,
-                                onBack = ::back, onOpenUrl = ::external,
-                            )
+                            CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links) {
+                                MobileBulletinDetail(
+                                    current, PHONE_VERSION, PHONE_CODE, updates = updates,
+                                    onBack = ::back, onOpenUrl = { openBrowser(AppRoute.Browser(it), staticLink = true) },
+                                )
+                            }
                         },
                         schedule = {
                             val owner = key(schedule) { rememberMobilePageOwner() }
@@ -762,9 +1079,10 @@ private fun bindPhoneAccount(
                         scan = {
                             scanner(::back) { qr ->
                                 if (navigator.current == AppRoute.QrScan && AccountContext.switchEpoch == epoch) {
-                                    back()
-                                    if (!accounts.state.value.unavailable && AccountContext.activeAccountId == active?.accountId) {
-                                        navigate(AppRoute.Library) { LibraryFocus.request(qr.focusTarget()) }
+                                    com.xjtu.toolbox.qrlogin.openScannedSeat(qr, ::back) { request ->
+                                        if (!accounts.state.value.unavailable && AccountContext.activeAccountId == active?.accountId) {
+                                            navigate(AppRoute.Library, scannedSeat = request) {}
+                                        }
                                     }
                                 }
                             }
@@ -790,13 +1108,18 @@ private fun bindPhoneAccount(
                                         }
                                     }
                                 }
-                                AgentScreen(
+                                MobileAgentScreen(
+                                    heroLine = pokes.heroLine, heroPokes = pokes.heroPokes,
                                     host = agent, onNavigate = ::open, extraBottomPadding = bottom,
+                                    onToolNavigate = { route ->
+                                        var accepted = false
+                                        navigate(route) { accepted = true }
+                                        accepted
+                                    },
                                     imagePicker = picker, voiceInput = voice,
-                                    onTitleChange = header.onTitleChange, scrollBehavior = scrollBehavior,
-                                    overlays = header.overlays,
+                                    header = header, scrollBehavior = scrollBehavior,
                                     session = androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = agentOwner) { agent.createSession() },
-                                    contentTopPadding = inset, onActionsChange = header.onActionsChange, onNavIconChange = header.onNavIconChange,
+                                    contentTopPadding = inset,
                                 )
                             }
                         },
@@ -807,8 +1130,10 @@ private fun bindPhoneAccount(
                                     hasCredentials = loggedIn, demo = false,
                                     onBack = ::back, onAppearanceChanged = { refreshAppearance() },
                                 ) {
-                                    remember(agent, notices, scheduleNotifications, plugins) {
-                                        PhoneSettings(agent, notices, { openSettingsWeb(it) }, scheduleNotifications, plugins) { refreshAppearance() }
+                                    remember(agent, notices, scheduleNotifications, plugins, schedule) {
+                                        PhoneSettings(agent, updates, notices, { openSettingsWeb(it) }, scheduleNotifications, plugins, schedule::visitCache, schedule,
+                                            onNetworkModeChanged = { scope.action { accounts.applyNetworkMode() } },
+                                        ) { refreshAppearance() }
                                     }
                                 }
                             }
@@ -846,6 +1171,7 @@ private fun bindPhoneAccount(
                             CompositionLocalProvider(
                                 androidx.compose.ui.platform.LocalUriHandler provides links,
                                 LocalFeedbackDeviceDiagnostics provides diagnostics,
+                                com.xjtu.toolbox.community.LocalCommunityDeviceDiagnostics provides diagnostics,
                             ) {
                                 MobileCommunityPage(
                                     route = current, demo = false,
@@ -899,19 +1225,13 @@ private fun bindPhoneAccount(
                             }
                         },
                         report = {
-                            var installed by remember { mutableStateOf<Instant?>(null) }
-                            LaunchedEffect(Unit) {
-                                runCatching { Host.call("reportInstalled", "") }
-                                    .onFailure { if (it is CancellationException) throw it }
-                                    .getOrNull()?.toLongOrNull()?.takeIf { it > 0 }
-                                    ?.let { installed = Instant.fromEpochMilliseconds(it) }
-                            }
-                            val env = remember(epoch, active?.accountId, schedule) {
+                            val installed by produceState<kotlinx.datetime.LocalDate?>(null) { value = loadInstallDate() }
+                            val env = remember(epoch, active?.accountId, schedule, reports) {
                                 HarmonyReportEnvironment(active?.accountId, accountType, schedule, campusCard,
-                                    accounts, epoch, publicFeeds.calendar) { installed }
+                                    accounts, epoch, reports) { installed }
                             }
-                            TermReportPage(env, onBack = ::back, onNavigate = ::open,
-                                logoDataUri = { null }, showDebugExamples = false) { report, busy, refresh, load ->
+                            TermReportPage(env, onBack = ::back, onNavigate = ::openAsPage,
+                                logoDataUri = ::loadReportLogo, showDebugExamples = false) { report, busy, refresh, load ->
                                 val viewerScope = rememberCoroutineScope()
                                 val viewer = remember(viewerScope, report.html) {
                                     HarmonyReportViewer(viewerScope, schedule.captureSession())
@@ -928,77 +1248,91 @@ private fun bindPhoneAccount(
                                 val accountId = active.accountId
                                 val services = remember(epoch, accountId) { HarmonySports(accounts, epoch) }
                                 val writes = remember(accountId) { sportsWriteStore(accountId) }
-                                val calendar = remember(epoch, accountId, schedule) {
-                                    com.xjtu.toolbox.sports.SportsScheduleCalendar(
-                                        schedule.screenCache, { teaching },
-                                        { accounts.ownsSession(epoch, accountId) },
-                                    )
+                                val page = com.xjtu.toolbox.sports.MobileFitnessPage(
+                                    accountId, epoch, schedule.screenCache, teaching = { teaching },
+                                    current = { accounts.ownsSession(epoch, accountId) }, navigate = ::open,
+                                ) { stat ->
+                                    scope.action {
+                                        accountFeeds?.refreshState?.publishFitness(schedule.screenCache, stat,
+                                            publishIfCurrent = { write ->
+                                                accounts.withIdentityLock {
+                                                    if (accounts.ownsSession(epoch, accountId)) write()
+                                                }
+                                            })
+                                    }
                                 }
                                 com.xjtu.toolbox.sports.MobileCampusSportsScreen(
-                                    services.sports, services.fitness, "${accountId}_$epoch",
+                                    services.sports, services.fitness, page.accountKey,
                                     onBack = ::back,
-                                    onOpenWeb = { open(AppRoute.Browser(it)) },
-                                    onScoreLoaded = { year, score ->
-                                        scope.launch {
-                                            accounts.withIdentityLock {
-                                                if (accounts.ownsSession(epoch, accountId)) {
-                                                    val stat = com.xjtu.toolbox.home.fitnessHomeStat(year.name, score)
-                                                    MobileHomeSummaries.push(schedule.screenCache, AppRoute.Fitness,
-                                                        stat.value, stat.detail, stat.lines)
-                                                }
-                                            }
-                                        }
-                                    },
-                                    loadTermStart = calendar::start,
+                                    onOpenWeb = page::openWeb,
+                                    onScoreLoaded = page::scoreLoaded,
+                                    loadTermStart = page.calendar::start,
                                     writeStore = writes,
                                     enrollYear = { accounts.studentYearsFor(epoch, accountId)?.grade },
                                     liveRunScreen = { onClose ->
-                                        val launch by produceState<Result<String>?>(null, services) {
-                                            value = services.runEntry(accountId)
-                                        }
-                                        val result = launch
-                                        if (result == null) LoadingState(modifier = Modifier.fillMaxSize())
-                                        else MobileSportsRunWebScreen(
-                                            entry = { result.getOrThrow() }, onClose = onClose,
-                                        ) { entry ->
-                                            val close by rememberUpdatedState(onClose)
-                                            val run = remember { RunWindow(accounts, epoch, accountId) { close(it) } }
-                                            val page = remember { PhoneBrowser(entry, "", true, epoch, accountId, runWindow = run) }
-                                            com.xjtu.toolbox.platform.KeepScreenOn(run.running && page.failure == null)
-                                            com.xjtu.toolbox.platform.BackHandler { page.guardedBack() }
-                                            LaunchedEffect(page, page.attempt) {
-                                                snapshotFlow { page.bounds }.first { !it.isEmpty }
-                                                if (page.show()) run.leave()
+                                        val visible = LocalPageVisible.current.value && identity.ready && !identity.unavailable
+                                        if (visible && accounts.ownsSession(epoch, accountId)) key(epoch, accountId) {
+                                            val launch by produceState<Result<String>?>(null, services) {
+                                                value = services.runEntry(accountId)
                                             }
-                                            val dark = LocalIsDarkTheme.current
-                                            LaunchedEffect(page, dark, page.pendingLeave, page.bounds, page.failure) {
-                                                page.updateArea(dark)
-                                            }
-                                            PageScaffold(title = "实时乐跑", onBack = { page.guardedBack() }) { padding ->
-                                                Box(Modifier.fillMaxSize().padding(padding.toPaddingValues())
-                                                    .onGloballyPositioned { page.bounds = it.boundsInWindow() }) {
-                                                    page.failure?.let { ErrorState(it, page::retry, modifier = Modifier.fillMaxSize()) }
+                                            val result = launch
+                                            if (result == null) LoadingState(modifier = Modifier.fillMaxSize())
+                                            else MobileSportsRunWebScreen(entry = { result.getOrThrow() }, onClose = onClose) { entry ->
+                                                val close by rememberUpdatedState(onClose)
+                                                val run = remember {
+                                                    RunWindow(accounts, epoch, accountId) { close(it) }
                                                 }
+                                                val page = remember {
+                                                    PhoneBrowser(entry, "", true, epoch, accountId, runWindow = run)
+                                                }
+                                                com.xjtu.toolbox.platform.KeepScreenOn(run.running && page.failure == null)
+                                                com.xjtu.toolbox.platform.BackHandler { page.guardedBack() }
+                                                LaunchedEffect(page, page.attempt) {
+                                                    snapshotFlow { page.bounds }.first { !it.isEmpty }
+                                                    if (page.show()) run.leave()
+                                                }
+                                                val dark = LocalIsDarkTheme.current
+                                                LaunchedEffect(page, dark, page.pendingLeave, page.bounds, page.failure) {
+                                                    page.updateArea(dark)
+                                                }
+                                                PageScaffold(title = "实时乐跑", onBack = { page.guardedBack() }) { padding ->
+                                                    Box(Modifier.fillMaxSize().padding(padding.toPaddingValues())
+                                                        .onGloballyPositioned { page.bounds = it.boundsInWindow() }) {
+                                                        page.failure?.let { ErrorState(it, page::retry, modifier = Modifier.fillMaxSize()) }
+                                                    }
+                                                }
+                                                com.xjtu.toolbox.browser.BrowserLeaveDialog(
+                                                    page.pendingLeave != null, SportsRunWeb.LEAVE_MESSAGE,
+                                                    page::dismissLeave, page::confirmLeave,
+                                                )
                                             }
-                                            com.xjtu.toolbox.browser.BrowserLeaveDialog(
-                                                page.pendingLeave != null, SportsRunWeb.LEAVE_MESSAGE,
-                                                page::dismissLeave, page::confirmLeave,
-                                            )
                                         }
                                     },
                                 )
                             }
                         },
                         official = {
+                            val visible = LocalPageVisible.current
                             OfficialServicesDirectoryScreen(
                                 vm = androidx.lifecycle.viewmodel.compose.viewModel {
                                     OfficialServicesDirectoryViewModel(directory)
                                 },
-                                onBack = ::back, onOpen = ::web, resolveOffCampus = { directory.offCampus(settings.networkMode) },
+                                onBack = ::back,
+                                onOpen = { url ->
+                                    directory.openInBrowser(url, { visible.value }) { destination ->
+                                        navigate(
+                                            AppRoute.Browser(destination),
+                                            directory.browserSession(destination, BrowserLoginScope.DIRECTORY_TAP),
+                                        ) {}
+                                    }
+                                },
+                                warmUpKey = directory,
+                                warmUpSso = directory::warmUpSso,
+                                resolveOffCampus = { directory.offCampus(settings.networkMode) },
                                 toVpnUrl = vpn::toVpnUrl, cleartextAllowed = { false },
                                 showMessage = Host::notify,
                                 renderIcon = { url, tint, modifier, loaded ->
-                                    val icon by produceState(directory.icons[url], url, directory) {
+                                    val icon by produceState(directory.cachedIcon(url), url, directory) {
                                         if (value == null) value = directory.icon(url)
                                     }
                                     SideEffect { loaded(icon != null) }
@@ -1008,9 +1342,22 @@ private fun bindPhoneAccount(
                         },
                         lms = { current ->
                             MobileLmsPage(
-                                route = current, source = foregroundLms,
+                                route = current, source = foregroundLms, sessionCurrent = schedule.captureSession(),
                                 onBack = ::back, navigate = ::open, onAskAgent = ::forwardToAgent,
                                 videoPlayer = lmsPlayer, cacheStore = lmsCache, files = studyHost.files,
+                                warmUpSso = active?.accountId?.let { accountId ->
+                                    suspend { accounts.prepareLmsBrowserSso(epoch, accountId) }
+                                },
+                                onInitialRouteResolved = {
+                                    active?.accountId?.takeIf { agent.isCurrentAccount() }?.let {
+                                        lmsNoticeAckState.markResolved(current, it)
+                                    }
+                                    val pending = pendingLmsNoticeAck
+                                    if (pending?.first == current && pending.second == active?.accountId && agent.isCurrentAccount()) {
+                                        com.xjtu.toolbox.inbox.InboxStore.markRead(pending.third, pending.second)
+                                        pendingLmsNoticeAck = null
+                                    }
+                                },
                             )
                         },
                         study = {
@@ -1033,30 +1380,31 @@ private fun bindPhoneAccount(
                                 DownloadManagerScreen(
                                     host = replayDownloads?.manager, files = studyHost.files, onBack = ::back,
                                     focusFileUri = current.focusFileUri,
-                                    dirInfo = replayDownloads?.directoryInfo
-                                        ?: DownloadDirInfo("在系统文件选择器中指定的位置", emptyList()),
+                                    dirInfo = harmonyDownloadDirInfo(replayDownloads != null),
                                     onPlayTask = replayDownloads?.let { downloads -> { task ->
-                                        scope.action {
-                                            val request = downloads.playback(task)
-                                            if (request != null) playing = request else Host.notify("本机没有这个回放文件")
-                                        }
+                                        playing = downloads.playback(task)
                                     } },
                                 )
                             }
                         },
                         campus = { current ->
+                            val visible = LocalPageVisible.current
+                            val pageVisible = { navigator.isVisibleRoute(mainTabs, current, tab?.id, visible.value) }
                             MobileCampusPage.pages.getValue(current).Content(
+                                bulletinHistory = announcements.history,
                                 onBack = ::back, onNavigate = ::open, onAskAgent = ::forwardToAgent,
                                 library = { provide ->
                                     provide(MobileLibrary(
+                                        seatRequests = navigator.seatRequests,
                                         source = library.source,
                                         onBookingChanged = library::publishBooking,
+                                        onDeskBookingConfirmed = library::confirmDeskBooking,
                                         reAuthenticate = { accounts.withAccount(epoch) { it.refreshLibraryLogin() } },
                                         scanner = scanner,
                                     ))
                                 },
-                                accountType = { accountType }, rooms = { publicFeeds.rooms },
-                                notices = { remember { com.xjtu.toolbox.notification.KtorNoticeSource(campusPublicClient) } }, bus = { publicFeeds.bus },
+                                accountType = { accountType }, rooms = { schedule.roomPage },
+                                notices = { noticeSource }, bus = { publicFeeds.bus },
                                 directory = { publicFeeds.yellowPage },
                                 courses = { remember(epoch) { accounts.schoolCourses(epoch) } },
                                 calendar = { publicFeeds.calendar },
@@ -1097,14 +1445,13 @@ private fun bindPhoneAccount(
                                 },
                                 inbox = {
                                     val account = active?.accountId
-                                    val expiry = LocalAuthExpiry.current
-                                    val expired = rememberUpdatedState { expiry.onAuthExpired(AppRoute.Lms(), ::back) }
-                                    val source = remember(account, epoch, loggedIn, lms, inboxFeeds, library) {
-                                        phoneInboxSource(account, epoch, lms.takeIf { loggedIn }, inboxFeeds, library) {
-                                            expired.value()
+                                    val source = remember(account, epoch, library) {
+                                        accounts.schoolInbox(epoch, account, silent = false) {
+                                            refreshInboxBooking(library.source::myBooking) {
+                                                library.publishBooking(it, desk = false)
+                                            }
                                         }
                                     }
-                                    LaunchedEffect(source) { source.refreshMessagesOnEntry() }
                                     val version by schedule.cacheRevision.collectAsState()
                                     MobileInbox(source, account, cache = {
                                         if (homeAccount != null && schedule.captureSession()()) schedule.screenCache else null
@@ -1142,7 +1489,12 @@ private fun bindPhoneAccount(
                                 venue = {
                                     remember(epoch, active?.accountId) { accounts.venues(epoch, ::decodeCampusText) }
                                 },
-                                venueUrl = vpn::toVpnUrl,
+                                openVenueOrder = { page ->
+                                    if (pageVisible() && active != null &&
+                                        accounts.ownsSession(epoch, active.accountId)) {
+                                        navigate(page, sessionScope = BrowserLoginScope.VENUE_ORDER) {}
+                                    }
+                                },
                                 scores = {
                                     val source = remember(accounts, epoch) { KtorScores(accounts, epoch) }
                                     MobileScores(source, source, remember(schedule) {
@@ -1159,7 +1511,15 @@ private fun bindPhoneAccount(
                                 degree = { remember(schedule) { accounts.degree(epoch, teaching, schedule.screenCache) } },
                                 coupon = { coupon },
                                 couponSummary = { couponPage },
-                                openCertificateLink = { openBrowser(it, staticLink = true) },
+                                openCertificateLink = {
+                                    openBrowser(it, staticLink = true, publicEntry = com.xjtu.toolbox.profile.publicCertificateUrl(it))
+                                },
+                                openPublicCertificate = ::external,
+                                openSchoolSession = if (active == null) null else { page ->
+                                    directory.openInBrowser(page.url, pageVisible) {
+                                        navigate(page, sessionScope = BrowserLoginScope.SCHOOL_LINK) {}
+                                    }
+                                },
                                 vpn = vpn, openVpn = ::web,
                                 faculty = {
                                     val transport = remember { FacultyKtor(campusPublicClient.engine) }
@@ -1183,48 +1543,100 @@ private fun bindPhoneAccount(
 
 private class PhoneSettings(
     private val agent: AgentHost,
+    private val updates: com.xjtu.toolbox.bulletin.MobileUpdates,
     private val notices: NoticeDelivery,
     override val onOpenUrl: (String) -> Unit,
     private val scheduleNotifications: ScheduleNotifications,
     private val plugins: OhosPluginHost,
+    private val visitCache: suspend (Boolean) -> Long,
+    private val schedule: PhoneScheduleHost,
+    override val onNetworkModeChanged: () -> Unit,
     private val refresh: () -> Unit,
 ) : MobileSettingsHost {
     override val pluginsPage: @Composable (() -> Unit) -> Unit = { onBack ->
         MobilePluginManagement(AppRoute.Plugins, plugins, onBack, plugins::open)
     }
-    override val versionText = "$PHONE_VERSION · HarmonyOS"
-    override val hasChannelBanner = false
+    override val versionText = mobileVersionText(PHONE_VERSION, PHONE_CODE, PHONE_PREVIEW)
+    override val hasChannelBanner = homeChannel(PHONE_VERSION) != null
     override val hasSystemPalette = true
     override val serviceIcon = { route: AppRoute -> HomeIcons.of(route) }
     override val launcherShortcutPreference: @Composable () -> Unit = { LauncherPreference() }
     override val noticeSection: @Composable () -> Unit = {
         val scope = rememberCoroutineScope()
         val supported = scheduleNotifications.access != "unsupported"
-        NoticeWatchPreferenceContent(
+        val quietEnabled by bulletinQuietChanges.collectAsState()
+        val subscriptions by notices.subscriptions.collectAsState()
+        val checks by notices.campus.switches.collectAsState()
+        MobileNotificationPreferences(
             state = NoticeWatchBinding.state,
             configured = { agent.loadConfig().isConfigured },
             labelsUseIdentity = false,
             onApply = notices::apply,
-        ) { result ->
-            val request: () -> Unit = { scope.launch { notices.requestPermission(result) } }
-            request
-        }
-        DynamicSchedulePreferenceContent(
-            enabled = scheduleNotifications.enabled,
-            canPost = scheduleNotifications.access == "enabled",
-            walkHint = scheduleNotifications.walkHint,
-            onEnabledChange = { on -> scope.launch { scheduleNotifications.changeEnabled(on) } },
-            onWalkHintChange = scheduleNotifications::changeWalkHint,
-            openNotificationSettings = { scope.launch { scheduleNotifications.openSettings() } },
-            timingSummary = "应用在前台时按课程时间切换，离开应用后系统会收起过期通知",
-            grantedSettingsSummary = "上课或最近半小时确认在馆时，普通教务通知静默，重要提醒保留。全局勿扰请在系统设置中搜索「勿扰模式」并自行配置情景。",
-            available = supported,
-            unavailableSummary = if (supported) null else "当前系统无法隐藏锁屏课程详情，暂无法启用",
+            permissionLauncher = { result ->
+                val request: () -> Unit = { scope.launch { notices.requestPermission(result) } }
+                request
+            },
+            dynamicSchedule = {
+                DynamicSchedulePreferenceContent(
+                    controls = scheduleNotifications.controls,
+                    canPost = scheduleNotifications.access == "enabled",
+                    requestPermission = { finish ->
+                        scope.launch {
+                            finish(scheduleNotifications.requestPermission())
+                        }.invokeOnCompletion { if (it != null) finish(null) }
+                    },
+                    openNotificationSettings = { scope.launch { scheduleNotifications.openSettings() } },
+                    timing = ScheduleTiming.FOREGROUND,
+                    available = supported,
+                    bulletinQuiet = BulletinQuietPreference(quietEnabled, supported, ::setBulletinQuietEnabled),
+                )
+            },
+            calendar = { SystemCalendarReadPreferences(PhoneCalendar) },
+            subscribed = subscriptions::contains,
+            subscribe = notices::subscribe,
+            backgroundChecks = { launcher ->
+                MobileBackgroundCheckPreferences(
+                    ready = checks != null && com.xjtu.toolbox.notification.CampusWatch.eligible(agent.accountId),
+                    restoresPermissionResult = false,
+                    checked = { kind -> checks?.contains(kind) == true },
+                    permissionLauncher = launcher,
+                    onCheckedChange = { kind, enabled ->
+                        scope.launch { notices.campus.reconcile(kind, enabled) }
+                    },
+                )
+            },
         )
-        SystemCalendarReadPreferences(PhoneCalendar)
     }
+    override var appearanceRevision by mutableStateOf(0)
+        private set
     override val dataPrivacySection: @Composable () -> Unit = {
         MobileDataPrivacySection(
+            archive = {
+                com.xjtu.toolbox.settings.AppearanceImportPreference(this, agent.captureSession(), ::pickZipText) {
+                    appearanceRevision++
+                    refresh()
+                }
+                com.xjtu.toolbox.settings.PortablePreferenceExport(
+                    "harmony", PHONE_VERSION, agent.captureSession(), ::saveZip,
+                )
+                com.xjtu.toolbox.settings.FullArchiveExportPreference(
+                    current = agent.captureSession(),
+                    save = ::saveZip,
+                    prepare = { buildPhoneSettingsArchiveZip() },
+                )
+                com.xjtu.toolbox.settings.CourseExportPreference(
+                    schedule.accountId, accountType.name, schedule.customCourses, schedule.captureSession(),
+                    "harmony", PHONE_VERSION, ::saveZip,
+                )
+                com.xjtu.toolbox.settings.CourseImportPreference(
+                    schedule.accountId, schedule.customCourses, schedule.captureSession(), ::pickZipText, schedule::onScheduleSynced,
+                )
+            },
+            cacheAndDiagnostics = {
+                androidx.compose.runtime.key(visitCache) {
+                    MobileCachePreference(visit = { clear -> withContext(Dispatchers.IO) { visitCache(clear) } })
+                }
+            },
             readExamPlace = { com.xjtu.toolbox.widget.ScheduleCards.showExamPlace() },
             writeExamPlace = {
                 com.xjtu.toolbox.widget.ScheduleCards.setShowExamPlace(it)
@@ -1232,8 +1644,13 @@ private class PhoneSettings(
             },
         )
     }
-    override val updateSection = null
-    override val onNetworkModeChanged = null
-    override val agentPage: @Composable (() -> Unit) -> Unit = { AgentSettingsStandalone(agent, it) }
+    override val updateSection: @Composable () -> Unit = {
+        com.xjtu.toolbox.settings.MobileUpdateSection(updates)
+    }
+    override val projectStoryPage: @Composable () -> Unit = {
+        val installed by produceState<kotlinx.datetime.LocalDate?>(null) { value = loadInstallDate() }
+        com.xjtu.toolbox.termreport.ProjectStoryBody(onOpenUrl, installed) { loadProjectStory(refresh = true) }
+    }
+    override val agentPage: @Composable (() -> Unit) -> Unit = { AgentSettingsStandalone(agent, it, appearanceSection = { AgentAppearancePreferences(agent) }) }
     override fun onAppearanceChanged() = refresh()
 }

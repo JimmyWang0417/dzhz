@@ -45,12 +45,11 @@ object HomeStats {
         }
     }
 
-    /** 上次主动拉取的时刻，供 [HomeStatsRefresher] 判断过期。 */
-    // v4：空结果退避由 6 小时收到 1 小时，同时作废旧戳立即重拉一轮。
-    // （升版号是让设备上已有的退避戳失效的唯一手段——戳存在 DataCache 里，重装不清。）
-    private const val STAMP_PREFIX = "home_stat_at4_"
-    private fun stampKey(routeId: String) = STAMP_PREFIX + routeId + if (routeId == AppRoute.Lms().id) "_start_time" else ""
+    internal fun publish(context: Context, route: AppRoute, stat: HomeStat?, accountId: String?) {
+        runCatching { MobileHomeSummaries.publish(DataCache(context, accountId), route, stat) }
+    }
 
+    /** 上次主动拉取的时刻，供 [HomeStatsRefresher] 判断过期。 */
     fun stamps(
         context: Context,
         routes: Collection<AppRoute>,
@@ -58,13 +57,13 @@ object HomeStats {
     ): Map<String, Long> {
         val cache = DataCache(context, accountId)
         return routes.map { it.id }.associateWith { k ->
-            cache.get(stampKey(k), Long.MAX_VALUE)?.toLongOrNull() ?: 0L
+            cache.get(MobileHomeSummaries.stampKey(k), Long.MAX_VALUE)?.toLongOrNull() ?: 0L
         }
     }
 
     /** 让这个源在下一轮刷新里过期（戳归零）。 */
     fun invalidate(context: Context, route: AppRoute, accountId: String? = com.xjtu.toolbox.account.AccountContext.activeAccountId) {
-        runCatching { DataCache(context, accountId).put(stampKey(route.id), "0") }
+        runCatching { DataCache(context, accountId).put(MobileHomeSummaries.stampKey(route.id), "0") }
     }
 
     /** 失败后的重试间隔。见 [markFailed]。 */
@@ -74,7 +73,7 @@ object HomeStats {
     const val EMPTY_RETRY_MS = HomeRefreshPolicy.EMPTY_RETRY_MS
 
     fun markFetched(context: Context, route: AppRoute, accountId: String? = com.xjtu.toolbox.account.AccountContext.activeAccountId) {
-        runCatching { DataCache(context, accountId).put(stampKey(route.id), System.currentTimeMillis().toString()) }
+        runCatching { DataCache(context, accountId).put(MobileHomeSummaries.stampKey(route.id), System.currentTimeMillis().toString()) }
     }
 
     /**
@@ -88,7 +87,7 @@ object HomeStats {
     fun markFailed(context: Context, route: AppRoute, ttlMs: Long, accountId: String? = com.xjtu.toolbox.account.AccountContext.activeAccountId) {
         runCatching {
             val fakeLast = HomeRefreshPolicy.retryStamp(System.currentTimeMillis(), ttlMs, failed = true)
-            DataCache(context, accountId).put(stampKey(route.id), fakeLast.toString())
+            DataCache(context, accountId).put(MobileHomeSummaries.stampKey(route.id), fakeLast.toString())
         }
     }
 
@@ -102,7 +101,7 @@ object HomeStats {
     fun markEmpty(context: Context, route: AppRoute, ttlMs: Long, accountId: String? = com.xjtu.toolbox.account.AccountContext.activeAccountId) {
         runCatching {
             val fakeLast = HomeRefreshPolicy.retryStamp(System.currentTimeMillis(), ttlMs, failed = false)
-            DataCache(context, accountId).put(stampKey(route.id), fakeLast.toString())
+            DataCache(context, accountId).put(MobileHomeSummaries.stampKey(route.id), fakeLast.toString())
         }
     }
 

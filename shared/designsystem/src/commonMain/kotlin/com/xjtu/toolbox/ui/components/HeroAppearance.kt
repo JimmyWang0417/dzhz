@@ -117,6 +117,13 @@ data class HeroAppearance(
     }
 
     companion object {
+        val styles = listOf("liquid" to "液体", "pixel" to "像素", "forest" to "森林", "solid" to "纯色", "custom" to "自定义")
+        val motions = listOf("auto" to "自动", "gentle" to "轻柔", "flowing" to "舒缓", "lively" to "活跃", "still" to "静止")
+        val palettes = listOf(
+            "auto" to "自动", "midnight" to "午夜蓝", "orchid" to "兰紫",
+            "blossom" to "樱粉", "lagoon" to "湖绿", "honey" to "蜜橙", "custom" to "自选色",
+        )
+
         /**
          * 纯色底亮度超过它就改黑字。取的是「黑字在白底上看着够沉」的那条线，
          * 比 WCAG 4.5:1 更保守一点，浅色自定义色上不会出现白字糊成一片。
@@ -144,7 +151,7 @@ object HeroAppearanceRevision {
     var current by singletonState { mutableIntStateOf(0) }
         private set
 
-    internal fun bump() {
+    fun bump() {
         current++
     }
 }
@@ -245,7 +252,7 @@ fun HeroAppearanceDialog(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text("样式", style = MiuixTheme.textStyles.body2)
-                    val styles = listOf("liquid" to "液体", "pixel" to "像素", "forest" to "森林", "solid" to "纯色", "custom" to "自定义")
+                    val styles = HeroAppearance.styles
                     AppSegmentedTabs(
                         tabs = styles.map { it.second },
                         selectedTabIndex = styles.indexOfFirst { it.first == draft.background }.coerceAtLeast(0),
@@ -354,10 +361,7 @@ fun HeroAppearanceDialog(
                     }
                     if (draft.background == "liquid") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(
-                                "auto" to "自动", "midnight" to "午夜蓝", "orchid" to "兰紫",
-                                "blossom" to "樱粉", "lagoon" to "湖绿", "honey" to "蜜橙", "custom" to "自选色",
-                            ).forEach { (key, label) -> AppFilterChip(selected = draft.palette == key, onClick = { draft = draft.copy(palette = key) }, label = label) }
+                            HeroAppearance.palettes.forEach { (key, label) -> AppFilterChip(selected = draft.palette == key, onClick = { draft = draft.copy(palette = key) }, label = label) }
                         }
                     }
                     // 纯色：默认就是主题色，「跟随主题色」可随时清回去；要别的色就拖取色器或直接填 Hex
@@ -385,7 +389,7 @@ fun HeroAppearanceDialog(
                     }
                     if (draft.background == "liquid") {
                         Text("流动方式", style = MiuixTheme.textStyles.body2)
-                        val motions = listOf("auto" to "自动", "gentle" to "轻柔", "flowing" to "舒缓", "lively" to "活跃", "still" to "静止")
+                        val motions = HeroAppearance.motions
                         AppSegmentedTabs(
                             tabs = motions.map { it.second },
                             selectedTabIndex = motions.indexOfFirst { it.first == draft.motion }.coerceAtLeast(0),

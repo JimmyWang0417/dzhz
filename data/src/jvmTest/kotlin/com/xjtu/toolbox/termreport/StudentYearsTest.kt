@@ -2,6 +2,7 @@ package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.profile.*
+import com.xjtu.toolbox.util.TermYears
 import kotlin.test.*
 
 class StudentYearsTest {
@@ -27,5 +28,13 @@ class StudentYearsTest {
         var current = true
         assertNull(cachedStudentYears(null, { current }) { current = false; doc() })
         assertNull(cachedStudentYears(null, { current }) { error("stale") })
+    }
+
+    @Test fun scheduleTermPickerUsesOnlyTheCurrentOwnersCachedGrade() {
+        val terms = listOf("2024-2025-1", "2024春", "2023-2024-1", "未知")
+        val years = cachedStudentYears(null) { doc() }
+        assertEquals(listOf("2024-2025-1", "未知"), TermYears.sinceEnroll(terms, years?.grade) { it })
+        val stale = cachedStudentYears(null, { false }) { error("stale") }
+        assertEquals(terms, TermYears.sinceEnroll(terms, stale?.grade) { it })
     }
 }

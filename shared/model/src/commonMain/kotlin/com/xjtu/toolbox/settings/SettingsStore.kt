@@ -124,8 +124,8 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
 
     /** 用户置顶的常用功能（路由 id，按显示顺序）；null = 没编辑过，按使用频率挑。 */
     var pinnedQuickRoutes: List<String>?
-        get() = store.getString("pinned_quick_routes")?.split('\n')?.filter { it.isNotBlank() }
-        set(value) = store.putString("pinned_quick_routes", value?.joinToString("\n"))
+        get() = store.getString(KEY_PINNED_QUICK_ROUTES)?.split('\n')?.filter { it.isNotBlank() }
+        set(value) = store.putString(KEY_PINNED_QUICK_ROUTES, value?.joinToString("\n"))
 
     /** 首页头卡外观；auto 保留随时间、主题和日程变化的默认效果。 */
     var heroBackground: String
@@ -307,8 +307,10 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         private const val KEY_SEAMLESS_TRANSITION = "seamless_transition"
         private const val KEY_DARK_MODE = "dark_mode"
         private const val KEY_DYNAMIC_COLOR = "dynamic_color"
-        private const val KEY_DEFAULT_TAB = "default_tab"
-        private const val KEY_BOTTOM_BAR = "bottom_bar_tabs"
+        const val MAX_PINNED_QUICK_ROUTES = 8
+        const val KEY_PINNED_QUICK_ROUTES = "pinned_quick_routes"
+        const val KEY_DEFAULT_TAB = "default_tab"
+        const val KEY_BOTTOM_BAR = "bottom_bar_tabs"
         private const val KEY_NETWORK_MODE = "network_mode"
         private const val KEY_ALL_SITES_VIA_WEBVPN = "network_all_sites_via_webvpn"
         private const val KEY_SHOW_QUICK_ACTIONS = "show_quick_actions"

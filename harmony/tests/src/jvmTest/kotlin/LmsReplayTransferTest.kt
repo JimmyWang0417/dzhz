@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.media.DownloadEngine
 import com.xjtu.toolbox.media.DownloadFileSystem
 import com.xjtu.toolbox.media.DownloadItem
 import com.xjtu.toolbox.media.DownloadManager
@@ -14,6 +15,8 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.SupervisorJob
@@ -40,6 +43,29 @@ class LmsReplayTransferTest {
     }
     private val url = "https://rms-v5.xjtu.edu.cn/recording.mp4"
     private val key = checkNotNull(lmsReplayTaskKey(12, LmsReplayVideo(id = 3, downloadUrl = "$url?sign=first")))
+
+    @Test
+    fun replacementSessionWaitsUntilPreviousWriterReleasesThePath() = runBlocking {
+        val directory = Files.createTempDirectory("replay-switch").toFile()
+        val file = File(directory, "a.mp4")
+        val part = File(directory, "a.mp4.part").apply { writeBytes(data) }
+        val client = HttpClient(MockEngine { error("unexpected network") })
+        val started = CompletableDeferred<Unit>()
+        val previous = LmsReplayTransfer(client, { started.complete(Unit); awaitCancellation() }, { true })
+        val replacement = LmsReplayTransfer(client, { url }, { true })
+        try {
+            val writer = async { previous.download(DownloadRequest(key, file.path)) { _, _ -> } }
+            withTimeout(5000) { started.await() }
+            val cleanup = async(start = CoroutineStart.UNDISPATCHED) { replacement.discardPartial(file.path) }
+            assertTrue(part.exists())
+            writer.cancel()
+            withTimeout(5000) { cleanup.await() }
+            assertFalse(part.exists())
+        } finally {
+            client.close()
+            directory.deleteRecursively()
+        }
+    }
 
     @Test
     fun replayQueuePersistsOnlyAnOpaqueKeyAndResumesAfterReopening() = runBlocking {
@@ -100,7 +126,7 @@ class LmsReplayTransferTest {
             val completion = async(start = CoroutineStart.UNDISPATCHED) {
                 withTimeout(5_000) { reopened.progressFlow.first { it.status in setOf(DownloadStatus.FAILED, DownloadStatus.COMPLETED) } }
             }
-            reopened.resumeDownload(id)
+            reopened.resumeAll()
             completion.await()
             val complete = reopened.getAllTasks().single()
             assertEquals(DownloadStatus.COMPLETED, complete.status)
@@ -112,6 +138,195 @@ class LmsReplayTransferTest {
         } finally {
             firstScope.cancel()
             secondScope.cancel()
+            client.close()
+            preferences.clear()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun onlyAKnownMatchingSizeReusesThePublishedReplay() = runBlocking {
+        val directory = Files.createTempDirectory("replay-size-test").toFile()
+        val final = File(directory, "replay.mp4")
+        var resolutions = 0
+        val client = HttpClient(MockEngine { request ->
+            assertNull(request.headers[HttpHeaders.Range])
+            assertNull(request.headers[HttpHeaders.IfRange])
+            respond(data)
+        })
+        try {
+            val transfer = LmsReplayTransfer(client, { resolutions++; url }, { it == final.path })
+            val known = DownloadRequest(key, final.path, expectedSize = data.size.toLong())
+            final.writeBytes(data)
+            val reused = transfer.download(known) { _, _ -> error("unexpected transfer") }
+            assertEquals(known.expectedSize, reused.downloadedBytes)
+            assertEquals(0, resolutions)
+
+            for (request in listOf(known, DownloadRequest(key, final.path), known.copy(expectedSize = 0L))) {
+                val stale = data.copyOf(32)
+                final.writeBytes(stale)
+                File(final.path + ".part").writeBytes(data.copyOf(20))
+                File(final.path + ".part.tag").writeText("W/\"weak\"")
+                transfer.download(request) { _, _ -> assertContentEquals(stale, final.readBytes()) }
+                assertContentEquals(data, final.readBytes())
+                assertFalse(File(final.path + ".part").exists())
+                assertFalse(File(final.path + ".part.tag").exists())
+            }
+            assertEquals(3, resolutions)
+        } finally {
+            client.close()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun offlineRetryPreservesPartialAndNextAttemptResolvesANewAddress() = runBlocking {
+        val directory = Files.createTempDirectory("replay-offline-test").toFile()
+        val final = File(directory, "replay.mp4")
+        val stale = data.copyOf(32)
+        final.writeBytes(stale)
+        val partial = File(final.path + ".part")
+        val tag = File(final.path + ".part.tag")
+        partial.writeBytes(data.copyOf(20))
+        tag.writeText("\"same\"")
+        var resolutions = 0
+        val client = HttpClient(MockEngine { request ->
+            assertEquals("bytes=20-", request.headers[HttpHeaders.Range])
+            assertEquals("\"same\"", request.headers[HttpHeaders.IfRange])
+            if (request.url.parameters["sign"] == "1") throw IOException("offline: ${request.url}")
+            assertEquals("2", request.url.parameters["sign"])
+            respond(data.copyOfRange(20, data.size), HttpStatusCode.PartialContent, headersOf(
+                HttpHeaders.ContentRange to listOf("bytes 20-${data.lastIndex}/${data.size}"),
+                HttpHeaders.ETag to listOf("\"same\""),
+            ))
+        })
+        try {
+            val transfer = LmsReplayTransfer(client, { "$url?sign=${++resolutions}" }, { it == final.path })
+            val request = DownloadRequest(key, final.path, expectedSize = data.size.toLong())
+            val error = assertFailsWith<IOException> { transfer.download(request) { _, _ -> } }
+            assertFalse("sign" in error.message.orEmpty())
+            assertContentEquals(stale, final.readBytes())
+            assertContentEquals(data.copyOf(20), partial.readBytes())
+            assertEquals("\"same\"", tag.readText())
+            transfer.download(request) { _, _ -> }
+            assertContentEquals(data, final.readBytes())
+            assertFalse(partial.exists())
+            assertFalse(tag.exists())
+        } finally {
+            client.close()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun rejectedSignatureRefreshesOnceAndKeepsTheValidatedRange() = runBlocking {
+        val directory = Files.createTempDirectory("replay-refresh-test").toFile()
+        val final = File(directory, "replay.mp4")
+        File(final.path + ".part").writeBytes(data.copyOf(20))
+        File(final.path + ".part.tag").writeText("\"same\"")
+        val signs = mutableListOf<String?>()
+        var resolutions = 0
+        val client = HttpClient(MockEngine { request ->
+            signs += request.url.parameters["sign"]
+            assertEquals("bytes=20-", request.headers[HttpHeaders.Range])
+            assertEquals("\"same\"", request.headers[HttpHeaders.IfRange])
+            if (signs.size == 1) respond("", HttpStatusCode.Forbidden)
+            else respond(data.copyOfRange(20, data.size), HttpStatusCode.PartialContent, headersOf(
+                HttpHeaders.ContentRange to listOf("bytes 20-${data.lastIndex}/${data.size}"),
+                HttpHeaders.ETag to listOf("\"same\""),
+            ))
+        })
+        try {
+            val transfer = LmsReplayTransfer(client, { "$url?sign=${++resolutions}" }, { it == final.path })
+            transfer.download(DownloadRequest(key, final.path)) { _, _ -> }
+            assertEquals(listOf<String?>("1", "2"), signs)
+            assertContentEquals(data, final.readBytes())
+        } finally {
+            client.close()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun refreshedSignatureWithoutMatchingValidatorRestartsFromZero() = runBlocking {
+        val directory = Files.createTempDirectory("replay-refresh-unvalidated").toFile()
+        val final = File(directory, "replay.mp4")
+        File(final.path + ".part").writeBytes(ByteArray(20))
+        File(final.path + ".part.tag").writeText("\"old\"")
+        val requests = mutableListOf<Pair<String?, String?>>()
+        var resolutions = 0
+        val client = HttpClient(MockEngine { request ->
+            requests += request.url.parameters["sign"] to request.headers[HttpHeaders.Range]
+            when (requests.size) {
+                1 -> respond("", HttpStatusCode.Forbidden)
+                2 -> respond(data.copyOfRange(20, data.size), HttpStatusCode.PartialContent,
+                    headersOf(HttpHeaders.ContentRange, "bytes 20-${data.lastIndex}/${data.size}"))
+                else -> respond(data)
+            }
+        })
+        try {
+            val transfer = LmsReplayTransfer(client, { "$url?sign=${++resolutions}" }, { it == final.path })
+            transfer.download(DownloadRequest(key, final.path)) { _, _ -> }
+            assertEquals(listOf<Pair<String?, String?>>("1" to "bytes=20-", "2" to "bytes=20-", "2" to null), requests)
+            assertContentEquals(data, final.readBytes())
+        } finally {
+            client.close()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun rangeNotSatisfiableDoesNotAcceptAnEqualLengthStaleFile() = runBlocking {
+        val directory = Files.createTempDirectory("replay-equal-length-test").toFile()
+        val final = File(directory, "replay.mp4")
+        File(final.path + ".part").writeBytes(ByteArray(data.size))
+        File(final.path + ".part.tag").writeText("\"old\"")
+        val ranges = mutableListOf<String?>()
+        val client = HttpClient(MockEngine { request ->
+            ranges += request.headers[HttpHeaders.Range]
+            if (ranges.size == 1) respond("", HttpStatusCode.RequestedRangeNotSatisfiable,
+                headersOf(HttpHeaders.ContentRange, "bytes */${data.size}"))
+            else respond(data)
+        })
+        try {
+            LmsReplayTransfer(client, { url }, { it == final.path })
+                .download(DownloadRequest(key, final.path)) { _, _ -> }
+            assertEquals(listOf("bytes=${data.size}-", null), ranges)
+            assertContentEquals(data, final.readBytes())
+        } finally {
+            client.close()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun cancelDrainsTheReplayWorkerAndDeletesItsPartialAndValidator() = runBlocking {
+        val directory = Files.createTempDirectory("replay-cancel-test").toFile()
+        val preferences = keyValueStore(directory.name)
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        val entered = CompletableDeferred<Unit>()
+        val client = HttpClient(MockEngine {
+            respond(data, headers = headersOf(HttpHeaders.ETag, "\"same\""))
+        })
+        try {
+            val transfer = LmsReplayTransfer(client, { url }, { it.startsWith(directory.path + "/") })
+            val engine = object : DownloadEngine by transfer {
+                override suspend fun download(request: DownloadRequest, onProgress: suspend (Long, Long) -> Unit) =
+                    transfer.download(request) { _, _ ->
+                        entered.complete(Unit)
+                        awaitCancellation()
+                    }
+            }
+            val manager = DownloadManager(JsonDownloadTaskStore(preferences), engine, fileSystem(directory), scope)
+            val id = manager.enqueueDownloads("课程", "回放", 12, listOf(DownloadItem("instructor", key))).single()
+            withTimeout(5_000) { entered.await() }
+            val path = checkNotNull(manager.getTask(id)).filePath
+            assertTrue(File("$path.part.tag").exists())
+            withTimeout(5_000) { manager.cancelDownload(id) }
+            assertNull(manager.getTask(id))
+            for (suffix in listOf("", ".part", ".part.tag")) assertFalse(File(path + suffix).exists())
+        } finally {
+            scope.cancel()
             client.close()
             preferences.clear()
             directory.deleteRecursively()
@@ -143,7 +358,7 @@ class LmsReplayTransferTest {
     }
 
     @Test
-    fun accountSwitchAndHtmlNeverPublishACompletedReplay() = runBlocking {
+    fun accountSwitchAndHtmlNeverPublishACompletedReplay() = runBlocking<Unit> {
         val directory = Files.createTempDirectory("replay-owner-test").toFile()
         val final = File(directory, "replay.mp4")
         var active = true
@@ -159,6 +374,32 @@ class LmsReplayTransferTest {
             media = true
             assertFailsWith<CancellationException> { transfer.download(task) { _, _ -> active = false } }
             assertFalse(final.exists())
+            assertEquals(0L, File(final.path + ".part").length())
+            assertFailsWith<CancellationException> { transfer.download(task) { _, _ -> error("retired owner") } }
+        } finally {
+            client.close()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun accountSwitchDuringRedirectStopsBeforeRequestingTheNextSignedUrl() = runBlocking {
+        val directory = Files.createTempDirectory("replay-redirect-switch").toFile()
+        val final = File(directory, "replay.mp4")
+        var active = true
+        var requests = 0
+        val client = HttpClient(MockEngine {
+            if (++requests == 1) {
+                active = false
+                respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "https://cdn.fixture.invalid/video?sign=temp"))
+            } else respond(data)
+        }) { followRedirects = false }
+        try {
+            val transfer = LmsReplayTransfer(client, { url }, { active && it == final.path })
+            assertFailsWith<CancellationException> { transfer.download(DownloadRequest(key, final.path)) { _, _ -> } }
+            assertEquals(1, requests)
+            assertFalse(final.exists())
+            assertFalse(File(final.path + ".part").exists())
         } finally {
             client.close()
             directory.deleteRecursively()
@@ -210,6 +451,6 @@ class LmsReplayTransferTest {
         override val downloadRoot = directory.path
         override suspend fun ensureDirectory(path: String) = File(path).mkdirs() || File(path).isDirectory
         override suspend fun fileSize(path: String) = File(path).length()
-        override suspend fun deleteFile(path: String) = File(path).delete()
+        override suspend fun deleteFile(path: String) = File(path).let { !it.exists() || it.delete() }
     }
 }

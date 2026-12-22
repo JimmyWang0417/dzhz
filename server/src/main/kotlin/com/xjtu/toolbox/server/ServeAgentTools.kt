@@ -66,7 +66,7 @@ internal class ServeAgentTools(
 
         when (name) {
             // 当前时间、节次、教学周和校历本是同一件事，合成一个工具
-            "get_calendar" -> getCurrentTime() + "\n\n" + getSchoolCalendar(args.argStr("term"))
+            "get_calendar" -> getCalendar(args)
             "get_schedule" -> getSchedule(args.argStr("date"), args.argStr("term"))
             "get_exam_schedule" -> getExamSchedule()
             "get_empty_rooms" -> com.xjtu.toolbox.agent.agentRoomRequest(args).let { request ->
@@ -82,11 +82,7 @@ internal class ServeAgentTools(
                 limit = args.argInt("limit") ?: 10,
             )
             "preference" -> memory.handleTool(args)
-            "find_faculty" -> findFaculty(
-                name = args.argStr("name") ?: "",
-                college = args.argStr("college"),
-                limit = args.argInt("limit") ?: 3,
-            )
+            "find_faculty" -> findFaculty(args)
             "app_guide" -> APP_GUIDE
             "search_campus_guide" -> campusGuideText(args.argStr("query"), args.argStr("section"), args.argInt("limit"))
             "calculate" -> agentCalculate(args.argStr("expression") ?: "")

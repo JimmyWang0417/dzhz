@@ -18,8 +18,24 @@ import com.xjtu.toolbox.platform.classifyNetworkFailure
 class DiscussionDetailViewModel(
     initial: GithubDiscussion,
     private val repo: GithubDiscussionsRepository,
+    private val current: () -> Boolean = { true },
+    private val onChanged: (GithubDiscussion) -> Unit = {},
+    private val onRemoved: (String) -> Unit = {},
+    fetched: Boolean = false,
 ) : ViewModel() {
-    var discussion by mutableStateOf(initial); private set
+    // The detail composable may have left while a reply, deletion or reaction was in flight.
+    // Keep only account-bound list callbacks here, never a screen or navigation callback.
+    private var post by mutableStateOf(initial)
+    private var revision = 0L
+    private var removed = false
+    var discussion: GithubDiscussion
+        get() = post
+        private set(value) {
+            if (removed || !current() || value.id != post.id || value.number != post.number) return
+            revision++
+            post = value
+            onChanged(value)
+        }
     val loader = DiscussionCommentsLoader(viewModelScope) { cursor -> repo.comments(initial.id, cursor) }
     /** 最近一次失败的说明，界面显示几秒后清掉。 */
     var message by mutableStateOf<String?>(null)
@@ -29,24 +45,56 @@ class DiscussionDetailViewModel(
     fun replies(comment: GithubDiscussionComment): FloorReplies = floorReplies.getOrPut(comment.id) {
         FloorReplies(viewModelScope, comment.previewReplies) { cursor -> repo.replies(comment.id, cursor) }
     }
-    /** 刚发了新楼：拉完以后滚到最后一楼。 */
-    var scrollToEnd by mutableStateOf(false)
+    /** 以发帖回执定位，避免把第一页末尾或别人的跟帖当作新楼。 */
+    var pendingReplyId by mutableStateOf<String?>(null)
+        private set
+
+    internal fun locateReply(shown: List<GithubDiscussionComment>): Int? {
+        val id = pendingReplyId ?: return null
+        val state = loader.state.value
+        if (state.loading || state.failed || !state.loaded) return null
+        val index = shown.indexOfFirst { it.id == id }
+        if (index >= 0) return index
+        if (state.cursor != null) loader.fetch(false)
+        else pendingReplyId = null
+        return null
+    }
+
+    internal fun replyLocated(id: String) {
+        if (pendingReplyId == id) pendingReplyId = null
+    }
+
     private val deletedChannel = Channel<Unit>(Channel.CONFLATED)
     val deleted = deletedChannel.receiveAsFlow()
     private var loadedAt = 0L
 
-    init { reloadAll() }
+    init { reloadAll(refreshPost = !fetched) }
 
-    /** 重新打开同一个帖子：隔了一阵子才重拉。 */
-    fun onShown() {
-        if (Clock.System.now().toEpochMilliseconds() - loadedAt > 60_000) reloadAll()
+    private var opening = initial
+    /** Entry links already fetched the post, but still need its comments. */
+    fun onShown(initial: GithubDiscussion, fetched: Boolean = false) {
+        if (!current() || removed || initial.id != discussion.id || initial.number != discussion.number) return
+        // A retained detail VM must not push its old snapshot back over a newer list card.
+        if (opening !== initial) {
+            opening = initial
+            post = initial
+            revision++
+        }
+        if (fetched) onChanged(discussion)
+        if (Clock.System.now().toEpochMilliseconds() - loadedAt > 60_000) reloadAll(refreshPost = !fetched)
     }
 
-    fun reloadAll() {
+    fun reloadAll(refreshPost: Boolean = true) {
+        if (!current() || removed) return
         loadedAt = Clock.System.now().toEpochMilliseconds()
         loader.fetch(true)
+        if (!refreshPost) return
+        val ticket = ++revision
         viewModelScope.launch {
-            repo.detail(CommunityRepo.OWNER, CommunityRepo.NAME, discussion.number).onSuccess { discussion = it.keepPinned() }
+            if (!current() || removed) return@launch
+            repo.detail(CommunityRepo.OWNER, CommunityRepo.NAME, discussion.number).onSuccess {
+                if (ticket == revision) discussion = it.keepPinned()
+            }
         }
     }
 
@@ -139,7 +187,14 @@ class DiscussionDetailViewModel(
     }
 
     fun deleteDiscussion() = viewModelScope.launch {
-        repo.deleteDiscussion(discussion.id).fold(onSuccess = { deletedChannel.send(Unit) }, onFailure = { fail("删除", it) })
+        if (!current() || removed) return@launch
+        repo.deleteDiscussion(discussion.id).fold(onSuccess = {
+            if (current() && !removed) {
+                removed = true
+                onRemoved(discussion.id)
+                deletedChannel.send(Unit)
+            }
+        }, onFailure = { fail("删除", it) })
     }
 
     /** 底部输入框正在发的正文（null = 没在发）。放在这里，页面重建后照样挡住重复发送。 */
@@ -168,20 +223,25 @@ class DiscussionDetailViewModel(
     suspend fun submit(target: EditorTarget, title: String?, body: String): Result<Unit> =
         viewModelScope.async { doSubmit(target, title, body) }.await()
 
-    private suspend fun doSubmit(target: EditorTarget, title: String?, body: String): Result<Unit> = when (target) {
-        EditorTarget.NewComment, is EditorTarget.Quote -> repo.reply(discussion.id, body).map {
-            discussion = discussion.copy(comments = discussion.comments + 1)
-            loader.fetch(true)
-            scrollToEnd = true
+    private suspend fun doSubmit(target: EditorTarget, title: String?, body: String): Result<Unit> {
+        if (!current() || removed) return Result.failure(GithubSignedOutException())
+        return when (target) {
+            EditorTarget.NewComment, is EditorTarget.Quote -> repo.reply(discussion.id, body).map {
+                if (!current() || removed) return@map
+                discussion = discussion.copy(comments = discussion.comments + 1)
+                loader.fetch(true)
+                pendingReplyId = it
+            }
+            is EditorTarget.ReplyTo -> repo.replyToComment(discussion.id, target.comment.id, body).map {
+                if (!current() || removed) return@map
+                loader.state.value.items.firstOrNull { it.id == target.comment.id }
+                    ?.let { loader.edited(it.copy(replyCount = it.replyCount + 1)) }
+                // 展开这一楼并重拉，新回复立刻能看到
+                replies(target.comment).expand()
+            }
+            is EditorTarget.EditComment -> repo.editComment(target.comment.id, body).map { patchComment(it) }
+            EditorTarget.EditDiscussion -> repo.edit(discussion.id, title.orEmpty(), body).map { discussion = it.keepPinned() }
         }
-        is EditorTarget.ReplyTo -> repo.replyToComment(discussion.id, target.comment.id, body).map {
-            loader.state.value.items.firstOrNull { it.id == target.comment.id }
-                ?.let { loader.edited(it.copy(replyCount = it.replyCount + 1)) }
-            // 展开这一楼并重拉，新回复立刻能看到
-            replies(target.comment).expand()
-        }
-        is EditorTarget.EditComment -> repo.editComment(target.comment.id, body).map { patchComment(it) }
-        EditorTarget.EditDiscussion -> repo.edit(discussion.id, title.orEmpty(), body).map { discussion = it.keepPinned() }
     }
 
     /** 单帖接口不带置顶（GitHub 的 Discussion 没有这个字段，只有仓库级 pinnedDiscussions），沿用列表里的。 */

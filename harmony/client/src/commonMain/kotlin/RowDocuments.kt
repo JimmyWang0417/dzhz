@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.harmony
 
+import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.platform.*
 import com.xjtu.toolbox.platform.CollectionRows.Format
 import kotlinx.serialization.json.Json
@@ -10,42 +11,119 @@ internal class RowDocuments(
     private val db: ReplayDatabase,
     private val legacy: KeyValueStore,
     private val format: (String) -> Format?,
-) : ProcessSnapshotStore, KeyValueStore by legacy {
+) : ProcessSnapshotStore, CollectionRows.Store, KeyValueStore by legacy {
     private var inside = false
     private var initialized = false
-    private fun quote(s: String): String {
-        require('\u0000' !in s)
-        return "'" + s.replace("'", "''") + "'"
+    private var transactionFailure: Throwable? = null
+    // API 17 cursors use a separate reader. Remember only successful writes for the
+    // duration of the outer transaction, including deletions (path mapped to null).
+    private class Changes {
+        val paths = mutableMapOf<String, MutableMap<String, String?>>()
+        val stamps = mutableMapOf<String, String>()
+        val sanitized = mutableSetOf<String>()
+        var cleared = false
+    }
+    private var changes: Changes? = null
+
+    private fun createSchema() {
+        db.execute("CREATE TABLE IF NOT EXISTS documents(k TEXT PRIMARY KEY, stamp TEXT NOT NULL)")
+        db.execute("CREATE TABLE IF NOT EXISTS entries(k TEXT NOT NULL, p TEXT NOT NULL, v TEXT NOT NULL, PRIMARY KEY(k,p))")
+        db.execute("CREATE TABLE IF NOT EXISTS activity_sanitization(k TEXT PRIMARY KEY, version INTEGER NOT NULL)")
     }
 
     // The mixed schedule namespace also holds timetable keys in the original file.
     // Reload those keys on explicit cross-process reads, using a consistent lock order.
-    override fun <T> withFreshSnapshot(block: () -> T): T =
-        transaction { legacy.withFreshSnapshot(block) }
-
-    private fun <T> transaction(block: () -> T): T = synchronizedBlock(db) {
-        if (inside) return@synchronizedBlock block()
-        db.begin()
-        inside = true
-        try {
-            if (!initialized) {
-                db.execute("CREATE TABLE IF NOT EXISTS documents(k TEXT PRIMARY KEY, stamp TEXT NOT NULL)")
-                db.execute("CREATE TABLE IF NOT EXISTS entries(k TEXT NOT NULL, p TEXT NOT NULL, v TEXT NOT NULL, PRIMARY KEY(k,p))")
-            }
+    override fun <T> withFreshSnapshot(block: () -> T): T = transaction(mixed = true) {
+        legacy.withFreshSnapshot {
             val result = block()
-            db.commit()
-            initialized = true
+            transactionFailure?.let { throw it }
             result
-        } catch (e: Throwable) {
-            try { db.rollback() } catch (failure: Throwable) { e.addSuppressed(failure) }
-            throw e
-        } finally { inside = false }
+        }
     }
 
-    private fun rows(k: String) = db.query("SELECT p,v FROM entries WHERE k=$k") { it.text(0) to it.text(1) }.toMap()
-    private fun stamp(k: String) = db.query("SELECT stamp FROM documents WHERE k=$k") { it.text(0) }.singleOrNull()
+    private fun <T> transaction(mixed: Boolean = false, block: () -> T): T = synchronizedBlock(db) {
+        if (inside) {
+            try {
+                return@synchronizedBlock block()
+            } catch (failure: Throwable) {
+                if (transactionFailure == null) transactionFailure = failure
+                throw failure
+            }
+        }
+        val separateReader = !db.readsOwnWrites
+        // Publish only empty schema before the first separate read. All data and
+        // migration markers still commit or roll back together under the writer lock.
+        if (!initialized && separateReader) createSchema()
+        db.begin()
+        var committed = false
+        inside = true
+        try {
+            if (separateReader) changes = Changes()
+            if (!initialized && !separateReader) createSchema()
+            fun commit() {
+                transactionFailure?.let { throw it }
+                db.commit()
+                committed = true
+                initialized = true
+            }
+            if (mixed && legacy is RowSnapshotStore) legacy.withRowCommit(::commit, block)
+            else block().also { commit() }
+        } catch (e: Throwable) {
+            if (!committed) {
+                try { db.rollback() } catch (failure: Throwable) { e.addSuppressed(failure) }
+            }
+            throw e
+        } finally {
+            changes = null
+            inside = false
+            transactionFailure = null
+        }
+    }
 
-    private fun write(k: String, value: String?, type: Format) {
+    private fun rows(key: String): Map<String, String> {
+        val pending = changes
+        val rows = mutableMapOf<String, String>()
+        if (pending?.cleared != true) {
+            db.query("SELECT p,v FROM entries WHERE k=${quote(key)}") { it.text(0) to it.text(1) }.toMap(rows)
+        }
+        pending?.paths?.get(key)?.forEach { (path, value) ->
+            if (value == null) rows.remove(path) else rows[path] = value
+        }
+        return rows
+    }
+
+    private fun entry(key: String, path: String, existenceOnly: Boolean = false): String? {
+        val pending = changes
+        val paths = pending?.paths?.get(key)
+        if (paths != null && path in paths) return paths[path]
+        if (pending?.cleared == true) return null
+        val column = if (existenceOnly) "1" else "v"
+        return db.query("SELECT $column FROM entries WHERE k=${quote(key)} AND p=${quote(path)}") {
+            if (existenceOnly) "" else it.text(0)
+        }.singleOrNull()
+    }
+
+    private fun setEntry(key: String, path: String, value: String?) {
+        val k = quote(key)
+        val p = quote(path)
+        if (value == null) db.execute("DELETE FROM entries WHERE k=$k AND p=$p")
+        else db.execute("INSERT INTO entries(k,p,v) VALUES($k,$p,${quote(value)}) " +
+            "ON CONFLICT(k,p) DO UPDATE SET v=excluded.v WHERE v<>excluded.v")
+        changes?.paths?.getOrPut(key) { mutableMapOf() }?.set(path, value)
+    }
+
+    private fun stamp(key: String): String? {
+        changes?.stamps?.get(key)?.let { return it }
+        val existing = db.query("SELECT stamp FROM documents WHERE k=${quote(key)}") { it.text(0) }.singleOrNull()
+        return if (existing != null && changes?.cleared == true) "-" else existing
+    }
+
+    private fun setStamp(key: String, marker: String) {
+        db.execute("INSERT OR REPLACE INTO documents(k,stamp) VALUES(${quote(key)},${quote(marker)})")
+        changes?.stamps?.set(key, marker)
+    }
+
+    private fun write(key: String, value: String?, type: Format) {
         val prefix = when {
             value == null -> "-"
             type == Format.TIMED -> value.substringBefore('\n').also { require(it.toLongOrNull() != null && '\n' in value) }
@@ -56,54 +134,190 @@ internal class RowDocuments(
             type == Format.STRING -> mapOf("" to value)
             else -> CollectionRows.split(if (type == Format.TIMED) value.substringAfter('\n') else value)
         }
-        val old = rows(k)
-        for (p in old.keys - next.keys) db.execute("DELETE FROM entries WHERE k=$k AND p=${quote(p)}")
-        for ((p, v) in next) if (old[p] != v) {
-            db.execute("INSERT OR REPLACE INTO entries(k,p,v) VALUES($k,${quote(p)},${quote(v)})")
+        val old = rows(key)
+        for (p in old.keys - next.keys) setEntry(key, p, null)
+        for ((p, v) in next) if (old[p] != v) setEntry(key, p, v)
+        if (stamp(key) != prefix) setStamp(key, prefix)
+    }
+
+    private fun migrate(key: String, type: Format): String? {
+        val existing = stamp(key)
+        val sanitize = isActivitySnapshot(key, type)
+        if (existing != null && (!sanitize || changes?.sanitized?.contains(key) == true || db.query(
+                "SELECT version FROM activity_sanitization WHERE k=${quote(key)}",
+            ) { it.long(0) }.singleOrNull() == ACTIVITY_SANITIZATION_VERSION)
+        ) return existing
+        var legacyReadable = true
+        val safe = legacy.withFreshSnapshot {
+            val original = legacy.getString(key) ?: return@withFreshSnapshot null
+            val clean = try {
+                cleanSnapshot(key, type, original)
+            } catch (invalid: IllegalArgumentException) {
+                if (existing == null) throw invalid
+                // A malformed fallback must not replace the committed snapshot.
+                legacyReadable = false
+                return@withFreshSnapshot null
+            }
+            if (clean != original) legacy.putStringDurably(key, clean)
+            clean
         }
-        if (stamp(k) != prefix) db.execute("INSERT OR REPLACE INTO documents(k,stamp) VALUES($k,${quote(prefix)})")
+        if (existing != null) {
+            if (existing != "-") scrubStoredSnapshot(key, type, existing)
+            if (legacyReadable) markActivitySanitized(key)
+            return existing
+        }
+        if (safe == null) return null
+        write(key, safe, type)
+        // A separate reader sees the committed base plus the successful write plan.
+        // Transaction-bound cursors read the actual inserted rows here.
+        val marker = checkNotNull(stamp(key))
+        val migrated = read(key, type, marker)
+        if (type == Format.STRING) check(safe == migrated)
+        else check(Json.parseToJsonElement(safe.substringAfterPrefix(type)) ==
+            Json.parseToJsonElement(migrated.substringAfterPrefix(type)))
+        if (sanitize) markActivitySanitized(key)
+        return marker
+    }
+
+    private fun markActivitySanitized(key: String) {
+        // A staged cleanup may still fail to publish after the database commits.
+        // Recheck the original file next time before recording the durable marker.
+        if (legacy is RowSnapshotStore && legacy.hasPendingChange(key)) return
+        db.execute("INSERT OR REPLACE INTO activity_sanitization(k,version) VALUES(${quote(key)},$ACTIVITY_SANITIZATION_VERSION)")
+        changes?.sanitized?.add(key)
+    }
+
+    private fun isActivitySnapshot(key: String, type: Format) =
+        type == Format.TIMED && StoreLmsCache.isActivitySnapshotKey(key)
+
+    private fun cleanSnapshot(key: String, type: Format, value: String): String {
+        if (!isActivitySnapshot(key, type)) return value
+        val separator = value.indexOf('\n')
+        require(separator >= 0)
+        val payload = Json.parseToJsonElement(value.substring(separator + 1))
+        val clean = StoreLmsCache.withoutTemporaryMedia(key, payload)
+        return if (clean == payload) value else value.substring(0, separator + 1) + clean
+    }
+
+    private fun scrubStoredSnapshot(key: String, type: Format, marker: String) {
+        val value = read(key, type, marker)
+        val clean = cleanSnapshot(key, type, value)
+        if (clean != value) write(key, clean, type)
+    }
+
+    override fun supportsRows(key: String): Boolean =
+        when (format(key)) {
+            Format.JSON, Format.TIMED -> true
+            else -> false
+        }
+
+    override fun <T> editRows(key: String, block: CollectionRows.Editor.() -> T): T {
+        val type = format(key)
+        require(type == Format.JSON || type == Format.TIMED)
+        return transaction(mixed = true) {
+            val marker = migrate(key, type)
+            var stamp = marker?.toLongOrNull()
+            var active = true
+            var rootChanged = false
+            var entriesChanged = false
+            val editor = CollectionRows.Editor(
+                read = { p ->
+                    check(active)
+                    entry(key, p)
+                },
+                write = { p, value ->
+                    check(active)
+                    entriesChanged = true
+                    if (p.isEmpty()) rootChanged = true
+                    setEntry(key, p, value)
+                },
+                readStamp = { check(active); stamp },
+                writeStamp = {
+                    check(active)
+                    require(type == Format.TIMED)
+                    stamp = it
+                },
+            )
+            try {
+                val result = editor.block()
+                val timestampChanged = stamp != marker?.toLongOrNull()
+                if (rootChanged || timestampChanged) {
+                    val hasRoot = entry(key, "", existenceOnly = true) != null
+                    require(hasRoot || rootChanged) { "Timestamp requires a document root" }
+                    val next = when {
+                        !hasRoot -> "-"
+                        type == Format.TIMED -> requireNotNull(stamp).toString()
+                        else -> "+"
+                    }
+                    if (next != marker) setStamp(key, next)
+                }
+                if (entriesChanged && isActivitySnapshot(key, type)) {
+                    stamp(key)?.takeUnless { it == "-" }?.let { scrubStoredSnapshot(key, type, it) }
+                }
+                result
+            } finally {
+                active = false
+            }
+        }
     }
 
     override fun getString(key: String): String? {
         val type = format(key) ?: return legacy.getString(key)
         return transaction {
-            val k = quote(key)
-            val marker = stamp(k)
-            if (marker == null) {
-                val original = legacy.getString(key) ?: return@transaction null
-                write(k, original, type)
-                val migrated = read(k, type, checkNotNull(stamp(k)))
-                if (type == Format.STRING) check(original == migrated)
-                else check(Json.parseToJsonElement(original.substringAfterPrefix(type)) ==
-                    Json.parseToJsonElement(migrated.substringAfterPrefix(type)))
-                migrated
-            } else if (marker == "-") null else read(k, type, marker)
+            migrate(key, type)?.takeUnless { it == "-" }?.let { read(key, type, it) }
         }
     }
 
     private fun String.substringAfterPrefix(type: Format) = if (type == Format.TIMED) substringAfter('\n') else this
-    private fun read(k: String, type: Format, marker: String): String = when (type) {
-        Format.STRING -> rows(k).getValue("")
-        Format.JSON -> CollectionRows.join(rows(k))
-        Format.TIMED -> marker + "\n" + CollectionRows.join(rows(k))
+    private fun read(key: String, type: Format, marker: String): String = when (type) {
+        Format.STRING -> rows(key).getValue("")
+        Format.JSON -> CollectionRows.join(rows(key))
+        Format.TIMED -> marker + "\n" + CollectionRows.join(rows(key))
     }
     override fun putString(key: String, value: String?) {
         val type = format(key) ?: return legacy.putStringDurably(key, value)
-        transaction { write(quote(key), value, type) }
+        transaction { write(key, value?.let { cleanSnapshot(key, type, it) }, type) }
     }
     override fun putStringDurably(key: String, value: String?) = putString(key, value)
+    override fun keysForEviction(): Set<String> = withFreshSnapshot { keys() + legacy.keysForEviction() }
+    override fun evictCachedValue(key: String) = withFreshSnapshot {
+        format(key)?.let { write(key, null, it) }
+        legacy.evictCachedValue(key)
+    }
     override fun remove(key: String) = putString(key, null)
-    override fun contains(key: String) = getString(key) != null
+    override fun contains(key: String): Boolean {
+        val type = format(key) ?: return legacy.contains(key)
+        return transaction { migrate(key, type)?.let { it != "-" } ?: false }
+    }
     override fun keys(): Set<String> = withFreshSnapshot {
         val keys = legacy.keys().toMutableSet()
-        db.query("SELECT k,stamp FROM documents") { it.text(0) to it.text(1) }.forEach { (k,v) ->
+        fun applyMarker(k: String, v: String) {
             if (v == "-") keys.remove(k) else keys.add(k)
         }
+        if (changes?.cleared != true) {
+            db.query("SELECT k,stamp FROM documents") { it.text(0) to it.text(1) }.forEach { (k,v) -> applyMarker(k, v) }
+        }
+        changes?.stamps?.forEach { (k,v) -> applyMarker(k, v) }
         keys
     }
-    override fun clear() = transaction {
+    // Delegating to the old file alone would leave migrated rows behind.
+    override fun erasePartition() = clear()
+
+    override fun clear() = withFreshSnapshot {
         db.execute("DELETE FROM entries")
         db.execute("UPDATE documents SET stamp='-'")
+        changes?.apply {
+            cleared = true
+            paths.clear()
+            for (key in stamps.keys.toList()) stamps[key] = "-"
+        }
         legacy.clear()
     }
+}
+
+private const val ACTIVITY_SANITIZATION_VERSION = 1L
+
+private fun quote(s: String): String {
+    require('\u0000' !in s)
+    return "'" + s.replace("'", "''") + "'"
 }

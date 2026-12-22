@@ -182,7 +182,7 @@ internal object DynamicScheduleWatchdog {
 
     fun ensure(context: Context) {
         runCatching {
-            val request = PeriodicWorkRequestBuilder<DynamicScheduleWatchdogWorker>(30, TimeUnit.MINUTES).build()
+            val request = PeriodicWorkRequestBuilder<DynamicScheduleWatchdogWorker>(AutoQuietPolicy.LIBRARY_REFRESH_MS, TimeUnit.MILLISECONDS).build()
             // KEEP：每到一个边界都会走到这里，不能每次都把周期重置掉。
             WorkManager.getInstance(context.applicationContext)
                 .enqueueUniquePeriodicWork(UNIQUE, ExistingPeriodicWorkPolicy.KEEP, request)

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.lms.StoreLmsCache
+import com.xjtu.toolbox.platform.CollectionRows
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.platform.base64UrlEncode
@@ -17,7 +18,18 @@ class PrivateScheduleStorage(
     private val name = namespace(accountId)
     private val file by lazy { keyValueStore(name, retainCorruptCopy = false) }
 
-    val customCourses: CustomCourseStore = KeyValueCustomCourseStore(object : KeyValueStore {
+    val customCourses: CustomCourseStore = KeyValueCustomCourseStore(object : CollectionRows.Store {
+        override fun supportsRows(key: String): Boolean =
+            withFile { (this as? CollectionRows.Store)?.supportsRows(key) } == true
+
+        override fun <T> editRows(key: String, block: CollectionRows.Editor.() -> T): T =
+            synchronizedBlock(lock) {
+                if (!isCurrent()) throw CancellationException("账号已切换")
+                (file as CollectionRows.Store).editRows(key) {
+                    block().also { if (!isCurrent()) throw CancellationException("账号已切换") }
+                }
+            }
+
         override fun getString(key: String) = read(key)
         override fun putString(key: String, value: String?) = write(key, value)
         override fun getBoolean(key: String, default: Boolean) = read(key)?.toBooleanStrictOrNull() ?: default
@@ -35,6 +47,20 @@ class PrivateScheduleStorage(
     /** Refresh the process-local view before a launcher reads a different process's edits. */
     fun reloadExternal() = synchronizedBlock(lock) {
         if (isCurrent()) file.withFreshSnapshot { Unit }
+    }
+
+    /** Only server snapshots, never the custom courses in this same partition. */
+    internal fun visitCachedEntries(clear: Boolean): Long = synchronizedBlock(lock) {
+        if (!isCurrent()) throw CancellationException("账号已切换")
+        file.withFreshSnapshot {
+            val bytes = file.keysForEviction().filter { storesCacheKey(it) && !it.startsWith("dismissed_") }.sumOf { key ->
+                val size = file.getString(key)?.encodeToByteArray()?.size?.toLong() ?: 0L
+                if (clear) file.evictCachedValue(key)
+                size
+            }
+            if (!isCurrent()) throw CancellationException("账号已切换")
+            bytes
+        }
     }
 
     internal fun readCachedEntry(key: String): String? {
@@ -75,7 +101,7 @@ class PrivateScheduleStorage(
         private val lock = Any()
 
         internal fun storesCacheKey(key: String): Boolean =
-            ScheduleCache.isTimetableKey(key) || StoreLmsCache.isSnapshotKey(key)
+            ScheduleCache.isTimetableKey(key) || StoreLmsCache.isSnapshotKey(key) || key == OFFICIAL_DIRECTORY_INDEX
 
         private fun namespace(accountId: String?): String =
             if (accountId.isNullOrEmpty()) "mobile_schedule_guest"

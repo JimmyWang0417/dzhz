@@ -263,6 +263,7 @@ internal fun LmsMessagesPage(
     onBack: () -> Unit,
     onOpenBulletin: (LmsBulletin) -> Unit,
     onOpenNotification: (LmsNotification) -> Unit,
+    onInitialLoadResolved: () -> Unit = {},
 ) {
     val tab = state.tab
     var loading by remember { mutableStateOf(state.notifications == null) }
@@ -291,6 +292,9 @@ internal fun LmsMessagesPage(
     // 或者隔得久了才拉；从公告详情退回来这种马上回来的不拉，列表停在原处。
     // 重拉期间底部不翻页、在途的翻页作废（见 LmsMessagesState.generation），不会重复
     LaunchedEffect(Unit) { if (state.needsRefresh()) load() else fresh = true }
+    LaunchedEffect(fresh, state.notifications) {
+        if (fresh && state.notifications != null) onInitialLoadResolved()
+    }
     // 看了消息栏就算读过；成功了本地未读数清零
     // 未读数晚到也要触发；成功后清零，effect 重启时条件不再成立
     LaunchedEffect(tab, state.notifications, state.unreadNotifications, fresh) {

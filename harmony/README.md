@@ -39,6 +39,8 @@ harmony/tools/build.sh --skip-tests arm64-v8a
 
 直接运行 `harmony/tools/build.sh` 会执行测试并只构建手机包。Manjaro 本机已有独立环境时，在仓库根目录使用 `harmony run harmony/tools/build.sh`。请在构建完成后再修改输入文件。
 
+鸿蒙 x86_64 模拟器包使用独立入口 `harmony/tools/package-simulator.sh x86_64`，输出到 `harmony/build/artifacts/x86_64/`。该入口只供本地模拟器验证，不运行完整回归，不进入正式打包工作流；正式手机包仍由默认构建生成 ARM64。
+
 首次构建优先使用[华为官方下载](https://developer.huawei.com/consumer/cn/download/)的 `commandline-tools-linux-x64-26.0.1.450.zip`。可将 ZIP 放在 `~/Downloads` 或设置 `HARMONY_TOOLS_ZIP`。找不到本地安装包时，[sdk.sh](tools/sdk.sh) 下载固定版本的社区镜像，验证分卷哈希，再核对从官方 ZIP 计算的目录、文件、链接和可执行位摘要。请遵守工具及镜像的许可。已配置 DevEco 命令行环境时可以直接使用它。安装位置、依赖版本、许可证和校验信息见[依赖清单](DEPENDENCIES.md)。
 
 | 内容 | 路径 |

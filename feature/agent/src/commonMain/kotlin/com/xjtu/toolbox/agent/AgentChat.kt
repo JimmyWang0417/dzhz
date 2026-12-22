@@ -67,6 +67,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import com.xjtu.toolbox.ui.adaptive.readableWidth
@@ -103,52 +104,59 @@ internal fun ChatPanel(
     pokeWhisper: @Composable (Modifier) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var input by rememberSaveable { mutableStateOf("") }
-    val sharedMaterials = remember(host.accountId) { host.sharedMaterials() }
+    val sessionId = vm.currentSessionId
+    val owned = vm.inputDraft
+    val draft = owned ?: remember(vm, host, host.accountId, sessionId) { AgentInputDraft() }
+    var input by draft.text
+    var attachments by draft.attachments
+    val scope = rememberCoroutineScope()
+    val activeDraft by rememberUpdatedState(draft)
+    val accountCurrent = remember(vm, host, host.accountId, draft) { host.captureSession() }
+    fun currentDraft() = scope.isActive && activeDraft === draft && accountCurrent() &&
+        vm.currentSessionId == sessionId && vm.inputDraft === owned
+    DisposableEffect(draft) {
+        onDispose {
+            if (owned == null && attachments.isNotEmpty()) host.deleteImageFiles(attachments)
+        }
+    }
+    val sharedMaterials = remember(host, host.accountId) { host.sharedMaterials() }
     val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current.value
-    var showSharedMaterials by remember(host.accountId) { mutableStateOf(false) }
-    LaunchedEffect(host.accountId, AgentShareInbox.generation, pageVisible) {
-        if (pageVisible && sharedMaterials != null && AgentShareInbox.pendingOpen) {
+    var showSharedMaterials by remember(sharedMaterials) { mutableStateOf(false) }
+    LaunchedEffect(sharedMaterials, AgentShareInbox.generation, pageVisible) {
+        if (pageVisible && sharedMaterials != null && accountCurrent() && AgentShareInbox.pendingOpen) {
             showSharedMaterials = true
             AgentShareInbox.consumeOpen()
         }
     }
-    var editingLast by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(vm.draft) {
+    val editingLast = draft.editing != null
+    LaunchedEffect(draft, sessionId, vm.draft) {
+        if (!currentDraft()) return@LaunchedEffect
         vm.draft?.let {
+            draft.invalidateCallbacks()
+            host.deleteImageFiles(attachments)
+            attachments = emptyList()
             input = it
-            editingLast = false
+            draft.editing = null
             vm.draft = null
         }
     }
     val keyboard = LocalSoftwareKeyboardController.current
     // open_page 工具要跳的页
     val navigate by rememberUpdatedState(onNavigate)
-    LaunchedEffect(Unit) { AgentNavigator.collect { navigate(it) } }
-
-    // ── 图片附件 ──
-    //
-    // 只在模型认图片时给入口（见 AgentVision.supportsVision）。换模型会实时生效：
-    // 从视觉模型切到非视觉模型时，已经挑好的图要清掉，否则发出去必被服务端拒。
-    // 按宿主与账号分开：切号（含进出演示）即清空，切换前未完成的挑图回调只写旧的那份
-    var attachments by remember(host, host.accountId) { mutableStateOf<List<String>>(emptyList()) }
-    DisposableEffect(host, host.accountId) {
-        onDispose { if (attachments.isNotEmpty()) host.deleteImageFiles(attachments) }
+    if (pageVisible && host.visibleChatTransport == null) {
+        LaunchedEffect(vm) { AgentNavigator.collect { navigate(it) } }
     }
+
     // 只在模型认图片、且**这一端真有相册**时给入口（见 AgentVision.supportsVision 与
     // [AgentCapability.IMAGE_INPUT]）。换模型会实时生效：从视觉模型切到非视觉模型时，
     // 已经挑好的图要清掉，否则发出去必被服务端拒。
     val visionEnabled = remember(config.provider, config.effectiveModel) {
         AgentVision.supportsVision(config) && AgentCapability.IMAGE_INPUT in host.honored
     }
-    LaunchedEffect(visionEnabled) {
-        if (!visionEnabled && attachments.isNotEmpty()) {
-            host.deleteImageFiles(attachments)
-            attachments = emptyList()
-        }
-    }
-    LaunchedEffect(vm.draftImages) {
-        if (vm.draftImages.isNotEmpty() && attachments.isNotEmpty()) {
+    val latestVision by rememberUpdatedState(visionEnabled)
+    LaunchedEffect(draft, sessionId, visionEnabled) {
+        if (currentDraft() && !visionEnabled) {
+            draft.invalidateCallbacks()
             host.deleteImageFiles(attachments)
             attachments = emptyList()
         }
@@ -163,6 +171,7 @@ internal fun ChatPanel(
         else -> composerHint
     }
     fun send() {
+        if (!currentDraft()) return
         val typed = input.trim()
         val images = vm.draftImages + attachments
         val bySuggestion = typed.isEmpty() && images.isEmpty() && suggestion != null
@@ -187,12 +196,19 @@ internal fun ChatPanel(
             showBriefMessage("教材页图已失效，请从阅读器重新打开草稿")
             return
         }
+        val replace = draft.editing != null
+        if (replace && (!draft.canReplace(vm) || images.isNotEmpty() || text.isBlank())) {
+            draft.editing = null
+            showBriefMessage("原消息已变化，请核对草稿后再发送")
+            return
+        }
+        draft.invalidateCallbacks()
         input = ""
         attachments = emptyList()
         vm.draftImages = emptyList()
         keyboard?.hide()
-        if (editingLast) {
-            editingLast = false
+        if (replace) {
+            draft.editing = null
             vm.replaceLastUserAndSend(text, config)
         } else {
             val context = vm.draftContext
@@ -216,7 +232,7 @@ internal fun ChatPanel(
      * 都照常；这条消息也会像用户自己打的那样出现在对话里，不会凭空多出一段回复。
      */
     fun askFromWidget(text: String) {
-        if (text.isBlank() || vm.isLoading || vm.contextExhausted) return
+        if (!currentDraft() || text.isBlank() || vm.isLoading || vm.contextExhausted) return
         if (!config.isConfigured) { onOpenConfig(); return }
         keyboard?.hide()
         vm.sendMessage(text, config)
@@ -229,24 +245,30 @@ internal fun ChatPanel(
         toolScope.async(host.io, start = CoroutineStart.LAZY) { host.interactiveTools(config) }
     }
     val glass = LocalGlassStyle.current
-    if (showSharedMaterials && pageVisible && sharedMaterials != null) AgentShareSheet(
-        store = sharedMaterials, host = host, canSend = config.isConfigured && !vm.isLoading,
-        supportsImages = visionEnabled,
-        sendHint = when { !config.isConfigured -> "尚未配置 AI 服务，请先在小岱设置中配置"; vm.isLoading -> "正在生成，完成后可发送"; else -> null },
-        onDismiss = { showSharedMaterials = false },
-        // 材料各自成一段对话，不接在手头的话题后面
-        onSend = { material ->
-            val images = host.copySharedImages(material.images)
-            if (images.size != material.images.size) {
-                host.deleteImageFiles(images)
-                showBriefMessage("图片已失效，请重新分享")
-            } else {
-                vm.newSession()
-                showSharedMaterials = false
-                vm.sendMessage(material.text, config, llmAnnex = AgentAnnex.SHARED_MATERIAL, images = images, contextLabel = "分享材料")
-            }
-        },
-    )
+    if (showSharedMaterials && pageVisible && sharedMaterials != null) key(sharedMaterials) {
+        AgentShareSheet(
+            store = sharedMaterials, host = host, current = ::currentDraft, canSend = config.isConfigured && !vm.isLoading,
+            supportsImages = visionEnabled,
+            sendHint = when { !config.isConfigured -> "尚未配置 AI 服务，请先在小岱设置中配置"; vm.isLoading -> "正在生成，完成后可发送"; else -> null },
+            onDismiss = { showSharedMaterials = false },
+            // 材料各自成一段对话，不接在手头的话题后面
+            onSend = { material ->
+                val images = host.copySharedImages(material.images)
+                if (!currentDraft()) {
+                    host.deleteImageFiles(images)
+                } else if (images.size != material.images.size) {
+                    host.deleteImageFiles(images)
+                    showBriefMessage("图片已失效，请重新分享")
+                } else {
+                    val parked = sessionId == null && draft.hasContent()
+                    vm.newMaterialSession()
+                    showSharedMaterials = false
+                    if (parked) showBriefMessage("原草稿已保留，点「新对话」可继续编辑")
+                    vm.sendMessage(material.text, config, llmAnnex = AgentAnnex.SHARED_MATERIAL, images = images, contextLabel = "分享材料")
+                }
+            },
+        )
+    }
     // 聊天列表的 COUI 采样层：输入栏的玻璃底采它（不含输入栏自己，避免 RenderNode 环）。
     // 有壁纸时把壁纸采样源挂成父源：底由壁纸垫（页底色透明，不再挡住全局背景，#847），
     // 与 GlassTopBar 全应用玻璃顶栏同一模式。系统壁纸的采样源本身只有一层 0.80 半透明底，
@@ -341,7 +363,13 @@ internal fun ChatPanel(
                         recent = vm.sessions.firstOrNull { it.id != AgentPushFocus.SESSION_ID },
                         onOpenRecent = vm::switchSession,
                         onAsk = ::askFromWidget,
-                        onFill = { input = it },
+                        onFill = { example ->
+                            if (live && currentDraft()) {
+                                if (host.visibleChatTransport != null && (input.isNotBlank() || draft.editing != null)) {
+                                    showBriefMessage("请先处理输入框里的草稿")
+                                } else input = example
+                            }
+                        },
                         onOpenConfig = onOpenConfig,
                     )
                 }
@@ -362,10 +390,14 @@ internal fun ChatPanel(
                         host = host,
                         showReasoning = config.showReasoning,
                         onNavigate = onNavigate,
-                        canEdit = live && !loading && vm.draftImages.isEmpty() && row.msg === lastUser,
+                        canEdit = live && !loading && vm.draftImages.isEmpty() && attachments.isEmpty() &&
+                            vm.draftContext == null && row.msg === lastUser,
                         onEdit = {
-                            input = row.msg.content
-                            editingLast = true
+                            if (currentDraft() && row.msg === vm.messages.lastOrNull { it.role == "user" }) {
+                                draft.invalidateCallbacks()
+                                input = row.msg.content
+                                draft.editing = row.msg
+                            }
                         },
                     )
                     is AgentRow.Assistant -> PushFlash(
@@ -457,7 +489,7 @@ internal fun ChatPanel(
             ContextChip(
                 text = "附带：$shownContextLabel",
                 closeDescription = "不附带这段内容",
-                onClose = { vm.draftContext = null },
+                onClose = { if (currentDraft()) vm.draftContext = null },
             )
         }
         // 「改上一条」：输入栏上方一颗胶囊，说明现在发出去会替换上一条，右边叉掉
@@ -471,8 +503,10 @@ internal fun ChatPanel(
                 icon = Icons.Default.Edit,
                 closeDescription = "取消修改",
                 onClose = {
-                    editingLast = false
-                    input = ""
+                    if (currentDraft() && draft.editing != null) {
+                        draft.editing = null
+                        input = ""
+                    }
                 },
             )
         }
@@ -486,26 +520,27 @@ internal fun ChatPanel(
             placeholder = suggestion ?: "接着问…",
             placeholderSends = suggestion != null,
             input = input,
-            onInputChange = { input = it },
+            onInputChange = { if (currentDraft()) input = it },
             onSend = { send() },
-            onStop = { vm.stop() },
+            onStop = { if (currentDraft()) vm.stop() },
             isLoading = vm.isLoading,
             contextExhausted = vm.contextExhausted,
             bottomReserve = bottomReserve,
             attachments = vm.draftImages + attachments,
-            visionEnabled = visionEnabled,
-            onPickImage = {
+            visionEnabled = visionEnabled && !editingLast,
+            onPickImage = pick@{
+                if (!currentDraft() || draft.editing != null) return@pick
+                val token = draft.callbackToken
                 // 压好落盘那一步在宿主那边（`:app` = AgentVision.attach）：选中的图直接给本地路径。
                 imagePicker.pick((AgentVision.MAX_IMAGES_PER_MESSAGE - attachments.size - vm.draftImages.size).coerceAtLeast(0)) { added ->
-                    if (added.isEmpty()) showBriefMessage("图片读取失败")
-                    else {
-                        val room = (AgentVision.MAX_IMAGES_PER_MESSAGE - vm.draftImages.size - attachments.size).coerceAtLeast(0)
-                        attachments = attachments + added.take(room)
-                        host.deleteImageFiles(added.drop(room))
-                    }
+                    if (currentDraft() && latestVision && token === draft.callbackToken) {
+                        if (added.isEmpty()) showBriefMessage("图片读取失败")
+                        else host.deleteImageFiles(draft.acceptImages(vm, token, added))
+                    } else host.deleteImageFiles(added)
                 }
             },
-            onRemoveAttachment = { path ->
+            onRemoveAttachment = remove@{ path ->
+                if (!currentDraft() || (path !in attachments && path !in vm.draftImages)) return@remove
                 attachments = attachments - path
                 vm.draftImages = vm.draftImages - path
                 // 还没发出去就撤了，压缩件留着没用。
@@ -517,7 +552,9 @@ internal fun ChatPanel(
             onVoiceStart = {
                 keyboard?.hide()
                 // 松手识别完直接发出去；输入框里已经打了字的，接在后面一起发
+                val token = draft.callbackToken
                 voice?.begin(config.voiceKey) { text ->
+                    if (!currentDraft() || token !== draft.callbackToken) return@begin
                     input = if (input.isBlank()) text else "${input.trimEnd()} $text"
                     if (voice.autoSendTranscript && vm.draftImages.isEmpty()) send()
                 }

@@ -8,7 +8,6 @@ import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfRecord
 import com.xjtu.toolbox.notification.NoticeCard
 import com.xjtu.toolbox.schedule.TermAgenda
 import com.xjtu.toolbox.schedule.readStaleAs
-import com.xjtu.toolbox.util.withXianAreaCode
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.isoDayNumber
@@ -20,6 +19,13 @@ import com.xjtu.toolbox.schedule.writeAs
 
 /** 页面把已取得的结果留给首页。缓存由调用方绑定到发起操作的账号。 */
 object MobileHomeSummaries {
+    /** Complete first-frame snapshot, kept in the account-bound cache like Android's DataCache. */
+    const val SNAPSHOT_KEY = "home_stats_snapshot"
+    // v4：空结果退避由 6 小时收到 1 小时，同时作废旧戳立即重拉一轮。
+    // （升版号是让设备上已有的退避戳失效的唯一手段——戳存在 DataCache 里，重装不清。）
+    private const val STAMP_PREFIX = "home_stat_at4_"
+    fun stampKey(routeId: String) = STAMP_PREFIX + routeId + if (routeId == AppRoute.Lms().id) "_start_time" else ""
+
     /** 跟随本机的游戏记录，访客也能从首页回到刚玩过的游戏。 */
     fun recentGames(): HomeStat? = recentGames(GameStore.recentRoutes(), GameStore::summary)
 
@@ -33,6 +39,7 @@ object MobileHomeSummaries {
 
     /** 各功能页写入的摘要缓存前缀，后接 [AppRoute.id]，与首页取值一一对应。 */
     private const val PUSHED_PREFIX = "home_stat_"
+    internal fun summaryKey(id: String) = PUSHED_PREFIX + id
 
     /** 摘要保留 7 天。过期即视为"太旧不可信"，宁可不显示也不显示陈旧数据。 */
     const val PUSHED_TTL_MS = 7L * 24 * 60 * 60 * 1000L
@@ -51,15 +58,36 @@ object MobileHomeSummaries {
         AppRoute.Judge,         // 待评教门数
         AppRoute.Coupon,        // 待领取 / 待使用
         AppRoute.Fitness,       // 最近学年体测总分
+        AppRoute.DegreeProgress, // 已修学分 / 要求学分
         AppRoute.JwappScore,    // 成绩门数 / 新增门数
         AppRoute.Notification,  // 教务处最新通知
         AppRoute.EmptyRoom,     // 此刻各楼空教室
+        AppRoute.CampusBus,     // 下一班校车和余座
+        AppRoute.YellowPage,    // 机构总数
+        AppRoute.TermReport,    // 学期手账生成状态
         AppRoute.Community,
         AppRoute.SchoolCalendar,
     ).map { it.id }
 
+    internal fun displayTtl(routeKey: String): Long = when (routeKey) {
+        AppRoute.EmptyRoom.id -> PublicHomeCards.ROOM_MS
+        AppRoute.CampusBus.id -> PublicHomeCards.BUS_MS
+        else -> PUSHED_TTL_MS
+    }
+
     fun read(cache: ScheduleCacheStore, routeKey: String): HomeStat? =
-        cache.readAs(PUSHED_PREFIX + routeKey, if (routeKey == AppRoute.EmptyRoom.id) 10 * 60 * 1000L else PUSHED_TTL_MS)
+        cache.readAs(summaryKey(routeKey), displayTtl(routeKey))
+
+    /** Read the last complete home result without introducing a platform-specific store. */
+    fun readSnapshot(cache: ScheduleCacheStore): Map<String, HomeStat> =
+        cache.readAs<Map<String, HomeStat>>(SNAPSHOT_KEY, PUSHED_TTL_MS).orEmpty()
+
+    /** Persist a complete result after the bound account has produced it. */
+    fun writeSnapshot(cache: ScheduleCacheStore, stats: Map<String, HomeStat>) =
+        cache.writeAs(SNAPSHOT_KEY, stats)
+
+    fun publish(cache: ScheduleCacheStore, route: AppRoute, stat: HomeStat?) =
+        push(cache, route, stat?.value, stat?.detail, stat?.lines.orEmpty(), stat?.count)
 
     fun push(
         cache: ScheduleCacheStore,
@@ -69,7 +97,7 @@ object MobileHomeSummaries {
         lines: List<HomeLine> = emptyList(),
         count: Int? = null,
     ) {
-        val key = PUSHED_PREFIX + route.id
+        val key = summaryKey(route.id)
         if (value.isNullOrBlank()) cache.dropJson(key)
         else cache.writeAs(key, HomeStat(value, detail, lines, count))
     }
@@ -82,6 +110,17 @@ object MobileHomeSummaries {
         read = { read(cache, AppRoute.Coupon.id)?.let { CouponSummary(it.value, it.detail, it.count) } },
         write = { push(cache, AppRoute.Coupon, it.value, it.detail, count = it.count) },
     )
+
+    /** 游客没有账号缓存，仍显示公共卡片、最近游戏和校历日期。 */
+    internal fun publicDashboard(
+        now: LocalDateTime,
+        publicStats: Map<String, HomeStat>,
+        games: HomeStat?,
+    ): Map<String, HomeStat> = buildMap {
+        putAll(publicStats)
+        if (games != null) put(AppRoute.Games.id, games)
+        withScheduleLines(null, emptyMap(), now, this)
+    }
 
     /** 仅组合已绑定本次会话的本地数据。调用方提供平台缓存快照，不自行决定卡片规则。 */
     fun dashboard(
@@ -97,12 +136,24 @@ object MobileHomeSummaries {
         games: HomeStat? = recentGames(),
     ): Map<String, HomeStat> = buildMap {
         putAll(collect(cache))
-        putAll(publicStats)
+        // 本地预览只补缺。实时摘要可能在预读完成后、刷新回调前已由功能页推送。
+        publicStats.forEach { (key, value) ->
+            if (key !in HomeRefreshState.previewKeys || key !in this) put(key, value)
+        }
         if (snapshot != null) put(AppRoute.CampusCard.id, MobileHomeSummary.cardStat(snapshot))
-        putAll(HomeScheduleStats.of(cache, termCode, now.date))
+        mergeScheduleStats(this, HomeScheduleStats.of(cache, termCode, now.date))
         withDetailLines(cache, this, notices, shelf)
         if (games != null) put(AppRoute.Games.id, games)
         withScheduleLines(agenda, holidays, now, this)
+    }
+
+    /** 课表给出本地教学周和学期，校历提供活动明细。仅合并本轮可见的校历，不另存副本。 */
+    internal fun mergeScheduleStats(out: MutableMap<String, HomeStat>, schedule: Map<String, HomeStat>) {
+        val calendar = AppRoute.SchoolCalendar.id
+        for ((key, stat) in schedule) {
+            val events = if (key == calendar && stat.lines.isEmpty()) out[key]?.lines else null
+            out[key] = if (events.isNullOrEmpty()) stat else stat.copy(lines = events)
+        }
     }
 
     /** 已有状态就补上明细，没有就新建一条（[value] 当大字，空串时小组件只列明细）。 */
@@ -121,10 +172,37 @@ object MobileHomeSummaries {
         notices: List<NoticeCard.Entry>,
         shelf: List<Jiaocai1ShelfRecord>,
     ) {
+        withNoticeLines(out, notices)
+        withShelfLines(out, shelf)
         runCatching {
-            out.lines(AppRoute.Notification.id, notices.firstOrNull()?.title.orEmpty(), null,
-                notices.take(4).map { HomeLine(it.title, it.link) })
+            val data = cache.readStaleAs<com.xjtu.toolbox.yellowpage.YellowPageData>(com.xjtu.toolbox.yellowpage.YellowPageApi.CACHE_KEY)
+                ?: return@runCatching
+            out.lines(AppRoute.YellowPage.id, "", null, PublicHomeCards.yellowPageLines(data))
         }
+    }
+
+    private fun withNoticeLines(out: MutableMap<String, HomeStat>, notices: List<NoticeCard.Entry>) {
+        out.lines(AppRoute.Notification.id, notices.firstOrNull()?.title.orEmpty(), null,
+            notices.take(4).map { HomeLine(it.title, it.link) })
+    }
+
+    /** 完整课表与订阅到齐之前，先用已到达的本地记录补上明细。 */
+    internal fun firstFrame(
+        initial: Map<String, HomeStat>,
+        games: HomeStat?,
+        shelf: List<Jiaocai1ShelfRecord>?,
+        notices: List<NoticeCard.Entry>? = null,
+        now: LocalDateTime? = null,
+        holidays: Map<LocalDate, String> = emptyMap(),
+    ): Map<String, HomeStat> = buildMap {
+        putAll(initial)
+        if (now != null) withScheduleLines(null, holidays, now, this)
+        if (notices != null) withNoticeLines(this, notices)
+        if (games != null) put(AppRoute.Games.id, games) else remove(AppRoute.Games.id)
+        if (shelf != null) withShelfLines(this, shelf)
+    }
+
+    private fun withShelfLines(out: MutableMap<String, HomeStat>, shelf: List<Jiaocai1ShelfRecord>) {
         runCatching {
             val books = shelf
                 .sortedByDescending { maxOf(it.lastReadAt, it.addedAt) }
@@ -132,16 +210,6 @@ object MobileHomeSummaries {
                 books.take(4).map { b ->
                     HomeLine(b.title + if (b.totalPages > 0 && b.lastReadIndex > 0) "  ${b.lastReadIndex + 1}/${b.totalPages} 页" else "")
                 })
-        }
-        runCatching {
-            val data = cache.readStaleAs<com.xjtu.toolbox.yellowpage.YellowPageData>(com.xjtu.toolbox.yellowpage.YellowPageApi.CACHE_KEY)
-                ?: return@runCatching
-            val common = listOf("保卫处", "校医院", "教务处", "学生处", "后勤")
-            val picks = common.mapNotNull { name ->
-                data.departments.firstOrNull { name in it.name && it.phoneItems.isNotEmpty() }
-            }.distinct().ifEmpty { data.departments.filter { it.phoneItems.isNotEmpty() }.take(4) }
-            out.lines(AppRoute.YellowPage.id, "", null,
-                picks.map { d -> HomeLine(d.name, "tel:" + d.dialNumber(d.phoneItems.first()), d.phoneItems.first().withXianAreaCode()) })
         }
     }
 
@@ -184,6 +252,8 @@ object MobileHomeSummaries {
                     else "${com.xjtu.toolbox.util.minuteOfDayText(start)}  ${c.courseName}"
                 }
                 .sorted()
+            // 只恢复了学期起点、还没有教务课表时，不能凭空断定今天已经没课。
+            if (left.isEmpty() && !agenda.synced) return@runCatching
             val key = AppRoute.Schedule.id
             out[key] = (out[key] ?: HomeStat("今天", null)).copy(
                 lines = left.ifEmpty { listOf("今天的课都上完了") }.map { HomeLine(it) },

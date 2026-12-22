@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.lms.LmsAttachment
+import com.xjtu.toolbox.emptyroom.LiveRoomQuery
+import com.xjtu.toolbox.emptyroom.parseLiveSnapshot
 import com.xjtu.toolbox.lms.lmsMediaLocation
 import com.xjtu.toolbox.lms.readLmsAttachment
 import com.xjtu.toolbox.lms.readLmsMedia
@@ -38,6 +40,8 @@ import com.xjtu.toolbox.lms.LmsMessageApi
 import com.xjtu.toolbox.ywtb.YwtbProfile
 import com.xjtu.toolbox.officialservices.OfficialServicesQuery
 import com.xjtu.toolbox.webvpn.WebVpnUrl
+import com.xjtu.toolbox.webvpn.WebVpnCodec
+import com.xjtu.toolbox.ss.SsActivityApi
 import com.xjtu.toolbox.jiaocai.JiaocaiLogin
 import com.xjtu.toolbox.platform.NetworkFailure
 import com.xjtu.toolbox.platform.classifyNetworkFailure
@@ -57,6 +61,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlin.time.Clock
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /** Campus services and the isolated textbook jars belong to one committed account. */
 internal class CampusSession(
@@ -65,50 +71,67 @@ internal class CampusSession(
     private val client: CasClient,
     private val textbookClientFactory: ((Boolean) -> CasClient)? = null,
     private val venueClientFactory: (() -> CasClient)? = null,
-    private val classroomClientFactory: (() -> CasClient)? = null,
-    private val textbookMode: () -> String = { SettingsStore().networkMode },
+    private val classroomClientFactory: ((Boolean) -> CasClient)? = null,
+    private val gatewayCodec: WebVpnCodec? = null,
+    private val gatewayFactory: ((RestrictedCasOrigins) -> CasClient)? = null,
+    private val allSitesViaWebVpn: Boolean = false,
+    private val validationClock: TimeSource = TimeSource.Monotonic,
+    private val networkMode: () -> String = { SettingsStore().networkMode },
 ) {
     private val lock = Mutex()
     private val identityType = MutableStateFlow(account.accountType)
 
     fun applyIdentityType(type: AccountType) { identityType.value = type }
 
+    internal fun usesNetworkMode(mode: String, allSites: Boolean = allSitesViaWebVpn) =
+        networkMode() == mode && allSitesViaWebVpn == allSites
+
     suspend fun fetchProfile() = inSession {
         val auth = ensure(LoginType.YWTB, interactive = false) as YwtbLogin
         val token = auth.idToken?.takeIf { it.isNotBlank() } ?: throw AuthExpiredException()
-        val response = client.exchange(CasRequest(
-            YwtbProfile.URL, YwtbProfile.headers + ("x-id-token" to token),
+        val response = exchangeAtSite(LoginType.YWTB, auth, CasRequest(
+            YwtbProfile.URL, YwtbProfile.headers + (YwtbToken.HEADER to token),
         ), followRedirects = false)
         if (response.code in 300..399 || response.casUrl != Url(YwtbProfile.URL) || response.code == 401) {
-            lock.withLock { if (sites[LoginType.YWTB] === auth) sites.remove(LoginType.YWTB) }
+            invalidateSite(LoginType.YWTB, auth)
             throw AuthExpiredException()
         }
         YwtbProfile.parse(response.code, response.casText())
     }
 
     private val sites = mutableMapOf<LoginType, XJTULogin>()
+    private val validatedAt = mutableMapOf<XJTULogin, TimeMark>()
     private val visitor = account.fpVisitorId ?: ByteArray(16) { secureRandomInt(256).toByte() }.toHex()
     private var key = account.freshRsaPublicKey(Clock.System.now().toEpochMilliseconds())
     private var webVpnExpired = false
     private val lifetime = Job()
-
-    private class TextbookSession(val client: CasClient) {
-        var login: JiaocaiLogin? = null
+    private val gatewayTickets = AccountGatewayTickets().also { tickets ->
+        lifetime.invokeOnCompletion { tickets.close() }
     }
 
-    private val textbookSessions = mutableMapOf<Boolean, TextbookSession>()
+    // Only access under lock. Cookies and credentials stay with one account, site and transport.
+    private class SiteBinding<T>(val client: CasClient) {
+        var login: T? = null
+    }
+
+    private fun <T> MutableMap<Boolean, SiteBinding<T>>.binding(
+        vpn: Boolean, factory: ((Boolean) -> CasClient)?,
+    ): SiteBinding<T> = getOrPut(vpn) {
+        val isolated = checkNotNull(factory)(vpn)
+        lifetime.invokeOnCompletion { isolated.close() }
+        check(isolated.isolatedOrigins?.throughVpn == vpn)
+        SiteBinding(isolated)
+    }
+
+    private val textbookSessions = mutableMapOf<Boolean, SiteBinding<JiaocaiLogin>>()
     private var automaticTextbookVpn: Boolean? = null
     private var activeTextbookMode: String? = null
 
-    private fun textbookSession(vpn: Boolean): TextbookSession = textbookSessions.getOrPut(vpn) {
-        val isolated = checkNotNull(textbookClientFactory) { "教材会话未配置" }(vpn)
-        check(isolated.isolatedOrigins?.throughVpn == vpn)
-        lifetime.invokeOnCompletion { isolated.close() }
-        TextbookSession(isolated)
-    }
+    private fun textbookSession(vpn: Boolean) = textbookSessions.binding(vpn, textbookClientFactory)
 
     fun close() {
         lifetime.cancel()
+        ready.value = emptySet()
         hello.value = null
         client.close()
     }
@@ -119,6 +142,7 @@ internal class CampusSession(
         val registration = lifetime.invokeOnCompletion { operation.cancel() }
         try {
             operation.ensureActive()
+            client.reminder?.checkActive()
             block()
         } finally {
             registration.dispose()
@@ -131,21 +155,82 @@ internal class CampusSession(
         AccountVerification(fpVisitorId = visitor, rsaPublicKey = key)
     }
 
-    fun isSiteReady(type: LoginType): Boolean {
+    // Published only after login. Browser routing must follow the active account's site session.
+    private val gatewaySites = MutableStateFlow(emptySet<LoginType>())
+    internal fun browserUsesGateway(type: LoginType): Boolean =
+        lifetime.isActive && (type == LoginType.LIBRARY || type == LoginType.VENUE || type in gatewaySites.value)
+
+    // A login may hold the mutex while waiting for MFA. Publish only committed
+    // site changes so a concurrent login cannot blank the other status indicators.
+    private val ready = MutableStateFlow(emptySet<LoginType>())
+    internal val readySites = ready.asStateFlow()
+
+    private fun textbookReady() = currentTextbookLogin() != null
+
+    private fun currentTextbookLogin(): JiaocaiLogin? {
+        val mode = networkMode()
+        val vpn = CampusNetworkCheck.forcedOnCampus(mode)?.not() ?: automaticTextbookVpn
+        return if (mode == activeTextbookMode && vpn != null) textbookSessions[vpn]?.login else null
+    }
+
+    private fun publishReadySites() {
+        ready.value = buildSet {
+            addAll(sites.keys)
+            if (activeTextbookMode != null && textbookReady()) add(LoginType.JIAOCAI)
+        }
+        if (!lifetime.isActive) ready.value = emptySet()
+    }
+
+    private fun removeSite(type: LoginType) {
+        sites.remove(type)?.let { validatedAt.remove(it) }
+        gatewaySites.value -= type
+        publishReadySites()
+    }
+
+    fun isSiteReady(type: LoginType): Boolean = checkSite(type) { true }
+
+    fun recentlyValidated(type: LoginType): Boolean = checkSite(type) { login ->
+        validatedAt[login]?.let { isRecentSiteValidation(it.elapsedNow().inWholeMilliseconds) } == true
+    }
+
+    private inline fun checkSite(type: LoginType, matches: (XJTULogin) -> Boolean): Boolean {
         if (!lock.tryLock()) return false
         return try {
-            lifetime.isActive && if (type == LoginType.JIAOCAI) {
-                val mode = textbookMode()
-                val vpn = when (mode) {
-                    SettingsStore.NETWORK_DIRECT -> false
-                    SettingsStore.NETWORK_VPN -> true
-                    else -> automaticTextbookVpn
-                }
-                mode == activeTextbookMode && vpn != null && textbookSessions[vpn]?.login != null
-            } else {
-                sites.containsKey(type)
-            }
+            val login = if (type == LoginType.JIAOCAI) currentTextbookLogin() else sites[type]
+            lifetime.isActive && login != null && matches(login)
         } finally { lock.unlock() }
+    }
+
+    /** 只探活已绑定的业务会话，不进 ensure、网关登录或 MFA，也不跟随失效重定向。 */
+    internal suspend fun warmExistingSite(type: LoginType) = inSession {
+        if (type != LoginType.SS && type != LoginType.DZPZ) return@inSession
+        withContext(Dispatchers.IO) {
+            if (!lock.tryLock()) return@withContext
+            try {
+                val login = sites[type] ?: return@withContext
+                val last = validatedAt[login] ?: return@withContext
+                if (isRecentSiteValidation(last.elapsedNow().inWholeMilliseconds)) return@withContext
+                val transport = login.client
+                val issuer = if (transport.isolatedOrigins?.throughVpn == true) WEBVPN_LOGIN_URL else XJTULogin.LOGIN_URL
+                if (!transport.hasLoginTicket(issuer)) return@withContext
+                val valid = when (login) {
+                    is SsLogin -> transport.withCasCaller { SsLogin.validate(transport) }
+                    is DzpzLogin -> {
+                        val response = transport.exchange(DzpzLogin.userInfoRequest(), followRedirects = false)
+                        response.code == 200 && login.userId != null && DzpzLogin.parseUserId(response.casText()) == login.userId
+                    }
+                    else -> false
+                }
+                currentCoroutineContext().ensureActive()
+                if (valid && lifetime.isActive) validatedAt[login] = validationClock.markNow()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // 探活失败保留旧状态，由下次主动访问走已有的过期处理。
+            } finally {
+                lock.unlock()
+            }
+        }
     }
 
     suspend fun loginSite(type: LoginType, interactive: Boolean = true) = inSession {
@@ -154,12 +239,19 @@ internal class CampusSession(
     }
 
     private suspend fun authenticate(auth: XJTULogin, siteKey: String, siteLabel: String, interactive: Boolean) {
-        auth.client.withCasCaller {
-            auth.authenticateSite(account.accountId, account.password, siteKey, siteLabel,
-                identityType.value.toXjtuLoginAccountType(), !interactive, mfa) {
-                currentCoroutineContext().ensureActive()
-                lifetime.ensureActive()
+        val reminder = client.reminder
+        try {
+            auth.client.withCasCaller {
+                auth.authenticateSite(account.accountId, account.password, siteKey, siteLabel,
+                    identityType.value.toXjtuLoginAccountType(), !interactive || reminder != null, mfa) {
+                    currentCoroutineContext().ensureActive()
+                    lifetime.ensureActive()
+                }
             }
+        } catch (failure: Exception) {
+            // A source may catch login failures and try a fallback. Never retry a challenge in this run.
+            reminder?.stop()
+            throw failure
         }
         currentCoroutineContext().ensureActive()
         key = auth.getRsaPublicKey() ?: key
@@ -167,6 +259,7 @@ internal class CampusSession(
 
     private suspend fun ensure(type: LoginType, interactive: Boolean, fresh: Boolean = false) =
         withContext(Dispatchers.IO) {
+            client.reminder?.requireSite(type)
             lock.withLock {
                 currentCoroutineContext().ensureActive()
                 lifetime.ensureActive()
@@ -187,28 +280,49 @@ internal class CampusSession(
                     }
                     webVpnExpired = false
                 }
+                // Bind a login and its allowed origins together. Direct mode never creates a gateway client.
+                suspend fun transport(
+                    origins: (WebVpnCodec) -> RestrictedCasOrigins,
+                    jar: LoginType = type,
+                ): CasClient {
+                    if (!followsCampusNetwork(type.followsNetworkByDefault, allSitesViaWebVpn)) return client
+                    val mode = networkMode()
+                    val onCampus = if (gatewayCodec == null) CampusNetworkCheck.forcedOnCampus(mode) else onCampusLocked(mode)
+                    if (onCampus != false) return client
+                    val scoped = gateways.getOrPut(jar) { gateway(origins) }.value
+                    ensureGateway(scoped, interactive)
+                    return scoped
+                }
                 val auth = when (type) {
                     LoginType.VENUE -> {
                         ensureGateway(venueClient, interactive)
                         VenueLogin(venueClient, visitor, key, requireHttpsCredentials = true)
                     }
-                    LoginType.SS -> SsLogin(client, visitor, key)
-                    LoginType.JWXT -> JwxtLogin(client, visitor, key, allowExistingSession = !fresh)
-                    LoginType.JWAPP -> JwappLogin(client, visitor, key)
-                    LoginType.YWTB -> YwtbLogin(client, visitor, key)
-                    LoginType.LMS -> LmsLogin(client, visitor, key)
-                    LoginType.DZPZ -> DzpzLogin(client, visitor, key)
-                    LoginType.CAMPUS_CARD -> CampusCardLogin(client, visitor)
-                    LoginType.QMS -> LandingCasLogin(QmsProtocol.LOGIN_URL, QmsProtocol.HOST, client, visitor, key)
-                    LoginType.ATTENDANCE -> AttendanceLogin(client, visitor, key, identityType.value.toXjtuLoginAccountType())
-                    LoginType.ICLASSFACE -> com.xjtu.toolbox.iclassface.IclassfaceLogin(client, visitor, key)
-                    LoginType.COUPON -> CouponLogin(client, visitor, key)
-                    LoginType.FITNESS -> KtorFitnessLogin(client, visitor, key)
+                    LoginType.SS -> SsLogin(transport(::SsOrigins), visitor, key)
+                    LoginType.JWXT -> JwxtLogin(transport({ AcademicOrigins(type, it) }), visitor, key, allowExistingSession = !fresh)
+                    LoginType.JWAPP -> JwappLogin(transport({ AcademicOrigins(type, it) }), visitor, key)
+                    LoginType.YWTB -> YwtbLogin(transport({ AcademicOrigins(type, it) }), visitor, key)
+                    LoginType.LMS -> LmsLogin(transport({ LearningOrigins(type, it) }), visitor, key)
+                    LoginType.DZPZ -> DzpzLogin(transport({ LearningOrigins(type, it) }), visitor, key)
+                    LoginType.CAMPUS_CARD -> CampusCardLogin(transport({ CampusLifeOrigins(type, it) }), visitor)
+                    LoginType.QMS -> LandingCasLogin(
+                        QmsProtocol.LOGIN_URL, QmsProtocol.HOST,
+                        transport(::QmsOrigins), visitor, key,
+                        requireHttpsCredentials = true,
+                    )
+                    LoginType.ATTENDANCE -> AttendanceLogin(transport(::AttendanceOrigins), visitor, key, identityType.value.toXjtuLoginAccountType())
+                    LoginType.ICLASSFACE -> com.xjtu.toolbox.iclassface.IclassfaceLogin(transport(::AttendanceOrigins, LoginType.ATTENDANCE), visitor, key)
+                    LoginType.COUPON -> CouponLogin(transport({ CampusLifeOrigins(type, it) }), visitor, key)
+                    LoginType.FITNESS -> KtorFitnessLogin(transport({ CampusLifeOrigins(type, it) }), visitor, key)
                     LoginType.LIBRARY -> LibraryLogin(client, visitor, key, LIBRARY_GATEWAY)
-                    else -> throw IllegalArgumentException("不支持的认证类型")
+                    LoginType.JIAOCAI -> error("教材使用独立会话")
                 }
                 authenticate(auth, type.name, type.label, interactive)
                 sites[type] = auth
+                validatedAt[auth] = validationClock.markNow()
+                publishReadySites()
+                if (auth.client.isolatedOrigins?.throughVpn == true) gatewaySites.value += type
+                else gatewaySites.value -= type
                 auth
             }
         }
@@ -225,57 +339,156 @@ internal class CampusSession(
         authenticate(gateway, "webvpn", "WebVPN", interactive)
     }
 
-    internal suspend fun portalSchedule(interactive: Boolean) = inSession {
-        ensure(LoginType.ATTENDANCE, interactive)
-        com.xjtu.toolbox.attendance.KqPortalProtocol.currentSemester { request ->
-            client.exchange(request, followRedirects = request.url == AttendanceLogin.LOGIN_URL)
-        }
-    }
-
-    private val classroomClient by lazy {
-        checkNotNull(classroomClientFactory).invoke().also { isolated ->
-            check(isolated.isolatedOrigins is ClassroomOrigins)
+    // Reuse the routing and lifetime logic, not the business cookies: the gateway
+    // exposes several different logical sites under one physical host.
+    private fun gateway(origins: (WebVpnCodec) -> RestrictedCasOrigins) = lazy {
+        val policy = origins(gatewayCodec ?: throw IOException("WebVPN 未配置"))
+        val scoped = gatewayFactory?.invoke(policy)
+            ?: CasClient.create(cookies = gatewayTickets.siteStorage(), isolatedOrigins = policy)
+        (client.reminder?.let { scoped.guardedBy(it) } ?: scoped).also { isolated ->
             lifetime.invokeOnCompletion { isolated.close() }
+            check(isolated.isolatedOrigins === policy)
         }
     }
-    private var classroomGrant: JsGrant? = null
 
-    internal suspend fun classroomSchedule(term: String, interactive: Boolean) = inSession {
-        val grant = withContext(Dispatchers.IO) {
-            lock.withLock {
-                lifetime.ensureActive()
-                classroomGrant?.takeIf {
-                    JsLogin.validUntil(it.obtainedAtMs + it.timeoutSeconds * 1000L, Clock.System.now().toEpochMilliseconds())
-                } ?: run {
-                    ensureGateway(classroomClient, interactive)
-                    val login = JsLogin(classroomClient, visitor, key)
-                    authenticate(login, "js", "智慧教室平台", interactive)
-                    checkNotNull(login.grantOrNull).also { classroomGrant = it }
-                }
-            }
+    private val gateways = mutableMapOf<LoginType, Lazy<CasClient>>()
+
+    // Callers hold the session mutex. A forced mode never starts a network check.
+    private suspend fun onCampusLocked(mode: String): Boolean? =
+        CampusNetworkCheck.forcedOnCampus(mode) ?: probeOnCampus {
+            (sites[LoginType.YWTB] as? YwtbLogin)?.idToken
         }
-        com.xjtu.toolbox.schedule.JsScheduleCore { request ->
-            check(request.url == JsLogin.SCHEDULE_URL && request.json != null)
-            val headers = request.headers + mapOf(
-                JsLogin.TOKEN_HEADER to grant.token, JsLogin.SYSTEM_HEADER to JsLogin.SYSTEM_VALUE,
-            )
-            val response = classroomClient.exchange(
+
+    private suspend fun invalidateSite(type: LoginType, site: XJTULogin) = lock.withLock {
+        if (sites[type] === site) {
+            removeSite(type)
+        }
+    }
+
+    // A network change can strand a cached session. Re-evaluate on the next request,
+    // never replay a failed exchange or replace a newer login from a concurrent caller.
+    private suspend fun exchangeAtSite(
+        type: LoginType, site: XJTULogin, request: CasRequest, followRedirects: Boolean,
+        bodyMethod: HttpMethod = HttpMethod.Post,
+        sameOriginOnly: Boolean = false,
+        lmsDownload: LmsDownloadBody? = null,
+    ): CasResponse = try {
+        val transport = if (site.client.isolatedOrigins == null) client else site.client
+        transport.exchange(request, followRedirects = followRedirects, bodyMethod = bodyMethod,
+            sameOriginOnly = sameOriginOnly, lmsDownload = lmsDownload)
+    } catch (failure: IOException) {
+        currentCoroutineContext().ensureActive()
+        if (followsCampusNetwork(type.followsNetworkByDefault, allSitesViaWebVpn) &&
+            failure !is CasOriginRejected && failure !is AccountSwitchedException &&
+            CampusNetworkCheck.forcedOnCampus(networkMode()) == null) {
+            invalidateSite(type, site)
+        }
+        throw failure
+    }
+
+    internal suspend fun portalSchedule(interactive: Boolean) = inSession {
+        val site = ensure(LoginType.ATTENDANCE, interactive)
+        val portal = site.client
+        var renewed = false
+        com.xjtu.toolbox.attendance.KqPortalProtocol.currentSemester { request ->
+            val follow = request.url == AttendanceLogin.LOGIN_URL
+            val result = exchangeAtSite(LoginType.ATTENDANCE, site, request, follow)
+            if (!renewed && request.json == null && request.form == null &&
+                (portal.isolatedOrigins as? AttendanceOrigins)?.requiresLogin(result) == true) {
+                renewed = true
+                lock.withLock { ensureGateway(portal, interactive) }
+                exchangeAtSite(LoginType.ATTENDANCE, site, request, follow)
+            } else result
+        }
+    }
+
+    private val classroomSessions = mutableMapOf<Boolean, SiteBinding<JsGrant>>()
+
+    private suspend fun classroomSession(interactive: Boolean) = withContext(Dispatchers.IO) {
+        lock.withLock {
+            lifetime.ensureActive()
+            val mode = networkMode()
+            val now = Clock.System.now().toEpochMilliseconds()
+            fun JsGrant.valid() = JsLogin.validUntil(obtainedAtMs + timeoutSeconds * 1000L, now)
+            // Reuse a route only for the lifetime of its grant. A renewal may happen off campus.
+            val vpn = CampusNetworkCheck.forcedOnCampus(mode)?.not()
+                ?: classroomSessions.entries.singleOrNull { it.value.login?.valid() == true }?.key
+                ?: (onCampusLocked(mode) != true)
+            val binding = classroomSessions.binding(vpn, classroomClientFactory)
+            check(binding.client.isolatedOrigins is ClassroomOrigins)
+            val grant = binding.login?.takeIf { it.valid() } ?: run {
+                if (vpn) ensureGateway(binding.client, interactive)
+                val login = JsLogin(binding.client, visitor, key)
+                authenticate(login, "js", "智慧教室平台", interactive)
+                checkNotNull(login.grantOrNull).also { binding.login = it }
+            }
+            binding to grant
+        }
+    }
+
+    private suspend fun classroomRead(
+        binding: SiteBinding<JsGrant>, grant: JsGrant, request: CasRequest,
+    ): Pair<Int, String> {
+        require(request.form == null && (if (request.json == null) request.url in LiveRoomQuery.urls
+            else request.url == JsLogin.SCHEDULE_URL))
+        suspend fun invalidate() = lock.withLock {
+            if (binding.login === grant) binding.login = null
+        }
+        val headers = request.headers + mapOf(
+            JsLogin.TOKEN_HEADER to grant.token, JsLogin.SYSTEM_HEADER to JsLogin.SYSTEM_VALUE,
+        )
+        val response = try {
+            binding.client.exchange(
                 CasRequest(request.url, headers, json = request.json), followRedirects = false,
             )
-            val body = response.text
-            if (response.code in 300..399 || response.code == 401 || response.code == 403 ||
-                JsLogin.expiredBody(body) || XJTULogin.isAuthFailureResponse(body)) {
-                lock.withLock { if (classroomGrant === grant) classroomGrant = null }
-                throw AuthExpiredException("智慧教室平台")
-            }
-            response.code to body
+        } catch (failure: IOException) {
+            currentCoroutineContext().ensureActive()
+            if (failure !is CasOriginRejected && failure !is AccountSwitchedException) invalidate()
+            throw failure
+        }
+        val body = response.text
+        if (response.code in 300..399 || response.code == 401 || response.code == 403 ||
+            JsLogin.expiredBody(body) || XJTULogin.isAuthFailureResponse(body)) {
+            invalidate()
+            throw AuthExpiredException("智慧教室平台")
+        }
+        return response.code to body
+    }
+
+    internal suspend fun classroomSchedule(term: String, interactive: Boolean) = inSession {
+        val (binding, grant) = classroomSession(interactive)
+        com.xjtu.toolbox.schedule.JsScheduleCore { request ->
+            classroomRead(binding, grant, request)
         }.getSchedule(term)
+    }
+
+    internal suspend fun liveRooms(campus: String, interactive: Boolean) = inSession {
+        require(client.reminder == null)
+        val request = LiveRoomQuery.request(campus)
+        val (binding, grant) = classroomSession(interactive)
+        val (code, body) = classroomRead(binding, grant, request)
+        if (code !in 200..299) throw IOException("实时状态请求失败：HTTP $code")
+        parseLiveSnapshot(campus, body, Clock.System.now().toEpochMilliseconds())
     }
 
     private val venueClient by lazy {
         checkNotNull(venueClientFactory).invoke().also { isolated ->
             check(isolated.isolatedOrigins is VenueOrigins)
             lifetime.invokeOnCompletion { isolated.close() }
+        }
+    }
+
+    /** Snapshot an existing venue gateway ticket only for the order's initial OAuth hop. */
+    internal suspend fun venueBrowserCookies(url: String): List<String> = inSession {
+        lock.withLock {
+            val login = sites[LoginType.VENUE] as? VenueLogin ?: return@withLock emptyList()
+            val origins = login.client.isolatedOrigins as? VenueOrigins ?: return@withLock emptyList()
+            val target = origins.wire(Url(VenueLogin.VENUE_OAUTH_URL)) ?: return@withLock emptyList()
+            if (target.host != WebVpnUrl.INSTITUTION || url != target.toString()) return@withLock emptyList()
+            val ticket = login.client.officialBrowserCookies(url).singleOrNull()
+            currentCoroutineContext().ensureActive()
+            lifetime.ensureActive()
+            listOfNotNull(ticket)
         }
     }
 
@@ -288,8 +501,8 @@ internal class CampusSession(
                 if (response.code in 300..399) throw CasOriginRejected()
                 return@inSession response
             }
-            lock.withLock { if (sites[LoginType.VENUE] === auth) sites.remove(LoginType.VENUE) }
-            if (request.form != null || attempt != 0) throw AuthExpiredException("体育场馆")
+            lock.withLock { if (sites[LoginType.VENUE] === auth) removeSite(LoginType.VENUE) }
+            if (attempt != 0 || !VenueEndpoint.canReplay(request)) throw AuthExpiredException("体育场馆")
         }
         throw AuthExpiredException("体育场馆")
     }
@@ -300,22 +513,26 @@ internal class CampusSession(
     ): Pair<CasClient, JiaocaiLogin> = withContext(Dispatchers.IO) {
         lock.withLock {
             lifetime.ensureActive()
-            val mode = textbookMode()
+            val mode = networkMode()
             if (mode != activeTextbookMode) {
                 automaticTextbookVpn = null
                 activeTextbookMode = mode
+                publishReadySites()
             }
-            val vpn = when {
-                legacy || mode == SettingsStore.NETWORK_VPN -> true
-                mode == SettingsStore.NETWORK_DIRECT -> false
-                else -> automaticTextbookVpn ?: textbookNeedsVpn().also { automaticTextbookVpn = it }
-            }
+            val forced = CampusNetworkCheck.forcedOnCampus(mode)?.not()
+            if (legacy && forced == false) throw IOException("旧版教材仅支持经 WebVPN 访问")
+            val vpn = legacy || (forced ?: automaticTextbookVpn ?: run {
+                val token = (sites[LoginType.YWTB] as? YwtbLogin)?.idToken
+                (probeOnCampus { token }?.not() ?: textbookNeedsVpn()).also { automaticTextbookVpn = it; publishReadySites() }
+            })
             val session = textbookSession(vpn)
             session.login?.let { return@withLock session.client to it }
             if (vpn) ensureGateway(session.client, interactive)
             val login = JiaocaiLogin(session.client, visitor, key, requireHttpsCredentials = true)
             authenticate(login, LoginType.JIAOCAI.name, LoginType.JIAOCAI.label, interactive)
             session.login = login
+            validatedAt[login] = validationClock.markNow()
+            publishReadySites()
             session.client to login
         }
     }
@@ -354,7 +571,7 @@ internal class CampusSession(
                 if (failure !is CasOriginRejected && classifyNetworkFailure(failure) in listOf(
                         NetworkFailure.NO_HOST, NetworkFailure.TIMEOUT, NetworkFailure.REFUSED, NetworkFailure.IO,
                     )
-                ) lock.withLock { automaticTextbookVpn = null }
+                ) lock.withLock { automaticTextbookVpn = null; publishReadySites() }
                 throw failure
             }
             currentCoroutineContext().ensureActive()
@@ -370,7 +587,9 @@ internal class CampusSession(
                 (html.trimStart().startsWith('<') && CasLoginPages.isAuthFailureResponse(html))
             if (!expired) return@inSession response
             lock.withLock {
+                validatedAt.remove(login)
                 textbookSessions.values.firstOrNull { it.client === isolated && it.login === login }?.login = null
+                publishReadySites()
             }
         }
         throw AuthExpiredException(LoginType.JIAOCAI.label)
@@ -386,14 +605,15 @@ internal class CampusSession(
     ): CasResponse = inSession {
         repeat(2) {
             val site = ensure(type, interactive)
-            val response = client.exchange(request(site), followRedirects = false)
+            val response = exchangeAtSite(type, site, request(site), followRedirects = false)
             currentCoroutineContext().ensureActive()
             val text = response.casText()
             // Never follow authenticated redirects. Only a known CAS landing justifies renewal.
-            if (response.isCasLoginRedirect() || response.code == 401 || response.code == 403 ||
+            if ((site.client.isolatedOrigins as? RestrictedCasOrigins)?.requiresLogin(response) == true ||
+                response.isCasLoginRedirect() || response.code == 401 || response.code == 403 ||
                 (response.code in 200..299 && (expired(text) || (text.trimStart().startsWith('<') &&
                     CasLoginPages.isAuthFailureResponse(text))))) {
-                lock.withLock { if (sites[type] === site) sites.remove(type) }
+                invalidateSite(type, site)
             } else {
                 if (response.code !in 200..299) throw CampusHttpError(response.code)
                 return@inSession response
@@ -404,22 +624,52 @@ internal class CampusSession(
 
     private fun CasResponse.isCasLoginRedirect(): Boolean {
         if (code !in setOf(301, 302, 303, 307, 308)) return false
-        val dest = casHeader(HttpHeaders.Location)?.let(::casUrlOrNull) ?: return false
+        val dest = casHeader(HttpHeaders.Location)?.let(casUrl::casResolve) ?: return false
         return dest.isCasOrigin() && XJTULogin.isCasLoginUrl(dest)
     }
 
     internal suspend fun qms(query: QmsRequest, interactive: Boolean): Pair<Int, String> =
-        sessionApi(LoginType.QMS, interactive, query.method == "GET",
-            CasRequest(query.url, query.headers, json = query.json), HttpMethod.parse(query.method))
+        sessionApi(LoginType.QMS, interactive, query.readOnly, query.request, HttpMethod.parse(query.method))
 
-    internal suspend fun activityCall(query: SsActivityRequest): Pair<Int, String> =
-        sessionApi(LoginType.SS, true, query.readOnly,
-            CasRequest(query.url, query.headers, form = listOf("data" to query.data)), HttpMethod.Post)
+    internal suspend fun activityCall(query: SsActivityRequest, interactive: Boolean = true): Pair<Int, String> =
+        sessionApi(LoginType.SS, interactive, query.readOnly, query.request, HttpMethod.Post)
+
+    internal suspend fun schoolBrowserCookies(url: String): List<String> {
+        val vpn = gatewayCodec ?: return emptyList()
+        val original = vpn.fromVpnUrl(url) ?: return emptyList()
+        if (!com.xjtu.toolbox.home.EnrollmentCertificate.matches(original)) return activityBrowserCookies(url)
+        if (vpn.toVpnUrl(original) != url) return emptyList()
+        return inSession {
+            lock.withLock {
+                val source = sites[LoginType.DZPZ]?.client ?: return@withLock emptyList()
+                if (source.isolatedOrigins?.throughVpn != true) return@withLock emptyList()
+                source.officialBrowserCookies(url.substringBefore('#')).also { lifetime.ensureActive() }
+            }
+        }
+    }
+
+    /** The group-registration page alone can receive the active SS gateway ticket. */
+    internal suspend fun activityBrowserCookies(url: String): List<String> = inSession {
+        lock.withLock {
+            val login = sites[LoginType.SS] as? SsLogin ?: return@withLock emptyList()
+            val policy = login.client.isolatedOrigins as? SsOrigins ?: return@withLock emptyList()
+            val index = policy.wire(Url(SsActivityApi.ACTIVITY_INDEX)) ?: return@withLock emptyList()
+            val rawId = url.substringAfter(index.toString() + SsActivityApi.DETAIL_FRAGMENT, "")
+            val id = com.xjtu.toolbox.util.decodeUrlComponentOrNull(rawId) ?: return@withLock emptyList()
+            if (id.isBlank() || gatewayCodec?.toVpnUrl(SsActivityApi.detailWebUrl(id)) != url) {
+                return@withLock emptyList()
+            }
+            val ticket = login.client.officialBrowserCookies(index.toString()).singleOrNull()
+            lifetime.ensureActive()
+            listOfNotNull(ticket)
+        }
+    }
 
     internal suspend fun activityCover(url: String, referer: String): ByteArray? = inSession {
         if (!casAtSite(url, SsLogin.HOST) || referer != SsLogin.APP_INDEX) return@inSession null
-        ensure(LoginType.SS, interactive = false)
-        val response = client.exchange(CasRequest(url, mapOf("Referer" to referer)), followRedirects = false)
+        val site = ensure(LoginType.SS, interactive = false)
+        if (site.client.isolatedOrigins is SsOrigins && !SsOrigins.acceptsCover(Url(url))) return@inSession null
+        val response = exchangeAtSite(LoginType.SS, site, CasRequest(url, mapOf("Referer" to referer)), followRedirects = false)
         currentCoroutineContext().ensureActive()
         response.casBytes().takeIf { response.code == 200 &&
             response.casHeader(HttpHeaders.ContentType)?.startsWith("image/", ignoreCase = true) == true }
@@ -432,19 +682,30 @@ internal class CampusSession(
         require(read || interactive)
         repeat(if (read) 2 else 1) {
             val site = ensure(type, interactive)
-            val response = if (method == HttpMethod.Get) {
-                client.exchange(request, followRedirects = false)
-            } else {
-                client.exchange(request, followRedirects = false, bodyMethod = method)
-            }
+            val response = exchangeAtSite(
+                type, site, request, followRedirects = false,
+                bodyMethod = if (method == HttpMethod.Get) HttpMethod.Post else method,
+            )
             currentCoroutineContext().ensureActive()
             val text = response.casText()
-            if (response.isCasLoginRedirect() || response.code == 401 || response.code == 403 ||
+            if ((site.client.isolatedOrigins as? RestrictedCasOrigins)?.requiresLogin(response) == true ||
+                response.isCasLoginRedirect() || response.code == 401 || response.code == 403 ||
                 (response.code in 200..299 && (response.casHeader(HttpHeaders.ContentType)
                     ?.contains("text/html", ignoreCase = true) == true || text.trimStart().startsWith('<')))) {
-                lock.withLock { if (sites[type] === site) sites.remove(type) }
+                invalidateSite(type, site)
             } else {
                 if (response.code in 300..399) throw CampusHttpError(response.code)
+                // 复用用户已发起的同一只读请求，不为预热再发一次，也不把列表、写入或旧登录当作探活。
+                if (read && site is SsLogin && request.url == SsLogin.MY_APPLICATIONS_URL &&
+                    SsLogin.validatesSession(response, text) && lock.tryLock()
+                ) {
+                    try {
+                        currentCoroutineContext().ensureActive()
+                        if (lifetime.isActive && sites[type] === site) validatedAt[site] = validationClock.markNow()
+                    } finally {
+                        lock.unlock()
+                    }
+                }
                 return@inSession response.code to text
             }
         }
@@ -472,41 +733,86 @@ internal class CampusSession(
         return readAuthenticated(LoginType.ICLASSFACE, interactive, XJTULogin::isAuthFailureResponse) { request }
     }
 
-    private val qrSso = Mutex()
-    private var qrMark: Pair<YwtbLogin, Long>? = null
+    private val webSso = Mutex()
+    private var webSsoMark: Pair<YwtbLogin, Long>? = null
+
+    private suspend fun ensureWebSso(forBrowser: Boolean): YwtbLogin = webSso.withLock {
+        val type = LoginType.YWTB
+        var site = ensure(type, interactive = true) as YwtbLogin
+        val mark = webSsoMark
+        if (mark?.first === site && YwtbLogin.webSsoFresh(mark.second, elapsedRealtimeMs())) {
+            return@withLock site
+        }
+        val probe = try {
+            exchangeAtSite(type, site, CasRequest(YwtbLogin.YWTB_LOGIN_URL), followRedirects = true)
+        } catch (_: IOException) {
+            currentCoroutineContext().ensureActive()
+            return@withLock site
+        }
+        // A failed browser probe is inconclusive. Leave the login and freshness mark alone.
+        if (forBrowser && probe.code !in 200..299) return@withLock site
+        if (!YwtbLogin.webSsoAlive(probe.casUrl)) {
+            invalidateSite(type, site)
+            site = ensure(type, interactive = true) as YwtbLogin
+        }
+        webSsoMark = site to elapsedRealtimeMs()
+        site
+    }
+
+    /** Foreground only: opening the official services directory or tapping a campus website. */
+    internal suspend fun prepareBrowserSso(): Unit = inSession {
+        ensureWebSso(forBrowser = true)
+        Unit
+    }
+
+    /** LMS has its own identity1 PKCE browser session and must not use the YWTB probe. */
+    internal suspend fun prepareLmsBrowserSso(): Unit = inSession {
+        lmsWebSso.withLock {
+            val site = ensure(LoginType.LMS, interactive = true)
+            val alive = try {
+                val response = site.client.exchange(
+                    CasRequest(LmsLogin.Pkce.create().authorizeUrl()),
+                    followRedirects = true,
+                )
+                currentCoroutineContext().ensureActive()
+                lifetime.ensureActive()
+                response.casUrl.host.equals(LmsLogin.HOST, ignoreCase = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: IOException) {
+                currentCoroutineContext().ensureActive()
+                lifetime.ensureActive()
+                // A failed probe is inconclusive. The browser can still complete its own sign-in.
+                return@withLock
+            }
+            if (!alive) {
+                invalidateSite(LoginType.LMS, site)
+                currentCoroutineContext().ensureActive()
+                lifetime.ensureActive()
+                ensure(LoginType.LMS, interactive = true)
+            }
+            currentCoroutineContext().ensureActive()
+            lifetime.ensureActive()
+        }
+    }
+
+    private val lmsWebSso = Mutex()
 
     /** 首次进入和确认时都核对当前会话。扫码、预确认和授权均不重放、不跟跳转。 */
     internal suspend fun qrCall(call: CasQrLogin.Request): CasQrLogin.Response = inSession {
         val type = LoginType.YWTB
-        val owner = qrSso.withLock {
-            var site = ensure(type, interactive = true) as YwtbLogin
-            val mark = qrMark
-            if (mark?.first !== site || !YwtbLogin.webSsoFresh(mark.second, elapsedRealtimeMs())) {
-                val probe = try {
-                    client.exchange(CasRequest(YwtbLogin.YWTB_LOGIN_URL))
-                } catch (_: IOException) {
-                    null
-                }
-                if (probe != null) {
-                    if (!YwtbLogin.webSsoAlive(probe.casUrl)) {
-                        lock.withLock { if (sites[type] === site) sites.remove(type) }
-                        site = ensure(type, interactive = true) as YwtbLogin
-                    }
-                    qrMark = site to elapsedRealtimeMs()
-                }
-            }
-            site
-        }
+        val owner = ensureWebSso(forBrowser = false)
         val token = owner.idToken?.takeIf { it.isNotBlank() } ?: throw AuthExpiredException()
         currentCoroutineContext().ensureActive()
-        val response = client.exchange(
-            CasRequest(call.url, call.headers + ("x-id-token" to token),
+        val response = exchangeAtSite(type, owner,
+            CasRequest(call.url, call.headers + (YwtbToken.HEADER to token),
                 form = if (call.confirm) emptyList() else null),
             followRedirects = false,
         )
-        val expired = response.code == 401 || response.isCasLoginRedirect()
+        val expired = response.code == 401 || response.isCasLoginRedirect() ||
+            (owner.client.isolatedOrigins as? RestrictedCasOrigins)?.requiresLogin(response) == true
         if (expired) {
-            lock.withLock { if (sites[type] === owner) sites.remove(type) }
+            invalidateSite(type, owner)
         }
         CasQrLogin.Response(response.code, if (call.confirm) response.casText() else "", expired)
     }
@@ -516,19 +822,52 @@ internal class CampusSession(
         lifetime.ensureActive()
         CampusNetworkCheck.forcedOnCampus(mode)?.let { return@inSession !it }
         if (online() == false) return@inSession null
-        try {
+        probeOnCampus { lock.withLock { (sites[LoginType.YWTB] as? YwtbLogin)?.idToken } }?.not()
+    }
+
+    private data class CampusVerdict(val onCampus: Boolean, val checkedAt: Long)
+    private val lastVerdict = MutableStateFlow<CampusVerdict?>(null)
+
+    // Display only. Never use a cached verdict to authorize or redirect a request.
+    internal suspend fun displayOnCampus(mode: String, online: Boolean?, force: Boolean = false): Boolean? {
+        lifetime.ensureActive()
+        if (online == false) {
+            lastVerdict.value = null
+            return null
+        }
+        CampusNetworkCheck.forcedOnCampus(mode)?.let { return it }
+        val last = lastVerdict.value
+        if (!force && last != null && campusVerdictFresh(last.checkedAt, Clock.System.now().toEpochMilliseconds())) {
+            return last.onCampus
+        }
+        return directoryOffCampus(mode) { online }?.not()
+    }
+
+    private suspend fun probeOnCampus(currentToken: suspend () -> String?): Boolean? {
+        val result = try {
             withTimeoutOrNull(CampusNetworkCheck.TIMEOUT_MS) {
-                val token = lock.withLock { (sites[LoginType.YWTB] as? YwtbLogin)?.idToken }
-                val headers = if (token.isNullOrBlank()) emptyMap() else mapOf("x-id-token" to token)
+                val token = currentToken()
+                val headers = if (token.isNullOrBlank()) emptyMap() else mapOf(YwtbToken.HEADER to token)
                 val response = client.exchange(CasRequest(CampusNetworkCheck.URL, headers), followRedirects = false)
                 if (response.code != 200 || response.casUrl != Url(CampusNetworkCheck.URL)) return@withTimeoutOrNull null
-                CampusNetworkCheck.onCampus(response.casText())?.not()
+                CampusNetworkCheck.onCampus(response.casText())
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             currentCoroutineContext().ensureActive()
             null
+        }
+
+        lifetime.ensureActive()
+        lastVerdict.value = result?.let { CampusVerdict(it, Clock.System.now().toEpochMilliseconds()) }
+        return result
+    }
+
+    internal suspend fun officialBrowserCookies(url: String): List<String> = inSession {
+        client.officialBrowserCookies(url).also {
+            currentCoroutineContext().ensureActive()
+            lifetime.ensureActive()
         }
     }
 
@@ -537,7 +876,7 @@ internal class CampusSession(
             val token = (site as YwtbLogin).idToken?.takeIf { it.isNotBlank() } ?: throw AuthExpiredException()
             CasRequest(
                 OfficialServicesQuery.URL,
-                OfficialServicesQuery.headers(YwtbToken.subject(token)) + ("x-id-token" to token),
+                OfficialServicesQuery.headers(YwtbToken.subject(token)) + (YwtbToken.HEADER to token),
                 json = OfficialServicesQuery.BODY,
             )
         }.casText()
@@ -545,17 +884,16 @@ internal class CampusSession(
     suspend fun readSchoolInbox(endpoint: SchoolInboxEndpoint, interactive: Boolean): SchoolInboxResponse {
         val response = readAuthenticated(LoginType.YWTB, interactive, YwtbToken::expired) { site ->
             val token = (site as YwtbLogin).idToken?.takeIf { it.isNotBlank() } ?: throw AuthExpiredException()
-            CasRequest(endpoint.url, mapOf("x-id-token" to token))
+            CasRequest(endpoint.url, mapOf(YwtbToken.HEADER to token))
         }
         return SchoolInboxResponse(response.code, response.casText())
     }
 
-    suspend fun readScores(url: String, json: String, interactive: Boolean): String {
-        require(url == "https://jwapp.xjtu.edu.cn/api/biz/v410/score/termScore" ||
-            url == "https://jwapp.xjtu.edu.cn/api/biz/v410/score/scoreDetail")
+    suspend fun readScores(url: String, json: String?, interactive: Boolean): String {
+        require(com.xjtu.toolbox.jwapp.JwappEndpoints.matches(url, json != null))
         return readAuthenticated(LoginType.JWAPP, interactive, JwappLogin::isAuthFailureBody) { site ->
             val token = (site as JwappLogin).authToken ?: throw AuthExpiredException()
-            CasRequest(url, mapOf("Authorization" to token), json = json)
+            CasRequest(url, mapOf(JwappLogin.TOKEN_HEADER to token), json = json)
         }.casText()
     }
 
@@ -576,15 +914,16 @@ internal class CampusSession(
             ?: throw AuthExpiredException(LoginType.COUPON.label)
         val token = site.authToken ?: throw AuthExpiredException(LoginType.COUPON.label)
         currentCoroutineContext().ensureActive()
-        val response = client.exchange(
+        val response = exchangeAtSite(LoginType.COUPON, site,
             CasRequest(request.url, request.headers + (HttpHeaders.Authorization to token), json = request.json),
             followRedirects = false,
         )
         currentCoroutineContext().ensureActive()
         val text = response.casText()
-        if (response.isCasLoginRedirect() || response.code in listOf(401, 403) ||
+        if ((site.client.isolatedOrigins as? RestrictedCasOrigins)?.requiresLogin(response) == true ||
+            response.isCasLoginRedirect() || response.code in listOf(401, 403) ||
             (response.code in 200..299 && CouponProtocol.isActivationAuthFailure(text))) {
-            lock.withLock { if (sites[LoginType.COUPON] === site) sites.remove(LoginType.COUPON) }
+            invalidateSite(LoginType.COUPON, site)
             throw AuthExpiredException(LoginType.COUPON.label)
         }
         if (response.code !in 200..299) throw CampusHttpError(response.code)
@@ -594,12 +933,15 @@ internal class CampusSession(
     suspend fun readCouponImage(url: String): ByteArray? = inSession {
         val target = casUrlOrNull(url)?.takeIf { it.isCasOrigin() } ?: return@inSession null
         if (target.encodedPath == Url(CouponProtocol.ACTIVATE_URL).encodedPath) return@inSession null
-        val response = client.exchange(CasRequest(target.toString()), followRedirects = false)
+        val login = lock.withLock { sites[LoginType.COUPON] }
+        val transport = login?.client ?: if (!allSitesViaWebVpn) client else return@inSession null
+        if (transport.isolatedOrigins is CampusLifeOrigins && !CampusLifeOrigins.acceptsCouponImage(target)) return@inSession null
+        val response = transport.exchange(CasRequest(target.toString()), followRedirects = false)
         response.casBytes().takeIf { response.code in 200..299 }
     }
 
     suspend fun refreshScoreLogin() = inSession {
-        lock.withLock { sites.remove(LoginType.JWAPP) }
+        lock.withLock { removeSite(LoginType.JWAPP) }
         ensure(LoginType.JWAPP, interactive = true)
         Unit
     }
@@ -614,14 +956,18 @@ internal class CampusSession(
         requestSite(LoginType.DZPZ, request, interactive = true, sameOriginOnly = true)
     }
 
+    internal suspend fun sportsRunEntry(): String = inSession {
+        val site = ensure(LoginType.FITNESS, interactive = true) as KtorFitnessLogin
+        SportsRunWeb.entry(site.tokens())
+    }
+
     internal suspend fun sportsModule(module: SportsFitnessModule): String = inSession {
         val site = ensure(LoginType.FITNESS, interactive = true) as KtorFitnessLogin
         FitnessWire.buildModuleUrl(site.tokens(), module.url)
     }
 
     internal suspend fun sportsCall(path: String, fields: Map<String, Any>, legacy: Boolean, write: Boolean): JsonElement {
-        val changes = setOf("WpCourse/taskCourse", "WpCourse/addFavorite")
-        require((path in changes) == write && (!write || !legacy))
+        require(FitnessEndpoint.isWrite(path) == write && (!write || !legacy))
         val (status, text) = fitnessCall(write) { sportsRequest(it.tokens(), path, fields, legacy) }
         if (status !in 200..299) {
             if (write) throw SportsWriteUncertainException(IOException("HTTP $status"))
@@ -629,7 +975,7 @@ internal class CampusSession(
             throw CampusSportsFailure("学校体育服务响应 $status")
         }
         return try {
-            decodeSportsResponse(text, requireAcknowledgement = write, keepEnvelope = path == "fitness/getGraduationScore")
+            decodeSportsResponse(text, requireAcknowledgement = write, keepEnvelope = path == FitnessEndpoint.GRADUATION.path)
         } catch (failure: CampusSportsFailure) {
             throw failure
         } catch (failure: Exception) {
@@ -639,20 +985,24 @@ internal class CampusSession(
         }
     }
 
-    internal suspend fun fitnessScoreBody(path: String, fields: Map<String, String>, legacy: Boolean): String {
-        val (status, text) = fitnessCall(write = false) { it.scoreRequest(path, fields, legacy) }
+    internal suspend fun fitnessScoreBody(
+        path: String, fields: Map<String, String>, legacy: Boolean, interactive: Boolean = true,
+    ): String {
+        val (status, text) = fitnessCall(write = false, interactive = interactive) { it.scoreRequest(path, fields, legacy) }
         FitnessWire.checkNotServerError(status)
         if (status !in 200..299) throw CampusSportsFailure("学校体育服务响应 $status")
         return text
     }
 
-    private suspend fun fitnessCall(write: Boolean, request: (KtorFitnessLogin) -> CasRequest): Pair<Int, String> = inSession {
+    private suspend fun fitnessCall(
+        write: Boolean, interactive: Boolean = true, request: (KtorFitnessLogin) -> CasRequest,
+    ): Pair<Int, String> = inSession {
         for (attempt in 0..1) {
-            val site = ensure(LoginType.FITNESS, interactive = true, fresh = attempt != 0) as KtorFitnessLogin
+            val site = ensure(LoginType.FITNESS, interactive = interactive, fresh = attempt != 0) as KtorFitnessLogin
             val call = request(site)
             check(casAtSite(call.url, FitnessWire.TARGET_HOST) && call.form != null)
             val response = try {
-                client.exchange(call, followRedirects = false)
+                exchangeAtSite(LoginType.FITNESS, site, call, followRedirects = false)
             } catch (failure: IOException) {
                 currentCoroutineContext().ensureActive()
                 lifetime.ensureActive()
@@ -665,16 +1015,19 @@ internal class CampusSession(
             val redirect = if (response.code in 300..399) {
                 response.casHeader(HttpHeaders.Location)?.let(response.casUrl::casResolve)
             } else null
-            val expired = response.code == 401 || redirect?.let(XJTULogin::isCasLoginUrl) == true ||
-                (response.code < 500 && (sportsAuthFailure(text) || CasLoginPages.isAuthFailureResponse(text)))
+            val expired = (site.client.isolatedOrigins as? RestrictedCasOrigins)?.requiresLogin(response) == true ||
+                CasLoginPages.isAuthStatus(response.code) || redirect?.let(XJTULogin::isCasLoginUrl) == true ||
+                (response.code < 500 && (FitnessWire.isLegacySessionLost(text) ||
+                    sportsAuthFailure(text) || CasLoginPages.isAuthFailureResponse(text)))
             if (!expired) return@inSession response.code to text
-            lock.withLock { if (sites[LoginType.FITNESS] === site) sites.remove(LoginType.FITNESS) }
+            invalidateSite(LoginType.FITNESS, site)
             if (write || attempt != 0) throw AuthExpiredException("校园体育")
         }
         throw AuthExpiredException("校园体育")
     }
 
     internal suspend fun libraryRequest(call: LibraryRequest): LibraryResponse = inSession {
+        require(client.reminder == null || call.mode == LibraryRequest.Mode.READ)
         val type = LoginType.LIBRARY
         val proxy = LibraryGateway(LIBRARY_GATEWAY, WEBVPN_HOST)
         val request = proxy.request(call)
@@ -698,7 +1051,7 @@ internal class CampusSession(
                 if (expired) {
                     lock.withLock {
                         if (sites[type] === site) {
-                            sites.remove(type)
+                            removeSite(type)
                             webVpnExpired = true
                         }
                     }
@@ -719,29 +1072,17 @@ internal class CampusSession(
     }
 
     internal suspend fun refreshLibraryLogin() = inSession {
-        lock.withLock { sites.remove(LoginType.LIBRARY); webVpnExpired = true }
+        lock.withLock { removeSite(LoginType.LIBRARY); webVpnExpired = true }
         ensure(LoginType.LIBRARY, interactive = true)
         Unit
     }
 
-    suspend fun request(url: String, body: String?, interactive: Boolean): String = inSession {
-        val type = when {
-            url.startsWith(LIBRARY_GATEWAY + "/") -> LoginType.LIBRARY
-            url.startsWith(LmsLogin.BASE_URL + "/") -> LoginType.LMS
-            url.startsWith(CampusCardLogin.BASE_URL + "/") -> LoginType.CAMPUS_CARD
-            url.startsWith(XJTULogin.JWXT_URL.substringBefore("/jwapp/") + "/jwapp/") -> LoginType.JWXT
-            else -> throw IOException("校园请求地址无效")
-        }
-        val headers = mutableMapOf("X-Requested-With" to "XMLHttpRequest")
-        if (type == LoginType.LMS) headers["Referer"] = LmsLogin.BASE_URL + "/user/courses"
-        val request = CasRequest(url, headers,
-            form = body?.takeUnless { type == LoginType.LMS }?.let { raw ->
-                // Decode form spaces before query parsing. Encoded literal plus signs stay intact.
-                parseQueryString(raw.replace("+", "%20")).entries().flatMap { (k, values) -> values.map { k to it } }
-            },
-            json = body?.takeIf { type == LoginType.LMS }?.ifEmpty { "{}" },
-        )
-        requestSite(type, request, interactive).casText()
+    /** The LMS is the only remaining user of the raw JSON reader. Never infer a
+     * different authenticated site from a supplied URL. Null is GET, "" is a zero-byte POST. */
+    internal suspend fun requestLms(url: String, body: String?, interactive: Boolean): String = inSession {
+        require(url.startsWith(LmsLogin.BASE_URL + "/") && casAtSite(url, LmsLogin.HOST))
+        val request = CasRequest(url, LmsLogin.API_HEADERS, json = body)
+        requestSite(LoginType.LMS, request, interactive).casText()
     }
 
     internal suspend fun lmsAttachment(
@@ -750,7 +1091,7 @@ internal class CampusSession(
         readLmsAttachment(raw, name, mime, readLms = { url ->
             requestSite(
                 LoginType.LMS,
-                CasRequest(url, mapOf("Referer" to "${LmsLogin.BASE_URL}/user/courses", "Accept" to "*/*")),
+                CasRequest(url, mapOf("Referer" to LmsLogin.COURSES_URL, "Accept" to "*/*")),
                 interactive = true,
                 sameOriginOnly = true,
                 lmsAttachment = true,
@@ -765,7 +1106,7 @@ internal class CampusSession(
         streamLmsAttachment(raw, body, readLms = { url ->
             requestSite(
                 LoginType.LMS,
-                CasRequest(url, mapOf("Referer" to "${LmsLogin.BASE_URL}/user/courses", "Accept" to "*/*")),
+                CasRequest(url, mapOf("Referer" to LmsLogin.COURSES_URL, "Accept" to "*/*")),
                 interactive = true, sameOriginOnly = true, lmsAttachment = true, lmsDownload = body,
             )
         }, anonymous = anonymous)
@@ -804,14 +1145,14 @@ internal class CampusSession(
     }
 
     suspend fun studentInfo() = inSession {
-        ensure(LoginType.SS, interactive = false)
-        val api = com.xjtu.toolbox.ss.SsProfileApi(client)
+        val site = ensure(LoginType.SS, interactive = false)
+        val api = com.xjtu.toolbox.ss.SsProfileApi(site.client)
         studentInfoDoc(api.load(com.xjtu.toolbox.ss.SsProfileApi.Part.entries))
     }
 
     /** Preserve the APK's original headers and unencoded fields, including empty POSTs. */
     suspend fun requestJwxt(request: CasRequest, interactive: Boolean): String = inSession {
-        val prefix = XJTULogin.JWXT_URL.substringBefore("/jwapp/") + "/jwapp/"
+        val prefix = JwxtSite.BASE + "/"
         require(request.url.startsWith(prefix) && request.json == null)
         for ((key, value) in request.headers) {
             require(key == "Accept" || key == "X-Requested-With" || (key == "Referer" && value.startsWith(prefix)))
@@ -824,6 +1165,7 @@ internal class CampusSession(
         endpoint: PaymentEndpoint, json: String?, interactive: Boolean,
     ): String = inSession {
         require((endpoint == PaymentEndpoint.SELECTION) == (json != null))
+        require(client.reminder == null)
         require(interactive || endpoint == PaymentEndpoint.CODE)
         requestSite(
             LoginType.CAMPUS_CARD, CasRequest(endpoint.url, endpoint.headers, json = json),
@@ -832,15 +1174,16 @@ internal class CampusSession(
     }
 
     internal suspend fun markLmsRead(receipt: LmsMessageApi.Receipt): Int = inSession {
-        val headers = mapOf("Referer" to "${LmsLogin.BASE_URL}/user/courses", "Accept" to "application/json, text/plain, */*")
+        require(client.reminder == null)
+        val headers = LmsLogin.API_HEADERS
         val request = CasRequest("${LmsLogin.BASE_URL}/${receipt.path}", headers, form = emptyList())
         requestSite(LoginType.LMS, request, interactive = false, sameOriginOnly = true).code
     }
 
-    internal suspend fun readCard(url: String): CampusCardReply = inSession {
+    internal suspend fun readCard(url: String, interactive: Boolean = true): CampusCardReply = inSession {
         require(url.startsWith(CampusCardLogin.BASE_URL + "/"))
         val type = LoginType.CAMPUS_CARD
-        val body = requestSite(type, CasRequest(url), interactive = true, sameOriginOnly = true).casText()
+        val body = requestSite(type, CasRequest(url), interactive = interactive, sameOriginOnly = true).casText()
         lock.withLock {
             val login = sites[type] as? CampusCardLogin ?: throw AuthExpiredException("校园卡")
             CampusCardReply(body, login.cardAccount.orEmpty(), login.userName.orEmpty(), login.studentNo.orEmpty())
@@ -869,8 +1212,9 @@ internal class CampusSession(
             }
         } else original
         lifetime.ensureActive()
-        val response = client.exchange(
-            request, followRedirects = !sameOriginOnly || isGet, sameOriginOnly = sameOriginOnly,
+        val response = exchangeAtSite(type, site,
+            request, followRedirects = isGet || (!sameOriginOnly && site.client.isolatedOrigins == null),
+            sameOriginOnly = sameOriginOnly,
             lmsDownload = lmsDownload,
         )
         currentCoroutineContext().ensureActive()
@@ -880,7 +1224,8 @@ internal class CampusSession(
             bytes.decodeToString(endIndex = minOf(bytes.size, 8192))
         } else response.casText()
         val sameHost = response.casUrl.host.equals(target.host, ignoreCase = true)
-        val gatewayLogin = WebVpnUrl.isLoginLanding(response.casUrl)
+        val gatewayLogin = WebVpnUrl.isLoginLanding(response.casUrl) ||
+            (site.client.isolatedOrigins as? RestrictedCasOrigins)?.requiresLogin(response) == true
         val declinedRedirect = if (sameOriginOnly && response.code in 300..399) {
             response.casHeader(HttpHeaders.Location)?.let { location ->
                 runCatching { URLBuilder(response.casUrl).takeFrom(location).build() }.getOrNull()
@@ -899,8 +1244,7 @@ internal class CampusSession(
         ) {
             lock.withLock {
                 if (sites[type] === site) {
-                    sites.remove(type)
-                    if (type == LoginType.LIBRARY && gatewayLogin) webVpnExpired = true
+                    removeSite(type)
                 }
             }
             // A non-null body is a POST, including the empty-body convention.

@@ -5,8 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import com.xjtu.toolbox.home.runHomeSessionKeepAlive
 import kotlinx.coroutines.launch
 
 /**
@@ -18,7 +17,6 @@ import kotlinx.coroutines.launch
  */
 object SessionKeepAlive {
     private const val TAG = "SessionKeepAlive"
-    private const val INTERVAL_MS = 10 * 60_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var loopJob: Job? = null
@@ -30,10 +28,7 @@ object SessionKeepAlive {
     fun start() {
         if (loopJob?.isActive == true) return
         loopJob = scope.launch {
-            while (isActive) {
-                delay(INTERVAL_MS)
-                runOnce()
-            }
+            runHomeSessionKeepAlive(::runOnce)
         }
     }
 

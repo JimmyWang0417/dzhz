@@ -9,6 +9,7 @@ import com.xjtu.toolbox.media.DownloadStatus
 import kotlinx.coroutines.coroutineScope
 import com.xjtu.toolbox.media.DownloadTask
 import com.xjtu.toolbox.media.JsonDownloadTaskStore
+import com.xjtu.toolbox.platform.CollectionRows
 import com.xjtu.toolbox.platform.keyValueStore
 import java.sql.DriverManager
 import java.nio.file.Files
@@ -16,12 +17,23 @@ import kotlin.test.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import org.sqlite.SQLiteConfig
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 // Run the real storage adapter against SQLite. Only the native handle and cursor are substituted.
-private class SqliteReplay(path: String = ":memory:") : ReplayDatabase, AutoCloseable {
-    private val connection = DriverManager.getConnection("jdbc:sqlite:$path")
+internal class SqliteReplay(path: String = ":memory:") : ReplayDatabase, AutoCloseable {
+    private val connection = DriverManager.getConnection("jdbc:sqlite:$path", SQLiteConfig().apply {
+        setTransactionMode(SQLiteConfig.TransactionMode.IMMEDIATE)
+        setBusyTimeout(5000)
+    }.toProperties())
     var failCommit = false
     var writes = 0
+    val queries = mutableListOf<String>()
     override fun begin() { connection.autoCommit = false }
     override fun commit() {
         check(!failCommit)
@@ -35,6 +47,7 @@ private class SqliteReplay(path: String = ":memory:") : ReplayDatabase, AutoClos
         writes++
     }
     override fun <T> query(sql: String, read: (ReplayRow) -> T) = connection.createStatement().use { stmt ->
+        queries += sql
         stmt.executeQuery(sql).use { rs ->
             val row = object : ReplayRow {
                 override fun long(column: Int) = rs.getLong(column + 1)
@@ -50,6 +63,25 @@ class ReplayTaskStoreTest {
         "/mine/1.mp4", 500, 100, DownloadStatus.PAUSED, 123, downloadSpeed = 80)
     private fun store(db: ReplayDatabase, legacy: String? = null) =
         ReplayTaskStore(db, { legacy }, { it.filePath.startsWith("/mine/") && it.videoUrl == "opaque" }, { true }) { it() }
+
+    @Test fun separateReaderAllocatesWithoutReadingUncommittedInserts() = runBlocking {
+        SqliteReplay().use { db ->
+            val adapter = object : ReplayDatabase by db {
+                override val readsOwnWrites = false
+            }
+            val queue = store(adapter)
+            val first = queue.insert(task)
+            assertEquals(1L, first)
+            queue.deleteById(first)
+            db.failCommit = true
+            assertFails { queue.insert(task) }
+            db.failCommit = false
+            val next = store(adapter).insert(task)
+            assertEquals(2L, next)
+            assertEquals(next, queue.getAll().single().id)
+            assertFalse(db.queries.any { it.startsWith("SELECT MAX(id)") })
+        }
+    }
 
     @Test fun migratesActualLegacyFormatOnlyOnce() = runBlocking {
         val file = Files.createTempFile("replay-test", ".db").toFile()
@@ -171,6 +203,186 @@ class ReplayTaskStoreTest {
 }
 
 class CollectionRdbTest {
+    @Test fun targetedEditsMatchDocumentEditsWithoutReadingUnrelatedPayloads() {
+        val old = keyValueStore("row-edit-${System.nanoTime()}")
+        val raw = """{"messages":[{"id":"a'🍎","n":1},{"id":"b","n":2},{"id":"a'🍎","n":3}],"readAt":{"a/b":1},"future":{"opaque":[1,2]}}"""
+        try {
+            old.putString("data", raw)
+            SqliteReplay().use { db ->
+                val store = RowDocuments(db, old) { CollectionRows.Format.JSON }
+                assertEquals(raw, store.getString("data"))
+                db.queries.clear()
+                val messages = listOf("messages")
+                val id = CollectionRows.id("a'🍎")
+                store.editRows("data") {
+                    assertEquals(2, find(messages, id).size)
+                    update(messages, id) { Json.parseToJsonElement(it.toString().replace(""""n":1""", """"n":4""")) }
+                    put(listOf("readAt", "a/b"), JsonPrimitive(8))
+                }
+                assertTrue(db.queries.none { "SELECT p,v" in it || "future" in it || "id:" in it && "🍎" !in it })
+                val expected = raw.replace(""""n":1""", """"n":4""").replace(""""a/b":1""", """"a/b":8""")
+                assertEquals(Json.parseToJsonElement(expected), Json.parseToJsonElement(store.getString("data")!!))
+                store.editRows("data") {
+                    val changed = JsonObject(mapOf("id" to JsonPrimitive("a'🍎"), "n" to JsonPrimitive(9)))
+                    upsert(messages, changed)
+                    assertEquals(listOf(changed, Json.parseToJsonElement("""{"id":"a'🍎","n":3}""")), find(messages, id))
+                    delete(messages, id)
+                }
+                val remaining = """{"messages":[{"id":"b","n":2}],"readAt":{"a/b":8},"future":{"opaque":[1,2]}}"""
+                assertEquals(remaining, store.getString("data"))
+            }
+        } finally {
+            old.clear()
+        }
+    }
+
+    @Test fun rowBatchAndMigrationRollBackTogether() {
+        val old = keyValueStore("row-batch-${System.nanoTime()}")
+        val raw = """{"values":["a","b"]}"""
+        try {
+            old.putString("data", raw)
+            SqliteReplay().use { db ->
+                val store = RowDocuments(db, old) { CollectionRows.Format.JSON }
+                db.failCommit = true
+                assertFails {
+                    store.editRows("data") {
+                        delete(listOf("values"), CollectionRows.stringValue("a"))
+                        upsert(listOf("values"), JsonPrimitive("c"))
+                    }
+                }
+                db.failCommit = false
+                assertEquals(raw, store.getString("data"))
+                assertFails {
+                    store.editRows("data") {
+                        put(listOf("nested", "new"), JsonPrimitive(1))
+                        error("abort")
+                    }
+                }
+                assertEquals(raw, store.getString("data"))
+                store.remove("data")
+                assertNull(store.editRows("data") { get(listOf("values")) })
+                assertNull(store.getString("data"))
+                assertEquals(raw, old.getString("data"))
+            }
+        } finally {
+            old.clear()
+        }
+    }
+
+    @Test fun timedStampRequiresRootAndSupportsTimestampOnlyUpdatesOnExistingDocuments() {
+        val old = keyValueStore("row-timed-${System.nanoTime()}")
+        try {
+            SqliteReplay().use { db ->
+                val store = RowDocuments(db, old) { CollectionRows.Format.TIMED }
+                assertFails { store.editRows("data") { stamp = 1 } }
+                assertFalse(store.contains("data"))
+                assertNull(store.getString("data"))
+                store.editRows("data") {
+                    stamp = 2
+                    put(emptyList(), JsonArray(emptyList()))
+                }
+                assertEquals("2\n[]", store.getString("data"))
+                store.editRows("data") { stamp = 3 }
+                assertEquals("3\n[]", store.getString("data"))
+                store.remove("data")
+                assertFails { store.editRows("data") { stamp = 4 } }
+                assertFalse(store.contains("data"))
+                assertNull(store.getString("data"))
+            }
+        } finally {
+            old.clear()
+        }
+    }
+
+    @Test fun numericRowEditsMatchListOperationsAcrossReopen() {
+        val file = Files.createTempFile("row-differential", ".db")
+        val old = keyValueStore("row-differential-${System.nanoTime()}")
+        fun item(id: Long, n: Int) = JsonObject(mapOf("id" to JsonPrimitive(id), "n" to JsonPrimitive(n)))
+        val expected = mutableListOf(item(3, 0), item(1, 2))
+        try {
+            old.putString("data", JsonArray(expected).toString())
+            repeat(2) { phase ->
+                SqliteReplay(file.toString()).use { db ->
+                    val store = RowDocuments(db, old) { CollectionRows.Format.JSON }
+                    repeat(30) { step ->
+                        val id = ((step * 7 + phase) % 11).toLong()
+                        val value = item(id, phase * 30 + step)
+                        store.editRows("data") {
+                            val identity = CollectionRows.id(id)
+                            val index = expected.indexOfFirst { it["id"] == JsonPrimitive(id) }
+                            assertEquals(expected.getOrNull(index), find(emptyList(), identity).singleOrNull())
+                            assertTrue(find(emptyList(), CollectionRows.id(id.toString())).isEmpty())
+                            when (step % 3) {
+                                0 -> {
+                                    upsert(emptyList(), value)
+                                    if (index < 0) expected.add(value) else expected[index] = value
+                                }
+                                1 -> {
+                                    update(emptyList(), identity) {
+                                        check(index >= 0)
+                                        value
+                                    }
+                                    if (index >= 0) expected[index] = value
+                                }
+                                else -> {
+                                    delete(emptyList(), identity)
+                                    if (index >= 0) expected.removeAt(index)
+                                }
+                            }
+                        }
+                        assertEquals(JsonArray(expected).toString(), store.getString("data"))
+                    }
+                }
+            }
+        } finally {
+            Files.deleteIfExists(file)
+            old.clear()
+        }
+    }
+
+    @Test fun concurrentHandlesSerializeReadModifyWriteAndCaughtNestedFailureAborts() {
+        val file = Files.createTempFile("row-concurrent", ".db")
+        val old = keyValueStore("row-concurrent-${System.nanoTime()}")
+        val executor = Executors.newFixedThreadPool(2)
+        val path = listOf("count")
+        try {
+            SqliteReplay(file.toString()).use { db ->
+                val store = RowDocuments(db, old) { CollectionRows.Format.JSON }
+                store.putString("data", """{"count":0}""")
+                val increments = List(2) {
+                    Callable {
+                        SqliteReplay(file.toString()).use { other ->
+                            val worker = RowDocuments(other, old) { CollectionRows.Format.JSON }
+                            repeat(20) {
+                                worker.editRows("data") {
+                                    val before = (get(path) as JsonPrimitive).content.toInt()
+                                    put(path, JsonPrimitive(before + 1))
+                                }
+                            }
+                        }
+                    }
+                }
+                executor.invokeAll(increments, 20, TimeUnit.SECONDS).forEach { it.get() }
+                assertEquals("""{"count":40}""", store.getString("data"))
+                assertFails {
+                    store.withFreshSnapshot {
+                        runCatching {
+                            store.editRows("data") {
+                                put(path, JsonPrimitive(41))
+                                error("nested failure")
+                            }
+                        }
+                    }
+                }
+                assertEquals("""{"count":40}""", store.getString("data"))
+            }
+        } finally {
+            executor.shutdownNow()
+            Files.deleteIfExists(file)
+            old.clear()
+        }
+    }
+
     @Test fun retainsOrderUnknownFieldsAndDuplicates() {
         val fixture = """{"messages":[{"id":"a","text":"x'y"},{"id":"a","other":1}],"todos":{"x":[]},
             "readAt":{"k/a":2},"untouched":[null,false,1],"future":{}}"""

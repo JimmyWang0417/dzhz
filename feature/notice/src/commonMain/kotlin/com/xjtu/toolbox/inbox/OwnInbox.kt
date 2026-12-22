@@ -89,8 +89,11 @@ object OwnInbox {
         )
     }
 
+    fun libraryUrgentAction(booking: MyBookingInfo?): String? =
+        booking?.actionUrls?.keys?.firstOrNull { it in URGENT_BOOKING_ACTIONS }
+
     fun publishLibrary(booking: MyBookingInfo?, account: String?): String? {
-        val action = booking?.actionUrls?.keys?.firstOrNull { it in URGENT_BOOKING_ACTIONS }
+        val action = libraryUrgentAction(booking)
         InboxStore.setTodos(InboxCategories.LIBRARY, listOfNotNull(action?.let { library(it, booking) }), account)
         return action
     }

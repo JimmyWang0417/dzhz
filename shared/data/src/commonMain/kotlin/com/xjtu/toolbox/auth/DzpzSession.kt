@@ -1,12 +1,11 @@
 package com.xjtu.toolbox.auth
 
-import com.xjtu.toolbox.webvpn.WebVpnUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 /** 电子凭证系统（`dzpz.xjtu.edu.cn` 的工作流引擎）的站点会话。 */
-class DzpzSession : CasSiteSession(SITE_KEY, "电子凭证", mustUseWebVpn = false) {
+class DzpzSession : CasSiteSession(SITE_KEY, "电子凭证", mustUseWebVpn = LoginType.DZPZ.followsNetworkByDefault) {
     override fun createLogin(client: OkHttpClient, visitorId: String?, cachedRsaKey: String?): XJTULogin =
         DzpzLogin(session = client, visitorId = visitorId, cachedRsaKey = cachedRsaKey)
 
@@ -19,9 +18,7 @@ class DzpzSession : CasSiteSession(SITE_KEY, "电子凭证", mustUseWebVpn = fal
     override fun isAuthFailureResponse(response: CasResponse, bodyPreview: String?): Boolean {
         if (super.isAuthFailureResponse(response, bodyPreview)) return true
         if (DzpzLogin.isLoginEntry(response.casUrl)) return true
-        return response.isRedirect && response.casHeader("Location")?.let(response.casUrl::resolve)?.let { target ->
-            DzpzLogin.isLoginEntry(target) || XJTULogin.isCasLoginUrl(target) || WebVpnUtil.isLoginLanding(target)
-        } == true
+        return response.redirectsToLogin { DzpzLogin.isLoginEntry(it) }
     }
 
     /** getOSinfo 登录态下返回 `resourceid`（loginidweaver），匿名访问时该字段缺失。 */

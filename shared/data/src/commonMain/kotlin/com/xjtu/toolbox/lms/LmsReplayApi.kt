@@ -23,7 +23,7 @@ internal sealed interface LmsReplayRequest {
     val url: String
 
     class Player(activityId: Int) : LmsReplayRequest {
-        override val url = "$LMS_SITE_URL/api/lessons/$activityId/player-url?from_page=course"
+        override val url = "$LMS_SITE_URL/${LmsPath.PLAYER.path(activityId)}?from_page=course"
     }
 
     sealed interface Rms : LmsReplayRequest {

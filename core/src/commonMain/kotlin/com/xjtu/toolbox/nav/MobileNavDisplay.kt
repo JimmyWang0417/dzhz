@@ -15,11 +15,11 @@ import top.yukonga.miuix.kmp.nav.transition.NavTransitionScope
 fun MobileNavDisplay(
     backStack: NavBackStack,
     back: () -> Unit,
-    screenCornerPx: Float,
     main: @Composable () -> Unit,
     overlay: @Composable (Float) -> Unit = { MobileOriginOverlay(it) },
     pages: NavEntryBuilder.((KClass<out AppRoute>) -> NavTransition) -> Unit,
 ) {
+    val screenCornerPx = com.xjtu.toolbox.platform.LocalWindowCornerRadiusPx.current
     val transitions = remember(screenCornerPx) { mutableMapOf<KClass<out AppRoute>, NavTransition>() }
     Box(Modifier.fillMaxSize()) {
         NavDisplay(backStack = backStack, onBack = back) {

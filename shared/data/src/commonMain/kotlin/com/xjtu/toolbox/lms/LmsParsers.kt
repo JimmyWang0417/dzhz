@@ -80,8 +80,8 @@ internal fun extractUpload(obj: JsonObject, baseUrl: String = LMS_SITE_URL): Lms
         status = obj.get("status").safeStringOrNull() ?: "",
         createdAt = obj.get("created_at").safeStringOrNull() ?: "",
         updatedAt = obj.get("updated_at").safeStringOrNull() ?: "",
-        downloadUrl = if (uploadId > 0) "$baseUrl/api/uploads/$uploadId/blob" else "",
-        previewUrl = if (refId > 0) "$baseUrl/api/uploads/reference/document/$refId/url?preview=true" else ""
+        downloadUrl = if (uploadId > 0) "$baseUrl/${LmsPath.BLOB.path(uploadId)}" else "",
+        previewUrl = if (refId > 0) "$baseUrl/${LmsPath.PREVIEW.path(refId)}?preview=true" else ""
     )
 }
 
@@ -377,16 +377,20 @@ internal fun parseLmsCourses(data: JsonObject, invalid: (String) -> Nothing): Li
 }
 
 /** 两端映射到各自会话错误。解析异常可能包含响应原文，不向上层传递。 */
-internal fun parseLmsResponse(body: String?, expired: () -> Nothing, invalid: (String) -> Nothing): JsonObject {
+internal fun parseLmsResponse(body: String?, expired: () -> Nothing, invalid: (String) -> Nothing): JsonObject =
+    parseLmsValue(body, expired, invalid) as? JsonObject ?: invalid("思源学堂返回了非预期的数据")
+
+internal fun parseLmsValue(body: String?, expired: () -> Nothing, invalid: (String) -> Nothing): JsonElement {
     if (body.isNullOrBlank()) invalid("思源学堂返回了空响应")
     if (body.trimStart().startsWith('<')) expired()
     val root = try {
-        com.xjtu.toolbox.util.AppJson.parseToJsonElement(body) as? JsonObject
+        com.xjtu.toolbox.util.AppJson.parseToJsonElement(body)
     } catch (_: IllegalArgumentException) {
         null
     } ?: invalid("思源学堂返回了非预期的数据")
-    if (root["code"].safeInt() in setOf(401, 403)) expired()
-    if (root["error"].safeString().isNotBlank() || !root["errors"].isNull) {
+    val objectValue = root as? JsonObject ?: return root
+    if (objectValue["code"].safeInt() in setOf(401, 403)) expired()
+    if (objectValue["error"].safeString().isNotBlank() || !objectValue["errors"].isNull) {
         invalid("思源学堂请求失败，请检查登录状态")
     }
     return root

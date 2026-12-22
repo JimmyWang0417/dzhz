@@ -18,6 +18,11 @@ interface KeyValueStore {
     /** 写一个字符串集合。空集合是合法值（与「键不存在」不同）。 */
     fun putStringSet(key: String, value: Set<String>)
 
+    /** Includes stale pre-migration copies, even when the active backend has a tombstone. */
+    fun keysForEviction(): Set<String> = keys()
+
+    /** Explicit cache eviction also discards any pre-migration copy of this key. */
+    fun evictCachedValue(key: String) = putStringDurably(key, null)
     fun remove(key: String)
 
     /** 键是否存在。 */
@@ -33,6 +38,9 @@ interface KeyValueStore {
 
     /** 只清本 store 命名空间下的键，不是清空整个平台的偏好。 */
     fun clear()
+
+    /** 用户明确丢弃整个私有分区时调用。文件后端不应依赖可解码的旧内容。 */
+    fun erasePartition() = clear()
 }
 
 /** 建一个具名存储。同一 [name] 应始终使用相同的损坏文件处理策略。 */

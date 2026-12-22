@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 class AgentMemoryTest {
 
     /** 进程内的假键值存储：语义与 `SharedPreferences` 对齐（写 null 等于删键）。 */
-    private class FakeStore : KeyValueStore {
+    internal class FakeStore : KeyValueStore {
         val map = mutableMapOf<String, Any>()
         override fun getString(key: String): String? = map[key] as? String
         override fun putString(key: String, value: String?) {

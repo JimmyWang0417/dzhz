@@ -57,11 +57,19 @@ internal object ScheduleWallpaper {
 
     internal fun grid(courses: List<CourseItem>, week: Int, o: WallpaperOptions): Grid {
         val days = if (o.weekdaysOnly) 5 else 7
-        // 多个来源合并后同一节课会有重复条目，按课名和时段去重
+        // 教务多来源按课名、节次去重。自建日程可能同名且落在同一节，保留各自的标识和钟点。
         val weekCourses = courses.filter { it.isInWeek(week) && it.dayOfWeek in 1..days }
-            .distinctBy { listOf(it.courseName, it.dayOfWeek, it.startSection, it.endSection) }
+            .distinctBy {
+                if (it.isUserCreated) it else listOf(it.courseName, it.dayOfWeek, it.startSection, it.endSection)
+            }
         val lastSection = if (o.daytimeOnly) DAYTIME_SECTIONS
-        else maxOf(DAYTIME_SECTIONS, weekCourses.maxOfOrNull { it.endSection } ?: 0).coerceAtMost(XjtuTime.getAllTimes().size)
+        else {
+            val sections = XjtuTime.getAllTimes().size
+            maxOf(DAYTIME_SECTIONS, weekCourses.maxOfOrNull {
+                // 最后一节之后的自建日程可能落在第 12 格，仍要给它留出位置。
+                it.endSection.coerceAtMost(if (it.isUserCreated) MAX_SECTIONS else sections)
+            } ?: 0)
+        }
         val shown = weekCourses.filter { it.startSection in 1..lastSection }
         return Grid(days, lastSection, shown)
     }
@@ -186,7 +194,9 @@ internal object ScheduleWallpaper {
             val placeSize = 9 * u * s * narrow
             val placeLines = if (c.location.isNotBlank() && availH > nameSize * 3.6f) 2 else 0
             val nameLines = ((availH - placeLines * placeSize * 1.15f) / (nameSize * 1.18f)).toInt().coerceIn(1, 4)
-            val name = layout(c.courseName, nameSize, true, textW, nameLines)
+            val title = if (c.isAgenda && c.startMinuteOfDay in 0 until CourseItem.MINUTES_PER_DAY)
+                "${com.xjtu.toolbox.util.minuteOfDayText(c.startMinuteOfDay)} ${c.courseName}" else c.courseName
+            val name = layout(title, nameSize, true, textW, nameLines)
             drawText(name, Color(nameColor), Offset(textLeft, r.top + inset))
             if (placeLines > 0) {
                 val lines = ((availH - name.size.height) / (placeSize * 1.15f)).toInt().coerceIn(0, placeLines)

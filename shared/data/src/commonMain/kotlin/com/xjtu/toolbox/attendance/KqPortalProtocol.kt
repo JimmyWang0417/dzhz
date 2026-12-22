@@ -6,8 +6,6 @@ import com.xjtu.toolbox.util.intValue
 import com.xjtu.toolbox.util.isNull
 import com.xjtu.toolbox.util.safeParseJsonObject
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import kotlinx.io.IOException
 
 /**
@@ -21,6 +19,9 @@ import kotlinx.io.IOException
  *
  */
 internal object KqPortalProtocol {
+    const val SEMESTER_PATH = "${AttendanceLogin.ROOT}/auth/portal/semester"
+    private const val SEMESTER_URL = "https://${AttendanceLogin.HOST}$SEMESTER_PATH"
+
     suspend fun currentSemester(send: suspend (CasRequest) -> CasResponse): List<PortalTerm> {
         val data = fetchSemester(send) ?: run {
             openSession(send)
@@ -45,7 +46,7 @@ internal object KqPortalProtocol {
 
     /** 会话无效时门户会跳去登录页或回非 0 code，都返回 null。 */
     private suspend fun fetchSemester(send: suspend (CasRequest) -> CasResponse): JsonObject? {
-        send(portalRequest("auth/portal/semester")).casUse { resp ->
+        send(CasRequest(SEMESTER_URL, AttendanceLogin.headers)).casUse { resp ->
             if (resp.code !in 200..299) return null
             val body = resp.casText()
             val json = runCatching { body.safeParseJsonObject() }.getOrNull() ?: return null
@@ -60,22 +61,12 @@ internal object KqPortalProtocol {
         val requestId = plain.casParameter("loginRequestId")
         val ticket = plain.casParameter("ticket")
         if (requestId.isNullOrBlank() || ticket.isNullOrBlank()) throw IOException("考勤门户免密认证没有完成")
-        val payload = buildJsonObject {
-            put("loginRequestId", requestId)
-            put("ticket", ticket)
-        }
-        send(portalRequest("auth/cas/exchange", payload.toString())).casUse { resp ->
+        send(AttendanceLogin.exchangeRequest(AttendanceLogin.BASE_URL, requestId, ticket)).casUse { resp ->
             val body = resp.casText()
             val json = runCatching { body.safeParseJsonObject() }.getOrNull()
             if (resp.code !in 200..299 || json?.codeIsZero() != true) throw IOException("考勤门户换票失败 (HTTP ${resp.code})")
         }
     }
-
-    private fun portalRequest(path: String, payload: String? = null) = CasRequest(
-        "${AttendanceLogin.BASE_URL}/$path",
-        mapOf("Accept" to "application/json", AttendanceLogin.SYSTEM_HEADER to AttendanceLogin.SYSTEM_VALUE),
-        json = payload,
-    )
 
     private fun JsonObject.codeIsZero() = get("code")?.takeIf { !it.isNull }?.let { runCatching { it.intValue }.getOrNull() } == 0
 }

@@ -27,11 +27,21 @@ internal class CampusCardReply(
 )
 
 internal class CampusCardApiCore(private val get: suspend (String) -> CampusCardReply) {
-    private val baseUrl = CampusCardLogin.BASE_URL
+    companion object {
+        const val CARD_URL = "${CampusCardLogin.BASE_URL}/berserker-app/ykt/tsm/queryCard?synAccessSource=h5"
+        const val TURNOVER_URL = "${CampusCardLogin.BASE_URL}/berserker-search/search/personal/turnover"
+
+        fun turnoverUrl(startDate: LocalDate, endDate: LocalDate, page: Int, pageSize: Int): String {
+            require(startDate <= endDate) { "请检查校园卡查询日期" }
+            if (page <= 0 || pageSize <= 0) {
+                throw RuntimeException("查询校园卡流水的分页参数必须为正数")
+            }
+            return "$TURNOVER_URL?size=$pageSize&current=$page&timeFrom=$startDate&timeTo=$endDate&synAccessSource=h5"
+        }
+    }
 
     suspend fun getCardInfo(): CardInfo {
-        val url = "$baseUrl/berserker-app/ykt/tsm/queryCard?synAccessSource=h5"
-        val reply = get(url)
+        val reply = get(CARD_URL)
         val responseBody = reply.body
         Log.d(TAG, "getCardInfo: bodyLen=${responseBody.length}")
         if (CampusCardContract.looksLikeMobileRequired(responseBody)) {
@@ -77,14 +87,7 @@ internal class CampusCardApiCore(private val get: suspend (String) -> CampusCard
         page: Int = 1,
         pageSize: Int = 30
     ): Pair<Int, List<Transaction>> {
-        require(startDate <= endDate) { "请检查校园卡查询日期" }
-        if (page <= 0 || pageSize <= 0) {
-            throw RuntimeException("查询校园卡流水的分页参数必须为正数")
-        }
-        val url = "$baseUrl/berserker-search/search/personal/turnover" +
-            "?size=$pageSize&current=$page" +
-            "&timeFrom=$startDate&timeTo=$endDate" +
-            "&synAccessSource=h5"
+        val url = turnoverUrl(startDate, endDate, page, pageSize)
 
         val responseBody = get(url).body
 

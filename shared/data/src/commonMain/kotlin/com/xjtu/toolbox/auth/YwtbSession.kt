@@ -11,7 +11,7 @@ import okhttp3.Response
 import java.io.IOException
 
 /** 一网通办（ywtb.xjtu.edu.cn）：消息收纳那四路（消息 / 事务中心 / 预约 / 校车）共用的站点，它们只认这里换来的 `x-id-token`。 */
-class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = false) {
+class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = LoginType.YWTB.followsNetworkByDefault) {
     override fun createLogin(client: OkHttpClient, visitorId: String?, cachedRsaKey: String?): XJTULogin =
         YwtbLogin(session = client, visitorId = visitorId, cachedRsaKey = cachedRsaKey)
 
@@ -72,11 +72,11 @@ class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = fal
 
     override fun decorateRequest(builder: Request.Builder): Request.Builder {
         val token = localToken["id_token"] ?: return builder
-        builder.header("x-id-token", token)
+        builder.header(YwtbToken.HEADER, token)
         // 调用方带了学号头（目录接口等）时，用**同一个**令牌里的学号覆盖：重放时令牌可能已换成重登后的，
         // 两个身份头必须出自同一份令牌，不能一个是发起时的、一个是装饰时的
-        if (builder.build().header("x-user-name") != null) {
-            YwtbToken.subject(token)?.let { builder.header("x-user-name", it) } ?: builder.removeHeader("x-user-name")
+        if (builder.build().header(YwtbToken.SUBJECT_HEADER) != null) {
+            YwtbToken.subject(token)?.let { builder.header(YwtbToken.SUBJECT_HEADER, it) } ?: builder.removeHeader(YwtbToken.SUBJECT_HEADER)
         }
         return builder
     }

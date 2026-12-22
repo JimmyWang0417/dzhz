@@ -68,7 +68,7 @@ object CasGate {
     private var backoffUntil = 0L
 
     /** 被闸门拒绝（熔断 / 退避期内）。调用方不应将其当作普通网络错误重试。 */
-    class ThrottledException(message: String) : IOException(message)
+    class ThrottledException(message: String) : IOException(message), com.xjtu.toolbox.error.CampusAuthenticationBlocked
 
     /**
      * 在闸门保护下执行一次「携带密码的认证请求」。

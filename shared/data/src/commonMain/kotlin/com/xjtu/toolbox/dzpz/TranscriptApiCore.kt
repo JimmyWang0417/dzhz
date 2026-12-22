@@ -43,6 +43,16 @@ internal class TranscriptApiCore(
     companion object {
         private const val TAG = "TranscriptApi"
         private const val BASE = DzpzLogin.BASE_URL
+        private const val LOAD_FORM = "/api/workflow/reqform/loadForm"
+        private const val LINKAGE = "/api/workflow/linkage/reqDataInputResult"
+        private const val GENERATE = "/api/xjtuapi/procfiles"
+        private const val OPERATION = "/api/workflow/reqform/requestOperation"
+        private const val CHECK = "/api/xjtuapi/checksubmit"
+        val formPaths = setOf(LOAD_FORM, LINKAGE, GENERATE, OPERATION, CHECK)
+        private const val FORM_PAGE = DzpzDocuments.FORM_PAGE
+        private const val FILE_DOWNLOAD = "/weaver/weaver.file.FileDownload"
+        // The workflow returns a ticketed loadlink, or the client constructs the file-ID fallback.
+        val readPaths = setOf(FORM_PAGE, FILE_DOWNLOAD, "/weaver/file/download")
     }
 
     private suspend fun post(path: String, form: List<Pair<String, String>>): String =
@@ -64,7 +74,7 @@ internal class TranscriptApiCore(
             add("workflowid" to workflowId.toString())
         }
 
-        val responseBody = post("/api/workflow/reqform/loadForm", body)
+        val responseBody = post(LOAD_FORM, body)
         val json = responseBody.safeParseJsonObject()
 
         val params = json.requireObj("params")
@@ -152,7 +162,7 @@ internal class TranscriptApiCore(
             add("f_weaver_belongto_usertype" to "0")
         }
 
-        val json1 = post("/api/workflow/linkage/reqDataInputResult", body1).safeParseJsonObject()
+        val json1 = post(LINKAGE, body1).safeParseJsonObject()
 
         val assign64 = json1.obj("assignInfo_64")
             ?.obj("changeValue")
@@ -179,7 +189,7 @@ internal class TranscriptApiCore(
             add("f_weaver_belongto_usertype" to "0")
         }
 
-        val json2 = post("/api/workflow/linkage/reqDataInputResult", body2).safeParseJsonObject()
+        val json2 = post(LINKAGE, body2).safeParseJsonObject()
 
         val assign43 = json2.obj("assignInfo_43")
             ?.obj("changeValue")
@@ -213,7 +223,7 @@ internal class TranscriptApiCore(
             add("cjdlx" to typeValue.toString())
         }
 
-        post("/api/xjtuapi/procfiles", body).trim().ifEmpty { error("生成成绩单失败：服务器无响应") }
+        post(GENERATE, body).trim().ifEmpty { error("生成成绩单失败：服务器无响应") }
     }
 
     // ══════════════════════════════════════
@@ -295,7 +305,7 @@ internal class TranscriptApiCore(
             add("wfTestStr" to "")
         }
 
-        val json = post("/api/workflow/reqform/requestOperation", body).safeParseJsonObject()
+        val json = post(OPERATION, body).safeParseJsonObject()
 
         val data = json.obj("data")
             ?: error("提交失败：${json.get("message")?.stringValue ?: "未知错误"}")
@@ -342,7 +352,7 @@ internal class TranscriptApiCore(
             add("sessionkey" to firstResult.sessionKey)
         }
 
-        val loadJson = post("/api/workflow/reqform/loadForm", loadBody).safeParseJsonObject()
+        val loadJson = post(LOAD_FORM, loadBody).safeParseJsonObject()
         val newParams = loadJson.obj("params")
         val newSubmitParams = loadJson.obj("submitParams")
         val newMaindata = loadJson.obj("maindata")
@@ -364,7 +374,7 @@ internal class TranscriptApiCore(
             add("cjdlx" to typeValue.toString())
         }
 
-        val checkResult = post("/api/xjtuapi/checksubmit", checkBody).trim().ifEmpty { "1" }
+        val checkResult = post(CHECK, checkBody).trim().ifEmpty { "1" }
         Log.d(TAG, "reloadAndForward: checksubmit=$checkResult")
 
         // 5c: 读取表单字段值
@@ -485,7 +495,7 @@ internal class TranscriptApiCore(
             add("wfTestStr" to "")
         }
 
-        val submitJson = post("/api/workflow/reqform/requestOperation", submitBody).safeParseJsonObject()
+        val submitJson = post(OPERATION, submitBody).safeParseJsonObject()
 
         val data = submitJson.obj("data")
         if (data == null) {
@@ -546,7 +556,7 @@ internal class TranscriptApiCore(
             add("sessionkey" to secondResult.sessionKey)
         }
 
-        val json = post("/api/workflow/reqform/loadForm", body).safeParseJsonObject()
+        val json = post(LOAD_FORM, body).safeParseJsonObject()
         val maindata = json.obj("maindata")
 
         // 从 field7564 提取下载链接
@@ -577,7 +587,7 @@ internal class TranscriptApiCore(
             val authStr2 = params2?.get("authStr")?.stringValue ?: ""
             val authSig2 = params2?.get("authSignatureStr")?.stringValue ?: ""
             val docName = field7244.obj("specialobj")?.get("name")?.stringValue ?: "成绩单.pdf"
-            val dlUrl = "$BASE/weaver/weaver.file.FileDownload?fileid=$docId&download=1" +
+            val dlUrl = "$BASE$FILE_DOWNLOAD?fileid=$docId&download=1" +
                     "&requestid=${secondResult.requestId}&desrequestid=0" +
                     "&authStr=$authStr2&authSignatureStr=$authSig2" +
                     "&f_weaver_belongto_userid=$userId&f_weaver_belongto_usertype=0&fromrequest=1"
@@ -596,7 +606,7 @@ internal class TranscriptApiCore(
         Log.d(TAG, "downloadPdf: url=${url.redactUrl()}")
         require(url.startsWith("$BASE/")) { "下载链接无效" }
         val request = CasRequest(
-            url, headers = mapOf("Referer" to "$BASE/spa/workflow/static4form/index.html"), transcriptPdf = true,
+            url, headers = mapOf("Referer" to "$BASE$FORM_PAGE"), transcriptPdf = true,
         )
         return exchange(request).casUse { response ->
             if (response.code != 200) error("下载失败：HTTP ${response.code}")

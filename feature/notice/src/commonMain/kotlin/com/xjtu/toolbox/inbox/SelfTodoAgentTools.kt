@@ -3,6 +3,7 @@ package com.xjtu.toolbox.inbox
 import androidx.compose.ui.graphics.toArgb
 import com.xjtu.toolbox.agent.AgentTools
 import com.xjtu.toolbox.agent.ToolReply
+import com.xjtu.toolbox.agent.agentTodoList
 import com.xjtu.toolbox.schedule.CourseColors
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.safeStringOrNull
@@ -127,16 +128,10 @@ object SelfTodoAgentTools : AgentTools {
         if (open.isEmpty()) return ToolReply.empty("todos")
         // 重要程度存在收纳那边（按条目 id），不是任务字段
         val data = InboxStore.load()
-        return buildString {
-            append("待办（${open.size} 条未办，按截止时间排）\n")
-            open.forEach { t ->
-                append("- ${t.title}")
-                SelfTodoRules.dueText(t)?.let { append("｜截止 $it") }
-                InboxRules.importanceLabel(InboxRules.importanceOf(data, SelfTodoRules.inboxId(t.id)))
-                    ?.let { append("｜$it") }
-                if (t.content.isNotBlank()) append("｜备注 ${t.content.take(40)}")
-                append('\n')
-            }
+        return agentTodoList(open) { t ->
+            InboxRules.importanceLabel(InboxRules.importanceOf(data, SelfTodoRules.inboxId(t.id)))
+                ?.let { append("｜$it") }
+            if (t.content.isNotBlank()) append("｜备注 ${t.content.take(40)}")
         }
     }
 

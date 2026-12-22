@@ -34,8 +34,9 @@ open class MobileFeedbackPolls(
     override fun cached(): List<Bulletin> = select(store.peekCached())
 
     override suspend fun refresh(): List<Bulletin>? {
-        val fetched = optional { BulletinApi.fetch(versionName) } ?: return null
-        store.cachedJson = fetched.rawJson
+        val fetched = optional {
+            store.refreshFeed(versionName, versionCode) { BulletinApi.fetch(versionName)?.rawJson }
+        } ?: return null
         val selected = select(fetched.items)
         val ids = selected.map { it.id }
         val live = if (FeedbackApi.isConfigured && ids.isNotEmpty()) {

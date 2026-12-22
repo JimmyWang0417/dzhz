@@ -21,7 +21,7 @@ fun isSafePluginPath(path: String): Boolean {
     return path.split('/').all { it.isNotEmpty() && it != "." && it != ".." }
 }
 
-val ID_PATTERN = Regex("^[a-z][a-z0-9_.]{1,31}$")
+val ID_PATTERN = PLUGIN_ID_PATTERN
 val PAGE_ID_PATTERN = Regex("^[A-Za-z0-9_-]{1,32}$")
 val TOOL_NAME_PATTERN = Regex("^[A-Za-z0-9_-]{1,20}$")
 val HEX_SHA256_PATTERN = Regex("^[0-9a-f]{64}$")

@@ -17,8 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
-import com.xjtu.toolbox.agent.MobileAgentVoice
-import com.xjtu.toolbox.agent.MobilePidaiNavButton
+import com.xjtu.toolbox.agent.*
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.home.BottomBarTabs
 import com.xjtu.toolbox.nav.AppNavigator
@@ -47,6 +46,7 @@ class MobileWindowBindings(
     val online: () -> Boolean?,
     val scheduleKey: Any,
     val voice: MobileAgentVoice,
+    val pokes: PidaiPokeState,
     val holdStart: () -> (() -> Unit)?,
     val overlays: @Composable () -> Unit,
     val sheets: @Composable () -> Unit,
@@ -78,7 +78,10 @@ fun MobileApplication(
     bindBack: ((() -> Boolean)?) -> Unit,
     session: @Composable (SettingsStore, () -> Unit) -> MobileSession,
 ) {
-    val settings = remember { SettingsStore() }
+    val settings = remember {
+        PidaiAppearanceHost.load()
+        SettingsStore()
+    }
     var appearance by remember { mutableIntStateOf(0) }
     val revision = appearance
     val onboarding = remember { FirstRunOnboarding(settings) }
@@ -122,12 +125,12 @@ fun MobileApplication(
             }
             MobileWindow(settings.navBarStyle, settings.reducedEffects) {
                 OverlayHost(
-                    modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface),
+                    modifier = Modifier.fillMaxSize().feedPidaiTouch().background(MiuixTheme.colorScheme.surface),
                     predictiveBack = false,
                 ) {
                     host.overlays()
                     SingleWindowPages(navigator, nav, host, root == home && search.expanded) {
-                        if (!navigator.popBackStack()) mainTabs.select(BottomTab.HOME)
+                        mainTabs.pageBack(navigator::popBackStack)
                     }
                 }
             }
@@ -176,7 +179,7 @@ private fun SingleWindowPages(navigator: AppNavigator, nav: ShellNavState, host:
         else if (tab == null) key(page.target) { render() }
         else savedTabs.SaveableStateProvider(tab.id, render)
     }
-    MobileNavDisplay(stack, back, screenCornerPx = 0f, main = {
+    MobileNavDisplay(stack, back, main = {
         val transition = LocalNavTransitionScope.current
         val visible = remember(transition, stack) {
             PageSignal { stack.size == 1 && transition.relativeDepth <= 0.001f }
@@ -188,6 +191,8 @@ private fun SingleWindowPages(navigator: AppNavigator, nav: ShellNavState, host:
                 toolsSearchBar = host.toolsSearchBar, sheets = host.sheets,
                 onScan = { source -> source.open(AppRoute.QrScan) { host.open(AppRoute.QrScan) } }, onSettings = { host.open(AppRoute.Settings) },
                 barAccessory = { form ->
+                    val appearance = pidaiNavAppearance()
+                    val gaze = rememberPidaiGaze()
                     val diameter = form.mobileOrbDiameter
                     val shown = androidx.compose.animation.core.animateFloatAsState(
                         if (searchingHome) 0f else 1f, label = "orbShown",
@@ -199,7 +204,12 @@ private fun SingleWindowPages(navigator: AppNavigator, nav: ShellNavState, host:
                     }
                     if (searchingHome) Spacer(slot.clearAndSetSemantics {})
                     else MobilePidaiNavButton(
-                        onClick = { host.open(AppRoute.Agent) }, modifier = slot, diameter = diameter,
+                        onClick = { host.pokes.poke(); host.open(AppRoute.Agent) },
+                        modifier = slot.then(gaze.track), diameter = diameter,
+                        selected = nav.target == ShellTarget.App(AppRoute.Agent),
+                        plain = PidaiAppearanceHost.plain, cast = appearance.cast,
+                        shape = appearance.shape, ink = appearance.ink, gaze = gaze.look,
+                        thinking = AgentThinkingHost.isThinking,
                         voicePhase = host.voice.phase, voiceLevel = { host.voice.level },
                         onHoldStart = host.holdStart(), onHoldEnd = host.voice::end,
                     )

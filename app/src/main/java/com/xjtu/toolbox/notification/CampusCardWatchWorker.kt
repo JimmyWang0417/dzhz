@@ -35,7 +35,7 @@ class CampusCardWatchWorker(context: Context, params: WorkerParameters) : Corout
 }
 
 object CampusCardWatchScheduler {
-    private const val UNIQUE = "campus_card_watch"
+    private val UNIQUE = CampusWatch.BALANCE.workName
 
     /**
      * 4 小时一轮、弹性 1 小时：覆盖一日三餐后的余额变动，和课表、作业保持同频；
@@ -50,7 +50,7 @@ object CampusCardWatchScheduler {
         }
 
         val request = PeriodicWorkRequestBuilder<CampusCardWatchWorker>(
-            4, TimeUnit.HOURS,
+            CampusWatch.BALANCE.intervalHours, TimeUnit.HOURS,
             1, TimeUnit.HOURS,
         )
             .setConstraints(

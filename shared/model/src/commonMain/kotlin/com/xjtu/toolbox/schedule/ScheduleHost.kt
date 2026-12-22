@@ -57,6 +57,12 @@ interface AutoDndAccess {
     fun openAccessSettings()
 }
 
+/** 日历详情只暴露打开能力。只能进入主页的宿主不接收日程内容或编号。 */
+sealed interface SystemCalendarOpener {
+    class Exact(val open: (SystemCalendarEvent) -> Boolean) : SystemCalendarOpener
+    class Home(val visit: suspend (requestedAtMs: Long, launchBeforeMs: Long) -> Boolean) : SystemCalendarOpener
+}
+
 /** Both mobile timetables consume the same preferences as the mobile settings screen. */
 interface MobileScheduleHost : ScheduleHost {
     override val attendanceBadgeEnabled get() = com.xjtu.toolbox.settings.SettingsStore().scheduleAttendanceBadge
@@ -131,8 +137,8 @@ interface ScheduleHost {
      */
     fun systemCalendarChanges(): kotlinx.coroutines.flow.Flow<Unit> = kotlinx.coroutines.flow.emptyFlow()
 
-    /** 在系统日历里打开这一条；打不开（或这一端没有系统日历）返回 false。 */
-    fun openSystemCalendar(event: SystemCalendarEvent): Boolean = false
+    /** 不支持打开时不显示详情按钮。与同步写入授权无关。 */
+    val systemCalendarOpener: SystemCalendarOpener? get() = null
 
     /** 日历库有变化、日程页已重读：宿主据此刷新同样显示系统日历的小组件。 */
     fun onSystemCalendarChanged() {}
@@ -161,8 +167,8 @@ interface ScheduleHost {
     /** 课表落地之后要通知的事：首页信号 + 小组件刷新。 */
     fun onScheduleSynced() {}
 
-    /** 把一份文件交给系统（ICS 导出）。 */
-    fun shareFile(content: String, fileName: String, mimeType: String): Boolean = false
+    /** 在页面协程内交给系统（ICS 导出），异步交接前再确认发起账号和学期。 */
+    suspend fun shareFile(content: String, fileName: String, mimeType: String, current: () -> Boolean): Boolean = false
 
     /** 课表变更（调课/停课/换教室）冒一条气泡给用户。 */
     fun postScheduleChange(message: String) {}

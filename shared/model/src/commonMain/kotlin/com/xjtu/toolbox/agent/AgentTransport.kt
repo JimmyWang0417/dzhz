@@ -24,6 +24,8 @@ class AgentStreamResult(
 
 /** 「把一次 chat/completions 请求发出去、按 SSE 增量收回来」这一格缝。 */
 interface AgentTransport {
+    /** A visible-only client must never resubmit a synthetic follow-up. */
+    val allowAutomaticContinuation: Boolean get() = true
 
     suspend fun stream(
         config: AgentConfig,

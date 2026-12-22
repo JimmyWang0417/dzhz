@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
+import com.xjtu.toolbox.nav.PendingBrowserReturn
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -30,6 +31,7 @@ internal sealed interface VenueEvent {
 internal class VenueViewModel(
     /** 本端的取数 + 收藏实现（Android = `AppVenueSource`，Web = `CampusVenueApi`）。 */
     private val source: VenueSource,
+    private val payment: PendingBrowserReturn = PendingBrowserReturn(),
 ) : ViewModel() {
     private val eventChannel = Channel<VenueEvent>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
@@ -71,6 +73,8 @@ internal class VenueViewModel(
     var ordersHasMore by mutableStateOf(false); private set
     var orderActionLoading by mutableStateOf(false); private set
     private var nextOrderPage = 1
+    private var paymentPageLimit = 1
+    private var returningOrderId: String? = null
 
     init {
         loadVenues()
@@ -167,10 +171,13 @@ internal class VenueViewModel(
         slotsJob?.cancel()
         slotsJob = viewModelScope.launch {
             try {
-                availableSlots = source.slots(venueId, date)
+                if (!payment.isCurrent()) return@launch
+                val slots = source.slots(venueId, date)
+                if (isActive && payment.isCurrent()) availableSlots = slots
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (!isActive || !payment.isCurrent()) return@launch
                 if (e is SessionExpiredFailure) send(VenueEvent.AuthExpired)
                 else slotsError = FriendlyError.of(e, "加载时段")
             } finally {
@@ -182,10 +189,10 @@ internal class VenueViewModel(
         }
     }
 
-    /** 下单前先占位（prepareOrder），再拉验证码。 */
+    /** 先固定本次预订的时段，再拉验证码。 */
     fun startBooking() {
         val venue = selectedVenue ?: return
-        if (!source.canBook) return
+        if (!source.canBook || !payment.isCurrent() || bookingInProgress || bookingResult != null) return
         // 已选时段必须都属于当前场馆和日期，否则可能订错天
         val date = selectedDate.toString()
         if (selectedSlots.isEmpty() || selectedSlots.any { it.date != date || it.serviceid != venue.id.toString() }) {
@@ -194,48 +201,39 @@ internal class VenueViewModel(
             return
         }
         showCaptcha = true
-        val token = beginCaptcha()
         pendingOrder = null
-        viewModelScope.launch {
-            try {
-                val order = source.prepareOrder(venue.id, selectedSlots.toList())
-                if (token != captchaToken || !showCaptcha) return@launch
-                pendingOrder = order
-                val data = source.captcha(venue.id)
-                showCaptchaData(data, token)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (token != captchaToken) return@launch
-                if (e is SessionExpiredFailure) {
-                    closeCaptcha(); send(VenueEvent.AuthExpired)
-                } else {
-                    captchaError = FriendlyError.of(e, "获取验证码")
-                }
-            } finally {
-                if (token == captchaToken) captchaLoading = false
-            }
-        }
+        loadCaptcha(venue.id, selectedSlots.toList())
     }
 
     fun reloadCaptcha() {
         val venue = selectedVenue ?: return
+        if (!showCaptcha || pendingOrder == null || bookingSubmitted || !payment.isCurrent()) return
+        loadCaptcha(venue.id)
+    }
+
+    private fun loadCaptcha(venueId: Int, selections: List<AreaSlot>? = null) {
         val token = beginCaptcha()
+        fun current() = token == captchaToken && showCaptcha && payment.isCurrent()
         viewModelScope.launch {
             try {
-                val data = source.captcha(venue.id)
-                showCaptchaData(data, token)
+                if (!current()) return@launch
+                if (selections != null) pendingOrder = source.prepareOrder(venueId, selections)
+                if (!current()) return@launch
+                val data = source.captcha(venueId)
+                if (isActive && current()) captchaData = data
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (token != captchaToken) return@launch
+                if (!isActive || !current()) return@launch
                 if (e is SessionExpiredFailure) {
                     closeCaptcha(); send(VenueEvent.AuthExpired)
                 } else {
                     captchaError = FriendlyError.of(e, "获取验证码")
                 }
             } finally {
-                if (token == captchaToken) captchaLoading = false
+                if (token == captchaToken) {
+                    if (payment.isCurrent()) captchaLoading = false else closeCaptcha()
+                }
             }
         }
     }
@@ -255,24 +253,18 @@ internal class VenueViewModel(
         captchaLoading = false
     }
 
-    /** 验证码图到了：画出来等用户手动拖。 */
-    private fun showCaptchaData(data: CaptchaData, token: Int) {
-        if (token != captchaToken || !showCaptcha) return
-        captchaData = data
-        captchaNotice = null
-    }
-
     fun submitBooking(slider: SliderResult) {
         val order = pendingOrder ?: return
         val captcha = captchaData ?: return
         val venue = selectedVenue ?: return
-        if (bookingInProgress) return
+        if (!payment.isCurrent() || !showCaptcha || bookingInProgress || bookingSubmitted) return
         captchaToken++
         captchaLoading = false
         bookingInProgress = true
         bookingSubmitted = true
         viewModelScope.launch {
-            bookingResult = try {
+            val result = try {
+                if (!payment.isCurrent()) return@launch
                 source.submitBooking(
                     serviceId = venue.id,
                     pendingOrder = order,
@@ -283,28 +275,53 @@ internal class VenueViewModel(
                 throw e
             } catch (e: Exception) {
                 // 请求发出去之后断了（超时等）：单可能已经下成，不能只说「失败」让人再订一单（#1028）
-                BookingResult(false, message = FriendlyError.of(e, "预订") + "。可能已经下单成功，请先到「我的订单」确认")
+                BookingResult.unknown(FriendlyError.of(e, "预订"))
             } finally {
                 bookingInProgress = false
             }
+            if (!isActive || !payment.isCurrent()) return@launch
+            bookingResult = result
             showCaptcha = false
             // 订成了、或结果说不准，都把「我的订单」拉一遍：切过去就能看到实际有没有这一单
             loadOrders(reset = true)
         }
     }
 
-    /** 关掉结果弹窗；[refresh] 为 true 时清掉已选时段并重拉（预订成功后时段已被占）。 */
-    fun dismissResult(refresh: Boolean) {
-        val success = bookingResult?.success == true
+    /** 已成单或可能已成单时重新查库存，不能保留原选择直接再订。 */
+    fun dismissResult() {
+        val result = bookingResult ?: return
         bookingResult = null
-        if (refresh && success) {
+        if ((result.success || result.outcomeUnknown) && payment.isCurrent()) {
             selectedSlots = emptySet()
             loadSlots()
         }
     }
 
+    fun beginPayment(orderId: String): Boolean {
+        if (!source.canBook || orderActionLoading) return false
+        val result = bookingResult
+        val payable = if (result != null) {
+            result.success && result.price > 0 && result.orderId == orderId
+        } else {
+            orders.any { it.orderId == orderId && it.canPay }
+        }
+        if (!payable || !payment.mark(orderId)) return false
+        // 网页打开期间可能已有一次后台刷新在途，以点击时已加载的范围为准。
+        paymentPageLimit = if (result == null) (nextOrderPage - 1).coerceAtLeast(1) else 1
+        if (result != null) dismissResult()
+        return true
+    }
+
+    fun refreshAfterPayment(visible: Boolean, resumed: Boolean) {
+        returningOrderId = payment.take(visible, resumed) ?: return
+        // 网页里也可能取消支付。清除旧操作入口，仅从服务器读回实际状态。
+        orders = emptyList()
+        loadOrders(reset = true)
+    }
+
     /** 订单：[reset] 为 true 拉第一页，保留旧列表让刷新时页面仍可操作。 */
     fun loadOrders(reset: Boolean = true) {
+        if (!payment.isCurrent()) return
         if (ordersLoading || ordersLoadingMore) {
             // 正在拉的那一页可能是下单前发出的：记一笔，拉完再刷一次，新单不会漏
             if (reset) ordersStale = true
@@ -312,22 +329,38 @@ internal class VenueViewModel(
         }
         if (!reset && !ordersHasMore) return
         val page = if (reset) 1 else nextOrderPage
-        if (reset) { ordersLoading = true; nextOrderPage = 1; ordersHasMore = false } else ordersLoadingMore = true
+        if (reset) { ordersLoading = true; ordersHasMore = false } else ordersLoadingMore = true
         ordersError = null
         viewModelScope.launch {
             try {
-                val result = source.orders(page = page, pageSize = 20)
-                orders = if (reset) result.orders else (orders + result.orders).distinctBy { it.orderId }
+                if (!payment.isCurrent()) return@launch
+                val target = returningOrderId.takeIf { reset }
+                var result = source.orders(page = page, pageSize = 20)
+                if (!isActive || !payment.isCurrent() || ordersStale) return@launch
+                val rows = result.orders.toMutableList()
+                // 支付返回时原订单可能在第二页以后。按页回查，途中不发布可再次操作的旧状态。
+                var requested = page
+                while (target != null && result.hasMore && result.page == requested &&
+                    requested < paymentPageLimit && result.orders.none { it.orderId == target }
+                ) {
+                    requested++
+                    result = source.orders(page = requested, pageSize = 20)
+                    if (!isActive || !payment.isCurrent() || ordersStale) return@launch
+                    rows.addAll(result.orders)
+                }
+                orders = (if (reset) rows else orders + rows).distinctBy { it.orderId }
                 nextOrderPage = result.page + 1
                 ordersHasMore = result.hasMore
+                if (reset) returningOrderId = null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (!isActive || !payment.isCurrent() || ordersStale) return@launch
                 if (e is SessionExpiredFailure) send(VenueEvent.AuthExpired)
                 else ordersError = FriendlyError.of(e, "加载订单")
             } finally {
                 if (reset) ordersLoading = false else ordersLoadingMore = false
-                if (ordersStale) {
+                if (ordersStale && isActive) {
                     ordersStale = false
                     loadOrders(reset = true)
                 }
@@ -342,19 +375,25 @@ internal class VenueViewModel(
 
     fun cancelOrder(order: OrderInfo) {
         // 只读端屏上不画「取消订单」（[VenueSource.canCancel] = false），这里再兜一层
-        if (!source.canCancel) return
+        if (!source.canCancel || !payment.isCurrent() || !order.canCancel || order !in orders) return
         // 订单已到起效时间不再允许取消（屏上也不画入口）
         if (order.hasStarted(com.xjtu.toolbox.util.nowOnCampus())) return
         if (orderActionLoading) return
         orderActionLoading = true
         viewModelScope.launch {
             try {
+                if (!payment.isCurrent() || order !in orders) return@launch
                 val result = source.cancelOrder(order.orderId)
+                if (!isActive || !payment.isCurrent()) return@launch
                 send(VenueEvent.Message(result.message))
-                if (result.success) loadOrders(reset = true)
+                if (result.success) {
+                    orders = orders.filterNot { it.orderId == order.orderId }
+                    loadOrders(reset = true)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (!isActive || !payment.isCurrent()) return@launch
                 if (e is SessionExpiredFailure) send(VenueEvent.AuthExpired)
                 else send(VenueEvent.Message(FriendlyError.of(e, "取消订单")))
             } finally {

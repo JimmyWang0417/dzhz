@@ -67,7 +67,7 @@ internal class HarmonyLmsFiles(
         if (url.isNullOrBlank()) return LmsDownloadResult.Failed
         return try {
             val name = safeDocumentName(job.name)
-            withStagedExport(write = { sink ->
+            val result = withStagedExport(write = { sink ->
                 requireCurrent()
                 accounts.withAccount(epoch) {
                     it.saveLmsAttachment(url, job.name, job.mimeType, campusPublicClient, sink)
@@ -77,21 +77,20 @@ internal class HarmonyLmsFiles(
                     accounts.withIdentityLock { if (current()) enqueue() }
                 })
                 requireCurrent()
-                if (uri.isEmpty()) throw CancellationException("保存已取消")
                 withContext(Dispatchers.IO) {
-                    files.record(DownloadedFile(
+                    files.recordLmsExport(DownloadedFile(
                         name = name,
                         mimeType = attachment.mime,
                         uri = uri,
                         savedAt = Clock.System.now().toEpochMilliseconds(),
                         category = DownloadedFile.CATEGORY_LMS,
                         size = attachment.size,
-                        lmsUploadName = job.name.takeIf { it != name },
+                        lmsUploadName = job.originalUploadName(name),
                     ), ::current)
                 }
             }
             requireCurrent()
-            LmsDownloadResult.Ok
+            result
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (error: CampusHttpError) {

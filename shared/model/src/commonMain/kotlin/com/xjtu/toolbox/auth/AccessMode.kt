@@ -14,3 +14,7 @@ enum class AccessMode(val key: String) {
     NORMAL("normal"),
     WEBVPN("webvpn"),
 }
+
+/** A direct-only site participates in network selection only after the global opt-in. */
+fun followsCampusNetwork(mustUseWebVpn: Boolean, allSitesViaWebVpn: Boolean): Boolean =
+    mustUseWebVpn || allSitesViaWebVpn

@@ -35,6 +35,9 @@ class Handler(BaseHTTPRequestHandler):
             "cipher": self.connection.cipher()[0] if tls else None,
             "session_resumed": self.connection.session_reused if tls else False,
             "bytes": len(body),
+            "mode": mode,
+            "accept": self.headers.get("Accept"),
+            "accept_encoding": self.headers.get("Accept-Encoding"),
         }
         self.send_response(200)
         self.send_header("Content-Type", "application/octet-stream")

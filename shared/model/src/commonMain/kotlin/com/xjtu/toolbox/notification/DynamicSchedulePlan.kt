@@ -4,6 +4,7 @@ import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.TermWeeks
 import com.xjtu.toolbox.schedule.XjtuTime
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.minuteOfDayText
 import kotlinx.datetime.DateTimeUnit
@@ -24,7 +25,7 @@ data class DynamicScheduleItem(
     val startMinute: Int,
     val endMinute: Int,
 ) {
-    val isAgenda: Boolean get() = course.courseType == "日程" && course.isUserCreated
+    val isAgenda: Boolean get() = course.isAgenda
 }
 
 data class DynamicSchedulePlan(
@@ -99,6 +100,9 @@ data class DynamicScheduleNotice(
     val targetAt: Long,
     val expiresAt: Long,
     val courseCountdown: Boolean = false,
+    /** Text shown by a native timer capsule when its first countdown reaches zero. */
+    val countdownPresetTitle: String? = null,
+    val countdownPresetContent: String? = null,
 )
 
 fun DynamicSchedulePlan.noticeAt(nowMs: Long, walkHint: String? = null): DynamicScheduleNotice? {
@@ -109,14 +113,18 @@ fun DynamicSchedulePlan.noticeAt(nowMs: Long, walkHint: String? = null): Dynamic
     val time = "${minuteOfDayText(item.startMinute)}–${minuteOfDayText(item.endMinute)}"
     val detail = walkHint ?: listOf(time, item.course.location.takeIf { it.isNotBlank() }).filterNotNull().joinToString(" · ")
     val left = "今日剩余 $coursesLeft 项课程 · $agendasLeft 项日程"
+    val courseCountdown = !item.isAgenda
+    val hasNextPhase = courseCountdown && !ongoing
     return DynamicScheduleNotice(
         title = "$state$kind · ${item.course.courseName}",
         detail = detail,
         expandedText = "$detail\n$left",
         countdownLabel = if (ongoing) "距结束" else "距开始",
         targetAt = if (ongoing) item.endAt else item.startAt,
-        expiresAt = nextRefreshAt,
-        courseCountdown = !item.isAgenda,
+        expiresAt = if (courseCountdown) item.endAt else nextRefreshAt,
+        courseCountdown = courseCountdown,
+        countdownPresetTitle = if (hasNextPhase) "课程进行中" else null,
+        countdownPresetContent = if (hasNextPhase) "距结束" else null,
     )
 }
 
@@ -140,17 +148,10 @@ class DynamicSchedulePreferences {
         set(value) = store.putBoolean(WALK_HINT_KEY, value)
 }
 
-/** Only ordinary bulletin pushes opt into this policy. Never change a system-wide setting.
- * A cached booking is evidence for a limited time, never an indefinite mute. */
-fun silenceBulletin(
-    important: Boolean,
-    nowMs: Long,
-    items: List<DynamicScheduleItem>,
-    booking: com.xjtu.toolbox.library.LibrarySeatFact?,
-    seatedAtDesk: Boolean = false,
-): Boolean {
-    if (important) return false
-    if (items.any { !it.isAgenda && nowMs >= it.startAt && nowMs < it.endAt }) return true
-    return booking != null && booking.active && booking.at in (nowMs - 30 * 60_000L)..nowMs &&
-        com.xjtu.toolbox.library.isSeatedInside(booking.status, seatedAtDesk)
+class BulletinQuietPreferences {
+    private val store = keyValueStore("bulletin_quiet")
+
+    var enabled: Boolean
+        get() = store.withFreshSnapshot { store.getBoolean("enabled", false) }
+        set(value) = store.withFreshSnapshot { store.putBoolean("enabled", value) }
 }

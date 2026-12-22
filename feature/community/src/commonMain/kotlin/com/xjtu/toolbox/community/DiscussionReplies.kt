@@ -111,7 +111,7 @@ fun DiscussionReplies(
                 onClick = state::expand,
             )
             full && connection.loading -> ReplyExpansionAction("正在加载", loading = true, onClick = {})
-            full && connection.failed -> ReplyExpansionAction("加载失败，点此重试", retry = true, onClick = { loader.fetch(!connection.loaded) })
+            full && connection.failed -> ReplyExpansionAction("加载失败，点此重试", retry = true, onClick = loader::retry)
             full && connection.cursor != null -> ReplyExpansionAction("继续展开", onClick = { loader.fetch(false) })
             full && total > preview.size -> ReplyExpansionAction("收起", collapse = true, onClick = { state.full = false })
         }

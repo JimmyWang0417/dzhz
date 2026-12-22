@@ -4,6 +4,32 @@ import com.xjtu.toolbox.util.redactUrl
 import com.xjtu.toolbox.platform.Log
 import kotlinx.coroutines.CancellationException
 
+/** 场馆业务只从这里选择请求目标。网页登录落点不具备业务提交能力。 */
+internal enum class VenueEndpoint(val path: String, val post: Boolean = false) {
+    PRODUCTS("/web/product/productData.html"),
+    AVAILABLE("/web/product/findOkArea.html"),
+    OCCUPIED("/web/product/findLockArea.html"),
+    ORDERS("/web/yyuser/searchorder.html"),
+    CAPTCHA("/gen"),
+    BOOK("/web/order/tobook.html", true),
+    CANCEL("/web/order/delorder.html", true);
+
+    val url = VenueBrowserLinks.BASE + path
+
+    companion object {
+        /** 只有已声明的查询能在重新认证后重发。下单和取消的结果不确定时不能再提交。 */
+        fun canReplay(request: CasRequest): Boolean {
+            if (request.form != null || request.json != null) return false
+            val target = request.url.substringBefore('?')
+            return entries.any { !it.post && it.url == target }
+        }
+
+        const val PAGE_SIZE = 8
+        fun products(page: Int) = "${PRODUCTS.url}?page=$page&rows=$PAGE_SIZE&merccode=100001&remark=defaultProList"
+        fun accepts(path: String, post: Boolean) = entries.any { it.path == path && it.post == post }
+    }
+}
+
 /**
  * 体育场馆预订系统登录（202.117.17.144:8080）。
  *
@@ -41,23 +67,18 @@ class VenueLogin internal constructor(
         private const val TAG = "VenueLogin"
 
         /** 业务基址。所有接口都在 `/web/` 下。 */
-        const val BASE_URL = "http://202.117.17.144:8080"
+        const val BASE_URL = VenueBrowserLinks.BASE
 
         /**
          * 支付页与业务接口使用同一部署，且要求浏览器自身的会话，
          * 不能把 App 内的 cookie 拼进 URL。
          */
-        const val PAY_BASE_URL = "$BASE_URL/web"
+        const val PAY_BASE_URL = VenueBrowserLinks.WEB
 
-        const val VENUE_OAUTH_URL =
-            "https://org.xjtu.edu.cn/openplatform/oauth/authorize?" +
-                "responseType=code&scope=user_info&appId=1659&state=1&" +
-                "redirectUri=http://202.117.17.144:8080/web/cas/oauth2url.html"
+        const val VENUE_OAUTH_URL = VenueBrowserLinks.LOGIN
 
         /** 探活接口。返回 JSON 数组即认为会话有效。 */
-        private const val PROBE_URL =
-            "$BASE_URL/web/product/productData.html" +
-                "?page=1&rows=8&merccode=100001&remark=defaultProList"
+        private val PROBE_URL = VenueEndpoint.products(1)
     }
 
     override fun postLogin(response: CasResponse) {
@@ -65,7 +86,7 @@ class VenueLogin internal constructor(
 
         // 首页里带 userno 才算真拿到身份；只看落点 URL 不够，未登录时同样会停在站内
         var sessionValid = try {
-            client.casCall(CasRequest("$BASE_URL/web/index.html")).casUse { it.casText() }.hasUserNo()
+            client.casCall(CasRequest(VenueBrowserLinks.HOME)).casUse { it.casText() }.hasUserNo()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -80,7 +101,7 @@ class VenueLogin internal constructor(
     }
 
     private fun validateLogin(): Boolean = try {
-        client.casCall(CasRequest(PROBE_URL, mapOf("Referer" to "$BASE_URL/web/index.html"))).casUse { resp ->
+        client.casCall(CasRequest(PROBE_URL, mapOf("Referer" to VenueBrowserLinks.HOME))).casUse { resp ->
             val body = resp.casText()
             // 未登录时这里会返回登录跳转页而非 JSON 数组
             resp.code == 200 && body.trimStart().startsWith("[") && body.trimStart() != "[]"

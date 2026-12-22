@@ -31,6 +31,7 @@ enum class CalendarReadPermission { GRANTED, DENIED, OPEN_SETTINGS }
 /** System access on hosts where listing other calendars requires a separate permission. */
 interface CalendarReadHost {
     val preferences: SystemCalendarPreferences
+    val supportsAgentCalendar: Boolean get() = false
     suspend fun hasReadPermission(): Boolean
     suspend fun requestRead(): CalendarReadPermission
     suspend fun requestAdditionalCalendars(): Boolean
@@ -65,7 +66,8 @@ fun SystemCalendarReadPreferences(host: CalendarReadHost) {
         },
         openAppSettings = host::openAppSettings,
         showWidgetPreference = true,
-        showAgentPreference = false,
+        showAgentPreference = host.supportsAgentCalendar,
+        reviewAgentResults = host.supportsAgentCalendar,
         requestAdditionalCalendars = host::requestAdditionalCalendars,
     )
 }
@@ -82,6 +84,7 @@ fun SystemCalendarPreferencesContent(
     showAgentPreference: Boolean,
     // A platform that needs broader permission lists external calendars only after explicit opt-in.
     requestAdditionalCalendars: (suspend () -> Boolean)? = null,
+    reviewAgentResults: Boolean = false,
 ) {
     var granted by remember(preferences) { mutableStateOf(initialPermission) }
     var enabled by remember(preferences) { mutableStateOf(preferences.enabled) }
@@ -176,7 +179,9 @@ fun SystemCalendarPreferencesContent(
         if (enabled && granted && showAgentPreference) {
             SwitchPreference(
                 title = "让小岱读系统日历",
-                summary = "问小岱课表时，当天或本周的系统日程会一起发给你配置的模型服务",
+                summary = if (reviewAgentResults) {
+                    "按天或按周查课表时，附上所选日程的标题、时间和地点。每次确认后才发给你配置的模型。"
+                } else "问小岱课表时，当天或本周的系统日程会一起发给你配置的模型服务",
                 checked = agent,
                 startAction = { SettingsIcon(Icons.Default.SmartToy, SettingsColors.Blue) },
                 onCheckedChange = {

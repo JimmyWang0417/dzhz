@@ -12,6 +12,15 @@ import kotlin.test.assertTrue
 import kotlinx.datetime.LocalDate
 
 class AgentForwardTest {
+    @Test fun visibleQuestionContainsOneEditableLinkWithoutHiddenContext() {
+        val link = "https://example.invalid/post"
+        assertEquals("帮我看看这个网页：通知\n$link", AgentForward.webPageQuestion("通知", link, true))
+        for (title in listOf("", " ", link)) {
+            assertEquals("帮我看看这个网页：$link", AgentForward.webPageQuestion(title, link, true))
+        }
+        assertEquals("帮我看看这个网页：通知", AgentForward.webPage("通知", link, "正文").text)
+    }
+
     private fun notice(title: String, tags: List<String> = emptyList()) = Notification(
         title = title, link = "https://example.invalid/$title", source = NotificationSource.JWC, tags = tags,
         date = LocalDate(2026, 11, 4),

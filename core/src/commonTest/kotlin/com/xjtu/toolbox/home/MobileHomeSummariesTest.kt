@@ -40,6 +40,24 @@ class MobileHomeSummariesTest {
         assertNull(MobileHomeSummaries.coupons(cache).entry())
     }
 
+    @Test fun nextBusExpiresWhileDirectoryAndReportRemainAvailable() {
+        val cache = cache("public_cards")
+        MobileHomeSummaries.push(cache, AppRoute.CampusBus, "09:30", "余 2 座")
+        MobileHomeSummaries.push(cache, AppRoute.YellowPage, "12 个机构")
+        MobileHomeSummaries.push(cache, AppRoute.TermReport, "已就绪")
+        val initial = MobileHomeSummaries.collect(cache)
+        assertEquals(HomeStat("09:30", "余 2 座"), initial[AppRoute.CampusBus.id])
+        now += PublicHomeCards.BUS_MS + 1
+        val later = MobileHomeSummaries.collect(cache)
+        assertNull(later[AppRoute.CampusBus.id])
+        assertEquals("12 个机构", later[AppRoute.YellowPage.id]?.value)
+        assertEquals("已就绪", later[AppRoute.TermReport.id]?.value)
+        now += MobileHomeSummaries.PUSHED_TTL_MS
+        val expired = MobileHomeSummaries.collect(cache)
+        assertNull(expired[AppRoute.YellowPage.id])
+        assertNull(expired[AppRoute.TermReport.id])
+    }
+
     @Test fun corruptDataDoesNotReplaceOtherRoutes() {
         val cache = cache("malformed")
         cache.writeJson("home_stat_coupon", "{")

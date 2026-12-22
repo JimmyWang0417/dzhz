@@ -1,11 +1,13 @@
 package com.xjtu.toolbox.zyxf
 
+import com.xjtu.toolbox.browser.browserDownloadFileName
+import com.xjtu.toolbox.browser.isBrowserOneShotDownload
+import com.xjtu.toolbox.util.safeDocumentName
 import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.platform.Log
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.OutputStream
-import java.net.URLDecoder
 import java.util.concurrent.TimeUnit
 
 /** 下载落点：各端把一个流存成文件并登记（手机进公共 Downloads 与下载记录，桌面进 `~/Downloads`）。 */
@@ -95,9 +97,9 @@ object ZyxfDownloader {
                     .orEmpty()
 
                 val name = if (trustFallbackName && fallbackName.isNotBlank()) {
-                    fallbackName.sanitized()
+                    safeDocumentName(fallbackName)
                 } else {
-                    fileNameOf(disposition, url, fallbackName)
+                    browserDownloadFileName(disposition, url, fallbackName.ifBlank { "download_${System.currentTimeMillis()}" }, mime)
                 }
                 val source = resp.body?.source() ?: return null
                 // 只窥探开头判 HTML，正文边收边写：整包 bytes() 遇到大文件会 OOM。
@@ -118,64 +120,7 @@ object ZyxfDownloader {
             null
         }
     }
-
-    /**
-     * 定文件名，优先级：`Content-Disposition` → URL 末段 → 调用方兜底。
-     *
-     * `filename*=UTF-8''%E4%B8%AD%E6%96%87.pdf`（RFC 5987）要先解百分号编码，
-     * 否则中文名会存成一串 %E4%B8%AD。
-     */
-    private fun fileNameOf(disposition: String?, url: String, fallback: String): String {
-        disposition?.let { d ->
-            Regex("""filename\*\s*=\s*UTF-8''([^;]+)""", RegexOption.IGNORE_CASE)
-                .find(d)?.groupValues?.get(1)?.let { raw ->
-                    runCatching { URLDecoder.decode(raw.trim(), "UTF-8") }
-                        .getOrNull()?.takeIf { it.isNotBlank() }?.let { return it.sanitized() }
-                }
-            Regex("""filename\s*=\s*"?([^";]+)"?""", RegexOption.IGNORE_CASE)
-                .find(d)?.groupValues?.get(1)?.trim()
-                ?.takeIf { it.isNotBlank() }?.let { return it.repairEncoding().sanitized() }
-        }
-        url.substringAfterLast('/').substringBefore('?')
-            .takeIf { it.isNotBlank() }
-            ?.let { raw ->
-                val decoded = runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
-                return decoded.sanitized()
-            }
-        return fallback.ifBlank { "download_${System.currentTimeMillis()}" }.sanitized()
-    }
-
-    /**
-     * 修复响应头里的中文名。
-     *
-     * HTTP 头按规范是 ISO-8859-1，服务端直接塞 UTF-8 字节时，解析方会逐字节当 latin-1
-     * 解出来，于是「第二章」变成「ç¬¬äºç« 」。把字符按 latin-1 写回字节再按 UTF-8 读，
-     * 就能还原。顺带处理百分号编码。
-     *
-     * 只在"还原后确实是合法 UTF-8 且含非 ASCII"时才采用——否则本来就正常的
-     * 纯英文名会被这一步改坏。
-     */
-    private fun String.repairEncoding(): String {
-        val percentDecoded = if ('%' in this) {
-            runCatching { URLDecoder.decode(this, "UTF-8") }.getOrDefault(this)
-        } else {
-            this
-        }
-        if (percentDecoded.none { it.code in 0x80..0xFF }) return percentDecoded
-        val bytes = percentDecoded.map { it.code.toByte() }.toByteArray()
-        val utf8 = runCatching { bytes.toString(Charsets.UTF_8) }.getOrNull() ?: return percentDecoded
-        // 解码失败时 UTF-8 会填充 U+FFFD；出现它就说明原文不是被误读的 UTF-8。
-        return if ('\uFFFD' in utf8) percentDecoded else utf8
-    }
-
-    private fun String.sanitized(): String =
-        replace(Regex("""[\\/:*?"<>|]"""), "_").trim().ifBlank { "download" }
 }
 
-/** 教务处 CMS：验证码通过后会给 download.jsp 加上一次性 codeValue。 */
-fun isCmsOneShotDownload(url: String): Boolean {
-    val query = url.substringAfter('?', "").lowercase()
-    if ("codevalue=" !in query) return false
-    val path = url.substringBefore('?').lowercase()
-    return "download.jsp" in path || "downloadattach" in query
-}
+/** 保留资料站原调用入口，与两端浏览器使用同一判断。 */
+fun isCmsOneShotDownload(url: String): Boolean = isBrowserOneShotDownload(url)

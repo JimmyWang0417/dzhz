@@ -75,6 +75,11 @@ interface AgentHost {
     /** 这一端的「发一次请求」：`:app` 与桌面都交 `:data` 的 `SseAgentTransport`。 */
     fun transport(): AgentTransport = AgentTransport.None
 
+    /** Only user-initiated turns may use this transport. Background insights use transport(). */
+    val visibleChatTransport: AgentTransport? get() = null
+    /** Read-only sources for visible conversations. Results require per-request review. */
+    val academicQueries: AcademicQueries? get() = null
+
     // ── 1b. 登录态那几件 ──────────────────────────────────
 
     /** 当前账号 id（`:app` = `AppLoginState.accountId`）。 */
@@ -145,6 +150,7 @@ interface AgentHost {
     fun deleteImageFiles(paths: List<String>): Unit = Unit
 
     fun sharedMaterials(): AgentShareStore? = null
+    val acceptsSharedImages: Boolean get() = true
     fun copySharedImages(paths: List<String>): List<String> = emptyList()
 
     /** 读工具落下的平面图缓存（图书馆座位卡的底图，`:app` = `cacheDir/library_plan/<name>`）。 */

@@ -7,6 +7,7 @@
 ```
 <archive>/                      # 目录即存档，zip 只是传输形态
   manifest.json
+  optional/appearance.json      # 可选的外观偏好，仅补缺项
   global/                       # 无账号后缀的 store
     stores/<store>.json
     files/<相对路径>
@@ -26,7 +27,7 @@
 | `format` | 固定 `xjtu-toolbox-archive` |
 | `version` | 当前为 `1`；不认识就报错，端内不做任何改动 |
 | `createdAt` | ISO-8601 带时区 |
-| `createdBy` | `android` / `desktop-linux` / `desktop-windows` / `desktop-macos` / `web` / `serve` |
+| `createdBy` | `android` / `harmony` / `desktop-linux` / `desktop-windows` / `desktop-macos` / `web` / `serve` |
 | `appVersion` | 导出端的版本文本 |
 | `noAccount` | 可缺省；无账号概念的端导出时为 `true` |
 | `accounts[]` | `{accountId, suffix, accountType, lastUsedAt}` |
@@ -55,6 +56,12 @@
 - `at` 可选，UTC epoch 毫秒，表示最近一次写入。桌面 / Web 的旁挂键 `<key>#written_at` 在存档里一律折进 `at`，不作为独立键出现。
 - 输出必须字节稳定：`keys` 按 key 码点升序，`set` 去重升序；注入固定时钟后两次导出字节相同。
 - `store`、`suffix` 字段与文件路径一致。
+
+## `optional/appearance.json`
+
+鸿蒙的偏好导出只含部分显示设置。如果将这些键声明为完整的 `global/stores/app_settings.json`，旧版镜像导入会删除未列出的本机设置。因此这里使用独立的可选路径，沿用 v1 的类型编码（`store=app_settings`，空后缀），不列入清单的 `stores` 和 `files`。只枚举标准路径的旧读取端会跳过该文件。
+
+共享导入器在合并、镜像两种模式下都只补缺项。导入前校验设置名、值类型、配色组合和本机冲突。若同一存档另有完整的应用设置记录，或预览之后出现与待补设置冲突的本机编辑，应停止并重新预览。可选文件不恢复账号、协议、网络模式、任意文本、图片或依赖账号身份的页面顺序。完整存档仍按原标准路径处理。
 
 ## `files/**`
 

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.auth.AccountSwitchedException
+import com.xjtu.toolbox.platform.keyValueStore
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -8,6 +9,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MobileScheduleRouterTest {
+    @Test fun boundChangeNotesNeverUseAnAmbiguousLegacyAccountName() {
+        val known = keyValueStore("schedule_changes_fixtureAgent123")
+        val ambiguous = keyValueStore("schedule_changes_fixture_Agent123")
+        val sample = """[{"courseName":"合成调课","kind":"ADDED"}]"""
+        try {
+            known.putString(term, sample)
+            ambiguous.putString(term, sample)
+            assertEquals("合成调课", MobileScheduleRouter.changeEvents(term, "fixtureAgent123").single().courseName)
+            assertTrue(MobileScheduleRouter.changeEvents(term, "fixture-Agent123").isEmpty())
+            assertTrue(MobileScheduleRouter.changeEvents(term, "fixture_Agent123").isEmpty())
+        } finally {
+            known.remove(term)
+            ambiguous.remove(term)
+        }
+    }
+
     private val term = "2026-2027-1"
     private var reads = 0
     private val jwxt = Proxy.newProxyInstance(
@@ -29,6 +46,26 @@ class MobileScheduleRouterTest {
         override suspend fun classroom(term: String, userInitiated: Boolean): List<CourseItem> {
             load(userInitiated)
             return emptyList()
+        }
+    }
+
+    @Test fun backgroundFetchUsesBoundOwnersSourceWithoutPublishing() = runBlocking {
+        val owner = "fixtureScheduleReminder123"
+        val prefs = keyValueStore("schedule_source_$owner")
+        suspend fun fetch() = MobileScheduleRouter.fetch(
+            jwxt, term, alternatives { error("offline") }, false, { error("read-only") },
+            ScheduleSource.JS, readOnlyOwner = owner,
+        )
+        try {
+            prefs.putString("served", ScheduleSource.JS.key)
+            assertTrue(runCatching { fetch() }.exceptionOrNull() is kotlinx.io.IOException)
+            assertEquals(0, reads)
+            prefs.putString("served", ScheduleSource.ATTENDANCE.key)
+            assertEquals("jwxt", fetch().sourceKey)
+            assertEquals(1, reads)
+            assertEquals(ScheduleSource.ATTENDANCE.key, prefs.getString("served"))
+        } finally {
+            prefs.remove("served")
         }
     }
 

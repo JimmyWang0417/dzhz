@@ -67,6 +67,7 @@ import com.xjtu.toolbox.schedule.SchoolCourseScreen
 import com.xjtu.toolbox.schedule.SchoolCourseSource
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.tips.TipsScreen
+import com.xjtu.toolbox.bulletin.BulletinHistorySource
 import com.xjtu.toolbox.venue.MobileVenuePage
 import com.xjtu.toolbox.venue.VenueSource
 import com.xjtu.toolbox.webvpn.WebVpnCodec
@@ -171,7 +172,7 @@ enum class MobileCampusPage(val route: AppRoute) {
         locate: suspend (Int) -> Pair<Double, Double>?,
         checkins: @Composable () -> IclassfaceSource?,
         venue: @Composable () -> VenueSource?,
-        venueUrl: (String) -> String,
+        openVenueOrder: (AppRoute.Browser) -> Unit,
         scores: @Composable () -> MobileScores,
         transcript: @Composable () -> TranscriptSource?,
         saveTranscript: @Composable () -> TranscriptSaveSink,
@@ -179,10 +180,13 @@ enum class MobileCampusPage(val route: AppRoute) {
         coupon: @Composable () -> CouponSource?,
         couponSummary: @Composable () -> CouponPageSummary,
         openCertificateLink: (AppRoute.Browser) -> Unit,
+        openSchoolSession: ((AppRoute.Browser) -> Unit)? = null,
         vpn: WebVpnCodec,
         openVpn: (String) -> Unit,
         tipRoutes: () -> Set<String>? = { null },
         demoOpenUrl: ((String) -> Unit)? = null,
+        bulletinHistory: BulletinHistorySource? = null,
+        openPublicCertificate: ((String) -> Unit)? = null,
     ) {
         when (this) {
             STUDENT -> {
@@ -243,12 +247,15 @@ enum class MobileCampusPage(val route: AppRoute) {
                 MobileJudgeScreen(data.source, data.account, data.cache, onBack, data.publishIfCurrent)
             }
             ACTIVITIES -> WithSource(activitySite(), onBack) { site ->
-                SsActivityScreen(site, onBack, onOpenWeb = { onNavigate(AppRoute.Browser(it)) }, locate = locate)
+                SsActivityScreen(
+                    site, onBack, onOpenWeb = { onNavigate(AppRoute.Browser(it)) }, locate = locate,
+                    onSchoolSessionLink = { (openSchoolSession ?: onNavigate)(AppRoute.Browser(it)) },
+                )
             }
             CHECKINS -> WithSource(checkins(), onBack) { IclassfaceScreen(it, onBack) }
             VENUE -> WithSource(venue(), onBack) { source ->
                 MobileVenuePage(source, onBack) { url, then ->
-                    onNavigate(AppRoute.Browser(venueUrl(url), venueUrl(then)))
+                    openVenueOrder(AppRoute.Browser(url, then))
                 }
             }
             SCORES -> {
@@ -275,11 +282,12 @@ enum class MobileCampusPage(val route: AppRoute) {
                 SchoolCourseScreen(source, onBack)
             }
             CALENDAR -> SchoolCalendarScreen(calendar(), onBack, calendarImage)
-            CERTIFICATES -> CertificatesScreen(certificateAccount(), onBack) { target ->
-                // Only the static links in this directory get the dedicated browser policy.
-                if (target is AppRoute.Browser) openCertificateLink(target) else onNavigate(target)
+            CERTIFICATES -> CertificatesScreen(
+                certificateAccount(), onBack, onOpenExternal = openPublicCertificate.takeIf { demoOpenUrl == null },
+            ) { target ->
+                openCertificateTarget(target, onNavigate, openSchoolSession, openCertificateLink)
             }
-            TIPS -> TipsScreen(onBack, onNavigate, openableRouteIds = tipRoutes())
+            TIPS -> TipsScreen(onBack, onNavigate, openableRouteIds = tipRoutes(), history = bulletinHistory)
             VPN -> WebVpnConverterScreen(
                 codec = vpn, onBack = onBack, onOpenWithWebVpn = openVpn,
                 onOpenApply = { onNavigate(AppRoute.Browser(WebVpnDenied.APPLY_URL)) },
@@ -322,4 +330,18 @@ enum class MobileCampusPage(val route: AppRoute) {
 @Composable
 private fun <T : Any> WithSource(source: T?, onBack: () -> Unit, content: @Composable (T) -> Unit) {
     if (source == null) LaunchedEffect(Unit) { onBack() } else content(source)
+}
+
+/** 校内证明即使没有可交接的会话，也要经过普通路由的登录和离线检查。 */
+internal fun openCertificateTarget(
+    target: AppRoute,
+    navigate: (AppRoute) -> Unit,
+    school: ((AppRoute.Browser) -> Unit)?,
+    external: (AppRoute.Browser) -> Unit,
+) {
+    when {
+        target !is AppRoute.Browser -> navigate(target)
+        com.xjtu.toolbox.profile.isSchoolCertificateLink(target) -> (school ?: navigate)(target)
+        else -> external(target)
+    }
 }

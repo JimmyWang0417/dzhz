@@ -30,7 +30,7 @@ class AnthropicStreamParser {
         val citations = mutableListOf<JsonElement>()
     }
 
-    private val blocks = sortedMapOf<Int, Block>()
+    private val blocks = mutableMapOf<Int, Block>()
     private val content = StringBuilder()
     private val reasoning = StringBuilder()
     private val usage = mutableMapOf<String, Long>()
@@ -52,7 +52,7 @@ class AnthropicStreamParser {
                 absorbUsage(ev.objOf("usage"))
             }
             "message_stop" -> completed = true
-            "error" -> throw RuntimeException("LLM 请求失败：${ev.objOf("error")?.stringField("message")?.ifBlank { null } ?: "未知错误"}")
+            "error" -> throw AgentStreamReader.ProviderFailure("LLM 请求失败：${ev.objOf("error")?.stringField("message")?.ifBlank { null } ?: "未知错误"}")
         }
         return null
     }
@@ -92,7 +92,7 @@ class AnthropicStreamParser {
      */
     fun result(): AgentStreamResult {
         val calls = mutableListOf<AgentToolCall>()
-        val native = blocks.values.map { b ->
+        val native = blocks.entries.sortedBy { it.key }.map { (_, b) ->
             val o = b.obj
             when (o.stringField("type")) {
                 "text" -> JsonObject(o + ("text" to JsonPrimitive(o.stringField("text") + b.text)) +

@@ -16,7 +16,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
+/** Only reserve list thumbnails for sources the post viewer can load in-app. */
+fun supportsMarkdownImage(url: String): Boolean = githubPictures.supports(url)
+
 internal interface MarkdownPictures {
+    /** Permanent source restrictions only. Transient transport failures remain retryable. */
+    fun supports(url: String): Boolean = true
+
     val inlineImages: ImageTransformer
 
     /** null width requests the original for the zoom viewer. */
@@ -30,11 +36,14 @@ internal interface MarkdownPictures {
 /** Reuse the anonymous thumbnail source on targets without Coil. Never cache full-size viewer images. */
 internal class ByteMarkdownPictures(
     private val cache: BitmapLruCache,
+    private val accepts: (String) -> Boolean = { true },
     private val load: suspend (String) -> ByteArray?,
 ) : MarkdownPictures, ImageTransformer {
+    override fun supports(url: String) = accepts(url)
     override val inlineImages: ImageTransformer get() = this
 
     internal suspend fun read(url: String, width: Int?): ImageBitmap? {
+        if (!supports(url)) return null
         val key = width?.let { "$it:$url" }
         if (key != null) cache[key]?.let { return it }
         return try {

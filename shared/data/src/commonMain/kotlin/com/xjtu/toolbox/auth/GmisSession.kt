@@ -21,7 +21,7 @@ class GmisSession : CasSiteSession("gmis", "研究生管理信息系统", mustUs
     }
 
     companion object {
-        const val LOGIN_URL = "https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=1036&state=abcd1234" +
+        const val LOGIN_URL = "${CampusOAuth.URL}?appId=1036&state=abcd1234" +
             "&redirectUri=http://gmis.xjtu.edu.cn/pyxx/sso/login&responseType=code&scope=user_info"
         const val SCORE_URL = "https://gmis.xjtu.edu.cn/pyxx/pygl/xscjcx/index"
     }

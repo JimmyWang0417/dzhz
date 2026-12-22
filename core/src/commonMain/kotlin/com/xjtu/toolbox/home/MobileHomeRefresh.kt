@@ -11,13 +11,18 @@ class MobileHomeRefresh {
     private var sequence = 0L
     internal var pending by mutableStateOf<Request?>(null)
         private set
+    var manualRevision by mutableLongStateOf(0L)
+        private set
     var refreshing by mutableStateOf(false)
         private set
 
     fun request(force: Boolean, from: AppRoute? = null) {
         if (force && refreshing) return
         if (pending?.force == true) return
-        if (force) refreshing = true
+        if (force) {
+            refreshing = true
+            manualRevision++
+        }
         pending = Request(++sequence, force, from)
     }
 

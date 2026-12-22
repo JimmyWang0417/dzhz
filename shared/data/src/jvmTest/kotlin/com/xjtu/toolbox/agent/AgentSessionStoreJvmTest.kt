@@ -191,6 +191,24 @@ class AgentSessionStoreJvmTest {
     }
 
     @Test
+    fun boundSessionKeepsTheOriginalDirectoryEvenDuringAnAccountChange() {
+        val dynamic = store()
+        AccountContext.activeAccountId = "123"
+        val bound = dynamic.forCurrentAccount()
+        val id = "shared-id"
+        bound.save(id, StoredConversation(messages = listOf(StoredMessage("user", "first"))), "first")
+        AccountContext.activeAccountId = "456"
+        assertNull(dynamic.load(id))
+        dynamic.save(id, StoredConversation(messages = listOf(StoredMessage("user", "second"))), "second")
+        bound.rename(id, "queued")
+        assertEquals("second", dynamic.list().single().title)
+        assertEquals("second", dynamic.load(id)?.messages?.single()?.content)
+        AccountContext.activeAccountId = "123"
+        assertEquals("queued", dynamic.list().single().title)
+        assertEquals("first", dynamic.load(id)?.messages?.single()?.content)
+    }
+
+    @Test
     fun `切账号即换目录，两个账号的会话互相看不见`() {
         val s = store()
         AccountContext.activeAccountId = null

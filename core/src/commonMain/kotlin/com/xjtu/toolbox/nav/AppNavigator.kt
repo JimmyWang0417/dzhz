@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.nav
 
 import com.xjtu.toolbox.main.MainTabState
+import com.xjtu.toolbox.main.selectedOf
 import top.yukonga.miuix.kmp.nav.core.NavBackStack
 
 /**
@@ -11,9 +12,20 @@ import top.yukonga.miuix.kmp.nav.core.NavBackStack
  */
 class AppNavigator(val backStack: NavBackStack, private val dropEmbeddedFocus: () -> Unit = {}) {
 
+    val seatRequests = com.xjtu.toolbox.library.LibraryFocus.Inbox()
+
     /** 栈顶页面。栈空（理论上不会）时当作首页。 */
     val current: AppRoute
         get() = backStack.lastOrNull() as? AppRoute ?: AppRoute.Main
+
+    /** 固定页共用 Main 栈项。回调执行时区分底栏实例与同路由的详情页。 */
+    fun isVisibleRoute(tabs: MainTabState, route: AppRoute, tabId: String?, visible: Boolean): Boolean {
+        if (!visible) return false
+        if (tabId == null) return current == route
+        if (current != AppRoute.Main || tabs.bar.isEmpty()) return false
+        val selected = tabs.bar.selectedOf(tabs.selectedId)
+        return selected.id == tabId && selected.route == route
+    }
 
     /**
      * 跳转到 [route]。
@@ -24,6 +36,7 @@ class AppNavigator(val backStack: NavBackStack, private val dropEmbeddedFocus: (
      * - 否则压栈。
      */
     fun navigate(route: AppRoute) {
+        seatRequests.clear()
         when {
             backStack.lastOrNull() == route -> Unit
             route in backStack -> popUntil { it == route }
@@ -36,6 +49,7 @@ class AppNavigator(val backStack: NavBackStack, private val dropEmbeddedFocus: (
 
     /** 返回上一页。只剩首页时不动，交给系统（退到桌面）。 */
     fun popBackStack(): Boolean = if (backStack.size > 1) {
+        seatRequests.clear()
         dropEmbeddedFocus()
         backStack.removeAt(backStack.lastIndex)
         true
@@ -45,6 +59,7 @@ class AppNavigator(val backStack: NavBackStack, private val dropEmbeddedFocus: (
 
     /** 一直退到 [predicate] 命中的那一页为止，至少留下首页。 */
     fun popUntil(predicate: (AppRoute) -> Boolean) {
+        seatRequests.clear()
         while (backStack.size > 1 && (backStack.last() as? AppRoute)?.let(predicate) != true) {
             dropEmbeddedFocus()
             backStack.removeAt(backStack.lastIndex)
@@ -64,6 +79,7 @@ class AppNavigator(val backStack: NavBackStack, private val dropEmbeddedFocus: (
     }
 
     fun selectBarTab(tabs: MainTabState, id: String) {
+        seatRequests.clear()
         tabs.selectedId = id
         if (backStack.size > 1) {
             ExpandOrigins.clear()

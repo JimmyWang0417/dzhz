@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.auth.CasRequest
+import com.xjtu.toolbox.auth.JwxtEndpoint
+import com.xjtu.toolbox.auth.JwxtSite
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.html.dom.HtmlDom
 import com.xjtu.toolbox.html.dom.HtmlElement
@@ -7,8 +10,7 @@ import kotlin.time.Clock
 
 /** 共用帆软报表的初始化、隐藏字段回交、分页和表格解析。 */
 internal class JwxtTextbookReport(private val transport: JwxtTransport) {
-    private val origin = "https://jwxt.xjtu.edu.cn"
-    private val report = "$origin/jwapp/sys/frReport2/show.do"
+    private val report = JwxtEndpoint.REPORT.url
     private val headers = mapOf("Referer" to "$report?__cumulatepagenumber__=false")
 
     suspend fun load(studentId: String, term: String): List<TextbookItem> {
@@ -21,7 +23,7 @@ internal class JwxtTextbookReport(private val transport: JwxtTransport) {
             val form = HtmlDom.parseDocument(html).tags("form").singleOrNull { it.attr("name") == "submitForm" }
                 ?: error("教材报表表单异常")
             val action = form.attr("action").trim()
-            val url = if (action.startsWith("/")) origin + action else action
+            val url = if (action.startsWith("/")) JwxtSite.ORIGIN + action else action
             require(url.substringBefore('?') == report && url.none { it.isISOControl() || it == '\\' || it == '#' }) {
                 "教材报表回交地址异常"
             }
@@ -45,7 +47,7 @@ internal class JwxtTextbookReport(private val transport: JwxtTransport) {
     private suspend fun page(id: String, number: Int): String {
         val now = Clock.System.now().toEpochMilliseconds()
         val url = "$report?_=$now&__boxModel__=true&op=page_content&sessionID=$id&pn=$number"
-        return transport.send(url, null, mapOf("X-Requested-With" to "XMLHttpRequest", "Referer" to report))
+        return transport.send(url, null, mapOf(CasRequest.AJAX_HEADER, "Referer" to report))
             .also(::checkPage)
     }
 

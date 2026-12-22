@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -586,7 +587,7 @@ private fun DesktopPage(
     options: DemoAccountSettings,
     demo: DemoScheduleHost?,
     route: AppRoute,
-    /** 公告宿主面（只有首页用得上：顶部那条堆叠条）。 */
+    /** 公告宿主面，供首页与小贴士历史通知使用。 */
     bulletins: DesktopBulletins,
     /** 小岱的宿主面（只有 `AppRoute.Agent` 用得上；外壳持有，切页不丢会话）。 */
     agentHost: AgentHost,
@@ -628,7 +629,51 @@ private fun DesktopPage(
             canManageRealAccounts = demo == null,
             onBack = back,
         )
+        AppRoute.Tips -> DesktopTipsPage(demo, bulletins, back, onNavigate)
         else -> DesktopCampusPage(auth, demo, route, back, onNavigate)
+    }
+}
+
+/** 桌面壳仅保留一级返回目标。历史详情留在小贴士页内，避免丢掉历史列表和原入口。 */
+internal class DesktopTipsNavigation {
+    var notice by mutableStateOf<AppRoute.NoticeDetail?>(null)
+        private set
+
+    fun open(route: AppRoute, navigate: (DesktopTarget) -> Unit) {
+        if (route is AppRoute.NoticeDetail) notice = route else navigate(DesktopTarget.App(route))
+    }
+
+    fun closeNotice() {
+        notice = null
+    }
+}
+
+@Composable
+private fun DesktopTipsPage(
+    demo: DemoScheduleHost?,
+    bulletins: DesktopBulletins,
+    back: () -> Unit,
+    onNavigate: (DesktopTarget) -> Unit,
+) {
+    val navigation = remember(demo) { DesktopTipsNavigation() }
+    val pages = rememberSaveableStateHolder()
+    val notice = navigation.notice
+    if (notice == null) {
+        pages.SaveableStateProvider("tips") {
+            com.xjtu.toolbox.tips.TipsScreen(
+                onBack = back,
+                history = if (demo == null) bulletins.history else null,
+                onRoute = { navigation.open(it, onNavigate) },
+                openableRouteIds = if (demo != null) demoTipRouteIds() else DESKTOP_OPENABLE_ROUTE_IDS,
+            )
+        }
+    } else {
+        com.xjtu.toolbox.platform.BackHandler(onBack = navigation::closeNotice)
+        NoticeDetailScreen(
+            notice = notice,
+            onBack = navigation::closeNotice,
+            onOpenUrl = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
+        )
     }
 }
 
@@ -984,11 +1029,6 @@ private fun DesktopMiscPage(
         )
         // 扫一扫是 Android 顶栏的相机入口，桌面端没有这一屏。
         AppRoute.QrScan -> NotPortedScreen(onNavigate)
-        AppRoute.Tips -> com.xjtu.toolbox.tips.TipsScreen(
-            onBack = back,
-            onRoute = { onNavigate(DesktopTarget.App(it)) },
-            openableRouteIds = if (demo != null) demoTipRouteIds() else DESKTOP_OPENABLE_ROUTE_IDS,
-        )
         AppRoute.SsActivity -> DesktopSiteGate(auth, DesktopAuth.SS_SITE_KEY, "智慧社区") { site ->
             SsActivityScreen(
                 site = site,

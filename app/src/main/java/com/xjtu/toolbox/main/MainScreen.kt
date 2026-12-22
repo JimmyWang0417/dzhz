@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.main
 
 import androidx.lifecycle.repeatOnLifecycle
-import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -88,9 +87,7 @@ import com.xjtu.toolbox.home.HomeStatsRefresher
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.home.rememberAppHome
 import com.xjtu.toolbox.webvpn.WebVpnUtil
-import com.xjtu.toolbox.library.LibraryFocus
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.plugin.rememberPluginServices
 import com.xjtu.toolbox.nav.AppPageAsTab
 import com.xjtu.toolbox.nav.AppPageDeps
 import com.xjtu.toolbox.nav.SeamlessCardSource
@@ -394,7 +391,7 @@ internal fun MainScreen(
                             contentTopPadding = insets.contentTopPadding,
                             contentTopShift = insets.contentTopShift,
                             onRoute = router::open,
-                            onInbox = { source -> openMainInbox(router, source) },
+                            canOpenInbox = { router.canOpen(AppRoute.Inbox) },
                             onAskAgent = { prompt ->
                                 if (router.canOpen(AppRoute.Agent)) {
                                     AgentPendingPrompt.set(prompt)
@@ -403,7 +400,6 @@ internal fun MainScreen(
                             },
                             onOpenWithWebVpn = { pageDeps.onOpenWithWebVpn(WebVpnUtil.toVpnUrl(it)) },
                             showInboxBadge = demo == null,
-                            extraServices = { rememberPluginServices() },
                             searchField = homeSearchContent,
                             searchProgress = { searchState.progress },
                             searchButton = {
@@ -418,7 +414,7 @@ internal fun MainScreen(
                     }
 
                     BottomTab.PIDAI -> MobileAgentPage(
-                        agentScrollBehavior, onBack = { tabs.select(BottomTab.HOME) },
+                        agentScrollBehavior, onBack = { tabs.pageBack() },
                         tabHeader = agentHeader, tabTopPadding = insets.contentTopPadding,
                     ) { header, top ->
                         AndroidAgentScreen(
@@ -471,7 +467,7 @@ internal fun MainScreen(
                             pinnedBottomReserve = insets.bottomBarReserve,
                             session = loginState::mobileLoginSession, online = { context.isOnline() },
                         ) {
-                            AppPageAsTab(route, pageDeps, onBack = { tabs.select(BottomTab.HOME) })
+                            AppPageAsTab(route, pageDeps, onBack = { tabs.pageBack() })
                         }
                     }
                 }
@@ -579,9 +575,7 @@ private fun QrLoginReveal(
             onBack = { qr.show = false },
             // 图书馆座位码：进图书馆页并定位到这个座位
             onLibrarySeat = { seat ->
-                qr.show = false
-                LibraryFocus.request(seat.focusTarget())
-                router.open(AppRoute.Library)
+                if (qr.show) router.scannedSeat(seat) { qr.show = false }
             },
         )
     }
@@ -624,7 +618,7 @@ private fun MainSessionPrewarm(bar: List<BarTab>, loginState: AppLoginState) {
     }
     // 底栏上要登站点的子页（校园卡等）：后台静默续上会话（只续已有统一认证票据的，不弹登录、不输密码）。
     // 后台预组合到这一格时 TabLoginGate 就直接放行，切过来是现成的页面，而不是先转圈等登录
-    val barSites = remember(bar) { bar.mapNotNull { it.route?.loginType?.siteKey() }.distinct() }
+    val barSites = remember(bar) { com.xjtu.toolbox.home.homeBarSites(bar).map { it.siteKey() } }
     LaunchedEffect(barSites, loginState.accountId) {
         if (barSites.isEmpty()) return@LaunchedEffect
         // 恢复身份时 accountId 先于凭据和 manager 写入，这两样不可观察：短轮询等它们到位，最多 10 秒
@@ -702,13 +696,6 @@ private fun MainProactiveBubble(handles: ShellHandles, msg: ProactiveMessage, ma
         },
         onTimeout = { ProactiveBubbleHost.clear() },
     )
-}
-
-private fun openMainInbox(router: AppRouter, inbox: ZoomOrigin) {
-    if (!router.canOpen(AppRoute.Inbox)) return
-    // 收纳页以这颗圆钮为支点放大（转场按圆形起点走 ButtonZoom，面板上画的是圆钮每帧的真实画面）；
-    // 交给宿主决定走 KIT 还是 Compose 放大，两条路都以这颗圆钮为起点
-    inbox.openSeamless(AppRoute.Inbox) { router.open(AppRoute.Inbox) }
 }
 
 @Composable

@@ -4,6 +4,9 @@ import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.readAs
 import com.xjtu.toolbox.schedule.writeAs
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 
@@ -20,14 +23,24 @@ class StoreLmsCache(
 
     override suspend fun writeCourses(courses: List<LmsCourseSummary>) = write(COURSES_KEY, courses)
 
-    override suspend fun readActivities(courseId: Int): List<LmsActivity>? = read(ACTIVITIES_KEY_PREFIX + courseId)
+    override suspend fun readActivities(courseId: Int): List<LmsActivity>? =
+        read<List<LmsActivity>>(ACTIVITIES_KEY_PREFIX + courseId)?.map(::offlineActivity)
 
     override suspend fun writeActivities(courseId: Int, activities: List<LmsActivity>) =
-        write(ACTIVITIES_KEY_PREFIX + courseId, activities)
+        write(ACTIVITIES_KEY_PREFIX + courseId, activities.map(::offlineActivity))
 
-    override suspend fun readOutline(courseId: Int): LmsCourseOutline? = read(OUTLINE_KEY_PREFIX + courseId)
+    override suspend fun readOutline(courseId: Int): LmsCourseOutline? =
+        read<LmsCourseOutline>(OUTLINE_KEY_PREFIX + courseId)?.let { it.copy(activities = it.activities.map(::offlineActivity)) }
 
-    override suspend fun writeOutline(courseId: Int, outline: LmsCourseOutline) = write(OUTLINE_KEY_PREFIX + courseId, outline)
+    override suspend fun writeOutline(courseId: Int, outline: LmsCourseOutline) =
+        write(OUTLINE_KEY_PREFIX + courseId, outline.copy(activities = outline.activities.map(::offlineActivity)))
+
+    private fun offlineActivity(activity: LmsActivity) = activity.copy(
+        replayVideos = emptyList(),
+        replayDownloadUrls = emptyList(),
+        liveReplayVideos = emptyList(),
+        liveStreams = emptyList(),
+    )
 
     override suspend fun readBulletins(courseId: Int): List<LmsBulletin>? = read(BULLETINS_KEY_PREFIX + courseId)
 
@@ -54,6 +67,29 @@ class StoreLmsCache(
         withContext(io) { store.writeAs(key, value) }
 
     companion object {
+        internal fun isActivitySnapshotKey(key: String): Boolean =
+            listOf(ACTIVITIES_KEY_PREFIX, OUTLINE_KEY_PREFIX).any { prefix ->
+                key.startsWith(prefix) && key.removePrefix(prefix).toIntOrNull() != null
+            }
+
+        /** Preserve the original JSON shape and fields from newer clients during migration. */
+        internal fun withoutTemporaryMedia(key: String, payload: JsonElement): JsonElement {
+            fun cleanActivities(value: JsonElement): JsonElement = if (value is JsonArray) {
+                JsonArray(value.map { activity ->
+                    if (activity is JsonObject) JsonObject(activity - TEMPORARY_MEDIA_FIELDS) else activity
+                })
+            } else value
+
+            return when {
+                key.startsWith(ACTIVITIES_KEY_PREFIX) -> cleanActivities(payload)
+                payload is JsonObject && payload["activities"] != null ->
+                    JsonObject(payload + ("activities" to cleanActivities(payload.getValue("activities"))))
+                else -> payload
+            }
+        }
+
+        private val TEMPORARY_MEDIA_FIELDS = setOf("replayVideos", "replayDownloadUrls", "liveReplayVideos", "liveStreams")
+
         /** Only the list snapshots produced by this cache belong in persistent mobile storage. */
         fun isSnapshotKey(key: String): Boolean = when (key) {
             TODOS_KEY, COURSES_KEY, SUBMITTED_KEY -> true

@@ -33,6 +33,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.FullScreenOverlay
 import com.xjtu.toolbox.library.LibrarySeatQr
+import com.xjtu.toolbox.library.LibraryFocus
+import com.xjtu.toolbox.library.focusTarget
+import com.xjtu.toolbox.ui.components.LocalPageVisible
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import com.xjtu.toolbox.library.parseLibrarySeatQr
 import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
@@ -90,13 +95,14 @@ fun MobileQrLoginScreen(
     key(epoch, username, sessionKey) {
         val bound = remember { if (sessionKey == null) null else transport() }
         FullScreenOverlay {
-            QrLoginContent(bound, nickname, username, camera, onBack, onLibrarySeat)
+            QrLoginContent(epoch, bound, nickname, username, camera, onBack, onLibrarySeat)
         }
     }
 }
 
 @Composable
 private fun QrLoginContent(
+    epoch: Long,
     transport: CasQrLogin.Transport?,
     nickname: String?,
     username: String,
@@ -162,9 +168,13 @@ private fun QrLoginContent(
         }
     }
 
-    BackHandler(onBack = onBack)
-
     val scanning = state is UiState.Scanning
+    val visible = LocalPageVisible.current
+    val preview = scanning && visible.value
+    val attempt = remember(preview) { ScanAttempt(epoch) }
+    DisposableEffect(attempt) { onDispose { attempt.close() } }
+    val exit = { attempt.close(); onBack() }
+    BackHandler(onBack = exit)
 
     camera.NavigationAppearance(scanning)
 
@@ -176,9 +186,12 @@ private fun QrLoginContent(
             ),
     ) {
         // 取景画面铺到屏幕底边（小白条后面也是），顶部被实色标题栏盖住。
-        if (scanning) {
-            ScanningContent(camera, onResult = ::onDecoded) {
-                if (state is UiState.Scanning) state = UiState.Error(
+        if (preview) {
+            val decode by rememberUpdatedState<(String) -> Unit>(::onDecoded)
+            ScanningContent(camera, onResult = { code ->
+                if (attempt.accept(visible.value)) decode(code)
+            }) {
+                if (attempt.accept(visible.value) && state is UiState.Scanning) state = UiState.Error(
                     "相机暂时不可用，请检查权限或稍后重试", canRescan = true, title = "无法打开相机",
                 )
             }
@@ -200,7 +213,7 @@ private fun QrLoginContent(
                     titleColor = MiuixTheme.colorScheme.onSurface,
                     pinned = true,
                     navigationIcon = {
-                        CouiToolbarActionButton(onClick = onBack) {
+                        CouiToolbarActionButton(onClick = exit) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "返回",
@@ -474,4 +487,24 @@ private fun StatusIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
         tint = tint,
         modifier = Modifier.size(56.dp),
     )
+}
+
+
+/** Camera callbacks are delivered on the UI thread. Each rescan creates a new attempt. */
+internal class ScanAttempt(private val epoch: Long) {
+    private val owner = LibraryFocus.Owner()
+    private var closed = false
+    fun close() { closed = true }
+    fun accept(visible: Boolean): Boolean {
+        if (closed || !visible || epoch != com.xjtu.toolbox.account.AccountContext.switchEpoch || !owner.current()) return false
+        closed = true
+        return true
+    }
+}
+
+/** A seat code only focuses the map. The destination still requires explicit reservation confirmation. */
+fun openScannedSeat(seat: LibrarySeatQr, dismiss: () -> Unit, open: (LibraryFocus.Request) -> Unit) {
+    val request = LibraryFocus.Request(seat.focusTarget())
+    dismiss()
+    if (request.current()) open(request)
 }

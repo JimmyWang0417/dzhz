@@ -1,15 +1,22 @@
-import { OfflineSpeech } from './OfflineSpeech'
+import { marketUpdate } from './MarketUpdates'
+import { notificationManager } from '@kit.NotificationKit'
 import { WebLocationLease } from './WebLocationLease'
+import { WindowCorners } from './WindowCorners'
+import { WebDownloads } from './WebDownloads'
+import { WebHistory } from './WebHistory'
+import { chooseWebFiles, answerWebFiles } from './WebFiles'
+import { OfflineSpeech } from './OfflineSpeech'
 import { updateDeferredSchedule } from '../entryability/DeferredSchedule'
 import { registerReportSurface, reportCommand, reportOutput } from './LocalReport'
 import { VideoSurfaces, VideoWindow, registerVideoSurface, unregisterVideoSurface } from './VideoSurface'
+import { BackgroundTransfer } from './BackgroundTransfer'
 import { ScheduleNotice } from './ScheduleNotice'
+import { prunePluginReminders, syncLocalReminders, syncPluginReminder } from './PluginNotice'
 import { ArkUIViewController, Compose } from '@cpf-kmp-cmp/compose'
 import { abilityAccessCtrl, bundleManager, common, Permissions } from '@kit.AbilityKit'
 import { ColorMetrics, Theme } from '@kit.ArkUI'
 import { webview } from '@kit.ArkWeb'
 import { systemShare } from '@kit.ShareKit'
-import { notificationManager } from '@kit.NotificationKit'
 import native from 'libentry.so'
 import { updateForms } from '../forms/LauncherUpdates'
 import { GameArea, LocalGameBridge, gameEntry, localAsset } from './LocalGame'
@@ -21,7 +28,7 @@ import { ForegroundFix } from './ForegroundFix'
 import { MicrophonePermission } from './MicrophonePermission'
 import { DeviceVerification } from './DeviceVerification'
 import { deviceOperation } from './Device'
-import { hasPendingLaunch, observeLaunch, takeLaunch } from '../entryability/Launch'
+import { hasPendingLaunch, observeLaunch, deliverLaunch } from '../entryability/Launch'
 import { fileOperation } from './Files'
 import { pdfOperation } from './PdfFiles'
 
@@ -32,6 +39,16 @@ interface Command {
   body?: string
 }
 
+interface PrivateCookie {
+  url: string
+  line: string
+}
+
+interface BackRequest {
+  entries: string[]
+  steps: number
+}
+
 interface BrowserArea {
   x: number
   y: number
@@ -39,13 +56,17 @@ interface BrowserArea {
   height: number
   hidden: boolean
   staticLink: boolean
+  downloadOrigin?: string
+  followLinks?: boolean
+  isolated?: boolean
+  domain: string
+  desktopWidth: number
   locationOrigin?: string
   observation?: string
   leaveGuard?: string
+  backHook?: string
   covered?: boolean
   locationLimit?: number
-  domain: string
-  desktopWidth: number
   origins?: string[]
   allowSubdomains?: boolean
   desktop: boolean
@@ -63,6 +84,9 @@ function browserArea(body: string): BrowserArea {
     typeof area.desktop !== 'boolean' || typeof area.dark !== 'boolean') {
     throw new Error('网页显示区域无效')
   }
+  if (area.downloadOrigin !== undefined && (!area.staticLink || area.origins !== undefined ||
+    area.isolated !== false || area.followLinks === true || typeof area.downloadOrigin !== 'string' ||
+    !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(area.downloadOrigin))) throw new Error('下载来源无效')
   if (area.origins !== undefined && (!area.staticLink || !Array.isArray(area.origins) ||
     typeof area.allowSubdomains !== 'boolean' ||
     !area.origins.every((origin: string) => typeof origin === 'string' && /^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(origin)))) {
@@ -105,12 +129,14 @@ interface HostSubscription {
 
 const HOST_BATCH_SIZE = 16
 const HOST_BATCH_MS = 8
+let lastHostToken = 0
 
 // The trusted Compose host supplies the domain. Only a strict HTTPS subdomain
 // is eligible here. Signed plugin origins are checked separately and take precedence.
-function httpsSubdomain(url: string, domain: string): boolean {
+function httpsSubdomain(url: string, domain: string, isolated: boolean = false): boolean {
   if (/[\s\\\x00-\x1f]/.test(url)) return false
-  const address = /^https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)\//i.exec(url)
+  const address = isolated ? /^https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::443)?(?:[/?#]|$)/i.exec(url) :
+    /^https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)\//i.exec(url)
   return address !== null && address[1].toLowerCase().endsWith('.' + domain)
 }
 
@@ -130,12 +156,14 @@ struct Index {
   private scheduleNotice: ScheduleNotice = new ScheduleNotice()
   private controllerReady: boolean = false
   private subscription?: HostSubscription
-  private readonly webLease: WebLocationLease = new WebLocationLease()
-  @State private locationHeld: boolean = false
-  private locationAccepted: boolean = false
-  private locationGeneration: number = 0
+  private deferredCommands: Command[] = []
+  private transfer: BackgroundTransfer = new BackgroundTransfer(() => {
+    if (!this.pageVisible) this.stop()
+  })
   private exports: Set<number> = new Set()
   private foregroundWaiters: Map<number, (ready: boolean) => void> = new Map()
+  private lastHiddenAt: number = -1
+  private waitingForHide: Set<number> = new Set()
   @State private gameArea: GameArea | undefined = undefined
   private gameLoaded: boolean = false
   private gameRestart: number = 0
@@ -195,15 +223,236 @@ struct Index {
 
   private browserEvent(command: Command, event: number, text: string): void {
     if (command.op === 'web' && this.webRequests[0]?.id === command.id && this.controllerReady) {
+      if (event === 13) this.clearDocument()
       native.receive(command.id, event, text)
     }
   }
+
+  // An HTTP error document can finish loading normally. Never signal a successful
+  // landing for it. The URL fragment is local and is absent from the HTTP request.
+  private completedAuthority: string = ''
+  private hasLanded: boolean = false
+  private pendingHistoryTarget: string = ''
+  private mainDocument: string = ''
+  private pendingDocument: string = ''
+  private pendingGet: string = ''
+  private pendingHttpFailed: boolean = false
+  private documentRevision: number = 0
+  private blockedInitialDocument: string = ''
+
+  private requestDocument(url: string, method: string): void {
+    this.documentRevision++
+    this.blockedInitialDocument = ''
+    this.gestureSource = ''
+    this.pendingHistoryTarget = ''
+    this.pendingDocument = url.split('#')[0]
+    this.pendingHttpFailed = false
+    this.pendingGet = method === 'GET' ? this.pendingDocument : ''
+  }
+  private httpFailed: boolean = false
+
+  private clearDocument(): void {
+    this.documentRevision++
+    this.gestureSource = ''
+    this.pendingHistoryTarget = ''
+    this.completedAuthority = ''
+    this.mainDocument = ''
+    this.pendingDocument = ''
+    this.pendingGet = ''
+    this.pendingHttpFailed = false
+    this.httpFailed = false
+  }
+
+  private beginDocument(command: Command, url: string): void {
+    this.gestureSource = ''
+    if (command.op !== 'web' || !this.allowsNavigation(command, url)) return
+    if (this.blockedInitialDocument && url.split('#')[0] === this.blockedInitialDocument) return
+    this.documentRevision++
+    this.pendingHistoryTarget = ''
+    this.completedAuthority = ''
+    this.webHistory?.begin()
+    this.mainDocument = url.split('#')[0]
+    this.httpFailed = this.pendingHttpFailed && this.pendingDocument === this.mainDocument
+    this.pendingDocument = ''
+    this.pendingHttpFailed = false
+    const get = this.pendingGet === this.mainDocument
+    this.pendingGet = ''
+    this.browserEvent(command, get ? 21 : 11, url)
+    this.bindGuard(command, url)
+  }
+
+  private documentLoadError(command: Command, request: WebResourceRequest): void {
+    if (command.op !== 'web' || this.webRequests[0]?.id !== command.id || !request.isMainFrame()) return
+    const url = request.getRequestUrl().split('#')[0]
+    // A request can fail before PageBegin, but a previous redirect may also fail late.
+    if (url && url === (this.pendingDocument || this.mainDocument)) this.browserEvent(command, 13, 'load')
+  }
+
+  private documentHttpError(command: Command, event: OnHttpErrorReceiveEvent): void {
+    if (command.op !== 'web' || this.webRequests[0]?.id !== command.id || !event.request.isMainFrame()) return
+    if (event.response.getResponseCode() < 400) return
+    const url = event.request.getRequestUrl().split('#')[0]
+    if (url && url === this.pendingDocument) this.pendingHttpFailed = true
+    if (url && url === this.mainDocument) this.httpFailed = true
+  }
+
+  private endDocument(command: Command, url: string): void {
+    if (command.op !== 'web' || !this.allowsNavigation(command, url)) return
+    // A failed or superseded document must not advance the post-login destination on retry.
+    if (!this.mainDocument || url.split('#')[0] !== this.mainDocument ||
+      (this.pendingDocument && this.pendingDocument !== this.mainDocument)) return
+    const failed = this.httpFailed
+    this.clearDocument()
+    this.applyDesktop(command, url)
+    if (failed) this.browserEvent(command, 13, 'http')
+    else {
+      this.hasLanded = true
+      this.completedAuthority = url.split('/')[2] ?? ''
+      this.browserEvent(command, 14, url)
+      this.webHistory?.ready()
+    }
+  }
+
+  private webHistory?: WebHistory
+
+  private attachHistory(command: Command): void {
+    const area = this.browser
+    if (!area?.backHook || area.staticLink || area.followLinks || area.origins || area.locationOrigin ||
+      command.op !== 'web' || command.id !== this.webRequests[0]?.id) return
+    const view = this.web
+    try {
+      this.webHistory = new WebHistory(view, area.backHook, () =>
+        this.web === view && !this.pendingDocument && this.completedAuthority !== '' &&
+        this.trustedWebUrl(command) !== '', (steps: number) => { this.historyOrClose(steps) })
+    } catch (_) { /* Leave system Back available if the controller cannot attach the hook. */ }
+  }
+
+  private downloads?: WebDownloads
+
+  private attachDownloads(command: Command): void {
+    const origin = this.browser?.downloadOrigin
+    if (command.op !== 'web' || command.id !== this.webRequests[0]?.id ||
+      !this.browser || this.browser.origins !== undefined ||
+      (this.browser.staticLink && (!origin || !command.value.startsWith(origin + '/')))) return
+    this.downloads?.clear()
+    const downloads = new WebDownloads()
+    this.downloads = downloads
+    const current = (): boolean => this.downloads === downloads && this.trustedWebUrl(command, true) !== ''
+    downloads.attach(this.web, this.context(),
+      (url: string) => current() && this.allowsNavigation(command, url),
+      (url: string, suggested: string) => {
+        const revision = this.documentRevision
+        if (!current() || !this.allowsNavigation(command, url)) return ''
+        const name = native.webDownload(command.id, url, suggested, '', '')
+        if (!name || !current() || revision !== this.documentRevision) return ''
+        // A main-frame GET can become an attachment without PageBegin. Keep the
+        // original document and its history hook; never signal a successful landing.
+        const target = url.split('#')[0]
+        if (this.completedAuthority && !this.mainDocument && !this.pendingHttpFailed &&
+          this.pendingGet === target && this.pendingDocument === target) {
+          this.pendingDocument = ''
+          this.pendingGet = ''
+        }
+        return name
+      },
+      (token: string, name: string, mime: string) => current() && native.webDownload(command.id, '', name, token, mime) === 'accepted',
+      (blob: boolean) => { if (current()) this.browserEvent(command, 17, blob ? 'blob' : '') })
+  }
+
+  private webFileResult?: FileSelectorResult
+  private resumeWebFiles?: (ready: boolean) => void
+
+  private finishWebFiles(files: string[] = []): void {
+    const result = this.webFileResult
+    this.webFileResult = undefined
+    this.resumeWebFiles?.(false)
+    this.resumeWebFiles = undefined
+    if (result) answerWebFiles(result, files)
+  }
+
+  private trustedWebUrl(command: Command, download: boolean = false): string {
+    const area = this.browser
+    if (!area || area.hidden || (area.staticLink && !(download && area.downloadOrigin)) || area.origins !== undefined ||
+      !this.pageVisible || !this.controllerReady || command.op !== 'web' ||
+      this.webRequests[0]?.id !== command.id || this.webRequests[0]?.op !== 'web') return ''
+    try {
+      const url = this.web.getUrl()
+      if (area.downloadOrigin && !matchesOrigin(url, [area.downloadOrigin], false)) return ''
+      return this.allowsNavigation(command, url) ? url : ''
+    } catch (_) { return '' }
+  }
+
+  private async selectWebFiles(command: Command, event: OnShowFileSelectorEvent): Promise<void> {
+    const url = this.trustedWebUrl(command)
+    const result = event.result
+    if (!url) {
+      answerWebFiles(result, [])
+      return
+    }
+    this.finishWebFiles()
+    this.webFileResult = result
+    const active = (): boolean => this.webFileResult === result && this.trustedWebUrl(command) === url
+    try {
+      const mode = event.fileSelector.getMode()
+      if (mode !== FileSelectorMode.FileOpenMode && mode !== FileSelectorMode.FileOpenMultipleMode) {
+        this.getUIContext().getPromptAction().showToast({ message: '仅支持选择文件，暂不支持文件夹或另存为' })
+        return
+      }
+      // The event has no requesting frame origin. Decline framed documents.
+      const noFrames = 'window[0] === undefined'
+      if (await this.web.runJavaScript(noFrames) !== 'true' || !active()) return
+      const files = await chooseWebFiles(this.context(), event.fileSelector)
+      if (files === undefined) {
+        if (active()) this.getUIContext().getPromptAction().showToast({ message: '没有可用的文件选择器' })
+        return
+      }
+      if (!files.length || this.webFileResult !== result) return
+      // The picker can hide the host. Drain account resets and cancellations on return.
+      const drained = (): Promise<boolean> => new Promise<boolean>((resume) => {
+        this.resumeWebFiles = resume
+        if (this.subscription) this.scheduleDrain(this.subscription)
+      })
+      if (!await drained() || !active()) return
+      if (await this.web.runJavaScript(noFrames) !== 'true' || !active()) return
+      // A reset or replacement can arrive while the renderer answers the frame check.
+      if (await drained() && active()) this.finishWebFiles(files)
+    } catch (_) {
+      // Cancel and picker failure both resolve the input without any files.
+    } finally {
+      if (this.webFileResult === result) this.finishWebFiles()
+    }
+  }
+
+  private locationGeneration: number = 0
+  // A posted Back belongs to one visible document. Never put its URL into the outgoing queue.
+  private guardRevision: number = 0
+  private guardDocument: string = ''
+
+  private bindGuard(command: Command, url: string): void {
+    if (!this.browser?.leaveGuard || this.webRequests[0]?.id !== command.id) return
+    this.guardDocument = url
+    this.browserEvent(command, 23, String(++this.guardRevision))
+  }
+
+  private currentGuard(command: Command): boolean {
+    const current = this.webRequests[0]
+    if (!this.pageVisible || !this.controllerReady || current?.op !== 'web' ||
+      current.id !== Number(command.value) || !this.browser?.leaveGuard || this.browser?.hidden ||
+      command.body !== String(this.guardRevision)) return false
+    try { return this.guardDocument.length > 0 && this.web.getUrl() === this.guardDocument }
+    catch (_) { return false }
+  }
+
+  private readonly webLease: WebLocationLease = new WebLocationLease()
+  @State private locationHeld: boolean = false
+  private locationAccepted: boolean = false
 
   private observeLocation(command: Command): void {
     const origin = this.browser?.locationOrigin
     const script = this.browser?.observation
     const limit = this.browser?.locationLimit
-    if (!origin || !script || !limit || command.op !== 'web' || this.webRequests[0]?.id !== command.id) return
+    if (!limit || !Number.isSafeInteger(limit) || limit < 1 || limit > 2147483647) return
+    if (!origin || !script || command.op !== 'web' || this.webRequests[0]?.id !== command.id) return
     const context = this.context()
     const view = this.web
     const valid = (): boolean => {
@@ -310,11 +559,18 @@ struct Index {
 
   private windowExit(command: Command): void {
     if (this.browser?.locationOrigin) this.browserEvent(command, 16, '')
+    else if (!this.downloads?.transferring && !this.webFileResult &&
+      this.trustedWebUrl(command, this.browser?.downloadOrigin !== undefined) &&
+      native.webCanClose(command.id)) this.closeWeb(true)
   }
 
-  private applyDesktop(command: Command): void {
+  private applyDesktop(command: Command, finished?: string): void {
     if (!this.browser?.desktop || this.webRequests[0]?.id !== command.id) return
     try {
+      const url = this.web.getUrl()
+      if (!this.allowsNavigation(command, url) ||
+        (finished !== undefined && finished.split('#')[0] !== url.split('#')[0])) return
+      if (!native.webAllowsViewport(url)) return
       this.web.runJavaScript(desktopViewport(this.browser.desktopWidth)).catch(() => {})
     } catch (_) {}
   }
@@ -324,13 +580,23 @@ struct Index {
     const browser = this.browser
     if (current?.op !== 'web' || current.id !== Number(command.value) || !browser) return
     const next = browserArea(command.body ?? '')
-    if (next.domain !== browser.domain || next.desktopWidth !== browser.desktopWidth ||
-      next.staticLink !== browser.staticLink || next.allowSubdomains !== browser.allowSubdomains ||
+    if (next.backHook !== browser.backHook || next.leaveGuard !== browser.leaveGuard || next.followLinks !== browser.followLinks || next.locationOrigin !== browser.locationOrigin || next.domain !== browser.domain || next.desktopWidth !== browser.desktopWidth ||
+      next.isolated !== browser.isolated || next.staticLink !== browser.staticLink || next.downloadOrigin !== browser.downloadOrigin ||
+      next.allowSubdomains !== browser.allowSubdomains ||
       JSON.stringify(next.origins) !== JSON.stringify(browser.origins)) return
+    if (next.hidden) {
+      this.gestureSource = ''
+      this.locationGeneration++
+      this.webLease.invalidate()
+    }
+    if (next.hidden || browser.desktop !== next.desktop) {
+      this.downloads?.abort()
+      this.finishWebFiles()
+    }
     this.browser = next
     if (browser.desktop === next.desktop) return
     if (next.desktop) this.applyDesktop(current)
-    else try { this.web.refresh() } catch (_) {}
+    else this.reloadBrowser(command)
   }
 
   private reloadBrowser(command: Command, url?: string): void {
@@ -341,6 +607,11 @@ struct Index {
       return
     }
     try {
+      this.finishWebFiles()
+      this.clearDocument()
+      this.blockedInitialDocument = ''
+      if (url !== undefined) this.pendingDocument = url.split('#')[0]
+      else try { this.pendingDocument = this.web.getUrl().split('#')[0] } catch (_) {}
       if (url === undefined) this.web.refresh()
       else this.web.loadUrl(url)
     } catch (_) {
@@ -348,11 +619,83 @@ struct Index {
     }
   }
 
+  private scopedHistory(command: Command, url: string): void {
+    this.gestureSource = ''
+    const policy = this.browser
+    if (!policy || policy.locationOrigin || url.length > 8192 || !this.allowsNavigation(command, url)) return
+    if (policy.staticLink && !policy.isolated && (policy.origins !== undefined || policy.followLinks === true)) {
+      this.browserEvent(command, 19, url)
+      return
+    }
+    // Traversing a hash or pushState entry can emit only a history callback. A real
+    // main-frame request or PageBegin cancels this shortcut before it can be used.
+    if (this.pendingHistoryTarget) {
+      if (this.pendingHistoryTarget !== url || this.pendingHttpFailed) return
+      try {
+        if (this.web.getUrl() !== url) return
+      } catch (_) { return }
+      this.clearDocument()
+      this.completedAuthority = url.split('/')[2] ?? ''
+    }
+    if (this.completedAuthority && !this.pendingDocument && this.completedAuthority === url.split('/')[2]) {
+      // Ordinary pages expose history for toolbar actions only, never for reload or authentication.
+      this.browserEvent(command, 20, url)
+    }
+  }
+
+  private gestureSerial: number = 0
+  private gestureAction: string = ''
+  private gestureSource: string = ''
+
+  private gesturePage(command: Command): string {
+    if (this.browser?.isolated || this.browser?.locationOrigin || this.mainDocument || this.pendingDocument ||
+      !this.completedAuthority) return ''
+    const page = this.trustedWebUrl(command)
+    return page.split('/')[2] === this.completedAuthority ? page : ''
+  }
+
+  private blockedLink(command: Command, url: string, tapped: boolean, redirect: boolean, method: string): void {
+    const policy = this.browser
+    this.gestureSource = ''
+    // A refused main-frame redirect may have no PageEnd. Finish only the initial
+    // origin-bound load, without passing the rejected address across the bridge.
+    if (redirect && policy?.downloadOrigin && this.pageVisible && !policy.hidden && !policy.covered &&
+      this.webRequests[0]?.id === command.id && this.controllerReady &&
+      !this.hasLanded && (this.pendingDocument || this.mainDocument)) {
+      this.blockedInitialDocument = this.pendingDocument || this.mainDocument
+      this.browserEvent(command, 13, 'blocked')
+      return
+    }
+    const dial = url.length <= 64 && /^tel:(?:[+0-9 -]|%(?:20|2B|2D|3[0-9]))+$/i.test(url)
+    const intent = url.length <= 8192 && /^intent:\/\//i.test(url) && !/[\r\n]/.test(url)
+    if (tapped && !redirect && method === 'GET' && (dial || intent)) {
+      const page = this.gesturePage(command)
+      if (page && page.length <= 8192) {
+        this.gestureAction = dial ? 'webDial' : 'webFallback'
+        this.gestureSource = page
+        this.browserEvent(command, 24, String(++this.gestureSerial) + '\n' + url + '\n' + page)
+        return
+      }
+    }
+    if (this.pageVisible && policy?.followLinks === true && policy.staticLink && !policy.hidden &&
+      !policy.isolated && policy.origins === undefined && tapped && !redirect && method === 'GET' &&
+      url.length <= 8192 && httpsSubdomain(url, policy.domain)) {
+      this.browserEvent(command, 18, url)
+    } else {
+      this.browserEvent(command, 15, '')
+    }
+  }
+
   private allowsNavigation(request: Command, url: string, currentArea?: BrowserArea): boolean {
+    if (!currentArea && this.webRequests[0]?.id !== request.id) return false
     const policy = currentArea ?? this.browser
     if (policy?.origins !== undefined) return matchesOrigin(url, policy.origins, policy.allowSubdomains === true)
     if (!policy) return false
-    if (httpsSubdomain(request.value, policy.domain)) return httpsSubdomain(url, policy.domain)
+    if (policy.downloadOrigin !== undefined) {
+      return request.value.startsWith(policy.downloadOrigin + '/') && matchesOrigin(url, [policy.downloadOrigin], false)
+    }
+    const isolated = policy.isolated === true && !policy.staticLink
+    if (httpsSubdomain(request.value, policy.domain, isolated)) return httpsSubdomain(url, policy.domain, isolated)
     // Static public links have no school session. Restrict main-frame navigation to the initial HTTPS origin.
     if (!policy.staticLink || !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+\/[^\s\\]*$/i.test(request.value)) return false
     return url.startsWith('https://' + request.value.split('/')[2] + '/') && !/[\s\\]/.test(url)
@@ -360,6 +703,12 @@ struct Index {
 
   private context(): common.UIAbilityContext {
     return this.getUIContext().getHostContext() as common.UIAbilityContext
+  }
+
+  private corners: WindowCorners = new WindowCorners()
+
+  private observeWindow(): void {
+    this.corners.start(this.context(), (radius: number) => native.receive(0, 51, String(radius)))
   }
 
   private brandResource?: ResourceColor
@@ -389,6 +738,8 @@ struct Index {
       this.video = new VideoSurfaces()
       registerVideoSurface(this.video)
       registerReportSurface()
+      // The previous window can have a different display. Reset before Compose reads its first frame.
+      native.receive(0, 51, '0')
       this.controller = native.create(this.context().filesDir, this.context().databaseDir)
     } catch (_) {
       this.error = '无法启动界面，请检查应用安装是否完整'
@@ -407,6 +758,7 @@ struct Index {
     try {
       this.controller?.onPageShow()
       this.publishBrand()
+      this.observeWindow()
       if (this.subscription !== subscription) return
       subscription.stopLaunch = observeLaunch(() => {
         if (this.webRequests.length === 0) notify()
@@ -423,12 +775,31 @@ struct Index {
       native.unsubscribe(subscription.token)
       return
     }
+    this.hostToken = subscription.token
+    lastHostToken = subscription.token
     notify()
+  }
+
+  private hostToken: number = 0
+
+  // A switch can post its cleanup immediately before the last native wakeup is
+  // unsubscribed. Drain already queued snapshots without executing foreground work.
+  private finishQueuedReminders(): void {
+    if (this.hostToken === 0 || this.hostToken !== lastHostToken) return
+    const started = Date.now()
+    do {
+      const text = native.read()
+      if (!text) return
+      const command = JSON.parse(text) as Command
+      if (command.op === 'localReminderSync') this.handle(command)
+      else this.deferredCommands.push(command)
+    } while (Date.now() - started < HOST_BATCH_MS)
   }
 
   private gatt: ForegroundGatt = new ForegroundGatt()
 
   private stop(): void {
+    this.corners.stop()
     this.gatt.stop()
     this.cameraPreview.cancel()
     this.fix.cancel()
@@ -454,18 +825,29 @@ struct Index {
     const started = Date.now()
     for (let count = 0; count < HOST_BATCH_SIZE; count++) {
       if (this.subscription !== subscription) return
-      if (this.webRequests.length === 0) {
-        const intent = takeLaunch()
-        if (intent) native.receive(0, intent.shared ? 2 : 1, intent.text)
+      if (this.pageVisible && this.webRequests.length === 0) {
+        if (deliverLaunch()) this.resumeLaunch()
       }
       if (this.subscription !== subscription) return
       const text = native.read()
-      if (text.length === 0) {
-        this.resumeForegroundWaiters(true)
-        return
+      if (text.length !== 0) {
+        const command = JSON.parse(text) as Command
+        if (command.op === 'cancel' || command.op === 'reset' || command.op === 'backgroundTransfer' ||
+          command.op === 'localReminderSync' || command.op === 'pluginReminderSync' || command.op === 'pluginReminderPrune' ||
+          (this.pageVisible && this.deferredCommands.length === 0)) this.handle(command)
+        else this.deferredCommands.push(command)
+      } else {
+        // Check the native queue for cancellations before resuming any deferred side effects.
+        if (!this.pageVisible) return
+        const deferred = this.deferredCommands.shift()
+        if (!deferred) {
+          this.resumeWebFiles?.(true)
+          this.resumeWebFiles = undefined
+          this.resumeForegroundWaiters(true)
+          return
+        }
+        this.handle(deferred)
       }
-      // Start handlers in queue order while letting their asynchronous work overlap.
-      this.handle(JSON.parse(text) as Command)
       if (Date.now() - started >= HOST_BATCH_MS) break
     }
     // A full batch may have more work even if the native wakeups were coalesced.
@@ -488,29 +870,104 @@ struct Index {
   private resumeForegroundWaiters(ready: boolean): void {
     if (ready && !this.pageVisible) return
     this.foregroundWaiters.forEach((resume, id) => {
+      if (ready && this.waitingForHide.has(id)) return
+      this.foregroundWaiters.delete(id)
       resume(ready && this.exports.has(id))
     })
-    this.foregroundWaiters.clear()
+  }
+
+  // startAbility resolves on launch. Only a subsequent hide/show cycle signals return.
+  private openCalendar(id: number): Promise<boolean> {
+    return new Promise<boolean>(resolve => {
+      const finish = (ok: boolean): void => {
+        clearTimeout(timer)
+        this.waitingForHide.delete(id)
+        this.foregroundWaiters.delete(id)
+        resolve(ok)
+      }
+      const timer = setTimeout(() => {
+        if (this.waitingForHide.has(id)) finish(false)
+      }, 10000)
+      this.waitingForHide.add(id)
+      this.foregroundWaiters.set(id, finish)
+      try {
+        this.context().startAbility({
+          bundleName: 'com.huawei.hmos.calendar', abilityName: 'MainAbility'
+        }).catch(() => finish(false))
+      } catch (_) {
+        finish(false)
+      }
+    })
   }
 
   private reset(): void {
+    for (const pending of this.deferredCommands) {
+      if (pending.id > 0) native.receive(pending.id, 0, '')
+    }
+    this.deferredCommands = []
+    this.transfer.clear(this.context())
     this.scheduleNotice.reset()
     this.resumeForegroundWaiters(false)
     for (const id of this.exports) native.receive(id, 1, '')
     this.exports.clear()
     this.closeWeb(false)
+    // Keep the barrier raised across failures, including resets with no mounted Web.
+    this.sessionInUse = true
+    this.clearSession()
+  }
+
+  private sessionInUse: boolean = false
+
+  private clearSession(): void {
+    if (!this.sessionInUse) return
     webview.WebCookieManager.clearAllCookiesSync(true)
     webview.WebStorage.deleteAllData(true)
+    this.sessionInUse = false
+  }
+
+  private bindSession(command: Command, area: BrowserArea): void {
+    this.clearSession()
+    if (area.locationOrigin || area.origins !== undefined) {
+      this.sessionInUse = true
+      this.clearSession()
+      this.sessionInUse = true
+      return
+    }
+    if (area.isolated !== true || area.staticLink || !httpsSubdomain(command.value, area.domain, true)) return
+    const payload = native.readSession(command.id, command.value)
+    this.sessionInUse = true
+    try {
+      webview.WebCookieManager.clearAllCookiesSync(true)
+      webview.WebStorage.deleteAllData(true)
+      if (!payload) return
+      const entries = JSON.parse(payload) as PrivateCookie[]
+      if (!Array.isArray(entries) || !entries.every((entry: PrivateCookie) =>
+        typeof entry.url === 'string' && httpsSubdomain(entry.url, area.domain, true) &&
+        typeof entry.line === 'string' && !/[\r\n]/.test(entry.line) &&
+        !/;\s*domain\s*=/i.test(entry.line) &&
+        entry.line.endsWith('; Secure; HttpOnly; SameSite=Strict'))) throw new Error('会话来源无效')
+      for (const entry of entries) {
+        webview.WebCookieManager.configCookieSync(entry.url, entry.line, true, true)
+      }
+    } catch (_) {
+      this.clearSession()
+      this.sessionInUse = true // Manual login after fallback is isolated too.
+    }
   }
 
   private closeWeb(success: boolean): void {
     const command = this.webRequests[0]
     if (!command) return
     this.webLease.close()
-    this.locationGeneration++
+    this.guardDocument = ''
     this.locationAccepted = false
-    this.locationHeld = false
     this.webRequests = []
+    this.clearDocument()
+    this.downloads?.clear()
+    this.downloads = undefined
+    this.finishWebFiles()
+    this.webHistory?.close()
+    this.webHistory = undefined
     this.browser = undefined
     if (command.op === 'gameSurface') {
       this.gameArea = undefined
@@ -523,6 +980,7 @@ struct Index {
       // The command can be cancelled before the Web component attaches.
     }
     this.web = new webview.WebviewController()
+    try { this.clearSession() } catch (_) { /* Block reuse until cleanup succeeds. */ }
     if (command.op !== 'gameSurface') native.receive(command.id, success ? 1 : 0, success ? '' : '已取消')
     this.resumeLaunch()
   }
@@ -587,11 +1045,23 @@ struct Index {
         case 'videoRelease':
           this.video.command(command.op, command.value, command.body, this.context().filesDir)
           return
+        case 'localReminderSync':
+          response = await syncLocalReminders(this.context(), command.body ?? '')
+          break
+        case 'pluginReminderPrune':
+          await prunePluginReminders(this.context(), command.value)
+          return
+        case 'pluginReminderSync':
+          await syncPluginReminder(this.context(), command.value, command.body ?? '', (message: string) => {
+            if (this.pageVisible) this.getUIContext().getPromptAction().showToast({ message: message })
+          })
+          return
         case 'toast':
           this.getUIContext().getPromptAction().showToast({ message: command.value })
           return
         case 'cancel':
           const id = Number(command.value)
+          this.deferredCommands = this.deferredCommands.filter((pending: Command) => pending.id !== id)
           this.cameraPreview.cancel(id)
           this.fix.cancel(id)
           this.speech.cancel(id)
@@ -649,6 +1119,11 @@ struct Index {
           if (owner !== this.subscription || !this.pageVisible) response = 'denied'
           break
         }
+        case 'marketCheck':
+        case 'marketUpdate':
+          if (!this.controllerReady || !this.pageVisible || command.value !== '') throw new Error('无法访问更新服务')
+          response = await marketUpdate(this.context(), command.op === 'marketUpdate')
+          break
         case 'external':
           if (!/^https?:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*(:[0-9]{1,5})?([/?#][^\s\\]*)?$/i.test(command.value)) {
             throw new Error('网址无效')
@@ -669,20 +1144,44 @@ struct Index {
             if (active.op !== 'web' || command.id <= active.id) throw new Error('请先关闭已经打开的页面')
             this.closeWeb(false)
           }
+          this.bindSession(command, area)
           this.browser = area
+          this.pendingDocument = command.value.split('#')[0]
+          this.blockedInitialDocument = ''
+          this.hasLanded = false
           this.webRequests = [command]
+          this.bindGuard(command, command.value)
           return
         }
+        case 'webFallback':
+        case 'webDial': {
+          const current = this.webRequests[0]
+          const parts = (command.body ?? '').split('\n')
+          if (current && current.id === Number(command.value) && parts.length === 2 &&
+            parts[0] === String(this.gestureSerial) && this.gestureSource) {
+            const valid = command.op === this.gestureAction && this.gestureSource === this.gesturePage(current)
+            this.gestureSource = ''
+            if (valid && command.op === 'webFallback') {
+              this.reloadBrowser(command, parts[1])
+              response = 'ok'
+            } else if (valid) {
+              response = await deviceOperation(this.context(), 'deviceDial', parts[1])
+            }
+          }
+          break
+        }
+        case 'webHistoryBack': {
+          if (this.currentGuard(command)) {
+            this.bindGuard(this.webRequests[0], this.guardDocument)
+            this.historyOrClose()
+          }
+          return
+        }
+        case 'webMayLeave':
+          response = String(this.currentGuard(command) && await this.webMayLeave(Number(command.value)) && this.currentGuard(command))
+          break
         case 'webBounds':
           this.setBrowserArea(command)
-          return
-        case 'webMayLeave':
-          response = String(await this.webMayLeave(Number(command.value)))
-          break
-        case 'webHistoryBack':
-          if (this.webRequests[0]?.id === Number(command.value) && this.browser?.locationOrigin) {
-            try { this.web.back() } catch (_) {}
-          }
           return
         case 'webRefresh':
           this.reloadBrowser(command)
@@ -693,6 +1192,20 @@ struct Index {
         case 'reset':
           this.reset()
           break
+        case 'backgroundTransfer': {
+          const token = Number(command.value)
+          if (!Number.isSafeInteger(token) || token >= 0) break
+          const value = command.body ?? ''
+          if (value === 'start') await this.transfer.start(this.context(), token, this.pageVisible)
+          else if (value === 'finish') await this.transfer.finish(this.context(), token)
+          else {
+            const parts = value.split(':')
+            if (parts.length === 2 && parts[0] && parts[1]) {
+              this.transfer.progress(this.context(), token, Number(parts[0]), Number(parts[1]))
+            }
+          }
+          break
+        }
         case 'deferredSchedule':
           response = await updateDeferredSchedule(this.context(), command.body ?? '')
           break
@@ -750,6 +1263,23 @@ struct Index {
         case 'calendarPick':
           response = await calendarOperation(this.context(), command.op, command.value, command.body)
           break
+        case 'calendarOpen': {
+          // A queued request must not launch a system app after a background cycle.
+          const times = command.value.split(',')
+          const requestedAt = Number(times[0])
+          const launchBefore = Number(times[1])
+          const now = Date.now()
+          if (times.length !== 2 || !Number.isSafeInteger(requestedAt) || !Number.isSafeInteger(launchBefore) ||
+            requestedAt <= this.lastHiddenAt || requestedAt > now || now >= launchBefore) break
+          if (!this.pageVisible || !this.controllerReady || command.id <= 0) break
+          this.exports.add(command.id)
+          try {
+            response = await this.openCalendar(command.id) ? '1' : ''
+          } finally {
+            if (!this.exports.delete(command.id)) return
+          }
+          break
+        }
         case 'calendarSyncPermission':
         case 'calendarSyncPreview':
         case 'calendarSyncWrite': {
@@ -772,7 +1302,6 @@ struct Index {
           }
           break
         }
-        case 'shareIcs':
         case 'save':
         case 'pickText':
         case 'openFile':
@@ -796,6 +1325,7 @@ struct Index {
             if (!this.exports.delete(command.id)) return
           }
           break
+        case 'shareIcs':
         case 'pickArchive':
         case 'pickImages':
           this.exports.add(command.id)
@@ -837,7 +1367,7 @@ struct Index {
         if (command.id !== 0) native.receive(command.id, 0, 'PDF 文件无法处理，可能已损坏或设备不支持')
         return
       }
-      if (command.op === 'deferredSchedule' || command.op.startsWith('scheduleNotice') || command.op.startsWith('textNotice')) {
+      if (command.op === 'localReminderSync' || command.op === 'deferredSchedule' || command.op.startsWith('scheduleNotice') || command.op.startsWith('textNotice')) {
         if (command.id !== 0) native.receive(command.id, 0, '系统通知操作未完成')
         return
       }
@@ -877,16 +1407,19 @@ struct Index {
           Web({ src: command.value, controller: this.web, incognitoMode: true })
             .layoutWeight(1).width('100%')
             .javaScriptAccess(true).domStorageAccess(command.op !== 'gameSurface').fileAccess(false)
-            .blockNetwork(command.op === 'gameSurface')
+            .blockNetwork(false)
             .onlineImageAccess(command.op !== 'gameSurface')
             .zoomAccess(command.op !== 'gameSurface')
             .onControllerAttached(() => {
               this.attachGame(command)
+              this.attachDownloads(command)
+              this.attachHistory(command)
               this.observeLocation(command)
             })
             .onInterceptRequest((event) => {
-              if (command.op !== 'gameSurface' || (this.gameArea?.token === command.id &&
-                localAsset(command.value, event.request.getRequestUrl(), event.request.isMainFrame()))) return null
+              if (command.op !== 'gameSurface') return null
+              const requestUrl = event.request.getRequestUrl()
+              if (this.gameArea?.token === command.id && localAsset(command.value, requestUrl, event.request.isMainFrame())) return null
               const denied = new WebResourceResponse()
               denied.setResponseCode(403)
               denied.setReasonMessage('Forbidden')
@@ -906,6 +1439,10 @@ struct Index {
               if (this.webRequests[0]?.id === command.id) this.locationGeneration++
             })
             .onWindowExit(() => this.windowExit(command))
+            .onShowFileSelector((event) => {
+              this.selectWebFiles(command, event)
+              return true
+            })
             .onRenderExited(() => {
               if (command.op === 'gameSurface') this.failGame(command.id)
               else if (this.webRequests[0]?.id === command.id) this.closeWeb(false)
@@ -921,7 +1458,10 @@ struct Index {
                 if (event.request.isMainFrame()) this.failGame(command.id)
                 return
               }
-              if (event.request.isMainFrame()) this.browserEvent(command, 13, 'load')
+              this.documentLoadError(command, event.request)
+            })
+            .onHttpErrorReceive((event) => {
+              if (event) this.documentHttpError(command, event)
             })
             .onPageEnd((event) => {
               if (this.gameArea?.token === command.id) {
@@ -929,20 +1469,37 @@ struct Index {
                 this.syncGame()
                 return
               }
-              if (event && this.allowsNavigation(command, event.url)) {
-                this.applyDesktop(command)
-                this.browserEvent(command, 14, event.url)
-              }
+              if (event) this.endDocument(command, event.url)
+            })
+            .onConsole((event) => {
+              return false
             })
             .onLoadIntercept((event) => {
               const url = event.data.getRequestUrl()
               if (command.op === 'gameSurface') {
                 return this.gameArea?.token !== command.id || !localAsset(command.value, url, event.data.isMainFrame())
               }
-              if (url === 'about:blank' || !event.data.isMainFrame()) return false
-              if (this.allowsNavigation(command, url)) return false
-              this.browserEvent(command, 15, '')
+              if (this.webRequests[0]?.id !== command.id) return true
+              if (!event.data.isMainFrame()) return false
+              if (url === 'about:blank' || this.allowsNavigation(command, url)) {
+                if (url === 'about:blank') this.clearDocument()
+                else this.requestDocument(url, event.data.getRequestMethod())
+                if (this.webRequests[0]?.id === command.id) this.finishWebFiles()
+                return false
+              }
+              this.blockedLink(command, url, event.data.isRequestGesture(), event.data.isRedirect(), event.data.getRequestMethod())
               return true
+            })
+            .onRefreshAccessedHistory((event) => {
+              if (this.browser?.observation && this.webRequests[0]?.id === command.id &&
+                (!event || !this.eligibleLocation(command, event.url))) this.webLease.invalidate()
+              if (event) this.scopedHistory(command, event.url)
+              if (event && this.browser?.locationOrigin && this.allowsNavigation(command, event.url)) {
+                this.browserEvent(command, 11, event.url)
+                this.bindGuard(command, event.url)
+                this.browserEvent(command, 14, event.url)
+              }
+              if (this.webRequests[0]?.id === command.id && command.op === 'web') this.finishWebFiles()
             })
             .onPageBegin((event) => {
               if (this.webRequests[0]?.id === command.id) {
@@ -950,7 +1507,9 @@ struct Index {
                 this.locationAccepted = false
                 this.webLease.invalidate()
               }
-              if (event && this.allowsNavigation(command, event.url)) this.browserEvent(command, 11, event.url)
+              if (this.webRequests[0]?.id === command.id && command.op === 'web') this.finishWebFiles()
+              if (this.webRequests[0]?.id === command.id) this.downloads?.abort()
+              if (event) this.beginDocument(command, event.url)
             })
             .onSslErrorEventReceive((event) => {
               event.handler.handleCancel()
@@ -961,6 +1520,7 @@ struct Index {
         .height(this.getUIContext().px2vp((this.gameArea ?? this.browser)?.height ?? 0))
         .position({ x: this.getUIContext().px2vp((this.gameArea ?? this.browser)?.x ?? 0),
           y: this.getUIContext().px2vp((this.gameArea ?? this.browser)?.y ?? 0) })
+        // A Compose overlay blocks interaction without suspending or reloading the underlying document.
         .opacity(this.browser?.covered ? 0 : 1)
         .hitTestBehavior(this.browser?.covered ? HitTestMode.None : HitTestMode.Default)
         .visibility((!this.pageVisible && !this.locationHeld) || this.gameArea?.paused || this.browser?.hidden ? Visibility.Hidden : Visibility.Visible)
@@ -970,9 +1530,15 @@ struct Index {
   }
 
   onPageHide(): void {
+    this.gestureSource = ''
+    this.corners.stop()
+    this.downloads?.abort()
     this.speech.cancel()
     if (!this.pageVisible) return
     this.locationGeneration++
+    this.guardRevision++
+    this.lastHiddenAt = Date.now()
+    this.waitingForHide.clear()
     this.pageVisible = false
     if (this.locationHeld) {
       try { this.web.onActive() } catch (_) { this.webLease.invalidate() }
@@ -980,7 +1546,15 @@ struct Index {
     this.video.visibility(false)
     deviceOperation(this.context(), 'deviceWindowHide', '')
     this.syncGame()
-    this.stop()
+    if (!this.transfer.active) {
+      this.finishQueuedReminders()
+      this.stop()
+    } else {
+      this.gatt.stop()
+      this.cameraPreview.cancel()
+      this.fix.cancel()
+      this.verification.cancel()
+    }
     if (!this.pageVisible && this.controllerReady) this.controller?.onPageHide()
   }
 
@@ -988,18 +1562,32 @@ struct Index {
     this.pageVisible = true
     this.webLease.retry(this.context()).catch(() => {})
     if (this.browser?.locationOrigin) {
+      this.bindGuard(this.webRequests[0], this.guardDocument)
       this.browserEvent(this.webRequests[0], 22, 'visible')
       try { this.web.onActive() } catch (_) {}
     }
     this.video.visibility(true)
     deviceOperation(this.context(), 'deviceWindowShow', '')
-    this.start()
+    if (this.subscription) {
+      this.controller?.onPageShow()
+      this.publishBrand()
+      this.observeWindow()
+      this.scheduleDrain(this.subscription)
+    } else this.start()
     this.syncGame()
   }
 
   aboutToDisappear(): void {
-    this.speech.cancel()
+    this.gestureSource = ''
     this.webLease.close()
+    this.corners.stop()
+    this.downloads?.clear()
+    this.finishWebFiles()
+    this.finishQueuedReminders()
+    this.hostToken = 0
+    this.transfer.clear(this.context())
+    this.deferredCommands = []
+    this.speech.cancel()
     unregisterVideoSurface(this.video)
     this.videoWindow.update(this.context(), '', 'restore')
     deviceOperation(this.context(), 'deviceWindowDestroy', '')
@@ -1008,29 +1596,43 @@ struct Index {
     this.pageVisible = false
     this.controllerReady = false
     this.stop()
-    if (this.gameArea) this.closeWeb(false)
+    if (this.gameArea || this.sessionInUse) this.closeWeb(false)
   }
   onBackPress(): boolean {
-    if (this.browser?.locationOrigin && this.webRequests.length > 0 && !this.browser.hidden) {
-      this.browserEvent(this.webRequests[0], 16, 'back')
-      return true
-    }
-    if (this.gameArea || this.webRequests.length === 0 || this.browser?.hidden) {
+    if (this.gameArea || this.webRequests.length === 0 || this.browser?.hidden || this.browser?.covered) {
       if (!this.controller) return false
       return this.controller.onBackPress()
     }
+    if (this.browser?.locationOrigin) {
+      this.browserEvent(this.webRequests[0], 16, 'back')
+      return true
+    }
+    return this.historyOrClose()
+  }
+
+  private historyOrClose(requested: number = 1): boolean {
     try {
       const history = this.web.getBackForwardEntries()
       // Give the shared navigation code the preceding entries in small batches.
       for (let end = history.currentIndex; end > 0;) {
-        const start = Math.max(0, end - 16)
+        const start = Math.max(0, end - Math.max(16, requested))
         const entries: string[] = []
         for (let i = start; i < end; i++) entries.push(history.getItemAtIndex(i).historyUrl)
-        const steps = native.webBackSteps(JSON.stringify(entries))
+        const request: BackRequest = { entries, steps: requested }
+        const steps = native.webBackSteps(requested === 1 ? JSON.stringify(entries) : JSON.stringify(request))
         if (steps > 0 && steps <= entries.length) {
+          const target = entries[entries.length - steps]
+          if (this.browser?.origins && !this.allowsNavigation(this.webRequests[0], target)) break
+          this.finishWebFiles()
+          const sameOrigin = !this.pendingDocument && this.completedAuthority !== '' &&
+            this.completedAuthority === target.split('/')[2] && !this.browser?.origins && !this.browser?.followLinks
+          this.clearDocument()
+          if (sameOrigin && target.length <= 8192) this.pendingHistoryTarget = target
+          this.pendingDocument = target.split('#')[0]
           this.web.backOrForward(end - history.currentIndex - steps)
           return true
         }
+        if (requested > 1) break
         end = start
       }
     } catch (_) {

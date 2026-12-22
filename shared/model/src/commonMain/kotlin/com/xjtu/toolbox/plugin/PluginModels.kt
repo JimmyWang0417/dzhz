@@ -4,6 +4,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
+val PLUGIN_ID_PATTERN = Regex("^[a-z][a-z0-9_.]{1,31}$")
+
 const val WEB_UI_SPORTS_RUN = "sports-run"
 
 /**

@@ -6,6 +6,7 @@ import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.util.formatHalfUp
 import kotlin.math.pow
 import kotlin.time.Clock
 
@@ -27,35 +28,7 @@ object SiteUsage {
     }.toMap()
 
     fun encode(entries: Map<String, Entry>): String =
-        entries.entries.joinToString(",") { (key, entry) -> "$key:${encodeScore(entry.score)}:${entry.at}" }
-
-    /** 沿用 APK 的小数点、三位小数和 HALF_UP 舍入。 */
-    private fun encodeScore(score: Double): String {
-        val text = score.toString()
-        if (!score.isFinite()) return text
-        val sign = if (text.startsWith('-')) "-" else ""
-        val unsigned = text.removePrefix("-")
-        val exponentIndex = unsigned.indexOf('e', ignoreCase = true)
-        val mantissa = if (exponentIndex < 0) unsigned else unsigned.substring(0, exponentIndex)
-        val exponent = if (exponentIndex < 0) 0 else unsigned.substring(exponentIndex + 1).toInt()
-        val point = mantissa.indexOf('.').takeIf { it >= 0 } ?: mantissa.length
-        val digits = mantissa.replace(".", "")
-        val cut = point + exponent + 3
-        if (cut < 0) return "${sign}0.000"
-
-        // 多留一位进位，避免用整数承载历史记录中任意大小的分数。
-        val scaled = ("0" + digits.take(cut).padEnd(cut, '0')).toCharArray()
-        if ((digits.getOrNull(cut) ?: '0') >= '5') {
-            var index = scaled.lastIndex
-            while (scaled[index] == '9') {
-                scaled[index] = '0'
-                index--
-            }
-            scaled[index]++
-        }
-        val rounded = scaled.concatToString().trimStart('0').padStart(4, '0')
-        return "$sign${rounded.dropLast(3)}.${rounded.takeLast(3)}"
-    }
+        entries.entries.joinToString(",") { (key, entry) -> "$key:${formatHalfUp(entry.score, 3)}:${entry.at}" }
 
     fun scoreAt(entry: Entry, now: Long): Double =
         entry.score * 0.5.pow((now - entry.at).coerceAtLeast(0) / HALF_LIFE_MS.toDouble())

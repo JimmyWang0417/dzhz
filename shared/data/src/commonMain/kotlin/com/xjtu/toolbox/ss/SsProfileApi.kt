@@ -32,7 +32,7 @@ class SsProfileApi(private val site: SsProfileSite) {
     suspend fun load(parts: List<Part>): Map<Part, List<List<Field>>> = withContext(Dispatchers.IO) {
         val student = enter()
         // 字段配置取不到 ≠ 没有配置：取不到时基本信息、家庭成员整栏不出，免得学校隐藏的字段露出来
-        val fieldSet = optionalSection { call("modules/infoStudent/getStuFieldSet.do", student) as? JsonObject }
+        val fieldSet = optionalSection { call(FIELD_SET, student) as? JsonObject }
         parts.mapNotNull { part ->
             if (fieldSet == null && part != Part.EDUCATION) null
             else optionalSection { part to records(part, student, fieldSet) }
@@ -60,7 +60,7 @@ class SsProfileApi(private val site: SsProfileSite) {
             else rules.firstOrNull { it.text("ZDDM") == name }?.text("SFYC")?.let { it != "1" } == true
             name.isNotBlank() && name != "XSZP" && visible
         }
-        val data = call("modules/infoStudent/${part.path}.do", student, part.extend)
+        val data = call(dataPath(part), student, part.extend)
         val rows = when (data) {
             is JsonObject -> listOf(data)
             is JsonArray -> data.filterIsInstance<JsonObject>().filter { it.text("BGBZ") != "3" }
@@ -98,16 +98,16 @@ class SsProfileApi(private val site: SsProfileSite) {
         val student = Regex(""""(?:USERID|userId)"\s*:\s*"([A-Za-z0-9_-]+)"""").find(page)?.groupValues?.get(1)
             ?: Regex("""(?:window\.)?xsbh\s*=\s*["']([A-Za-z0-9_-]+)["']""").find(page)?.groupValues?.get(1)
             ?: throw IOException("学工系统没有返回本人身份")
-        val configUrl = "$SYS/swpubapp/indexmenu/getAppConfig.do?appId=$appId&appName=$APP"
+        val configUrl = "$CONFIG?appId=$appId&appName=$APP"
         val roles = ((raw(configUrl, emptyMap())["HEADER"] as? JsonObject)?.get("dropMenu") as? JsonArray)
             ?.filterIsInstance<JsonObject>().orEmpty()
         val role = (roles.filter { it.text("active") == "true" }.singleOrNull() ?: roles.singleOrNull())
-            ?.text("id")?.takeIf { it.matches(Regex("[A-Za-z0-9_-]+")) }
+            ?.text("id")?.takeIf(ROLE_ID::matches)
             ?: throw IOException("请先在学校系统选择可用学生角色")
-        if (raw("$SYS/funauthapp/api/changeAppRole/$APP/$role.do", emptyMap()).text("success") != "true") {
+        if (raw("$CHANGE_ROLE/$role.do", emptyMap()).text("success") != "true") {
             throw IOException("学工系统未确认应用角色")
         }
-        val common = raw("$SYS/swpubapp/userinfo/setXgCommonAppRole.do",
+        val common = raw(COMMON_ROLE,
             mapOf("requestParamStr" to buildJsonObject { put("ROLEID", role) }.toString()))
         if (common.text("returnCode") != OK) throw IOException("学工系统未确认学生角色")
         return student
@@ -121,7 +121,7 @@ class SsProfileApi(private val site: SsProfileSite) {
     }
 
     private suspend fun post(path: String, params: Map<String, String>): JsonElement {
-        val root = request("$SYS/$APP/$path", params)
+        val root = request("$BASE/$path", params)
         if (root is JsonObject) {
             val code = root.text("code")
             val returnCode = root.text("returnCode")
@@ -149,12 +149,19 @@ class SsProfileApi(private val site: SsProfileSite) {
     /** EMAP 控件属性：`form.` 前缀的覆盖值优先。 */
     private fun JsonObject.prop(key: String) = text("form.$key").ifEmpty { text(key) }
 
-    private companion object {
-        const val HOST = "ss.xjtu.edu.cn"
-        const val SYS = "https://$HOST/xsfw/sys"
+    internal companion object {
+        private const val HOST = SsLogin.HOST
+        private const val SYS = SsLogin.SYS
         const val APP = "jbxxapp"
-        const val INDEX = "$SYS/$APP/*default/index.do"
-        const val OK = "#E000000000000"
+        const val BASE = "$SYS/$APP"
+        const val INDEX = "$BASE/*default/index.do"
+        const val CONFIG = "$SYS/swpubapp/indexmenu/getAppConfig.do"
+        const val COMMON_ROLE = "$SYS/swpubapp/userinfo/setXgCommonAppRole.do"
+        const val CHANGE_ROLE = "$SYS/funauthapp/api/changeAppRole/$APP"
+        val ROLE_ID = Regex("[A-Za-z0-9_-]+")
+        const val FIELD_SET = "modules/infoStudent/getStuFieldSet.do"
+        fun dataPath(part: Part) = "modules/infoStudent/${part.path}.do"
+        private const val OK = "#E000000000000"
     }
 }
 

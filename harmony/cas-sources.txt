@@ -18,6 +18,7 @@
 **/auth/LmsLogin.kt
 **/ywtb/YwtbProfile.kt
 **/webvpn/WebVpnUrl.kt
+**/webvpn/BrowserContinuation.kt
 **/schedule/HolidayCalendar.kt
 **/schedule/CourseLinkCache.kt
 **/schedule/JwxtScheduleParser.kt
@@ -43,6 +44,8 @@
 **/inbox/SchoolInboxSource.kt
 **/calendar/SchoolCalendarSourceCore.kt
 **/emptyroom/RoomCdn.kt
+**/emptyroom/LiveRoomQuery.kt
+**/emptyroom/DirectRoomQuery.kt
 **/emptyroom/CdnRoomSource.kt
 **/auth/SsLogin.kt
 **/ss/SsProfileApi.kt
@@ -73,6 +76,7 @@
 **/judge/QmsJudgeApi.kt
 **/judge/QmsJudgeSource.kt
 **/ss/SsActivityApi.kt
+**/lms/LmsPath.kt
 **/lms/LmsHtml.kt
 **/lms/LmsActivityMedia.kt
 **/lms/LmsActivityReader.kt
@@ -80,6 +84,10 @@
 **/lms/LmsMessageApi.kt
 **/lms/LmsAttachments.kt
 **/lms/LmsCourseCatalog.kt
+**/lms/LmsClassroomApi.kt
+**/lms/LmsStudyStatsApi.kt
+**/lms/LmsLearningRecordsApi.kt
+**/lms/LmsCourseToolsApi.kt
 **/lms/LmsParsers.kt
 **/lms/LmsReplayApi.kt
 **/library/LibraryPages.kt
@@ -94,6 +102,7 @@
 **/fitness/CampusSportsContract.kt
 **/fitness/CampusFitnessApi.kt
 **/sports/SportsScheduleCalendar.kt
+**/sports/RunSignals.kt
 **/fitness/FitnessScoreSource.kt
 **/auth/PortalRedirect.kt
 **/auth/TextbookRequest.kt
@@ -118,3 +127,10 @@
 **/attendance/KqPortalProtocol.kt
 **/schedule/JsScheduleCore.kt
 **/schedule/MobileScheduleRouter.kt
+**/agent/AgentEndpoints.kt
+**/agent/SsActivityAgentQuery.kt
+**/agent/AgentStreamReader.kt
+**/agent/AnthropicStreamParser.kt
+**/agent/AgentConfigStore.kt
+**/agent/SecureAgentConfig.kt
+**/agent/McpAgentTools.kt

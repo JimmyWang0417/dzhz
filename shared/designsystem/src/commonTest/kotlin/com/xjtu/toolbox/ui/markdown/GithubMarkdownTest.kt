@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.ui.markdown
 
 import com.xjtu.toolbox.community.GithubRefKind
+import com.xjtu.toolbox.community.communityImageMarkdown
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -61,6 +62,19 @@ class GithubMarkdownTest {
         )
         // 引用里还有文字时文字照常留给 Markdown
         assertEquals(PostPart.Text("> 原文"), splitPostParts("> 原文\n> ![b](https://x/b.png)").first())
+    }
+
+    @Test
+    fun editorImagesWithParenthesesKeepTheFullUrlForViewerAndBrowserFallback() {
+        for (url in listOf("https://raw.githubusercontent.com/a/b/main/p(1).png", "https://example.org/p(2).png")) {
+            val markdown = communityImageMarkdown(url).trim()
+            val image = PostPart.Image(url, "图片", null, null)
+            assertEquals(listOf(image), splitPostParts(markdown))
+            assertEquals(listOf(image), splitPostParts("[$markdown](https://example.org)"))
+            assertEquals(listOf(PostPart.QuotedImages(listOf(image))), splitPostParts("> $markdown"))
+        }
+        val trailing = "![图片](<https://example.org/p(2).png>) 后文"
+        assertEquals(listOf(PostPart.Text(trailing)), splitPostParts(trailing))
     }
 
     @Test

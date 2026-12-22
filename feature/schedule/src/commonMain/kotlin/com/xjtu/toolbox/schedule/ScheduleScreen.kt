@@ -197,9 +197,14 @@ fun ScheduleScreen(
         if (s.contentOf(s.selectedTab) == "semester") vm.ensureTextbooks()
     }
 
+    // 导出归发起的学期和页面所有。弹出菜单收起不影响导出，离页或切学期取消尚未交接的请求。
+    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val exportScope = key(host, host.login.accountId, vm.selectedTermCode, vm.startOfTerm, pageVisible.value) { rememberCoroutineScope() }
     // 注入 TopAppBar actions：[+] [⋮] 两个独立按钮
     val headerActionsContent: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit) = {
-        ScheduleHeaderActions(s, d, hasWallpaper = wallpaperEditor != null, hasCalendarPanel = systemCalendarPanel != null)
+        ScheduleHeaderActions(s, d, hasWallpaper = wallpaperEditor != null, hasCalendarPanel = systemCalendarPanel != null) {
+            exportIcs(s, d.courses, exportScope, pageVisible::peek)
+        }
     }
     // 今日 / 周 / 学期三格分段条，挂在可折叠大标题顶栏下方
     val headerBottomContent: (@Composable () -> Unit) = {
@@ -452,12 +457,25 @@ private fun ScheduleDialogs(
     ConflictDialog(vm) { s.showAddCourseDialog = true }
 
     // 系统日历的日程：从日历格 / 时间轴卡片长出来（见 DetailSheets）
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val visible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
     s.calendarSheets.entries.forEach { entry ->
         key(entry) {
             val event = entry.item
             SystemCalendarEventSheet(
                 entry = entry,
-                onOpen = { if (!host.openSystemCalendar(event)) showBriefMessage("没有能打开这条日程的日历应用") },
+                opener = host.systemCalendarOpener,
+                onOpen = { opener ->
+                    val requestedAt = kotlin.time.Clock.System.now().toEpochMilliseconds()
+                    val session = host.captureSession()
+                    val current = {
+                        session() && visible.value &&
+                            lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+                    }
+                    s.scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                        opener.openFromDetails(event, requestedAt, current)?.let { showBriefMessage(it) }
+                    }
+                },
                 // 存成自建日程要接着弹编辑框：弹层不演收起，当场移出（元素同时放回来）
                 onSave = {
                     s.calendarSheets.remove(entry)
@@ -661,7 +679,10 @@ private fun ReportSchedulePidai(s: ScheduleScreenState, d: ScheduleData) {
 
 /** 顶栏右侧按钮：[+] 添加日程（周视图）、[⋮] 主菜单。 */
 @Composable
-private fun ScheduleHeaderActions(s: ScheduleScreenState, d: ScheduleData, hasWallpaper: Boolean, hasCalendarPanel: Boolean) {
+private fun ScheduleHeaderActions(
+    s: ScheduleScreenState, d: ScheduleData, hasWallpaper: Boolean, hasCalendarPanel: Boolean,
+    onExport: () -> Unit,
+) {
     val vm = s.vm
     val host = s.host
     val friendStore = host.friendTimetables
@@ -743,7 +764,7 @@ private fun ScheduleHeaderActions(s: ScheduleScreenState, d: ScheduleData, hasWa
                 if (shareGap != null) {
                     option("导出日历 (ICS)", icon = Icons.Default.Event) { showBriefMessage(shareGap) }
                 } else if (ScheduleCapability.SHARE_FILE in host.honored) {
-                    option("导出日历 (ICS)", icon = Icons.Default.Event) { exportIcs(s, d.courses) }
+                    option("导出日历 (ICS)", icon = Icons.Default.Event) { onExport() }
                 }
                 // 切换学期放在最后一行：当前学期在子项里有勾选，标题只写「切换学期」四个字，
                 // 不再在标题后面拼「· <学年学期>」那一长串。
@@ -768,7 +789,11 @@ private fun ScheduleHeaderActions(s: ScheduleScreenState, d: ScheduleData, hasWa
 }
 
 /** 导出 ICS 并交给分享面板；节假日取不到时退回按普通课表导出。 */
-private fun exportIcs(s: ScheduleScreenState, courses: List<CourseItem>) {
+private fun exportIcs(
+    s: ScheduleScreenState, courses: List<CourseItem>,
+    exportScope: kotlinx.coroutines.CoroutineScope, visible: () -> Boolean,
+) {
+    if (!visible()) return
     val vm = s.vm
     val host = s.host
     val term = vm.selectedTermCode
@@ -782,17 +807,16 @@ private fun exportIcs(s: ScheduleScreenState, courses: List<CourseItem>) {
         showBriefMessage("缺少开学日期，下拉刷新后再导出")
         return
     }
-    s.scope.launch {
+    val session = host.captureSession()
+    val current = { visible() && session() && vm.selectedTermCode == term && vm.startOfTerm == st }
+    exportScope.launch {
         showBriefMessage("正在导出日历…")
         try {
-            val holidays = host.holidays
-                .refresh(host.cache(host.login.accountId.ifEmpty { null })).keys
-            val ics = ScheduleExport.generateIcs(courses, st, term, holidays)
-            host.shareFile(ics, "${term}_日程.ics", "text/calendar")
-        } catch (e: Exception) {
-            showBriefMessage("节假日获取失败，已按普通课表导出")
-            val ics = ScheduleExport.generateIcs(courses, st, term, emptySet())
-            host.shareFile(ics, "${term}_日程.ics", "text/calendar")
+            shareScheduleIcs(host, courses, st, term, current) { showBriefMessage(it) }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (current()) showBriefMessage("导出日历失败，请稍后再试")
         }
     }
 }

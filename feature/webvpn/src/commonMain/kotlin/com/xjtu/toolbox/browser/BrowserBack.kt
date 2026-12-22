@@ -25,3 +25,11 @@ fun browserBackSteps(currentIndex: Int, requested: Int, urlAt: (Int) -> String?)
     }
     return null
 }
+
+/** The host supplies only a back action. Forward navigation and reload stay in the page. */
+const val BROWSER_BACK_HOOK = """(function(b){var h=window.history;
+if(!b||!h)return;
+if(h.__xtbBack){h.__xtbBack(b);return;}
+var go=h.go.bind(h);h.__xtbBack=function(next){b=next;};
+h.back=function(){b.back(1);};
+h.go=function(n){n=Number(n)||0;if(n<0)b.back(Math.max(1,Math.min(50,Math.floor(-n))));else go(n);};})"""

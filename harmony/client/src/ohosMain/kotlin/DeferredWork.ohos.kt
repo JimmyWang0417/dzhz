@@ -10,17 +10,38 @@ import com.xjtu.toolbox.platform.DeferredTask
 import kotlinx.serialization.json.*
 import platform.posix.memcpy
 
+// WorkInfo.repeatCycleTime has a two-hour floor. earliestStartTime only controls the first run.
+internal const val MIN_PERIODIC_WORK_MS = 2 * 60 * 60 * 1000L
+
 internal fun encodeDeferredTasks(tasks: List<DeferredTask>): String = buildJsonArray {
     tasks.forEach { task ->
         addJsonObject {
             put("id", task.id)
-            put("interval", task.intervalMs)
+            put("interval", task.intervalFor(MIN_PERIODIC_WORK_MS))
             put("enabled", task.enabled)
         }
     }
 }.toString()
 
-private class Run(val id: Int, val owner: Job = Job())
+private class Run(val id: Int, val owner: Job = Job()) {
+    val receipt = MutableStateFlow<((Int, Boolean?) -> Boolean)?>(null)
+}
+
+internal class DeferredReceipt(
+    val attach: ((Int, Boolean?) -> Boolean) -> Unit,
+) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<DeferredReceipt>
+}
+
+@CName("DzhzDeferredResult")
+fun deferredResult(token: Int, index: Int, outcome: Int): Int = try {
+    val run = runs.value[token]
+    val success = if (outcome == 0) null else outcome == 1
+    if (run != null && run.owner.isActive && run.receipt.value?.invoke(index, success) == true) 1 else 0
+} catch (_: Throwable) {
+    0
+}
+
 private val runs = MutableStateFlow<Map<Int, Run>>(emptyMap())
 
 @CName("DzhzPrepareDeferred")
@@ -47,7 +68,7 @@ fun runDeferred(token: Int, out: CPointer<ByteVar>?, capacity: Int): Int {
     val run = runs.value[token] ?: return 0
     if (out == null || capacity <= 0) return 0
     return try {
-        val bytes = runBlocking(Dispatchers.Default + run.owner) {
+        val bytes = runBlocking(Dispatchers.Default + run.owner + DeferredReceipt { run.receipt.value = it }) {
             withTimeout(100_000L) { deferredHandlers.getValue(run.id).invoke(run.id) }
         }.encodeToByteArray()
         if (bytes.isEmpty() || bytes.size > capacity || !run.owner.isActive) return 0

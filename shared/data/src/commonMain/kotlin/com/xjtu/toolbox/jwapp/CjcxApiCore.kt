@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.jwapp
 
+import com.xjtu.toolbox.auth.CasRequest
+import com.xjtu.toolbox.auth.JwxtEndpoint
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.intValue
 import com.xjtu.toolbox.util.requireArr
@@ -14,7 +16,6 @@ import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 
 private const val TAG = "CjcxApi"
-private const val BASE_URL = "https://jwxt.xjtu.edu.cn/jwapp/sys/cjcx"
 private const val PAGE_SIZE = 100
 private const val MAX_PAGES = 50
 private const val SESSION_TTL_MS = 5 * 60 * 1000L
@@ -35,7 +36,7 @@ class CjcxApiCore(private val request: CjcxRequest) {
 
     private val formHeaders = mapOf(
         "Content-Type" to "application/x-www-form-urlencoded; charset=UTF-8",
-        "X-Requested-With" to "XMLHttpRequest",
+        CasRequest.AJAX_HEADER,
     )
 
     @Volatile private var lastSessionTime = 0L
@@ -43,7 +44,7 @@ class CjcxApiCore(private val request: CjcxRequest) {
     private suspend fun ensureSession() {
         val now = Clock.System.now().toEpochMilliseconds()
         if (now - lastSessionTime < SESSION_TTL_MS) return
-        request.request("$BASE_URL/*default/index.do", form = null, headers = emptyMap())
+        request.request(JwxtEndpoint.SCORES_INDEX.url, form = null, headers = emptyMap())
         lastSessionTime = now
     }
 
@@ -64,7 +65,7 @@ class CjcxApiCore(private val request: CjcxRequest) {
 
         while (true) {
             val body = request.request(
-                "$BASE_URL/modules/cjcx/xscjcx.do",
+                JwxtEndpoint.SCORES.url,
                 form = mapOf(
                     "querySetting" to VALID_SCORE_QUERY,
                     "pageSize" to PAGE_SIZE.toString(),

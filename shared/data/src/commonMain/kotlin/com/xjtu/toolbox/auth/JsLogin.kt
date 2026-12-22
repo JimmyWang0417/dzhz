@@ -56,10 +56,11 @@ class JsLogin(
     companion object {
         private const val TAG = "JsLogin"
 
-        const val BASE_URL = "https://js.xjtu.edu.cn"
+        internal const val HOST = "js.xjtu.edu.cn"
+        const val BASE_URL = "https://$HOST"
         /** CAS service 与 loginCas 的 serviceUrl 必须是同一个字符串（带结尾斜杠）。 */
         const val SERVICE_URL = "$BASE_URL/"
-        const val LOGIN_URL = "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fjs.xjtu.edu.cn%2F"
+        const val LOGIN_URL = "${XJTULogin.LOGIN_URL}?service=https%3A%2F%2Fjs.xjtu.edu.cn%2F"
 
         const val TOKEN_HEADER = "TOKEN-AUTH"
         const val SYSTEM_HEADER = "X-System"
@@ -82,7 +83,7 @@ class JsLogin(
         internal fun findTicket(response: CasResponse): String? {
             return response.casLandingUrls().firstNotNullOfOrNull { raw ->
                 val url = casPlainUrl(raw)
-                if (!url.isHttps || url.port != 443 || !url.host.equals("js.xjtu.edu.cn", true)) null
+                if (!url.isHttps || url.port != 443 || !url.host.equals(HOST, true)) null
                 else url.casParameter("ticket")?.trim()?.takeIf { it.startsWith("ST-") }
             }
         }

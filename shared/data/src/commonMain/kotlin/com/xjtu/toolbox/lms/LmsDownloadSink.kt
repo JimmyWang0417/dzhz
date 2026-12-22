@@ -19,6 +19,10 @@ interface LmsDownloadSink {
         write: suspend (OutputStream) -> LmsDownloadResult,
     ): LmsDownloadResult
 
+    /** 支持附件查找的宿主还要登记改名前的名称。 */
+    suspend fun save(job: LmsDownloadJob, write: suspend (OutputStream) -> LmsDownloadResult): LmsDownloadResult =
+        save(job.name, job.mimeType, job.folder, write)
+
     /** 把回放视频排进本端下载队列，返回排进去的条数；本端不支持时恒 0。 */
     suspend fun queueReplayVideos(
         courseName: String,

@@ -4,6 +4,7 @@ import com.xjtu.toolbox.bulletin.BulletinRules
 import com.xjtu.toolbox.bulletin.BulletinStore
 import com.xjtu.toolbox.bulletin.PollResult
 import com.xjtu.toolbox.platform.keyValueStore
+import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
 class MobileFeedbackPollsTest {
@@ -16,9 +17,10 @@ class MobileFeedbackPollsTest {
 
     @BeforeTest fun reset() = keyValueStore("bulletin_store").clear()
 
-    @Test fun separatePollFeedDoesNotPublishRawNoticesButSharesTheVoteLedger() {
-        BulletinStore().cachedJson = """{"bulletins":[]}"""
-        BulletinStore("poll_feed").cachedJson = data
+    @Test fun separatePollFeedDoesNotPublishRawNoticesButSharesTheVoteLedger() = runBlocking {
+        BulletinStore().refreshFeed("1.0.0", 1) { """{"bulletins":[]}""" }
+        BulletinStore("poll_feed").refreshFeed("1.0.0", 1) { data }
+        assertTrue(BulletinStore().peekArchived().isEmpty())
         assertEquals(listOf("p"), polls.cached().map { it.id })
         assertTrue(BulletinStore().peekCached().isEmpty())
         BulletinStore().recordVote("p", listOf("B"))

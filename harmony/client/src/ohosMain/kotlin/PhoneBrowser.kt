@@ -6,17 +6,26 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import com.xjtu.toolbox.account.AccountContext
-import com.xjtu.toolbox.fitness.SportsRunWeb
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.launch
+import com.xjtu.toolbox.account.BrowserSessionHandoff
+import com.xjtu.toolbox.account.BrowserCookieInstall
+import com.xjtu.toolbox.auth.aesCfb128
+import com.xjtu.toolbox.browser.BrowserDocument
 import com.xjtu.toolbox.browser.BrowserPreferences
 import com.xjtu.toolbox.browser.browserHost
 import com.xjtu.toolbox.browser.browserPublicActionUrl
 import com.xjtu.toolbox.browser.isBrowserAuthHop
-import com.xjtu.toolbox.browser.shareableUrl
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.profile.publicCertificateDownloadOrigin
+import com.xjtu.toolbox.plugin.PluginArchiveStore
+import com.xjtu.toolbox.fitness.SportsRunWeb
+import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
 import com.xjtu.toolbox.webvpn.WebVpnCodec
-import kotlinx.coroutines.CancellationException
+import com.xjtu.toolbox.browser.BrowserDownload
+import com.xjtu.toolbox.browser.browserDownload
+import com.xjtu.toolbox.browser.browserDownloadSaveName
+import com.xjtu.toolbox.browser.browserDownloadResult
+import com.xjtu.toolbox.media.ExportedFileHistory
+import kotlinx.coroutines.*
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -25,34 +34,118 @@ import kotlinx.serialization.json.put
 /** Holds private URL state only for the current navigation owner, never in the saved stack. */
 internal class PhoneBrowser(
     startUrl: String,
-    private var thenUrl: String,
+    thenUrl: String,
     private val staticLink: Boolean,
     private val epoch: Long,
     private val accountId: String?,
     private val target: com.xjtu.toolbox.plugin.PluginWebTarget? = null,
+    private val plugin: PluginArchiveStore.WebSession? = null,
+    private val pluginVisible: () -> Boolean = { true },
+    private val handoff: BrowserSessionHandoff? = null,
     private val runWindow: RunWindow? = null,
+    private val exports: ExportedFileHistory? = null,
+    val parentPage: PhoneBrowser? = null,
+    val publicEntry: String? = null,
+    private val followLinks: Boolean = false,
+    canContinue: (String) -> Boolean = { !isBrowserAuthHop(it) },
 ) {
+    init {
+        if (publicEntry != null) {
+            require(staticLink && publicEntry == startUrl && thenUrl.isEmpty() && handoff == null &&
+                target == null && runWindow == null && parentPage == null)
+        }
+        require((target == null) == (plugin == null))
+        if (plugin != null) require(staticLink && handoff == null && thenUrl.isEmpty())
+        if (runWindow != null) {
+            require(staticLink && target == null && handoff == null && thenUrl.isEmpty() &&
+                accountId != null && SportsRunWeb.allows(startUrl))
+        }
+    }
+
+    // Only native.readSession may consume this payload. Never put it in the command queue.
+    private var session: List<BrowserCookieInstall> = emptyList()
+    fun takeSession(destination: String): String {
+        val lines = session
+        session = emptyList()
+        if (lines.isEmpty() || destination != url || !current() || accountId == null ||
+            handoff?.validFor(destination) != true) return ""
+        return JsonArray(lines.map { item ->
+            buildJsonObject {
+                put("url", item.url)
+                put("line", item.line)
+            }
+        }).toString()
+    }
+
+    private var exportScope: CoroutineScope? = null
+    private var saving: Job? = null
+    private val downloadOrigin = publicEntry?.takeUnless { followLinks }?.let(::publicCertificateDownloadOrigin)
+
+    // Scripted window.close() must not cancel an in-flight system save. User Back is independent.
+    fun canCloseFromPage(request: Int): Boolean =
+        id == request && current() && exportScope?.isActive == true && saving?.isCompleted != false &&
+            !menuOpen && failure == null && target == null && runWindow == null && (!staticLink || downloadOrigin != null)
+
+    // The private controller owns the response stream. Never reissue the request.
+    fun download(destination: String, suggested: String, token: String, mime: String): String {
+        val history = exports ?: return ""
+        val scope = exportScope ?: return ""
+        if (!scope.isActive || !current() || history.accountId != accountId || saving?.isActive == true ||
+            runWindow != null || target != null || menuOpen || failure != null || bounds.isEmpty) return ""
+        if (staticLink) {
+            val origin = downloadOrigin ?: return ""
+            if (!BrowserPreferences.matchesDownloadOrigin(url, origin) ||
+                (token.isEmpty() && !BrowserPreferences.matchesDownloadOrigin(destination, origin))) return ""
+        }
+        if (token.isEmpty()) {
+            val plan = browserDownload(destination, false, suggestedName = suggested)
+            if (plan !is BrowserDownload.Http || !destination.startsWith("https://")) return ""
+            showBriefMessage(plan.startMessage)
+            return plan.fileName
+        }
+        if (destination.isNotEmpty() || !validWebStage(token, suggested)) return ""
+        saving = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            saveWebStage(token, browserDownloadSaveName(suggested, mime), mime, history) { current() && scope.isActive }
+        }
+        return "accepted"
+    }
+
+    var requestedLink by mutableStateOf<String?>(null)
+        private set
+
+    private val directoryOrigin = browserHost(startUrl).takeIf {
+        followLinks && staticLink && target == null && runWindow == null && handoff == null &&
+            BrowserPreferences.isDirectoryHost(it) && startUrl.startsWith("https://$it/")
+    }?.let { "https://$it/" }
+    private var directoryDocument: String? = null
+
+    fun takeLink(): String? {
+        val link = requestedLink
+        requestedLink = null
+        return link?.takeIf { current() && id != 0 && !menuOpen && failure == null }
+    }
+
     private var id = 0
     private var lastArea: String? = null
     private var mountedOnce = false
     private var generation = 0
-    private var guardRevision = ""
-    private var checkingExit = false
-    var pendingLeave by mutableStateOf<(() -> Unit)?>(null)
-        private set
     var bounds by mutableStateOf(Rect.Zero)
     var menuOpen by mutableStateOf(false)
-    var url by mutableStateOf(startUrl)
-        private set
-    var title by mutableStateOf("浏览器")
-        private set
+    private val document = BrowserDocument(startUrl)
+    private val continuation = com.xjtu.toolbox.webvpn.BrowserContinuation(thenUrl, canContinue)
+    private val gatewayLogin = BrowserPreferences.allowsGatewayLogin(startUrl, restricted = staticLink)
+    private var mainFrameGet = false
+    val url: String get() = document.url
+    val actionLocation: String get() = document.actionLocation
+    val title: String get() = document.title
+    fun shareTitle(link: String): String = document.shareTitle(link)
     var progress by mutableStateOf<Float?>(0f)
         private set
     var failure by mutableStateOf<String?>(null)
         private set
     var attempt by mutableIntStateOf(0)
         private set
-    var desktop by mutableStateOf(BrowserPreferences.desktopByDefault(startUrl))
+    var desktop by mutableStateOf(BrowserPreferences.desktopByDefault(startUrl, CampusWebVpnCodec(::aesCfb128)))
         private set
     private var darkTheme = false
     var siteDark by mutableStateOf(BrowserPreferences.enabled(startUrl))
@@ -61,9 +154,11 @@ internal class PhoneBrowser(
     val canUseVpn: Boolean get() = !staticLink && BrowserPreferences.isCampusHost(browserHost(url), includeRoot = false)
 
     fun current() = AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == accountId &&
-        runWindow?.current() != false
+        runWindow?.current() != false && (plugin == null || plugin.current() && pluginVisible())
 
     fun registered(id: Int) {
+        requestedLink = null
+        directoryDocument = url.takeIf { directoryOrigin != null }
         this.id = id
     }
 
@@ -74,20 +169,28 @@ internal class PhoneBrowser(
         put("height", bounds.height)
         put("hidden", bounds.isEmpty || menuOpen || failure != null)
         put("staticLink", staticLink)
+        downloadOrigin?.let { put("downloadOrigin", it) }
+        if (!staticLink && target == null && runWindow == null && directoryOrigin == null) {
+            put("backHook", com.xjtu.toolbox.browser.BROWSER_BACK_HOOK)
+        }
+        if (directoryOrigin != null) put("followLinks", true)
+        put("isolated", handoff != null)
+        put("domain", BrowserPreferences.CAMPUS_DOMAIN)
+        put("desktopWidth", BrowserPreferences.DESKTOP_WIDTH)
+        target?.let {
+            put("origins", JsonArray(it.origins.map(::JsonPrimitive)))
+            put("allowSubdomains", it.allowSubdomains)
+        }
         if (runWindow != null) {
             put("origins", JsonArray(listOf(JsonPrimitive(SportsRunWeb.ORIGIN))))
             put("allowSubdomains", false)
             put("locationOrigin", SportsRunWeb.ORIGIN)
             put("covered", pendingLeave != null)
             put("leaveGuard", com.xjtu.toolbox.sports.sportsRunBackConfirmationScript())
+            // The shared detector gates this lease until its APK-aligned start
+            // signal is observed. The host maps the generic location capability.
             put("observation", com.xjtu.toolbox.sports.readRunState)
             put("locationLimit", com.xjtu.toolbox.sports.RUN_LEASE_LIMIT_MS)
-        }
-        put("domain", BrowserPreferences.CAMPUS_DOMAIN)
-        put("desktopWidth", BrowserPreferences.DESKTOP_WIDTH)
-        target?.let {
-            put("origins", JsonArray(it.origins.map(::JsonPrimitive)))
-            put("allowSubdomains", it.allowSubdomains)
         }
         put("desktop", desktop)
         put("dark", BrowserPreferences.darkChoice(url, darkTheme, siteDark) == true)
@@ -116,10 +219,29 @@ internal class PhoneBrowser(
         val lmsOwner = if (target == null && runWindow == null) requireNotNull(lms) else null
         lmsOwner?.beginWeb()
         return try {
+            if (handoff != null && target == null && !staticLink && !mountedOnce) {
+                val destination = url
+                val lines = handoff.consume(destination)
+                if (!current() || generation != owner || destination != url) return false
+                session = lines
+            }
             val firstArea = area()
             lastArea = firstArea
-            Host.call("web", url, firstArea,
-                enqueueWith = runWindow?.let { it::enqueue }, browser = this)
+            coroutineScope {
+                exportScope = this
+                try {
+                    Host.call("web", url, firstArea, browser = this@PhoneBrowser,
+                        enqueueWith = runWindow?.let { it::enqueue } ?: plugin?.let { installed ->
+                            { start: () -> Unit -> installed.enqueue { if (current()) start() } }
+                        })
+                } finally {
+                    if (exportScope === this) {
+                        exportScope = null
+                        saving?.cancel()
+                        saving = null
+                    }
+                }
+            }
             generation == owner
         } catch (cancel: CancellationException) {
             throw cancel
@@ -128,6 +250,8 @@ internal class PhoneBrowser(
             false
         } finally {
             if (generation == owner) {
+                session = emptyList()
+                requestedLink = null
                 id = 0
                 menuOpen = false
                 lastArea = null
@@ -145,42 +269,105 @@ internal class PhoneBrowser(
     }
 
     fun event(requestId: Int, kind: Int, value: String) {
-        if (requestId != id || !current()) return
+        if (id == 0 || requestId != id || !current()) return
         when (kind) {
-            10 -> if (value.length <= 512) title = value.ifBlank { "浏览器" }
-            11, 21 -> if (value.length <= 8192) {
+            10 -> document.receiveTitle(value.takeIf { it.length <= 512 })
+            11, 21 -> {
+                requestedLink = null
+                if (value.length > 8192) return
                 if (runWindow != null && !SportsRunWeb.allows(value)) return
                 if (runWindow != null && value != url) dismissLeave()
                 runWindow?.navigated(value)
+                mainFrameGet = kind == 21
+                continuation.start(value)
                 mountedOnce = true
-                url = value
+                directoryDocument = value.takeIf { directoryOrigin != null }
+                document.navigate(value)
+                if (plugin == null && runWindow == null) {
+                    BrowserPreferences.pageHint(browserHost(value))?.let { showBriefMessage(it) }
+                }
                 siteDark = BrowserPreferences.enabled(url)
                 failure = null
                 progress = 0f
             }
             12 -> value.toIntOrNull()?.takeIf { it in 0..100 }?.let { if (progress != null) progress = it / 100f }
             13 -> {
-                failure = if (value == "tls") "学校网站的证书验证未通过" else "网页加载失败，请重试"
+                continuation.fail(url)
+                // Keep the server's own error page unless this load would trigger a second URL.
+                if (value == "http") {
+                    progress = null
+                    if (failure != null || !continuation.awaitsDestination(url)) return
+                }
+                requestedLink = null
+                failure = when (value) {
+                    "tls" -> "学校网站的证书验证未通过"
+                    "blocked" -> "网页跳转到了不允许的地址，已停止加载"
+                    else -> "网页加载失败，请重试"
+                }
                 progress = null
             }
             14 -> {
-                if (value != url) return
+                if (value != url && value != directoryDocument) {
+                    if (plugin != null || runWindow != null || directoryOrigin != null || value.length > 8192 ||
+                        !continuation.isLoadingDocument(value)) return
+                    // A fragment changed during loading. Update toolbar actions only, never the session URL.
+                    document.history(value)
+                }
                 progress = null
-                if (failure == null && thenUrl.isNotBlank() && !isBrowserAuthHop(url)) {
-                    val next = thenUrl
-                    thenUrl = ""
-                    load(next)
+                if (failure == null) {
+                    continuation.finish(value, allowGatewayLogin = mainFrameGet && gatewayLogin)?.let(::load)
                 }
             }
             15 -> showBriefMessage("已阻止跳转到未允许的网址")
+            24 -> {
+                if (staticLink || handoff != null || target != null || plugin != null || runWindow != null ||
+                    menuOpen || failure != null || bounds.isEmpty) return
+                val parts = value.split('\n', limit = 3)
+                if (parts.size != 3 || !document.acceptsGestureFrom(parts[2])) return
+                val token = parts[0].toLongOrNull() ?: return
+                val digits = com.xjtu.toolbox.browser.browserDialNumber(parts[2], parts[1])
+                val fallback = com.xjtu.toolbox.browser.browserIntentFallback(parts[2], parts[1])
+                val destination = digits ?: fallback
+                if (destination == null) {
+                    showBriefMessage("已阻止跳转到未允许的网址")
+                    return
+                }
+                exportScope?.launch {
+                    if (!current() || requestId != id || !document.acceptsGestureFrom(parts[2]) || menuOpen || bounds.isEmpty) return@launch
+                    val result = try {
+                        Host.call(if (digits != null) "webDial" else "webFallback", requestId.toString(), "$token\n$destination")
+                    } catch (_: HostError) { "unavailable" }
+                    if (current() && requestId == id && result.isNotEmpty() && result != "ok") {
+                        showBriefMessage(if (digits != null) "无法打开拨号盘" else "无法打开备用网页")
+                    }
+                }
+            }
             16 -> guardedBack(history = value == "back")
             22 -> runWindow?.locationChanged(value)
             23 -> if (runWindow != null) {
                 guardRevision = value
                 dismissLeave()
             }
+            17 -> showBriefMessage(if (value == "blob") BrowserDownload.Blob.message else browserDownloadResult(null))
+            18 -> if (directoryOrigin != null && requestedLink == null && !menuOpen && failure == null) {
+                val link = com.xjtu.toolbox.browser.directoryCampusLink(url, value)
+                if (link != null) requestedLink = link else showBriefMessage("已阻止跳转到未允许的网址")
+            }
+            20 -> if (plugin == null && runWindow == null) document.history(value)
+            // pushState and hash changes update the address to restore, without starting a new load.
+            19 -> if (value != url && (plugin != null || (directoryOrigin != null && value.startsWith(directoryOrigin)))) {
+                requestedLink = null
+                if (value.length <= 8192 && value.none { it.isWhitespace() || it.isISOControl() || it == '\\' }) {
+                    document.navigate(value)
+                }
+            }
         }
     }
+
+    private var guardRevision = ""
+    private var checkingExit = false
+    var pendingLeave by mutableStateOf<(() -> Unit)?>(null)
+        private set
 
     fun dismissLeave() { pendingLeave = null }
 
@@ -193,6 +380,7 @@ internal class PhoneBrowser(
     fun guardedBack(history: Boolean = true) {
         val window = runWindow ?: return
         if (checkingExit || pendingLeave != null || !current()) return
+        val scope = exportScope
         val request = id
         val destination = url
         val revision = guardRevision
@@ -203,15 +391,16 @@ internal class PhoneBrowser(
             }
         }
         if (!window.running) return leave()
-        if (request == 0 || failure != null) {
+        if (scope == null || request == 0 || failure != null) {
             pendingLeave = leave
             return
         }
-        checkingExit = true
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+        scope.launch {
+            if (checkingExit || !current() || request != id || pendingLeave != null) return@launch
+            checkingExit = true
             try {
                 val idle = try {
-                    withTimeoutOrNull(1500L) { Host.call("webMayLeave", request.toString(), revision) == "true" } ?: false
+                    withTimeoutOrNull(1500L) { Host.call("webMayLeave", request.toString(), revision) } == "true"
                 } catch (_: HostError) { false }
                 if (current() && id == request && destination == url && revision == guardRevision && !menuOpen) {
                     if (idle && failure == null) leave() else pendingLeave = leave
@@ -223,6 +412,8 @@ internal class PhoneBrowser(
     }
 
     fun retry() {
+        if (!current()) return
+        requestedLink = null
         failure = null
         progress = 0f
         if (id == 0) attempt++
@@ -244,5 +435,5 @@ internal class PhoneBrowser(
         updateArea()
     }
 
-    fun actionUrl(vpn: WebVpnCodec): String? = browserPublicActionUrl(shareableUrl(url, vpn))
+    fun actionUrl(vpn: WebVpnCodec): String? = if (runWindow == null) browserPublicActionUrl(actionLocation, vpn) else null
 }

@@ -203,7 +203,62 @@ class PrivateScheduleStorageTest {
         }
     }
 
+    @Test fun directoryIndexReopensOnlyInItsOwnPartitionAndIsEvictable() = runTest {
+        inStorageRoot {
+            val key = OFFICIAL_DIRECTORY_INDEX
+            cache(schedule("a-b")).writeJson(key, "index")
+            assertNull(cache(schedule("a_b")).readJsonStale(key))
+            assertEquals("index", cache(schedule("a-b")).readJsonStale(key))
+            cache(schedule("a-b")).visitCache(clear = true)
+            assertNull(cache(schedule("a-b")).readJsonStale(key))
+        }
+    }
+
+    @Test fun clearOnlyRebuildableDataInCurrentPartition() = runTest {
+        inStorageRoot {
+            val owner = schedule("a-b")
+            val temporary = MemoryValues()
+            val current = KeyValueScheduleCacheStore(temporary, owner) { 9L }
+            val other = cache(schedule("a_b"))
+            val key = ScheduleCache.rawKey(term)
+            val dismissed = ScheduleCache.dismissedNudgeKey(term)
+            owner.customCourses.insert(course("a-b", "本机课程"))
+            current.writeJson(key, "甲")
+            current.writeJson(dismissed, "true")
+            current.writeJson("lms_courses", "[]")
+            current.writeJson("score_all_terms", "123")
+            temporary.putString("unrelated", "keep")
+            other.writeJson(key, "other")
+            val revision = current.revision.value
+            assertEquals(12L, current.visitCache(clear = false))
+            assertEquals(revision, current.revision.value)
+            assertEquals(12L, current.visitCache(clear = true))
+            assertEquals(revision + 1, current.revision.value)
+            assertEquals(0L, current.visitCache(clear = false))
+            assertNull(temporary.getString("score_all_terms"))
+            assertNull(current.ageMsOfJson("score_all_terms"))
+            assertEquals("keep", temporary.getString("unrelated"))
+            assertNull(cache(owner).readJsonStale(key))
+            assertNull(cache(owner).readJsonStale("lms_courses"))
+            assertEquals("true", cache(owner).readJsonStale(dismissed))
+            assertEquals("other", other.readJsonStale(key))
+            assertEquals("本机课程", owner.customCourses.getByTerm("a-b", term).single().courseName)
+        }
+    }
+
+    @Test fun retiredSettingsCannotClearTheNextSession() = runTest {
+        inStorageRoot {
+            var current = true
+            val stale = cache(schedule("fixture") { current })
+            stale.writeJson(ScheduleCache.rawKey(term), "original")
+            current = false
+            assertFailsWith<CancellationException> { stale.visitCache(clear = true) }
+            assertEquals("original", cache(schedule("fixture")).readJsonStale(ScheduleCache.rawKey(term)))
+        }
+    }
+
     private class MemoryValues : KeyValueStore {
+        override fun keys() = values.keys.toSet()
         private val values = mutableMapOf<String, String>()
         override fun getString(key: String) = values[key]
         override fun putString(key: String, value: String?) {

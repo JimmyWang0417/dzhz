@@ -3,7 +3,9 @@
 package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.agent.AgentSessionFiles
+import com.xjtu.toolbox.platform.CollectionRows
 import com.xjtu.toolbox.platform.base64UrlEncode
+import com.xjtu.toolbox.platform.withFreshSnapshot
 import kotlinx.cinterop.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +52,12 @@ private fun sessionIndex(accountId: String) = com.xjtu.toolbox.platform.keyValue
 )
 
 internal fun deleteAgentAccountFiles(accountId: String) {
-    sessionIndex(accountId).clear()
+    val index = sessionIndex(accountId)
+    index.withFreshSnapshot {
+        index.clear()
+        // Suppress fallback to index.json even if deleting the old file is interrupted.
+        index.putStringDurably("index", "[]")
+    }
     val conversations = accountDirectory("sessions", accountId)
     val photos = accountDirectory("images", accountId)
     entries(conversations).filter(::sessionName).forEach { unlink("$conversations/$it") }
@@ -72,6 +79,22 @@ internal class PhoneAgentFiles(accountId: String, private val current: () -> Boo
     }
 
     private val index = sessionIndex(accountId)
+
+    override fun <T> editIndexRows(fallback: () -> T, edit: CollectionRows.Editor.() -> T): T {
+        val rows = (index as? CollectionRows.Store)?.takeIf { it.supportsRows("index") } ?: return fallback()
+        return mobileAccounts.withIdentityLock {
+            if (!current()) throw CancellationException("账号已切换")
+            index.withFreshSnapshot {
+                if (!index.contains("index")) {
+                    readPrivateFile("$sessions/index.json", maxConversationBytes)?.decodeToString()
+                        ?.let { index.putStringDurably("index", it) }
+                }
+                rows.editRows("index") {
+                    edit().also { if (!current()) throw CancellationException("账号已切换") }
+                }
+            }
+        }
+    }
 
     override fun read(name: String): String? {
         if (!current() || !sessionName(name)) return null
@@ -96,7 +119,7 @@ internal class PhoneAgentFiles(accountId: String, private val current: () -> Boo
     override fun remove(name: String) {
         mobileAccounts.withIdentityLock {
             if (current() && sessionName(name)) {
-                if (name == "index.json") index.remove("index")
+                if (name == "index.json") index.putStringDurably("index", "[]")
                 unlink("$sessions/$name")
             }
         }

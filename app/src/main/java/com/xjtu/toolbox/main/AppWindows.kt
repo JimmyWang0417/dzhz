@@ -79,6 +79,7 @@ internal fun RegisterAppWindow(window: AppWindow) {
 internal object MainHandoff {
     sealed interface Request {
         data class Route(val route: AppRoute) : Request
+        class Seat(val request: com.xjtu.toolbox.library.LibraryFocus.Request) : Request
         data class Tab(val tab: BottomTab) : Request
     }
 

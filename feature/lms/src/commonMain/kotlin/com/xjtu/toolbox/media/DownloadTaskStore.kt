@@ -11,6 +11,10 @@ interface DownloadTaskStore {
 
     suspend fun getById(id: Long): DownloadTask? = getAll().firstOrNull { it.id == id }
 
+    /** 旧记录可能共用文件。清理前排除正在删除的任务。 */
+    suspend fun hasOtherTaskAtPath(path: String, exceptId: Long): Boolean =
+        getAll().any { it.id != exceptId && it.filePath == path }
+
     /** 活跃任务：`downloading` / `paused` / `pending`（创建时间倒序）。 */
     suspend fun getActiveTasks(): List<DownloadTask>
 

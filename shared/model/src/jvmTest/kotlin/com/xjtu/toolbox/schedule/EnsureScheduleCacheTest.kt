@@ -1,0 +1,95 @@
+package com.xjtu.toolbox.schedule
+
+import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.demo.DemoScheduleSource
+import com.xjtu.toolbox.error.AccountSwitchedFailure
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+
+class EnsureScheduleCacheTest {
+    private val code = "fixture-term"
+    private val cache = DemoScheduleHost().cache(null).also {
+        ScheduleCache.writeStartDate(it, code, LocalDate(2026, 3, 2))
+        ScheduleCache.writeRawCourses(it, code, emptyList())
+    }
+    private val calls = mutableListOf<String>()
+    private var current = true
+    private var onRead: (String) -> Unit = {}
+    private val source = object : JwxtScheduleSource by DemoScheduleSource() {
+        override suspend fun termList(): List<String> {
+            calls += "terms"
+            onRead("terms")
+            return listOf(code)
+        }
+
+        override suspend fun examSchedule(term: String?): List<ExamItem> {
+            calls += "exams"
+            onRead("exams")
+            return listOf(ExamItem("已撤销"))
+        }
+
+        override suspend fun textbooks(studentId: String, term: String?): List<TextbookItem> {
+            calls += "books"
+            onRead("books")
+            return listOf(TextbookItem(textbookName = "旧教材"))
+        }
+    }
+
+    private suspend fun fill() = ensureScheduleCache(
+        cache, source, code, "fixture-student", { current },
+        fetchCourses = { error("已有空课表不应重拉") }, holidays = { emptyMap() },
+    )
+
+    @Test fun homeDoesNotOverwriteSchedulePageRefreshEvenWhenAllExamsWereCancelled() = runTest {
+        val fresh = listOf(TextbookItem(textbookName = "新教材"))
+        onRead = { part ->
+            when (part) {
+                "exams" -> ScheduleCache.writeExams(cache, code, emptyList())
+                "books" -> ScheduleCache.writeTextbooks(cache, code, fresh)
+            }
+        }
+        fill()
+        assertEquals(listOf("terms", "exams", "books"), calls)
+        assertEquals(emptyList(), ScheduleCache.readExams(cache, code))
+        assertEquals(fresh, ScheduleCache.readTextbooks(cache, code))
+        val replacement = listOf(ExamItem("新考试"))
+        ScheduleCache.writeExams(cache, code, replacement)
+        ScheduleCache.writeTextbooks(cache, code, emptyList())
+        assertEquals(replacement, ScheduleCache.readExams(cache, code))
+        assertEquals(emptyList(), ScheduleCache.readTextbooks(cache, code))
+    }
+
+    @Test fun ordinaryExamFailureStillAllowsTextbooks() = runTest {
+        onRead = { if (it == "exams") error("离线") }
+        fill()
+        assertNull(ScheduleCache.readExams(cache, code))
+        assertEquals("旧教材", ScheduleCache.readTextbooks(cache, code)?.single()?.textbookName)
+    }
+
+    @Test fun cancellationAndAccountSwitchAbortFurtherReads() = runTest {
+        val cancelled = CancellationException("cancelled")
+        onRead = { if (it == "terms") throw cancelled }
+        assertSame(cancelled, assertFailsWith<CancellationException> { fill() })
+        assertEquals(listOf("terms"), calls)
+        calls.clear()
+        val switched = object : Exception(), AccountSwitchedFailure {}
+        onRead = { if (it == "exams") throw switched }
+        assertSame(switched, assertFailsWith<Exception> { fill() })
+        assertEquals(listOf("terms", "exams"), calls)
+        assertNull(ScheduleCache.readTextbooks(cache, code))
+    }
+
+    @Test fun lateExamResponseAfterAccountChangeIsDiscardedWithoutFetchingBooks() = runTest {
+        onRead = { if (it == "exams") current = false }
+        fill()
+        assertEquals(listOf("terms", "exams"), calls)
+        assertNull(ScheduleCache.readExams(cache, code))
+        assertNull(ScheduleCache.readTextbooks(cache, code))
+    }
+}

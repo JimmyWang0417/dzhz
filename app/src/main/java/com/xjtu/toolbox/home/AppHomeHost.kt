@@ -21,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.AppLoginState
-import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.bulletin.Bulletin
@@ -72,6 +71,7 @@ internal fun rememberAppHome(
         MobileHomeCardCache(
             cardPrefs?.getFloat("card_balance_cache", -1f) ?: demo?.student?.cardInfo?.balance?.toFloat() ?: -1f,
             cardPrefs?.getFloat("card_daily_rate_cache", -1f) ?: -1f,
+            hasBalance = demo != null || cardPrefs?.contains("card_balance_cache") == true,
         )
     }
     val dashboard = if (demo != null) {
@@ -121,36 +121,10 @@ internal fun rememberAppHome(
     val showSettingsSheet = remember { mutableStateOf(false) }
     val quickSuggestions = if (demo == null) remember { mobileHomeQuickSuggestions() } else null
 
-    // 一行要放在右上角插画旁边，写短：「校外 · 12/14 就绪」。走不走 WebVPN、哪些子系统没连上，点开看明细
-    val heroStatus: HomeStatusLine? = if (demo == null && isLoggedIn) {
-        // 写「怎么连」而不只是「在哪」：手动指定了连接模式的直接写模式；自动检测在校外又开着「全部经 WebVPN」的，
-        // 写成全经网关（这时 App 里所有站点都走网关，和只有部分站点走网关的普通校外不一样）
-        val (netLabel, netTone) = when {
-            !loginState.hasNetwork -> "无网络连接" to HomeTone.ALERT
-            loginState.networkModeSetting == com.xjtu.toolbox.data.CredentialStore.NETWORK_VPN -> "强制 WebVPN" to HomeTone.ACCENT
-            loginState.networkModeSetting == com.xjtu.toolbox.data.CredentialStore.NETWORK_DIRECT -> "强制直连" to HomeTone.NORMAL
-            loginState.isOnCampus == true -> "校园网" to HomeTone.NORMAL
-            loginState.isOnCampus == false && loginState.allSitesViaWebVpn -> "全经 WebVPN" to HomeTone.ACCENT
-            loginState.isOnCampus == false -> "非校园网" to HomeTone.ACCENT
-            else -> "检测中" to HomeTone.MUTED
-        }
-        val types = LoginType.entries
-        val ok = types.count { loginState.sessionManager?.getSiteOrNull(it.siteKey())?.hasLogin == true }
-        HomeStatusLine(
-            subsystems = types.map { HomeSubsystem(it.label, loginState.sessionManager?.getSiteOrNull(it.siteKey())?.hasLogin == true) },
-            label = netLabel,
-            detail = when {
-                isRestoring -> "连接中…"
-                ok > 0 -> "$ok/${types.size} 就绪"
-                else -> "未连接"
-            },
-            tone = netTone,
-        )
-    } else null
-
     val mobile = key(context, loginState, demo) {
         rememberMobileHome(
             refresh = HomeSignals.refresh,
+            pluginServices = rememberPluginServices(),
             paymentCode = {
                 loginState.sessionManager?.let { manager ->
                     val site = manager.ensureSite("campus_card", silent = true)
@@ -164,12 +138,22 @@ internal fun rememberAppHome(
             fallbackName = loginState.activeUsername,
             inboxAccountId = AccountContext.activeAccountId,
             loggedIn = isLoggedIn,
+            statusLine = mobileHomeStatus(
+                loggedIn = isLoggedIn, demo = demo != null,
+                hasNetwork = loginState.hasNetwork,
+                networkMode = loginState.networkModeSetting,
+                onCampus = loginState.isOnCampus,
+                allSitesViaWebVpn = loginState.allSitesViaWebVpn,
+                isRestoring = isRestoring,
+            ) { loginState.sessionManager?.getSiteOrNull(it.siteKey())?.hasLogin == true },
             schedule = dashboard.schedule,
             mealHint = dashboard.mealHint,
             classDndEnabled = { AutoDndScheduler.isEnabled(context) },
             stats = dashboard.stats,
             card = card,
             bulletins = bulletinItems,
+            channelBadge = com.xjtu.toolbox.main.appChannel?.takeIf { showChannelBadge }
+                ?.let { HomeChannelBadge(it, com.xjtu.toolbox.BuildConfig.VERSION_NAME) },
             navigate = onNavigate,
             courses = onNavigateToCourses,
             profile = onNavigateToProfile,
@@ -192,24 +176,10 @@ internal fun rememberAppHome(
         )
     }
 
-    val statusNow = rememberUpdatedState(heroStatus)
-    val channelBadgeNow = rememberUpdatedState(showChannelBadge)
-    // 插件公开页：装/卸、启用/停用会让 records 变，首页目录跟着重组
-    val pluginExtrasNow = rememberUpdatedState(rememberPluginServices())
     val navigateNow = rememberUpdatedState(onNavigate)
     val onBarNow = rememberUpdatedState(onBar)
 
     val host = remember(mobile) { object : HomeHost by mobile {
-        override val extraServices: List<AppService> get() = pluginExtrasNow.value
-        override val statusLine: HomeStatusLine? get() = statusNow.value
-        override val channelBadge: HomeChannelBadge?
-            get() = if (channelBadgeNow.value) {
-                com.xjtu.toolbox.main.appChannel?.let { HomeChannelBadge(it, com.xjtu.toolbox.BuildConfig.VERSION_NAME) }
-            } else {
-                null
-            }
-        override val onChannelBadgeTap: () -> Unit
-            get() = { com.xjtu.toolbox.platform.showBriefMessage("可在「设置 › 外观」中关闭版本角标") }
         // 「查看详情」走站内公告详情页：ROM 支持金标联盟一镜到底时由 KitOneTake 换成独立 Activity，
         // 否则压 AppRoute.NoticeDetail，走同一条 Compose 放大转场（BulletinNoticePanel 已登记起点）。
         override fun onBulletinDetail(bulletin: Bulletin, source: SeamlessCardSource?) =

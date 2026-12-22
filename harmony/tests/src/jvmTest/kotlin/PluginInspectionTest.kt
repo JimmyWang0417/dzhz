@@ -8,6 +8,9 @@ import java.security.MessageDigest
 import java.security.Signature
 import java.util.Base64
 import kotlin.test.*
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 
 class PluginInspectionTest {
@@ -131,6 +134,47 @@ class PluginInspectionTest {
     private fun storage(files: MemoryFiles) = PluginArchiveStore(files, 109,
         { PluginArchive(it, JvmZipCodec, 0).inspected }, { if (it.isWeb) null else "unsupported" })
 
+    @Test fun changeDuringWebVerificationCannotOpenTheOldPage() = runTest {
+        var afterInspect: (() -> Unit)? = null
+        val manager = PluginArchiveStore(MemoryFiles(), 109, {
+            PluginArchive(it, JvmZipCodec, 0).inspected.also { afterInspect?.invoke() }
+        }, { null })
+        manager.commit(manager.prepare(testZip(archive())))
+        afterInspect = {
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                manager.update("test.web") { it.copy(enabled = false) }
+            }
+        }
+        assertFailsWith<IllegalStateException> { manager.openWeb("test.web") }
+        assertFalse(manager.records.value.single().enabled)
+    }
+
+    @Test fun anOpenWebPageCannotSurviveReenableVpnChangeUpgradeOrUninstall() = runTest {
+        val manager = storage(MemoryFiles())
+        manager.commit(manager.prepare(testZip(archive())))
+        suspend fun revokedBy(change: suspend () -> Unit) {
+            val page = manager.openWeb("test.web")
+            var starts = 0
+            page.enqueue { starts++ }
+            val closed = async(start = CoroutineStart.UNDISPATCHED) { page.awaitRemoval() }
+            assertFalse(closed.isCompleted)
+            change()
+            assertFalse(page.current())
+            page.enqueue { starts++ }
+            assertEquals(1, starts)
+            closed.await()
+        }
+        revokedBy {
+            manager.update("test.web") { it.copy(enabled = false) }
+            assertFailsWith<IllegalStateException> { manager.openWeb("test.web") }
+            manager.update("test.web") { it.copy(enabled = true) }
+        }
+        revokedBy { manager.update("test.web") { it.copy(vpnOverride = true) } }
+        revokedBy { manager.commit(manager.prepare(testZip(archive(version = 2)))) }
+        revokedBy { manager.update("test.web") { null } }
+        assertFailsWith<IllegalArgumentException> { manager.openWeb("test.web") }
+    }
+
     @Test fun installRestartInterruptedUpgradeAndUninstall() = runTest {
         val disk = MemoryFiles()
         val first = storage(disk)
@@ -194,6 +238,39 @@ class PluginInspectionTest {
             disk.values["registry.json"] = valid
             restarted.refresh()
             assertEquals("test.web", restarted.records.value.single().id)
+        }
+    }
+
+    @Test fun damagedActivationCannotReenableOrTriggerCleanupOnRestart() = runTest {
+        val disk = MemoryFiles()
+        val manager = storage(disk)
+        val bytes = testZip(archive())
+        manager.commit(manager.prepare(bytes))
+        val enabled = disk.values.getValue("registry.json").decodeToString()
+        assertTrue("\"enabled\":true" in enabled)
+        assertTrue(storage(disk).also { it.refresh() }.records.value.single().enabled)
+
+        manager.update("test.web") { it.copy(enabled = false) }
+        val disabled = disk.values.getValue("registry.json")
+        val text = disabled.decodeToString()
+        val field = "\"enabled\":false,"
+        assertTrue(field in text)
+        for (replacement in listOf("", "\"enabled\":null,", "\"enabled\":\"true\",")) {
+            val damaged = text.replaceFirst(field, replacement).encodeToByteArray()
+            disk.values["registry.json"] = damaged
+            disk.values["test.web-2.zip"] = bytes
+            val restarted = storage(disk)
+            assertFails { restarted.refresh() }
+            assertFails { restarted.update("test.web") { it.copy(enabled = true) } }
+            assertTrue(restarted.records.value.isEmpty())
+            assertContentEquals(damaged, disk.values["registry.json"])
+            assertContentEquals(bytes, disk.values["test.web-1.zip"])
+            assertContentEquals(bytes, disk.values["test.web-2.zip"])
+
+            disk.values["registry.json"] = disabled
+            restarted.refresh()
+            assertFalse(restarted.records.value.single().enabled)
+            assertFalse("test.web-2.zip" in disk.values)
         }
     }
 

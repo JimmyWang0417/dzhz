@@ -5,7 +5,7 @@ import unittest
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from verify import verify_math_fonts, verify_phone_libraries
+from verify import verify_artwork, verify_math_fonts, verify_phone_libraries
 
 
 class PhonePackageTest(unittest.TestCase):
@@ -17,6 +17,24 @@ class PhonePackageTest(unittest.TestCase):
             if extra:
                 hap.writestr(*extra)
             verify_phone_libraries(hap, {'deviceTypes': list(devices)})
+
+    def test_report_icon_follows_launcher_and_old_downloads_still_verify(self):
+        info = {"app": {"icon": "$media:icon", "iconId": 1},
+                "module": {"abilities": [{"name": "EntryAbility", "iconId": 1, "startWindowIconId": 1}]}}
+        drawable = "resources/rawfile/composeResources/xjtutoolbox.shared.designsystem.generated.resources/drawable/"
+        for fmt in ("svg", "png"):
+            for logo in (None, b"stale", b"x" * 120):
+                with zipfile.ZipFile(io.BytesIO(), "w") as hap:
+                    hap.writestr("resources/base/media/icon." + fmt, b"x" * 120)
+                    if fmt == "png":
+                        hap.writestr(drawable + "daizong_avatar.webp", b"w" * 120)
+                    if logo is not None:
+                        hap.writestr(drawable + "app_icon", logo)
+                    if logo != b"stale":
+                        verify_artwork(hap, info, False)
+                    if logo is None or logo == b"stale":
+                        with self.assertRaisesRegex(ValueError, "report icon"):
+                            verify_artwork(hap, info, True)
 
     def test_phone(self):
         self.check_package()

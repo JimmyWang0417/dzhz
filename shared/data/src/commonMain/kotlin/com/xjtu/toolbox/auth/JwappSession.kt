@@ -7,7 +7,7 @@ import okhttp3.Request
 import okhttp3.Response
 
 /** 移动教务（`jwapp.xjtu.edu.cn`）的站点会话。 */
-class JwappSession : CasSiteSession("jwapp", "移动教务", mustUseWebVpn = false) {
+class JwappSession : CasSiteSession("jwapp", "移动教务", mustUseWebVpn = LoginType.JWAPP.followsNetworkByDefault) {
     override fun createLogin(client: OkHttpClient, visitorId: String?, cachedRsaKey: String?): XJTULogin =
         JwappLogin(session = client, visitorId = visitorId, cachedRsaKey = cachedRsaKey)
 
@@ -18,7 +18,7 @@ class JwappSession : CasSiteSession("jwapp", "移动教务", mustUseWebVpn = fal
     }
 
     override fun decorateRequest(builder: Request.Builder): Request.Builder {
-        localToken["auth_token"]?.let { builder.header("Authorization", it) }
+        localToken["auth_token"]?.let { builder.header(JwappLogin.TOKEN_HEADER, it) }
         return builder
     }
 
@@ -26,8 +26,8 @@ class JwappSession : CasSiteSession("jwapp", "移动教务", mustUseWebVpn = fal
         val token = localToken["auth_token"] ?: return@withContext false
         val resp = client.newCall(
             Request.Builder()
-                .url("https://jwapp.xjtu.edu.cn/api/biz/v410/common/school/time")
-                .header("Authorization", token)
+                .url(com.xjtu.toolbox.jwapp.JwappEndpoints.SCHOOL_TIME)
+                .header(JwappLogin.TOKEN_HEADER, token)
                 .get().build()
         ).execute()
         try {

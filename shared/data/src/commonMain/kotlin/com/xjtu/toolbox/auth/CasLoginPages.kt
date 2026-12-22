@@ -4,6 +4,9 @@ import com.xjtu.toolbox.html.dom.HtmlDom
 
 /** 「这一页是不是统一身份认证的登录/二次验证页」的纯判据。 */
 object CasLoginPages {
+    /** 使用 SiteSession 默认认证策略的业务请求。站点自定义的错误码仍由站点处理。 */
+    internal fun isAuthStatus(code: Int) = code == 401 || code == 403
+
 
     /** 是不是 CAS 的「Safety Verify」（安全验证/二次认证）页面。 */
     fun isSafetyVerifyPage(html: String): Boolean {

@@ -1,9 +1,60 @@
 package com.xjtu.toolbox.agent
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
+
+/** Only in memory. A fresh instance per visit invalidates callbacks even after A → B → A. */
+class AgentInputDraft internal constructor() {
+    internal var callbackToken = Any()
+        private set
+    internal fun invalidateCallbacks() { callbackToken = Any() }
+
+    internal val text = mutableStateOf("")
+    internal val attachments = mutableStateOf<List<String>>(emptyList())
+    internal var editing by mutableStateOf<ChatMessage?>(null)
+    internal var incoming by mutableStateOf<String?>(null)
+    internal var images by mutableStateOf<List<String>>(emptyList())
+    internal var context by mutableStateOf<AgentDraftContext?>(null)
+
+    internal fun resume() = AgentInputDraft().also {
+        it.text.value = text.value
+        it.attachments.value = attachments.value
+        it.incoming = incoming
+        it.images = images
+        it.context = context
+        // Loaded messages are new objects. Retain the text but never retarget a destructive edit.
+    }
+
+    internal fun hasContent() = editing != null || text.value.isNotEmpty() || incoming != null ||
+        images.isNotEmpty() || attachments.value.isNotEmpty() || context != null
+
+    internal fun canReplace(session: AgentChatSession): Boolean = editing != null &&
+        (session.inputDraft == null || session.inputDraft === this) && !session.isLoading &&
+        editing === session.messages.lastOrNull { it.role == "user" }
+
+    /** Returns only files whose ownership never transferred to this draft. */
+    internal fun acceptImages(session: AgentChatSession, token: Any, added: List<String>): List<String> {
+        if (token !== callbackToken || editing != null ||
+            (session.inputDraft != null && session.inputDraft !== this)) return added
+        val room = (AgentVision.MAX_IMAGES_PER_MESSAGE - session.draftImages.size - attachments.value.size).coerceAtLeast(0)
+        attachments.value += added.take(room)
+        return added.drop(room)
+    }
+}
+
+/** 外部请求不能替换空白对话的草稿，也不能覆盖切换后刚恢复的目标草稿。 */
+internal fun AgentChatSession.rejectDraftConflict(pending: AgentPendingPrompt.Pending): Boolean {
+    if (inputDraft?.hasContent() != true) return false
+    pending.abandon()
+    return true
+}
 
 /** 「一屏屁岱对话」这件事的成员面。 */
 interface AgentChatSession {
+    /** Native sessions retain drafts when a page closes. Other hosts can use a page-local input. */
+    val inputDraft: AgentInputDraft? get() = null
     val externalToolRequest: ExternalToolRequest? get() = null
     fun answerExternalTool(allow: Boolean) {}
 
@@ -49,6 +100,9 @@ interface AgentChatSession {
 
     /** 新开一个会话。 */
     fun newSession()
+
+    /** 分享材料独立成一段对话，不取回或发送暂存的新对话草稿。 */
+    fun newMaterialSession() = newSession()
 
     /** 切到某个会话（实现方负责「切走就取消本轮、防串台」）。 */
     fun switchSession(id: String)
@@ -99,4 +153,11 @@ data class ExternalToolRequest(
     val body: String? = null,
     /** 标题下的说明；null 用远程工具那句。 */
     val summary: String? = null,
-)
+) {
+    // 连续两次调用可能参数完全一致，每一次都要重新展示并独立确认。
+    internal val dialogKey = Any()
+}
+
+internal fun AgentChatSession.answerExternalTool(request: ExternalToolRequest, allow: Boolean) {
+    if (externalToolRequest === request) answerExternalTool(allow)
+}

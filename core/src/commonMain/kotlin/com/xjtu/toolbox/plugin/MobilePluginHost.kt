@@ -11,6 +11,7 @@ interface MobilePluginHost {
     val brokenIds: Set<String>
     val work: CoroutineScope
     val hostVersion: Int
+    fun supportsHomeEntry(manifest: PluginManifest): Boolean = true
     fun cached(url: String): MarketIndex?
     suspend fun load(force: Boolean): PluginCatalog.Loaded
     fun formatCount(value: Long): String

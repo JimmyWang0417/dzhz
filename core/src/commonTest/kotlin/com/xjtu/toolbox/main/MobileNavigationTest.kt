@@ -13,6 +13,28 @@ class MobileNavigationTest {
     private var blur = 0
     private val navigator = AppNavigator(stack) { blur++ }
 
+    @Test fun pageBackPopsOneDetailAtATimeThenSelectsHome() {
+        tabs.select(BottomTab.PROFILE)
+        navigator.navigate(AppRoute.Accounts)
+        navigator.navigate(AppRoute.Settings)
+        tabs.pageBack(navigator::popBackStack)
+        assertEquals(AppRoute.Accounts, navigator.current)
+        tabs.pageBack(navigator::popBackStack)
+        assertEquals(AppRoute.Main, navigator.current)
+        assertEquals(BottomTab.PROFILE.name, tabs.selectedId)
+        tabs.pageBack(navigator::popBackStack)
+        assertEquals(BottomTab.HOME.name, tabs.selectedId)
+        assertEquals(2, blur)
+    }
+
+    @Test fun tabPageBackSelectsHomeAndPreservesHistoryForSystemBack() {
+        tabs.select(BottomTab.PROFILE)
+        tabs.pageBack()
+        assertEquals(BottomTab.HOME.name, tabs.selectedId)
+        assertTrue(tabs.consumeBack(bar, MobileExit { fail("unexpected exit") }))
+        assertEquals(BottomTab.PROFILE.name, tabs.selectedId)
+    }
+
     @Test fun tabHistorySkipsRemovedItemsAndFallsBackHome() {
         val exit = MobileExit { fail("unexpected exit") }
         tabs.select(BottomTab.TOOLS)
@@ -80,6 +102,51 @@ class MobileNavigationTest {
         assertFalse(navigator.popBackStack())
         assertEquals(2, blur)
         assertEquals(BottomTab.COURSES.name, tabs.selectedId)
+    }
+
+    @Test fun campusBrowserActionsBelongOnlyToTheVisibleTabOrDetail() {
+        for (route in listOf(AppRoute.Certificates, AppRoute.SsActivity, AppRoute.Venue)) {
+            val tab = checkNotNull(BarTab.of(route.id))
+            tabs.bar = bar + tab
+            fun pinned() = navigator.isVisibleRoute(tabs, route, tab.id, visible = true)
+            fun detail() = navigator.isVisibleRoute(tabs, route, null, visible = true)
+
+            navigator.selectBarTab(tabs, tab.id)
+            assertTrue(pinned())
+            assertFalse(detail())
+            assertFalse(navigator.isVisibleRoute(tabs, route, tab.id, visible = false))
+            tabs.select(BottomTab.HOME)
+            assertFalse(pinned())
+            navigator.selectBarTab(tabs, tab.id)
+            navigator.land(tabs, route, asPage = true) { fail() }
+            assertFalse(pinned())
+            assertTrue(detail())
+            assertFalse(navigator.isVisibleRoute(tabs, route, null, visible = false))
+            navigator.navigate(AppRoute.Browser())
+            assertFalse(pinned())
+            assertFalse(detail())
+            assertTrue(navigator.popBackStack())
+            assertTrue(navigator.popBackStack())
+            assertTrue(pinned())
+            tabs.bar = bar
+            assertFalse(pinned())
+        }
+    }
+
+    @Test fun openingPinnedSourcesAsPagesReturnsToTheSameReport() {
+        navigator.navigate(AppRoute.TermReport)
+        for (source in listOf(AppRoute.CampusCard, AppRoute.Fitness)) {
+            tabs.bar = bar + checkNotNull(BarTab.of(source.id))
+            navigator.openMobileRoute(
+                tabs, source, demo = false, demoActive = false, asPage = true,
+                isOnline = { true }, hasCredentials = { true }, recordSiteUse = {},
+                notify = { fail(it) }, showPayment = { fail() },
+            )
+            assertEquals(source, navigator.current)
+            assertTrue(navigator.popBackStack())
+            assertEquals(AppRoute.TermReport, navigator.current)
+            assertEquals(BottomTab.COURSES.name, tabs.selectedId)
+        }
     }
 
     @Test fun landingAsPagePreservesCallerAndTabSelectionClearsDetails() {

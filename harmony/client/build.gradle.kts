@@ -19,6 +19,8 @@ val phoneVersion = tasks.register("phoneVersion") {
     val output = layout.buildDirectory.dir("phoneVersion")
     val requestedName = providers.environmentVariable("DZHZ_VERSION_NAME").orElse("")
     val requestedCode = providers.environmentVariable("DZHZ_VERSION_CODE").orElse("")
+    val market = providers.environmentVariable("DZHZ_APPGALLERY_CHANNEL").orElse("false")
+    inputs.property("market", market)
     inputs.file(app)
     inputs.property("versionName", requestedName)
     inputs.property("versionCode", requestedCode)
@@ -37,7 +39,8 @@ val phoneVersion = tasks.register("phoneVersion") {
         val dir = output.get()
         dir.file("version.properties").asFile.writeText("versionName=$name\nversionCode=$code\n")
         dir.file("PhoneVersion.kt").asFile.writeText(
-            "package com.xjtu.toolbox.harmony\ninternal const val PHONE_VERSION = \"$name\"\ninternal const val PHONE_CODE = $code\n",
+            "package com.xjtu.toolbox.harmony\ninternal const val PHONE_VERSION = \"$name\"\ninternal const val PHONE_CODE = $code\ninternal const val PHONE_PREVIEW = ${name != base}\n" +
+                "internal const val APPGALLERY_CHANNEL = ${market.get() == "true"}\n",
         )
     }
 }
@@ -52,7 +55,7 @@ val portableSources = tasks.register<Sync>("portableSources") {
         include("**/feedback/*.kt", "**/community/*.kt", "**/social/MatchScreen.kt")
         exclude("**/community/CommunityCoil.kt")
     }
-    from(repo.resolve("data/src/commonMain/kotlin")) { include("**/nav/MobileCampusPage.kt", "**/lms/LmsDueInbox.kt", "**/lms/LmsHome.kt", "**/ss/SsActivityScreen.kt", "**/ss/SsActivityViewModel.kt", "**/feedback/MobileFeedbackPolls.kt", "**/bulletin/MobileBulletins.kt", "**/community/MobileCommunityScreen.kt") }
+    from(repo.resolve("data/src/commonMain/kotlin")) { include("**/sports/MobileFitnessPage.kt", "**/notification/CommunityWatch.kt", "**/notification/ReminderState.kt", "**/notification/ReminderRules.kt", "**/notification/LmsNoticeHandoff.kt", "**/notification/LmsNoticeAckState.kt", "**/notification/CampusCardReminder.kt", "**/notification/GradeReminder.kt", "**/notification/CampusReminderWork.kt", "**/notification/ScheduleReminder.kt", "**/notification/ExamChangeTracker.kt", "**/notification/LmsReminder.kt", "**/notification/SelfTodoReminderPlan.kt", "**/notification/SelfTodoReminderBatch.kt", "**/nav/MobileCampusPage.kt", "**/lms/LmsDueInbox.kt", "**/lms/LmsHome.kt", "**/ss/SsActivityScreen.kt", "**/ss/SsActivityViewModel.kt", "**/feedback/MobileFeedbackPolls.kt", "**/bulletin/MobileBulletins.kt", "**/community/MobileCommunityScreen.kt") }
     from(repo.resolve("shared/data/src/ktorMain/kotlin"))
     into(layout.buildDirectory.dir("portable"))
     from(zipTree(rootProject.file(".deps/shapes.jar"))) { include("commonMain/**/*.kt") }
@@ -79,7 +82,7 @@ val skikoActuals = tasks.register<Sync>("skikoActuals") {
     inputs.file(buildFile)
     into(layout.buildDirectory.dir("skiko-actuals"))
     from(repo.resolve("data/src/commonMain/kotlin")) {
-        include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt",
+        include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfAgentQuery.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt",
             "**/zyxf/ZyxfBrowseScreen.kt", "**/zyxf/ZyxfBrowseViewModel.kt", "**/zyxf/ZyxfEntryRows.kt")
     }
 
@@ -137,10 +140,14 @@ val syntaxSources = tasks.register<Sync>("syntaxSources") {
 // Use source roots, never JVM/Android artifacts or the desktop serve implementation.
 kotlin {
     compilerOptions { freeCompilerArgs.add("-Xreturn-value-checker=check") }
-    ohosArm64().also { target ->
+    val phoneTargets = mutableListOf(ohosArm64())
+    if (providers.environmentVariable("DZHZ_SIMULATOR_PACKAGE").orNull == "true") {
+        phoneTargets += ohosX64()
+    }
+    phoneTargets.forEach { target ->
         target.compilations.getByName("main").cinterops.create("textbookCharset")
-        target.compilations.getByName("main").cinterops.create("snapshotLock")
-        target.compilations.getByName("main").cinterops.create("replayRdb")
+        target.compilations.getByName("main").cinterops.create("snapshotLock") { includeDirs("src/nativeInterop/cinterop") }
+        target.compilations.getByName("main").cinterops.create("replayRdb") { includeDirs("src/nativeInterop/cinterop") }
         target.binaries.sharedLib(listOf(org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.DEBUG)) {
             baseName = "kn"
             export("org.jetbrains.compose.export:export:$cmp")
@@ -156,7 +163,7 @@ kotlin {
             kotlin.srcDir(repo.resolve("data/src/reportMain/kotlin"))
             kotlin.srcDir(rootProject.file(".deps/icons"))
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("commonMain") })
-            kotlin.exclude("**/ui/markdown/GithubCoil.kt", "**/archive/**")
+            kotlin.exclude("**/ui/markdown/GithubCoil.kt")
             kotlin.srcDir(tasks.named("miuixCommon"))
             kotlin.exclude("**/DemoAccountSettings.kt", "**/DemoAccounts.kt")
             kotlin.srcDir(portableSources)

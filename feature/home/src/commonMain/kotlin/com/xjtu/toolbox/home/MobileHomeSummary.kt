@@ -9,12 +9,17 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.formatFixed
 import kotlinx.datetime.LocalDate
 
-/** 速览使用缓存的 float 值，-1f 代表缺值。 */
-data class MobileHomeCardCache(val balance: Float, val dailyRate: Float) {
+/** 旧缓存以 -1f 表示缺值。真实余额也可能是 -1 元，取数时另传是否有值。 */
+data class MobileHomeCardCache(
+    val balance: Float,
+    val dailyRate: Float,
+    val hasBalance: Boolean = balance != -1f,
+) {
     companion object {
         /** 没有独立余额/日均缓存时，从当前账号的快照计算。 */
         fun fromSnapshot(snapshot: CampusCardSnapshot?, today: LocalDate): MobileHomeCardCache =
             MobileHomeCardCache(
+                hasBalance = snapshot != null,
                 balance = snapshot?.cardInfo?.balance?.toFloat() ?: -1f,
                 dailyRate = snapshot?.let { dailySpendRate(it.transactions, today)?.toFloat() } ?: -1f,
             )
@@ -28,6 +33,7 @@ object MobileHomeSummary {
         cachedBalance: Float,
         cachedDailyRate: Float,
         stats: Map<String, HomeStat>,
+        hasBalance: Boolean = cachedBalance != -1f,
         formatBalance: (Float) -> String = { formatFixed(it, 2) },
     ): List<HomeGlanceItem> {
         if (!loggedIn) return emptyList()
@@ -36,16 +42,16 @@ object MobileHomeSummary {
             cachedDailyRate.takeIf { it > 0f }?.toDouble(),
         )
         // 有日均时按「还够几天」判断，没有才退回按金额
-        val lowBalance = if (runway != null) runway <= 3 else cachedBalance in 0f..30f
+        val lowBalance = hasBalance && (if (runway != null) runway <= 3 else cachedBalance <= 30f)
         val exam = stats[EXAM_KEY]
         return buildList {
             add(
                 HomeGlanceItem(
                     icon = Icons.Default.CreditCard,
                     label = if (lowBalance) "余额不多了" else "校园卡余额",
-                    value = if (cachedBalance >= 0f) "¥${formatBalance(cachedBalance)}" else "—",
+                    value = if (hasBalance) "¥${formatBalance(cachedBalance)}" else "—",
                     caption = runway?.let { if (it <= 2) "撑不过 3 天" else "约够 $it 天" },
-                    number = cachedBalance.takeIf { it >= 0f }?.toDouble(),
+                    number = cachedBalance.takeIf { hasBalance }?.toDouble(),
                     tone = if (lowBalance) HomeTone.ALERT else HomeTone.NORMAL,
                     route = AppRoute.CampusCard,
                 )
@@ -74,10 +80,10 @@ object MobileHomeSummary {
             "¥" + formatFixed(balance, 2),
             when {
                 balance < 20.0 -> "只剩这些了，记得充值"
-                last != null -> "最近 " + last.merchant.take(8) + " " + signed(last.amount)
+                last != null -> "最近 " + last.displayMerchant.take(8) + " " + signed(last.amount)
                 else -> "校园卡余额"
             },
-            lines = snap.transactions.take(4).map { t -> HomeLine(t.merchant.take(10) + "  " + signed(t.amount)) },
+            lines = snap.transactions.take(4).map { t -> HomeLine(t.displayMerchant.take(10) + "  " + signed(t.amount)) },
         )
     }
 }

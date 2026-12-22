@@ -80,8 +80,8 @@ fun com.xjtu.toolbox.nav.AppNavigator.openMobileRoute(
     intercept: (AppRoute) -> Boolean = { false },
     search: MobileHomeSearch? = null,
     onLanding: () -> Unit = {},
+    scannedSeat: com.xjtu.toolbox.library.LibraryFocus.Request? = null,
     browser: ((AppRoute.Browser, Boolean) -> Unit)? = null,
-    webPlugin: ((String) -> Unit)? = null,
     dexUnavailable: (() -> Unit)? = null,
 ) {
     search?.keyboard?.hide()
@@ -92,7 +92,6 @@ fun com.xjtu.toolbox.nav.AppNavigator.openMobileRoute(
         when {
             destination is AppRoute.Browser && browser != null ->
                 browser(destination, destination == com.xjtu.toolbox.home.AppServices.XJTU_LINKS)
-            destination is AppRoute.PluginWeb && webPlugin != null -> webPlugin(destination.pluginId)
             (destination is AppRoute.Plugin || destination is AppRoute.PluginTools) && dexUnavailable != null ->
                 dexUnavailable()
             else -> {
@@ -101,6 +100,10 @@ fun com.xjtu.toolbox.nav.AppNavigator.openMobileRoute(
                 }
                 onLanding()
                 land(tabs, destination, asPage, showPayment)
+                if (destination == AppRoute.Library && scannedSeat != null) {
+                    seatRequests.publish(scannedSeat)
+                    if (current == AppRoute.Main) tabs.onSelectedTabExit = seatRequests::clear
+                }
             }
         }
     }

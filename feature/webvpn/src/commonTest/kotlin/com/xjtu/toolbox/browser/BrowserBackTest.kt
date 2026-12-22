@@ -8,6 +8,25 @@ import kotlin.test.assertTrue
 
 class BrowserBackTest {
     @Test
+    fun positionsRequireTheSameVisitAndOwnerAndNeverRestoreTickets() {
+        val positions = BrowserReturnPositions()
+        val visit = listOf("page")
+        val owner = listOf("plugin")
+        val url = "https://example.org/article/2"
+        positions.save(visit, owner, url)
+        assertNull(positions.take(listOf("page"), owner))
+        assertEquals(url, positions.take(visit, owner))
+        assertNull(positions.take(visit, owner))
+        positions.save(visit, owner, url)
+        assertNull(positions.take(visit, listOf("plugin")))
+        positions.save(visit, owner, url)
+        positions.retain(emptyList())
+        assertNull(positions.take(visit, owner))
+        positions.save(visit, owner, "$url?ticket=test")
+        assertNull(positions.take(visit, owner))
+    }
+
+    @Test
     fun skipsAuthenticationButKeepsOrdinaryApplicationEntries() {
         listOf(
             "https://webvpn.xjtu.edu.cn/login",

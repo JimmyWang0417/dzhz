@@ -19,6 +19,46 @@ class LmsReplayPlaybackTest {
         playUrl = "https://video.example/screen.m3u8",
     )
 
+    @Test fun liveSingleKeepsTheCameraAndHlsTypeEvenWithoutAFileExtension() {
+        val camera = LmsLiveStream(label = "instructor", src = "https://video.example/live?id=1")
+        val request = LmsLivePlayback.single("直播", camera, headers)
+        assertTrue(request.isLive)
+        assertFalse(request.startInDual)
+        assertEquals(camera.src, request.instructorUrl)
+        assertEquals("application/x-mpegURL", request.instructorMimeType)
+        assertNull(request.encoderUrl)
+        assertNull(request.encoderMimeType)
+        assertEquals(headers, request.headers)
+        val other = LmsLivePlayback.single("直播", camera.copy(label = "screen", type = "video/mp4"), headers)
+        assertEquals(camera.src, other.encoderUrl)
+        assertNull(other.instructorUrl)
+        assertNull(other.encoderMimeType)
+    }
+
+    @Test fun liveDualNeverStartsTheSameStreamTwiceAndPrefersTheScreen() {
+        val teacher = LmsLiveStream(label = "instructor", src = "https://video.example/teacher", type = "hls")
+        val duplicate = teacher.copy(label = "encoder")
+        val extra = LmsLiveStream(src = "https://video.example/extra", type = "video/mp4")
+        val desktop = LmsLiveStream(label = "screen", src = "https://video.example/desktop",
+            type = "application/vnd.apple.mpegurl; charset=UTF-8")
+        fun dual(vararg streams: LmsLiveStream) = LmsLivePlayback.dual("直播", streams.toList(), headers)
+        assertNull(dual(teacher))
+        assertNull(dual(teacher, duplicate, desktop.copy(src = " ")))
+        assertNull(dual(teacher.copy(src = ""), desktop))
+        assertNull(dual(desktop))
+        val request = requireNotNull(dual(teacher, duplicate, extra, desktop))
+        assertTrue(request.isLive)
+        assertTrue(request.startInDual)
+        assertEquals(headers, request.headers)
+        assertEquals(teacher.src, request.instructorUrl)
+        assertEquals(desktop.src, request.encoderUrl)
+        assertEquals("application/x-mpegURL", request.instructorMimeType)
+        assertEquals("application/x-mpegURL", request.encoderMimeType)
+        val alternate = requireNotNull(dual(teacher, extra))
+        assertEquals(extra.src, alternate.encoderUrl)
+        assertNull(alternate.encoderMimeType)
+    }
+
     @Test
     fun singlePrefersThePlayUrlAndKeepsHeadersAndHlsType() {
         val request = requireNotNull(LmsReplayPlayback.single("线性代数", instructor, headers))

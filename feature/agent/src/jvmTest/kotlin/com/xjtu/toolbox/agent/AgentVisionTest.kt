@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.agent
 
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -32,6 +34,30 @@ class AgentVisionTest {
         assertEquals(listOf("one.jpg", "two.jpg", "three.jpg"), resolved)
         assertEquals(listOf("user", "assistant", "user"), rendered.map { it.jsonObject["role"]?.jsonPrimitive?.content })
         assertEquals(3, rendered[0].jsonObject.getValue("content").jsonArray.size)
+        for (config in listOf(openAi(), AgentConfig(), openAi().copy(apiFormat = AgentConfig.API_CHAT))) {
+            val requests = mutableListOf<JsonObject>()
+            val transport = object : AgentTransport {
+                override val allowAutomaticContinuation = false
+                override suspend fun stream(
+                    config: AgentConfig, reqBody: JsonObject, onDelta: suspend (String) -> Unit,
+                    onReasoningDelta: suspend (String) -> Unit,
+                ): AgentStreamResult {
+                    requests += reqBody
+                    return AgentStreamResult("partial", "", emptyList(), "length", 1L)
+                }
+            }
+            val answer = runBlocking { AgentRunner(AgentTools.None, transport).run(rendered.toMutableList(), config) }
+            assertTrue("长度上限" in answer)
+            val request = requests.single()
+            assertFalse("tools" in request)
+            assertFalse("system" in request)
+            assertFalse(request.toString().contains("hidden"))
+            assertTrue(request.toString().contains("请比较照片"))
+            assertTrue(request.toString().contains("synthetic"))
+            if (config.effectiveApiFormat == AgentConfig.API_RESPONSES) {
+                assertEquals("false", request["store"].toString())
+            }
+        }
         val serialized = JsonArray(rendered).toString()
         assertFalse("hidden" in serialized || "image_path" in serialized || ".jpg" in serialized)
         val textOnly = AgentVision.visibleChatHistory(history, withImages = false)

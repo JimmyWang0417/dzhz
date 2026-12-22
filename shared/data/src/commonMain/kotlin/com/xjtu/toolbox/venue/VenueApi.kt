@@ -1,7 +1,8 @@
 package com.xjtu.toolbox.venue
 
 import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.auth.toOkHttpRequest
+import com.xjtu.toolbox.auth.VenueEndpoint
+import com.xjtu.toolbox.auth.executeBusinessRequest
 
 class VenueApi(site: SiteSession) {
     class VenueApiException(message: String) : RuntimeException(message)
@@ -13,7 +14,7 @@ class VenueApi(site: SiteSession) {
 
     internal val core = VenueApiCore(
         execute = { request ->
-            site.executeWithReAuth(request.toOkHttpRequest()).use {
+            site.executeBusinessRequest(request, readOnly = VenueEndpoint.canReplay(request)).use {
                 VenueResponse(it.code, it.body.string(), it.header("Content-Type").orEmpty())
             }
         },

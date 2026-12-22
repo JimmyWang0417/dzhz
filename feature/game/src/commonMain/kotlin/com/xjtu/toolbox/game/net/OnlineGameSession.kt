@@ -84,6 +84,13 @@ class OnlineGameSession(
      */
     @Volatile private var running = false
 
+    // Set before starting experimental sessions. The existing RESUME confirms the
+    // host selected this link. Legacy sessions keep their original handshake timing.
+    internal var awaitHostConfirmation = false
+    internal var confirmHostPeer: (suspend (suspend () -> Boolean) -> Boolean)? = null
+    internal var sendHandshakeFrame: (suspend (String) -> Boolean)? = null
+    private var awaitingResume = false
+
     fun start() {
         running = true
         job = scope.launch {
@@ -91,11 +98,11 @@ class OnlineGameSession(
             // 房主先发 hello：棋种、规则参数（比如围棋盘大小）、谁先手，全部由房主决定，
             // 加入方只负责核对口令并接受这些参数——这些信息加入方在扫码那一刻并不知道
             // （二维码里只放了连接方式和口令，没有塞对局参数），只能等连上之后由房主告知。
-            if (role == OnlineRole.HOST) {
-                transport.send(NetCodec.encode(NetCodec.hello(token, gameKind, ruleParam, hostFirst)))
-            }
-            launch { heartbeatLoop() }
             try {
+                if (role == OnlineRole.HOST &&
+                    !sendHandshake(NetCodec.hello(token, gameKind, ruleParam, hostFirst))
+                ) return@launch
+                launch { heartbeatLoop() }
                 readLoop()
             } finally {
                 if (!closed) failAndClose("已断开连接")
@@ -132,6 +139,19 @@ class OnlineGameSession(
     }
 
     private suspend fun handle(env: NetEnvelope) {
+        if (awaitHostConfirmation && _state.value == OnlineConnState.Handshaking) {
+            when (env.type) {
+                NetMsgType.HELLO -> if (!awaitingResume) handleHello(env)
+                NetMsgType.RESUME -> if (awaitingResume) {
+                    awaitingResume = false
+                    onHandshakeDone()
+                    handleResume(env)
+                }
+                NetMsgType.ERROR -> failAndClose("对方断开：" + (env.reason ?: "协议错误"))
+                else -> Unit
+            }
+            return
+        }
         when (env.type) {
             NetMsgType.HELLO -> handleHello(env)
             NetMsgType.HELLO_ACK -> handleHelloAck(env)
@@ -160,8 +180,11 @@ class OnlineGameSession(
         }
         resolvedRuleParam = env.rule
         resolvedHostFirst = env.hostFirst ?: true
-        transport.send(NetCodec.encode(NetCodec.helloAck(true, token = token)))
-        onHandshakeDone()
+        if (!sendHandshake(NetCodec.helloAck(true, token = token))) {
+            failAndClose("握手发送失败")
+            return
+        }
+        if (awaitHostConfirmation) awaitingResume = true else onHandshakeDone()
     }
 
     private suspend fun handleHelloAck(env: NetEnvelope) {
@@ -173,7 +196,22 @@ class OnlineGameSession(
             failAndClose(if (!tokenOk) "口令校验失败，可能是别的设备误连" else (env.reason ?: "对方拒绝了连接"))
             return
         }
-        onHandshakeDone()
+        val confirm = confirmHostPeer
+        if (confirm == null) {
+            onHandshakeDone()
+        } else if (confirm { sendHandshake(NetCodec.resume(moveLog.count)) }) {
+            _state.value = OnlineConnState.Playing
+        } else {
+            failAndClose("房间确认失败")
+        }
+    }
+
+    private suspend fun sendHandshake(envelope: NetEnvelope): Boolean {
+        val line = NetCodec.encode(envelope)
+        val send = sendHandshakeFrame
+        if (send != null) return send(line)
+        transport.send(line)
+        return true
     }
 
     private suspend fun onHandshakeDone() {

@@ -1,7 +1,10 @@
 package com.xjtu.toolbox.ss
 
+import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.SsLogin
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeParseJson
 import com.xjtu.toolbox.util.safeString
@@ -104,20 +107,35 @@ data class SsMyApply(
 internal enum class SsActivityEndpoint(val path: String, val readOnly: Boolean = false) {
     LIST("ykHdController/getActivityList.do", true),
     DETAIL("ykHdController/getActivityDetail.do", true),
-    MINE("myInfoController/getWdbmInfo.do", true),
+    MINE(SsLogin.MY_APPLICATIONS, true),
     CHECK("hdController/checkCurUserApply.do"),
     APPLY("hdController/saveActivityApply.do"),
     CANCEL("ykHdController/cancelBm.do"),
-    SIGN("ykHdController/saveCcQdqt.do"),
+    SIGN("ykHdController/saveCcQdqt.do");
+
+    val url get() = "${SsLogin.APP_BASE}/$path"
 }
 
-internal class SsActivityRequest(endpoint: SsActivityEndpoint, val data: String) {
+/** CHECK 可能在取消后才从阻塞式网络调用返回。写入前再次核对任务与账号，不重试。 */
+internal suspend fun submitSsApplication(ensureCurrent: () -> Unit, send: suspend (SsActivityEndpoint) -> Unit) {
+    currentCoroutineContext().ensureActive()
+    ensureCurrent()
+    send(SsActivityEndpoint.CHECK)
+    currentCoroutineContext().ensureActive()
+    ensureCurrent()
+    send(SsActivityEndpoint.APPLY)
+}
+
+internal class SsActivityRequest(endpoint: SsActivityEndpoint, data: String) {
     val readOnly = endpoint.readOnly
-    val url = "${SsLogin.APP_BASE}/${endpoint.path}"
-    val headers = mapOf(
-        "Accept" to "application/json, text/plain, */*",
-        "X-Requested-With" to "XMLHttpRequest",
-        "Referer" to SsLogin.APP_INDEX,
+    val request = CasRequest(
+        endpoint.url,
+        mapOf(
+            "Accept" to "application/json, text/plain, */*",
+            CasRequest.AJAX_HEADER,
+            "Referer" to SsLogin.APP_INDEX,
+        ),
+        form = listOf("data" to data),
     )
 }
 
@@ -203,10 +221,9 @@ class SsActivityApi(private val site: SsActivitySite) {
     }
 
     /** 一键报名：先过 checkCurUserApply，再保存。截止校验在服务端保存时才做，调用方先看 [SsActivityDetail.applyBlocker]。 */
-    suspend fun apply(id: String) {
+    suspend fun apply(id: String, ensureCurrent: () -> Unit = {}) {
         val body = buildJsonObject { put("HDDM", id) }
-        call(SsActivityEndpoint.CHECK, body)
-        call(SsActivityEndpoint.APPLY, body)
+        submitSsApplication(ensureCurrent) { call(it, body) }
     }
 
     suspend fun cancel(id: String) {
@@ -236,7 +253,7 @@ class SsActivityApi(private val site: SsActivitySite) {
                     start = it["HDKSSJ"].safeString().ifBlank { it["HDRQ"].safeString() },
                     // 封面这里给的是文件 token，与官方「我的报名」页同一取图地址
                     cover = it["HDFM"].safeStringOrNull()?.takeIf { t -> t.isNotBlank() }
-                        ?.let { t -> absolute("/xsfw/sys/emapcomponent/file/getSingleImageByToken.do?fileToken=$t&type=3") },
+                        ?.let { t -> "$COVER_URL?fileToken=$t&type=3" },
                 )
             }
 
@@ -271,6 +288,9 @@ class SsActivityApi(private val site: SsActivitySite) {
 
     companion object {
         const val ACTIVITY_INDEX = SsLogin.APP_INDEX
+        internal const val DETAIL_FRAGMENT = "#/hdxq?HDDM="
+        fun detailWebUrl(id: String) = ACTIVITY_INDEX + DETAIL_FRAGMENT + com.xjtu.toolbox.util.encodeUrlComponent(id)
+        internal const val COVER_URL = "${SsLogin.SYS}/emapcomponent/file/getSingleImageByToken.do"
 
         internal fun status(code: String) = when (code.uppercase()) {
             "JXZ" -> SsActivityStatus.ONGOING

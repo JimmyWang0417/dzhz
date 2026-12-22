@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.agent
 
+import kotlinx.serialization.json.JsonObject
+
 /** 校园指南的一条：所在节、条目名、整行正文（去掉了 Markdown 粗体）。 */
 internal data class CampusGuideEntry(val section: String, val title: String, val text: String)
 
@@ -48,6 +50,9 @@ internal fun rankCampusGuide(entries: List<CampusGuideEntry>, query: String): Li
 }
 
 private const val GUIDE_NOTE = "摘自校园指南（整理自学校公开文件，条末是出处和年份）。逐年会变的日期、金额、电话，年份较早或问的是当年安排时，提醒以最新通知为准，必要时用 get_notifications 核对。"
+
+fun campusGuideText(args: JsonObject): String =
+    campusGuideText(args.argStr("query"), args.argStr("section"), args.argInt("limit"))
 
 /** `search_campus_guide`：给 query 检索；只给 section 列整节；都不给列分节目录。 */
 fun campusGuideText(query: String?, section: String?, limit: Int?): String {

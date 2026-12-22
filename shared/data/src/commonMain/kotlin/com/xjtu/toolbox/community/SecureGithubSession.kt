@@ -14,19 +14,34 @@ import kotlinx.coroutines.flow.asStateFlow
 class SecureGithubSession internal constructor(private val store: KeyValueStore) : GithubSession {
 
     private val lock = Any()
+    private var loginAttempt = 0L
     private var generation = 0L
-    private val _login = MutableStateFlow(store.getString(KEY_LOGIN)?.takeIf {
+    private fun storedLogin() = store.getString(KEY_LOGIN)?.takeIf {
         it.isNotBlank() && !store.getString(KEY_TOKEN).isNullOrBlank()
-    })
+    }
+    private val _login = MutableStateFlow(storedLogin())
     override val login: StateFlow<String?> = _login.asStateFlow()
 
-    override val repository = HttpGithubDiscussionsRepository(
-        token = ::token,
+    private val _viewer = MutableStateFlow(_login.value?.let { GithubViewer(it, generation) })
+    override val viewer: StateFlow<GithubViewer?> = _viewer.asStateFlow()
+
+    // A caller can retain a repository across a dispatcher hop. Even the default accessor
+    // must bind the login generation now, before the queued operation asks for a token.
+    override val repository: GithubDiscussionsRepository get() = discussions(_viewer.value)
+
+    override fun repositoryFor(viewer: GithubViewer): GithubDiscussionsRepository = discussions(viewer)
+
+    private fun discussions(viewer: GithubViewer?) = HttpGithubDiscussionsRepository(
+        token = { tokenFor(viewer) },
         transport = GithubHttpTransport { url, headers, body ->
-            val owner = synchronizedBlock(lock) { generation }
+            val owner = synchronizedBlock(lock) {
+                val active = _viewer.value ?: throw GithubSignedOutException()
+                if (viewer != active) throw GithubSignedOutException()
+                active
+            }
             val response = githubTransport.post(url, headers, body)
             synchronizedBlock(lock) {
-                if (generation != owner) throw GithubSignedOutException()
+                if (_viewer.value != owner) throw GithubSignedOutException()
                 if (response.status == 401) {
                     val current = store.getString(KEY_TOKEN)
                     if (current != null && headers["Authorization"] == "Bearer $current") clearLocked()
@@ -36,29 +51,40 @@ class SecureGithubSession internal constructor(private val store: KeyValueStore)
         },
     )
 
-    fun token(): String? = synchronizedBlock(lock) {
-        if (_login.value == null) null else store.getString(KEY_TOKEN)?.takeIf { it.isNotBlank() }
+    fun token(): String? = tokenFor(_viewer.value)
+
+    private fun tokenFor(viewer: GithubViewer?): String? = synchronizedBlock(lock) {
+        val active = _viewer.value
+        if (active == null || viewer != active) null
+        else store.getString(KEY_TOKEN)?.takeIf { it.isNotBlank() }
+    }
+
+    /** The process singleton can outlive a device unlock. Check the vault before reusing its UI. */
+    internal fun canReopen(): Boolean = synchronizedBlock(lock) {
+        storedLogin() == _viewer.value?.login
     }
 
     override suspend fun signIn(accessToken: GithubDeviceAccessToken): Result<String> = githubRunCatching {
         require(accessToken.accessToken.isNotBlank() && accessToken.accessToken.none { it.isWhitespace() || it.isISOControl() })
-        val request = synchronizedBlock(lock) { ++generation }
+        val request = synchronizedBlock(lock) { ++loginAttempt }
         val probe = HttpGithubDiscussionsRepository(token = { accessToken.accessToken })
         val name = probe.viewerLogin().getOrThrow()
         require(name.isNotBlank())
         val caller = currentCoroutineContext()
         synchronizedBlock(lock) {
             caller.ensureActive()
-            check(generation == request)
+            check(loginAttempt == request)
             // The login key commits the pair. A partial write must never associate a new token
             // with an old login, including after an interrupted process restart.
             store.remove(KEY_LOGIN)
-            _login.value = null
             try {
                 store.putStringDurably(KEY_TOKEN, accessToken.accessToken)
                 store.putStringDurably(KEY_LOGIN, name)
+                _viewer.value = GithubViewer(name, ++generation)
                 _login.value = name
             } catch (error: Exception) {
+                _viewer.value = null
+                _login.value = null
                 runCatching { store.remove(KEY_TOKEN) }
                 throw error
             }
@@ -68,10 +94,15 @@ class SecureGithubSession internal constructor(private val store: KeyValueStore)
 
     override fun signOut() = synchronizedBlock(lock) { clearLocked() }
 
+    override fun signOutIfCurrent(viewer: GithubViewer) {
+        synchronizedBlock(lock) { if (_viewer.value == viewer) clearLocked() }
+    }
+
     private fun clearLocked() {
-        generation++
+        loginAttempt++
         val previous = _login.value
         store.remove(KEY_TOKEN)
+        _viewer.value = null
         _login.value = null
         store.remove(KEY_LOGIN)
         previous?.takeIf { it.matches(Regex("[A-Za-z0-9-]{1,39}")) }?.let { clearLegacyGithubImages?.invoke(it) }
@@ -89,7 +120,8 @@ class SecureGithubSession internal constructor(private val store: KeyValueStore)
 
         /** A locked vault must not prevent loading the other home cards or erase credentials. */
         fun available(): GithubSession? = try {
-            get()
+            val cached = instance
+            if (cached == null) get() else cached.takeIf { it.canReopen() }
         } catch (_: com.xjtu.toolbox.platform.SecureStoreUnavailable) {
             null
         }

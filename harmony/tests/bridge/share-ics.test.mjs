@@ -46,6 +46,10 @@ function setup({ failShow = false } = {}) {
         return chunk.length
       },
       async close(file) { assert.ok(opened.delete(file.fd)) },
+      async unlink(path) {
+        assert.ok(!opened.has(path))
+        assert.ok(stored.delete(path))
+      },
       async rmdir(dir) {
         assert.ok(directories.delete(dir))
         for (const path of stored.keys()) {
@@ -68,7 +72,10 @@ function setup({ failShow = false } = {}) {
       },
     },
   })
-  return { page, replies, records, stored }
+  page.exports = new Set()
+  page.pageVisible = true
+  page.waitForForeground = async id => page.exports.has(id)
+  return { page, replies, records, stored, directories }
 }
 
 const body = '课表.ics'
@@ -79,7 +86,7 @@ test('shareIcs hands off complete private files with the original name and disti
   const { page, replies, records, stored } = setup()
   const secondValue = value.replace('课表', '日程')
   await Promise.all([page.handle(command(1)), page.handle({ ...command(2), value: secondValue })])
-  assert.deepEqual(replies.sort((a, b) => a[0] - b[0]), [[1, 1, ''], [2, 1, '']])
+  assert.deepEqual(replies.sort((a, b) => a[0] - b[0]), [[1, 1, 'shown'], [2, 1, 'shown']])
   assert.deepEqual(records.map(record => record.utd), ['general.ics', 'general.ics'])
   assert.ok(records.every(record => !('content' in record) && record.uri.endsWith('/' + body)))
   assert.equal(new Set(records.map(record => record.uri)).size, 2)
@@ -98,4 +105,25 @@ test('shareIcs rejects unsafe names before opening the panel and cleans up a fai
   assert.equal(records.length, 1)
   assert.deepEqual(replies.at(-1), [4, 0, '文件分享失败'])
   assert.equal(stored.size, 0)
+})
+
+test('shareIcs discards staged files on cancellation, account reset or loss of foreground', async () => {
+  for (const change of ['cancel', 'reset', 'hide', 'not-ready']) {
+    const { page, replies, records, stored, directories } = setup()
+    let checked = false
+    page.waitForForeground = async id => {
+      checked = stored.size === 1 && page.exports.has(id)
+      if (change === 'cancel') page.exports.delete(id)
+      if (change === 'reset') page.exports.clear()
+      if (change === 'hide') page.pageVisible = false
+      return change !== 'not-ready'
+    }
+    await page.handle(command(3))
+    assert.ok(checked)
+    assert.equal(stored.size, 0)
+    assert.equal(directories.size, 0)
+    assert.deepEqual(records, [])
+    assert.deepEqual(replies, ['hide', 'not-ready'].includes(change) ? [[3, 1, '']] : [])
+    assert.equal(page.exports.size, 0)
+  }
 })

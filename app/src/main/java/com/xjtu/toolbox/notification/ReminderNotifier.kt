@@ -57,11 +57,8 @@ internal object ReminderNotifier {
         requestCode = RequestCodes.REMINDER_LIBRARY,
         channel = AppNotificationChannels.CHANNEL_REMINDER,
         icon = R.drawable.ic_notification_seat,
-        title = "图书馆座位要$action",
-        text = status ?: buildString {
-            seat?.takeIf { it.isNotBlank() }?.let { append("座位 $it · ") }
-            append(if (action == "入馆签到") "超时没签到今天就不能再线上预约了" else "还没返座，记得回去签一下")
-        },
+        title = LibraryReminderPlan.title(action),
+        text = status ?: LibraryReminderPlan.text(action, seat),
         route = AppRoute.Library,
         actions = if (withAction) listOf(librarySignAction(context, owner, action, demoScript)) else emptyList(),
         demoScript = demoScript,

@@ -56,6 +56,15 @@ class OfficialServicesQueryTest {
         assertEquals("fixture error", error?.message)
     }
 
+    @Test fun miniProgramHintRequiresADomainBoundary() {
+        for (host in listOf("servicewechat.com", "A.ServiceWechat.com")) {
+            assertNotNull(officialServiceOpenIssue("https://$host/page") { false })
+        }
+        for (host in listOf("notservicewechat.com", "servicewechat.com.example", "example.test")) {
+            assertNull(officialServiceOpenIssue("https://$host/?to=servicewechat.com") { false })
+        }
+    }
+
     @Test fun linkRulesUseDecodedRedirectAndKeepQueryKeyPrecedence() {
         val entry = "https://example.test/authorize"
         val denyCleartext: (String) -> Boolean = { false }

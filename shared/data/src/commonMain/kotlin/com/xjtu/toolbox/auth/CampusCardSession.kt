@@ -8,7 +8,7 @@ import okhttp3.Request
 import okhttp3.Response
 
 /** 校园卡会话。 */
-class CampusCardSession : CasSiteSession("campus_card", "校园卡", mustUseWebVpn = false) {
+class CampusCardSession : CasSiteSession("campus_card", "校园卡", mustUseWebVpn = LoginType.CAMPUS_CARD.followsNetworkByDefault) {
     override fun createLogin(client: OkHttpClient, visitorId: String?, cachedRsaKey: String?): XJTULogin =
         CampusCardLogin(existingClient = client, visitorId = visitorId)
 

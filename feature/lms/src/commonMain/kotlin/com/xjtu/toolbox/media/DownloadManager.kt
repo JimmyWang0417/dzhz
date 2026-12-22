@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -22,11 +23,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 
 /** 并发上限：最多同时下载 3 个。 */
 private const val MAX_CONCURRENT_DOWNLOADS = 3
 
 /** 记录说下完了、本机却没有文件时写进失败原因的话。 */
+private const val DELETE_PENDING = "等待清理下载文件"
 internal const val MISSING_FILE = "本机没有这个文件，可以重新下载"
 
 /**
@@ -44,6 +47,8 @@ class DownloadManager(
     private val fileSystem: DownloadFileSystem,
     /** 跑下载任务的作用域（Android 传 `Dispatchers.IO + SupervisorJob()`）。 */
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
+    /** Optional platform duration grant for the lifetime of an explicitly scheduled worker. */
+    private val runWorker: suspend (suspend () -> Unit) -> Unit = { it() },
 ) : DownloadsHost {
 
     /** 回放视频的保存目录，供界面展示用。别在 UI 里另写一份字符串，改了目录就会不一致。 */
@@ -51,6 +56,9 @@ class DownloadManager(
 
     /** 每行任务当前的写入协程（含已取消、还没退出的那个）。只在 [lock] 里读写。 */
     private val workers = mutableMapOf<Long, Job>()
+    // A cancelled generation may still be closing its file when its successor is cancelled too.
+    private val pathWriters = mutableMapOf<String, MutableSet<Job>>()
+    private val removing = mutableSetOf<Long>()
 
     /** 排队、开始、暂停、删除这些改任务状态的操作串行做，免得「查完再登记」中间插进另一个。 */
     private val lock = Mutex()
@@ -81,6 +89,10 @@ class DownloadManager(
     private suspend fun flush(id: Long) {
         val finish = unsaved[id] ?: return
         store.saveCheckpoint(id, live[id], finish.status, finish.error)
+        // Terminal status is visible before the worker finishes reporting progress and
+        // releasing its background grant. A retry must be able to queue immediately,
+        // but pathWriters still keeps the next writer waiting for that final cleanup.
+        workers.remove(id)
         unsaved.remove(id)
         live.remove(id)
         speeds.remove(id)
@@ -88,7 +100,21 @@ class DownloadManager(
 
     private suspend fun recover() {
         if (!recovered) {
-            store.getByStatus(DownloadStatus.DOWNLOADING).forEach { store.updateStatus(it.id, DownloadStatus.PAUSED) }
+            for (status in listOf(DownloadStatus.DOWNLOADING, DownloadStatus.PENDING)) {
+                store.getByStatus(status).forEach { store.updateStatus(it.id, DownloadStatus.PAUSED) }
+            }
+            for (task in store.getByStatus(DownloadStatus.CANCELLED)) {
+                if (task.errorMessage == DELETE_PENDING && fileSystem.ownsPrivateDownload(task.filePath)) {
+                    try {
+                        finishRemoval(task)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // 保留取消标记供下次恢复重试，不阻塞其他下载。
+                        storageErrors.tryEmit(DOWNLOAD_STORAGE_ERROR)
+                    }
+                }
+            }
             recovered = true
         }
         unsaved.keys.toList().forEach { flush(it) }
@@ -114,11 +140,22 @@ class DownloadManager(
      * 记录说下完了、本机却没有文件（换机导入的存档、用户在文件管理里删了）：改成失败，详情页和这里都能重新下载。
      * 每一行只查一次；导入存档后新进来的行在下一次 [snapshot] 时查。调用方持有 [lock]。
      */
-    private suspend fun verifyCompleted(task: DownloadTask): DownloadTask {
-        if (task.status != DownloadStatus.COMPLETED || task.id to task.filePath in verified) return task
-        if (fileSystem.fileSize(task.filePath) <= 0L) {
-            store.updateStatus(task.id, DownloadStatus.FAILED, MISSING_FILE)
-            return task.copy(status = DownloadStatus.FAILED, errorMessage = MISSING_FILE)
+    private suspend fun fileProblem(task: DownloadTask): String? {
+        val bytes = fileSystem.fileSize(task.filePath)
+        return when {
+            bytes <= 0L -> MISSING_FILE
+            task.fileSize > 0 && bytes != task.fileSize -> "文件大小与下载记录不符，可以重新下载"
+            else -> null
+        }
+    }
+
+    private suspend fun verifyCompleted(task: DownloadTask, refresh: Boolean = false): DownloadTask {
+        if (task.status != DownloadStatus.COMPLETED || (!refresh && task.id to task.filePath in verified)) return task
+        val error = fileProblem(task)
+        if (error != null) {
+            verified.remove(task.id to task.filePath)
+            store.updateStatus(task.id, DownloadStatus.FAILED, error)
+            return task.copy(status = DownloadStatus.FAILED, errorMessage = error)
         }
         verified.add(task.id to task.filePath)
         return task
@@ -130,6 +167,14 @@ class DownloadManager(
      * 屏走 [snapshot]（一次拿任务与计数）；这一条留给测试与别的调用方（`:desktop:test` 的渲染测试就读它）。
      */
     suspend fun getAllTasks(): List<DownloadTask> = readTasks(verify = false)
+
+    /** Reopening a lesson must not advertise a deleted or truncated replay as downloaded. */
+    suspend fun replayDownloadStates(activityId: Int): Map<String, String> = lock.withLock {
+        recover()
+        store.getAll().filter { it.activityId == activityId }
+            .map { verifyCompleted(it, refresh = true) }
+            .replayDownloadStates(activityId)
+    }
 
     private suspend fun readTasks(verify: Boolean): List<DownloadTask> = lock.withLock {
         recover()
@@ -145,7 +190,21 @@ class DownloadManager(
         }
     }
 
-    suspend fun getTask(id: Long) = lock.withLock { recover(); store.getById(id) }
+    suspend fun getTask(id: Long) = lock.withLock {
+        recover()
+        store.getById(id)?.let { verifyCompleted(it, refresh = true) }
+    }
+
+    override suspend fun playbackTask(selected: DownloadTask): DownloadTask? = lock.withLock {
+        recover()
+        if (selected.status != DownloadStatus.COMPLETED || selected.id in removing) return@withLock null
+        val current = store.getById(selected.id) ?: return@withLock null
+        // 旧列表行不能打开已替换的任务，即使重用了同一路径。
+        if (current.filePath != selected.filePath || current.createTime != selected.createTime ||
+            current.activityId != selected.activityId || current.cameraType != selected.cameraType ||
+            current.status != DownloadStatus.COMPLETED) return@withLock null
+        verifyCompleted(current, refresh = true).takeIf { it.status == DownloadStatus.COMPLETED }
+    }
 
     override suspend fun snapshot(): DownloadsSnapshot {
         val tasks = readTasks(verify = true)
@@ -171,22 +230,22 @@ class DownloadManager(
         val ids = lock.withLock {
             recover()
             val rows = store.getAll()
-            val byKey = rows.groupBy { com.xjtu.toolbox.lms.replayDownloadKey(it.videoUrl) }
-            // 路径 → 占着它的视频
-            val taken = HashMap<String, String>()
-            rows.forEach { taken[it.filePath] = com.xjtu.toolbox.lms.replayDownloadKey(it.videoUrl) }
+            val byKey = rows.filterNot { it.status == DownloadStatus.CANCELLED }.groupBy { com.xjtu.toolbox.lms.replayDownloadKey(it.videoUrl) }
+            val taken = rows.mapTo(mutableSetOf()) { it.filePath }
+            val scheduled = mutableMapOf<String, Long>()
             val courseDir = joinPath(fileSystem.downloadRoot, sanitizeFileName(courseName))
             fileSystem.ensureDirectory(courseDir)
             videos.map { item ->
                 val key = com.xjtu.toolbox.lms.replayDownloadKey(item.url)
+                scheduled[key]?.let { return@map it }
                 // 旧版本可能给同一个视频留了几行：认最新的那行
                 val existing = byKey[key]?.maxByOrNull { it.createTime }
                 when {
-                    existing == null -> store.insert(newTask(item, key, courseDir, courseName, activityTitle, activityId, taken))
-                    existing.status == DownloadStatus.COMPLETED && fileSystem.fileSize(existing.filePath) > 0L -> existing.id
+                    existing == null -> store.insert(newTask(item, courseDir, courseName, activityTitle, activityId, taken))
+                    existing.status == DownloadStatus.COMPLETED && fileProblem(existing) == null -> existing.id
                     existing.status == DownloadStatus.DOWNLOADING || existing.status == DownloadStatus.PENDING -> existing.id
                     else -> existing.id.also { store.requeue(it, item.url) }
-                }
+                }.also { scheduled[key] = it }
             }
         }
         ids.distinct().forEach { start(it) }
@@ -194,8 +253,8 @@ class DownloadManager(
     }
 
     private suspend fun newTask(
-        item: DownloadItem, key: String, courseDir: String,
-        courseName: String, activityTitle: String, activityId: Int, taken: HashMap<String, String>,
+        item: DownloadItem, courseDir: String,
+        courseName: String, activityTitle: String, activityId: Int, taken: MutableSet<String>,
     ): DownloadTask {
         val cameraLabel = when (item.cameraType) {
             "instructor" -> "教师直播"
@@ -207,11 +266,12 @@ class DownloadManager(
         var n = 2
         // 除了表里有记录的路径，磁盘上已有文件的也要避开：「删除记录、保留文件」后旧视频还在，
         // 同名的新任务落到它上面，引擎会把它当半截续传，拼出前旧后新的文件（#1028）
-        while (taken[filePath].let { it != null && it != key } || (taken[filePath] == null && fileSystem.fileSize(filePath) > 0)) {
+        while (filePath in taken || filePath in pathWriters || fileSystem.fileSize(filePath) > 0 ||
+            fileSystem.fileSize("$filePath.part") > 0 || fileSystem.fileSize("$filePath.part.tag") > 0) {
             filePath = joinPath(courseDir, "${base}_$n.mp4")
             n++
         }
-        taken[filePath] = key
+        taken.add(filePath)
         return DownloadTask(
             activityId = activityId,
             courseName = courseName,
@@ -238,13 +298,24 @@ class DownloadManager(
         val task = store.getById(taskId) ?: return@withLock
         if (task.status == DownloadStatus.COMPLETED || task.status == DownloadStatus.CANCELLED) return@withLock
         if (task.status != DownloadStatus.PENDING) store.updateStatus(taskId, DownloadStatus.PENDING)
+        val writers = pathWriters.getOrPut(task.filePath) { mutableSetOf() }
+        val earlier = writers.toList()
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            previous?.join()
-            semaphore.withPermit { reportStorageFailure { executeDownload(taskId) } }
+            runWorker {
+                earlier.forEach { it.join() }
+                semaphore.withPermit { reportStorageFailure { executeDownload(taskId) } }
+            }
         }
         workers[taskId] = job
+        writers.add(job)
         job.invokeOnCompletion {
-            scope.launch { lock.withLock { if (workers[taskId] === job) workers.remove(taskId) } }
+            scope.launch {
+                lock.withLock {
+                    if (workers[taskId] === job) workers.remove(taskId)
+                    writers.remove(job)
+                    if (writers.isEmpty()) pathWriters.remove(task.filePath)
+                }
+            }
         }
         job.start()
     }
@@ -262,7 +333,7 @@ class DownloadManager(
         var lastWrite = TimeSource.Monotonic.markNow()
         var lastBytes = -1L
         val outcome = try {
-            engine.download(DownloadRequest(url = task.videoUrl, filePath = task.filePath)) { downloaded, total ->
+            engine.download(DownloadRequest(url = task.videoUrl, filePath = task.filePath, expectedSize = task.fileSize)) { downloaded, total ->
                 val elapsed = lastWrite.elapsedNow().inWholeMilliseconds
                 val publish = lastBytes < 0 || elapsed >= 1000
                 lock.withLock {
@@ -333,7 +404,7 @@ class DownloadManager(
 
     /** 恢复所有下载。 */
     override suspend fun resumeAll() {
-        store.getActiveTasks()
+        lock.withLock { recover(); store.getActiveTasks() }
             .filter { it.status == DownloadStatus.PAUSED || it.status == DownloadStatus.PENDING }
             .forEach { start(it.id) }
     }
@@ -350,32 +421,62 @@ class DownloadManager(
 
     /**
      * 删除单个任务记录。正在下载的不删（要删先暂停或走 [cancelDownload]；服务端据此回 409）。
-     * 没下完的（等待、暂停、失败）半截文件一律删；下完的按 [deleteFile] 决定。
+     * 失败时也可能已有正式文件（例如复核大小不符）。仅移除记录时只清理失败任务的临时分片。
      */
-    override suspend fun deleteTask(taskId: Long, deleteFile: Boolean) {
-        val task = store.getById(taskId) ?: return
-        if (task.status == DownloadStatus.DOWNLOADING) return
-        removeTask(taskId, deleteFile = deleteFile || task.status != DownloadStatus.COMPLETED)
+    override suspend fun deleteTask(taskId: Long, deleteFile: Boolean) =
+        removeTask(taskId, deleteFile, allowDownloading = false)
+
+    private suspend fun finishRemoval(task: DownloadTask) {
+        val path = task.filePath
+        if (!store.hasOtherTaskAtPath(path, task.id)) {
+            engine.discardPartial(path)
+            check(fileSystem.deleteFile(path)) { "无法清理下载文件" }
+        }
+        store.deleteById(task.id)
+        verified.remove(task.id to path)
     }
 
-    private suspend fun removeTask(taskId: Long, deleteFile: Boolean) {
-        val worker = lock.withLock {
-            val task = store.getById(taskId) ?: return
-            store.deleteById(taskId)
+    private suspend fun removeTask(taskId: Long, deleteFile: Boolean, allowDownloading: Boolean = true) = withContext(NonCancellable) {
+        val pending = lock.withLock {
+            recover()
+            val task = store.getById(taskId) ?: return@withContext
+            if (taskId in removing || (!allowDownloading && task.status == DownloadStatus.DOWNLOADING)) return@withContext
+            if (!deleteFile && (task.status == DownloadStatus.COMPLETED || task.status == DownloadStatus.FAILED)) {
+                // 复核失败不等于用户授权删除正式文件。清理失败时保留记录供重试。
+                if (task.status == DownloadStatus.FAILED && !store.hasOtherTaskAtPath(task.filePath, taskId)) {
+                    engine.discardPartial(task.filePath)
+                }
+                store.deleteById(taskId)
+                verified.remove(task.id to task.filePath)
+                return@withLock null
+            }
+            // Keep the path reserved in persistent storage until its final writer and cleanup finish.
+            store.updateStatus(taskId, DownloadStatus.CANCELLED, DELETE_PENDING)
             live.remove(taskId)
             speeds.remove(taskId)
             unsaved.remove(taskId)
-            workers.remove(taskId)?.also { it.cancel() }.let { it to task }
+            workers[taskId]?.cancel()
+            // 旧记录可能共用路径。仍有其他记录时只删这一行，不能等另一条下载结束。
+            if (store.hasOtherTaskAtPath(task.filePath, taskId)) {
+                store.deleteById(taskId)
+                verified.remove(taskId to task.filePath)
+                return@withLock null
+            }
+            removing.add(taskId)
+            task to pathWriters[task.filePath].orEmpty().toList()
         }
-        val (job, task) = worker
-        // 等写入协程真退出再删文件，不然它可能又把文件写出来
-        job?.join()
+        if (pending != null) {
+            val (task, jobs) = pending
+            jobs.forEach { it.join() }
+            lock.withLock {
+                try {
+                    finishRemoval(task)
+                } finally {
+                    removing.remove(taskId)
+                }
+            }
+        }
         emitProgress(taskId, -1, -1, DownloadStatus.CANCELLED)
-        if (!deleteFile) return
-        // 旧版本可能有几行指着同一个文件：还有别的行用着就不删
-        if (store.getAll().any { it.filePath == task.filePath }) return
-        engine.discardPartial(task.filePath)
-        fileSystem.deleteFile(task.filePath)
     }
 
     /** 计数那三个数（[snapshot] 与屏上那一行都读它）。 */

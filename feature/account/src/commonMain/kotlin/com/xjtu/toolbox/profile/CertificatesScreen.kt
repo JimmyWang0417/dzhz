@@ -3,6 +3,7 @@ package com.xjtu.toolbox.profile
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -10,6 +11,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.AccountType
@@ -18,6 +20,8 @@ import com.xjtu.toolbox.account.ProfileMenuRow
 import com.xjtu.toolbox.home.EnrollmentCertificate
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.CouiSectionDivider
+import com.xjtu.toolbox.ui.components.LocalPageVisible
+import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.ReportScrollPosition
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
@@ -37,7 +41,7 @@ internal data class ProofItem(
     val undergradOnly: Boolean = false,
 )
 
-/** [external]：要另登校外账号的站点，行尾换成外链图标，不再用文字解释「App 只放链接」。 */
+/** [external] 标记要另登校外账号的公开站点。 */
 internal data class ProofGroup(
     val title: String,
     val hint: String?,
@@ -61,7 +65,7 @@ internal val proofGroups = listOf(
             "在读证明（中英文）", "出国交换、签证用",
             AppRoute.Browser(EnrollmentCertificate.BILINGUAL.url), undergradOnly = true,
         ),
-        ProofItem("学籍证明", "官方签章，在线申请", AppRoute.Browser("https://dzpz.xjtu.edu.cn/"), undergradOnly = true),
+        ProofItem("学籍证明", "官方签章，在线申请", AppRoute.Browser(EnrollmentCertificate.HOME), undergradOnly = true),
     )),
     ProofGroup("学信网", "需学信网账号", external = true, items = listOf(
         ProofItem("学籍在线验证报告", "免费，即时生成", AppRoute.Browser("https://my.chsi.com.cn/archive/bab/xj/show.action")),
@@ -73,12 +77,41 @@ internal val proofGroups = listOf(
     )),
 )
 
+/** 只匹配学校清单内的完整浏览器路由，包括工作流参数。 */
+fun isSchoolCertificateLink(route: AppRoute.Browser): Boolean =
+    proofGroups.any { group -> !group.external && group.items.any { it.route == route } }
+
+/** 只返回清单本身的公开入口，网页当前地址和跳转参数都不会交给系统。 */
+fun publicCertificateUrl(route: AppRoute): String? {
+    if (route !is AppRoute.Browser || route.then.isNotEmpty()) return null
+    for (group in proofGroups) {
+        if (!group.external) continue
+        for (item in group.items) {
+            val entry = item.route as? AppRoute.Browser ?: continue
+            if (entry == route && entry.url.startsWith("https://") && '?' !in entry.url && '#' !in entry.url) {
+                return entry.url
+            }
+        }
+    }
+    return null
+}
+
+/** 只有清单原始入口可授权同源另存。跳转后的链接不能自行申请授权。 */
+fun publicCertificateDownloadOrigin(entry: String): String? =
+    publicCertificateUrl(AppRoute.Browser(entry))?.let { "https://" + it.removePrefix("https://").substringBefore('/') }
+
 /**
  * 证明材料聚合页（#720）：同类材料按用途分组，替换原来散在「我的」页的在读证明入口。
  * 纯静态清单，不发请求；dzpz 项走 Browser（自带统一认证），学信网/四六级开外部链接。
  */
 @Composable
-fun CertificatesScreen(accountType: AccountType, onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
+fun CertificatesScreen(
+    accountType: AccountType,
+    onBack: () -> Unit,
+    onOpenExternal: ((String) -> Unit)? = null,
+    onNavigate: (AppRoute) -> Unit,
+) {
+    val visible = LocalPageVisible.current
     val scroll = rememberCouiTopAppBarScrollBehavior()
     val listState = rememberLazyListState()
     ReportScrollPosition(listState, scroll)
@@ -113,6 +146,13 @@ fun CertificatesScreen(accountType: AccountType, onBack: () -> Unit, onNavigate:
                                 trailingIcon = if (group.external) Icons.AutoMirrored.Filled.OpenInNew
                                 else Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             )
+                            if (onOpenExternal != null) publicCertificateUrl(item.route)?.let { url ->
+                                TextLink(
+                                    text = "用系统浏览器打开",
+                                    modifier = Modifier.align(Alignment.End).padding(end = 8.dp),
+                                    onClick = { if (visible.value) onOpenExternal(url) },
+                                )
+                            }
                         }
                     }
                 }

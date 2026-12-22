@@ -14,11 +14,9 @@ import com.xjtu.toolbox.media.DownloadFileSystem
 import com.xjtu.toolbox.media.DownloadItem
 import com.xjtu.toolbox.media.DownloadManager
 import com.xjtu.toolbox.media.DownloadRequest
-import com.xjtu.toolbox.media.DownloadStatus
 import com.xjtu.toolbox.media.DownloadTask
 import com.xjtu.toolbox.media.JsonDownloadTaskStore
 import com.xjtu.toolbox.media.VideoPlayRequest
-import com.xjtu.toolbox.media.replayDownloadStates
 import com.xjtu.toolbox.media.toDownloadItem
 import com.xjtu.toolbox.platform.FileStore
 import com.xjtu.toolbox.platform.base64UrlEncode
@@ -38,6 +36,13 @@ import kotlinx.io.files.SystemFileSystem
 
 internal const val LOCAL_REPLAY_PREFIX = "dzhz-replay:"
 
+internal fun harmonyDownloadDirInfo(hasReplayDirectory: Boolean) = DownloadDirInfo(
+    filesLocation = "在系统文件选择器中指定的位置",
+    notes = if (hasReplayDirectory) listOf(
+        "课堂回放保存在应用私有目录，卸载应用会一并清除",
+    ) else emptyList(),
+)
+
 internal class HarmonyReplayDownloads(
     private val accounts: KtorAccounts,
     private val epoch: Long,
@@ -55,7 +60,13 @@ internal class HarmonyReplayDownloads(
 
     private val engine = object : DownloadEngine by transfer {
         override suspend fun download(request: DownloadRequest, onProgress: suspend (Long, Long) -> Unit) =
-            forCurrentAccount { transfer.download(request, onProgress) }
+            forCurrentAccount {
+                transfer.download(request) { bytes, total ->
+                    requireCurrent()
+                    reportBackgroundTransfer(bytes, total)
+                    onProgress(bytes, total)
+                }
+            }
     }
     val manager by lazy {
         val store = ReplayTaskStore(
@@ -71,9 +82,16 @@ internal class HarmonyReplayDownloads(
         DownloadManager(
             store, engine, fileSystem,
             CoroutineScope(scope.coroutineContext + Dispatchers.IO),
+            runWorker = { work ->
+                withBackgroundTransfer(
+                    enqueueIfCurrent = { enqueue ->
+                        accounts.withIdentityLock { if (current()) enqueue() }
+                    },
+                    block = work,
+                )
+            },
         )
     }
-    val directoryInfo = DownloadDirInfo("应用内的课堂回放目录", emptyList())
 
     private fun current() = scope.isActive && accounts.ownsSession(epoch, accountId)
 
@@ -98,17 +116,15 @@ internal class HarmonyReplayDownloads(
         }
 
     suspend fun states(activity: Int): Map<String, String> = forCurrentAccount {
-        manager.getAllTasks().replayDownloadStates(activity)
+        manager.replayDownloadStates(activity)
     }
 
-    suspend fun playback(task: DownloadTask): VideoPlayRequest? = forCurrentAccount {
-        val path = task.filePath
-        val registered = manager.getTask(task.id)?.let {
-            it.filePath == path && it.status == DownloadStatus.COMPLETED
-        }
-        if (registered != true || fileSystem.fileSize(path) <= 0) null else VideoPlayRequest(
+    /** 共享管理器已核对记录与长度。平台只接受当前账号的私有回放路径。 */
+    fun playback(task: DownloadTask): VideoPlayRequest? {
+        if (!canPlayLocal(task.filePath)) return null
+        return VideoPlayRequest(
             title = task.activityTitle,
-            instructorUrl = LOCAL_REPLAY_PREFIX + path,
+            instructorUrl = LOCAL_REPLAY_PREFIX + task.filePath,
             encoderUrl = null,
             isLive = false,
             instructorMimeType = "video/mp4",
@@ -158,6 +174,8 @@ private class ReplayFileSystem(
     override val downloadRoot: String,
     private val current: () -> Boolean,
 ) : DownloadFileSystem {
+    override fun ownsPrivateDownload(path: String) = current() && containsVideo(path)
+
     fun containsVideo(path: String): Boolean {
         if (!path.startsWith("$downloadRoot/") || !path.endsWith(".mp4")) return false
         val parts = path.removePrefix("$downloadRoot/").split('/')
@@ -175,7 +193,7 @@ private class ReplayFileSystem(
 
     override suspend fun fileSize(path: String): Long = withContext(Dispatchers.IO) {
         if (!current()) throw CancellationException("账号已切换")
-        if (!containsVideo(path)) return@withContext 0
+        if (!containsVideo(path.removeSuffix(".part.tag").removeSuffix(".part"))) return@withContext 0
         SystemFileSystem.metadataOrNull(Path(path))?.takeIf { it.isRegularFile }?.size ?: 0
     }
 

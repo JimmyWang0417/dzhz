@@ -11,10 +11,11 @@ import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.restoreIfNeeded
 import com.xjtu.toolbox.agent.PidaiAppearanceHost
+import com.xjtu.toolbox.agent.load
 import com.xjtu.toolbox.agent.attachAgentImage
 import com.xjtu.toolbox.main.AppRoot
 import com.xjtu.toolbox.main.AppWindowActivity
-import com.xjtu.toolbox.inbox.ofRoute
+import com.xjtu.toolbox.inbox.acknowledgeNotification
 import com.xjtu.toolbox.main.BottomTab
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.DeepLinkRouter
@@ -149,9 +150,7 @@ class MainActivity : AppWindowActivity() {
         launchRoute.value = deepLink?.route ?: internalRoute?.let(::appRouteOf)
         // 从系统通知点进来：收纳里同一件事一并算看过，不然通知点了、收纳的红点还在
         launchRoute.value?.takeIf { extras?.hasExtra(EXTRA_LAUNCH_ROUTE) == true }?.let { route ->
-            val ids = (route as? com.xjtu.toolbox.nav.AppRoute.Browser)?.url?.takeIf { it.isNotBlank() }
-                ?.let { listOf("notice:$it") }.orEmpty()
-            com.xjtu.toolbox.inbox.InboxStore.acknowledge(ids, com.xjtu.toolbox.inbox.InboxCategories.ofRoute(route))
+            route.acknowledgeNotification()
         }
         extras?.getLongExtra(com.xjtu.toolbox.agent.AgentPushFocus.EXTRA_PUSH_AT, 0L)?.takeIf { it > 0 }
             ?.let(com.xjtu.toolbox.agent.AgentPushFocus::set)
@@ -225,31 +224,16 @@ class MainActivity : AppWindowActivity() {
 
     private fun importSharedMaterial(target: DeepLinkRouter.DeepLinkTarget) {
         com.xjtu.toolbox.auth.ProcessLoginState.get(this)
-        val account = AccountContext.activeAccountId
-        val epoch = AccountContext.switchEpoch
-        val generation = com.xjtu.toolbox.dev.DemoOptions.generation
+        val owner = com.xjtu.toolbox.agent.AndroidShareOwner()
         incomingImages = lifecycleScope.launch {
-            var imported: com.xjtu.toolbox.agent.ImportedAgentShare? = null
-            var delivered = false
-            try {
-                val material = com.xjtu.toolbox.agent.importAgentShare(this@MainActivity, target.prompt.orEmpty(), target.imageUris, target.mimeType)
-                imported = material
-                ensureActive()
-                if (account != AccountContext.activeAccountId || epoch != AccountContext.switchEpoch ||
-                    generation != com.xjtu.toolbox.dev.DemoOptions.generation || com.xjtu.toolbox.dev.DemoOptions.isActive()) return@launch
-                if (material.text.isNotBlank() || material.images.isNotEmpty()) {
-                    com.xjtu.toolbox.agent.receiveAgentShare(material.text, material.images)
-                    delivered = true
-                }
-                val notice = when {
-                    material.unsupported -> if (delivered) "已导入可读取内容，部分附件暂不支持" else "暂不支持此文件，请分享文字、链接或图片"
-                    target.imageCount > target.imageUris.size -> "已接收前 ${target.imageUris.size} 张图片，每次最多 ${target.imageUris.size} 张"
-                    else -> null
-                }
-                notice?.let { com.xjtu.toolbox.platform.showBriefMessage(it) }
-            } finally {
-                if (!delivered) imported?.images?.forEach { File(it).delete() }
+            val material = owner.importMaterial(this@MainActivity, target.prompt.orEmpty(), target.imageUris, target.mimeType)
+                ?: return@launch
+            val notice = when {
+                material.unsupported -> if (material.hasContent) "已导入可读取内容，部分附件暂不支持" else "暂不支持此文件，请分享文字、链接或图片"
+                target.imageCount > target.imageUris.size -> "已接收前 ${target.imageUris.size} 张图片，每次最多 ${target.imageUris.size} 张"
+                else -> null
             }
+            notice?.let { com.xjtu.toolbox.platform.showBriefMessage(it) }
         }
     }
 

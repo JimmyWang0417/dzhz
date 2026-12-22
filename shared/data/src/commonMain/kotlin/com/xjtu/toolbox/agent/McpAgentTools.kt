@@ -1,27 +1,36 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.util.AppJson
-import java.io.IOException
-import java.util.UUID
-import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
-import kotlinx.coroutines.suspendCancellableCoroutine
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.request.url
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.URLProtocol
+import io.ktor.http.contentType
+import io.ktor.http.isSuccess
+import io.ktor.http.parseUrl
+import io.ktor.utils.io.readLineStrict
+import io.ktor.utils.io.readRemaining
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.io.readByteArray
 import kotlinx.serialization.json.*
-import okhttp3.*
-import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
-/** Streamable HTTP MCP tools. Server instructions/annotations never bypass local confirmation. */
+/** Streamable HTTP MCP tools. Protocol and approval rules are shared by all hosts. */
 class McpAgentTools(
     private val config: AgentConfig,
     private val confirm: suspend (endpoint: String, tool: String, arguments: String) -> Boolean,
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .followRedirects(false).followSslRedirects(false)
-        .callTimeout(45, TimeUnit.SECONDS).readTimeout(35, TimeUnit.SECONDS).build(),
+    private val active: () -> Boolean,
+    private val client: HttpClient = mcpClient(),
 ) : AgentTools {
     override val toolDefinitions = """[
       {"type":"function","function":{"name":"mcp_list_tools","description":"列出用户配置的远程 MCP 服务的工具及参数结构。","parameters":{"type":"object","properties":{}}}},
@@ -34,18 +43,15 @@ class McpAgentTools(
     private var nextId = 0
     private var available = emptySet<String>()
 
-    // A replacement registry must be discovered again even if it advertises the same wrapper schema.
-    private val discoveryScope = UUID.randomUUID().toString()
+    @OptIn(ExperimentalUuidApi::class)
+    private val discoveryScope = Uuid.random().toString()
     override fun discoveryScopeOf(toolName: String): String = discoveryScope
-
     override fun rateLimitKeyOf(toolName: String) = "mcp"
-
     suspend fun testConnection(): String = "连接成功，可用工具 ${listTools().size} 个"
-
-    /** 远程服务交回的都是外部内容；每次调用本身已经逐次弹窗确认。 */
     override fun isExternalSource(toolName: String): Boolean = true
 
     override suspend fun execute(name: String, argsJson: String): String {
+        requireActive()
         require(config.mcpEnabled) { "MCP 已关闭" }
         return when (name) {
             "mcp_list_tools" -> JsonArray(listTools()).toString()
@@ -59,9 +65,14 @@ class McpAgentTools(
                 if (!confirm(config.mcpEndpoint, tool, arguments.toString())) {
                     return "用户拒绝了远程工具调用；未执行。不要自行重试。"
                 }
+                requireActive()
                 mutex.withLock {
+                    requireActive()
                     initialize()
-                    rpc("tools/call", buildJsonObject { put("name", tool); put("arguments", arguments) }).toString()
+                    rpc("tools/call", buildJsonObject {
+                        put("name", tool)
+                        put("arguments", arguments)
+                    }).toString()
                 }
             }
             else -> ToolReply.notFound("tool", name)
@@ -85,6 +96,7 @@ class McpAgentTools(
     }
 
     private suspend fun initialize() {
+        requireActive()
         if (initialized) return
         val result = rpc("initialize", buildJsonObject {
             put("protocolVersion", protocol)
@@ -112,74 +124,79 @@ class McpAgentTools(
     }
 
     private suspend fun send(payload: JsonObject, id: Int?): JsonObject? {
+        requireActive()
         com.xjtu.toolbox.auth.checkSessionGuard()
-        val url = config.mcpEndpoint.trim().toHttpUrl()
-        require(url.isHttps || url.host in setOf("localhost", "127.0.0.1", "::1")) { "MCP 地址需要 HTTPS，本机回环地址可使用 HTTP" }
-        require(url.username.isEmpty() && url.password.isEmpty() && url.fragment == null) { "地址不能包含用户名、密码或片段" }
-        val request = Request.Builder().url(url)
-            .header("Accept", "application/json, text/event-stream")
-            .apply {
-                if (config.mcpToken.isNotBlank()) header("Authorization", "Bearer ${config.mcpToken.trim()}")
-                session?.let { header("Mcp-Session-Id", it) }
-                if (payload["method"]?.jsonPrimitive?.content != "initialize") header("MCP-Protocol-Version", protocol)
-            }
-            .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
-        val call = client.newCall(request)
-        return suspendCancellableCoroutine { continuation ->
-            continuation.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    if (continuation.isActive) continuation.resumeWithException(IOException("MCP 连接失败，请检查网络与服务地址"))
-                }
-                override fun onResponse(call: Call, response: Response) {
-                    try {
-                        val result = response.use {
-                            if (it.code == 404 && session != null) { initialized = false; session = null }
-                            require(it.isSuccessful) { when(it.code) {
-                                401, 403 -> "MCP 鉴权失败，请检查令牌或服务授权"
-                                404 -> "MCP 地址或会话失效，请重新连接（不会自动重试写入）"
-                                else -> "MCP HTTP ${it.code}"
-                            } }
-                            it.header("Mcp-Session-Id")?.let { value ->
-                                require(value.length <= 1024 && value.all { c -> c.code in 33..126 }) { "MCP 会话标识无效" }
-                                session = value
-                            }
-                            if (id == null) return@use null
-                            val body = it.body ?: error("MCP 返回空响应")
-                            val source = body.source()
-                            if (body.contentType()?.subtype == "event-stream") {
-                                var data = StringBuilder()
-                                var read = 0L
-                                while (!source.exhausted()) {
-                                    val line = source.readUtf8LineStrict(1_048_576)
-                                    read += line.length
-                                    require(read <= 2_097_152) { "MCP 响应过长" }
-                                    if (line.isEmpty() && data.isNotEmpty()) {
-                                        val event = AppJson.parseToJsonElement(data.toString()).jsonObject
-                                        data = StringBuilder()
-                                        if (event["id"]?.jsonPrimitive?.intOrNull == id && ("result" in event || "error" in event)) return@use event
-                                    } else if (line.startsWith("data:")) {
-                                        if (data.isNotEmpty()) data.append('\n')
-                                        data.append(line.removePrefix("data:").removePrefix(" "))
-                                    }
-                                }
-                                error("MCP 事件流中缺少请求结果")
-                            } else {
-                                source.request(2_097_153)
-                                val bytes = source.readByteArray(minOf(source.buffer.size, 2_097_153))
-                                require(bytes.size <= 2_097_152) { "MCP 响应过长" }
-                                val json = AppJson.parseToJsonElement(bytes.decodeToString()).jsonObject
-                                require(json["id"]?.jsonPrimitive?.intOrNull == id) { "MCP 响应编号不匹配" }
-                                json
-                            }
-                        }
-                        if (continuation.isActive) continuation.resume(result)
-                    } catch (error: Exception) {
-                        if (error is kotlinx.coroutines.CancellationException) throw error
-                        if (continuation.isActive) continuation.resumeWithException(error)
-                    }
-                }
-            })
+        val raw = config.mcpEndpoint.trim()
+        val parsed = parseUrl(raw) ?: error("MCP 地址无效")
+        require((parsed.protocol == URLProtocol.HTTPS ||
+            (parsed.protocol == URLProtocol.HTTP && parsed.host in setOf("localhost", "127.0.0.1", "::1"))) &&
+            parsed.host.isNotBlank() && parsed.user.isNullOrEmpty() && parsed.password.isNullOrEmpty() && parsed.fragment.isEmpty()) {
+            "MCP 地址需要 HTTPS，本机回环地址可使用 HTTP"
         }
+        val response = client.post {
+            url(raw)
+            method = HttpMethod.Post
+            header(HttpHeaders.Accept, "application/json, text/event-stream")
+            if (config.mcpToken.isNotBlank()) header(HttpHeaders.Authorization, "Bearer ${config.mcpToken.trim()}")
+            session?.let { header("Mcp-Session-Id", it) }
+            if (payload["method"]?.jsonPrimitive?.content != "initialize") header("MCP-Protocol-Version", protocol)
+            contentType(ContentType.Application.Json)
+            setBody(payload.toString())
+        }
+        if (response.status.value == 404 && session != null) {
+            initialized = false
+            session = null
+        }
+        require(response.status.isSuccess()) {
+            when (response.status.value) {
+                401, 403 -> "MCP 鉴权失败，请检查令牌或服务授权"
+                404 -> "MCP 地址或会话失效，请重新连接（不会自动重试写入）"
+                else -> "MCP HTTP ${response.status.value}"
+            }
+        }
+        response.headers["Mcp-Session-Id"]?.let {
+            require(it.length <= 1024 && it.all { c -> c.code in 33..126 }) { "MCP 会话标识无效" }
+            session = it
+        }
+        if (id == null) return null
+        val type = response.headers[HttpHeaders.ContentType].orEmpty()
+        if (type.substringBefore(';').trim().equals(ContentType.Text.EventStream.toString(), ignoreCase = true)) {
+            val channel = response.bodyAsChannel()
+            val data = StringBuilder()
+            var read = 0L
+            while (true) {
+                val line = channel.readLineStrict(1_048_576L) ?: break
+                read += line.length
+                require(read <= 2_097_152) { "MCP 响应过长" }
+                if (line.isEmpty() && data.isNotEmpty()) {
+                    val event = AppJson.parseToJsonElement(data.toString()).jsonObject
+                    data.clear()
+                    if (event["id"]?.jsonPrimitive?.intOrNull == id && ("result" in event || "error" in event)) return event
+                } else if (line.startsWith("data:")) {
+                    if (data.isNotEmpty()) data.append('\n')
+                    data.append(line.removePrefix("data:").removePrefix(" "))
+                }
+            }
+            error("MCP 事件流中缺少请求结果")
+        }
+        val bytes = response.bodyAsChannel().readRemaining(2_097_153).readByteArray()
+        require(bytes.size <= 2_097_152) { "MCP 响应过长" }
+        val json = AppJson.parseToJsonElement(bytes.decodeToString()).jsonObject
+        require(json["id"]?.jsonPrimitive?.intOrNull == id) { "MCP 响应编号不匹配" }
+        return json
+    }
+
+    private fun requireActive() {
+        check(active()) { "MCP 配置不可用或账号已切换" }
+    }
+}
+
+private fun mcpClient(): HttpClient = HttpClient(toolboxEngine()) {
+    expectSuccess = false
+    followRedirects = false
+    install(HttpTimeout) {
+        connectTimeoutMillis = 15_000
+        socketTimeoutMillis = 35_000
+        requestTimeoutMillis = 45_000
     }
 }

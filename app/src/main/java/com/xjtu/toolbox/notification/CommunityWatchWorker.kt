@@ -27,7 +27,7 @@ class CommunityWatchWorker(context: Context, params: WorkerParameters) : Corouti
 }
 
 object CommunityWatchScheduler {
-    private const val UNIQUE = "community_watch"
+    private const val UNIQUE = CommunityWatch.NAME
 
     internal fun enabledKinds(): Set<CommunityActivityKind> =
         CommunityActivityKind.entries.filterTo(mutableSetOf()) { ReminderStore.isEnabled(it.reminder) }
@@ -41,7 +41,7 @@ object CommunityWatchScheduler {
         }
 
         val request = PeriodicWorkRequestBuilder<CommunityWatchWorker>(
-            4, TimeUnit.HOURS,
+            CommunityWatch.INTERVAL_MS, TimeUnit.MILLISECONDS,
             1, TimeUnit.HOURS,
         )
             .setConstraints(

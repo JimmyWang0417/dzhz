@@ -3,11 +3,19 @@
 package com.xjtu.toolbox.game.net
 
 import com.xjtu.toolbox.platform.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlin.concurrent.Volatile
+import kotlin.coroutines.coroutineContext
 import kotlin.uuid.Uuid
 
 /** Wire identifiers and framing belong to this protocol, never to platform Bluetooth code. */
@@ -15,27 +23,34 @@ private fun profile(service: Uuid) = BleProfile(
     service, Uuid.parse("6e6f7401-0000-1000-8000-00805f9b34fb"), Uuid.parse("6e6f7402-0000-1000-8000-00805f9b34fb"),
 )
 
-internal class FramedTransport(private val link: BleLink) : OnlineTransport {
+internal class FramedTransport(
+    private val link: BleLink,
+    override val channelLabel: String = "蓝牙",
+) : OnlineTransport {
     private val assembler = BleReassembler()
     private val writes = Mutex()
     private var sequence = 0
-    override val channelLabel = "蓝牙"
     override val incoming = link.incoming.mapNotNull { assembler.feed(it)?.decodeToString() }
 
-    override suspend fun send(line: String) = writes.withLock {
+    override suspend fun send(line: String) {
+        sendLine(line)
+    }
+
+    suspend fun sendLine(line: String): Boolean = writes.withLock {
         val bytes = line.encodeToByteArray()
         val size = link.maxPayload
         require(size > BleFraming.HEADER_SIZE && bytes.size <= (size - BleFraming.HEADER_SIZE) * 255)
         try {
             for (part in BleFraming.fragment(sequence, bytes, size)) link.send(part)
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             link.close()
             throw e
         } catch (_: Exception) {
             link.close()
-            return@withLock
+            return@withLock false
         }
         sequence = (sequence + 1) and 255
+        true
     }
     override fun close() = link.close()
 }
@@ -49,65 +64,120 @@ private const val JOIN_BLE_TIMEOUT_MS = 15_000L
 /** 通道连上之后，hello / hello_ack 往返的超时。 */
 private const val HANDSHAKE_TIMEOUT_MS = 8_000L
 
-class MobileBleLobbyHost(private val ble: BleGatt) : OnlineLobbyHost {
+/**
+ * The optional factory is for the isolated Harmony host. It supplies SSAP using
+ * the same binary link contract. Default callers keep the BLE-only entry point.
+ */
+class MobileBleLobbyHost(
+    private val ble: BleGatt,
+    private val nearLink: (() -> BleGatt?)? = null,
+) : OnlineLobbyHost {
     override fun canHost() = ble.permitted() && ble.enabled()
     override fun hostFailureReason() = if (!ble.permitted()) "联机走蓝牙，需要「附近设备」权限"
         else "蓝牙没开。打开蓝牙后再创建房间。"
 
-    /**
-     * 一个开着的房间。二维码 [qrText] 一创建就有，UI 立刻能显示；
-     * 真正等人是 [awaitGuest]；用户取消或离开页面必须调 [close]，把蓝牙广播收回来。
-     */
+    private class Candidate(val listener: BleListener, val label: String)
+
     private class HostRoom(
         override val qrText: String,
-        private val bleServer: BleListener,
+        private val candidates: List<Candidate>,
         private val token: String,
         private val kind: GameKind,
         private val ruleParam: String?,
         private val hostFirst: Boolean,
         private val scope: CoroutineScope,
     ) : HostedRoom {
-        @Volatile private var closed = false
-        private var transferred = false
+        private enum class State { OPEN, WAITING, CLOSED, TRANSFERRED }
+        private val state = MutableStateFlow(State.OPEN)
+        private val stopped = CompletableDeferred<Unit>()
+        private val peerLock = Mutex()
+        private var claimed: Candidate? = null
+        // The channel owns a finished session until awaitGuest takes it.
+        private val results = Channel<OnlineGameSession?>(candidates.size) { it?.close() }
 
-        /** 等对方连上并完成握手；超时、握手失败、房间被关都返回 null。 */
-        override suspend fun awaitGuest(): OnlineGameSession? {
-            val transport = try { bleServer.accept(HOST_WAIT_TIMEOUT_MS)?.let(::FramedTransport) }
-            catch (e: Throwable) { close(); throw e }
-            if (transport == null || closed) {
-                transport?.close()
-                close()
-                return null
-            }
+        private suspend fun handshake(candidate: Candidate): OnlineGameSession? {
+            val transport = candidate.listener.accept(HOST_WAIT_TIMEOUT_MS)
+                ?.let { FramedTransport(it, candidate.label) } ?: return null
+            var transferred = false
             val session = OnlineGameSession(
-                role = OnlineRole.HOST,
-                token = token,
-                gameKind = kind,
-                ruleParam = ruleParam,
-                hostFirst = hostFirst,
-                transport = transport,
-                scope = scope,
+                OnlineRole.HOST, token, kind, ruleParam, hostFirst, transport, scope,
             )
             try {
+                if (candidates.size > 1) {
+                    session.sendHandshakeFrame = transport::sendLine
+                    session.confirmHostPeer = { reply ->
+                        peerLock.withLock {
+                            if (state.value != State.WAITING || claimed != null || !reply()) false
+                            else {
+                                claimed = candidate
+                                true
+                            }
+                        }
+                    }
+                }
                 session.start()
-                if (!session.awaitHandshake(HANDSHAKE_TIMEOUT_MS) || closed) return null
-                transferred = true
-                return session
+                transferred = session.awaitHandshake(HANDSHAKE_TIMEOUT_MS)
+                return session.takeIf { transferred }
             } finally {
                 if (!transferred) session.close()
             }
         }
 
-        /** 关房间：停掉蓝牙广播。可重复调用；已经交出去的会话不受影响。 */
+        override suspend fun awaitGuest(): OnlineGameSession? {
+            if (!state.compareAndSet(State.OPEN, State.WAITING)) return null
+            var selected: OnlineGameSession? = null
+            var transferred = false
+            try {
+                coroutineScope {
+                    val workers = candidates.map { candidate ->
+                        async {
+                            val session = try {
+                                handshake(candidate)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                if (candidates.size == 1) throw e
+                                candidate.listener.close()
+                                null
+                            }
+                            if (results.trySend(session).isFailure) session?.close()
+                        }
+                    }
+                    try {
+                        repeat(candidates.size) {
+                            select<Unit> {
+                                stopped.onAwait { }
+                                results.onReceive { selected = it }
+                            }
+                            if (selected != null || state.value == State.CLOSED) return@coroutineScope
+                        }
+                    } finally {
+                        workers.forEach { it.cancel() }
+                    }
+                }
+                if (selected != null && state.compareAndSet(State.WAITING, State.TRANSFERRED)) {
+                    transferred = true
+                    claimed?.let { winner -> candidates.filter { it != winner }.forEach { it.listener.close() } }
+                }
+                return selected.takeIf { transferred }
+            } finally {
+                if (!transferred) selected?.close()
+                results.cancel()
+                close()
+            }
+        }
+
         override fun close() {
-            closed = true
-            if (!transferred) bleServer.close()
+            while (true) {
+                val current = state.value
+                if (current == State.CLOSED || current == State.TRANSFERRED) return
+                if (state.compareAndSet(current, State.CLOSED)) break
+            }
+            stopped.complete(Unit)
+            candidates.forEach { it.listener.close() }
         }
     }
 
-    /**
-     * 房主开房：起 BLE 广播，立即拼好二维码。蓝牙没开或没授权时返回 null，UI 提示用户处理。
-     */
     override fun host(
         kind: GameKind,
         ruleParam: String?,
@@ -117,25 +187,26 @@ class MobileBleLobbyHost(private val ble: BleGatt) : OnlineLobbyHost {
         if (!canHost()) return null
         val token = OneTimeToken.generate()
         val serviceUuid = Uuid.random()
-        val bleServer = ble.advertise(profile(serviceUuid)) ?: return null
+        val profile = profile(serviceUuid)
+        val bleServer = ble.advertise(profile) ?: return null
+        val nearServer = try { availableNearLink()?.advertise(profile) } catch (_: Exception) { null }
         val qrText = OnlineQrPayload.encode(
-            OnlineQrPayload(game = kind.wireId, ble = OnlineQrPayload.BleInfo(serviceUuid.toString()), token = token)
+            OnlineQrPayload(
+                game = kind.wireId,
+                ble = OnlineQrPayload.BleInfo(serviceUuid.toString()),
+                token = token,
+                nearLinkRevision = NEAR_LINK_REVISION.takeIf { nearServer != null },
+            )
         )
-        return HostRoom(
-            qrText = qrText,
-            bleServer = bleServer,
-            token = token,
-            kind = kind,
-            ruleParam = ruleParam,
-            hostFirst = hostFirst,
-            scope = scope,
-        )
+        val candidates = buildList {
+            if (nearServer != null) add(Candidate(nearServer, "星闪"))
+            add(Candidate(bleServer, "蓝牙"))
+        }
+        return HostRoom(qrText, candidates, token, kind, ruleParam, hostFirst, scope)
     }
 
-    /**
-     * 加入方扫到二维码后的连接流程：蓝牙连上房主，再等握手。
-     * 每一步失败都给出能照着做的提示，不允许无限转圈。
-     */
+    private fun availableNearLink(): BleGatt? = nearLink?.invoke()?.takeIf { it.permitted() && it.enabled() }
+
     override suspend fun join(
         payload: OnlineQrPayload,
         kind: GameKind,
@@ -146,45 +217,93 @@ class MobileBleLobbyHost(private val ble: BleGatt) : OnlineLobbyHost {
             onAttempt(JoinAttempt.Failed("这个二维码是「${payload.game}」的联机码，跟当前棋类对不上"))
             return
         }
-        if (!ble.permitted()) {
-            onAttempt(JoinAttempt.Failed("联机走蓝牙，需要「附近设备」权限"))
+        val uuid = payload.ble?.serviceUuid?.let { runCatching { Uuid.parse(it) }.getOrNull() }
+        if (uuid == null) {
+            onAttempt(JoinAttempt.Failed("联机码里的服务标识无效"))
             return
         }
+        val profile = profile(uuid)
+        if (payload.nearLinkRevision == NEAR_LINK_REVISION && nearLink != null) {
+            onAttempt(JoinAttempt.Connecting)
+            val connected = try {
+                availableNearLink()?.let {
+                    joinOn(it, profile, "星闪", payload, kind, scope, onAttempt, JOIN_NEAR_LINK_TIMEOUT_MS)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (connected != null) {
+                deliver(connected, onAttempt)
+                return
+            }
+            coroutineContext.ensureActive()
+        }
         if (!canHost()) {
-            onAttempt(JoinAttempt.Failed("本机蓝牙没开。打开蓝牙后再扫一次码。"))
+            val reason = if (!ble.permitted()) hostFailureReason() else "本机蓝牙没开。打开蓝牙后再扫一次码。"
+            onAttempt(JoinAttempt.Failed(reason))
             return
         }
         onAttempt(JoinAttempt.Connecting)
-        val uuid = payload.ble?.serviceUuid?.let { runCatching { Uuid.parse(it) }.getOrNull() }
-        val transport = uuid?.let { ble.connect(profile(it), JOIN_BLE_TIMEOUT_MS)?.let(::FramedTransport) }
-        if (transport == null) {
-            onAttempt(JoinAttempt.Failed("蓝牙没连上。两台手机靠近一点、都打开蓝牙，让房主重新开房后再扫。"))
-            return
+        val session = joinOn(ble, profile, "蓝牙", payload, kind, scope, onAttempt) {
+            onAttempt(JoinAttempt.Failed(it))
         }
+        if (session != null) deliver(session, onAttempt)
+    }
 
-        onAttempt(JoinAttempt.Handshaking)
+    private suspend fun joinOn(
+        radio: BleGatt,
+        profile: BleProfile,
+        label: String,
+        payload: OnlineQrPayload,
+        kind: GameKind,
+        scope: CoroutineScope,
+        onAttempt: (JoinAttempt) -> Unit,
+        timeoutMs: Long = JOIN_BLE_TIMEOUT_MS,
+        reportFailure: ((String) -> Unit)? = null,
+    ): OnlineGameSession? {
+        val link = radio.connect(profile, timeoutMs)
+        if (link == null) {
+            reportFailure?.invoke("蓝牙没连上。两台手机靠近一点、都打开蓝牙，让房主重新开房后再扫。")
+            return null
+        }
+        val transport = FramedTransport(link, label)
         val session = OnlineGameSession(
-            role = OnlineRole.GUEST,
-            token = payload.token,
-            gameKind = kind,
-            // 规则参数、先后手都由房主在 hello 里给，握手完成后从 session.resolved* 读
-            ruleParam = null,
-            hostFirst = true,
-            transport = transport,
-            scope = scope,
+            OnlineRole.GUEST, payload.token, kind, null, true, transport, scope,
         )
         var transferred = false
         try {
-            session.start()
-            if (session.awaitHandshake(HANDSHAKE_TIMEOUT_MS)) {
-                onAttempt(JoinAttempt.Success(session))
-                transferred = true
-                return
+            onAttempt(JoinAttempt.Handshaking)
+            if (payload.nearLinkRevision == NEAR_LINK_REVISION && nearLink != null) {
+                session.awaitHostConfirmation = true
+                session.sendHandshakeFrame = transport::sendLine
             }
-            val reason = (session.state.value as? OnlineConnState.Disconnected)?.reason
-            onAttempt(JoinAttempt.Failed(reason ?: "连上了对方，但握手没有完成，请让房主重新开一次房间"))
+            session.start()
+            transferred = session.awaitHandshake(HANDSHAKE_TIMEOUT_MS)
+            if (!transferred) {
+                val reason = (session.state.value as? OnlineConnState.Disconnected)?.reason
+                reportFailure?.invoke(reason ?: "连上了对方，但握手没有完成，请让房主重新开一次房间")
+            }
+            return session.takeIf { transferred }
         } finally {
             if (!transferred) session.close()
         }
+    }
+
+    private suspend fun deliver(session: OnlineGameSession, onAttempt: (JoinAttempt) -> Unit) {
+        var transferred = false
+        try {
+            coroutineContext.ensureActive()
+            onAttempt(JoinAttempt.Success(session))
+            transferred = true
+        } finally {
+            if (!transferred) session.close()
+        }
+    }
+
+    private companion object {
+        const val NEAR_LINK_REVISION = 1
+        const val JOIN_NEAR_LINK_TIMEOUT_MS = 7_000L
     }
 }

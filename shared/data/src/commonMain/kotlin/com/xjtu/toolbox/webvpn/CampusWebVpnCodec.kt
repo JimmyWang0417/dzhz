@@ -50,9 +50,10 @@ class CampusWebVpnCodec(
             val bytes = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
             val domain = cfb(protocolKey(), bytes, true).decodeToString(throwOnInvalidSequence = true)
             if (!validHost(domain.lowercase())) return null
-            val suffix = parts.getOrNull(2).orEmpty()
+            // An explicit root slash is significant for exact destination allowlists.
+            val suffix = parts.getOrNull(2)
             "$protocol://$domain" + (if (port.isEmpty()) "" else ":$port") +
-                (if (suffix.isEmpty()) "" else "/$suffix")
+                (if (suffix == null) "" else "/$suffix")
         } catch (_: Exception) {
             null
         }

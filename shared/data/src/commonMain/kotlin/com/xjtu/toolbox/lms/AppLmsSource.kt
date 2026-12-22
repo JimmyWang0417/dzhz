@@ -29,6 +29,45 @@ class AppLmsSource private constructor(
         return LmsApi(site).also { current = site to it }
     }
 
+    private suspend fun <T> readClassroom(block: suspend (LmsClassroomSource) -> T): T =
+        withContext(Dispatchers.IO) {
+            val current = api()
+            block(LmsClassroomApi(current::readJsonValue) { current.getUserInfo().id })
+        }
+
+    override val classroom: LmsClassroomSource = object : LmsClassroomSource {
+        override suspend fun rollcallOngoing(courseId: Int) = readClassroom { it.rollcallOngoing(courseId) }
+        override suspend fun rollcalls(courseId: Int) = readClassroom { it.rollcalls(courseId) }
+        override suspend fun ongoingInteractions(courseId: Int) = readClassroom { it.ongoingInteractions(courseId) }
+        override suspend fun interactions(courseId: Int) = readClassroom { it.interactions(courseId) }
+    }
+
+    private suspend fun <T> readStudyStats(block: suspend (LmsStudyStatsSource) -> T): T =
+        withContext(Dispatchers.IO) {
+            val current = api()
+            block(LmsStudyStatsApi(current::readJsonValue) { current.getUserInfo().id })
+        }
+
+    override val studyStats: LmsStudyStatsSource = object : LmsStudyStatsSource {
+        override suspend fun studentStats(courseId: Int) = readStudyStats { it.studentStats(courseId) }
+        override suspend fun myCompleteness(courseId: Int) = readStudyStats { it.myCompleteness(courseId) }
+    }
+
+    private suspend fun <T> readLearningRecords(read: suspend (LmsLearningRecordsApi) -> T): T =
+        withContext(Dispatchers.IO) { read(LmsLearningRecordsApi(api()::readJsonValue)) }
+
+    override val courseTools: LmsCourseTools = LmsCourseToolsApi { path ->
+        withContext(Dispatchers.IO) { api().readJsonValue(path) }
+    }
+
+    override val supportsLearningRecords = true
+    override suspend fun recentCourses() = readLearningRecords { it.recentCourses() }
+    override suspend fun coursewareQuizzes(activityId: Int, onlineVideo: Boolean) =
+        readLearningRecords { it.coursewareQuizzes(activityId, onlineVideo) }
+    override suspend fun quizSubmission(quizId: Int, onlineVideo: Boolean) =
+        readLearningRecords { it.quizSubmission(quizId, onlineVideo) }
+    override suspend fun unplayedSegments(activityId: Int) = readLearningRecords { it.unplayedSegments(activityId) }
+
     override suspend fun myCourses(): List<LmsCourseSummary> =
         withContext(Dispatchers.IO) { api().getMyCourses() }
 
@@ -45,6 +84,9 @@ class AppLmsSource private constructor(
         withContext(Dispatchers.IO) { api().getCourseBulletins(courseId) }
 
     override val supportsMessages: Boolean get() = true
+
+    override suspend fun bulletinDetail(id: Int, courseId: Int) =
+        withContext(Dispatchers.IO) { api().bulletinDetail(id, courseId) }
 
     override suspend fun orgBulletins(page: Int): List<LmsBulletin> =
         withContext(Dispatchers.IO) { api().getOrgBulletins(page) }
@@ -109,7 +151,7 @@ class AppLmsSource private constructor(
             val upload = job.upload
             val url = job.url
             val api = api()
-            sink.save(job.name, job.mimeType, job.folder) { out ->
+            sink.save(job) { out ->
                 when {
                     upload != null -> api.downloadUpload(upload, out)
                     url != null ->

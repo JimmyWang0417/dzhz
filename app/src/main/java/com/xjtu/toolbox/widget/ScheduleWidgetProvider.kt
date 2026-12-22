@@ -70,8 +70,6 @@ object ScheduleWidgetUpdater {
     private const val KEY_DAY_OF_WEEK = "day_of_week"
     /** 周次偏移、选中星期是哪天定下的；换了一天就作废，回到今天。 */
     private const val KEY_BROWSE_DATE = "browse_date"
-    private const val MIN_WEEK_OFFSET = ScheduleCards.MIN_WEEK_OFFSET
-    private const val MAX_WEEK_OFFSET = ScheduleCards.MAX_WEEK_OFFSET
 
     private val clockListeners = mutableMapOf<WidgetSize, AlarmManager.OnAlarmListener>()
     private val clockHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
@@ -153,12 +151,6 @@ object ScheduleWidgetUpdater {
             .putInt(KEY_DAY_OF_WEEK, today.dayOfWeek.value)
             .putLong(KEY_BROWSE_DATE, today.toEpochDay())
             .apply()
-    }
-
-    /** 翻页状态是前些天留下的就回到今天，否则过了零点还停在昨天那个星期几。 */
-    private fun dropStaleBrowseState(context: Context) {
-        val browseDate = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getLong(KEY_BROWSE_DATE, -1L)
-        if (browseDate != LocalDate.now(com.xjtu.toolbox.util.CampusZoneId).toEpochDay()) resetBrowseSelectionToToday(context)
     }
 
     fun updateSpecific(
@@ -488,10 +480,8 @@ object ScheduleWidgetUpdater {
     ): WidgetScheduleData {
         val demo = loadDemoTerm()
         if (demo == null) com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
-        dropStaleBrowseState(context)
         val nowAt = LocalDateTime.now(com.xjtu.toolbox.util.CampusZoneId)
-        val nowDate = nowAt.toLocalDate()
-        val todayDow = nowDate.dayOfWeek.value
+        val (day, offset) = browse(context, nowAt.toLocalDate(), 0)
 
         val agenda = if (demo == null) loaded.value?.takeIf { it.synced } else null
         val term = demo ?: agenda?.let {
@@ -502,38 +492,30 @@ object ScheduleWidgetUpdater {
                 showExamPlace = showExamPlace(context), totalWeeks = it.totalWeeks,
             )
         }
-        return ScheduleCards.selectedDay(term, nowAt.toKx(), getWeekOffset(context),
-            getSelectedDayOfWeek(context, todayDow)) { from, days ->
+        return ScheduleCards.selectedDay(term, nowAt.toKx(), offset, day) { from, days ->
             if (agenda == null) emptyList()
             else widgetCalendar(context, agenda.termCode, agenda.start?.toJavaTime(), from.toJavaTime(), days)
         }
     }
 
-    private fun getWeekOffset(context: Context): Int {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getInt(KEY_WEEK_OFFSET, 0)
-            .coerceIn(MIN_WEEK_OFFSET, MAX_WEEK_OFFSET)
-    }
-
-    private fun getSelectedDayOfWeek(context: Context, todayDow: Int): Int {
-        val saved = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getInt(KEY_DAY_OF_WEEK, todayDow)
-        return saved.coerceIn(1, 7)
+    private fun browse(context: Context, today: LocalDate, delta: Int): Pair<Int, Int> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedDate = prefs.getLong(KEY_BROWSE_DATE, -1L)
+        val selection = ScheduleCards.browse(today.toKx(), savedDate, delta) { weekday ->
+            prefs.getInt(KEY_DAY_OF_WEEK, weekday) to prefs.getInt(KEY_WEEK_OFFSET, 0)
+        }
+        if (delta != 0 || savedDate != today.toEpochDay()) {
+            prefs.edit()
+                .putInt(KEY_DAY_OF_WEEK, selection.first)
+                .putInt(KEY_WEEK_OFFSET, selection.second)
+                .putLong(KEY_BROWSE_DATE, today.toEpochDay())
+                .apply()
+        }
+        return selection
     }
 
     internal fun adjustSelectedDayOfWeek(context: Context, delta: Int) {
-        dropStaleBrowseState(context)
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val todayDow = LocalDate.now(com.xjtu.toolbox.util.CampusZoneId).dayOfWeek.value
-        val currentDay = prefs.getInt(KEY_DAY_OF_WEEK, todayDow).coerceIn(1, 7)
-        val currentOffset = prefs.getInt(KEY_WEEK_OFFSET, 0).coerceIn(MIN_WEEK_OFFSET, MAX_WEEK_OFFSET)
-
-        val (nextDay, nextOffset) = ScheduleCards.shift(currentDay, currentOffset, delta)
-
-        prefs.edit()
-            .putInt(KEY_DAY_OF_WEEK, nextDay)
-            .putInt(KEY_WEEK_OFFSET, nextOffset)
-            .apply()
+        browse(context, LocalDate.now(com.xjtu.toolbox.util.CampusZoneId), delta)
     }
 
 }

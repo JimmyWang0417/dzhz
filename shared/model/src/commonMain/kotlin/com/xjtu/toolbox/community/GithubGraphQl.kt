@@ -257,11 +257,11 @@ class GraphQlGithubDiscussionsRepository(
             put("at", "repo:$owner/$name \"@$login\" sort:updated-desc")
         }
     ) { data ->
-        fun posts(alias: String) = data.getValue(alias).jsonObject.getValue("nodes").jsonArray.map { it.jsonObject }
-            .filter { "id" in it } // search 结果里可能混进拿不到的节点
-        fun floors(post: JsonObject) = post.getValue("comments").jsonObject.getValue("nodes").jsonArray.flatMap { c ->
-            listOf(c.jsonObject) + c.jsonObject.getValue("replies").jsonObject.getValue("nodes").jsonArray.map { it.jsonObject }
-        }
+        // 连接中的单个不可见节点允许为 null。缺失整条连接仍视为失败，避免意外建立空基线。
+        fun JsonObject.nodes(key: String) = getValue(key).jsonObject.getValue("nodes").jsonArray
+            .filterNot { it is JsonNull }.map { it.jsonObject }
+        fun posts(alias: String) = data.nodes(alias).filter { !it.optText("id").isNullOrBlank() }
+        fun floors(post: JsonObject) = post.nodes("comments").flatMap { listOf(it) + it.nodes("replies") }
         fun JsonObject.byOthers() = login(this)?.equals(login, ignoreCase = true) == false
         fun JsonObject.activity(kind: CommunityActivityKind, post: JsonObject) = CommunityActivity(
             text("id"), kind, login(this).orEmpty(), post.text("title"), text("body"), text("url"), text("createdAt"),
@@ -270,11 +270,26 @@ class GraphQlGithubDiscussionsRepository(
                 ?: discussionNumberOf(post.text("url"))
                 ?: 0,
         )
-        posts("mine").flatMap { post -> floors(post).filter { it.byOthers() }.map { it.activity(CommunityActivityKind.REPLY, post) } } +
-            posts("at").flatMap { post ->
-                (listOf(post) + floors(post)).filter { it.byOthers() && mentions(it.text("body"), login) }
-                    .map { it.activity(CommunityActivityKind.MENTION, post) }
+        // 两路各自只取最近十帖，任一路都可能独自包含「回复我的帖子并 @ 我」的评论。
+        // 分别保留两种开关的事件，真正投递时 communityDelta 再按节点合并。
+        val replies = linkedMapOf<String, CommunityActivity>()
+        val mentionsById = linkedMapOf<String, CommunityActivity>()
+        val mention = mentionPattern(login)
+        fun collect(post: JsonObject, mine: Boolean) {
+            fun collectMention(node: JsonObject) {
+                if (node.byOthers() && mention.containsMatchIn(node.text("body"))) {
+                    mentionsById[node.text("id")] = node.activity(CommunityActivityKind.MENTION, post)
+                }
             }
+            collectMention(post)
+            for (node in floors(post)) {
+                if (mine && node.byOthers()) replies[node.text("id")] = node.activity(CommunityActivityKind.REPLY, post)
+                collectMention(node)
+            }
+        }
+        posts("mine").forEach { collect(it, mine = true) }
+        posts("at").forEach { collect(it, mine = login(it).equals(login, ignoreCase = true)) }
+        replies.values + mentionsById.values
     }
 
     private suspend fun mutate(mutation: String, inputType: String, input: JsonObject): Result<Unit> =

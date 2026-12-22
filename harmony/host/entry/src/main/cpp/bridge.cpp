@@ -3,6 +3,7 @@
 #include <napi/native_api.h>
 #include <cstdint>
 #include <mutex>
+#include <algorithm>
 #include <memory>
 #include <vector>
 #include <new>
@@ -161,6 +162,36 @@ napi_value back(napi_env env, napi_callback_info) {
     napi_get_boolean(env, DzhzBack() != 0, &handled);
     return handled;
 }
+napi_value webLocation(napi_env env, napi_callback_info info) {
+    napi_value args[4], result;
+    size_t count = 4, urlSize = 0, sampleSize = 0;
+    int32_t id = 0;
+    bool visible = false, keep = false;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) == napi_ok && count == 4 &&
+        napi_get_value_int32(env, args[0], &id) == napi_ok && id > 0 &&
+        napi_get_value_string_utf8(env, args[1], nullptr, 0, &urlSize) == napi_ok && urlSize <= 8192 &&
+        napi_get_value_string_utf8(env, args[2], nullptr, 0, &sampleSize) == napi_ok && sampleSize <= 128 &&
+        napi_get_value_bool(env, args[3], &visible) == napi_ok) {
+        auto url = utf8(env, args[1]);
+        auto sample = utf8(env, args[2]);
+        keep = DzhzWebLocation(id, url.data(), sample.data(), visible ? 1 : 0) == 1;
+    }
+    return napi_get_boolean(env, keep, &result) == napi_ok ? result : nullptr;
+}
+
+napi_value webAllowsViewport(napi_env env, napi_callback_info info) {
+    napi_value arg, result;
+    size_t count = 1, length = 0;
+    bool allowed = false;
+    if (napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr) == napi_ok &&
+        count == 1 && napi_get_value_string_utf8(env, arg, nullptr, 0, &length) == napi_ok &&
+        length > 0 && length <= 8192) {
+        auto url = utf8(env, arg);
+        allowed = DzhzWebAllowsViewport(url.data()) == 1;
+    }
+    return napi_get_boolean(env, allowed, &result) == napi_ok ? result : nullptr;
+}
+
 napi_value webBackSteps(napi_env env, napi_callback_info info) {
     napi_value arg;
     size_t count = 1;
@@ -191,6 +222,49 @@ napi_value launcherForm(napi_env env, napi_callback_info info) {
     napi_create_string_utf8(env, reinterpret_cast<const char*>(buffer.data()), length, &result);
     return result;
 }
+napi_value webCanClose(napi_env env, napi_callback_info info) {
+    napi_value arg, result;
+    size_t count = 1;
+    int32_t id;
+    const bool allowed = napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr) == napi_ok &&
+        count == 1 && napi_get_value_int32(env, arg, &id) == napi_ok && id > 0 && DzhzWebCanClose(id) == 1;
+    return napi_get_boolean(env, allowed, &result) == napi_ok ? result : nullptr;
+}
+napi_value webDownload(napi_env env, napi_callback_info info) {
+    napi_value args[5], result;
+    size_t count = 5;
+    int32_t id, length = 0;
+    int8_t buffer[1024] = {};
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) == napi_ok && count == 5 &&
+        napi_get_value_int32(env, args[0], &id) == napi_ok && id > 0) {
+        auto url = utf8(env, args[1]);
+        auto name = utf8(env, args[2]);
+        auto token = utf8(env, args[3]);
+        auto mime = utf8(env, args[4]);
+        if (mime.size() <= 255 && mime.find('\0') == std::string::npos &&
+            url.size() <= 8192 && name.size() <= 1024 && token.size() <= 36 &&
+            url.find('\0') == std::string::npos && name.find('\0') == std::string::npos &&
+            token.find('\0') == std::string::npos) {
+            length = DzhzWebDownload(id, url.data(), name.data(), token.data(), mime.data(), buffer, sizeof(buffer));
+        }
+    }
+    napi_create_string_utf8(env, reinterpret_cast<const char*>(buffer), length, &result);
+    return result;
+}
+napi_value readSession(napi_env env, napi_callback_info info) {
+    napi_value args[2], result;
+    size_t count = 2;
+    int32_t id, length = 0;
+    std::vector<int8_t> buffer(32 * 1024);
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) == napi_ok && count == 2 &&
+        napi_get_value_int32(env, args[0], &id) == napi_ok && id > 0) {
+        auto url = utf8(env, args[1]);
+        length = DzhzReadSession(id, url.data(), buffer.data(), static_cast<int32_t>(buffer.size()));
+    }
+    napi_create_string_utf8(env, reinterpret_cast<const char*>(buffer.data()), length, &result);
+    std::fill(buffer.begin(), buffer.end(), 0);
+    return result;
+}
 napi_value readNext(napi_env env, napi_callback_info) {
     auto length = DzhzRead(nullptr, 0);
     std::string result(length, '\0');
@@ -199,6 +273,24 @@ napi_value readNext(napi_env env, napi_callback_info) {
     napi_create_string_utf8(env, result.data(), result.size(), &value);
     return value;
 }
+napi_value launch(napi_env env, napi_callback_info info) {
+    napi_value args[3];
+    size_t count = 3;
+    int64_t generation;
+    bool shared;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 3 ||
+        napi_get_value_int64(env, args[0], &generation) != napi_ok ||
+        napi_get_value_bool(env, args[1], &shared) != napi_ok) return nullptr;
+    auto value = utf8(env, args[2]);
+    DzhzLaunch(generation, shared ? 1 : 0, value.data());
+    return nullptr;
+}
+
+napi_value launchGeneration(napi_env env, napi_callback_info) {
+    napi_value result;
+    return napi_create_int64(env, DzhzLaunchGeneration(), &result) == napi_ok ? result : nullptr;
+}
+
 napi_value receive(napi_env env, napi_callback_info info) {
     napi_value args[3];
     size_t count = 3;
@@ -231,6 +323,8 @@ napi_value cameraFrame(napi_env env, napi_callback_info info) {
 // an async worker and return only a bounded result to the originating ArkTS environment.
 struct DeferredRun {
     int32_t token;
+    int32_t index = -1;
+    int32_t outcome = 0;
     napi_async_work work = nullptr;
     napi_deferred promise = nullptr;
     std::string result;
@@ -238,6 +332,10 @@ struct DeferredRun {
 
 void executeDeferred(napi_env, void* data) {
     auto& run = *static_cast<DeferredRun*>(data);
+    if (run.index >= 0) {
+        if (DzhzDeferredResult(run.token, run.index, run.outcome)) run.result = "ok";
+        return;
+    }
     std::vector<int8_t> bytes(64 * 1024);
     auto length = DzhzRunDeferred(run.token, bytes.data(), static_cast<int32_t>(bytes.size()));
     if (length > 0 && static_cast<size_t>(length) <= bytes.size()) {
@@ -247,7 +345,7 @@ void executeDeferred(napi_env, void* data) {
 
 void completeDeferred(napi_env env, napi_status status, void* data) {
     std::unique_ptr<DeferredRun> run(static_cast<DeferredRun*>(data));
-    DzhzCancelDeferred(run->token);
+    if (!env || status != napi_ok) DzhzCancelDeferred(run->token);
     if (!env) return;
     napi_value response;
     if (status != napi_ok) run->result.clear();
@@ -290,6 +388,28 @@ napi_value runDeferred(napi_env env, napi_callback_info info) {
     return promise;
 }
 
+// Check ownership and commit delivery receipts off the extension UI thread.
+napi_value deferredResult(napi_env env, napi_callback_info info) {
+    napi_value args[3], promise, name;
+    size_t count = 3;
+    auto run = std::make_unique<DeferredRun>();
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 3 ||
+        napi_get_value_int32(env, args[0], &run->token) != napi_ok || run->token <= 0 ||
+        napi_get_value_int32(env, args[1], &run->index) != napi_ok || run->index < 0 ||
+        napi_get_value_int32(env, args[2], &run->outcome) != napi_ok ||
+        run->outcome < -1 || run->outcome > 1 ||
+        napi_create_string_utf8(env, "DeferredResult", NAPI_AUTO_LENGTH, &name) != napi_ok ||
+        napi_create_promise(env, &run->promise, &promise) != napi_ok ||
+        napi_create_async_work(env, nullptr, name, executeDeferred, completeDeferred, run.get(), &run->work) != napi_ok ||
+        napi_queue_async_work(env, run->work) != napi_ok) {
+        if (run->work) napi_delete_async_work(env, run->work);
+        napi_throw_error(env, nullptr, "Unable to check task result");
+        return nullptr;
+    }
+    run.release();
+    return promise;
+}
+
 napi_value cancelDeferred(napi_env env, napi_callback_info info) {
     napi_value arg;
     size_t count = 1;
@@ -307,12 +427,20 @@ napi_value init(napi_env env, napi_value exports) {
     napi_property_descriptor methods[] = {
         {"launcherForm", nullptr, launcherForm, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"runDeferred", nullptr, runDeferred, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"deferredResult", nullptr, deferredResult, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"cancelDeferred", nullptr, cancelDeferred, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"create", nullptr, create, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"back", nullptr, back, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"webLocation", nullptr, webLocation, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"webAllowsViewport", nullptr, webAllowsViewport, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"webBackSteps", nullptr, webBackSteps, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"webCanClose", nullptr, webCanClose, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"webDownload", nullptr, webDownload, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"readSession", nullptr, readSession, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"read", nullptr, readNext, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"cameraFrame", nullptr, cameraFrame, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"launch", nullptr, launch, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"launchGeneration", nullptr, launchGeneration, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"receive", nullptr, receive, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"subscribe", nullptr, subscribe, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"unsubscribe", nullptr, unsubscribe, nullptr, nullptr, nullptr, napi_default, nullptr},

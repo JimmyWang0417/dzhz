@@ -51,6 +51,7 @@ data class ChatMessage(
     val toolError: String? = null,
     /** 随这条用户消息悄悄发给模型的上下文来自哪（如「学业进度」）；非空时气泡上方标出来。 */
     val contextLabel: String? = null,
+    val localOnly: Boolean = false,
 )
 
 /**
@@ -62,11 +63,35 @@ object AgentThinkingHost {
     var isThinking by singletonState { mutableStateOf(false) }
 }
 
-class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSession {
-    override var externalToolRequest: ExternalToolRequest? by mutableStateOf(null)
+class AgentViewModel internal constructor(
+    private val host: AgentHost,
+    private val writes: kotlinx.coroutines.CoroutineScope,
+) : ViewModel(), AgentChatSession {
+    constructor(host: AgentHost) : this(host, diskScope)
+
+    private var pageOpener: (suspend (com.xjtu.toolbox.nav.AppRoute) -> Boolean)? = null
+
+    // A new chat gets its ID on first send. The turn guard owns that ID, the binding owns the page.
+    internal fun attachPageOpener(open: (com.xjtu.toolbox.nav.AppRoute) -> Boolean): () -> Unit {
+        lateinit var bound: suspend (com.xjtu.toolbox.nav.AppRoute) -> Boolean
+        bound = { route ->
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                checkSessionGuard()
+                pageOpener === bound && open(route)
+            }
+        }
+        pageOpener = bound
+        return { if (pageOpener === bound) pageOpener = null }
+    }
+
+    override var externalToolRequest by mutableStateOf<ExternalToolRequest?>(
+        null, androidx.compose.runtime.referentialEqualityPolicy(),
+    )
         private set
     private var externalToolAnswer: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
-    override fun answerExternalTool(allow: Boolean) { externalToolAnswer?.complete(allow) }
+    override fun answerExternalTool(allow: Boolean) {
+        externalToolAnswer?.complete(allow && binding?.current?.invoke() != false)
+    }
 
     private suspend fun confirmExternalTool(endpoint: String, tool: String, arguments: String, title: String? = null): Boolean =
         ask(ExternalToolRequest(endpoint, tool, arguments, title))
@@ -129,10 +154,20 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     }
     override var errorMessage by mutableStateOf<String?>(null)
 
-    /** 要填进输入框的话（外部深链带来的），输入框取走后置回 null。 */
-    override var draft by mutableStateOf<String?>(null)
-    override var draftImages by mutableStateOf<List<String>>(emptyList())
-    override var draftContext by mutableStateOf<AgentDraftContext?>(null)
+    /** 仅在当前账号的 ViewModel 内保留未发送内容。 */
+    // null 是尚未发出第一条消息的新对话，不为草稿创建磁盘会话。
+    private val savedDrafts = mutableMapOf<String?, AgentInputDraft>()
+    override var inputDraft by mutableStateOf(AgentInputDraft())
+        private set
+    override var draft: String?
+        get() = inputDraft.incoming
+        set(value) { inputDraft.incoming = value }
+    override var draftImages: List<String>
+        get() = inputDraft.images
+        set(value) { inputDraft.images = value }
+    override var draftContext: AgentDraftContext?
+        get() = inputDraft.context
+        set(value) { inputDraft.context = value }
     /**
      * 上下文耗尽标记。变 true 时 UI 应主动弹窗提醒用户"请新开对话"，
      * 而不是悄悄把输入框禁用 + 文字提示里藏一句。
@@ -154,7 +189,16 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     override val sessions = mutableStateListOf<AgentSession>()
     override var currentSessionId by mutableStateOf<String?>(null)
         private set
-    private var store: AgentSessionPersistence? = null
+    private class SessionBinding(val source: AgentSessionPersistence, val current: () -> Boolean) {
+        val store = source.forCurrentAccount()
+
+        // Written only by the serial disk queue. IDs such as the push log repeat across accounts.
+        @kotlin.concurrent.Volatile
+        var unwritten: Map<String, StoredConversation> = emptyMap()
+    }
+
+    private var binding: SessionBinding? = null
+    private val store get() = binding?.takeIf { it.current() }?.store
 
     // LLM 多轮历史（含 system prompt + 所有轮次），与 messages（UI 专用）独立维护。
     // 保持历史稳定以利用 provider 端 prefix cache：system prompt 只在首轮写入一次。
@@ -186,8 +230,12 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     private data class PendingInput(val text: String, val config: AgentConfig, val annex: String?, val images: List<String>, val contextLabel: String?, val pageTitle: String? = null)
     private val pendingInputs = ArrayDeque<PendingInput>()
 
+    private fun discardPending() {
+        while (pendingInputs.isNotEmpty()) host.deleteImageFiles(pendingInputs.removeFirst().images)
+    }
+
     /** 停止正在进行的生成。 */
-    override fun stop() { pendingInputs.clear(); currentJob?.cancel() }
+    override fun stop() { discardPending(); currentJob?.cancel() }
 
     override fun replaceLastUserAndSend(
         newText: String,
@@ -236,52 +284,68 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
 
     // ── 会话管理 ────────────────────────────────────────────────────────
 
-    private var boundSuffix: String? = null
-
     /**
      * 绑定持久化存储并加载会话列表。同一账号只做一次；换了账号要重来，
      * 不然上一个账号的对话还摆在屏幕上，再发一条就整段写进新账号的目录。
      */
     override fun bind(store: AgentSessionPersistence) {
-        val suffix = com.xjtu.toolbox.account.AccountContext.safeSuffix()
-        if (this.store != null && boundSuffix == suffix) return
-        currentJob?.cancel(); applyLoading(false)
-        this.store = store
-        boundSuffix = suffix
+        val previous = binding
+        if (previous != null && previous.source === store && previous.current()) return
+        val epoch = AccountContext.switchEpoch
+        val account = AccountContext.activeAccountId
+        val hostCurrent = host.captureConfigOwner()
+        val owner = SessionBinding(store) {
+            AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == account && hostCurrent()
+        }
+        ++turnGeneration
+        currentJob?.cancel()
+        currentJob = null
+        externalToolAnswer?.complete(false)
+        externalToolAnswer = null
+        externalToolRequest = null
+        applyLoading(false)
+        clearDrafts()
+        binding = owner
         currentSessionId = null
         messages.clear(); llmHistory = mutableListOf(); userContextProbe = null
         // 清空会话只看索引里的标记，不逐份读正文（历史多、对话长时首屏要读几百 KB）
-        val listed = store.list()
+        val listed = if (owner.current()) owner.store.list().takeIf { owner.current() }.orEmpty() else emptyList()
         val empties = listed.filter { it.empty && it.id != AgentPushFocus.SESSION_ID && !it.locked }.map { it.id }
         sessions.clear()
         sessions.addAll(listed.filterNot { it.id in empties })
-        if (empties.isNotEmpty()) onDisk(store) { empties.forEach { store.delete(it) } }
+        if (empties.isNotEmpty()) onDisk(owner.store) { empties.forEach { owner.store.delete(it) } }
         // 每次打开都是首屏；上次的对话由首屏最上面那一条接回去
         newSession()
     }
 
-    override fun newSession() {
-        clearDraftImages()
-        pendingInputs.clear()
+    override fun newSession() = startChat(material = false)
+
+    override fun newMaterialSession() = startChat(material = true)
+
+    private fun startChat(material: Boolean) {
+        discardPending()
+        moveDraft(null, material)
         if (store == null) return
         currentJob?.cancel(); applyLoading(false)   // 取消进行中的生成，避免写入新会话造成错乱
         currentSessionId = null
-        draftContext = null
         messages.clear(); llmHistory = mutableListOf(); tools = null; errorMessage = null
         lastTotalTokens = null; contextExhausted = false; contextExhaustedJustTriggered = false
         refreshSessions()
     }
 
     override fun switchSession(id: String) {
-        pendingInputs.clear()
+        if (id == currentSessionId && messages.isNotEmpty()) return
+        loadSession(id)
+    }
+
+    private fun loadSession(id: String) {
         val store = store ?: return
-        if (id == currentSessionId && messages.isNotEmpty() && !isLoading) return
-        currentJob?.cancel(); applyLoading(false)   // 切换前停掉旧生成，避免两个会话内容串台
         // 还排在写盘队列里没落地的那份比盘上的新
-        val convo = unwritten[id] ?: store.load(id) ?: return
-        clearDraftImages()
+        val convo = binding?.unwritten?.get(id) ?: store.load(id) ?: return
+        discardPending()
+        currentJob?.cancel(); applyLoading(false)   // 切换前停掉旧生成，避免两个会话内容串台
+        moveDraft(id)
         currentSessionId = id
-        draftContext = null
         messages.clear()
         convo.messages.forEach { m ->
             messages.add(ChatMessage(
@@ -297,6 +361,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                 isToolCall = false,
                 toolError = m.toolError,
                 contextLabel = m.contextLabel,
+                localOnly = m.localOnly,
             ))
         }
         llmHistory = runCatching {
@@ -309,23 +374,35 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         tools = null; errorMessage = null
     }
 
-    private fun clearDraftImages() {
-        host.deleteImageFiles(draftImages)
-        draftImages = emptyList()
+    private fun release(draft: AgentInputDraft) {
+        host.deleteImageFiles(draft.images + draft.attachments.value)
+    }
+
+    private fun moveDraft(next: String?, material: Boolean = false) {
+        val id = currentSessionId
+        if (id == null && next == null && !material) release(inputDraft)
+        else if (inputDraft.hasContent()) savedDrafts[id] = inputDraft.resume()
+        inputDraft = if (material) AgentInputDraft() else savedDrafts.remove(next) ?: AgentInputDraft()
+    }
+
+    private fun clearDrafts() {
+        savedDrafts.values.forEach(::release)
+        savedDrafts.clear()
+        release(inputDraft)
+        inputDraft = AgentInputDraft()
     }
 
     override fun onCleared() {
-        clearDraftImages()
+        discardPending()
+        clearDrafts()
         super.onCleared()
     }
 
     override fun reloadSession(id: String): Boolean {
         val store = store ?: return false
-        if (isLoading || (unwritten[id] == null && store.load(id) == null)) return false
+        if (isLoading || (binding?.unwritten?.get(id) == null && store.load(id) == null)) return false
         refreshSessions()
-        // 清掉当前 id，强制 switchSession 重读
-        if (id == currentSessionId) currentSessionId = null
-        switchSession(id)
+        loadSession(id)
         return currentSessionId == id
     }
 
@@ -334,13 +411,14 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         // 和写盘排在同一队：先删再被还没写完的那次存回来，会话就「删不掉」
         sessions.removeAll { it.id == id }
         onDisk(store) {
-            unwritten = unwritten - id
             store.delete(id)
         }
         if (currentSessionId == id) {
             val next = sessions.firstOrNull()
-            if (next != null) switchSession(next.id) else newSession()
+            if (next != null) switchSession(next.id)
+            if (currentSessionId == id) newSession()
         }
+        savedDrafts.remove(id)?.let(::release)
     }
 
     override fun renameSession(id: String, title: String) {
@@ -361,11 +439,15 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
      * 每次跑完在主线程刷新会话列表；写失败提示一句，内存里的对话不动，下一次写盘会整份再写。
      */
     private fun onDisk(store: AgentSessionPersistence, onWritten: () -> Unit = {}, work: suspend () -> Unit) {
-        diskScope.launch {
+        val owner = binding ?: return
+        if (owner.store !== store) return
+        writes.launch {
+            if (!owner.current()) return@launch
             val failure = runCatching { work() }.exceptionOrNull()
+            if (!owner.current()) return@launch
             val listed = runCatching { store.list() }.getOrNull()
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                if (this@AgentViewModel.store !== store) return@withContext
+                if (binding !== owner || !owner.current()) return@withContext
                 listed?.let { fresh -> sessions.clear(); sessions.addAll(fresh) }
                 if (failure != null) errorMessage = "对话没保存成功（${failure.message ?: "存储不可用"}），内容还在，下次会再存"
                 else onWritten()
@@ -381,13 +463,6 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
 
     /** 标题锁没锁，按内存里的会话列表判（列表随每次写盘刷新）。 */
     private fun titleLocked(id: String) = sessions.firstOrNull { it.id == id }?.locked == true
-
-    /**
-     * 已交给写盘队列、还没写完的会话内容：切会话、重读时先用它。
-     * 只在写盘队列（单线程）里改、整张换新，主线程只读，所以用不可变表 + volatile 就够。
-     */
-    @kotlin.concurrent.Volatile
-    private var unwritten: Map<String, StoredConversation> = emptyMap()
 
     /** llmHistory 存盘前在 JSON 树里逐个遮挡字符串值：值里带换行时序列化成 \n，事后对整串做字面替换会漏掉（#721）。 */
     private fun maskJsonTree(element: JsonElement): JsonElement = when (element) {
@@ -414,6 +489,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     private fun persist(id: String? = currentSessionId) {
         val store = store ?: return
         id ?: return
+        val owner = binding ?: return
         val shot = messages.toList()
         val history = AgentAnthropicFormat.withoutNativeHistory(llmHistory)
         val lockedTitle = sessions.firstOrNull { it.id == id }?.takeIf { it.locked }?.title
@@ -421,7 +497,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         val exhausted = contextExhausted
         var merged = false
         lateinit var convo: StoredConversation
-        onDisk(store, onWritten = { if (merged) reloadSession(id) }) {
+        onDisk(store, onWritten = { if (merged && currentSessionId == id) reloadSession(id) }) {
             val stored = shot.map {
                 // 会话存档里个人级学生信息存遮挡值（#721）：明文只在当前对话里活着
                 StoredMessage(
@@ -434,18 +510,20 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                     it.toolError,
                     it.images.takeIf { images -> images.isNotEmpty() },
                     it.contextLabel,
+                    it.localOnly,
                 )
             }
             // 锁定标题可能登记在个人值进遮挡表之前，复用时也要过一遍遮挡（#721 CodeRabbit）
             val title = lockedTitle?.let { StudentInfoMasking.mask(it) } ?: deriveTitle(shot)
             convo = StoredConversation(stored, maskJsonTree(history).toString(), tokens, exhausted)
-            unwritten = unwritten + (id to convo)
+            if (!owner.current()) return@onDisk
+            owner.unwritten = owner.unwritten + (id to convo)
             try {
                 if (id != AgentPushFocus.SESSION_ID) store.save(id, convo, title)
                 // 推送记录：生成期间后台可能追加了推送，并回后再重读，免得整段覆盖掉
                 else store.update(id, title) { disk -> mergeAppendedPushes(disk, convo).also { merged = it !== convo } }
             } finally {
-                if (unwritten[id] === convo) unwritten = unwritten - id
+                if (owner.unwritten[id] === convo) owner.unwritten = owner.unwritten - id
             }
         }
     }
@@ -522,7 +600,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         images: List<String>,
         contextLabel: String?,
     ) {
-        val current = host.captureSession()
+        val current = binding?.current ?: host.captureSession()
         if (!current()) return
         val accountEpoch = AccountContext.switchEpoch
         // 只发图不打字是合理的（「这是什么」），所以有图时允许正文为空。
@@ -544,7 +622,8 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         AgentUsage.message(newChat)
         errorMessage = null
         // 带了上下文却没说来源的（提醒气泡、外部入口），也要标出来：用户该知道这条不只是他打的那句
-        val label = contextLabel ?: if (!llmAnnex.isNullOrBlank()) "App 快照" else null
+        val label = if (host.visibleChatTransport != null) null
+            else contextLabel ?: if (!llmAnnex.isNullOrBlank()) "App 快照" else null
         messages.add(ChatMessage("user", userText, images = images, contextLabel = label))
         persist()
         maybeAutoTitle(config)
@@ -582,6 +661,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         private val accountEpoch: Long,
     ) {
         private val turnSid = currentSessionId
+        private var reviewedReply = false
         private val turnGen = ++turnGeneration
         private val config get() = input.config
         private fun isLatestTurn() = turnGen == turnGeneration
@@ -620,7 +700,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         }
         private fun ensureStreamBubble() {
             if (streamIdx < 0) {
-                messages.add(ChatMessage("assistant", ""))
+                messages.add(ChatMessage("assistant", "", localOnly = reviewedReply))
                 streamIdx = messages.lastIndex
             }
         }
@@ -642,14 +722,43 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         suspend fun run(scope: kotlinx.coroutines.CoroutineScope) {
             try {
                 if (!current()) throw StaleSessionOperation()
-                val registry = toolsFor(config)
-                val runner = AgentRunner(registry, host.transport(), host::imageDataUri)
-                // 问题一发出就进模型历史并落盘：之后画像联网、请求出错或进程被杀，下次打开这句问话都还在上下文里
-                val retitle = appendUserMessage()
-                persist(turnSid)
-                prepareSystemPrompt(registry)
-                mfaJob = host.mfaRequests?.let { flow -> scope.launch { flow.collect(::onMfaRequest) } }
-                val reply = withSessionGuard(current) { runAgent(runner, retitle) }
+                val visible = host.visibleChatTransport
+                val runner: AgentRunner
+                val reply: String
+                if (visible != null) {
+                    if (!isLatestTurn() || currentSessionId != turnSid) throw StaleSessionOperation()
+                    val transcript = AgentVision.visibleChatHistory(messages, AgentVision.supportsVision(config))
+                    require(transcript.lastOrNull()?.jsonObject?.get("role")?.stringValue == "user") { "请重新输入问题" }
+                    val sources = host.academicQueries
+                    fun ownsTurn() = current() && isLatestTurn() && currentSessionId == turnSid &&
+                        (sources == null || host.academicQueries === sources)
+                    val reviewed = if (sources == null) AgentTools.None else ReviewedAcademicTools(sources, ::ownsTurn, pageOpener) { body ->
+                        val destination = config.effectiveBaseUrl.substringAfter("://").substringBefore('/').substringAfterLast('@')
+                        val allowed = ask(ExternalToolRequest(
+                            endpoint = destination, tool = "academic", arguments = body,
+                            title = "发送本次查询结果？",
+                            summary = "以下内容将随本轮对话发送给 ${config.effectiveModel}（$destination）。拒绝将停止本轮请求。",
+                            body = body,
+                        ))
+                        if (allowed) reviewedReply = true
+                        allowed
+                    }
+                    runner = AgentRunner(reviewed, visible, host::imageDataUri)
+                    try {
+                        reply = withSessionGuard(::ownsTurn) { runAgent(runner, null, transcript) }
+                    } finally {
+                        transcript.clear()
+                    }
+                } else {
+                    val registry = toolsFor(config)
+                    runner = AgentRunner(registry, host.transport(), host::imageDataUri)
+                    // 问题一发出就进模型历史并落盘：之后画像联网、请求出错或进程被杀，下次打开这句问话都还在上下文里
+                    val retitle = appendUserMessage()
+                    persist(turnSid)
+                    prepareSystemPrompt(registry)
+                    mfaJob = host.mfaRequests?.let { flow -> scope.launch { flow.collect(::onMfaRequest) } }
+                    reply = withSessionGuard(current) { runAgent(runner, retitle) }
+                }
                 if (!current()) throw StaleSessionOperation()
                 complete(runner, reply)
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -766,9 +875,13 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
             mfaBubbleIdx = -1
         }
 
-        private suspend fun runAgent(runner: AgentRunner, retitle: ((String, Boolean) -> String)?): String =
+        private suspend fun runAgent(
+            runner: AgentRunner,
+            retitle: ((String, Boolean) -> String)?,
+            history: MutableList<JsonElement> = llmHistory,
+        ): String =
             runner.run(
-                messages = llmHistory,
+                messages = history,
                 config = config,
                 onDelta = { frag ->
                     if (currentSessionId == turnSid) {   // 已切走则不再写，防串台
@@ -834,10 +947,10 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
             if (currentSessionId == turnSid && isLatestTurn()) {   // 仍在本会话、仍是最新一轮才写 UI
                 if (streamIdx >= 0) {
                     messages[streamIdx] = messages[streamIdx].copy(
-                        content = reply, navSuggestions = navSuggestions, widgets = widgets
+                        content = reply, navSuggestions = navSuggestions, widgets = widgets, localOnly = reviewedReply
                     )
                 } else {
-                    messages.add(ChatMessage("assistant", reply, navSuggestions = navSuggestions, widgets = widgets))
+                    messages.add(ChatMessage("assistant", reply, navSuggestions = navSuggestions, widgets = widgets, localOnly = reviewedReply))
                 }
             }
         }
@@ -893,7 +1006,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                 // Keep completed tool receipts in the original real chat only, never under a switched account.
                 if (AccountContext.switchEpoch == accountEpoch) persist(turnSid)
                 currentJob = null
-                if (!current()) pendingInputs.clear()
+                if (!current()) discardPending()
                 pendingInputs.removeFirstOrNull()?.let { next ->
                     sendMessage(next.text, next.config, next.annex, next.images, next.contextLabel)
                 }

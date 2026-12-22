@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.sync.Mutex
@@ -13,6 +14,9 @@ import kotlinx.datetime.LocalDate
 object ScheduleCache {
     /** 日程页和首页后台补课表共用，避免原始课表和过滤结果交错写入。 */
     val courseWriteMutex = Mutex()
+
+    // 首页只补缺项。和日程页的刷新写入串行，避免检查缺项后覆盖刚刷新的结果。
+    private val supplementLock = Any()
 
     /** 学期内数据的 TTL（90 天），足以覆盖最长学期；过期后自然重新拉新学期数据。 */
     const val TERM_TTL_MS = 90L * 24 * 60 * 60 * 1000L
@@ -32,7 +36,7 @@ object ScheduleCache {
     /** 未剔除节假日的课表键。`:app` 的桌面小组件按它直接读原始 JSON（`cache.get("schedule_$term")`），改名等于让小组件读不到。 */
     fun rawKey(termCode: String) = "schedule_$termCode"
 
-    private fun examsKey(termCode: String) = "exams_$termCode"
+    fun examsKey(termCode: String) = "exams_$termCode"
     private fun startKey(termCode: String) = "start_date_$termCode"
     private fun weeksKey(termCode: String) = "term_weeks_$termCode"
 
@@ -101,8 +105,12 @@ object ScheduleCache {
     fun readExams(cache: ScheduleCacheStore, termCode: String, ttlMs: Long = FOREVER): List<ExamItem>? =
         cache.read<List<ExamItem>>(examsKey(termCode), ttlMs)
 
-    fun writeExams(cache: ScheduleCacheStore, termCode: String, exams: List<ExamItem>) {
-        runCatching { cache.write(examsKey(termCode), exams) }
+    fun writeExams(cache: ScheduleCacheStore, termCode: String, exams: List<ExamItem>, onlyIfMissing: Boolean = false) {
+        synchronizedBlock(supplementLock) {
+            if (!onlyIfMissing || readExams(cache, termCode) == null) {
+                runCatching { cache.write(examsKey(termCode), exams) }
+            }
+        }
     }
 
     /** 课程号 → 学分（课表接口不给，另外查来的，见 [JwxtScheduleSource.courseCredits]）；学分不会变，长期有效。 */
@@ -164,11 +172,18 @@ object ScheduleCache {
     }
 
     /** 本学期的课表和开学日期：首页、屁岱、桌面小组件共用。 */
-    data class TermSchedule(val code: String, val courses: List<CourseItem>, val start: LocalDate?)
+    data class TermSchedule(
+        val code: String,
+        val courses: List<CourseItem>,
+        val start: LocalDate?,
+        /** 读到了教务课表（含空表），仅有学期和开学日期不算。 */
+        val synced: Boolean = true,
+    )
 
     fun readCurrentTermSchedule(cache: ScheduleCacheStore, rememberCourseNames: Boolean = true): TermSchedule? {
         val code = readCurrentTerm(cache) ?: return null
-        return TermSchedule(code, readCourses(cache, code, rememberCourseNames).orEmpty(), readStartDate(cache, code))
+        val courses = readCourses(cache, code, rememberCourseNames)
+        return TermSchedule(code, courses.orEmpty(), readStartDate(cache, code), synced = courses != null)
     }
 
     /** [term]（默认本学期）的课表和开学日期都在，首页才算得出下一项安排。 */
@@ -187,8 +202,13 @@ object ScheduleCache {
     fun readTextbooks(cache: ScheduleCacheStore, termCode: String, ttlMs: Long = TERM_TTL_MS): List<TextbookItem>? =
         if (termCode.isBlank()) null else cache.read<List<TextbookItem>>(textbookKey(termCode), ttlMs)
 
-    fun writeTextbooks(cache: ScheduleCacheStore, termCode: String, textbooks: List<TextbookItem>) {
-        if (termCode.isNotBlank()) runCatching { cache.write(textbookKey(termCode), textbooks) }
+    fun writeTextbooks(cache: ScheduleCacheStore, termCode: String, textbooks: List<TextbookItem>, onlyIfMissing: Boolean = false) {
+        if (termCode.isBlank()) return
+        synchronizedBlock(supplementLock) {
+            if (!onlyIfMissing || readTextbooks(cache, termCode, FOREVER) == null) {
+                runCatching { cache.write(textbookKey(termCode), textbooks) }
+            }
+        }
     }
 
     fun filterByHolidays(

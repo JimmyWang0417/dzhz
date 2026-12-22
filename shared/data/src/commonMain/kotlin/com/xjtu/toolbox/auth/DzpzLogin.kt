@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.dzpz.DzpzDocuments
 import com.xjtu.toolbox.util.isNull
 import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.util.stringValue
@@ -45,21 +46,26 @@ class DzpzLogin(
     }
 
     companion object {
-        internal const val HOST = "dzpz.xjtu.edu.cn"
-        const val BASE_URL = "https://$HOST"
-        const val DZPZ_LOGIN_ENTRY = "$BASE_URL/login/Login.jsp"
-        const val OS_INFO_URL = "$BASE_URL/api/system/info/getOSinfo"
+        internal const val HOST = DzpzDocuments.HOST
+        const val BASE_URL = DzpzDocuments.BASE_URL
+        private const val LOGIN_PATH = "/login/Login.jsp"
+        private const val INDEX_PATH = "/wui/index.html"
+        private const val INFO_PATH = "/api/system/info/getOSinfo"
+        const val DZPZ_LOGIN_ENTRY = "$BASE_URL$LOGIN_PATH"
+        const val OS_INFO_URL = "$BASE_URL$INFO_PATH"
+        internal const val INDEX_URL = "$BASE_URL$INDEX_PATH"
+        internal val landingPaths = setOf(INDEX_PATH, INFO_PATH)
 
         internal fun isLoginEntry(url: CasUrl): Boolean {
             val plain = casPlainUrl(url)
-            return plain.host.equals(HOST, ignoreCase = true) && plain.casEncodedPath == "/login/Login.jsp"
+            return plain.host.equals(HOST, ignoreCase = true) && plain.casEncodedPath == LOGIN_PATH
         }
 
         private val loginCookie = Regex("""(?:^|;\s*)loginidweaver=([^;]+)""")
 
         internal fun userInfoRequest() = CasRequest(
             "$OS_INFO_URL?__random__=${Clock.System.now().toEpochMilliseconds()}",
-            headers = mapOf("Referer" to "$BASE_URL/wui/index.html"),
+            headers = mapOf("Referer" to INDEX_URL),
         )
 
         internal fun parseUserId(body: String): String? = body.safeParseJsonObject()["resourceid"]

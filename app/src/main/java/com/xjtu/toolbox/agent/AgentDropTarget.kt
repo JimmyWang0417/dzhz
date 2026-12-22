@@ -11,10 +11,7 @@ import androidx.compose.ui.draganddrop.DragAndDropTarget
 import androidx.compose.ui.draganddrop.toAndroidDragEvent
 import androidx.compose.ui.platform.LocalContext
 import com.xjtu.toolbox.nav.DeepLinkRouter
-import com.xjtu.toolbox.account.AccountContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import java.io.File
 
 @Composable
 internal fun rememberAgentDropTarget(): Modifier {
@@ -30,25 +27,11 @@ internal fun rememberAgentDropTarget(): Modifier {
                 val data = DeepLinkRouter.sharedTarget(items.mapNotNull { it.text?.toString() },
                     items.mapNotNull { it.uri?.toString() }) ?: return false
                 val permission = activity?.requestDragAndDropPermissions(drop)
-                val account = AccountContext.activeAccountId
+                val owner = AndroidShareOwner()
                 scope.launch {
-                    var imported: ImportedAgentShare? = null
-                    var saved = false
-                    try {
-                        val material = importAgentShare(context, data.prompt.orEmpty(), data.imageUris, null)
-                        imported = material
-                        ensureActive()
-                        if (account != AccountContext.activeAccountId) return@launch
-                        if (material.text.isNotBlank() || material.images.isNotEmpty()) {
-                            receiveAgentShare(material.text, material.images)
-                            saved = true
-                        }
-                        if (material.unsupported) com.xjtu.toolbox.platform.showBriefMessage("部分内容暂不支持，请分享文字、链接或图片")
-                    } finally {
-                        permission?.release()
-                        if (!saved) imported?.images?.forEach { File(it).delete() }
-                    }
-                }
+                    val material = owner.importMaterial(context, data.prompt.orEmpty(), data.imageUris, null)
+                    if (material?.unsupported == true) com.xjtu.toolbox.platform.showBriefMessage("部分内容暂不支持，请分享文字、链接或图片")
+                }.invokeOnCompletion { permission?.release() }
                 return true
             }
         }

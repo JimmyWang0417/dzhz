@@ -20,6 +20,8 @@ import kotlinx.serialization.json.JsonObject
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.VenueLogin
+import com.xjtu.toolbox.auth.VenueEndpoint
+import com.xjtu.toolbox.auth.VenueBrowserLinks
 import com.xjtu.toolbox.auth.XJTULogin
 import com.xjtu.toolbox.html.dom.HtmlDom
 import com.xjtu.toolbox.util.encodeUrlComponent
@@ -58,13 +60,12 @@ internal class VenueApiCore(
         private const val ROOT = VenueLogin.BASE_URL
 
         /** 业务接口前缀 */
-        private const val BASE = "$ROOT/web"
+        private const val BASE = VenueBrowserLinks.WEB
 
         /** 支付页与业务接口使用同一部署 */
         const val PAYMENT_BASE = VenueLogin.PAY_BASE_URL
         const val BROWSER_LOGIN_URL = VenueLogin.VENUE_OAUTH_URL
 
-        private const val VENUE_PAGE_SIZE = 8
     }
 
     private fun String.fixGbk(): String {
@@ -81,7 +82,7 @@ internal class VenueApiCore(
     private fun ajaxRequest(url: String, referer: String, form: List<Pair<String, String>>? = null,
                             origin: Boolean = false) = CasRequest(url, buildMap {
         put("Referer", referer)
-        put("X-Requested-With", "XMLHttpRequest")
+        put(CasRequest.AJAX_HEADER.first, CasRequest.AJAX_HEADER.second)
         if (origin) put("Origin", ROOT)
     }, form)
 
@@ -118,9 +119,8 @@ internal class VenueApiCore(
         val venues = mutableListOf<Venue>()
         var page = 1
         while (page <= 20) {
-            val url = "$BASE/product/productData.html" +
-                "?page=$page&rows=$VENUE_PAGE_SIZE&merccode=100001&remark=defaultProList"
-            val body = fetchJson(ajaxRequest(url, "$BASE/index.html"))
+            val url = VenueEndpoint.products(page)
+            val body = fetchJson(ajaxRequest(url, VenueBrowserLinks.HOME))
             val array = runCatching { AppJson.parseToJsonElement(body) }
                 .getOrNull()?.takeIf { it.isArray }?.jsonArray
                 ?: break
@@ -138,7 +138,7 @@ internal class VenueApiCore(
                     advanceNum = readInt(item, "advancenum").takeIf { it > 0 } ?: 8,
                 )
             }
-            if (array.size < VENUE_PAGE_SIZE) break
+            if (array.size < VenueEndpoint.PAGE_SIZE) break
             page++
         }
         Log.d(TAG, "fetchVenueList: ${venues.size} 个场馆")
@@ -150,8 +150,8 @@ internal class VenueApiCore(
      * 两者合并后 UI 才能把「满了」和「没有这个时段」区分开。
      */
     suspend fun fetchAvailableSlots(serviceid: Int, date: String): List<AreaSlot> {
-        val ok = fetchSlots("findOkArea", serviceid, date)
-        val locked = runCatching { fetchSlots("findLockArea", serviceid, date) }
+        val ok = fetchSlots(VenueEndpoint.AVAILABLE, serviceid, date)
+        val locked = runCatching { fetchSlots(VenueEndpoint.OCCUPIED, serviceid, date) }
             .getOrElse {
                 if (it is CancellationException || it is AuthExpiredException) throw it
                 emptyList()
@@ -159,8 +159,8 @@ internal class VenueApiCore(
         return (ok + locked).sortedWith(compareBy({ it.timeSlot }, { it.areaName }))
     }
 
-    private suspend fun fetchSlots(action: String, serviceid: Int, date: String): List<AreaSlot> {
-        val url = "$BASE/product/$action.html?s_date=$date&serviceid=$serviceid"
+    private suspend fun fetchSlots(endpoint: VenueEndpoint, serviceid: Int, date: String): List<AreaSlot> {
+        val url = "${endpoint.url}?s_date=$date&serviceid=$serviceid"
         val body = fetchJson(ajaxRequest(url, "$BASE/product/show.html?id=$serviceid"))
         val root = runCatching { AppJson.parseToJsonElement(body) }.getOrNull() ?: return emptyList()
         val items = root.takeIf { it.isObject }?.jsonObject
@@ -193,8 +193,8 @@ internal class VenueApiCore(
     suspend fun generateCaptcha(serviceid: Int): CaptchaData {
         // 场馆列表不验登录，快照里恢复的过期会话要到下单才露馅，而重登后旧验证码作废。
         // 先碰一下要登录的订单页，过期就在这里重登，验证码随新会话生成。
-        execute(ajaxRequest("$BASE/yyuser/searchorder.html?page=1&rows=1", "$BASE/yyuser/searchorder.html"))
-        val body = fetchJson(ajaxRequest("$ROOT/gen", "$BASE/product/show.html?id=$serviceid"))
+        execute(ajaxRequest("${VenueEndpoint.ORDERS.url}?page=1&rows=1", VenueEndpoint.ORDERS.url))
+        val body = fetchJson(ajaxRequest(VenueEndpoint.CAPTCHA.url, "$BASE/product/show.html?id=$serviceid"))
         val json = body.safeParseJsonObject()
         val captcha = json.requireObj("captcha")
         return CaptchaData(
@@ -239,12 +239,7 @@ internal class VenueApiCore(
         return param.toString()
     }
 
-    /**
-     * 提交预订。
-     *
-     * 服务端有两个已知怪癖，都靠重试同一份请求解决：首次 POST 可能直接返回 404；
-     * 即便 200，同一个 yzm 首次提交也可能被误判成「验证码有误」。
-     */
+    /** 每次确认只提交一次。没有明确回执时交给订单页回查。 */
     suspend fun submitBooking(
         serviceid: Int,
         pendingOrder: PendingOrder,
@@ -261,13 +256,13 @@ internal class VenueApiCore(
         // 验证码一般只能用一次，重发多半又报「验证码有误」。结果说不准就让用户去「我的订单」确认
         run {
             val form = listOf("param" to pendingOrder.rawParamJson, "yzm" to yzm, "json" to "true")
-            val response = execute(ajaxRequest("$BASE/order/tobook.html", referer, form, origin = true))
+            val response = execute(ajaxRequest(VenueEndpoint.BOOK.url, referer, form, origin = true))
             val code = response.code
             val body = response.body
 
             if (code !in 200..299) {
                 Log.w(TAG, "submitBooking: HTTP $code，结果未知")
-                return BookingResult(false, message = "学校那边没有正常回应（HTTP $code），可能已经下单成功，请到「我的订单」确认后再决定要不要重订")
+                return BookingResult.unknown("学校那边没有正常回应（HTTP $code）")
             }
             if (XJTULogin.isAuthFailureResponse(body)) throw AuthExpiredException("体育场馆")
 
@@ -286,6 +281,7 @@ internal class VenueApiCore(
                     message = message.ifBlank { "预订成功" }
                 )
             }
+            if (result.isBlank()) return BookingResult.unknown("未收到有效的预订回执")
             // 提交途中重登过：验证码属于旧会话，服务端只会报错，让用户重来一次
             if (loginEpoch() != epoch) return BookingResult(false, message = "登录刚过期，已自动重新登录，请再订一次")
             Log.i(TAG, "submitBooking: result=$result")
@@ -311,10 +307,10 @@ internal class VenueApiCore(
         require(page >= 1) { "订单页码必须从 1 开始" }
         require(pageSize in 1..100) { "订单分页大小无效" }
 
-        val url = "$BASE/yyuser/searchorder.html" +
+        val url = VenueEndpoint.ORDERS.url +
             "?page=$page&rows=$pageSize&status=&iscomment=" +
             "&stockSDate=&stockEDate=&_=${Clock.System.now().toEpochMilliseconds()}"
-        val response = execute(ajaxRequest(url, "$BASE/yyuser/searchorder.html"))
+        val response = execute(ajaxRequest(url, VenueEndpoint.ORDERS.url))
         val body = response.body
         val code = response.code
 
@@ -335,7 +331,7 @@ internal class VenueApiCore(
     suspend fun cancelOrder(orderId: String): OrderActionResult {
         require(orderId.isNotBlank()) { "订单号不能为空" }
         val form = listOf("orderid" to orderId, "json" to "true")
-        val response = execute(ajaxRequest("$BASE/order/delorder.html", "$BASE/yyuser/searchorder.html", form))
+        val response = execute(ajaxRequest(VenueEndpoint.CANCEL.url, VenueEndpoint.ORDERS.url, form))
         val body = response.body
         val code = response.code
 
@@ -359,7 +355,7 @@ internal class VenueApiCore(
 
     /** 支付页面 URL，要先在浏览器里登录过（见 [BROWSER_LOGIN_URL]）。 */
     fun paymentUrl(orderId: String): String =
-        "$PAYMENT_BASE/pay/show.html?id=${encodeUrlComponent(orderId)}"
+        com.xjtu.toolbox.auth.VenueBrowserLinks.ORDER + encodeUrlComponent(orderId)
 
     private fun parseOrderPage(body: String, page: Int, pageSize: Int): OrderPage {
         val root = try {

@@ -5,7 +5,6 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.headers
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
-import io.ktor.http.HttpHeaders
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.readRemaining
 import kotlinx.io.readByteArray
@@ -17,8 +16,7 @@ internal suspend fun HttpClient.readLmsReplay(request: LmsReplayRequest.Rms): Js
     require(casAtSite(request.url, LMS_REPLAY_ORIGIN.removePrefix("https://")))
     return prepareGet(request.url) {
         headers {
-            append(HttpHeaders.Referrer, "$LMS_SITE_URL/user/courses")
-            append(HttpHeaders.Accept, "application/json, text/plain, */*")
+            LmsLogin.API_HEADERS.forEach { (name, value) -> append(name, value) }
             request.headers.forEach { (name, value) -> append(name, value) }
         }
     }.execute { response ->

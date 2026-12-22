@@ -610,6 +610,5 @@ internal const val MAX_TEACHING_WEEK = 25
 
 /** `¥42.50` —— 自己拼两位小数。 */
 internal fun yuanText(value: Float): String {
-    val cents = (value * 100 + 0.5).toLong()
-    return "¥${cents / 100}.${(cents % 100).toString().padStart(2, '0')}"
+    return "¥" + com.xjtu.toolbox.util.formatFixed(value, 2)
 }

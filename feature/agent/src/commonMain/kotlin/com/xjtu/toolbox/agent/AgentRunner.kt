@@ -56,6 +56,67 @@ class AgentRunner(
     }
 
     companion object {
+        private fun streamRequest(
+            config: AgentConfig,
+            wire: List<JsonElement>,
+            residentDefs: List<JsonObject>,
+            deck: AgentToolDeck,
+            allowTools: Boolean,
+        ): JsonObject {
+            val toolDefs = JsonArray(residentDefs)
+            return if (config.effectiveApiFormat == AgentConfig.API_RESPONSES) {
+                // Responses API（#427）：历史换算成 input、工具定义拍平、思考走 reasoning.effort / summary
+                AgentResponsesFormat.request(config, wire, if (allowTools) toolDefs else null)
+            } else if (config.effectiveApiFormat == AgentConfig.API_ANTHROPIC) {
+                // DeepSeek 的 Anthropic 兼容线（#790）：延迟工具原生放出，联网搜索走服务端
+                AgentAnthropicFormat.request(
+                    config, wire, residentDefs, deck.deferred,
+                    serverSearch = deck.find("web_search") != null, allowTools = allowTools, deck = deck,
+                )
+            } else buildJsonObject {
+                put("model", config.effectiveModel)
+                put("messages", messagesForProvider(wire, config))
+                put("stream", true)
+                if (config.provider == AgentConfig.PROVIDER_DEEPSEEK) {
+                    put("stream_options", buildJsonObject { put("include_usage", true) })
+                    // 按官方文档：开关是 `thinking.type`，强度是顶层 `reasoning_effort`（none / low / high / max，
+                    // none 即关思考）。`thinking` 里只有 type 一个字段。自动档不发强度，服务端默认 high。
+                    put("thinking", buildJsonObject {
+                        put("type", if (config.thinkingEnabled) "enabled" else "disabled")
+                    })
+                    when {
+                        !config.thinkingEnabled -> put("reasoning_effort", "none")
+                        config.reasoningEffort != AgentConfig.REASONING_AUTO -> put("reasoning_effort", config.reasoningEffort)
+                    }
+                } else if (!config.thinkingEnabled) {
+                    // OpenAI 官方关思考：按能力表发最低档，不盲发 none（GPT-6.2 Sol / Astra 收到 none 直接 400）。
+                    // 自定义端点和未知型号什么都不发，跟以前一样（中转多半不认这个字段）。
+                    OpenAiReasoningCaps.thinkingOffFloorOf(config)?.wire?.let { put("reasoning_effort", it) }
+                }
+                if (allowTools) {
+                    put("tools", toolDefs)
+                    put("tool_choice", "auto")
+                }
+            }
+        }
+
+        /**
+         * Chat 线的历史：去掉 Anthropic 线的原始块；只有 OpenAI 官方再删 `reasoning_content`（它不认）。
+         * 自定义端点原样回传思维链：DeepSeek 系模型带 tools 时要求完整回传，删了会 400。
+         */
+        private fun messagesForProvider(messages: List<JsonElement>, config: AgentConfig): JsonArray {
+            val drop = buildSet {
+                add(AgentAnthropicFormat.NATIVE_KEY)
+                add(AgentToolDeck.DISCOVERY_KEY)
+                add(SYNTHETIC_KEY)
+                if (config.provider == AgentConfig.PROVIDER_OPENAI) add("reasoning_content")
+            }
+            return JsonArray(messages.map { el ->
+                val src = el as? JsonObject ?: return@map el
+                if (src.keys.none { it in drop }) src else JsonObject(src - drop)
+            })
+        }
+
         /** 同一站点两次工具调用的最小间隔。不同站点互不影响。 */
         private const val SAME_SITE_MIN_INTERVAL_MS = 800L
 
@@ -307,7 +368,6 @@ class AgentRunner(
                 if (!native) add(AgentToolDeck.callDefinition())
             }
         }
-        val toolDefs = JsonArray(residentDefs)
         data class Snapshot(val tool: String, val widgets: List<AgentWidget>)
         val snapshots = linkedMapOf<String, Snapshot>()
         val displayedSnapshots = mutableMapOf<String, List<AgentWidget>>()
@@ -327,44 +387,13 @@ class AgentRunner(
             // Only results available in this request can authorize wrapped calls in its response.
             val surfaced = deck.surfacedIn(messages)
             // 保险丝烧了，这一轮不带 tools，逼模型直接作答
-            val allowTools = toolCallCount < TOOL_CALL_FUSE && toolDefs.isNotEmpty()
+            val allowTools = toolCallCount < TOOL_CALL_FUSE && residentDefs.isNotEmpty()
             // 图片在历史里是路径，到这里才读文件转码（不在主线程）
             val wire = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { AgentVision.forWire(messages, resolveImage) }
-            val reqBody = if (config.effectiveApiFormat == AgentConfig.API_RESPONSES) {
-                // Responses API（#427）：历史换算成 input、工具定义拍平、思考走 reasoning.effort / summary
-                AgentResponsesFormat.request(config, wire, if (allowTools) toolDefs else null)
-            } else if (config.effectiveApiFormat == AgentConfig.API_ANTHROPIC) {
-                // DeepSeek 的 Anthropic 兼容线（#790）：延迟工具原生放出，联网搜索走服务端
-                AgentAnthropicFormat.request(
-                    config, wire, residentDefs, deck.deferred,
-                    serverSearch = deck.find("web_search") != null, allowTools = allowTools, deck = deck,
-                )
-            } else buildJsonObject {
-                put("model", config.effectiveModel)
-                put("messages", messagesForProvider(wire, config))
-                put("stream", true)
-                if (config.provider == AgentConfig.PROVIDER_DEEPSEEK) {
-                    put("stream_options", buildJsonObject { put("include_usage", true) })
-                    // 按官方文档：开关是 `thinking.type`，强度是顶层 `reasoning_effort`（none / low / high / max，
-                    // none 即关思考）。`thinking` 里只有 type 一个字段。自动档不发强度，服务端默认 high。
-                    put("thinking", buildJsonObject {
-                        put("type", if (config.thinkingEnabled) "enabled" else "disabled")
-                    })
-                    when {
-                        !config.thinkingEnabled -> put("reasoning_effort", "none")
-                        config.reasoningEffort != AgentConfig.REASONING_AUTO -> put("reasoning_effort", config.reasoningEffort)
-                    }
-                } else if (!config.thinkingEnabled) {
-                    // OpenAI 官方关思考：按能力表发最低档，不盲发 none（GPT-6.2 Sol / Astra 收到 none 直接 400）。
-                    // 自定义端点和未知型号什么都不发，跟以前一样（中转多半不认这个字段）。
-                    OpenAiReasoningCaps.thinkingOffFloorOf(config)?.wire?.let { put("reasoning_effort", it) }
-                }
-                if (allowTools) {
-                    put("tools", toolDefs)
-                    put("tool_choice", "auto")
-                }
-            }
+            val reqBody = streamRequest(config, wire, residentDefs, deck, allowTools)
 
+            (tools as? ToolResultReview)?.beforeSend(messages)
+            com.xjtu.toolbox.auth.checkSessionGuard()
             val partialContent = StringBuilder()
             val response = try {
                 transport.stream(config, reqBody, { fragment -> partialContent.append(fragment); onDelta(fragment) }, onReasoningDelta)
@@ -422,6 +451,11 @@ class AgentRunner(
             // 因此只看实体 toolCalls 是否非空，不迷信 finishReason。
             if (!allowTools || sr.toolCalls.isEmpty()) {
                 assembled.append(sr.content)
+                if (!transport.allowAutomaticContinuation && sr.finishReason in setOf("length", "pause_turn")) {
+                    messages.add(assistantMsg)
+                    val note = if (sr.finishReason == "length") "回复已达长度上限" else "服务端暂停了回复"
+                    return assembled.append("\n\n[$note]").toString()
+                }
                 // 服务端搜索还没跑完（pause_turn）：原样回传这一段，让服务端接着跑
                 if (sr.finishReason == "pause_turn" && pauseContinues < 3) {
                     messages.add(assistantMsg)
@@ -510,6 +544,8 @@ class AgentRunner(
                         else -> null
                     }
                 }
+                // Waiting for approval can outlive the account or conversation that requested it.
+                if (gate != null) com.xjtu.toolbox.auth.checkSessionGuard()
                 executingCall = true
                 // 顺序执行的这次也有自己的产出格子：被停止的上一个调用在后台收尾时，卡片和图落在它自己的格子里，
                 // 不会混进这一次（以及下一轮）的结果
@@ -602,9 +638,7 @@ class AgentRunner(
                 } else {
                     val e = toolResult.exceptionOrNull()
                     // 用户点了停止：取消不是工具出错，不能记成一次失败塞进历史，原样往上抛
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    // `:shared:data` 的 AuthExpiredException / `:data` 的 SessionExpiredException 都实现它
-                    if (e is SessionExpiredFailure) throw e
+                    e?.checkAgentSessionFailure()
                     result = "工具调用出错：${e?.message ?: "未知异常"}"
                     toolErrorMsg = e?.message ?: "未知异常"
                 }
@@ -740,22 +774,5 @@ class AgentRunner(
     private fun withoutUserConfirmed(args: String): String {
         val obj = runCatching { AppJson.parseToJsonElement(args).jsonObject }.getOrNull() ?: return args
         return if (USER_CONFIRMED_ARG in obj) JsonObject(obj - USER_CONFIRMED_ARG).toString() else args
-    }
-
-    /**
-     * Chat 线的历史：去掉 Anthropic 线的原始块；只有 OpenAI 官方再删 `reasoning_content`（它不认）。
-     * 自定义端点原样回传思维链：DeepSeek 系模型带 tools 时要求完整回传，删了会 400。
-     */
-    private fun messagesForProvider(messages: List<JsonElement>, config: AgentConfig): JsonArray {
-        val drop = buildSet {
-            add(AgentAnthropicFormat.NATIVE_KEY)
-            add(AgentToolDeck.DISCOVERY_KEY)
-            add(SYNTHETIC_KEY)
-            if (config.provider == AgentConfig.PROVIDER_OPENAI) add("reasoning_content")
-        }
-        return JsonArray(messages.map { el ->
-            val src = el as? JsonObject ?: return@map el
-            if (src.keys.none { it in drop }) src else JsonObject(src - drop)
-        })
     }
 }

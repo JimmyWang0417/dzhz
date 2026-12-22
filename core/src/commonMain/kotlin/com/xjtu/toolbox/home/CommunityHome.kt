@@ -8,7 +8,7 @@ object CommunityHome {
     const val TTL_MS = 30 * 60 * 1000L
 
     internal fun round(session: GithubSession, owner: String, online: () -> Boolean?) = PublicHomeRound(
-        listOf(HomeFeed(AppRoute.Community, TTL_MS) { load(session) }),
+        listOf(HomeFeed(HomeFeedSpec.COMMUNITY) { load(session) }),
         current = { session.login.value == owner },
         online = online,
     )

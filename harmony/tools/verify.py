@@ -67,6 +67,11 @@ def verify_artwork(hap, info, check_source, expected_artwork=None):
     image = hap.read(icon + ("png" if branded else "svg"))
     if len(image) < 100 or (branded and hap.getinfo(avatar).file_size < 100):
         raise ValueError("empty artwork")
+    # Old downloads may predate the poster asset. All new builds must carry the exact launcher.
+    poster = avatar.rsplit("/", 1)[0] + "/app_icon"
+    if check_source or poster in hap.namelist():
+        if hap.namelist().count(poster) != 1 or hap.read(poster) != image:
+            raise ValueError("report icon differs from the launcher")
     # Download verification also works from a checkout at a different revision.
     if check_source:
         if branded != (os.environ.get("DZHZ_ARTWORK_AUTHORIZED") == "true"):
@@ -85,27 +90,31 @@ def verify_version(app, values):
         raise ValueError("packaged version does not match the build")
 
 
-def verify_phone_libraries(hap, module):
+def verify_phone_libraries(hap, module, abi):
     if module.get("deviceTypes") != ["phone"]:
         raise ValueError("expected a phone-only HAP")
-    prefix = "libs/arm64-v8a/"
+    machines = {"arm64-v8a": 0xB7, "x86_64": 0x3E}
+    if abi not in machines:
+        raise ValueError(f"unsupported phone ABI: {abi}")
+    prefix = f"libs/{abi}/"
     libraries = {name for name in hap.namelist() if name.endswith(".so")}
     required = {"libentry.so", "libkn.so", "libskikobridge.so", "libc++_shared.so"}
     if not {prefix + name for name in required} <= libraries:
-        raise ValueError("missing ARM64 phone libraries")
+        raise ValueError(f"missing {abi} phone libraries")
     for path in libraries:
         if not path.startswith(prefix) or path.count("/") != 2:
             raise ValueError(f"unexpected ABI path: {path}")
         with hap.open(path) as stream:
             header = stream.read(20)
-        # ELF64, little endian, EM_AARCH64. Check vendor libraries too.
-        if header[:6] != b"\x7fELF\x02\x01" or header[18:20] != b"\xb7\x00":
+        # ELF64, little endian, with the requested phone ABI. Check vendor libraries too.
+        machine = int.from_bytes(header[18:20], "little")
+        if header[:6] != b"\x7fELF\x02\x01" or machine != machines[abi]:
             raise ValueError(f"wrong ELF architecture in {path}")
 
 
 def verify(path, abi, native=None, metadata=None):
-    if abi != "arm64-v8a":
-        raise ValueError("Expected arm64-v8a")
+    if abi not in ("arm64-v8a", "x86_64"):
+        raise ValueError("Expected arm64-v8a or x86_64")
     with zipfile.ZipFile(path) as hap:
         if hap.testzip() is not None or len(hap.namelist()) != len(set(hap.namelist())):
             raise ValueError("corrupt or duplicate HAP entries")
@@ -131,7 +140,7 @@ def verify(path, abi, native=None, metadata=None):
         pages = json.loads(hap.read("resources/base/profile/main_pages.json"))
         if "pages/Index" not in pages["src"]:
             raise ValueError("entry page missing")
-        verify_phone_libraries(hap, info["module"])
+        verify_phone_libraries(hap, info["module"], abi)
         actual = identity(hap.read(f"libs/{abi}/libkn.so"))
         if native is not None and actual != identity(Path(native).read_bytes()):
             raise ValueError("packaged libkn.so does not match linked Kotlin binary")
@@ -149,7 +158,7 @@ def verify(path, abi, native=None, metadata=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("hap", type=Path)
-    parser.add_argument("abi", choices=["arm64-v8a"])
+    parser.add_argument("abi", choices=["arm64-v8a", "x86_64"])
     parser.add_argument("native", nargs="?", type=Path)
     parser.add_argument("--metadata", type=Path)
     args = parser.parse_args()

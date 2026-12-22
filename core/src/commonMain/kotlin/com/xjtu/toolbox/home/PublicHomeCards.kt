@@ -11,6 +11,8 @@ import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.XjtuTime
 import com.xjtu.toolbox.util.nowOnCampus
+import com.xjtu.toolbox.util.withXianAreaCode
+import com.xjtu.toolbox.yellowpage.YellowPageData
 import com.xjtu.toolbox.yellowpage.YellowPageSource
 import kotlinx.datetime.LocalDateTime
 
@@ -25,6 +27,18 @@ class PublicHomeCards(
         const val BUS_MS = 10 * 60 * 1000L
         const val CALENDAR_MS = 24 * 60 * 60 * 1000L
         const val YELLOW_PAGE_MS = 7 * CALENDAR_MS
+
+        /** 公开响应和本地缓存共用常用机构顺序与拨号规则。 */
+        internal fun yellowPageLines(data: YellowPageData): List<HomeLine> {
+            val common = listOf("保卫处", "校医院", "教务处", "学生处", "后勤")
+            val picks = common.mapNotNull { name ->
+                data.departments.firstOrNull { name in it.name && it.phoneItems.isNotEmpty() }
+            }.distinct().ifEmpty { data.departments.filter { it.phoneItems.isNotEmpty() }.take(4) }
+            return picks.map { department ->
+                val number = department.phoneItems.first()
+                HomeLine(department.name, "tel:" + department.dialNumber(number), number.withXianAreaCode())
+            }
+        }
     }
 
     suspend fun notices(
@@ -68,7 +82,7 @@ class PublicHomeCards(
 
     suspend fun yellowPage(source: YellowPageSource): HomeStat {
         val data = source.getData()
-        return HomeStat("${data.departments.size} 个机构", "常用校内电话")
+        return HomeStat("${data.departments.size} 个机构", "常用校内电话", yellowPageLines(data))
     }
 
     suspend fun emptyRoom(source: EmptyRoomSource): HomeStat? {

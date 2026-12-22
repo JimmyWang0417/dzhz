@@ -41,7 +41,7 @@ class GradeWatchWorker(context: Context, params: WorkerParameters) : CoroutineWo
 }
 
 object GradeWatchScheduler {
-    private const val UNIQUE = "grade_watch"
+    private val UNIQUE = CampusWatch.GRADES.workName
 
     /**
      * 6 小时一轮、弹性 1 小时：出分是低频事件，晚一两个小时知道无妨，没必要比课表、作业查得更勤；
@@ -56,7 +56,7 @@ object GradeWatchScheduler {
         }
 
         val request = PeriodicWorkRequestBuilder<GradeWatchWorker>(
-            6, TimeUnit.HOURS,
+            CampusWatch.GRADES.intervalHours, TimeUnit.HOURS,
             1, TimeUnit.HOURS,
         )
             .setConstraints(

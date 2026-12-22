@@ -15,6 +15,7 @@ internal class BoundedZip(
     private data class Entry(val offset: Int, val length: Int, val size: Int, val method: Int, val crc: UInt)
     private val entries = linkedMapOf<String, Entry>()
     val names get() = entries.keys.toList()
+    fun size(name: String): Int = entries.getValue(name).size
 
     private fun word(at: Int): Int {
         require(at >= 0 && at <= bytes.size - 2)

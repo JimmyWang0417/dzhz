@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.withFreshSnapshot
 import kotlin.time.Clock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,6 +19,24 @@ class KeyValueScheduleCacheStore(
 
     private val changes = MutableStateFlow(0L)
     val revision = changes.asStateFlow()
+
+    /** Only this adapter's timestamped cache pairs can be dropped from the session store. */
+    fun visitCache(clear: Boolean): Long {
+        val persisted = timetable?.visitCachedEntries(clear) ?: 0L
+        val session = store.withFreshSnapshot {
+            store.keys().filter { it.endsWith(AGE_SUFFIX) }.sumOf { timestamp ->
+                val key = timestamp.removeSuffix(AGE_SUFFIX)
+                val size = store.getString(key)?.encodeToByteArray()?.size?.toLong() ?: 0L
+                if (clear) {
+                    store.remove(key)
+                    store.remove(timestamp)
+                }
+                size
+            }
+        }
+        if (clear) changes.update { it + 1 }
+        return persisted + session
+    }
 
     override fun readJson(key: String, ttlMs: Long): String? {
         val privateStore = privateStorageFor(key)

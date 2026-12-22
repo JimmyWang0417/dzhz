@@ -75,6 +75,13 @@ data class AgentForward(
             }),
         )
 
+        /** 只发送可见对话的宿主把公开链接直接放入可编辑草稿。 */
+        fun webPageQuestion(title: String, url: String, includeLink: Boolean): String {
+            val subject = title.trim().takeUnless { it.isEmpty() || it == url }
+            val link = if (includeLink && subject != null) "\n$url" else ""
+            return "帮我看看这个网页：${subject ?: url}$link"
+        }
+
         /**
          * 内置浏览器当前页。正文是页面上已经显示的文字（WebView 里读的），所以要登录的页面、
          * WebVPN 页面也能看，模型不必自己去开链接。
@@ -85,7 +92,7 @@ data class AgentForward(
         fun webPage(title: String, url: String, pageText: String, needsLogin: Boolean = false): AgentForward {
             val body = compact(pageText)
             return AgentForward(
-                text = "帮我看看这个网页：${title.ifBlank { url }}",
+                text = webPageQuestion(title, url, includeLink = false),
                 label = "网页内容",
                 snapshot = data(buildString {
                     appendLine("网页标题：$title")

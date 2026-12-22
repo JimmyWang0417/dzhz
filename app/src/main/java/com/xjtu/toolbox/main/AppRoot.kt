@@ -187,6 +187,7 @@ private fun AppSessionContent(
     }
     CompositionLocalProvider(
         LocalAppLoginState provides loginState,
+        com.xjtu.toolbox.platform.LocalWindowCornerRadiusPx provides com.xjtu.toolbox.nav.rememberScreenCornerPx(),
         com.xjtu.toolbox.nav.LocalSeamlessOpener provides seamlessOpen,
         com.xjtu.toolbox.nav.LocalOpenAgentSettings provides {
             // 小岱卡未配置提示的跳转（#728）：先挂上「进设置页」的请求，再走小岱；子页上会弹大半屏
@@ -281,6 +282,7 @@ private fun MainHandoffEffect(gateReady: Boolean, router: AppRouter) {
         MainHandoff.pending = null
         when (request) {
             is MainHandoff.Request.Route -> router.open(request.route)
+            is MainHandoff.Request.Seat -> router.openSeat(request.request)
             is MainHandoff.Request.Tab -> router.selectTab(request.tab)
         }
     }

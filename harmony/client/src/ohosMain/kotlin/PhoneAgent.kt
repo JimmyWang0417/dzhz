@@ -6,17 +6,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
+import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.agent.*
 import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.platform.FileStore
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
-import io.ktor.client.request.*
-import io.ktor.client.statement.*
-import io.ktor.http.*
-import io.ktor.utils.io.readLineStrict
-import kotlinx.coroutines.*
-import kotlinx.serialization.json.*
 import kotlin.uuid.Uuid
 
 /** One host per account lifetime, owned by the same navigation entry as its view model. */
@@ -27,24 +23,40 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
     private val conversations = AgentFileSessions(files, newId = { Uuid.random().toString() },
         storedForm = { it.copy(llmHistory = "[]") })
     private val preferences = FileStore() // A null backing path is memory-only.
-    private val shareStore = AgentShareStore(FileStore())
-    private val memory = AgentMemory({ preferences }, null)
-    private var config by mutableStateOf(AgentConfig(
-        voiceInputEnabled = speechSettings.getBoolean("enabled", true),
-        offlineVoice = speechSettings.getBoolean("offline", true),
-        provider = AgentConfig.PROVIDER_OPENAI,
-        apiFormat = AgentConfig.API_CHAT,
-        searchEngine = AgentConfig.SEARCH_OFF,
-    ))
-    private lateinit var session: AgentViewModel
-    private val chat = PhoneChatTransport(::isCurrentAccount, files::imageDataUri) {
-        check(::session.isInitialized)
-        session.messages.toList()
+    private val shareStore by lazy {
+        AgentShareStore(accountId, { FileStore() }) { action ->
+            mobileAccounts.withIdentityLock { if (isCurrentAccount()) action() }
+        }
     }
+    private val memory = AgentMemory({ preferences }, null)
+    private val vault = if (accountId.isBlank() || accountId == DEMO_ACCOUNT_ID) null else SecureAgentConfig()
+    private var vaultReadFailed by mutableStateOf(false)
+    private var saveFailed by mutableStateOf(false)
+    private var config by mutableStateOf(restore())
+
+    private fun restore(): AgentConfig {
+        val saved = try {
+            mobileAccounts.withIdentityLock {
+                if (vault != null && mobileAccounts.ownsSession(epoch, accountId)) vault.load(accountId) else null
+            }
+        } catch (_: Exception) {
+            vaultReadFailed = true
+            null
+        }
+        return (saved ?: AgentConfig()).copy(
+            voiceInputEnabled = speechSettings.getBoolean("enabled", saved?.voiceInputEnabled ?: true),
+            offlineVoice = speechSettings.getBoolean("offline", true),
+            searchEngine = AgentConfig.SEARCH_OFF,
+        )
+    }
+
+    override var academicQueries: AcademicQueries? by mutableStateOf(null)
+    override val visibleChatTransport by lazy { KtorAgentWire(chatClient, ::isCurrentAccount) }
 
     fun isCurrentAccount(): Boolean {
         val live = mobileAccounts.state.value
-        return live.ready && !live.unavailable && AccountContext.switchEpoch == epoch &&
+        return live.ready && !live.unavailable && (vault == null || mobileAccounts.ownsSession(epoch, accountId)) &&
+            AccountContext.switchEpoch == epoch &&
             AccountContext.activeAccountId.orEmpty() == accountId
     }
 
@@ -54,23 +66,37 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
         if (selected.isNotEmpty() && isCurrentAccount()) files.savePhotos(selected, onPicked)
     }
 
-    override val honored get() = if (isCurrentAccount()) setOf(AgentCapability.IMAGE_INPUT, AgentCapability.VOICE_INPUT) else emptySet()
+    override val honored get() = if (isCurrentAccount()) setOf(AgentCapability.IMAGE_INPUT, AgentCapability.VOICE_INPUT, AgentCapability.OPEN_PAGE) else emptySet()
+    override suspend fun readPlanImage(name: String): DecodedPlanImage? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            if (!isCurrentAccount()) return@withContext null
+            val bytes = com.xjtu.toolbox.library.LibraryPlanCache(::appCacheDirectory, ::lastModifiedMillis)
+                .get(name) { null } ?: return@withContext null
+            val size = com.xjtu.toolbox.platform.decodeImageSize(bytes) ?: return@withContext null
+            val bitmap = com.xjtu.toolbox.platform.decodeImage(bytes, size, 1600) ?: return@withContext null
+            if (isCurrentAccount()) DecodedPlanImage(bitmap, size.width) else null
+        }
+
     override fun imageFileExists(path: String) = files.imageExists(path)
     override fun readImageBytes(path: String) = files.imageBytes(path)
     override fun deleteImageFiles(paths: List<String>) = paths.forEach(files::removeImage)
 
-    fun createSession(): AgentViewModel = AgentViewModel(this).also { session = it }
+    override fun imageDataUri(path: String): String? = files.imageDataUri(path)
+    fun createSession(): AgentViewModel = AgentViewModel(this)
 
-    fun receiveSharedText(text: String): Boolean {
-        if (!isCurrentAccount() || shareStore.add(text) == null) return false
-        if (!isCurrentAccount()) return false
-        AgentShareInbox.received()
-        return true
-    }
+    fun receiveSharedText(text: String): Boolean =
+        AgentShareInbox.receive({ shareStore }, text, current = ::isCurrentAccount) && isCurrentAccount()
 
+    override val acceptsSharedImages = false
     override fun sharedMaterials(): AgentShareStore = shareStore
-    override val configHint = "请配置支持 HTTPS 的 Chat Completions 地址、模型和 API Key。密钥仅在本次运行中有效。"
-    override val gapNote = "对话和照片保存在本机。发送时只向所选服务传递对话中可见的文字和你选择的图片。模型配置只在本次运行有效，语音默认在本机离线识别。仅当你选择 DeepSeek 时，松手后才会上传该段录音。识别文字留在草稿里。工具尚未接入。"
+    private val storageHint get() = when {
+        vault == null -> "访客的模型配置仅在本次运行有效。"
+        vaultReadFailed -> "安全库读取失败，旧配置未覆盖。请解锁后重新进入账号。"
+        saveFailed -> "部分设置未保存，请检查存储或解锁后重试。"
+        else -> "模型配置和密钥按账号保存在系统安全库。"
+    }
+    override val configHint get() = "请配置模型和 API Key，自定义地址需使用 HTTPS。$storageHint"
+    override val gapNote get() = "对话和照片保存在本机。发送可见对话和所选图片。${storageHint}语音默认在本机离线识别。仅当你选择 DeepSeek 时，松手后才会上传该段录音。识别文字留在草稿里。${academicQueries?.disclosure ?: "未连接校园查询。"}"
     override fun captureSession(): () -> Boolean = ::isCurrentAccount
     override fun sessions(): AgentSessionPersistence = if (isCurrentAccount()) conversations else AgentSessionPersistence.None
     override fun memory() = memory
@@ -78,26 +104,64 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
     suspend fun noticeLabels(items: List<com.xjtu.toolbox.notification.Notification>, enabled: () -> Boolean): Map<String, String> {
         val selected = config
         fun allowed() = isCurrentAccount() && enabled() && selected.isConfigured && selected == config
-        return com.xjtu.toolbox.notification.NoticeLabelRequest.labels(items, selected.effectiveModel, ::allowed) { body ->
-            if (!allowed()) "" else chat.streamBody(selected, body, onDelta = {}).content
+        return com.xjtu.toolbox.notification.NoticeLabelRequest.labels(items, selected, ::allowed) { body ->
+            if (!allowed()) "" else visibleChatTransport.stream(selected, body, {}, {}).content
         }
     }
 
     override fun loadConfig() = config
     override fun saveConfig(config: AgentConfig) {
         if (!isCurrentAccount()) return
-        if (this.config.voiceInputEnabled != config.voiceInputEnabled)
-            speechSettings.putBoolean("enabled", config.voiceInputEnabled)
-        if (this.config.offlineVoice != config.offlineVoice)
-            speechSettings.putBoolean("offline", config.offlineVoice)
-        this.config = config.copy(
-            apiFormat = AgentConfig.API_CHAT, searchEngine = AgentConfig.SEARCH_OFF,
-            mcpEnabled = false, mcpToken = "", mcpEndpoint = "",
+        val next = config.copy(
+            searchEngine = AgentConfig.SEARCH_OFF,
             keyConfigured = false, searchKeyConfigured = false,
         )
+        mobileAccounts.withIdentityLock {
+            if (!isCurrentAccount()) return@withIdentityLock
+            if (next == this.config && !saveFailed) return@withIdentityLock
+            val speechSaved = try {
+                if (saveFailed || this.config.voiceInputEnabled != next.voiceInputEnabled)
+                    speechSettings.putBoolean("enabled", next.voiceInputEnabled)
+                if (saveFailed || this.config.offlineVoice != next.offlineVoice)
+                    speechSettings.putBoolean("offline", next.offlineVoice)
+                true
+            } catch (_: Exception) {
+                false
+            }
+            val profileSaved = try {
+                check(!vaultReadFailed)
+                vault?.save(accountId, next)
+                true
+            } catch (_: Exception) {
+                false
+            }
+            saveFailed = !speechSaved || !profileSaved
+            if (saveFailed) showBriefMessage(storageHint)
+            this.config = next
+        }
     }
-    override fun transport(): AgentTransport = chat
-    override suspend fun fetchModels(config: AgentConfig) = chat.models(config)
+    override suspend fun fetchModels(config: AgentConfig) = visibleChatTransport.models(config)
+
+    override val supportsMcp get() = accountId.isNotBlank() && accountId != DEMO_ACCOUNT_ID && !vaultReadFailed
+    private fun mcpConfigIsCurrent(expected: AgentConfig? = null): Boolean {
+        if (!supportsMcp || !isCurrentAccount()) return false
+        return try {
+            val saved = mobileAccounts.withIdentityLock {
+                if (!isCurrentAccount()) return@withIdentityLock null
+                vault?.load(accountId)
+            } ?: return false
+            expected == null || (saved.mcpEnabled == expected.mcpEnabled &&
+                saved.mcpEndpoint.trim() == expected.mcpEndpoint.trim() &&
+                saved.mcpToken.trim() == expected.mcpToken.trim())
+        } catch (_: Exception) {
+            false
+        }
+    }
+    override fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools =
+        if (mcpConfigIsCurrent(config)) McpAgentTools(config, confirm, active = { mcpConfigIsCurrent(config) }) else AgentTools.None
+    override suspend fun testMcp(config: AgentConfig): String =
+        if (mcpConfigIsCurrent()) McpAgentTools(config, confirm = { _, _, _ -> false }, active = { mcpConfigIsCurrent() }).testConnection()
+        else "当前账号的安全库不可用，MCP 已停止"
 }
 
 private val chatClient by lazy {
@@ -113,119 +177,3 @@ private val chatClient by lazy {
 
 internal suspend fun transcribeSpeech(apiKey: String, wav: ByteArray): Result<String> =
     chatClient.requestSpeechTranscript(apiKey, wav)
-
-private fun AgentConfig.endpoint(suffix: String): String {
-    if (provider == AgentConfig.PROVIDER_CUSTOM) require(baseUrl.isNotBlank()) { "请填写自定义服务地址" }
-    val base = effectiveBaseUrl.trim().trimEnd('/').removeSuffix("/chat/completions")
-    require(base.startsWith("https://") && base.none { it.isWhitespace() || it in "@?#\\" }) {
-        "请填写 HTTPS 服务地址，不要附带密钥、参数或片段"
-    }
-    val parsed = Url(base)
-    require(parsed.protocol == URLProtocol.HTTPS && parsed.host.isNotBlank()) { "服务地址无效" }
-    require(apiKey.isNotBlank() && apiKey.none { it.isISOControl() }) { "请核对 API Key" }
-    if (provider == AgentConfig.PROVIDER_CUSTOM) require(model.isNotBlank() || suffix == "models") { "请先填写模型名称" }
-    return "$base/$suffix"
-}
-
-private fun HttpResponse.requireSuccess() {
-    if (!status.isSuccess()) error(when (status.value) {
-        401, 403 -> "服务拒绝访问，请核对 API Key 与模型权限"
-        429 -> "请求过于频繁或服务额度不足"
-        in 300..399 -> "服务返回重定向，请直接填写最终 HTTPS 地址"
-        else -> "模型服务返回 HTTP ${status.value}，请检查地址和模型名称"
-    })
-}
-
-private class PhoneChatTransport(
-    private val current: () -> Boolean,
-    private val resolveImage: (String) -> String?,
-    private val visible: () -> List<ChatMessage>,
-) : AgentTransport {
-    private fun requireCurrent() {
-        if (!current()) throw CancellationException("账号已切换")
-    }
-
-    suspend fun models(config: AgentConfig): List<String> {
-        requireCurrent()
-        val endpoint = config.endpoint("models")
-        return chatClient.prepareGet(endpoint) {
-            bearerAuth(config.apiKey.trim())
-        }.execute { response ->
-            response.requireSuccess()
-            val root = Json.parseToJsonElement(response.bodyAsText()).jsonObject
-            requireCurrent()
-            root.getValue("data").jsonArray.mapNotNull {
-                (it.jsonObject["id"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
-            }.distinct().sorted()
-        }
-    }
-
-    override suspend fun stream(
-        config: AgentConfig,
-        reqBody: JsonObject,
-        onDelta: suspend (String) -> Unit,
-        onReasoningDelta: suspend (String) -> Unit,
-    ): AgentStreamResult {
-        requireCurrent()
-        // Only visible chat bubbles qualify. The runner's request may contain hidden campus context.
-        val history = withContext(Dispatchers.Main) {
-            AgentVision.visibleChatHistory(visible(), AgentVision.supportsVision(config))
-        }
-        require((history.lastOrNull() as? JsonObject)?.get("role") == JsonPrimitive("user")) { "请重新输入问题" }
-        val wire = withContext(Dispatchers.Default) {
-            AgentVision.forWire(history) { path -> requireCurrent(); resolveImage(path) }
-        }
-        val payload = buildJsonObject {
-            put("model", config.effectiveModel)
-            put("stream", true)
-            put("messages", JsonArray(wire))
-        }
-        requireCurrent()
-        return streamBody(config, payload.toString(), onDelta)
-    }
-
-    // The caller supplies either visible chat bubbles or the restricted notification payload.
-    suspend fun streamBody(config: AgentConfig, body: String, onDelta: suspend (String) -> Unit): AgentStreamResult {
-        val endpoint = config.endpoint("chat/completions")
-        requireCurrent()
-        return chatClient.preparePost(endpoint) {
-            bearerAuth(config.apiKey.trim())
-            contentType(ContentType.Application.Json)
-            accept(ContentType.Text.EventStream)
-            setBody(body)
-        }.execute { response ->
-            response.requireSuccess()
-            val output = StringBuilder()
-            var tokens: Long? = null
-            var finish = ""
-            var done = false
-            val channel = response.bodyAsChannel()
-            while (true) {
-                requireCurrent()
-                val line = channel.readLineStrict(1_048_576L) ?: break
-                if (!line.startsWith("data:")) continue
-                val data = line.substringAfter(':').trim()
-                if (data == "[DONE]") { done = true; break }
-                if (data.isEmpty()) continue
-                val event = Json.parseToJsonElement(data).jsonObject
-                if (event["error"] != null) error("模型服务中断，请核对模型和接口设置")
-                val usage = event["usage"] as? JsonObject
-                tokens = (usage?.get("total_tokens") as? JsonPrimitive)?.longOrNull ?: tokens
-                val choice = (event["choices"] as? JsonArray)?.firstOrNull() as? JsonObject ?: continue
-                val delta = choice["delta"] as? JsonObject
-                val fragment = (delta?.get("content") as? JsonPrimitive)?.contentOrNull.orEmpty()
-                finish = (choice["finish_reason"] as? JsonPrimitive)?.contentOrNull ?: finish
-                if (fragment.isNotEmpty()) {
-                    check(output.length + fragment.length <= 4_000_000) { "单次回复过长" }
-                    output.append(fragment)
-                    withContext(Dispatchers.Main) { requireCurrent(); onDelta(fragment) }
-                }
-            }
-            check(output.isNotEmpty()) { "没有收到正文，请检查服务是否支持 Chat Completions 流式输出" }
-            // This host only resends visible user turns. It never auto-submits an
-            // invisible continuation prompt or executes server-suggested tools.
-            val reason = if (done || finish.isNotEmpty()) "stop" else "aborted"
-            AgentStreamResult(output.toString(), "", emptyList(), reason, tokens)
-        }
-    }
-}

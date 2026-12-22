@@ -27,14 +27,14 @@ class CouponLogin(
 
     companion object {
         private const val ORG_REDIRECT =
-            "https://org.xjtu.edu.cn/openplatform/oauth/authorizesw?redirect_uri=base64aHR0cHM6Ly9lZ2MueGp0dS5lZHUuY24vcGFnZS9jYXMvcmVjZWl2ZUNhcy5odG1sP3ZlcnNpb249U0FGVF9WRVJTSU9O"
+            "${CampusOAuth.SW_URL}?redirect_uri=base64aHR0cHM6Ly9lZ2MueGp0dS5lZHUuY24vcGFnZS9jYXMvcmVjZWl2ZUNhcy5odG1sP3ZlcnNpb249U0FGVF9WRVJTSU9O"
 
         internal fun isAuthFailureBody(body: String): Boolean =
             """"code"\s*:\s*401""".toRegex().containsMatchIn(body) ||
                 body.contains("登录过期") || body.contains("未登录")
 
         fun buildCouponOAuthUrl(): String {
-            return "https://login.xjtu.edu.cn/cas/oauth2.0/authorize" +
+            return CasEndpoint.AUTHORIZE.url +
                 "?response_type=code" +
                 "&client_id=1596" +
                 "&redirect_uri=${encodeUrlComponent(ORG_REDIRECT)}" +
@@ -62,8 +62,7 @@ class CouponLogin(
             COUPON_TAG,
             "exchangeCodeForToken: start userType=${params.userType.isNotBlank()} employeeNo=${params.employeeNo.isNotBlank()}"
         )
-        val url = "${CouponProtocol.BASE_URL}/sso/login?code=${encodeUrlComponent(params.code)}" +
-            "&userType=${encodeUrlComponent(params.userType)}&employeeNo=${encodeUrlComponent(params.employeeNo)}"
+        val url = CouponProtocol.tokenUrl(params.code, params.userType, params.employeeNo)
         val request = CasRequest(
             url,
             CouponProtocol.headers + ("Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8"),

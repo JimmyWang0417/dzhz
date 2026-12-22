@@ -16,33 +16,35 @@ class AgentConfigStore(
     private val suffixOf: () -> String = AccountContext::safeSuffix,
 ) {
 
-    private val plain: KeyValueStore
-        get() = plainStoreOf(STORE + suffixOf())
-
-    private val secure: KeyValueStore
-        get() = secureStoreOf(suffixOf())
-
-    fun load(): AgentConfig = AgentConfig(
-        provider = plain.getString("provider") ?: AgentConfig.PROVIDER_DEEPSEEK,
-        apiKey = secure.getString("api_key") ?: "",
-        persona = plain.getString("persona").orEmpty(),
-        model = plain.getString("model") ?: "",
-        baseUrl = plain.getString("base_url") ?: "",
-        assistantName = loadAssistantName(plain),
-        searchEngine = normalizeSearchEngine(plain.getString("search_engine")),
-        searchApiKey = secure.getString("search_api_key").orEmpty(),
-        thinkingEnabled = plain.getBoolean("thinking_enabled", true),
-        reasoningEffort = normalizeReasoningEffort(plain.getString("reasoning_effort")),
-        showReasoning = plain.getBoolean("show_reasoning", true),
-        mcpEnabled = plain.getBoolean("mcp_enabled", false),
-        mcpEndpoint = plain.getString("mcp_endpoint").orEmpty(),
-        mcpToken = secure.getString("mcp_token").orEmpty(),
-        apiFormat = plain.getString("api_format")?.takeIf { it in AgentConfig.API_FORMATS }.orEmpty(),
-        voiceInputEnabled = plain.getBoolean("voice_input", true),
-    )
+    // 打开普通配置时可能发生切号。每次操作只取一次后缀，避免把服务地址和别人的密钥拼在一起。
+    fun load(): AgentConfig {
+        val suffix = suffixOf()
+        val plain = plainStoreOf(STORE + suffix)
+        val secure = secureStoreOf(suffix)
+        return AgentConfig(
+            provider = plain.getString("provider") ?: AgentConfig.PROVIDER_DEEPSEEK,
+            apiKey = secure.getString("api_key") ?: "",
+            persona = plain.getString("persona").orEmpty(),
+            model = plain.getString("model") ?: "",
+            baseUrl = plain.getString("base_url") ?: "",
+            assistantName = loadAssistantName(plain),
+            searchEngine = normalizeSearchEngine(plain.getString("search_engine")),
+            searchApiKey = secure.getString("search_api_key").orEmpty(),
+            thinkingEnabled = plain.getBoolean("thinking_enabled", true),
+            reasoningEffort = normalizeReasoningEffort(plain.getString("reasoning_effort")),
+            showReasoning = plain.getBoolean("show_reasoning", true),
+            mcpEnabled = plain.getBoolean("mcp_enabled", false),
+            mcpEndpoint = plain.getString("mcp_endpoint").orEmpty(),
+            mcpToken = secure.getString("mcp_token").orEmpty(),
+            apiFormat = plain.getString("api_format")?.takeIf { it in AgentConfig.API_FORMATS }.orEmpty(),
+            voiceInputEnabled = plain.getBoolean("voice_input", true),
+        )
+    }
 
     fun save(config: AgentConfig) {
-        val p = plain
+        val suffix = suffixOf()
+        val p = plainStoreOf(STORE + suffix)
+        val secure = secureStoreOf(suffix)
         p.putString("provider", config.provider)
         p.putString("model", config.model)
         p.putString("persona", config.persona)

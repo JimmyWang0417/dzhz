@@ -1,9 +1,52 @@
 package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.util.formatTwoDigits
+import com.xjtu.toolbox.util.safeDocumentName
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
+
+/** 仅节假日读取可以回退；取消、切号和分享失败都不能触发第二次分享。 */
+internal suspend fun shareScheduleIcs(
+    host: ScheduleHost,
+    courses: List<CourseItem>,
+    start: LocalDate,
+    term: String,
+    current: () -> Boolean,
+    warn: (String) -> Unit,
+) {
+    currentCoroutineContext().ensureActive()
+    if (!current()) return
+    val cache = host.cache(host.login.accountId.ifEmpty { null })
+    val holidays = withContext(host.io) {
+        if (host.isOnline()) {
+            try {
+                return@withContext host.holidays.refresh(cache).keys
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                currentCoroutineContext().ensureActive()
+            }
+        }
+        try {
+            host.holidays.peekCached(cache).keys
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            emptySet()
+        }
+    }
+    if (!current()) return
+    val ics = withContext(host.io) { ScheduleExport.generateIcs(courses, start, term, holidays) }
+    currentCoroutineContext().ensureActive()
+    if (!current()) return
+    if (holidays.isEmpty()) warn("没有可用的节假日数据，按当前课表导出")
+    host.shareFile(ics, safeDocumentName("${term}_日程.ics"), "text/calendar", current)
+}
 
 /** ICS 日历文件的文本生成（纯逻辑，不落盘、不分享）。 */
 object ScheduleExport {
@@ -30,7 +73,7 @@ object ScheduleExport {
         sb.appendLine("VERSION:2.0")
         sb.appendLine("PRODID:-//XJTUToolBox//Schedule//CN")
         sb.appendLine("CALSCALE:GREGORIAN")
-        sb.appendLine("X-WR-CALNAME:$termName 日程")
+        sb.appendLine("X-WR-CALNAME:${escapeIcs(termName)} 日程")
         sb.appendLine("X-WR-TIMEZONE:Asia/Shanghai")
 
         // 嵌入时区定义
@@ -66,16 +109,17 @@ object ScheduleExport {
                 sb.appendLine("SUMMARY:${escapeIcs(course.courseName)}")
                 sb.appendLine("LOCATION:${escapeIcs(course.location)}")
                 val desc = listOfNotNull(
-                    "教师: ${course.teacher}",
+                    course.teacher.takeIf { it.isNotBlank() }?.let { "教师: $it" },
                     course.courseType.takeIf { it.isNotEmpty() }?.let { "类型: $it" },
-                    "节次: 第${course.startSection}-${course.endSection}节",
+                    if (course.isAgenda) null else "节次: 第${course.startSection}-${course.endSection}节",
                     "周次: 第${week}周",
                 ).joinToString("\n")
                 sb.appendLine("DESCRIPTION:${escapeIcs(desc)}")
-                // 上课前 15 分钟提醒
+                // 课程和自建日程都提前 15 分钟提醒
                 sb.appendLine("BEGIN:VALARM")
                 sb.appendLine("ACTION:DISPLAY")
-                sb.appendLine("DESCRIPTION:${escapeIcs(course.courseName)} 即将上课")
+                val reminder = if (course.isAgenda) "即将开始" else "即将上课"
+                sb.appendLine("DESCRIPTION:${escapeIcs(course.courseName)} $reminder")
                 sb.appendLine("TRIGGER:-PT15M")
                 sb.appendLine("END:VALARM")
                 sb.appendLine("END:VEVENT")
@@ -110,5 +154,5 @@ object ScheduleExport {
     }
 
     private fun escapeIcs(text: String): String =
-        text.replace("\\", "\\\\").replace(",", "\\,").replace(";", "\\;").replace("\n", "\\n")
+        text.replace("\r\n", "\n").replace('\r', '\n').replace("\\", "\\\\").replace(",", "\\,").replace(";", "\\;").replace("\n", "\\n")
 }

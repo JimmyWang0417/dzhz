@@ -41,24 +41,36 @@ async function writeBytesAndClose(file: fs.File, bytes: Uint8Array): Promise<voi
   }
 }
 
-async function shareIcs(context: common.UIAbilityContext, text: string, name: string): Promise<string> {
+async function shareIcs(context: common.UIAbilityContext, text: string, name: string,
+  active: () => boolean, ready: () => Promise<boolean>): Promise<string> {
+  if (!active()) return ''
   if (documentName(name) !== name) throw new Error('文件名无效')
   let dir = ''
+  let path = ''
+  let presented = false
   try {
     dir = await fs.mkdtemp(context.cacheDir + '/share-ics-XXXXXX')
-    const path = dir + '/' + name
+    if (!active()) return ''
+    path = dir + '/' + name
     const bytes = util.TextEncoder.create().encodeInto(text)
     const file = await fs.open(path, fs.OpenMode.WRITE_ONLY | fs.OpenMode.CREATE)
     await writeBytesAndClose(file, bytes)
+    // Drain pending cancellations and account resets before showing a private timetable.
+    if (!active() || !await ready() || !active()) return ''
     const data = new systemShare.SharedData({ utd: 'general.ics', uri: fileUri.getUriFromPath(path) })
     await new systemShare.ShareController(data).show(context, {})
-    // The receiver may read the URI after the panel closes. Keep the cached file.
-    return ''
+    presented = true
+    return 'shown'
   } catch (_) {
-    if (dir) {
-      try { await fs.rmdir(dir) } catch (_) { /* Cleanup is best effort. */ }
-    }
     throw new Error('文件分享失败')
+  } finally {
+    // The receiver may still read the URI after a successful handoff.
+    if (!presented && dir) {
+      if (path) {
+        try { await fs.unlink(path) } catch (_) {}
+      }
+      try { await fs.rmdir(dir) } catch (_) {}
+    }
   }
 }
 
@@ -300,7 +312,7 @@ export async function fileOperation(context: common.UIAbilityContext, op: string
     case 'save':
       return saveText(context, value, body ?? '')
     case 'shareIcs':
-      return shareIcs(context, value, body ?? '')
+      return shareIcs(context, value, body ?? '', active, ready)
     case 'pickArchive':
       return pickArchive(context, value, Number(body), active, ready)
     case 'pickText':

@@ -77,7 +77,7 @@ class BusAgentToolsTest {
 
     @Test fun badDateAndNetworkFailureAreReported() = runTest {
         assertTrue(tools(Fake(runs)).execute("get_campus_bus", """{"date":"下周"}""").startsWith("error: bad_format"))
-        assertTrue(tools(Fake(runs, fail = true)).execute("get_campus_bus", "{}").startsWith("error: failed"))
+        assertEquals(ToolReply.failed("get_campus_bus", null), tools(Fake(runs, fail = true)).execute("get_campus_bus", "{}"))
     }
 
     @Test fun emptyResultDistinguishesAllDeparted() = runTest {
