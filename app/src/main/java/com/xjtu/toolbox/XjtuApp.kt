@@ -2,6 +2,7 @@ package com.xjtu.toolbox
 
 import android.app.Application
 import android.content.Context
+import com.xjtu.toolbox.account.restoreIfNeeded
 import com.xjtu.toolbox.auth.CampusProbe
 import com.xjtu.toolbox.auth.init
 import com.xjtu.toolbox.error.CrashReporter
@@ -142,6 +143,8 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         // 顺带预热了 SecurePrefs 的缓存，首帧里界面再取账号时直接命中。
         applicationScope.launch {
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.refresh(this@XjtuApp)
+            com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
+            com.xjtu.toolbox.notification.LibraryCountdownNotifier.syncFromStore(this@XjtuApp)
             com.xjtu.toolbox.notification.NoticeWatchScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.notification.ScheduleWatchScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.notification.LmsDeadlineScheduler.apply(this@XjtuApp)

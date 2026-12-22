@@ -295,6 +295,8 @@ private fun SeatPlanView(
     statusFade: Float = 1f,
     /** 刷新后状态变了的座位，逐个过渡（见 [SeatStatusChanges]）。 */
     changes: SeatStatusChanges? = null,
+    /** 当前区域内「我的座位」座号：优先级低于选中态，高于普通状态。 */
+    mySeatId: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -368,6 +370,7 @@ private fun SeatPlanView(
             drawRedrawnPlan(
                 scene, transform, palette, icons, measurer, selectedSeatId, favorites, heat?.picks.orEmpty(), statusFade,
                 changes = changes?.changed.orEmpty(), changeT = changes?.progress?.value ?: 1f,
+                mySeatId = mySeatId,
             )
             return@Canvas
         }
@@ -375,7 +378,7 @@ private fun SeatPlanView(
         val s = transform.scaleNow
         withTransform({ transform.applyTo(this) }) {
             drawPlanBitmap(images, dim)
-            drawBitmapSeatStates(layout, images, dim, favorites, favColor, s)
+            drawBitmapSeatStates(layout, images, dim, favorites, favColor, s, mySeatId, selectedSeatId, palette)
             if (heat != null) drawBitmapHeat(layout, heat, primary, measurer, s)
             layout.seats.firstOrNull { it.seatId == selectedSeatId }?.let { seat ->
                 val pad = 2.dp.toPx() / s
@@ -418,11 +421,35 @@ private fun DrawScope.drawPlanBitmap(images: PlanImages, dim: ColorFilter?) {
 }
 
 private fun DrawScope.drawBitmapSeatStates(
-    layout: SeatLayout, images: PlanImages, dim: ColorFilter?, favorites: Set<String>, favColor: Color, s: Float,
+    layout: SeatLayout,
+    images: PlanImages,
+    dim: ColorFilter?,
+    favorites: Set<String>,
+    favColor: Color,
+    s: Float,
+    mySeatId: String?,
+    selectedSeatId: String?,
+    palette: PlanPalette,
 ) {
     for (seat in layout.seats) {
         val topLeft = Offset(seat.left, seat.top)
         val size = Size(seat.width, seat.height)
+        val isMine = seat.seatId == mySeatId && seat.seatId != selectedSeatId
+        if (isMine) {
+            drawRect(palette.mineFill.copy(alpha = 0.7f), topLeft, size)
+            when (seat.status) {
+                PlanSeat.BOOKED -> drawRect(palette.booked, topLeft, size, style = Stroke(2.dp.toPx() / s))
+                PlanSeat.LEAVE -> drawRect(
+                    palette.booked, topLeft, size,
+                    style = Stroke(
+                        2.dp.toPx() / s,
+                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx() / s, 3.dp.toPx() / s)),
+                    ),
+                )
+            }
+            if (seat.seatId in favorites) drawRect(favColor, topLeft, size, style = Stroke(2.dp.toPx() / s))
+            continue
+        }
         if (seat.available) {
             // 底图上空座本来就是绿色，不再叠色；收藏的空座描一圈，好在一片绿里找到它
             if (seat.seatId in favorites) drawRect(favColor, topLeft, size, style = Stroke(2.dp.toPx() / s))
@@ -581,6 +608,8 @@ fun SeatPlanPanel(
     statusFresh: Boolean = true,
     /** 状态成功落地一次加一（见 LibraryViewModel.statusVersion）：数据一模一样也知道刷新回来了。 */
     statusVersion: Int = 0,
+    /** 当前区域内「我的座位」座号（仅在本校区本区域匹配时传入）。 */
+    mySeatId: String? = null,
     dock: @Composable (PlanDockContext) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -679,6 +708,7 @@ fun SeatPlanPanel(
                     onRotated = { ui.manualTurns.value = it },
                     statusFade = statusFade,
                     changes = statusChanges,
+                    mySeatId = mySeatId,
                     // 原图和重绘图四周都用同一种底色，和页面接上；每进一个区域整张图淡入一次
                     modifier = Modifier.fillMaxSize().background(palette.outside).graphicsLayer { alpha = appear.value },
                 )
@@ -686,6 +716,7 @@ fun SeatPlanPanel(
                     if (scene != null) PlanLegend(
                         palette,
                         Modifier.onSizeChanged { applyInsets(top = it.height) }.padding(10.dp),
+                        showMine = mySeatId != null,
                     )
                     // 放大后左上角给一张缩略图：框出正在看的那块，转着看时框跟着转。
                     // 只在地图动的时候出现，停手 2 秒淡掉（像地图 App 的指南针），碰一下地图就回来，点它复位

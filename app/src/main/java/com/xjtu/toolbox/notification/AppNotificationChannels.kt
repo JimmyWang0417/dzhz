@@ -33,6 +33,9 @@ object AppNotificationChannels {
     /** 动态课程与日程：静默持续展示，独立渠道可随时关闭。 */
     const val CHANNEL_DYNAMIC_SCHEDULE = "dynamic_schedule"
 
+    /** 图书馆座位倒计时：静默持续展示，独立开关与独立渠道。 */
+    const val CHANNEL_LIBRARY_COUNTDOWN = "library_countdown"
+
     /** 小岱生成中：前台服务必须带的那条通知，静默。 */
     const val CHANNEL_AGENT = "agent_generation"
 
@@ -70,6 +73,17 @@ object AppNotificationChannels {
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_DYNAMIC_SCHEDULE, "动态课程与日程", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "今日正在进行或接下来的课程、日程与倒计时"
+                setShowBadge(false)
+                enableVibration(false)
+                enableLights(false)
+                setSound(null, null)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
+            }
+        )
+
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_LIBRARY_COUNTDOWN, "图书馆座位倒计时", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "图书馆待签到或暂离期间的静默倒计时"
                 setShowBadge(false)
                 enableVibration(false)
                 enableLights(false)

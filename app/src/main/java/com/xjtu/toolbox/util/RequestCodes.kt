@@ -53,6 +53,8 @@ object RequestCodes {
     /** 学期总结提醒（学期结束 / 成绩出齐），点开去学期总结。 */
     const val REMINDER_TERM_REPORT = 2115
     const val REMINDER_YEAR_REPORT = 2116
+    /** 图书馆座位倒计时静默通知，点开去图书馆页。 */
+    const val LIBRARY_COUNTDOWN = 2117
     /** 学堂消息按组加下标，预留 2120–2129。PendingIntent 不比较 extras，复用会覆盖别组的跳转。 */
     const val REMINDER_LMS_MESSAGE = 2120
 

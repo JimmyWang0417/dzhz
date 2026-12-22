@@ -256,6 +256,28 @@ object HomeStats {
             // 各功能页推送的摘要（主要来源）
             PUSHED_KEYS.forEach { k -> readPushed(cache, k)?.let { out[k] = it } }
 
+            // ── 图书馆：用本机真实锚点实时计算待签到 / 暂离倒计时，外部操作仅显示「上次查到 HH:mm」 ──
+            runCatching {
+                val fact = com.xjtu.toolbox.library.LibrarySeatStore.load(context)?.takeIf { it.active }
+                    ?: return@runCatching
+                val timer = com.xjtu.toolbox.library.LibrarySeatStore.loadTimer(context)
+                    ?.takeIf { it.seatId == fact.seat }
+                val detail = when {
+                    timer != null -> {
+                        val countdown = com.xjtu.toolbox.library.LibraryCountdownRules.summaryText(
+                            timer,
+                            System.currentTimeMillis(),
+                        )
+                        listOfNotNull(fact.area.takeIf { it.isNotBlank() }, countdown).joinToString(" · ")
+                    }
+                    else -> listOfNotNull(
+                        fact.area.takeIf { it.isNotBlank() },
+                        fact.status.takeIf { it.isNotBlank() },
+                    ).joinToString(" · ").ifBlank { null }
+                }
+                out[AppRoute.Library.id] = HomeStat(fact.seat, detail)
+            }
+
             // ── 校园卡：余额 + 最近一笔消费 ──
             runCatching {
                 com.xjtu.toolbox.card.CampusCardCache.load(context)

@@ -41,25 +41,114 @@ data class LibrarySeatFact(
  */
 object LibrarySeatStore {
     private const val PREFS = "library_seat_fact"
+    private const val KEY_TIMER_SEAT = "timer_seat"
+    private const val KEY_TIMER_AREA = "timer_area"
+    private const val KEY_TIMER_KIND = "timer_kind"
+    private const val KEY_TIMER_DEADLINE = "timer_deadline"
+    private const val KEY_TIMER_OBSERVED = "timer_observed"
+    private const val KEY_TIMER_LOCAL_AT = "timer_local_at"
 
-    private fun prefs(context: Context) =
-        context.getSharedPreferences("$PREFS${AccountContext.safeSuffix()}", Context.MODE_PRIVATE)
+    private fun prefs(context: Context, suffix: String = AccountContext.safeSuffix()) =
+        context.getSharedPreferences("$PREFS$suffix", Context.MODE_PRIVATE)
 
-    fun save(context: Context, booking: MyBookingInfo?, now: Long = System.currentTimeMillis()) {
+    @Synchronized
+    fun save(
+        context: Context,
+        booking: MyBookingInfo?,
+        now: Long = System.currentTimeMillis(),
+        fetchedAtMs: Long = now,
+    ) {
         val seat = booking?.seatId?.takeIf { it.isNotBlank() }
         val p = prefs(context)
+        val localActionAt = p.getLong(KEY_TIMER_LOCAL_AT, 0L)
+        val superseded = fetchedAtMs < localActionAt
         if (seat == null) {
+            if (superseded) {
+                // 这份「无预约」是更早发起的后台观察，不能抹掉刚在前台建立的新锚点。
+                return
+            }
             // 没有预约（或刚签到失败被学校撤了）：整份作废，别让卡片显示一个不存在的座
             p.edit().clear().apply()
             return
         }
-        p.edit()
+        val editor = p.edit()
             .putString("seat", seat)
             .putString("area", booking.area.orEmpty())
             .putString("status", booking.statusText.orEmpty())
             .putString("actions", booking.actionUrls.keys.joinToString("\u0001"))
             .putLong("at", now)
-            .apply()
+        if (!superseded) {
+            val reconciled = LibraryCountdownRules.reconcile(booking, loadTimer(context), now)
+            writeTimer(editor, reconciled)
+        }
+        editor.apply()
+    }
+
+    /** 持久化或清除本账号的倒计时锚点，供图书馆页、首页概览与通知栏共享。 */
+    @Synchronized
+    fun saveTimer(
+        context: Context,
+        timer: LibraryBookingTimer?,
+        suffix: String = AccountContext.safeSuffix(),
+        fromLocalAction: Boolean = false,
+        actionAtMs: Long = System.currentTimeMillis(),
+    ) {
+        val editor = prefs(context, suffix).edit()
+        writeTimer(editor, timer)
+        if (fromLocalAction) {
+            editor.putLong(KEY_TIMER_LOCAL_AT, actionAtMs)
+        }
+        editor.apply()
+    }
+
+    /** 仅当后台观察时间不早于最新前台本地操作时才清除计时器；返回是否实际清除了计时器。 */
+    @Synchronized
+    fun clearTimerIfNotSuperseded(
+        context: Context,
+        suffix: String = AccountContext.safeSuffix(),
+        fetchedAtMs: Long,
+    ): Boolean {
+        val p = prefs(context, suffix)
+        val localActionAt = p.getLong(KEY_TIMER_LOCAL_AT, 0L)
+        if (fetchedAtMs < localActionAt) return false
+        val editor = p.edit()
+        writeTimer(editor, null)
+        editor.apply()
+        return true
+    }
+
+    @Synchronized
+    fun loadTimer(context: Context, suffix: String = AccountContext.safeSuffix()): LibraryBookingTimer? {
+        val p = prefs(context, suffix)
+        val seat = p.getString(KEY_TIMER_SEAT, null)?.takeIf { it.isNotBlank() } ?: return null
+        val kindName = p.getString(KEY_TIMER_KIND, null) ?: return null
+        val kind = runCatching { LibraryCountdownKind.valueOf(kindName) }.getOrNull() ?: return null
+        val observed = p.getLong(KEY_TIMER_OBSERVED, 0L)
+        if (observed <= 0L) return null
+        val deadline = p.getLong(KEY_TIMER_DEADLINE, -1L).takeIf { it > 0L }
+        return LibraryBookingTimer(
+            seatId = seat,
+            area = p.getString(KEY_TIMER_AREA, null)?.takeIf { it.isNotBlank() },
+            kind = kind,
+            deadlineEpochMs = deadline,
+            observedAtEpochMs = observed,
+        )
+    }
+
+    private fun writeTimer(editor: android.content.SharedPreferences.Editor, timer: LibraryBookingTimer?) {
+        if (timer == null) {
+            editor.remove(KEY_TIMER_SEAT)
+                .remove(KEY_TIMER_AREA)
+                .remove(KEY_TIMER_KIND)
+                .remove(KEY_TIMER_DEADLINE)
+                .remove(KEY_TIMER_OBSERVED)
+        } else {
+            editor.putString(KEY_TIMER_SEAT, timer.seatId)
+                .putString(KEY_TIMER_AREA, timer.area.orEmpty())
+                .putString(KEY_TIMER_KIND, timer.kind.name)
+                .putLong(KEY_TIMER_DEADLINE, timer.deadlineEpochMs ?: -1L)
+                .putLong(KEY_TIMER_OBSERVED, timer.observedAtEpochMs)
+        }
     }
 
     /** 拿不到（没约过座 / 换过账号 / 清过数据）返回 null——卡片那一档就不画，不显示占位符。 */

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.EventNote
+import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,6 +26,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.xjtu.toolbox.notification.DynamicScheduleScheduler
 import com.xjtu.toolbox.notification.DynamicScheduleNotifier
+import com.xjtu.toolbox.notification.LibraryCountdownNotifier
 import com.xjtu.toolbox.notification.AutoDndScheduler
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -40,23 +42,37 @@ internal fun DynamicSchedulePreference() {
     var enabled by remember { mutableStateOf(DynamicScheduleScheduler.isEnabled(context)) }
     var exact by remember { mutableStateOf(DynamicScheduleScheduler.canScheduleExactly(context)) }
     var canPost by remember { mutableStateOf(DynamicScheduleNotifier.canPost(context)) }
+    var libraryCountdownOn by remember { mutableStateOf(LibraryCountdownNotifier.isEnabled(context)) }
+    var libraryCanPost by remember { mutableStateOf(LibraryCountdownNotifier.canPost(context)) }
     var dndOn by remember { mutableStateOf(AutoDndScheduler.isEnabled(context)) }
     var dndGranted by remember { mutableStateOf(AutoDndScheduler.hasAccess(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         exact = DynamicScheduleScheduler.canScheduleExactly(context)
         canPost = DynamicScheduleNotifier.canPost(context)
+        libraryCountdownOn = LibraryCountdownNotifier.isEnabled(context)
+        libraryCanPost = LibraryCountdownNotifier.canPost(context)
         dndOn = AutoDndScheduler.isEnabled(context)
         dndGranted = AutoDndScheduler.hasAccess(context)
         DynamicScheduleScheduler.requestRefresh(context)
+        LibraryCountdownNotifier.syncFromStore(context)
     }
     fun commit(value: Boolean) {
         enabled = value
         DynamicScheduleScheduler.setEnabled(context, value)
     }
+    fun commitLibraryCountdown(value: Boolean) {
+        libraryCountdownOn = value
+        LibraryCountdownNotifier.setEnabled(context, value)
+    }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         canPost = DynamicScheduleNotifier.canPost(context)
         if (granted) commit(true)
         else com.xjtu.toolbox.platform.showBriefMessage("未授予通知权限，动态通知未开启")
+    }
+    val libraryPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        libraryCanPost = LibraryCountdownNotifier.canPost(context)
+        if (granted) commitLibraryCountdown(true)
+        else com.xjtu.toolbox.platform.showBriefMessage("未授予通知权限，图书馆倒计时通知未开启")
     }
     fun openSettings(intent: Intent) {
         if (runCatching { context.startActivity(intent) }.isFailure) {
@@ -74,6 +90,17 @@ internal fun DynamicSchedulePreference() {
                     if (on && !canPost) {
                         permission.launch(Manifest.permission.POST_NOTIFICATIONS)
                     } else commit(on)
+                },
+            )
+            SwitchPreference(
+                title = "图书馆座位倒计时通知",
+                summary = "待签到或暂离期间，在通知栏常驻显示静默倒计时",
+                checked = libraryCountdownOn,
+                startAction = { SettingsIcon(Icons.Default.EventSeat, SettingsColors.Orange) },
+                onCheckedChange = { on ->
+                    if (on && !libraryCanPost) {
+                        libraryPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else commitLibraryCountdown(on)
                 },
             )
             if (enabled) {

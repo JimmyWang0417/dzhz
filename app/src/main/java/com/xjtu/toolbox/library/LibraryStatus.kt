@@ -9,6 +9,7 @@ import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.notification.AutoDndScheduler
 import com.xjtu.toolbox.notification.DynamicScheduleScheduler
 import com.xjtu.toolbox.notification.LibraryArrivalWatch
+import com.xjtu.toolbox.notification.LibraryCountdownNotifier
 import com.xjtu.toolbox.notification.LibraryReminderScheduler
 import kotlinx.coroutines.Job
 
@@ -43,6 +44,7 @@ object LibraryStatus {
         booking: MyBookingInfo?,
         account: String? = AccountContext.activeAccountId,
         bookedAtDesk: Boolean = false,
+        fetchedAtMs: Long = System.currentTimeMillis(),
     ) {
         LibraryReminderScheduler.sync(context, booking, account)
         publishPresence(context, booking, account, bookedAtDesk)
@@ -57,7 +59,14 @@ object LibraryStatus {
         // 卡片那一屏要「坐哪个座、还能点哪几个按钮」：**当场落盘**，小组件进程冷启动时才有得读
         // （见 LibrarySeatStore 的注释）。只存动作名，不存 URL。
         if (isCurrent) {
-            LibrarySeatStore.save(context, booking)
+            val prevFact = LibrarySeatStore.load(context)
+            val prevTimer = LibrarySeatStore.loadTimer(context)
+            LibrarySeatStore.save(context, booking, fetchedAtMs = fetchedAtMs)
+            val nextTimer = LibrarySeatStore.loadTimer(context)
+            LibraryCountdownNotifier.sync(context, nextTimer, account = account)
+            if (prevTimer != nextTimer || prevFact?.seat != booking?.seatId || prevFact?.status != booking?.statusText) {
+                HomeSignals.bumpStatsVersion()
+            }
             // 预约变了就重画一次桌面卡片：不重画的话，桌面上还挂着已经取消的座位
             runCatching { com.xjtu.toolbox.widget.SmartWidgetUpdater.requestUpdate(context) }
         }

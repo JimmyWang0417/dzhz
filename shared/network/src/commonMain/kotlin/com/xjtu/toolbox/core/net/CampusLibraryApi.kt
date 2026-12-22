@@ -274,7 +274,8 @@ class CampusLibraryApi(
     /** 打一发 `/api/library/action`，请求体手拼。 */
     private suspend fun postAction(action: String, vararg extra: Pair<String, String>): BookResult {
         val outcome = client.serveAction(baseUrl, LIBRARY_ACTION_PATH, actionBody(action, *extra))
-        return BookResult(outcome.ok, outcome.message)
+        val verified = (outcome.data?.get("verified") as? JsonPrimitive)?.booleanOrNull ?: true
+        return BookResult(outcome.ok, outcome.message, verified = verified)
     }
 
     private fun actionBody(action: String, vararg extra: Pair<String, String>): String =
