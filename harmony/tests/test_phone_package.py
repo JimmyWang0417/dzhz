@@ -16,7 +16,7 @@ class PhonePackageTest(unittest.TestCase):
                 hap.writestr(f'libs/arm64-v8a/{name}.so', header)
             if extra:
                 hap.writestr(*extra)
-            verify_phone_libraries(hap, {'deviceTypes': list(devices)})
+            verify_phone_libraries(hap, {'deviceTypes': list(devices)}, 'arm64-v8a')
 
     def test_report_icon_follows_launcher_and_old_downloads_still_verify(self):
         info = {"app": {"icon": "$media:icon", "iconId": 1},
