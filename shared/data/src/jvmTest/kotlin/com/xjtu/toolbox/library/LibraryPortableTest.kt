@@ -5,6 +5,9 @@ import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.html.dom.HtmlDom
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlin.test.*
 
 class LibraryPortableTest {
@@ -102,6 +105,36 @@ class LibraryPortableTest {
         assertEquals(LibrarySeatStatus.Known("空闲"), LibrarySeatPage.checked(title + status))
         assertFailsWith<kotlinx.io.IOException> { LibrarySeatPage.checked(status) }
         assertEquals(LibrarySeatStatus.NotFound, LibrarySeatPage.checked(title + "<body>没有该座位</body>"))
+    }
+
+    @Test fun silentReaderCannotChangeCampusOrInterruptForegroundFloorSelection() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val requests = mutableListOf<LibraryRequest>()
+        val api = LibraryService(exchange = { request ->
+            requests += request
+            if (requests.size == 1) {
+                started.complete(Unit)
+                release.await()
+            }
+            LibraryResponse(request.url, 200, """{"sp":{},"scount":{},"seat":{}}""")
+        })
+        val reader = api.silentReader()
+        val foreground = async { api.getSeats("north2east") }
+        kotlinx.coroutines.withTimeout(3000L) { started.await() }
+        val background = async(start = CoroutineStart.UNDISPATCHED) { reader.getFloorAreas("yanta2floor") }
+        try {
+            assertEquals(1, requests.size)
+        } finally {
+            release.complete(Unit)
+        }
+        foreground.await()
+        background.await()
+        assertContains(requests[1].url, "/qseat?")
+        assertContains(requests[2].url, "yanta2floor")
+        assertFalse(requests[2].interactive)
+        runCatching { reader.bookSeat("A01", "north2east", autoSwap = false) }
+        assertFalse(requests.any { it.mode == LibraryRequest.Mode.CHANGE })
     }
 
     @Test fun mutationRedirectRequiresAConfirmedSeat() = runBlocking {

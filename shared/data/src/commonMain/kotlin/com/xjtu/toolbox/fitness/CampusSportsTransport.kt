@@ -94,7 +94,7 @@ internal class CampusSportsHttp(private val site: SiteSession) : CampusSportsTra
             }
             return try {
                 decodeSportsResponse(text, requireAcknowledgement = write,
-                    keepEnvelope = path == "fitness/getGraduationScore")
+                    keepEnvelope = path == FitnessEndpoint.GRADUATION.path)
             } catch (e: CampusSportsFailure) {
                 throw e
             } catch (e: Exception) {

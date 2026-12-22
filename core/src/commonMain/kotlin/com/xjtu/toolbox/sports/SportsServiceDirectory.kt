@@ -22,21 +22,21 @@ import com.xjtu.toolbox.ui.components.AppCardColor
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-internal data class SportsService(
+data class SportsService(
     val title: String,
     val summary: String,
     val icon: ImageVector,
     val onOpen: () -> Unit,
 )
 
-internal data class SportsServiceGroup(val title: String, val color: Color, val services: List<SportsService>)
+data class SportsServiceGroup(val title: String, val color: Color, val services: List<SportsService>)
 
 private val courseColor = Color(0xFF346CC5)
 private val runColor = Color(0xFF288577)
 private val fitnessColor = Color(0xFF7860B4)
 
 /** 首页只留查成绩、看规则、开始跑步三类高频入口；module 是学校菜单里的名字，用于读取停用说明。 */
-internal fun sportsHomeGroups(vm: CampusSportsViewModel): List<SportsServiceGroup> {
+fun sportsHomeGroups(vm: CampusSportsViewModel): List<SportsServiceGroup> {
     fun fitness(title: String, summary: String, icon: ImageVector, target: SportsDestination, module: String = title) =
         SportsService(title, summary, icon) { vm.enterFitnessService(module, target) }
     return listOf(
@@ -63,6 +63,12 @@ internal fun LazyListScope.sportsServiceDirectory(groups: List<SportsServiceGrou
 
 @Composable
 internal fun SportsStartRunButton(onStartRun: () -> Unit, busy: () -> Boolean) {
+    Text(
+        "开跑后请等到「后台定位已开启」再锁屏或切换应用。需要精确定位和通知权限。未开启时，锁屏或切到后台可能中断定位。",
+        modifier = Modifier.padding(bottom = 8.dp),
+        style = MiuixTheme.textStyles.body2,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    )
     // 学校菜单读取期间不响应（读完的导航会换掉实时乐跑页的内容键，网页重载），但不置灰：读取很短，置灰只会闪一下
     Button(onClick = { if (!busy()) onStartRun() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         colors = ButtonDefaults.buttonColorsPrimary()) {

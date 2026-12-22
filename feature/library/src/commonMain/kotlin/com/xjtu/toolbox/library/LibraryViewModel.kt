@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.library
 
+import kotlin.time.Clock
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -67,6 +69,7 @@ internal sealed interface LibraryEvent {
  */
 internal class LibraryViewModel(private val source: LibrarySource, private val demo: Boolean = false) : ViewModel() {
     private val prefs = keyValueStore(if (demo) "${PREF_NAME}_demo" else PREF_NAME)
+    private val focusOwner = LibraryFocus.Owner()
     private val account = if (demo) AccountContext.suffixFor(com.xjtu.toolbox.account.DEMO_ACCOUNT_ID) else AccountContext.safeSuffix()
     /** 和小岱共用的「原校区」记录（见 [LibraryHomeCampus]）；init 里的 bootstrap 就要用，必须声明在它前面。 */
     private val home = LibraryHomeCampus(prefs, account)
@@ -84,6 +87,7 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
 
     var bookingResult by mutableStateOf<BookResult?>(null)
     var isBooking by mutableStateOf(false); private set
+    private var bookingActionGeneration = 0
     /**
      * 点了「预约」、等用户在确认框里核对的那个座位；确认后才发请求。
      * 一弹出就静默重拉一次这个区域（页面上的状态可能是几分钟前的），拉回来之前「确认」显示「正在核对」。
@@ -255,7 +259,8 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
     private var planAreaCode: String? = null
     private var planGeneration = 0
     /** 进页面那一轮定校区做完了没有；之前别发按校区走的请求。 */
-    private var bootstrapped = false
+    var bootstrapped by mutableStateOf(false)
+        private set
     var floorPlan by mutableStateOf<Pair<SeatLayout, PlanImages>?>(null); private set
     /** 初值 true：整层图没出结果前不知道要不要给区域标签，先不给，免得闪一下。 */
     var floorPlanLoading by mutableStateOf(true); private set
@@ -310,7 +315,7 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
             applyCampus(actual)
             savePreferredCampus(actual)
         }
-        val focus = LibraryFocus.take()
+        val focus = LibraryFocus.take(focusOwner)
         if (focus != null) focus(focus, actual) else restoreLastView(homeCampus)
         bootstrapped = true
         warmCampus()
@@ -367,14 +372,21 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
     }
 
     /** 页面重新进入时接别处放进信箱的定位；第一次进页由 [bootstrap] 自己取。 */
+    suspend fun observeSeats(inbox: LibraryFocus.Inbox, visible: () -> Boolean) {
+        inbox.observe(focusOwner, visible, ::focusOn)
+    }
+
     fun takeFocus() {
-        if (bootstrapped) LibraryFocus.take()?.let(::focusOn)
+        if (bootstrapped) LibraryFocus.take(focusOwner)?.let(::focusOn)
     }
 
     /** 在图书馆页里扫到座位码：和从外面扫码进来一样定位并弹出这个座位。 */
     fun focusOn(target: LibraryFocus.Target) {
         viewModelScope.launch {
-            focus(target, runCatching { source.campus() }.getOrNull())
+            if (!focusOwner.current()) return@launch
+            val actual = runCatching { source.campus() }.getOrNull()
+            if (!focusOwner.current()) return@launch
+            focus(target, actual)
             loadMyBooking()
         }
     }
@@ -391,6 +403,7 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
         }
         if (target != null && actual != null && target != actual) switchAway(target, homeCampus ?: actual)
         // 扫码：预约只认账号当前校区，校区到位就能约；座位空不空另查一次，查到前按钮照样能点
+        if (!focusOwner.current()) return
         focus.seatId?.let { seatId ->
             if (target != null && target != campus) {
                 bookingResult = BookResult(false, "没能切换到${target.displayName}，请在上方校区标签里手动切换后再扫码")
@@ -793,14 +806,21 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
      * 和在宿舍远程约的（人不在馆，不该开）。标记只对真约成的那一次生效，
      * 约失败就作废——不然人还站在馆外，勿扰先挂上了。
      */
-    fun bookAtDesk(seatId: String, areaOverride: String? = null) =
-        seatAction(seatId, areaOverride, "预约", atDesk = true) { area ->
+    fun bookAtDesk(
+        seatId: String,
+        areaOverride: String? = null,
+        onDeskConfirmed: ((MyBookingInfo, Long) -> Unit)? = null,
+    ) = seatAction(seatId, areaOverride, "预约", atDesk = true, onDeskConfirmed = onDeskConfirmed) { area ->
             source.bookSeat(seatId, area, autoSwap = true)
         }
 
     /** 已有预约时直接换座（/updateseat/），不走 /seat/ 的检测。[atDesk] 同 [bookAtDesk]：扫码换过来的，人就在座位前。 */
-    fun swap(seatId: String, areaOverride: String? = null, atDesk: Boolean = false) =
-        seatAction(seatId, areaOverride, "换座", atDesk = atDesk) { area -> source.swapSeat(seatId, area) }
+    fun swap(
+        seatId: String,
+        areaOverride: String? = null,
+        atDesk: Boolean = false,
+        onDeskConfirmed: ((MyBookingInfo, Long) -> Unit)? = null,
+    ) = seatAction(seatId, areaOverride, "换座", atDesk = atDesk, onDeskConfirmed = onDeskConfirmed) { area -> source.swapSeat(seatId, area) }
 
     /**
      * 确认框里这个座位核对到哪一步：要约的座位得在当前加载好的数据里对得上（区域一致、不在加载、座位还在且空闲）
@@ -831,11 +851,13 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
         areaOverride: String?,
         label: String,
         atDesk: Boolean = false,
+        onDeskConfirmed: ((MyBookingInfo, Long) -> Unit)? = null,
         call: suspend (String) -> BookResult,
     ) {
         // 上一单还没回来就不收第二单：刷新期间连点会变成连环换座
         if (isBooking) return
         val area = areaFor(seatId, areaOverride) ?: run { bookingResult = BookResult(false, "无法确定区域"); return }
+        val actionGeneration = ++bookingActionGeneration
         isBooking = true
         bookingResult = null
         viewModelScope.launch {
@@ -849,8 +871,17 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
                 bookedAtDesk = result.success && (atDesk || bookedAtDesk)
                 // 结果一出来就放开按钮，刷新放后面
                 isBooking = false
+                val confirmedAt = if (result.success && atDesk && onDeskConfirmed != null) {
+                    Clock.System.now().toEpochMilliseconds()
+                } else null
                 if (result.success) delay(400)
                 refreshAfterSeatAction()
+                val booking = myBooking
+                if (confirmedAt != null && actionGeneration == bookingActionGeneration &&
+                    !myBookingFailed && booking != null && booking.seatId == seatId && booking.statusText == "已预约"
+                ) {
+                    onDeskConfirmed?.invoke(booking, confirmedAt)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -881,6 +912,7 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
 
     fun executeAction(label: String, url: String) {
         if (isBooking) return
+        ++bookingActionGeneration
         isBooking = true
         viewModelScope.launch {
             try {

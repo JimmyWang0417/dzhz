@@ -111,6 +111,46 @@ class FitnessProtocolTest {
     }
 
     @Test
+    fun loginRetriesAnIncompleteLandingOnceAndKeepsEachAccountsOwnLaunch() {
+        fun signIn(uid: String): FitnessLogin {
+            var visits = 0
+            var info = 0
+            var legacy = 0
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                val request = chain.request()
+                val finalRequest = when (request.url.toString()) {
+                    FitnessProtocol.LOGIN_URL -> if (++visits == 1) request else
+                        request.newBuilder().url(callback(overrides = mapOf("uid" to uid))).build()
+                    FitnessProtocol.USER_INFO_URL -> {
+                        info++
+                        assertEquals("POST", request.method)
+                        assertEquals("XMLHttpRequest", request.header("X-Requested-With"))
+                        assertEquals(FitnessProtocol.ORIGIN, request.header("Origin"))
+                        request
+                    }
+                    "${FitnessProtocol.LEGACY_API_ROOT}/Index/checkLogin" -> {
+                        legacy++
+                        throw IOException("synthetic legacy outage")
+                    }
+                    else -> error("unexpected fitness request")
+                }
+                Response.Builder().request(finalRequest).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                    .body("""{"status":1,"data":{"number":"fixture"}}""".toResponseBody()).build()
+            }.build()
+            val login = FitnessLogin(client)
+            login.login()
+            assertEquals(2, visits)
+            assertEquals(1, info)
+            assertEquals(1, legacy)
+            return login
+        }
+        val first = signIn("first")
+        val second = signIn("second")
+        assertEquals("first", first.launch?.session?.get("uid"))
+        assertEquals("second", second.launch?.session?.get("uid"))
+    }
+
+    @Test
     fun userInfo_serverErrorSaysItIsTheSchool() {
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             Response.Builder()

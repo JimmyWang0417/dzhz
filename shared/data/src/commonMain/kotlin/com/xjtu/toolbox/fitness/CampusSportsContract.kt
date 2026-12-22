@@ -14,6 +14,18 @@ internal fun interface CampusSportsTransport {
     ): JsonElement
 }
 
+internal suspend fun CampusSportsTransport.read(
+    endpoint: FitnessEndpoint, vararg fields: Pair<String, String>,
+): JsonElement {
+    require(!endpoint.write)
+    return request(endpoint.path, fields.toMap(), endpoint.legacy, endpoint.write)
+}
+
+internal suspend fun CampusSportsTransport.write(endpoint: FitnessEndpoint, fields: Map<String, Any>): JsonElement {
+    require(endpoint.write)
+    return request(endpoint.path, fields, endpoint.legacy, endpoint.write)
+}
+
 internal class CampusSportsFailure(message: String) :
     Exception(message), com.xjtu.toolbox.error.UserFacingFailure
 

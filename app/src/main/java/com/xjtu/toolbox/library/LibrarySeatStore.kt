@@ -16,19 +16,19 @@ object LibrarySeatStore {
         context.getSharedPreferences("$PREFS${AccountContext.safeSuffix()}", Context.MODE_PRIVATE)
 
     fun save(context: Context, booking: MyBookingInfo?, now: Long = System.currentTimeMillis()) {
-        val seat = booking?.seatId?.takeIf { it.isNotBlank() }
+        val fact = booking.seatFact(now)
         val p = prefs(context)
-        if (seat == null) {
+        if (fact == null) {
             // 没有预约（或刚签到失败被学校撤了）：整份作废，别让卡片显示一个不存在的座
             p.edit().clear().apply()
             return
         }
         p.edit()
-            .putString("seat", seat)
-            .putString("area", booking.area.orEmpty())
-            .putString("status", booking.statusText.orEmpty())
-            .putString("actions", booking.actionUrls.keys.joinToString("\u0001"))
-            .putLong("at", now)
+            .putString("seat", fact.seat)
+            .putString("area", fact.area)
+            .putString("status", fact.status)
+            .putString("actions", fact.actions.joinToString("\u0001"))
+            .putLong("at", fact.at)
             .apply()
     }
 

@@ -83,6 +83,8 @@ fun LibraryScreen(
     /** 顶栏「扫一扫」：宿主打开扫码层，扫到座位码时调传进去的回调。`null` = 这一端扫不了码。 */
     onScan: ((onSeat: (LibraryFocus.Target) -> Unit) -> Unit)? = null,
     demo: Boolean = false,
+    onDeskBookingConfirmed: ((MyBookingInfo, confirmedAtMs: Long) -> Unit)? = null,
+    seatRequests: LibraryFocus.Inbox? = null,
 ) {
     val appAuthExpiry = LocalAuthExpiry.current
     val scope = rememberCoroutineScope()
@@ -119,11 +121,22 @@ fun LibraryScreen(
         if (vm.myBookingKnown) onBookingChanged?.invoke(vm.myBooking, vm.bookedAtDesk)
     }
     // 底栏上的图书馆页不重建 ViewModel：首页推荐等别处放进信箱的定位在这里接
-    LaunchedEffect(Unit) { vm.takeFocus() }
+    val page = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    if (page.value && vm.bootstrapped) {
+        LaunchedEffect(vm, seatRequests, page) {
+            vm.takeFocus()
+            seatRequests?.let { vm.observeSeats(it) { page.value } }
+        }
+    }
     LaunchedEffect(vm.myBookingKnown, vm.myBooking, vm.campus) { vm.refreshLastSeat() }
 
     val seatScope = rememberSaveable { mutableStateOf("可用") }
-    val s = remember(vm) { LibraryPageState(vm, source, seatPlanUi, seatScope, scope, showFirstUseHint) }
+    val deskConfirmation = rememberUpdatedState(onDeskBookingConfirmed)
+    val s = remember(vm) {
+        LibraryPageState(vm, source, seatPlanUi, seatScope, scope, showFirstUseHint) { booking, at ->
+            deskConfirmation.value?.invoke(booking, at)
+        }
+    }
     // 换区域：选中清空，朝向回到自动
     LaunchedEffect(vm.selectedAreaCode) {
         seatPlanUi.selected.value = null
@@ -162,6 +175,7 @@ private class LibraryPageState(
     seatScopeState: MutableState<String>,
     val scope: kotlinx.coroutines.CoroutineScope,
     showFirstUseHint: Boolean,
+    val onDeskBookingConfirmed: (MyBookingInfo, Long) -> Unit,
 ) {
     // ── 首次使用提示 ──
     //
@@ -268,8 +282,8 @@ private class LibraryPageState(
         vm.seatConfirm = null
         val area = c.areaCode.ifEmpty { null }
         when {
-            hasActiveBooking -> vm.swap(c.seatId, area, atDesk = c.atDesk)
-            c.atDesk -> vm.bookAtDesk(c.seatId, area)
+            hasActiveBooking -> vm.swap(c.seatId, area, atDesk = c.atDesk, onDeskConfirmed = onDeskBookingConfirmed)
+            c.atDesk -> vm.bookAtDesk(c.seatId, area, onDeskBookingConfirmed)
             else -> vm.book(c.seatId, area)
         }
     }

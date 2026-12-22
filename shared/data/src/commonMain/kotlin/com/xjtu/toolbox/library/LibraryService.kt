@@ -24,18 +24,34 @@ import kotlinx.serialization.json.jsonObject
 import com.xjtu.toolbox.html.dom.HtmlDom
 
 /** 图书馆座位系统（`rg.lib.xjtu.edu.cn:8086`）的取数：读（校区/区域/座位/平面图/我的预约）与写（预约/换座/签到/取消/切校区）。 */
-class LibraryService(
+class LibraryService private constructor(
     private val exchange: suspend (LibraryRequest) -> LibraryResponse,
-    private val onMyPage: (String, String, MyBookingInfo?) -> Unit = { _, _, _ -> },
-    private val authExpired: () -> SessionExpiredException = { SessionExpiredException("图书馆") },
+    private val onMyPage: (String, String, MyBookingInfo?) -> Unit,
+    private val authExpired: () -> SessionExpiredException,
+    private val floorSelection: Mutex,
 ) {
+    constructor(
+        exchange: suspend (LibraryRequest) -> LibraryResponse,
+        onMyPage: (String, String, MyBookingInfo?) -> Unit = { _, _, _ -> },
+        authExpired: () -> SessionExpiredException = { SessionExpiredException("图书馆") },
+    ) : this(exchange, onMyPage, authExpired, Mutex())
+
+    /** qspace selects the floor in the server session. All readers sharing that session must
+     * serialize with the foreground qspace → qseat sequence, including booking operations. */
+    fun silentReader(): LibraryService = LibraryService(
+        exchange = { request ->
+            require(request.mode == LibraryRequest.Mode.READ || request.mode == LibraryRequest.Mode.IMAGE)
+            exchange(request.copy(interactive = false))
+        },
+        onMyPage = { _, _, _ -> },
+        authExpired = authExpired,
+        floorSelection = floorSelection,
+    )
 
     companion object {
         private const val BASE_URL = LibraryPages.BASE_URL
         private const val TAG = "LibraryApi"
-        internal val IMAGE_NAME = Regex("[A-Za-z0-9_-]{1,65}\\.(?:jpg|jpeg|png)")
-        private val IDENTIFIER = Regex("[A-Za-z0-9_-]{1,64}")
-        private val ACTION_QUERY = Regex("(cancel|firstruguan|midleave|midreturn)=1&ri=[0-9]{1,32}")
+        internal val IMAGE_NAME = LibraryRequests.imageName
 
         val AREA_MAP = linkedMapOf(
             "北楼二层外文库（东）" to "north2east",
@@ -147,7 +163,6 @@ class LibraryService(
      */
     private val areaState = MutableStateFlow(emptyMap<String, Area>())
     private data class Area(val name: String, val floor: String)
-    private val floorSelection = Mutex()
 
 
     /**
@@ -233,10 +248,7 @@ class LibraryService(
      * 否则拿回来的还是当前校区那几层。
      */
     suspend fun getFloorAreas(floorCode: String): Map<String, String> = floorSelection.withLock {
-        require(IDENTIFIER.matches(floorCode))
-        val (response, body) = executeWithReAuth(
-            buildRequest("$BASE_URL/qspace?lang=zh&floor=$floorCode", ajax = true, referer = "$BASE_URL/seat/")
-        )
+        val (response, body) = executeWithReAuth(LibraryRequests.floor(floorCode))
 
         if (!response.isSuccessful) throw RuntimeException("楼层信息加载失败: HTTP ${response.code}")
         if (!looksLikeJson(body)) {
@@ -265,7 +277,7 @@ class LibraryService(
      * 账号当前所在校区。解析 `/modify` 页 `select#rplace` 的选中项，认不出返回 null。
      */
     suspend fun getCurrentCampus(interactive: Boolean = true): LibraryCampus? = try {
-        val (_, body) = executeWithReAuth(buildRequest("$BASE_URL/modify").copy(interactive = interactive))
+        val (_, body) = executeWithReAuth(LibraryRequests.page(LibraryRequests.MODIFY, interactive))
 
         LibraryPages.selectedCampus(body)
     } catch (e: kotlinx.coroutines.CancellationException) {
@@ -288,7 +300,7 @@ class LibraryService(
      */
     suspend fun switchCampus(campus: LibraryCampus, interactive: Boolean = true): Boolean = floorSelection.withLock {
         val (_, formHtml) = try {
-            executeWithReAuth(buildRequest("$BASE_URL/modify").copy(interactive = interactive))
+            executeWithReAuth(LibraryRequests.page(LibraryRequests.MODIFY, interactive))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -302,8 +314,7 @@ class LibraryService(
             Log.w(TAG, "switchCampus: incomplete /modify form")
             false
         } else {
-            val req = LibraryRequest("$BASE_URL/modify", mapOf("Referer" to "$BASE_URL/modify"),
-                fields.toList(), LibraryRequest.Mode.CHANGE, interactive = interactive)
+            val req = LibraryRequests.modify(fields, interactive)
             val resp = try {
                 exchange(req)
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -335,24 +346,6 @@ class LibraryService(
         warmedAreaNames = emptySet()
     }
 
-    /**
-     * 座位接口的通用请求头。
-     *
-     * 注意这里**没有**设任何超时，走的是会话那份 `client` 的默认值（25-30s）。
-     * 所以别在一条用户操作里串太多请求——换座那条链路曾经串到 7 个，
-     * 撞上服务端不响应时，用户看到的就是等了好几分钟然后"超时"。
-     */
-    private fun buildRequest(
-        url: String, ajax: Boolean = false, referer: String = "$BASE_URL/seat/",
-        mode: LibraryRequest.Mode = LibraryRequest.Mode.READ,
-    ): LibraryRequest = LibraryRequest(url, buildMap {
-        put("Referer", referer)
-        if (ajax) {
-            put("X-Requested-With", "XMLHttpRequest")
-            put("Accept", "application/json, text/javascript, */*; q=0.01")
-        }
-    }, mode = mode)
-
     private suspend fun executeWithReAuth(request: LibraryRequest): Pair<LibraryResponse, String> {
         val response = exchange(request)
         currentCoroutineContext().ensureActive()
@@ -365,10 +358,7 @@ class LibraryService(
 
     private suspend fun loadFloorContext(areaCode: String): Map<String, AreaStats> {
         val floorCode = floorCodeOf(areaCode) ?: return emptyMap()
-        val qspaceUrl = "$BASE_URL/qspace?lang=zh&floor=$floorCode"
-        val (response, body) = executeWithReAuth(
-            buildRequest(qspaceUrl, ajax = true, referer = "$BASE_URL/seat/")
-        )
+        val (response, body) = executeWithReAuth(LibraryRequests.floor(floorCode))
         val contentType = response.header("Content-Type")?.lowercase() ?: ""
 
         if (!response.isSuccessful) {
@@ -400,7 +390,7 @@ class LibraryService(
     }
 
     suspend fun getSeats(areaCode: String): SeatResult = floorSelection.withLock {
-        require(IDENTIFIER.matches(areaCode))
+        require(LibraryRequests.identifier.matches(areaCode))
         val response: LibraryResponse
         val body: String
         try {
@@ -408,12 +398,10 @@ class LibraryService(
             // HAR sequence: qspace(floor) -> qseat(area).
             loadFloorContext(areaCode)
             val floorCode = floorCodeOf(areaCode)
-            val referer = if (floorCode != null) "$BASE_URL/qspace?lang=zh&floor=$floorCode"
-                else "$BASE_URL/seat/"
             // 走会话的 fetch：命中登录页会自动重认证并重放，
             // 仍失败则抛会话失效异常（[SessionExpiredException]；由共享的 LibraryScreen 捕获触发静默重登）。
             val (resp, respBody) = executeWithReAuth(
-                buildRequest("$BASE_URL/qseat?sp=$areaCode", ajax = true, referer = referer)
+                LibraryRequests.seats(areaCode, floorCode)
             )
             response = resp
             body = respBody
@@ -487,11 +475,10 @@ class LibraryService(
      * 和 [getSeats] 一样要先 `qspace` 把楼层存进会话。
      */
     suspend fun getSeatLayout(areaCode: String): SeatLayout = floorSelection.withLock {
-        require(IDENTIFIER.matches(areaCode))
+        require(LibraryRequests.identifier.matches(areaCode))
         loadFloorContext(areaCode)
-        val referer = floorCodeOf(areaCode)?.let { "$BASE_URL/qspace?lang=zh&floor=$it" } ?: "$BASE_URL/seat/"
         val (response, body) = executeWithReAuth(
-            buildRequest("$BASE_URL/qseatuist?sp=$areaCode", ajax = true, referer = referer)
+            LibraryRequests.seats(areaCode, floorCodeOf(areaCode), plan = true)
         )
 
         if (!response.isSuccessful) throw RuntimeException("平面图数据加载失败: HTTP ${response.code}")
@@ -507,9 +494,7 @@ class LibraryService(
      * 不走 [executeWithReAuth]：那条路会把响应体按字符串读掉。
      */
     suspend fun getPlanImage(name: String): ByteArray? = try {
-        require(IMAGE_NAME.matches(name))
-        val req = buildRequest("$BASE_URL/static/images/ui10/$name", referer = "$BASE_URL/seatui/",
-            mode = LibraryRequest.Mode.IMAGE)
+        val req = LibraryRequests.image(name)
         val response = exchange(req)
         response.bytes.takeIf { response.isSuccessful && it.size > 4 && (isJpeg(it) || isPng(it)) }
     } catch (e: SessionExpiredException) {
@@ -521,13 +506,13 @@ class LibraryService(
     }
 
     suspend fun seatAvailability(qr: LibrarySeatQr): LibrarySeatStatus {
-        val (response, html) = executeWithReAuth(buildRequest(BASE_URL + qr.availabilityPath()))
+        val (response, html) = executeWithReAuth(LibraryRequests.availability(qr))
         if (!response.isSuccessful) throw IOException("座位状态查询失败：HTTP ${response.code}")
         return LibrarySeatPage.checked(html)
     }
 
     private fun bookingPage(url: String): Boolean =
-        url.substringBefore('?').removePrefix(BASE_URL).let { it == "/my/" || it == "/seat/my/" || it == "/seat/my" }
+        url.substringBefore('?').removePrefix(BASE_URL) in LibraryRequests.bookingPages
 
     // ── 预约座位（带详细原因） ──
 
@@ -536,13 +521,11 @@ class LibraryService(
      * @param autoSwap 是否自动确认换座（默认 true）
      */
     suspend fun bookSeat(seatId: String, areaCode: String, autoSwap: Boolean = true): BookResult = floorSelection.withLock {
-        if (!IDENTIFIER.matches(seatId) || !IDENTIFIER.matches(areaCode)) return BookResult(false, "座位标识无效")
-        val url = "$BASE_URL/seat/?kid=$seatId&sp=$areaCode"
+        val request = LibraryRequests.seatChange(seatId, areaCode) ?: return BookResult(false, "座位标识无效")
         val response: LibraryResponse
         val html: String
         try {
-            // 走 executeWithReAuth：命中登录页自动静默重登后重放，避免"预约失败：登录已失效"
-            val (resp, respBody) = executeWithReAuth(buildRequest(url, mode = LibraryRequest.Mode.CHANGE))
+            val (resp, respBody) = executeWithReAuth(request)
             response = resp
             html = respBody
 
@@ -589,12 +572,9 @@ class LibraryService(
      */
     /** GET 一个页面，并在 WebVPN 模式下补取该 path 的 wengine cookie。 */
     private suspend fun loadPageWithVpnCookie(path: String) {
-        val resp = exchange(buildRequest("$BASE_URL$path"))
+        val resp = exchange(LibraryRequests.page(path))
         if (resp.viaWebVpn) {
-            val cookieUrl = "https://webvpn.xjtu.edu.cn/wengine-vpn/cookie" +
-                "?method=get&host=rg.lib.xjtu.edu.cn&scheme=http&path=$path" +
-                "&vpn_timestamp=${Clock.System.now().toEpochMilliseconds()}"
-            exchange(buildRequest(cookieUrl, mode = LibraryRequest.Mode.PROXY_COOKIE))
+            exchange(LibraryRequests.proxyCookie(path, Clock.System.now().toEpochMilliseconds()))
         }
     }
 
@@ -604,8 +584,8 @@ class LibraryService(
      */
     private suspend fun preflight(pagePath: String) {
         try {
-            loadPageWithVpnCookie("/my/")
-            if (pagePath != "/my/") loadPageWithVpnCookie(pagePath)
+            loadPageWithVpnCookie(LibraryRequests.MY)
+            if (pagePath != LibraryRequests.MY) loadPageWithVpnCookie(pagePath)
         } catch (e: Exception) {
             e.rethrowIfInterrupted()
             Log.w(TAG, "图书馆预约准备失败", e)
@@ -621,19 +601,18 @@ class LibraryService(
     }
 
     private suspend fun swapSeatLocked(seatId: String, areaCode: String): BookResult {
-        if (!IDENTIFIER.matches(seatId) || !IDENTIFIER.matches(areaCode)) return BookResult(false, "座位标识无效")
-        val url = "$BASE_URL/updateseat/?kid=$seatId&sp=$areaCode"
-        Log.d(TAG, "swapSeat: $url")
-        preflight("/updateseat/")
+        val request = LibraryRequests.seatChange(seatId, areaCode, swap = true)
+            ?: return BookResult(false, "座位标识无效")
+        preflight(LibraryRequests.SWAP)
         return try {
             try {
                 executeWithReAuth(
-                    buildRequest("$BASE_URL/qseat?sp=$areaCode", ajax = true, referer = "$BASE_URL/updateseat/")
+                    LibraryRequests.seats(areaCode, swap = true)
                 )
             } catch (e: Exception) {
                 e.rethrowIfInterrupted()
             }
-            val (resp, html) = executeWithReAuth(buildRequest(url, referer = "$BASE_URL/updateseat/", mode = LibraryRequest.Mode.CHANGE))
+            val (resp, html) = executeWithReAuth(request)
 
             val finalUrl = resp.url
             if (!resp.isSuccessful && resp.code !in 301..303) return BookResult(false, parseBookingFailure(html, resp), finalUrl)
@@ -672,7 +651,7 @@ class LibraryService(
     suspend fun fetchMyBooking(): Result<MyBookingInfo?> = LibraryBookingQuery.fetch(
         knownAreaNames = knownAreaNames(),
         read = { path ->
-            val (response, html) = executeWithReAuth(buildRequest(BASE_URL + path, referer = "$BASE_URL/seat/"))
+            val (response, html) = executeWithReAuth(LibraryRequests.page(path))
             if (!response.isSuccessful) throw IOException("预约查询失败：HTTP ${response.code}")
             LibraryBookingQuery.Page(html, response.url)
         },
@@ -681,20 +660,10 @@ class LibraryService(
 
     /** 执行操作（签到/离馆/回馆/取消） */
     suspend fun executeAction(actionUrl: String): BookResult = floorSelection.withLock {
-        val path = actionUrl.removePrefix(BASE_URL)
-        val pagePath = path.substringBefore('?')
-        val query = path.substringAfter('?', "").split('&')
-        val action = query.singleOrNull { !it.startsWith("ri=") }
-        val reservation = query.singleOrNull { it.startsWith("ri=") }
-        val canonicalQuery = "$action&$reservation"
-        if (!bookingPage(pagePath) || query.size != 2 || !ACTION_QUERY.matches(canonicalQuery)) {
-            return BookResult(false, "无法识别预约操作")
-        }
-        val normalizedUrl = "$BASE_URL${pagePath.trimEnd('/')}/?$canonicalQuery"
-        preflight(pagePath)
+        val action = LibraryRequests.action(actionUrl) ?: return BookResult(false, "无法识别预约操作")
+        preflight(action.page)
         try {
-            val request = buildRequest(normalizedUrl, referer = "$BASE_URL$pagePath", mode = LibraryRequest.Mode.CHANGE)
-            val (response, html) = executeWithReAuth(request)
+            val (response, html) = executeWithReAuth(action.request)
 
             val finalUrl = response.url
             if (!response.isSuccessful && response.code !in 301..303) {
@@ -707,7 +676,7 @@ class LibraryService(
             val msg = LibraryPages.extractAlertText(doc)
 
             // 取消预约：以「我的预约是否已消失」为准判定，最可靠
-            if (action == "cancel=1") {
+            if (action.operation == LibraryAction.CANCEL) {
                 val after = fetchMyBooking()
                 return when (LibraryPages.actionVerdict("取消预约", after.getOrNull(), fetched = after.isSuccess)) {
                     LibraryPages.ActionVerdict.DONE -> BookResult(true, msg.ifBlank { "✓ 已取消预约" }, finalUrl)
@@ -718,7 +687,7 @@ class LibraryService(
             }
 
             // 签到 / 离开 / 返回：以操作后「我的预约」页上还剩哪些按钮为准，不看落地页文案。
-            val label = LibraryPages.labelOfActionUrl(normalizedUrl)
+            val label = action.operation.label
             val after = fetchMyBooking()
             val verdict = LibraryPages.actionVerdict(label, after.getOrNull(), fetched = after.isSuccess)
             Log.d(TAG, "action $label -> $verdict (body ${bodyText.redactBody(80)})")

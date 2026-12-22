@@ -11,6 +11,7 @@ class LibraryApi(private val session: LibrarySession) {
     val service = LibraryService(::exchange, session::onMyPage) { session.authExpired("图书馆") }
 
     private suspend fun exchange(call: LibraryRequest): LibraryResponse {
+        LibraryRequests.checkedPath(call)
         val request = Request.Builder().url(call.url).apply {
             call.headers.forEach { (name, value) -> header(name, value) }
             call.form?.let { fields ->

@@ -2,8 +2,9 @@ package com.xjtu.toolbox.fitness
 
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.auth.casCall
+import com.xjtu.toolbox.auth.toOkHttpRequest
 import kotlinx.serialization.json.JsonObject
-import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -48,19 +49,11 @@ object FitnessProtocol {
     fun unwrapUserInfo(body: String) = FitnessWire.unwrapUserInfo(body)
     fun parseEnvelope(body: String) = FitnessWire.parseEnvelope(body)
 
-    fun checkLogin(client: OkHttpClient, tokens: Map<String, String>): Boolean {
-        val call = FitnessWire.checkLoginRequest(tokens) ?: return false
-        return client.newCall(call.toFitnessRequest()).execute().use {
-            FitnessWire.checkLoginResponse(it.code, it.body.string())
-        }
-    }
+    fun checkLogin(client: OkHttpClient, tokens: Map<String, String>): Boolean =
+        FitnessLoginFlow { client.casCall(it) }.checkLogin(tokens)
 
-    fun requestUserInfo(client: OkHttpClient, session: Map<String, Any>, referer: String): JsonObject? {
-        val call = FitnessWire.userInfoRequest(FitnessLaunch(LinkedHashMap(session), referer))
-        return client.newCall(call.toFitnessRequest()).execute().use {
-            FitnessWire.userInfoResponse(it.code, it.body.string())
-        }
-    }
+    fun requestUserInfo(client: OkHttpClient, session: Map<String, Any>, referer: String): JsonObject? =
+        FitnessLoginFlow { client.casCall(it) }.userInfo(FitnessLaunch(LinkedHashMap(session), referer))
 
     suspend fun postEncrypted(site: SiteSession, path: String, extra: Map<String, Any>, referer: String): String {
         val session = sessionFromTokens(site.localToken) ?: throw RuntimeException("体测会话未初始化")
@@ -74,10 +67,8 @@ object FitnessProtocol {
 }
 
 internal fun CasRequest.toFitnessRequest(write: Boolean = false): Request {
-    val form = FormBody.Builder().apply {
-        requireNotNull(this@toFitnessRequest.form).forEach { (name, value) -> add(name, value) }
-    }.build()
-    return Request.Builder().url(url).apply {
-        this@toFitnessRequest.headers.forEach { (name, value) -> header(name, value) }
-    }.post(if (write) SportsWriteBody(form) else form).build()
+    requireNotNull(form)
+    val request = toOkHttpRequest()
+    if (!write) return request
+    return request.newBuilder().post(SportsWriteBody(requireNotNull(request.body))).build()
 }

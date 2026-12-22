@@ -60,4 +60,22 @@ class SportsWriteReconciliationTest {
         assertEquals(blocked, store.begin(PendingSportsWrite("favorite", "c1", attempt = "attempt-1")))
         assertFalse(store.clear(blocked))
     }
+
+    @Test
+    fun failedAcknowledgementLeavesAttemptForReconciliationAfterRestart() {
+        val journal = Journal("failed-ack-fixture")
+        val original = SportsWriteStore(journal)
+        val pending = PendingSportsWrite("course", "fixture-course", "2026-2027-1", attempt = "first")
+        assertNull(original.begin(pending))
+        journal.unreadable = true
+        assertFalse(original.finish(pending, clear = true))
+        assertFalse(original.isExecuting(pending))
+        journal.unreadable = false
+
+        val restarted = SportsWriteStore(journal)
+        assertEquals(pending, restarted.read())
+        assertEquals(pending, restarted.begin(pending.copy(attempt = "second")))
+        assertTrue(restarted.clear(pending))
+        assertNull(SportsWriteStore(journal).read())
+    }
 }

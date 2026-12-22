@@ -31,9 +31,14 @@ object LibraryPages {
     /** 座位号：字母前缀的（C08、Y003）和零开头纯数字的（002、019，兴庆东南侧 / 西南侧）。 */
     val SEAT_ID_REGEX = Regex("""(?:[A-Z]\d{2,4}|\b\d{3}\b)""")
 
+    private enum class CampusField(val key: String) {
+        CSRF("csrf_token"), EMAIL("email"), PHONE("tel"), CAMPUS("rplace"), SUBMIT("subit"),
+    }
+    internal val campusFields = CampusField.entries.map { it.key }.toSet()
+
     fun selectedCampus(html: String): LibraryCampus? {
         val field = HtmlDom.parseDocument(html).elements().firstOrNull {
-            it.tag == "select" && it.attr("id") == "rplace"
+            it.tag == "select" && it.attr("id") == CampusField.CAMPUS.key
         } ?: return null
         return LibraryCampus.byId(field.elements().firstOrNull {
             it.tag == "option" && it.hasAttr("selected")
@@ -43,13 +48,16 @@ object LibraryPages {
     /** Only the original form fields are posted. An unrecognized form must never clear contact details. */
     fun campusForm(html: String, campus: LibraryCampus): Map<String, String>? {
         val elements = HtmlDom.parseDocument(html).elements()
-        val csrf = elements.firstOrNull { it.tag == "input" && it.attr("name") == "csrf_token" }
-            ?.attr("value")?.takeIf { it.isNotBlank() } ?: return null
-        fun value(id: String) = elements.firstOrNull { it.attr("id") == id }?.attr("value")
-        return linkedMapOf(
-            "csrf_token" to csrf, "email" to (value("email") ?: return null),
-            "tel" to (value("tel") ?: return null), "rplace" to campus.id, "subit" to "确认",
-        )
+        return CampusField.entries.associate { field ->
+            field.key to when (field) {
+                CampusField.CSRF -> elements.firstOrNull { it.tag == "input" && it.attr("name") == field.key }
+                    ?.attr("value")?.takeIf { it.isNotBlank() } ?: return null
+                CampusField.EMAIL, CampusField.PHONE ->
+                    elements.firstOrNull { it.attr("id") == field.key }?.attr("value") ?: return null
+                CampusField.CAMPUS -> campus.id
+                CampusField.SUBMIT -> "确认"
+            }
+        }
     }
 
     private fun HtmlElement.cards() = elements().filter {
@@ -180,34 +188,17 @@ object LibraryPages {
         return out
     }
 
-    private fun labelOfAction(action: String): String? = when (action) {
-        "cancel" -> "取消预约"
-        "ruguan1" -> "入馆签到"
-        "leave", "midleave" -> "中途离开"
-        "return", "midreturn" -> "中途返回"
-        else -> null
-    }
+    private fun labelOfAction(action: String): String? = LibraryAction.entries.firstOrNull { action in it.names }?.label
 
     /**
      * 页面 JS 的动作名 → 动作 URL。注意 action 名和 URL 参数名不一样
      * （ruguan1→firstruguan、leave→midleave、return→midreturn），来源是前端 `switch(currentAction)`。
      */
-    fun buildActionUrl(action: String, reserveId: String): String? = when (action) {
-        "cancel" -> "$BASE_URL/my/?cancel=1&ri=$reserveId"
-        "ruguan1" -> "$BASE_URL/my/?firstruguan=1&ri=$reserveId"
-        "leave", "midleave" -> "$BASE_URL/my/?midleave=1&ri=$reserveId"
-        "return", "midreturn" -> "$BASE_URL/my/?midreturn=1&ri=$reserveId"
-        else -> null
-    }
+    fun buildActionUrl(action: String, reserveId: String): String? =
+        LibraryAction.entries.firstOrNull { action in it.names }?.let { BASE_URL + it.path(LibraryRequests.MY, reserveId) }
 
     /** 动作 URL → 显示名，[LibraryApi.executeAction] 按它决定怎么复核结果。 */
-    fun labelOfActionUrl(url: String): String? = when {
-        "cancel" in url -> "取消预约"
-        "firstruguan" in url -> "入馆签到"
-        "midleave" in url -> "中途离开"
-        "midreturn" in url -> "中途返回"
-        else -> null
-    }
+    fun labelOfActionUrl(url: String): String? = LibraryAction.entries.firstOrNull { it.parameter in url }?.label
 
     /** 两个座位号是不是同一个座位。严格相等（忽略大小写和首尾空白），A01 和 A011 不是一个座位。 */
     fun sameSeat(a: String, b: String): Boolean = a.trim().equals(b.trim(), ignoreCase = true)
@@ -343,6 +334,11 @@ object LibraryPages {
         return null
     }
 
+    private val actionScript = run {
+        val actions = LibraryAction.entries.joinToString("|") { it.parameter }
+        Regex("""['"](${LibraryRequests.MY}\?(?:$actions)=1&ri=)\s*['"]?\s*\+?\s*['"]?(\d+)""")
+    }
+
     private fun extractActionsFromScripts(doc: HtmlElement): Map<String, String> {
         val found = linkedMapOf<String, String>()
         doc.elements().mapNotNull { it.scriptData }.forEach { code ->
@@ -352,11 +348,10 @@ object LibraryPages {
                 buildActionUrl(m.groupValues[1], m.groupValues[2])?.let { found.getOrPut(label) { it } }
             }
             // url = "/my/?cancel=1&ri=" + 123
-            Regex("""['"](/my/\?(?:cancel|firstruguan|midleave|midreturn)=1&ri=)\s*['"]?\s*\+?\s*['"]?(\d+)""")
-                .findAll(code).forEach { m ->
-                    val full = "$BASE_URL${m.groupValues[1]}${m.groupValues[2]}"
-                    labelOfActionUrl(full)?.let { found.getOrPut(it) { full } }
-                }
+            actionScript.findAll(code).forEach { m ->
+                val full = "$BASE_URL${m.groupValues[1]}${m.groupValues[2]}"
+                labelOfActionUrl(full)?.let { found.getOrPut(it) { full } }
+            }
         }
         return found
     }

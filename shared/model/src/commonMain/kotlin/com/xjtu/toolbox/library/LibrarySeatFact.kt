@@ -30,3 +30,11 @@ data class LibrarySeatFact(
     /** 还占着一个座位（已取消/已完成/已过期这些都不算）。 */
     val active: Boolean get() = seat.isNotBlank() && status !in INACTIVE_BOOKING_STATUSES
 }
+
+/** 前台和后台只持久化可显示的事实，动作 URL 始终留在会话内。 */
+fun MyBookingInfo?.seatFact(at: Long): LibrarySeatFact? {
+    val booking = this ?: return null
+    val seat = booking.seatId?.takeIf { it.isNotBlank() } ?: return null
+    return LibrarySeatFact(seat, booking.area.orEmpty(), booking.statusText.orEmpty(),
+        booking.actionUrls.keys.toList(), at)
+}

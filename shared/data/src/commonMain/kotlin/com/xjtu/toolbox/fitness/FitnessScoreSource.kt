@@ -24,7 +24,7 @@ internal class FitnessScoreSource(
 
     private suspend fun loadYears(): List<FitnessYear> {
         val data = fetchData(
-            v3Path = "fitness/fitnessYear",
+            v3Path = FitnessEndpoint.YEARS.path,
             fields = mapOf("from" to "1"),
             accept = { it.get("list")?.isArray == true },
         )
@@ -47,7 +47,7 @@ internal class FitnessScoreSource(
 
     private suspend fun loadScore(yearNum: String): FitnessScore {
         val data = fetchData(
-            v3Path = "Report/getStudentScore",
+            v3Path = FitnessEndpoint.SCORE.path,
             fields = mapOf("year_num" to yearNum),
             accept = { it.containsKey("student_num") || it.containsKey("total_score") || it.containsKey("bmi_score") || it.containsKey("bmi_grade") },
         )

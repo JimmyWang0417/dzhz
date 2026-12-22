@@ -22,7 +22,7 @@ object LibraryBookingQuery {
         onRecognized: (String, String, MyBookingInfo?) -> Unit = { _, _, _ -> },
     ): Result<MyBookingInfo?> {
         var lastError: Exception? = null
-        for (path in listOf("/my/", "/seat/my/", "/seat/my")) {
+        for (path in LibraryRequests.bookingPages) {
             currentCoroutineContext().ensureActive()
             try {
                 val page = read(path)

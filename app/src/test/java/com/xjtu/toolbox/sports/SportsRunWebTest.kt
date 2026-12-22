@@ -5,6 +5,7 @@ import android.net.Uri
 import android.view.MotionEvent
 import android.widget.FrameLayout
 import com.xjtu.toolbox.fitness.FitnessProtocol
+import com.xjtu.toolbox.fitness.SportsRunWeb
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -17,9 +18,9 @@ import okhttp3.Cookie
 @Config(sdk = [35], application = Application::class)
 class SportsRunWebTest {
     @Test fun onlyTheRunningRouteKeepsScreenOnAndGuardsLeaving() {
-        assertTrue(isSportsRunActive("$SPORTS_RUN_WEB_ORIGIN/bdlp_h5_fitness_test/#/pages/run/runing?id=1"))
-        assertFalse(isSportsRunActive("$SPORTS_RUN_WEB_ORIGIN/bdlp_h5_fitness_test/#/pages/run/index?from=runing"))
-        assertFalse(isSportsRunActive("$SPORTS_RUN_WEB_ORIGIN/bdlp_h5_fitness_test/"))
+        assertTrue(isRunPage("$SPORTS_RUN_WEB_ORIGIN/bdlp_h5_fitness_test/view/h5xajt/#/pages/run/runing?id=1"))
+        assertFalse(isRunPage("$SPORTS_RUN_WEB_ORIGIN/bdlp_h5_fitness_test/view/h5xajt/#/pages/run/index?from=runing"))
+        assertFalse(isRunPage("$SPORTS_RUN_WEB_ORIGIN/bdlp_h5_fitness_test/view/h5xajt/"))
     }
 
     @Test fun onlyUnexpiredSportsHostCookiesCanEnterTheRunWebView() {
@@ -53,9 +54,9 @@ class SportsRunWebTest {
     )
 
     @Test fun webEntryBootstrapsSchoolRunPageWithEncodedHashCredentialsOnly() {
-        val entry = sportsRunWebEntry(tokens)
+        val entry = SportsRunWeb.entry(tokens)
         val uri = Uri.parse(entry)
-        assertTrue(isSportsRunWebOrigin(entry))
+        assertTrue(SportsRunWeb.allows(entry))
         assertNull(uri.query)
         assertTrue(uri.fragment.orEmpty().startsWith("/pages/run/index?"))
         val launch = FitnessProtocol.extractLaunch(entry)
@@ -66,18 +67,18 @@ class SportsRunWebTest {
     }
 
     @Test fun incompleteSessionCannotLaunchAnotherCachedWebAccount() {
-        assertThrows(IllegalStateException::class.java) { sportsRunWebEntry(tokens - "token") }
-        assertThrows(IllegalStateException::class.java) { sportsRunWebEntry(tokens + ("uid" to "")) }
+        assertThrows(IllegalStateException::class.java) { SportsRunWeb.entry(tokens - "token") }
+        assertThrows(IllegalStateException::class.java) { SportsRunWeb.entry(tokens + ("uid" to "")) }
     }
 
     @Test fun locationMayOnlyBeGrantedToExactSchoolHttpsOrigin() {
-        assertTrue(isSportsRunWebOrigin(SPORTS_RUN_WEB_ORIGIN))
-        assertTrue(isSportsRunWebOrigin("$SPORTS_RUN_WEB_ORIGIN:443/"))
+        assertTrue(SportsRunWeb.allows(SPORTS_RUN_WEB_ORIGIN))
+        assertTrue(SportsRunWeb.allows("$SPORTS_RUN_WEB_ORIGIN:443/"))
         listOf(
             "http://tyxylp.xjtu.edu.cn", "https://tyxylp.xjtu.edu.cn.evil.example",
             "https://tyxylp.xjtu.edu.cn:8443", "https://evil.example@tyxylp.xjtu.edu.cn",
             "file:///tyxylp.xjtu.edu.cn", "https://login.xjtu.edu.cn",
-        ).forEach { assertFalse(it, isSportsRunWebOrigin(it)) }
+        ).forEach { assertFalse(it, SportsRunWeb.allows(it)) }
     }
 
     @Test fun mapTouchKeepsParentFromTakingOverUntilTheGestureEnds() {

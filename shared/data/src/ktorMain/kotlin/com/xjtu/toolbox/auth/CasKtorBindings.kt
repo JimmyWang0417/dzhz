@@ -2,11 +2,13 @@ package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.lms.LMS_SITE_URL
 import com.xjtu.toolbox.lms.LmsDownloadBody
+import com.xjtu.toolbox.lms.LmsLogin
 import com.xjtu.toolbox.media.downloadTimeout
 import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.network.APP_UA
 import com.xjtu.toolbox.webvpn.WebVpnDenied
 import com.xjtu.toolbox.webvpn.WebVpnDeniedException
+import com.xjtu.toolbox.webvpn.WebVpnUrl
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
@@ -16,6 +18,7 @@ import io.ktor.client.plugins.cookies.HttpCookies
 import io.ktor.client.request.forms.FormDataContent
 import io.ktor.client.request.prepareRequest
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpReceivePipeline
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.*
 import io.ktor.util.reflect.TypeInfo
@@ -26,11 +29,15 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.io.Buffer
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 
 typealias CasUrl = Url
 typealias CasCookieJar = CookiesStorage
@@ -110,12 +117,14 @@ private class CasCookies(private val storage: CookiesStorage) : CookiesStorage {
         val host = requestUrl.host.lowercase()
         val domain = cookie.domain?.removePrefix(".")?.lowercase()
         if (!domain.isNullOrEmpty() && host != domain && !host.endsWith(".$domain")) return
-        val extensions = cookie.extensions - HOST_ONLY
-        storage.addCookie(
-            requestUrl,
-            if (domain.isNullOrEmpty()) cookie.copy(extensions = extensions + (HOST_ONLY to host))
-            else cookie.copy(extensions = extensions),
-        )
+        var extensions = cookie.extensions - HOST_ONLY - BROWSER_ISSUER
+        if (domain.isNullOrEmpty()) extensions += HOST_ONLY to host
+        // Record the HTTPS issuer before Ktor fills in defaults or performs domain matching.
+        val sessionCookie = currentCoroutineContext()[BrowserSessionCookie]?.cookie
+        if (sessionCookie == cookie && requestUrl.isCasOrigin() && cookie.secure &&
+            cookie.path?.isBrowserCookiePath() == true && officialLoginCookie(host) == cookie.name
+        ) extensions += BROWSER_ISSUER to host
+        storage.addCookie(requestUrl, cookie.copy(extensions = extensions))
     }
 
     override suspend fun get(requestUrl: Url): List<Cookie> = storage.get(requestUrl).filter {
@@ -130,6 +139,82 @@ private class CasCookies(private val storage: CookiesStorage) : CookiesStorage {
     }
 }
 
+private const val BROWSER_ISSUER = "CasBrowserIssuer"
+
+private class BrowserSessionCookie(val cookie: Cookie) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<BrowserSessionCookie>
+}
+
+private fun browserSessionCookie(headers: Headers, name: String): Cookie? {
+    val raw = headers.getAll(HttpHeaders.SetCookie).orEmpty().filter {
+        it.substringBefore('=').trim() == name
+    }.singleOrNull() ?: return null
+    // Ktor can turn invalid lifetime attributes into null and discard the original attributes.
+    if (',' in raw || raw.substringAfter(';', "").split(';').any {
+        when (it.substringBefore('=').trim().lowercase()) {
+            "expires", "max-age", "partitioned" -> true
+            else -> false
+        }
+    }) return null
+    return runCatching { parseServerSetCookieHeader(raw) }.getOrNull()
+        ?.takeIf { it.name == name && it.maxAge == null && it.expires == null }
+}
+
+internal fun officialLoginCookie(host: String): String? = when (host) {
+    "login.xjtu.edu.cn", "cas.xjtu.edu.cn" -> "TGC"
+    LmsLogin.HOST -> "session"
+    WebVpnUrl.INSTITUTION -> "wengine_vpn_ticketwebvpn_xjtu_edu_cn"
+    else -> null
+}
+
+private fun String.isBrowserCookiePath(): Boolean =
+    startsWith('/') && length <= 1024 && all { it in '!'..'~' && it !in ";,\\\"" }
+
+/** One account may resume the gateway across site logins. Application and CAS
+ * cookies remain in the site jar, even when their physical hosts are identical. */
+internal class AccountGatewayTickets {
+    private val tickets = MutableStateFlow<CookiesStorage?>(AcceptAllCookiesStorage())
+    private val ticketName = officialLoginCookie(WebVpnUrl.INSTITUTION)
+
+    fun siteStorage(): CookiesStorage = object : CookiesStorage {
+        private val local = AcceptAllCookiesStorage()
+
+        override suspend fun addCookie(requestUrl: Url, cookie: Cookie) {
+            if (requestUrl.host != WebVpnUrl.INSTITUTION || cookie.name != ticketName) {
+                local.addCookie(requestUrl, cookie)
+                return
+            }
+            // A wrapped business response cannot install a credential for another site.
+            if (!requestUrl.isCasOrigin() || !WebVpnUrl.isGatewayRoot(requestUrl.encodedPath)) return
+            if (cookie.secure && cookie.path == "/" && cookie.domain.isNullOrEmpty()) {
+                tickets.value?.addCookie(requestUrl, cookie)
+            } else {
+                // Nonstandard scoped cookies stay local and never override the account ticket elsewhere.
+                local.addCookie(requestUrl, cookie)
+            }
+        }
+
+        override suspend fun get(requestUrl: Url): List<Cookie> {
+            val own = local.get(requestUrl)
+            if (requestUrl.host != WebVpnUrl.INSTITUTION || !requestUrl.isCasOrigin() ||
+                own.any { it.name == ticketName }) return own
+            return own + tickets.value?.get(requestUrl).orEmpty()
+        }
+
+        override fun close() = local.close()
+    }
+
+    fun close() {
+        val active = tickets.value ?: return
+        if (tickets.compareAndSet(active, null)) active.close()
+    }
+}
+
+private val escapedCookieControl = Regex("%(?:[01][0-9a-f]|7f)", RegexOption.IGNORE_CASE)
+
+private fun String.isBrowserCookieValue(): Boolean =
+    length in 1..3072 && all { it in '!'..'~' && it !in ";,\\\"" } && !escapedCookieControl.containsMatchIn(this)
+
 /** An account owns one engine, cookie store and lifetime. Never share it across an identity switch. */
 class CasClient internal constructor(
     private val http: HttpClient,
@@ -138,9 +223,13 @@ class CasClient internal constructor(
     private val landing: (CasUrl) -> Boolean = { false },
     private val caller: MutableStateFlow<Job?> = MutableStateFlow(null),
     internal val isolatedOrigins: IsolatedOrigins? = null,
+    internal val reminder: ReminderAccess? = null,
 ) {
     internal fun forSite(isLanding: (CasUrl) -> Boolean) =
-        CasClient(http, lifetime, cookies, isLanding, caller, isolatedOrigins)
+        CasClient(http, lifetime, cookies, isLanding, caller, isolatedOrigins, reminder)
+
+    internal fun guardedBy(access: ReminderAccess) =
+        CasClient(http, lifetime, cookies, landing, caller, isolatedOrigins, access)
 
     internal val callContext: Job get() = caller.value ?: lifetime
 
@@ -173,14 +262,59 @@ class CasClient internal constructor(
 
     internal fun casSaveSessionCookie(baseUrl: String, value: String) = runBlocking(callContext) {
         val url = casUrlOrNull(baseUrl)?.takeIf { it.isCasOrigin() } ?: throw IOException("认证会话地址无效")
+        val target = cookieTarget(url)
+        // A gateway origin contains several logical sites. Scope the LMS session to its own prefix.
+        val path = if (isolatedOrigins?.throughVpn == true) target.encodedPath else "/"
         cookies.addCookie(
-            url,
-            Cookie(name = "session", value = value, encoding = CookieEncoding.RAW, path = "/", secure = true, httpOnly = true),
+            target,
+            Cookie(name = "session", value = value, encoding = CookieEncoding.RAW, path = path, secure = true, httpOnly = true),
         )
     }
 
+    private fun cookieTarget(url: Url): Url {
+        val policy = isolatedOrigins ?: return url
+        return policy.wire(url) ?: throw CasOriginRejected()
+    }
+
     internal fun casCookieValue(url: String, name: String): String? = runBlocking(callContext) {
-        cookies.get(Url(url)).firstOrNull { it.name == name }?.value
+        cookies.get(cookieTarget(Url(url))).firstOrNull { it.name == name }?.value
+    }
+
+    /** A foreground session check needs only presence, never a browser handoff payload. */
+    internal suspend fun hasLoginTicket(raw: String): Boolean = verifiedTickets(raw).isNotEmpty()
+
+    internal suspend fun officialBrowserCookies(raw: String): List<String> =
+        verifiedTickets(raw).map { (path, pair) -> "$pair; Path=$path; Secure; HttpOnly; SameSite=Strict" }
+
+    /** Match only the selected HTTPS host's own allowlisted, unambiguous session tickets. */
+    private suspend fun verifiedTickets(raw: String): Map<String, String> {
+        if (!raw.startsWith("https://", ignoreCase = true) ||
+            raw.any { it == '\\' || it.isWhitespace() || it.isISOControl() }
+        ) return emptyMap()
+        val target = casUrlOrNull(raw)?.takeIf { it.isCasOrigin() } ?: return emptyMap()
+        val host = target.host.lowercase()
+        val authority = raw.drop(8).takeWhile { it !in "/?#" }.lowercase()
+        if (authority != host && authority != "$host:443") return emptyMap()
+        val name = officialLoginCookie(host) ?: return emptyMap()
+        val targetPath = target.encodedPath.ifEmpty { "/" }
+        val result = cookies.get(target).mapNotNull { cookie ->
+            val path = cookie.path ?: return@mapNotNull null
+            if (cookie.name != name || cookie.extensions[BROWSER_ISSUER] != host || !cookie.secure ||
+                cookie.maxAge != null || cookie.expires != null ||
+                !path.isBrowserCookiePath() || !cookie.value.isBrowserCookieValue()
+            ) return@mapNotNull null
+            if (targetPath != path && !targetPath.startsWith(if (path.endsWith('/')) path else "$path/")) {
+                return@mapNotNull null
+            }
+            val wireValue = encodeCookieValue(cookie.value, cookie.encoding)
+            if (!wireValue.isBrowserCookieValue()) return@mapNotNull null
+            path to "$name=$wireValue"
+        }
+        lifetime.ensureActive()
+        // Narrowing Domain can collapse two cookie variants onto the same Path.
+        return result.groupBy({ it.first }, { it.second }).mapNotNull { (path, values) ->
+            values.distinct().singleOrNull()?.let { path to it }
+        }.toMap()
     }
 
     internal suspend fun exchange(
@@ -203,6 +337,7 @@ class CasClient internal constructor(
         var forwardHeaders = true
         val route = mutableListOf<CasUrl>()
         repeat(20) {
+            reminder?.checkActive()
             val target = if (policy == null) current.takeIf { it.isCasOrigin() } else policy.wire(current)
             if (target == null) throw CasOriginRejected()
             val logical = if (policy == null) target else policy.logical(target) ?: throw CasOriginRejected()
@@ -231,15 +366,15 @@ class CasClient internal constructor(
                 }
             }.execute { raw ->
                 if (lmsDownload != null && !forwardBody && raw.status == HttpStatusCode.OK &&
-                    current.host.equals(Url(LMS_SITE_URL).host, ignoreCase = true)) {
+                    logical.host.equals(Url(LMS_SITE_URL).host, ignoreCase = true)) {
                     return@execute CasResponse(
-                        current, raw.status.value, lmsDownload.receive(raw, mayBeLogin = true), raw.headers, route,
+                        logical, raw.status.value, lmsDownload.receive(raw, mayBeLogin = true), raw.headers, route, target,
                     )
                 }
                 val channel = raw.bodyAsChannel()
                 // Login pages, errors and redirects stay within the normal CAS budget.
                 val prefix = if (request.transcriptPdf && raw.status == HttpStatusCode.OK &&
-                    current.host.equals(DzpzLogin.HOST, ignoreCase = true)
+                    logical.host.equals(DzpzLogin.HOST, ignoreCase = true)
                 ) channel.readRemaining(5).readByteArray() else byteArrayOf()
                 val pdf = prefix.hasPdfHeader()
                 val limit = if (pdf) TRANSCRIPT_PDF_LIMIT else CAS_RESPONSE_LIMIT
@@ -255,7 +390,10 @@ class CasClient internal constructor(
                     raw.headers[HttpHeaders.ContentType]?.contains("html", ignoreCase = true) == true &&
                     WebVpnDenied.isDeniedPage(bytes.decodeToString(endIndex = minOf(bytes.size, WebVpnDenied.PEEK_BYTES.toInt())))
                 ) throw WebVpnDeniedException()
-                CasResponse(logical, raw.status.value, bytes, raw.headers, route, target)
+                val headers = if (policy != null && raw.status.value in 300..399) {
+                    policy.redirectHeaders(logical, target, raw.headers)
+                } else raw.headers
+                CasResponse(logical, raw.status.value, bytes, headers, route, target)
             }
             if (!followRedirects || response.code !in REDIRECTS) return response
             val location = response.headers[HttpHeaders.Location] ?: throw IOException("认证跳转缺少地址")
@@ -270,9 +408,9 @@ class CasClient internal constructor(
             if (sameOriginOnly && !sameOrigin) return response
             // The university's JWAPP callback can be an HTTP Location. Consume only
             // the recognized terminal URL in memory. Never request it or replay a body.
-            if (policy == null && next.protocol == URLProtocol.HTTP && next.port == 80 &&
-                next.user == null && next.password == null && next.host == "jwapp.xjtu.edu.cn" &&
-                next.encodedPath == "/app/index" && response.code in 301..303 && landing(next)
+            if ((policy == null || policy is AcademicOrigins && policy.type == LoginType.JWAPP) &&
+                next.protocol == URLProtocol.HTTP && next.port == 80 &&
+                response.code in REDIRECTS && JwappLogin.landingToken(next) != null && landing(next)
             ) return CasResponse(next, 200, byteArrayOf(), Headers.Empty)
             if (nextLogical == null) throw CasOriginRejected()
             if (response.code != 307 && response.code != 308) forwardBody = false
@@ -296,6 +434,12 @@ class CasClient internal constructor(
                 followRedirects = false
                 install(HttpTimeout) { requestTimeoutMillis = 30_000 }
                 install(HttpCookies) { storage = scopedCookies }
+            }
+            client.receivePipeline.intercept(HttpReceivePipeline.Before) {
+                // Keep the evidence local to this response while HttpCookies stores its parsed cookie in State.
+                val name = officialLoginCookie(subject.call.request.url.host.lowercase())
+                val cookie = name?.let { browserSessionCookie(subject.headers, it) }
+                if (cookie != null) withContext(BrowserSessionCookie(cookie)) { proceed() }
             }
             client.coroutineContext[Job]?.invokeOnCompletion { engine.close() }
             return CasClient(client, SupervisorJob(), scopedCookies, isolatedOrigins = isolatedOrigins)

@@ -9,10 +9,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
 class MobileLibrary(
+    val seatRequests: LibraryFocus.Inbox,
     val source: LibrarySource,
     val onBookingChanged: (MyBookingInfo?, Boolean) -> Unit,
     val reAuthenticate: suspend () -> Unit,
     val scanner: @Composable (() -> Unit, (LibrarySeatQr) -> Unit) -> Unit,
+    val onDeskBookingConfirmed: ((MyBookingInfo, Long) -> Unit)? = null,
     val scanWindow: @Composable (() -> Unit, @Composable () -> Unit) -> Unit = { dismiss, content ->
         Dialog(dismiss, properties = DialogProperties(usePlatformDefaultWidth = false), content = content)
     },
@@ -24,9 +26,11 @@ fun MobileLibrary.MobileLibraryPage(onBack: () -> Unit) {
     val hints = remember { com.xjtu.toolbox.settings.CampusHints() }
     var seatHandler by remember(source) { mutableStateOf<((LibraryFocus.Target) -> Unit)?>(null) }
     LibraryScreen(
+        seatRequests = seatRequests,
         source = source,
         onBack = onBack,
         onBookingChanged = onBookingChanged,
+        onDeskBookingConfirmed = onDeskBookingConfirmed,
         reAuthenticate = reAuthenticate,
         showFirstUseHint = hints.showLibraryHint(),
         onFirstUseHintRead = hints::acknowledgeLibrary,

@@ -7,7 +7,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 /** 体测站点会话，钉死直连：体测偶发 HTTP 502 是应用自身故障，走 WebVPN 也一样。 */
-class FitnessSession : CasSiteSession("fitness", "体测查询", mustUseWebVpn = false) {
+class FitnessSession : CasSiteSession("fitness", "体测查询", mustUseWebVpn = LoginType.FITNESS.followsNetworkByDefault) {
     override fun createLogin(client: OkHttpClient, visitorId: String?, cachedRsaKey: String?): XJTULogin =
         FitnessLogin(
             session = client,

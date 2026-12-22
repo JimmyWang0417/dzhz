@@ -22,7 +22,7 @@ class LibraryPlanCache(
         if (!LibraryService.IMAGE_NAME.matches(name)) return null
         currentCoroutineContext().ensureActive()
         val file = try {
-            Path(cacheRoot(), "library_plan", name)
+            Path(cacheRoot(), DIRECTORY, name)
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
@@ -62,7 +62,8 @@ class LibraryPlanCache(
         return bytes
     }
 
-    private companion object {
-        const val MAX_AGE_MS = 7L * 24 * 3600 * 1000
+    companion object {
+        const val DIRECTORY = "library_plan"
+        private const val MAX_AGE_MS = 7L * 24 * 3600 * 1000
     }
 }

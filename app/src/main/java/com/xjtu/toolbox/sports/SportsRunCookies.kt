@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.sports
 
 import android.webkit.CookieManager
+import com.xjtu.toolbox.fitness.SportsRunWeb
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.network.PersistentCookieJar
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -9,7 +10,7 @@ import okhttp3.Cookie
 
 internal fun sportsRunCookies(cookies: List<Cookie>): List<Cookie> =
     cookies.filter {
-        it.domain == "tyxylp.xjtu.edu.cn" && it.expiresAt > System.currentTimeMillis()
+        it.domain == SportsRunWeb.HOST && it.expiresAt > System.currentTimeMillis()
     }
 
 internal fun sportsRunExpiredCookie(cookie: Cookie): String {
@@ -18,6 +19,8 @@ internal fun sportsRunExpiredCookie(cookie: Cookie): String {
     return "${cookie.name}=; ${domain}Path=${cookie.path}; Max-Age=0; Secure"
 }
 
+internal const val SPORTS_RUN_WEB_ORIGIN = SportsRunWeb.ORIGIN
+
 /** A narrow, awaited cookie lease; no CAS, WebVPN or other service cookies enter the run page. */
 internal class SportsRunCookies {
     private val installed = mutableListOf<Cookie>()
@@ -25,7 +28,7 @@ internal class SportsRunCookies {
     suspend fun install(site: SiteSession?, currentAccount: () -> Boolean) {
         val jar = site?.client?.cookieJar as? PersistentCookieJar ?: return
         val manager = CookieManager.getInstance()
-        for (cookie in sportsRunCookies(jar.loadAllForHost("tyxylp.xjtu.edu.cn"))) {
+        for (cookie in sportsRunCookies(jar.loadAllForHost(SportsRunWeb.HOST))) {
             check(currentAccount()) { "账号已切换，请重新进入。" }
             installed += cookie
             suspendCancellableCoroutine { continuation ->

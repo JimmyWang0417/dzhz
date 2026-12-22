@@ -23,6 +23,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.contentDescription
@@ -48,6 +50,26 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import com.xjtu.toolbox.ui.overlay.MorphDialog
 import com.xjtu.toolbox.ui.overlay.morphSource
 import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
+
+/** 由账号和会话标识限定生命周期。入口含登录参数，仅保留在本次组合内。 */
+@Composable
+fun MobileSportsRunWebScreen(
+    entry: () -> String,
+    onClose: (Boolean) -> Unit,
+    browser: @Composable (String) -> Unit,
+) {
+    val launch = remember { runCatching(entry) }
+    Box(Modifier.fillMaxSize().testTag("sports-run-web")) {
+        val url = launch.getOrNull()
+        if (url != null) browser(url)
+        else Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            IconButton(onClick = { onClose(false) }, modifier = Modifier.padding(8.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
+            }
+            ErrorState(launch.exceptionOrNull()?.message.orEmpty(), { onClose(false) })
+        }
+    }
+}
 
 private data class SportsNavigationFrame(
     val destination: SportsDestination,

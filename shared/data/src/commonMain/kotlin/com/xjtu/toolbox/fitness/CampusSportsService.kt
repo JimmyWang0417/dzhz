@@ -27,24 +27,18 @@ internal class CampusSportsService(private val transport: CampusSportsTransport)
         return transport.moduleUrl(fresh)
     }
 
-    private suspend fun read(path: String, vararg fields: Pair<String, String>, legacy: Boolean = false) =
-        transport.request(path, fields.toMap(), legacy, false)
-
-    private suspend fun write(path: String, fields: Map<String, Any>, legacy: Boolean = false) =
-        transport.request(path, fields, legacy, true)
-
     override suspend fun courses(termId: String, list: SportsCourseList): SportsCourses {
-        val home = read("WpCourse/studentCourseHome", "term_id" to termId, "course_id" to "0").sportsObject()
+        val home = transport.read(FitnessEndpoint.COURSE_HOME, "term_id" to termId, "course_id" to "0").sportsObject()
         val terms = home["all_term"]?.sportsList().orEmpty().mapIndexed { index, term ->
             SportsTerm(term.sportsText("id"), term.sportsText("name"), index == 0)
         }
         val selected = termId.ifBlank { terms.firstOrNull()?.id.orEmpty() }
         if (selected.isBlank()) return SportsCourses(terms, "", emptyList())
         val data = when (list) {
-            SportsCourseList.MINE -> read("WpCourse/myCourse", "term_id" to selected)
-            SportsCourseList.FAVORITES -> read("WpCourse/myFavoriteCourse", "term_id" to selected)
-            SportsCourseList.AVAILABLE, SportsCourseList.NEXT_TERM -> read(
-                "WpCourse/listCourse", "term_id" to selected,
+            SportsCourseList.MINE -> transport.read(FitnessEndpoint.MY_COURSES, "term_id" to selected)
+            SportsCourseList.FAVORITES -> transport.read(FitnessEndpoint.FAVORITES, "term_id" to selected)
+            SportsCourseList.AVAILABLE, SportsCourseList.NEXT_TERM -> transport.read(
+                FitnessEndpoint.COURSES, "term_id" to selected,
                 "course_type" to if (list == SportsCourseList.NEXT_TERM) "2" else "1",
             )
         }
@@ -58,18 +52,18 @@ internal class CampusSportsService(private val transport: CampusSportsTransport)
     }
 
     private suspend fun currentCourseTerm(): String {
-        val home = read("WpCourse/studentCourseHome", "term_id" to "", "course_id" to "0").sportsObject()
+        val home = transport.read(FitnessEndpoint.COURSE_HOME, "term_id" to "", "course_id" to "0").sportsObject()
         return home["all_term"]?.sportsList()?.firstOrNull()?.sportsText("id").orEmpty()
     }
 
     private suspend fun courseData(id: String, termId: String): JsonObject {
         require(id.isNotBlank()) { "缺少课程编号" }
         require(termId.isNotBlank()) { "缺少课程学期" }
-        return read("WpCourse/courseDetail", "course_id" to id, "term_id" to termId, "card_id" to "0").sportsObject()
+        return transport.read(FitnessEndpoint.DETAIL, "course_id" to id, "term_id" to termId, "card_id" to "0").sportsObject()
     }
 
     override suspend fun courseScore(id: String, termId: String): SportsInformation {
-        val data = read("WpCourse/getStudentGymScore", "course_id" to id, "term_id" to termId).sportsObject()
+        val data = transport.read(FitnessEndpoint.GYM_SCORE, "course_id" to id, "term_id" to termId).sportsObject()
         val total = (data["data"] as? JsonObject)?.sportsText("total_score").orEmpty()
         val details = data["detail"]?.sportsList().orEmpty().map {
             SportsField(
@@ -95,11 +89,11 @@ internal class CampusSportsService(private val transport: CampusSportsTransport)
                     if (fresh.requiresPassCode) {
                         check(passCode.isNotBlank() && passCode == raw.sportsText("pass_code")) { "课程口令不正确" }
                     }
-                    write("WpCourse/taskCourse", fields + ("code" to fresh.buttonCode))
+                    transport.write(FitnessEndpoint.ENROLL, fields + ("code" to fresh.buttonCode))
                 }
                 SportsCourseAction.FAVORITE -> {
                     check(fresh.canFavorite && fresh.favorite == detail.favorite) { "课程收藏状态已变化，请刷新后重试。" }
-                    write("WpCourse/addFavorite", fields)
+                    transport.write(FitnessEndpoint.FAVORITE, fields)
                 }
             }
         }
@@ -107,7 +101,7 @@ internal class CampusSportsService(private val transport: CampusSportsTransport)
 
     override suspend fun runTerms(records: Boolean): List<SportsTerm> {
         // The XJTU score and A/B record pages share the legacy term IDs.
-        val data = read("extracurricular_activity/getTermList", legacy = true)
+        val data = transport.read(FitnessEndpoint.TERMS)
         return data.sportsList().mapIndexed { index, term ->
             SportsTerm(term.sportsText("id"), term.sportsText("name"), index == 0)
         }
@@ -115,7 +109,7 @@ internal class CampusSportsService(private val transport: CampusSportsTransport)
 
     override suspend fun runScore(termId: String): SportsInformation {
         require(termId.isNotBlank()) { "缺少乐跑学期" }
-        val data = read("extracurricular_activity/getTermScore", "term_id" to termId, legacy = true).sportsObject()
+        val data = transport.read(FitnessEndpoint.TERM_SCORE, "term_id" to termId).sportsObject()
         val total = sportsCount(data.sportsText("total_score_num"))
         val b = sportsCount(data.sportsText("activity_run_nm"))
         val counts = if (total != null && b != null && b <= total) SportsRunCounts(total - b, b) else null
@@ -127,8 +121,8 @@ internal class CampusSportsService(private val transport: CampusSportsTransport)
         // scoretab_xajt.html returns complete month/day groups, with no page parameter.
         if (page > 1) return SportsRunRecords(emptyList(), emptyList(), page, false)
         val rows = SportsRunKind.entries.flatMap { kind ->
-            val result = read("extracurricular_activity/getTermScoreDetails", "term_id" to termId,
-                "name" to "有效次数", "type" to if (kind == SportsRunKind.A) "0" else "3", legacy = true)
+            val result = transport.read(FitnessEndpoint.TERM_DETAILS, "term_id" to termId,
+                "name" to "有效次数", "type" to if (kind == SportsRunKind.A) "0" else "3")
             val groups = if (result is JsonPrimitive && result.isString && result.content.isBlank()) emptyList() else result.sportsList()
             groups.flatMapIndexed { groupIndex, group ->
                 val month = sportsPlainText(group.sportsText("month"))
@@ -157,12 +151,12 @@ internal class CampusSportsService(private val transport: CampusSportsTransport)
 
     override suspend fun runDetail(record: SportsRunRecord): SportsInformation {
         require(record.id.isNotBlank() && record.year.isNotBlank()) { "乐跑记录缺少编号或年份" }
-        val data = read("Run/recordDetailV270", "record_id" to record.id, "record_uid" to "", "year_num" to record.year).sportsObject()
+        val data = transport.read(FitnessEndpoint.RUN_RECORD, "record_id" to record.id, "record_uid" to "", "year_num" to record.year).sportsObject()
         return SportsInformation(record.title, sportsRunRecordFields(data) + sportsFields(data, runDetailFields))
     }
 
     override suspend fun runRules(): SportsInformation {
-        val data = read("Run2/beforeRunV260").sportsObject()
+        val data = transport.read(FitnessEndpoint.RUN_RULES).sportsObject()
         val notices = listOf("run_notes" to "跑步须知", "run_tips" to "跑步提示").mapNotNull { (key, title) ->
             (data[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }
                 ?.joinToString("\n")?.let(::sportsPlainText)?.takeIf { it.isNotBlank() }?.let { SportsField(title, it) }

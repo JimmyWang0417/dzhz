@@ -1,9 +1,6 @@
 package com.xjtu.toolbox.fitness
 
-import com.xjtu.toolbox.auth.CasRequest
-import com.xjtu.toolbox.auth.casAesCbc128
-import com.xjtu.toolbox.auth.casAtSite
-import com.xjtu.toolbox.auth.casMd5
+import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.platform.secureRandomInt
 import com.xjtu.toolbox.util.*
 import io.ktor.http.URLBuilder
@@ -13,6 +10,7 @@ import io.ktor.http.encodedPath
 import io.ktor.http.takeFrom
 import kotlinx.serialization.json.*
 import kotlin.io.encoding.Base64
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
 data class FitnessLaunch(
@@ -26,6 +24,108 @@ data class FitnessLaunch(
 class FitnessServiceUnavailableException(val statusCode: Int) :
     kotlinx.io.IOException("学校体测服务暂不可用，请过段时间再试。"), com.xjtu.toolbox.error.UserFacingFailure
 
+/** 学校实时乐跑入口。只在当前账号的专用网页中使用，含会话的地址不得保存或分享。 */
+object SportsRunWeb {
+    const val HOST = FitnessWire.TARGET_HOST
+    const val ORIGIN = FitnessWire.ORIGIN
+    const val LEAVE_MESSAGE = "退出后网页定位可能中断。请先在学校页面结束并保存跑步。"
+
+    // 学校 H5 在 App.onLaunch 读取 hash 参数并清除，不能放进发送给服务器的 query。
+    fun entry(tokens: Map<String, String>): String {
+        val required = FitnessWire.REQUIRED_LAUNCH_FIELDS
+        check(required.all { !tokens[it].isNullOrBlank() }) { "校园体育登录已失效，请重新进入。" }
+        val query = (required + listOf("nonce", "login_type")).mapNotNull { key ->
+            tokens[key]?.takeIf(String::isNotBlank)?.let { "$key=${encodeUrlComponent(it).replace("+", "%20")}" }
+        }.joinToString("&")
+        return FitnessWire.H5_HOME_URL.substringBefore('#') + "#/pages/run/index?$query"
+    }
+
+    fun allows(url: String): Boolean {
+        if (!url.startsWith("https://") || url.any { it == '\\' || it.isWhitespace() || it.isISOControl() }) return false
+        val authority = url.substringAfter("https://").substringBefore('/').substringBefore('?').substringBefore('#')
+        return authority == HOST || authority == "$HOST:443"
+    }
+
+    /** 只表示进入跑步路由，用于亮屏、退出提醒及返回时刷新。不能据此认定用户已开跑。 */
+    fun isRunningRoute(url: String): Boolean =
+        allows(url) && url.substringAfter('#', "").substringBefore('?') == "/pages/run/runing"
+}
+
+/** The host chooses how to send a CAS request. A launch belongs to the caller, never to this flow. */
+internal class FitnessLoginFlow(private val send: (CasRequest) -> CasResponse) {
+    fun finish(response: CasResponse): FitnessLaunch {
+        val launch = FitnessWire.launchOrNull(response.casResponseUrl().toString())
+            ?: send(CasRequest(FitnessWire.LOGIN_URL)).casUse { retry ->
+                FitnessWire.checkNotServerError(retry.code)
+                retry.casText()
+                FitnessWire.extractLaunch(retry.casResponseUrl().toString())
+            }
+        if (userInfo(launch) == null) throw RuntimeException("体测会话初始化失败")
+        try {
+            checkLogin(buildMap { FitnessWire.writeTokens(this, launch) })
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Legacy PHP can refresh on demand. Its failure does not invalidate a verified v3 launch.
+        }
+        return launch
+    }
+
+    fun userInfo(launch: FitnessLaunch): JsonObject? =
+        send(FitnessWire.userInfoRequest(launch)).casUse { FitnessWire.userInfoResponse(it.code, it.casText()) }
+
+    fun checkLogin(tokens: Map<String, String>): Boolean {
+        val request = FitnessWire.checkLoginRequest(tokens) ?: return false
+        return send(request).casUse { FitnessWire.checkLoginResponse(it.code, it.casText()) }
+    }
+}
+
+private const val USER_INFO_PATH = "WpLogin/UserInfo"
+
+/** The same endpoint selects the API version and replay policy on both mobile transports. */
+internal enum class FitnessEndpoint(
+    val path: String,
+    val legacy: Boolean = false,
+    val write: Boolean = false,
+    val score: Boolean = false,
+) {
+    USER_INFO(USER_INFO_PATH),
+    MODULES("Discover/getSubModuleV330"),
+    COURSE_HOME("WpCourse/studentCourseHome"),
+    MY_COURSES("WpCourse/myCourse"),
+    FAVORITES("WpCourse/myFavoriteCourse"),
+    COURSES("WpCourse/listCourse"),
+    DETAIL("WpCourse/courseDetail"),
+    GYM_SCORE("WpCourse/getStudentGymScore"),
+    ENROLL("WpCourse/taskCourse", write = true),
+    FAVORITE("WpCourse/addFavorite", write = true),
+    RUN_RECORD("Run/recordDetailV270"),
+    RUN_RULES("Run2/beforeRunV260"),
+    YEARS("fitness/fitnessYear", score = true),
+    SCORE("Report/getStudentScore", score = true),
+    CHECK_LOGIN("Index/checkLogin", legacy = true),
+    NOTICES("News/getSchoolNoticeList", legacy = true),
+    NOTICE("News/getSchoolNoticeDetail", legacy = true),
+    GRADUATION("fitness/getGraduationScore", legacy = true),
+    ITEM_DETAILS("Report/getItemDetails", legacy = true),
+    TERMS("extracurricular_activity/getTermList", legacy = true),
+    TERM_SCORE("extracurricular_activity/getTermScore", legacy = true),
+    TERM_DETAILS("extracurricular_activity/getTermScoreDetails", legacy = true);
+
+    companion object {
+        private val urls = buildSet {
+            for (endpoint in FitnessEndpoint.entries) {
+                add(FitnessWire.apiUrl(endpoint.path, endpoint.legacy))
+                // Only the two score reads also have a legacy fallback.
+                if (endpoint.score) add(FitnessWire.apiUrl(endpoint.path, legacy = true))
+            }
+        }
+
+        fun accepts(url: String) = url in urls
+        fun isWrite(path: String) = entries.any { it.write && it.path == path }
+    }
+}
+
 /**
  * 体测 H5 v3 合同：回调参数在 URL hash 里，业务请求把字段 AES 加密后 POST 到 `/v3/api.php`。
  * 字段、密钥、签名与学校移动端页面一致。
@@ -36,11 +136,12 @@ internal object FitnessWire {
     const val LOGIN_URL =
         "https://tyxylp.xjtu.edu.cn/bdlp_h5_fitness_test/public/index.php/index/login/xjtuLogin"
     const val API_V3 = "https://tyxylp.xjtu.edu.cn/v3/api.php"
-    const val USER_INFO_URL = "$API_V3/WpLogin/UserInfo"
+    const val USER_INFO_URL = "$API_V3/$USER_INFO_PATH"
     const val H5_HOME_URL =
         "https://tyxylp.xjtu.edu.cn/bdlp_h5_fitness_test/view/h5xajt/#/pages/index/index"
     const val LEGACY_API_ROOT =
         "https://tyxylp.xjtu.edu.cn/bdlp_h5_fitness_test/public/index.php/index"
+    const val LEGACY_REFERER = "$ORIGIN/bdlp_h5_fitness_test/view/fitness/homepage/year_fitness.html"
 
     val AES_KEY = "Wet2C8d34f62ndi3".encodeToByteArray()
     val AES_IV = "K6iv85jBD8jgf32D".encodeToByteArray()
@@ -60,6 +161,28 @@ internal object FitnessWire {
 
     fun isFitnessCallback(url: String): Boolean =
         casAtSite(url, TARGET_HOST)
+
+    fun launchOrNull(url: String): FitnessLaunch? = try {
+        extractLaunch(url)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: RuntimeException) {
+        null
+    }
+
+    private val entryPath = Url(LOGIN_URL).encodedPath
+    private val home = Url(H5_HOME_URL)
+
+    /** The redirect chain may carry a CAS ticket or the H5 launch, never an arbitrary H5 module. */
+    fun isLoginPage(url: Url): Boolean {
+        if (url.host != TARGET_HOST || url.protocol != URLProtocol.HTTPS || url.port != 443 ||
+            url.user != null || url.password != null) return false
+        return when (url.encodedPath) {
+            entryPath -> url.fragment.isEmpty()
+            home.encodedPath -> url.fragment.isEmpty() || url.fragment.substringBefore('?') == home.fragment
+            else -> false
+        }
+    }
 
     fun extractLaunch(url: String): FitnessLaunch {
         if (!isFitnessCallback(url)) {
@@ -113,8 +236,8 @@ internal object FitnessWire {
         if (fields["uid"].isNullOrBlank() || fields["token"].isNullOrBlank()) return null
         val sign = md5Hex(fields.keys.sorted().joinToString("") { "$it${fields[it]}" } + SIGN_SALT)
         val form = fields.toList() + listOf("sign" to sign, "term_id" to "", "id" to "")
-        return formRequest("Index/checkLogin", form, legacy = true,
-            referer = "$ORIGIN/bdlp_h5_fitness_test/view/fitness/homepage/year_fitness.html")
+        return formRequest(FitnessEndpoint.CHECK_LOGIN.path, form, legacy = FitnessEndpoint.CHECK_LOGIN.legacy,
+            referer = LEGACY_REFERER)
     }
 
     fun checkLoginResponse(code: Int, body: String): Boolean {
@@ -243,7 +366,7 @@ internal object FitnessWire {
         }
     }
 
-    fun userInfoRequest(launch: FitnessLaunch): CasRequest = encryptedRequest("WpLogin/UserInfo",
+    fun userInfoRequest(launch: FitnessLaunch): CasRequest = encryptedRequest(FitnessEndpoint.USER_INFO.path,
         buildApiPayload(launch.session, extra = mapOf("uid" to (launch.session["uid"] ?: ""))), launch.referer)
 
     fun userInfoResponse(code: Int, body: String): JsonObject? {
@@ -285,6 +408,17 @@ internal object FitnessWire {
     fun encryptedRequest(path: String, payload: Map<String, Any>, referer: String): CasRequest =
         formRequest(path, listOf("ostype" to "5", "data" to encryptPayload(payload)), legacy = false, referer = referer)
 
+    fun apiUrl(path: String, legacy: Boolean) = "${if (legacy) LEGACY_API_ROOT else API_V3}/$path"
+
+    fun scoreRequest(
+        session: Map<String, Any>, referer: String, path: String, fields: Map<String, String>, legacy: Boolean,
+    ): CasRequest {
+        require(FitnessEndpoint.entries.any { it.score && it.path == path })
+        if (legacy) return formRequest(path, fields.toList(), legacy = true, referer = referer)
+        val extra = if (path == FitnessEndpoint.YEARS.path) mapOf("from" to 1) else fields
+        return encryptedRequest(path, buildApiPayload(session, extra), referer)
+    }
+
     fun formRequest(
         path: String,
         fields: List<Pair<String, String>>,
@@ -294,8 +428,8 @@ internal object FitnessWire {
         require(path.matches(Regex("[A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)+")) &&
             casAtSite(referer, TARGET_HOST)) { "校园体育请求地址无效" }
         return CasRequest(
-            "${if (legacy) LEGACY_API_ROOT else API_V3}/$path",
-            mapOf("Origin" to ORIGIN, "Referer" to referer, "X-Requested-With" to "XMLHttpRequest"),
+            apiUrl(path, legacy),
+            mapOf("Origin" to ORIGIN, "Referer" to referer, CasRequest.AJAX_HEADER),
             form = fields,
         )
     }

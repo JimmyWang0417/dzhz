@@ -6,22 +6,19 @@ import io.ktor.http.Url
 
 /** Verified against the public notice, item and graduation pages; no local score estimates. */
 internal class CampusFitnessApi(private val transport: CampusSportsTransport) {
-    private suspend fun read(path: String, vararg fields: Pair<String, String>, legacy: Boolean = true) =
-        transport.request(path, fields.toMap(), legacy, false)
-
     suspend fun modules(): List<SportsFitnessModule> =
-        read("Discover/getSubModuleV330", "module_id" to "141", legacy = false).sportsList().map {
+        transport.read(FitnessEndpoint.MODULES, "module_id" to "141").sportsList().map {
             SportsFitnessModule(it.sportsText("module_id"), it.sportsText("module_name"),
                 it.sportsText("module_url"), sportsPlainText(it.sportsText("msg")))
         }
 
     suspend fun notices(page: Int): List<SportsFitnessRecord> =
-        read("News/getSchoolNoticeList", "page" to page.toString(), "notice_type" to "1", "type" to "1")
+        transport.read(FitnessEndpoint.NOTICES, "page" to page.toString(), "notice_type" to "1", "type" to "1")
             .sportsList().map { SportsFitnessRecord(it.sportsText("id"), sportsPlainText(it.sportsText("title")), it.sportsText("create_time")) }
 
     suspend fun notice(id: String): SportsFitnessDocument {
         require(id.isNotBlank())
-        val data = read("News/getSchoolNoticeDetail", "id" to id).sportsObject()
+        val data = transport.read(FitnessEndpoint.NOTICE, "id" to id).sportsObject()
         val content = data.sportsText("content")
         val page = Url("${FitnessWire.ORIGIN}/bdlp_h5_fitness_test/view/main/notice/notice-detail.html")
         val links = if (data.sportsText("content_type") == "2" || data.sportsText("content_preview") == "1") {
@@ -47,7 +44,7 @@ internal class CampusFitnessApi(private val transport: CampusSportsTransport) {
 
     suspend fun graduation(): SportsInformation {
         // This endpoint uses result/msg, unlike the usual status/info envelope.
-        val root = read("fitness/getGraduationScore").sportsObject()
+        val root = transport.read(FitnessEndpoint.GRADUATION).sportsObject()
         // 未到毕业学年时学校给 result=false 或空 data，原样展示学校说明
         val data = (root["data"] as? JsonObject)?.takeIf { it.isNotEmpty() }
         if (root.sportsText("result") !in setOf("1", "true") || data == null)
@@ -60,7 +57,7 @@ internal class CampusFitnessApi(private val transport: CampusSportsTransport) {
     }
 
     suspend fun qrCode(): String {
-        val data = read("WpLogin/UserInfo", legacy = false).sportsObject()
+        val data = transport.read(FitnessEndpoint.USER_INFO).sportsObject()
         // pages_mine/ewm renders studentNum, rather than qrcode_info.
         return data.sportsText("number").ifBlank { data.sportsText("student_num") }
             .ifBlank { throw CampusSportsFailure("学校暂未返回学号，无法生成体测二维码。") }
@@ -68,7 +65,7 @@ internal class CampusFitnessApi(private val transport: CampusSportsTransport) {
 
     suspend fun item(year: String, item: Int): SportsInformation {
         require(year.isNotBlank() && item in 1..7)
-        val data = read("Report/getItemDetails", "item_num" to item.toString(), "year_num" to year).sportsObject()
+        val data = transport.read(FitnessEndpoint.ITEM_DETAILS, "item_num" to item.toString(), "year_num" to year).sportsObject()
         val info = data["info"]?.sportsObject()
         val fields = info?.let { sportsFields(it, listOf("value_1" to "成绩", "value_2" to "体重", "grade" to "等级")) }.orEmpty()
         val history = (data["list"] as? JsonArray).orEmpty().map { element ->

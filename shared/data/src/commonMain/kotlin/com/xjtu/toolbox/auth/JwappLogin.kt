@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.auth
 
+import io.ktor.http.URLProtocol
+import io.ktor.http.Url
+import io.ktor.http.encodedPath
+
 /**
  * 移动教务系统 (jwapp) 专用登录
  * 登录后自动提取 Authorization token 并注入到 session headers
@@ -19,21 +23,33 @@ class JwappLogin(
      * 开放平台带着 `?token=` 跳到移动教务的 `app/index`（直连或经 WebVPN）：凭证已经到手，
      * 不再加载那一页——它在学校那边会整页卡住几十秒，登录跟着超时、成绩打不开（2026-12-14 实测）。
      */
-    override fun isLanding(url: CasUrl): Boolean =
-        url.casEncodedPath.endsWith("/app/index") && !url.casParameter("token").isNullOrEmpty() &&
-            (url.host == "jwapp.xjtu.edu.cn" || url.host == "webvpn.xjtu.edu.cn")
+    override fun isLanding(url: CasUrl): Boolean = landingToken(url) != null
 
     override fun postLogin(response: CasResponse) {
-        val url = response.casUrl
-        if (!isLanding(url)) throw RuntimeException("移动教务登录没有完成，请稍后重试")
-        // Preserve the encoded value used by the original Authorization header.
-        authToken = url.toString().substringBefore('#').substringAfter('?', "")
-            .split('&').firstOrNull { it.startsWith("token=") }?.removePrefix("token=")
-            ?.takeIf { it.isNotEmpty() && it.none(Char::isISOControl) }
+        authToken = landingToken(response.casUrl)
             ?: throw RuntimeException("移动教务登录没有完成，请稍后重试")
     }
 
     companion object {
+        internal const val TOKEN_HEADER = "Authorization"
+        private const val CALLBACK = "http://jwapp.xjtu.edu.cn/app/index"
+        private val callback = Url(CALLBACK)
+
+        /** OkHttp sees a wrapped URL, Ktor the logical destination. Keep the original encoded token. */
+        internal fun landingToken(url: CasUrl): String? {
+            val plain = casPlainUrl(url)
+            if (plain.host != callback.host || plain.casEncodedPath != callback.encodedPath) return null
+            val target = Url(plain.toString())
+            if (target.user != null || target.password != null || target.fragment.isNotEmpty() ||
+                target.protocol != URLProtocol.HTTP && target.protocol != URLProtocol.HTTPS ||
+                target.port != target.protocol.defaultPort ||
+                target.parameters.getAll("token")?.singleOrNull().isNullOrBlank()
+            ) return null
+            return plain.toString().substringAfter('?', "").substringBefore('#').split('&')
+                .singleOrNull { it.startsWith("token=") }?.removePrefix("token=")
+                ?.takeIf { it.isNotEmpty() && it.none(Char::isISOControl) }
+        }
+
         internal fun isAuthFailureBody(body: String): Boolean {
             // 分项成绩接口对「这门课没有细则」也会给 JSON code=401，不能单凭数字当掉登录。
             return body.contains("Authentication error", ignoreCase = true) ||
@@ -45,6 +61,6 @@ class JwappLogin(
         }
 
         const val JWAPP_URL =
-            "https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=1370&redirectUri=http://jwapp.xjtu.edu.cn/app/index&responseType=code&scope=user_info&state=1234"
+            "${CampusOAuth.URL}?appId=1370&redirectUri=$CALLBACK&responseType=code&scope=user_info&state=1234"
     }
 }
