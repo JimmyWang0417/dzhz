@@ -6,6 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.fitness.SportsRunWeb
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.launch
 import com.xjtu.toolbox.browser.BrowserPreferences
 import com.xjtu.toolbox.browser.browserHost
 import com.xjtu.toolbox.browser.browserPublicActionUrl
@@ -27,11 +30,16 @@ internal class PhoneBrowser(
     private val epoch: Long,
     private val accountId: String?,
     private val target: com.xjtu.toolbox.plugin.PluginWebTarget? = null,
+    private val runWindow: RunWindow? = null,
 ) {
     private var id = 0
     private var lastArea: String? = null
     private var mountedOnce = false
     private var generation = 0
+    private var guardRevision = ""
+    private var checkingExit = false
+    var pendingLeave by mutableStateOf<(() -> Unit)?>(null)
+        private set
     var bounds by mutableStateOf(Rect.Zero)
     var menuOpen by mutableStateOf(false)
     var url by mutableStateOf(startUrl)
@@ -52,7 +60,8 @@ internal class PhoneBrowser(
 
     val canUseVpn: Boolean get() = !staticLink && BrowserPreferences.isCampusHost(browserHost(url), includeRoot = false)
 
-    fun current() = AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == accountId
+    fun current() = AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == accountId &&
+        runWindow?.current() != false
 
     fun registered(id: Int) {
         this.id = id
@@ -65,6 +74,15 @@ internal class PhoneBrowser(
         put("height", bounds.height)
         put("hidden", bounds.isEmpty || menuOpen || failure != null)
         put("staticLink", staticLink)
+        if (runWindow != null) {
+            put("origins", JsonArray(listOf(JsonPrimitive(SportsRunWeb.ORIGIN))))
+            put("allowSubdomains", false)
+            put("locationOrigin", SportsRunWeb.ORIGIN)
+            put("covered", pendingLeave != null)
+            put("leaveGuard", com.xjtu.toolbox.sports.sportsRunBackConfirmationScript())
+            put("observation", com.xjtu.toolbox.sports.readRunState)
+            put("locationLimit", com.xjtu.toolbox.sports.RUN_LEASE_LIMIT_MS)
+        }
         put("domain", BrowserPreferences.CAMPUS_DOMAIN)
         put("desktopWidth", BrowserPreferences.DESKTOP_WIDTH)
         target?.let {
@@ -84,7 +102,7 @@ internal class PhoneBrowser(
         Host.post("webBounds", id.toString(), area)
     }
 
-    suspend fun show(lms: LmsIdentity): Boolean {
+    suspend fun show(lms: LmsIdentity? = null): Boolean {
         if (!current() || bounds.isEmpty) return false
         if (mountedOnce && isBrowserAuthHop(url)) {
             failure = "请从原入口重新打开需要验证的网页"
@@ -95,11 +113,13 @@ internal class PhoneBrowser(
         siteDark = BrowserPreferences.enabled(url)
         progress = 0f
         failure = null
-        if (target == null) lms.beginWeb()
+        val lmsOwner = if (target == null && runWindow == null) requireNotNull(lms) else null
+        lmsOwner?.beginWeb()
         return try {
             val firstArea = area()
             lastArea = firstArea
-            Host.call("web", url, firstArea, browser = this)
+            Host.call("web", url, firstArea,
+                enqueueWith = runWindow?.let { it::enqueue }, browser = this)
             generation == owner
         } catch (cancel: CancellationException) {
             throw cancel
@@ -112,15 +132,26 @@ internal class PhoneBrowser(
                 menuOpen = false
                 lastArea = null
             }
-            if (target == null) lms.endWeb()
+            lmsOwner?.endWeb()
         }
+    }
+
+    fun observeLocation(requestId: Int, url: String, raw: String, foreground: Boolean): Boolean {
+        val window = runWindow ?: return false
+        if (id != requestId) return false
+        if (raw.isEmpty() || !current() || failure != null || menuOpen) return window.observe("", "", false)
+        if (raw == "eligible") return com.xjtu.toolbox.sports.isRunPage(url)
+        return window.observe(url, raw, foreground)
     }
 
     fun event(requestId: Int, kind: Int, value: String) {
         if (requestId != id || !current()) return
         when (kind) {
             10 -> if (value.length <= 512) title = value.ifBlank { "浏览器" }
-            11 -> if (value.length <= 8192) {
+            11, 21 -> if (value.length <= 8192) {
+                if (runWindow != null && !SportsRunWeb.allows(value)) return
+                if (runWindow != null && value != url) dismissLeave()
+                runWindow?.navigated(value)
                 mountedOnce = true
                 url = value
                 siteDark = BrowserPreferences.enabled(url)
@@ -142,6 +173,52 @@ internal class PhoneBrowser(
                 }
             }
             15 -> showBriefMessage("已阻止跳转到未允许的网址")
+            16 -> guardedBack(history = value == "back")
+            22 -> runWindow?.locationChanged(value)
+            23 -> if (runWindow != null) {
+                guardRevision = value
+                dismissLeave()
+            }
+        }
+    }
+
+    fun dismissLeave() { pendingLeave = null }
+
+    fun confirmLeave() {
+        val action = pendingLeave
+        dismissLeave()
+        action?.invoke()
+    }
+
+    fun guardedBack(history: Boolean = true) {
+        val window = runWindow ?: return
+        if (checkingExit || pendingLeave != null || !current()) return
+        val request = id
+        val destination = url
+        val revision = guardRevision
+        val leave: () -> Unit = {
+            if (current() && request == id && destination == url && revision == guardRevision) {
+                if (history && request != 0 && failure == null) Host.post("webHistoryBack", request.toString(), revision)
+                else window.leave()
+            }
+        }
+        if (!window.running) return leave()
+        if (request == 0 || failure != null) {
+            pendingLeave = leave
+            return
+        }
+        checkingExit = true
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+            try {
+                val idle = try {
+                    withTimeoutOrNull(1500L) { Host.call("webMayLeave", request.toString(), revision) == "true" } ?: false
+                } catch (_: HostError) { false }
+                if (current() && id == request && destination == url && revision == guardRevision && !menuOpen) {
+                    if (idle && failure == null) leave() else pendingLeave = leave
+                }
+            } finally {
+                checkingExit = false
+            }
         }
     }
 

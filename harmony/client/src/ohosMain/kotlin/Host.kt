@@ -113,6 +113,9 @@ object Host {
         }
     }
 
+    fun observeLocation(id: Int, url: String, raw: String, foreground: Boolean): Boolean =
+        waiting[id]?.takeIf { it.result.isActive }?.browser?.observeLocation(id, url, raw, foreground) == true
+
     fun read(out: CPointer<ByteVar>?, capacity: Int): Int = synchronized(outgoingLock) {
         val bytes = outgoing.firstOrNull()?.second
         if (bytes == null) 0 else {
@@ -165,6 +168,11 @@ fun setHostWakeup(callback: CPointer<CFunction<() -> Unit>>?): Int = Host.setWak
 
 @CName("DzhzRead")
 fun read(out: CPointer<ByteVar>?, capacity: Int): Int = Host.read(out, capacity)
+
+@CName("DzhzWebLocation")
+fun webLocation(id: Int, url: CPointer<ByteVar>?, raw: CPointer<ByteVar>?, visible: Int): Int = try {
+    if (Host.observeLocation(id, url?.toKString().orEmpty(), raw?.toKString().orEmpty(), visible == 1)) 1 else 0
+} catch (_: Throwable) { 0 }
 
 @CName("DzhzReceive")
 fun receive(id: Int, success: Int, value: CPointer<ByteVar>?) = Host.receive(id, success, value?.toKString().orEmpty())

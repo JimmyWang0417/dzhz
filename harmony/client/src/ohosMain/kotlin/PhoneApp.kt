@@ -9,6 +9,8 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.xjtu.toolbox.community.MobileCommunityPage
 import com.xjtu.toolbox.feedback.*
+import com.xjtu.toolbox.fitness.SportsRunWeb
+import com.xjtu.toolbox.sports.MobileSportsRunWebScreen
 import com.xjtu.toolbox.nav.MobileJudge
 import com.xjtu.toolbox.judge.judge
 import com.xjtu.toolbox.game.OhosGameAudio
@@ -950,6 +952,40 @@ private fun bindPhoneAccount(
                                     loadTermStart = calendar::start,
                                     writeStore = writes,
                                     enrollYear = { accounts.studentYearsFor(epoch, accountId)?.grade },
+                                    liveRunScreen = { onClose ->
+                                        val launch by produceState<Result<String>?>(null, services) {
+                                            value = services.runEntry(accountId)
+                                        }
+                                        val result = launch
+                                        if (result == null) LoadingState(modifier = Modifier.fillMaxSize())
+                                        else MobileSportsRunWebScreen(
+                                            entry = { result.getOrThrow() }, onClose = onClose,
+                                        ) { entry ->
+                                            val close by rememberUpdatedState(onClose)
+                                            val run = remember { RunWindow(accounts, epoch, accountId) { close(it) } }
+                                            val page = remember { PhoneBrowser(entry, "", true, epoch, accountId, runWindow = run) }
+                                            com.xjtu.toolbox.platform.KeepScreenOn(run.running && page.failure == null)
+                                            com.xjtu.toolbox.platform.BackHandler { page.guardedBack() }
+                                            LaunchedEffect(page, page.attempt) {
+                                                snapshotFlow { page.bounds }.first { !it.isEmpty }
+                                                if (page.show()) run.leave()
+                                            }
+                                            val dark = LocalIsDarkTheme.current
+                                            LaunchedEffect(page, dark, page.pendingLeave, page.bounds, page.failure) {
+                                                page.updateArea(dark)
+                                            }
+                                            PageScaffold(title = "实时乐跑", onBack = { page.guardedBack() }) { padding ->
+                                                Box(Modifier.fillMaxSize().padding(padding.toPaddingValues())
+                                                    .onGloballyPositioned { page.bounds = it.boundsInWindow() }) {
+                                                    page.failure?.let { ErrorState(it, page::retry, modifier = Modifier.fillMaxSize()) }
+                                                }
+                                            }
+                                            com.xjtu.toolbox.browser.BrowserLeaveDialog(
+                                                page.pendingLeave != null, SportsRunWeb.LEAVE_MESSAGE,
+                                                page::dismissLeave, page::confirmLeave,
+                                            )
+                                        }
+                                    },
                                 )
                             }
                         },

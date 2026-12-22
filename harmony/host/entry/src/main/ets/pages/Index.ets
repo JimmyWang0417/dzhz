@@ -1,13 +1,15 @@
 import { OfflineSpeech } from './OfflineSpeech'
+import { WebLocationLease } from './WebLocationLease'
 import { updateDeferredSchedule } from '../entryability/DeferredSchedule'
 import { registerReportSurface, reportCommand, reportOutput } from './LocalReport'
 import { VideoSurfaces, VideoWindow, registerVideoSurface, unregisterVideoSurface } from './VideoSurface'
 import { ScheduleNotice } from './ScheduleNotice'
 import { ArkUIViewController, Compose } from '@cpf-kmp-cmp/compose'
-import { bundleManager, common } from '@kit.AbilityKit'
+import { abilityAccessCtrl, bundleManager, common, Permissions } from '@kit.AbilityKit'
 import { ColorMetrics, Theme } from '@kit.ArkUI'
 import { webview } from '@kit.ArkWeb'
 import { systemShare } from '@kit.ShareKit'
+import { notificationManager } from '@kit.NotificationKit'
 import native from 'libentry.so'
 import { updateForms } from '../forms/LauncherUpdates'
 import { GameArea, LocalGameBridge, gameEntry, localAsset } from './LocalGame'
@@ -37,6 +39,11 @@ interface BrowserArea {
   height: number
   hidden: boolean
   staticLink: boolean
+  locationOrigin?: string
+  observation?: string
+  leaveGuard?: string
+  covered?: boolean
+  locationLimit?: number
   domain: string
   desktopWidth: number
   origins?: string[]
@@ -61,6 +68,11 @@ function browserArea(body: string): BrowserArea {
     !area.origins.every((origin: string) => typeof origin === 'string' && /^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(origin)))) {
     throw new Error('网页来源无效')
   }
+  if (area.covered !== undefined && (typeof area.covered !== 'boolean' || !area.leaveGuard ||
+    !area.locationOrigin)) throw new Error('网页遮罩无效')
+  if (area.locationOrigin !== undefined && (area.origins?.length !== 1 ||
+    area.origins[0] !== area.locationOrigin || area.allowSubdomains !== false ||
+    !httpsSubdomain(area.locationOrigin + '/', area.domain))) throw new Error('网页定位来源无效')
   return area
 }
 
@@ -118,6 +130,10 @@ struct Index {
   private scheduleNotice: ScheduleNotice = new ScheduleNotice()
   private controllerReady: boolean = false
   private subscription?: HostSubscription
+  private readonly webLease: WebLocationLease = new WebLocationLease()
+  @State private locationHeld: boolean = false
+  private locationAccepted: boolean = false
+  private locationGeneration: number = 0
   private exports: Set<number> = new Set()
   private foregroundWaiters: Map<number, (ready: boolean) => void> = new Map()
   @State private gameArea: GameArea | undefined = undefined
@@ -181,6 +197,119 @@ struct Index {
     if (command.op === 'web' && this.webRequests[0]?.id === command.id && this.controllerReady) {
       native.receive(command.id, event, text)
     }
+  }
+
+  private observeLocation(command: Command): void {
+    const origin = this.browser?.locationOrigin
+    const script = this.browser?.observation
+    const limit = this.browser?.locationLimit
+    if (!origin || !script || !limit || command.op !== 'web' || this.webRequests[0]?.id !== command.id) return
+    const context = this.context()
+    const view = this.web
+    const valid = (): boolean => {
+      try {
+        return this.controllerReady && this.webRequests[0]?.id === command.id &&
+          this.browser?.locationOrigin === origin && !this.browser?.hidden &&
+          matchesOrigin(view.getUrl(), [origin], false)
+      } catch (_) { return false }
+    }
+    let requested = false
+    const canHold = (): boolean => {
+      try {
+        const access = abilityAccessCtrl.createAtManager()
+        const token = context.applicationInfo.accessTokenId
+        return this.locationAccepted && this.eligibleLocation(command, view.getUrl()) &&
+          notificationManager.isNotificationEnabledSync() &&
+          access.checkAccessTokenSync(token, 'ohos.permission.APPROXIMATELY_LOCATION') === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED &&
+          access.checkAccessTokenSync(token, 'ohos.permission.LOCATION') === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED
+      } catch (_) { return false }
+    }
+    this.webLease.watch(context, () => this.pageVisible, valid, async () => {
+      if (!valid()) return ''
+      const before = view.getUrl()
+      const result = await view.runJavaScript(script)
+      return before === view.getUrl() && valid() ? result : ''
+    }, (raw: string, visible: boolean) => {
+      const url = raw && valid() ? view.getUrl().replace(/\?[^#]*/g, '') : ''
+      const keep = native.webLocation(command.id, url, raw, visible)
+      if (keep && visible && !this.locationHeld) requested = true
+      return keep
+    }, (active: boolean, interrupted: boolean) => {
+      if (active) this.browserEvent(command, 22, 'active')
+      else if (this.locationHeld && interrupted) this.browserEvent(command, 22, this.pageVisible ? 'unavailable' : 'interrupted')
+      else if (requested && this.pageVisible) this.browserEvent(command, 22, 'unavailable')
+      requested = false
+      if (this.locationHeld === active) return
+      this.locationHeld = active
+      if (!this.pageVisible && !active) {
+        try { view.onInactive() } catch (_) {}
+      }
+    }, canHold, limit)
+  }
+
+  private eligibleLocation(command: Command, url: string): boolean {
+    if (!this.browser?.observation || this.webRequests[0]?.id !== command.id) return false
+    return native.webLocation(command.id, url.replace(/\?[^#]*/g, ''), 'eligible', this.pageVisible)
+  }
+
+  private async requestWebLocation(command: Command, event: OnGeolocationShowEvent): Promise<void> {
+    if (this.webRequests[0]?.id !== command.id) {
+      try { event.geolocation.invoke(event.origin, false, false) } catch (_) {}
+      return
+    }
+    const origin = this.browser?.locationOrigin
+    const generation = ++this.locationGeneration
+    const valid = (): boolean => {
+      if (!origin || this.browser?.locationOrigin !== origin || this.browser?.hidden ||
+        command.op !== 'web' || this.webRequests[0]?.id !== command.id ||
+        (!this.pageVisible && (!this.locationHeld || !this.locationAccepted ||
+          !this.eligibleLocation(command, this.web.getUrl()))) ||
+        !this.controllerReady || this.locationGeneration !== generation ||
+        !matchesOrigin(event.origin, [origin], false)) return false
+      return matchesOrigin(this.web.getUrl(), [origin], false)
+    }
+    let allow = false
+    try {
+      if (valid()) {
+        const access = abilityAccessCtrl.createAtManager()
+        const context = this.context()
+        const coarse: Permissions = 'ohos.permission.APPROXIMATELY_LOCATION'
+        const precise: Permissions = 'ohos.permission.LOCATION'
+        const token = context.applicationInfo.accessTokenId
+        const granted = (): boolean =>
+          access.checkAccessTokenSync(token, coarse) === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED &&
+          access.checkAccessTokenSync(token, precise) === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED
+        if (!granted() && this.pageVisible) await access.requestPermissionsFromUser(context, [coarse, precise])
+        allow = granted() && valid()
+        if (!allow && this.pageVisible && valid()) this.browserEvent(command, 22, 'precisionDenied')
+      }
+    } catch (_) { allow = false }
+    if (generation === this.locationGeneration) {
+      this.locationAccepted = allow
+      if (!allow) this.webLease.invalidate()
+    }
+    try { event.geolocation.invoke(event.origin, allow, false) } catch (_) {}
+  }
+
+  private async webMayLeave(id: number): Promise<boolean> {
+    const view = this.web
+    const origin = this.browser?.locationOrigin
+    const guard = this.browser?.leaveGuard
+    const generation = this.locationGeneration
+    if (!guard || !origin) return false
+    const current = (): boolean => this.pageVisible && this.controllerReady && this.web === view &&
+      !this.browser?.hidden && this.webRequests[0]?.id === id && this.locationGeneration === generation
+    try {
+      if (!current()) return false
+      const url = view.getUrl()
+      if (!matchesOrigin(url, [origin], false)) return false
+      const result = await view.runJavaScript(guard)
+      return result === 'false' && current() && url === view.getUrl()
+    } catch (_) { return false }
+  }
+
+  private windowExit(command: Command): void {
+    if (this.browser?.locationOrigin) this.browserEvent(command, 16, '')
   }
 
   private applyDesktop(command: Command): void {
@@ -377,6 +506,10 @@ struct Index {
   private closeWeb(success: boolean): void {
     const command = this.webRequests[0]
     if (!command) return
+    this.webLease.close()
+    this.locationGeneration++
+    this.locationAccepted = false
+    this.locationHeld = false
     this.webRequests = []
     this.browser = undefined
     if (command.op === 'gameSurface') {
@@ -542,6 +675,14 @@ struct Index {
         }
         case 'webBounds':
           this.setBrowserArea(command)
+          return
+        case 'webMayLeave':
+          response = String(await this.webMayLeave(Number(command.value)))
+          break
+        case 'webHistoryBack':
+          if (this.webRequests[0]?.id === Number(command.value) && this.browser?.locationOrigin) {
+            try { this.web.back() } catch (_) {}
+          }
           return
         case 'webRefresh':
           this.reloadBrowser(command)
@@ -739,7 +880,10 @@ struct Index {
             .blockNetwork(command.op === 'gameSurface')
             .onlineImageAccess(command.op !== 'gameSurface')
             .zoomAccess(command.op !== 'gameSurface')
-            .onControllerAttached(() => this.attachGame(command))
+            .onControllerAttached(() => {
+              this.attachGame(command)
+              this.observeLocation(command)
+            })
             .onInterceptRequest((event) => {
               if (command.op !== 'gameSurface' || (this.gameArea?.token === command.id &&
                 localAsset(command.value, event.request.getRequestUrl(), event.request.isMainFrame()))) return null
@@ -753,6 +897,15 @@ struct Index {
             .mixedMode(MixedMode.None)
             .darkMode(command.op === 'web' && this.browser?.dark ? WebDarkMode.On : WebDarkMode.Off)
             .forceDarkAccess(command.op === 'web' && this.browser?.dark === true)
+            .geolocationAccess(command.op === 'web' && this.browser?.locationOrigin !== undefined &&
+              (this.pageVisible || this.locationHeld) && !this.browser?.hidden)
+            .onGeolocationShow((event) => {
+              if (event) this.requestWebLocation(command, event)
+            })
+            .onGeolocationHide(() => {
+              if (this.webRequests[0]?.id === command.id) this.locationGeneration++
+            })
+            .onWindowExit(() => this.windowExit(command))
             .onRenderExited(() => {
               if (command.op === 'gameSurface') this.failGame(command.id)
               else if (this.webRequests[0]?.id === command.id) this.closeWeb(false)
@@ -792,6 +945,11 @@ struct Index {
               return true
             })
             .onPageBegin((event) => {
+              if (this.webRequests[0]?.id === command.id) {
+                this.locationGeneration++
+                this.locationAccepted = false
+                this.webLease.invalidate()
+              }
               if (event && this.allowsNavigation(command, event.url)) this.browserEvent(command, 11, event.url)
             })
             .onSslErrorEventReceive((event) => {
@@ -803,7 +961,9 @@ struct Index {
         .height(this.getUIContext().px2vp((this.gameArea ?? this.browser)?.height ?? 0))
         .position({ x: this.getUIContext().px2vp((this.gameArea ?? this.browser)?.x ?? 0),
           y: this.getUIContext().px2vp((this.gameArea ?? this.browser)?.y ?? 0) })
-        .visibility(!this.pageVisible || this.gameArea?.paused || this.browser?.hidden ? Visibility.Hidden : Visibility.Visible)
+        .opacity(this.browser?.covered ? 0 : 1)
+        .hitTestBehavior(this.browser?.covered ? HitTestMode.None : HitTestMode.Default)
+        .visibility((!this.pageVisible && !this.locationHeld) || this.gameArea?.paused || this.browser?.hidden ? Visibility.Hidden : Visibility.Visible)
         .backgroundColor($r('sys.color.ohos_id_color_background'))
       }, (command: Command) => command.id.toString())
     }.width('100%').height('100%')
@@ -812,7 +972,11 @@ struct Index {
   onPageHide(): void {
     this.speech.cancel()
     if (!this.pageVisible) return
+    this.locationGeneration++
     this.pageVisible = false
+    if (this.locationHeld) {
+      try { this.web.onActive() } catch (_) { this.webLease.invalidate() }
+    } else this.webLease.invalidate()
     this.video.visibility(false)
     deviceOperation(this.context(), 'deviceWindowHide', '')
     this.syncGame()
@@ -822,6 +986,11 @@ struct Index {
 
   onPageShow(): void {
     this.pageVisible = true
+    this.webLease.retry(this.context()).catch(() => {})
+    if (this.browser?.locationOrigin) {
+      this.browserEvent(this.webRequests[0], 22, 'visible')
+      try { this.web.onActive() } catch (_) {}
+    }
     this.video.visibility(true)
     deviceOperation(this.context(), 'deviceWindowShow', '')
     this.start()
@@ -830,6 +999,7 @@ struct Index {
 
   aboutToDisappear(): void {
     this.speech.cancel()
+    this.webLease.close()
     unregisterVideoSurface(this.video)
     this.videoWindow.update(this.context(), '', 'restore')
     deviceOperation(this.context(), 'deviceWindowDestroy', '')
@@ -841,6 +1011,10 @@ struct Index {
     if (this.gameArea) this.closeWeb(false)
   }
   onBackPress(): boolean {
+    if (this.browser?.locationOrigin && this.webRequests.length > 0 && !this.browser.hidden) {
+      this.browserEvent(this.webRequests[0], 16, 'back')
+      return true
+    }
     if (this.gameArea || this.webRequests.length === 0 || this.browser?.hidden) {
       if (!this.controller) return false
       return this.controller.onBackPress()
