@@ -41,7 +41,6 @@ import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.rememberReportedLazyListState
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
@@ -74,6 +73,7 @@ internal fun CourseListPage(
     // null = 还没选过：有本学期的课就看本学期，否则看全部
     var selectedSemester by remember { mutableStateOf(cache.selectedSemester) }
     val scope = rememberCoroutineScope()
+    var openExtra by remember { mutableStateOf<LmsExtra?>(null) }
 
     // 学期筛选也跟着缓存走，返回时保持用户的选择
     LaunchedEffect(selectedSemester) { cache.selectedSemester = selectedSemester }
@@ -133,7 +133,16 @@ internal fun CourseListPage(
         title = "思源学堂",
         onBack = onBack,
         scrollBehavior = scrollBehavior,
+        actions = {
+            LmsExtrasMenu(if (source.supportsLearningRecords) listOf(LmsExtra.RECENT_COURSES) else emptyList()) { openExtra = it }
+        },
     ) { page ->
+        LmsExtraSheet(openExtra, onDismiss = { openExtra = null }) {
+            LmsRecentCourses(source) { course ->
+                openExtra = null
+                onCourseSelected(course)
+            }
+        }
         // 消息入口不依赖课程：没课、课程拉不下来时学校公告照样能看
         val messagesEntry: (@Composable (Modifier) -> Unit)? = onOpenMessages?.let { open ->
             { mod ->
@@ -145,13 +154,6 @@ internal fun CourseListPage(
             when {
                 courses.isEmpty() -> Column(Modifier.fillMaxSize().padding(top = page.top)) {
                     messagesEntry?.invoke(Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-                    if (!isLoading && source.supportsLearningRecords) {
-                        Box(Modifier.padding(horizontal = 16.dp).weight(1f, fill = false)) {
-                            androidx.compose.foundation.lazy.LazyColumn(state = rememberReportedLazyListState(scrollBehavior)) {
-                                item { LmsRecentCourses(source, onCourseSelected) }
-                            }
-                        }
-                    }
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         when {
                             isLoading -> LoadingIndicator("加载课程列表…")
@@ -180,9 +182,6 @@ internal fun CourseListPage(
                             }
                         }
                         if (messagesEntry != null) fullLineItem(key = "messages") { messagesEntry(Modifier) }
-                        if (source.supportsLearningRecords) fullLineItem(key = "recent_courses") {
-                            LmsRecentCourses(source, onCourseSelected)
-                        }
                         if (semesters.size > 1) {
                             fullLineItem(key = "semesters") {
                                 AppChipTabRow(

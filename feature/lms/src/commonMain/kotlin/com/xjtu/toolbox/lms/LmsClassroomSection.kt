@@ -1,10 +1,8 @@
 package com.xjtu.toolbox.lms
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,47 +17,39 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 展开时才请求，刷新后重新核对。进行中和历史独立加载，单个接口异常不隐藏另一项。 */
+/** 课堂签到（[attendance]）或课堂互动。进行中和历史独立加载，单个接口异常不隐藏另一项；刷新后重新核对。 */
 @Composable
-internal fun LmsClassroomSection(source: LmsSource, courseId: Int, onOpenUrl: ((String) -> Unit)?) {
+internal fun LmsClassroomSection(source: LmsSource, courseId: Int, attendance: Boolean, onOpenUrl: ((String) -> Unit)?) {
     val classroom = source.classroom ?: return
     if (courseId <= 0) return
-    key(source, courseId) {
-        var tab by remember { mutableStateOf<String?>(null) }
+    key(source, courseId, attendance) {
         var revision by remember { mutableStateOf(0) }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (label in listOf("课堂签到", "课堂互动")) {
-                    TextButton(
-                        text = if (tab == label) "收起$label" else label,
-                        onClick = { tab = label.takeUnless { tab == label } },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-            val selected = tab ?: return@Column
-            val attendance = selected == "课堂签到"
-            key(selected, revision) {
+        key(revision) {
+            LearningRecordCard {
                 ClassroomResult("当前状态") {
                     if (attendance) {
                         val active = classroom.rollcallOngoing(courseId)
                         listOf(LmsClassroomItem(if (active) "有进行中的签到" else "暂无进行中的签到"))
                     } else classroom.ongoingInteractions(courseId)
                 }
+            }
+            LearningRecordCard {
                 ClassroomResult(if (attendance) "我的签到记录" else "本课互动") {
                     if (attendance) classroom.rollcalls(courseId) else classroom.interactions(courseId)
                 }
             }
-            if (onOpenUrl != null) {
-                Text("请在思源学堂选择本课程，亲自完成签到或作答。", style = MiuixTheme.textStyles.footnote1)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(text = "刷新", onClick = { revision++ }, modifier = Modifier.weight(1f))
-                if (onOpenUrl != null) TextButton(
-                    text = "打开思源学堂",
-                    onClick = { onOpenUrl("${source.siteUrl}/user/index") },
-                    modifier = Modifier.weight(1f),
-                )
+        }
+        if (onOpenUrl != null) {
+            Text(
+                "请在思源学堂选择本课程，亲自完成签到或作答。",
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ExtraAction("刷新", Modifier.weight(1f)) { revision++ }
+            if (onOpenUrl != null) ExtraAction("打开思源学堂", Modifier.weight(1f)) {
+                onOpenUrl("${source.siteUrl}/user/index")
             }
         }
     }
@@ -80,14 +70,15 @@ private fun ClassroomResult(label: String, load: suspend () -> List<LmsClassroom
         }
     }
     val items = rows
-    Text(label, style = MiuixTheme.textStyles.body1)
+    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    RecordTitle(label)
     when {
-        failed -> Text("暂时无法读取，请刷新或到学堂查看。")
-        items == null -> Text("正在加载…")
-        items.isEmpty() -> Text("暂无记录")
+        failed -> RecordLine("暂时无法读取，请刷新或到学堂查看。", summary)
+        items == null -> RecordLine("正在加载…", summary)
+        items.isEmpty() -> RecordLine("暂无记录", summary)
         else -> {
             items.take(limit).forEach { item ->
-                Text(listOfNotNull(item.title, item.status, item.time).joinToString(" · "), style = MiuixTheme.textStyles.body2)
+                RecordLine(listOfNotNull(item.title, item.status, item.time).joinToString(" · "))
             }
             if (items.size > limit) TextButton(text = "显示更多", onClick = { limit += 10 })
         }
