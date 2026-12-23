@@ -18,6 +18,27 @@ jpackage 产物在 `desktop/build/compose/binaries/main/`（`.dmg` 在 `dmg/`）
 - `desktopPackageVersion` 必须与 `:app` 的 `versionName` 逐字相同，且只能是 `x.y.z`（`DesktopPackageVersionJvmTest` 校验）。
 - 图标在 `desktop/icons/`（`linux.png`、`windows.ico`、`macos.icns`），由应用图标导出；`windows.ico` 必须含 256×256 一张；`macos.icns` 由 `gen-macos-icon.py` 从 web 端 512px 图标生成（macOS 圆角方块加透明边距）。
 
+## 通过系统代理访问校园网
+
+桌面端和 serve 默认直连 `xjtu.edu.cn` 及其子域名、体测和场馆预订地址 `202.117.17.144`、考勤地址 `202.117.22.36`。其他请求沿用原有代理策略。若你依赖系统代理进入校园网，升级后可能被识别为校外，或无法登录、加载教务数据。
+
+要让校园请求也沿用原有代理规则，先**完全退出**已运行的应用（包括托盘实例），再从终端启动。以安装在「应用程序」中的 macOS 版为例：
+
+```sh
+JAVA_TOOL_OPTIONS="-Dxjtu.toolbox.proxyCampus=true" /Applications/xjtu-dzhz.app/Contents/MacOS/xjtu-dzhz
+```
+
+Linux 的 deb 版将上面的启动路径换成 `/opt/xjtu-dzhz/bin/xjtu-dzhz`。Windows 默认安装位置可将以下内容保存为批处理文件（.cmd）后运行：
+
+```bat
+setlocal
+set "JAVA_TOOL_OPTIONS=-Dxjtu.toolbox.proxyCampus=true"
+"%LOCALAPPDATA%\Programs\DaizongBox\岱宗盒子.exe"
+endlocal
+```
+
+`-D` 是 JVM 参数，直接追加到程序名后面不会生效。上述设置只用于这次启动，完全退出后从图标正常打开即可恢复默认直连。需要经常使用时可把对应命令保存为启动脚本，避免全局设置影响其他 Java 程序。这个开关只保留原有代理策略，代理地址和分流规则仍需自行配置。
+
 ## Windows 安装程序
 
 源码在 `desktop/installer/`：`engine.iss` 是 Inno Setup 静默引擎（复制、快捷方式、注册表、卸载），`ui/` 是 WPF 界面（.NET Framework 4.8，系统自带）。`packageInstaller` 把引擎嵌进界面，得到单个 exe；同一份界面不带引擎再编一次，就是装进目录里的 `uninstall.exe`。
