@@ -96,10 +96,19 @@ fun main(args: Array<String>) {
         Preview("home-full.png", 412, 1690),
         Preview("home-dark.png", 412, 1690, dark = true),
         Preview("home-wide.png", 1100, 1150),
+        // 用桌面端实际可打开的入口和常用组，覆盖窄窗口、双列窗口与专注模式的内容区。
+        Preview("home-desktop-narrow.png", 620, 2900),
+        Preview("home-desktop-window.png", 820, 1650),
+        Preview("home-desktop-focus.png", 1382, 1900),
         Preview("home-compact.png", 360, 915),
         Preview("home-compact-status.png", 360, 915),
     )) {
-        val previewHost = if (spec.name == "home-compact-status.png") object : HomeHost by fixture {
+        val desktop = spec.name.startsWith("home-desktop-")
+        val previewHost = if (desktop) object : HomeHost by fixture {
+            override val openableRouteIds = DESKTOP_OPENABLE_ROUTE_IDS
+            override val fitCardGroups = true
+            override val quickRoutes = HomeQuickRoutes.resolve(HomeQuickRoutes.defaults(openableRouteIds), audience)
+        } else if (spec.name == "home-compact-status.png") object : HomeHost by fixture {
             override val greetingName = "李同学"
             override val statusLine = HomeStatusLine("校内", "8/10 就绪", HomeTone.NORMAL)
         } else fixture
@@ -156,8 +165,23 @@ fun main(args: Array<String>) {
             }) { "Campus card entry missing from ${spec.name}" }
             card.config.getOrNull(SemanticsActions.OnClick)!!.action!!.invoke()
             check(opened == AppRoute.CampusCard)
+            if (desktop) {
+                fun tile(title: String) = requireNotNull(find(root) { node ->
+                    node.config.getOrNull(SemanticsActions.OnClick) != null &&
+                        node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == title }
+                }) { "Missing desktop tile: $title" }
+                fun aligned(vararg titles: String) {
+                    val edges = titles.map { tile(it).boundsInRoot.bottom }
+                    check(edges.max() - edges.min() <= 1f) { "Uneven tile bottoms in ${spec.name}: $edges" }
+                }
+                aligned("评教", "学业进度", "成绩单")
+                aligned("图书馆", "教师主页")
+                tile("成绩单").config.getOrNull(SemanticsActions.OnClick)!!.action!!.invoke()
+                check(opened == AppRoute.Transcript)
+            }
             if (spec.height >= 1600) {
                 for (service in AppServices.homeFor(AccountType.UNDERGRADUATE)) {
+                    if (desktop && service.route.id !in DESKTOP_OPENABLE_ROUTE_IDS) continue
                     check(find(root) { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty()
                         .any { it.text == service.title } } != null) { "Missing service: ${service.title}" }
                 }

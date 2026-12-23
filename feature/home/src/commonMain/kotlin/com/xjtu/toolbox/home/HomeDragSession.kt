@@ -376,6 +376,20 @@ internal class HomeDragSession {
 
 private const val MAX_RELEASE_SPEED = 3000f
 
+/** 多列卡片组时单列宽度（px）；单列时即整板宽度。 */
+internal fun boardColumnWidth(boardWidthPx: Float, columns: Int, colGapPx: Float): Float =
+    if (columns <= 1) boardWidthPx else ((boardWidthPx - colGapPx * (columns - 1)) / columns).coerceAtLeast(0f)
+
+/**
+ * 按可见顺序蛇形分列（双列时为左、右、右、左，循环）。默认布局中相隔一组的两个大组
+ * 会落在不同列。列内换序只交换本列槽位，缩放或展开标题也不会把后续组推到另一列。
+ */
+internal fun boardColumn(index: Int, columns: Int): Int {
+    if (columns <= 1) return 0
+    val offset = index % columns
+    return if ((index / columns) % 2 == 0) offset else columns - 1 - offset
+}
+
 /**
  * 组区几何表：每组多高、在哪里、每块在哪个矩形，全部由 [HomeDragSession.base] 这一份
  * **数据**推出（见 [buildBoardGeometry]）。
@@ -388,11 +402,15 @@ internal class HomeBoardGeometry(
     /** 组区左边界（视口 x = 内容 x，横向不滚动）。 */
     val left: Float,
     val width: Float,
-    /** 一格的宽（px）：`(组宽 + 缝隙) / 列数`。 */
+    /** 一格的宽（px）：`(列宽 + 缝隙) / 列数`。 */
     val colUnit: Float,
     /** 一格的高（px）：网格是正方格，恒等于 [colUnit]。 */
     val rowUnit: Float,
     val slots: List<Slot>,
+    /** 组区并排列数（手机 1 列，宽屏 / 桌面全屏 2 列）。 */
+    val columns: Int = 1,
+    /** 并排列之间的横向间距（px）。 */
+    val colGapPx: Float = 0f,
 ) {
     internal class Slot(
         val groupId: String,
@@ -404,11 +422,21 @@ internal class HomeBoardGeometry(
         val height: Float,
         /** 这一组在起手快照里的块：命中测试直接查它，不回读任何节点。 */
         val tiles: List<HomeTile>,
+        /** 这一组所在列的左边界（板内 x）。 */
+        val left: Float = 0f,
+        /** 这一组所在列的宽度（px）。 */
+        val width: Float = 0f,
+        /** 所在列下标（0 起）。 */
+        val column: Int = 0,
     )
 
     val ready: Boolean get() = colUnit > 0f && rowUnit > 0f && slots.isNotEmpty()
 
     fun slot(groupId: String): Slot? = slots.firstOrNull { it.groupId == groupId }
+
+    /** 某一列里的全部槽位（按自上而下顺序）。 */
+    fun columnSlots(column: Int): List<Slot> =
+        if (columns <= 1) slots else slots.filter { it.column == column }
 
     /**
      * 手指（内容坐标）落在哪一组。
@@ -419,30 +447,33 @@ internal class HomeBoardGeometry(
      */
     fun groupAt(content: Offset, halfGap: Float): String? {
         if (content.x < left || content.x > left + width) return null
-        // 最后一组下面没有别的组来接：多让出一行的高度，想在末尾新起一行有地方可落
-        val last = slots.lastOrNull()
-        return slots.firstOrNull {
-            val below = if (it === last) halfGap + rowUnit else halfGap
-            content.y >= it.top - halfGap && content.y < it.top + it.height + below
+        val halfColGap = if (columns > 1) colGapPx / 2f else 0f
+        // 每一列的最后一组下面没有别的组来接：多让出一行的高度，想在末尾新起一行有地方可落
+        val lastByCol = HashMap<Int, Slot>(columns)
+        slots.forEach { lastByCol[it.column] = it }
+        return slots.firstOrNull { s ->
+            val inX = content.x >= s.left - halfColGap && content.x <= s.left + s.width + halfColGap
+            val below = if (s === lastByCol[s.column]) halfGap + rowUnit else halfGap
+            inX && content.y >= s.top - halfGap && content.y < s.top + s.height + below
         }?.groupId
     }
 
     /** 手指（内容坐标）换算成 [groupId] 组里的格坐标（不取整、不夹：交给 `clampToBoard`）。 */
     fun cellAt(groupId: String, content: Offset): Offset? {
         val s = slot(groupId) ?: return null
-        return Offset((content.x - left) / colUnit, (content.y - s.gridTop) / rowUnit)
+        return Offset((content.x - s.left) / colUnit, (content.y - s.gridTop) / rowUnit)
     }
 
     /** 某一格的**板内坐标**左上角：松手时幽灵要吸附到这里（加 boardOrigin 换成页面坐标）。 */
     fun cellOrigin(groupId: String, cellX: Float, cellY: Float): Offset? {
         val s = slot(groupId) ?: return null
-        return Offset(left + cellX * colUnit, s.gridTop + cellY * rowUnit)
+        return Offset(s.left + cellX * colUnit, s.gridTop + cellY * rowUnit)
     }
 
     /** 某一块的板内坐标左上角：起手时用它算 grab。 */
     fun tileOrigin(groupId: String, tile: HomeTile): Offset? {
         val s = slot(groupId) ?: return null
-        return Offset(left + tile.x * colUnit, s.gridTop + tile.y * rowUnit)
+        return Offset(s.left + tile.x * colUnit, s.gridTop + tile.y * rowUnit)
     }
 
     /** 各组高度表（含组间距）：组排序纯函数 [HomeGridMath.reorderTargetIndex] 的输入。 */
@@ -458,8 +489,7 @@ internal class HomeBoardGeometry(
      */
     fun totalHeight(gapPx: Float, firstGapPx: Float): Float {
         if (slots.isEmpty()) return 0f
-        val groups = slots.fold(0f) { acc, s -> acc + s.height }
-        return groups + firstGapPx + gapPx * (slots.size - 1)
+        return slots.maxOf { it.top + it.height }
     }
 
     /**
@@ -472,12 +502,13 @@ internal class HomeBoardGeometry(
     fun hit(content: Offset, handlePx: Float, removePx: Float): HomeHit {
         if (content.x < left || content.x > left + width) return HomeHit.Pass
         slots.forEachIndexed { index, s ->
+            if (content.x < s.left || content.x > s.left + s.width) return@forEachIndexed
             // 标题行整行都能拿起这一组（长按成立才算，点按照旧落到组名输入框和按钮上）
             if (content.y >= s.top && content.y < s.gridTop) return HomeHit.GroupHandle(s.groupId, index)
             if (content.y < s.top || content.y > s.top + s.height) return@forEachIndexed
             // 网格区：模型层保证组内不重叠，所以命中第一块就是唯一那块
             s.tiles.forEach { tile ->
-                val topLeft = Offset(left + tile.x * colUnit, s.gridTop + tile.y * rowUnit)
+                val topLeft = Offset(s.left + tile.x * colUnit, s.gridTop + tile.y * rowUnit)
                 val right = topLeft.x + tile.w * colUnit
                 val bottom = topLeft.y + tile.h * rowUnit
                 if (content.x < topLeft.x || content.x > right || content.y < topLeft.y || content.y > bottom) {
@@ -498,9 +529,9 @@ internal class HomeBoardGeometry(
 /**
  * 由**起手快照**推出组区几何表（纯函数）：每组高度 = 标题区 + 格数 × 一格边长。
  *
- * 网格是**正方格**：一格的高等于一格的宽（`(组宽 + 缝) / 列数`），所以这里只需要组宽。
+ * 网格是**正方格**：一格的高等于一格的宽（`(列宽 + 缝) / 列数`），所以这里只需要组区宽。
  * 卡片内容那一套「1×1 图标 + 名称、2×1 横条、1×2 竖条、2×2 大方块」正是按正方形拼出来的，
- * 几何与渲染因此共用同一个边长，不存在「单元高度」这个第二参数（它曾经是个设置开关）。
+ * 几何与渲染因此共用同一个边长。
  *
  * 拖拽期间渲染的实时布局会让某些组变高变矮，但这里始终按快照算，所以命中区间恒定，
  * 命中与滚动、命中与落点之间都不存在反馈回路。
@@ -512,6 +543,9 @@ internal class HomeBoardGeometry(
  *
  * [headerlessIds] 是**标题为空**的组：它们的标题行常规态收起、进编辑态随进度展开，高度按
  * [headerScale]（0 收起 → 1 全高，就是编辑态进度）折算，和渲染用同一个值，过渡途中命中也对得上。
+ *
+ * 宽屏时（[columns] > 1）把各组按可见顺序蛇形排入各列，每列仍为 4×N 正方格，
+ * 避免卡片在宽窗口 / 全屏下被拉成巨型色块；单列（[columns] == 1）与手机版逐像素一致。
  */
 internal fun buildBoardGeometry(
     groups: List<HomeGroup>,
@@ -526,25 +560,35 @@ internal fun buildBoardGeometry(
     extraRows: Map<String, Float> = emptyMap(),
     headerlessIds: Set<String> = emptySet(),
     headerScale: Float = 0f,
+    columns: Int = 1,
+    colGapPx: Float = 0f,
 ): HomeBoardGeometry {
-    val colUnit = if (width > 0f) (width + gapPx) / HomeGridMath.COLUMNS else 0f
+    val safeCols = columns.coerceAtLeast(1)
+    val colWidth = boardColumnWidth(width, safeCols, colGapPx)
+    val colUnit = if (colWidth > 0f) (colWidth + gapPx) / HomeGridMath.COLUMNS else 0f
     // 正方格：一格的高 = 一格的宽
     val rowUnit = colUnit
     val slots = mutableListOf<HomeBoardGeometry.Slot>()
-    var y = top + firstGapPx
-    groups.forEach { group ->
+    val colY = FloatArray(safeCols) { top + firstGapPx }
+    groups.forEachIndexed { index, group ->
+        val col = boardColumn(index, safeCols)
+        val slotLeft = left + col * (colWidth + colGapPx)
+        val slotTop = colY[col]
         // 取整与渲染一致（见 HomeGroupSection 的标题行）
         val header = if (group.id in headerlessIds) (headerPx * headerScale).roundToInt().toFloat() else headerPx
         val rows = HomeGridMath.contentBottom(group.tiles).coerceAtLeast(1f) + (extraRows[group.id] ?: 0f)
         val gridHeight = rows * rowUnit - gapPx
         slots += HomeBoardGeometry.Slot(
             groupId = group.id,
-            top = y,
-            gridTop = y + header,
+            top = slotTop,
+            gridTop = slotTop + header,
             height = header + gridHeight,
             tiles = group.tiles,
+            left = slotLeft,
+            width = colWidth,
+            column = col,
         )
-        y += header + gridHeight + groupGapPx
+        colY[col] = slotTop + header + gridHeight + groupGapPx
     }
-    return HomeBoardGeometry(left, width, colUnit, rowUnit, slots)
+    return HomeBoardGeometry(left, width, colUnit, rowUnit, slots, safeCols, colGapPx)
 }

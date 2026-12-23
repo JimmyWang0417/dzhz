@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -162,8 +163,10 @@ fun HomeClassicScreen(
                 .fillMaxSize()
                 .then(if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier)
                 .overScrollVertical()
-                .verticalScroll(scroll)
+                .verticalScroll(scroll),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            Column(Modifier.widthIn(max = WIDE_CONTENT_MAX_WIDTH).fillMaxWidth()) {
             Spacer(Modifier.height(contentTopPadding))
             HomeMastheadSection(host, honored, masthead, collapsible, collapse)
             HomeFrontSection(host, honored, masthead, quick = quick?.let { { it(40.dp, null) } })
@@ -205,6 +208,7 @@ fun HomeClassicScreen(
                 GapNote(note)
             }
             Spacer(Modifier.height(SECTION_GAP + extraBottomPadding + 8.dp))
+            }
         }
         }
         if (topActions != null) HomeSearchLayer(searching, contentTopPadding + BAR_HEIGHT, searchContent)
