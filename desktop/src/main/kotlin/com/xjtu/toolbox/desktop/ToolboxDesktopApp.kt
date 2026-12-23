@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -586,7 +587,7 @@ private fun DesktopPage(
     options: DemoAccountSettings,
     demo: DemoScheduleHost?,
     route: AppRoute,
-    /** 公告宿主面（只有首页用得上：顶部那条堆叠条）。 */
+    /** 公告宿主面，供首页与小贴士历史通知使用。 */
     bulletins: DesktopBulletins,
     /** 小岱的宿主面（只有 `AppRoute.Agent` 用得上；外壳持有，切页不丢会话）。 */
     agentHost: AgentHost,
@@ -628,7 +629,51 @@ private fun DesktopPage(
             canManageRealAccounts = demo == null,
             onBack = back,
         )
+        AppRoute.Tips -> DesktopTipsPage(demo, bulletins, back, onNavigate)
         else -> DesktopCampusPage(auth, demo, route, back, onNavigate)
+    }
+}
+
+/** 桌面壳仅保留一级返回目标。历史详情留在小贴士页内，避免丢掉历史列表和原入口。 */
+internal class DesktopTipsNavigation {
+    var notice by mutableStateOf<AppRoute.NoticeDetail?>(null)
+        private set
+
+    fun open(route: AppRoute, navigate: (DesktopTarget) -> Unit) {
+        if (route is AppRoute.NoticeDetail) notice = route else navigate(DesktopTarget.App(route))
+    }
+
+    fun closeNotice() {
+        notice = null
+    }
+}
+
+@Composable
+private fun DesktopTipsPage(
+    demo: DemoScheduleHost?,
+    bulletins: DesktopBulletins,
+    back: () -> Unit,
+    onNavigate: (DesktopTarget) -> Unit,
+) {
+    val navigation = remember(demo) { DesktopTipsNavigation() }
+    val pages = rememberSaveableStateHolder()
+    val notice = navigation.notice
+    if (notice == null) {
+        pages.SaveableStateProvider("tips") {
+            com.xjtu.toolbox.tips.TipsScreen(
+                onBack = back,
+                history = if (demo == null) bulletins.history else null,
+                onRoute = { navigation.open(it, onNavigate) },
+                openableRouteIds = if (demo != null) demoTipRouteIds() else DESKTOP_OPENABLE_ROUTE_IDS,
+            )
+        }
+    } else {
+        com.xjtu.toolbox.platform.BackHandler(onBack = navigation::closeNotice)
+        NoticeDetailScreen(
+            notice = notice,
+            onBack = navigation::closeNotice,
+            onOpenUrl = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
+        )
     }
 }
 
@@ -792,7 +837,7 @@ private fun DesktopAffairsPage(
         // 考勤：有自己的独立登录入口，会话进门时才建
         AppRoute.Attendance -> DesktopAttendancePage(auth, demo, back, onNavigate)
 
-        is AppRoute.Lms -> DesktopLmsPage(auth, demo, route.courseId, route.activityId, back)
+        is AppRoute.Lms -> DesktopLmsPage(auth, demo, route, back)
 
         AppRoute.JwappScore -> DesktopJwappScorePage(auth, demo, back, onNavigate)
 
@@ -984,11 +1029,6 @@ private fun DesktopMiscPage(
         )
         // 扫一扫是 Android 顶栏的相机入口，桌面端没有这一屏。
         AppRoute.QrScan -> NotPortedScreen(onNavigate)
-        AppRoute.Tips -> com.xjtu.toolbox.tips.TipsScreen(
-            onBack = back,
-            onRoute = { onNavigate(DesktopTarget.App(it)) },
-            openableRouteIds = if (demo != null) demoTipRouteIds() else DESKTOP_OPENABLE_ROUTE_IDS,
-        )
         AppRoute.SsActivity -> DesktopSiteGate(auth, DesktopAuth.SS_SITE_KEY, "智慧社区") { site ->
             SsActivityScreen(
                 site = site,
@@ -1000,6 +1040,8 @@ private fun DesktopMiscPage(
 
         // 官方服务的屏在 :app：免密靠内置浏览器注入统一认证的 TGC，桌面端没有这一套。
         AppRoute.OfficialServices -> NotPortedScreen(onNavigate)
+        // 学校链接（#1056）是 Android 专属：域名接管靠清单声明与系统「打开支持的链接」，桌面端没有这一套。
+        AppRoute.SchoolLinks -> NotPortedScreen(onNavigate)
 
         // 插件系统整块在 :app：dex 加载、内置浏览器、本机文件与通知都是安卓专属，桌面端没有这一套。
         AppRoute.Plugins -> NotPortedScreen(onNavigate)
@@ -1112,20 +1154,24 @@ private fun DesktopCampusCardPage(
 private fun DesktopLmsPage(
     auth: DesktopAuth,
     demo: DemoScheduleHost?,
-    courseId: Int?,
-    activityId: Int?,
+    route: AppRoute.Lms,
     back: () -> Unit,
 ) = if (demo != null) {
-    LmsScreen(source = demo.lms, initialCourseId = courseId, initialActivityId = activityId, onBack = back)
+    LmsScreen(
+        source = demo.lms, initialCourseId = route.courseId, initialActivityId = route.activityId,
+        initialBulletinId = route.bulletinId, initialMessages = route.messages, onBack = back,
+    )
 } else DesktopSiteGate(auth, DesktopAuth.LMS_SITE_KEY, "思源学堂") { site ->
     val hintPrefs = remember { keyValueStore("feature_hints") }
     // 入口路由带着深链参数往下传：会话过期重新登录后回到同一门课、同一个活动（与 :app 同一条做法）
     androidx.compose.runtime.CompositionLocalProvider(
-        com.xjtu.toolbox.lms.LocalLmsRoute provides AppRoute.Lms(courseId, activityId),
+        com.xjtu.toolbox.lms.LocalLmsRoute provides route,
     ) { LmsScreen(
         source = remember(site) { AppLmsSource(site, DesktopLmsSaver) },
-        initialCourseId = courseId,
-        initialActivityId = activityId,
+        initialCourseId = route.courseId,
+        initialActivityId = route.activityId,
+        initialBulletinId = route.bulletinId,
+        initialMessages = route.messages,
         onBack = back,
         cacheStore = remember(auth.activeAccountId) {
             StoreLmsCache(desktopAccountCache(auth.activeAccountId), Dispatchers.IO)

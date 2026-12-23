@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.ui.components
 
+import com.xjtu.toolbox.ui.input.platformInputProfile
+import com.xjtu.toolbox.ui.input.LocalInputProfile
+import com.xjtu.toolbox.ui.input.InputProfile
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
@@ -37,28 +40,29 @@ fun <S> AppSwitchContent(
     label: String = "appSwitch",
     content: @Composable (S) -> Unit,
 ) {
+    val profile = LocalInputProfile.current
     AnimatedContent(
         targetState = targetState,
         modifier = modifier,
         contentAlignment = contentAlignment,
-        transitionSpec = { switchTransform(indexOf) },
+        transitionSpec = { switchTransform(indexOf, profile) },
         label = label,
     ) { content(it) }
 }
 
 private const val SWITCH_MS = 300
 
-private fun <S> AnimatedContentTransitionScope<S>.switchTransform(indexOf: ((S) -> Int)?): ContentTransform {
+private fun <S> AnimatedContentTransitionScope<S>.switchTransform(indexOf: ((S) -> Int)?, profile: InputProfile): ContentTransform {
     val from = indexOf?.invoke(initialState)
     val to = indexOf?.invoke(targetState)
-    val size = SizeTransform(clip = false) { _, _ -> tween<IntSize>(SWITCH_MS, easing = FastOutSlowInEasing) }
+    val size = SizeTransform(clip = false) { _, _ -> tween<IntSize>(profile.motionMs(SWITCH_MS), easing = FastOutSlowInEasing) }
     if (from == null || to == null || from == to) {
-        return (fadeIn(tween(220, delayMillis = 60)) togetherWith fadeOut(tween(140))) using size
+        return (fadeIn(tween(profile.motionMs(220), delayMillis = profile.motionMs(60))) togetherWith fadeOut(tween(profile.motionMs(140)))) using size
     }
     val dir = if (to > from) 1 else -1
-    val slide = tween<IntOffset>(SWITCH_MS, easing = FastOutSlowInEasing)
-    return slideInHorizontally(slide) { it / 3 * dir } + fadeIn(tween(240, delayMillis = 40)) togetherWith
-        slideOutHorizontally(slide) { -it / 3 * dir } + fadeOut(tween(140)) using size
+    val slide = tween<IntOffset>(profile.motionMs(SWITCH_MS), easing = FastOutSlowInEasing)
+    return slideInHorizontally(slide) { it / 3 * dir } + fadeIn(tween(profile.motionMs(240), delayMillis = profile.motionMs(40))) togetherWith
+        slideOutHorizontally(slide) { -it / 3 * dir } + fadeOut(tween(profile.motionMs(140))) using size
 }
 
 /**
@@ -77,11 +81,12 @@ fun <S> AppDrillContent(
     content: @Composable (S) -> Unit,
 ) {
     val seeThrough = drillSeeThrough()
+    val profile = LocalInputProfile.current
     AnimatedContent(
         targetState = targetState,
         modifier = modifier,
         contentKey = contentKey,
-        transitionSpec = { drillTransform(depthOf(initialState), depthOf(targetState), seeThrough) },
+        transitionSpec = { drillTransform(depthOf(initialState), depthOf(targetState), seeThrough, profile) },
         label = label,
     ) { content(it) }
 }
@@ -94,24 +99,30 @@ private const val BACK_Z_OFFSET = 1000f
 /**
  * 标准推入 / 退回的过渡本身，给自己写 AnimatedContent 的页面用（要按层级之外的条件另作处理时）：
  * [toDepth] 更深 = 新的一层从右侧整屏滑入、上一层左让四分之一并变暗；更浅反过来；同级淡入淡出。
+ * [profile] 决定时长，默认按平台。
  */
-fun AnimatedContentTransitionScope<*>.drillTransform(fromDepth: Int, toDepth: Int, seeThrough: Boolean = false): ContentTransform {
-    val slide = tween<IntOffset>(DRILL_MS, easing = FastOutSlowInEasing)
+fun AnimatedContentTransitionScope<*>.drillTransform(
+    fromDepth: Int,
+    toDepth: Int,
+    seeThrough: Boolean = false,
+    profile: InputProfile = platformInputProfile,
+): ContentTransform {
+    val slide = tween<IntOffset>(profile.motionMs(DRILL_MS), easing = FastOutSlowInEasing)
     // 页面是透明的（铺了页面壁纸）时，被盖住的那层只压暗到 0.6 会从新的一层底下透出来、两页叠在一起（#938）：
     // 改成跟着滑动完全淡出 / 从 0 淡入，和 App 子页面导航对透明页的处理一致
     val dimmed = if (seeThrough) 0f else 0.6f
     return when {
         toDepth > fromDepth -> (slideInHorizontally(slide) { it } togetherWith
-            slideOutHorizontally(slide) { -it / 4 } + fadeOut(tween(DRILL_MS), targetAlpha = dimmed))
+            slideOutHorizontally(slide) { -it / 4 } + fadeOut(tween(profile.motionMs(DRILL_MS)), targetAlpha = dimmed))
             // 推入：新的一层层级取深度（≥1），总在上一层之上
             .apply { targetContentZIndex = toDepth.toFloat() }
-        toDepth < fromDepth -> (slideInHorizontally(slide) { -it / 4 } + fadeIn(tween(DRILL_MS), initialAlpha = dimmed) togetherWith
+        toDepth < fromDepth -> (slideInHorizontally(slide) { -it / 4 } + fadeIn(tween(profile.motionMs(DRILL_MS)), initialAlpha = dimmed) togetherWith
             slideOutHorizontally(slide) { it })
             // 退回：上一层取 toDepth - 1000，总垫在正在退出的这一层下面。正在退出的那层可能是
             // 推入进来的（层级 = 深度 ≥ 1）、重新组合时的初始内容（默认 0）、或是上一次退回进来的
             // （fromDepth - 1000，比这次的 toDepth - 1000 大）；连续退回时也单调成立
             .apply { targetContentZIndex = toDepth.toFloat() - BACK_Z_OFFSET }
-        else -> fadeIn(tween(200, delayMillis = 60)) togetherWith fadeOut(tween(140))
+        else -> fadeIn(tween(profile.motionMs(200), delayMillis = profile.motionMs(60))) togetherWith fadeOut(tween(profile.motionMs(140)))
     } using SizeTransform(clip = false)
 }
 

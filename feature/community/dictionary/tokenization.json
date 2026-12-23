@@ -1,0 +1,8 @@
+{
+  "fragmentSize": 2,
+  "minDraftLatinLength": 2,
+  "minPinyinLength": 2,
+  "minPinyinAliasLength": 4,
+  "maxPinyinLength": 32,
+  "maxFragments": 512
+}

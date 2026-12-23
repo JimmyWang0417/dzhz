@@ -2,6 +2,7 @@ package com.xjtu.toolbox
 
 import android.app.Application
 import android.content.Context
+import com.xjtu.toolbox.account.restoreIfNeeded
 import com.xjtu.toolbox.auth.CampusProbe
 import com.xjtu.toolbox.auth.init
 import com.xjtu.toolbox.error.CrashReporter
@@ -59,6 +60,11 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
+        // attachBaseContext 阶段系统还没发布 Application，冷启动导入和回退都可能提前打开 Room。
+        val storageContext = object : android.content.ContextWrapper(base) {
+            override fun getApplicationContext(): Context = base.applicationContext ?: this
+        }
+        com.xjtu.toolbox.data.installRecordStorage(storageContext, BuildConfig.EXPORT_LEGACY_RECORDS)
         com.xjtu.toolbox.dev.DemoOptions.restore(base)
         // 进程里最早的钩子，早于所有 ContentProvider（WorkManager 自动初始化后可能立刻
         // 跑 Worker）和 onCreate。换包后的旧格式缓存必须在任何代码读到它之前清掉，见方法注释。
@@ -70,7 +76,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             com.xjtu.toolbox.data.CredentialStore.FILE_NAME,
         )
         // 统一存档的一次性导入：有档案才跑；坏档案写第一笔之前就失败，顺序必须在换包清理之后。
-        com.xjtu.toolbox.archive.AppArchiveUx.maybeImportPendingArchive(base)
+        com.xjtu.toolbox.archive.AppArchiveUx.maybeImportPendingArchive(storageContext)
     }
 
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
@@ -83,6 +89,8 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         super.onCreate()
         if (BuildConfig.DEBUG) com.xjtu.toolbox.debug.StateWriteTracer.install()
         com.xjtu.toolbox.platform.initAndroidPlatform(this)
+        // 第一方匿名遥测：只建本机状态机，此时不会发送任何网络请求，需用户单独同意后才启用。
+        com.xjtu.toolbox.telemetry.TelemetryRecorder.install(this, applicationScope)
         // 同一件事的 :data 版：会话内核要的密文存储（cookie / 站点快照）按名字从
         // `:data` 的平台缝取，Android 那份 actual 同样需要进程级 Context。
         com.xjtu.toolbox.platform.initDataPlatform(this)
@@ -135,6 +143,8 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         // 顺带预热了 SecurePrefs 的缓存，首帧里界面再取账号时直接命中。
         applicationScope.launch {
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.refresh(this@XjtuApp)
+            com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
+            com.xjtu.toolbox.notification.LibraryCountdownNotifier.syncFromStore(this@XjtuApp)
             com.xjtu.toolbox.notification.NoticeWatchScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.notification.ScheduleWatchScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.notification.LmsDeadlineScheduler.apply(this@XjtuApp)

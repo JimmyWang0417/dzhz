@@ -3,6 +3,7 @@ package com.xjtu.toolbox.community
 // 改编自 JoyinJoester/Etoile（GPL-3.0）：github/feature/discussions/DiscussionsScreen.kt。
 // 界面改用 MIUIX，按论坛帖子列表重排：作者头像、时间、分类、回复数、点赞、状态标签，分类筛选，下拉刷新，滑到底自动翻页。
 
+import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import com.xjtu.toolbox.ui.glass.CouiToolbarTextButton
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
@@ -68,7 +69,6 @@ import com.xjtu.toolbox.ui.markdown.markdownSummary
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.window.WindowDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 @Composable
@@ -406,7 +406,7 @@ private fun DiscussionCard(
         cornerRadius = 16.dp,
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         colors = CardDefaults.defaultColors(color = AppCardColor),
-        pressFeedbackType = PressFeedbackType.Sink,
+        pressFeedbackType = appPressFeedbackType(),
         showIndication = true,
         onClick = onClick,
     ) {
@@ -743,7 +743,7 @@ fun DiscussionComposer(
     LaunchedEffect(postable) {
         if (state.categories.isNotEmpty() && postable.none { it.id == state.categoryId }) {
             val first = postable.firstOrNull()
-            onEdit(state.title, bodyForCategory(first, state.body), first?.id)
+            onEdit(state.title, state.body, first?.id)
         }
     }
     // 发新帖时能 @ 的人：列表里出现过的作者
@@ -825,7 +825,7 @@ fun DiscussionComposer(
                     failed = state.categoriesError,
                     enabled = !state.submitting,
                     onRetry = onRetryCategories,
-                    onPick = { id -> onEdit(state.title, bodyForCategory(postable.firstOrNull { it.id == id }, state.body), id) },
+                    onPick = { id -> onEdit(state.title, state.body, id) },
                 )
                 TextField(
                     value = state.title,

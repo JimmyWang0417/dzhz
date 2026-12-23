@@ -50,18 +50,17 @@ open class FeedbackStore(private val preferencesName: String) {
 
     /** 不设上限：这是用户查回复的唯一地方，删掉旧的等于把回复一起丢了。 */
     fun addTicket(ticket: Ticket) {
-        val next = listOf(ticket) + tickets()
+        fun Ticket.asJson() = buildJsonObject {
+            put("id", id)
+            put("category", category)
+            put("content", content)
+            put("at", createdAt)
+        }
+        val first = ticket.asJson()
+        if (prependTicket?.invoke(preferencesName, ticket.id, first.toString()) == true) return
         val arr = buildJsonArray {
-            next.forEach {
-                add(
-                    buildJsonObject {
-                        put("id", it.id)
-                        put("category", it.category)
-                        put("content", it.content)
-                        put("at", it.createdAt)
-                    },
-                )
-            }
+            add(first)
+            tickets().forEach { add(it.asJson()) }
         }
         store.putString(K_TICKETS, arr.toString())
     }
@@ -197,7 +196,10 @@ open class FeedbackStore(private val preferencesName: String) {
         val demo = FeedbackStore("feedback_demo")
         private const val K_TICKETS = "tickets"
         /** 版本评价的分类前缀，见 [tickets]。 */
-        private const val VERSION_RATING = "版本评价"
+        const val VERSION_RATING = "版本评价"
+        /** 仅支持按行存储的宿主安装。旧格式需要清理时返回 false，沿用原有过滤规则。 */
+        @kotlin.concurrent.Volatile
+        var prependTicket: ((store: String, id: String, payload: String) -> Boolean)? = null
         private const val K_READ = "read_replies"
         private const val K_PROMPT_AT = "prompt_last_at"
         private const val K_PROMPT_DONE = "prompt_done_version"

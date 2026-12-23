@@ -194,12 +194,12 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 
 - 功能与修复分支从 `dev` 拉出，默认合回 `dev`；只有发版时才把 `dev` 合入 `main`。
 - 推送到 `main` 后，CI 用签名密钥构建 Release APK，并按 `versionName` 创建或更新对应的 GitHub Release；Release 说明由 `AppChangelog.kt` 自动生成，其中 `issues` 字段写发版时仍存在的问题。
-- 校园系统临时故障或维护公告：开一个「校园系统状态」Issue。App 公告只在讨论区「通知公告」分类编辑，`announce` 分支的 `bulletin.json` 由工作流每次重建，手改会被覆盖。
+- 应用内公告（含投票）统一在 `dzhz-server` 管理后台 `https://admin.dzhz.top/announcements` 创建、编辑、发布和下线；`announce` 分支的 `bulletin.json` 是服务端为旧版 App 自动导出的兼容产物，不要手改或再用讨论区发公告。
 - 开发版的发与不发由 head commit 的 `[skip dev]` 决定，测试版由 `beta-sync` 或手动触发决定；不要通过删除或修改已有 Release 来模拟跳过。
 - 不得直接向 `main` 推送日常开发提交；紧急热修复也应当通过分支与 PR 完成。
 - 进 `main` 的 PR 只收 `dev`、`hotfix/*` 和只改 `.github/` 的 `ci/*`，由 `main-guard` 检查。
 - `main` 上的独有提交当天合回 `dev`；暂时合不了的开 Issue 记录原因。
-- 公告、讨论区命令、插件市场、投票统计的实现在 [`xjtu-dzhz/automation`](https://github.com/xjtu-dzhz/automation)，本仓库只留事件入口，按 SHA 固定。改实现去那边，再更新入口的 SHA。
+- 讨论区命令、插件市场、投票统计的实现在 [`xjtu-dzhz/automation`](https://github.com/xjtu-dzhz/automation)，本仓库只留事件入口，按 SHA 固定。改实现去那边，再更新入口的 SHA；应用内公告不再走 `automation`。
 - 不得手动创建或删除 CI 生成的 Release/tag，不得修改其版本号或安装包附件；发布记录的止血操作按预览渠道文档执行。
 - 预览渠道的止血与分发细节见 [`docs/release.md`](docs/release.md)。该文档如与本文冲突，以本文为准。
 
@@ -269,6 +269,7 @@ Review 与合并：
 | [`docs/api-contract.md`](docs/api-contract.md) | serve 模式运行方式与 `/api/*` 契约 |
 | [`docs/archive-format.md`](docs/archive-format.md) | 三端通用的存档格式 |
 | [`docs/pidai.md`](docs/pidai.md) | 小岱：中断、结果卡、读文档、语音输入、MCP |
+| [`docs/pidai-rive.md`](docs/pidai-rive.md) | 小岱 Rive 角色原型：结论、素材属性、体积与开销 |
 | [`docs/plugins.md`](docs/plugins.md) | Android 插件：包格式、API、构建与安装、限制 |
 | [`docs/one-take-sharedview-kit.md`](docs/one-take-sharedview-kit.md) | 首页卡片「一镜到底」转场 |
 | [`docs/ui-guidelines.md`](docs/ui-guidelines.md) | 界面约定：刻度、颜色、页面骨架与 MIUIX 组件、COUI 玻璃件 |

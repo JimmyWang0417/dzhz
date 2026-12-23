@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.input.cardShowsIndication
+import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
 import com.xjtu.toolbox.ui.glass.tabContentPadding
@@ -35,7 +37,6 @@ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 private const val TAG = "LmsForumViews"
 
@@ -123,7 +124,8 @@ internal fun LmsForumTopicCard(
     val colors = MiuixTheme.colorScheme
     Card(
         onClick = onClick,
-        pressFeedbackType = PressFeedbackType.Sink,
+        pressFeedbackType = appPressFeedbackType(),
+        showIndication = cardShowsIndication(),
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         cornerRadius = 16.dp,
     ) {

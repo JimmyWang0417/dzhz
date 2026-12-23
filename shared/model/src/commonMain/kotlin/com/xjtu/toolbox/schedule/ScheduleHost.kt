@@ -131,6 +131,9 @@ interface ScheduleHost {
     /** 日历库有变化、日程页已重读：宿主据此刷新同样显示系统日历的小组件。 */
     fun onSystemCalendarChanged() {}
 
+    /** 写入用户预览并确认的本应用日程。 */
+    val systemCalendarWriter: SystemCalendarWriter? get() = null
+
     /** 课程详情里的下钻（思源学堂、本次考勤）。`null` = 这一端没接。 */
     val courseLinks: CourseLinkAccess?
 

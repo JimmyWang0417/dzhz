@@ -91,6 +91,7 @@ internal class DesktopAgentHost(
             ),
             com.xjtu.toolbox.campusmap.CampusMapAgentTools(),
             com.xjtu.toolbox.bus.BusAgentTools(com.xjtu.toolbox.bus.BusApi(yellowPageClient)),
+            com.xjtu.toolbox.venue.venueAgentTools(auth.sessionManager, interactive),
             config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it) },
         ),
     )

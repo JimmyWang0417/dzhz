@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.ui.glass
 
+import com.xjtu.toolbox.ui.input.LocalInputProfile
+import com.xjtu.toolbox.ui.components.RefreshActionButton
+import com.xjtu.toolbox.ui.components.PageRefresh
+import com.xjtu.toolbox.ui.components.LocalPageRefresh
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -64,6 +68,7 @@ private class PageTopBarSpec(
     val pinned: Boolean,
     val titleSize: TextUnit?,
     val titleModifier: Modifier,
+    val refresh: PageRefresh?,
 )
 
 /**
@@ -95,7 +100,11 @@ private fun ShellTopBar(spec: PageTopBarSpec, glass: LayerBackdrop?) {
                 if (back != null) BackButton(back)
             }
         },
-        actions = { spec.actions?.invoke(this) },
+        actions = {
+            // 键鼠拉不动列表：能刷新的页在最左边多一颗刷新按钮（触屏档 refresh 恒为 null）
+            spec.refresh?.action?.let { RefreshActionButton(it) }
+            spec.actions?.invoke(this)
+        },
         bottomContent = { spec.bottomContent?.invoke() },
         titleTabs = spec.titleTabs,
         titleModifier = spec.titleModifier,
@@ -162,6 +171,8 @@ fun PageScaffold(
     // 要看正文有没有压到栏下面。没有这一份，雾就一直满着，盖住棋盘、2048 这类不滚的正文顶部
     val ownBehavior = rememberCouiTopAppBarScrollBehavior()
     val behavior = scrollBehavior ?: ownBehavior
+    val pointer = LocalInputProfile.current.isPointer
+    val refresh = remember(pointer) { if (pointer) PageRefresh() else null }
     // 顶栏那几个槽（尤其是 bottomContent）要在正文的 `page ->` 作用域外面求值，
     // 拿不到 page.glass，所以玻璃有没有也走 Local：槽里要按玻璃与否调整观感时读它。
     val spec = PageTopBarSpec(
@@ -177,6 +188,7 @@ fun PageScaffold(
         pinned = scrollBehavior == null,
         titleSize = titleSize,
         titleModifier = titleModifier,
+        refresh = refresh,
     )
     AppPageScaffold(
         modifier = modifier,
@@ -230,6 +242,7 @@ fun PageScaffold(
             CompositionLocalProvider(
                 LocalTopBarScrollGate provides gate,
                 LocalCouiScrollReporter provides reporter,
+                LocalPageRefresh provides refresh,
             ) {
                 content(
                     PageContentPadding(

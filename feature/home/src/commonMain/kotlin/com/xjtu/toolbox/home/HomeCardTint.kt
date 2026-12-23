@@ -87,6 +87,10 @@ private val VIVID_PALETTE: Map<String, VividPair> = mapOf(
     AppRoute.Agent.id to VividPair(Color(0xFF7C3AED), Color(0xFFA78BFA), Color(0xFF6D28D9)),
     AppRoute.Community.id to VividPair(Color(0xFFCA8A04), Color(0xFFFACC15), Color(0xFFA16207)),
     AppRoute.WebVpnConverter.id to VividPair(Color(0xFF64748B), Color(0xFF94A3B8), Color(0xFF475569)),
+    // 学校链接：亮青 #24F0EA——深浅色都用原色（原来深色提亮成 #5CF5F0 偏白偏绿，已弃用）；浅色标签取深青保对比
+    AppRoute.SchoolLinks.id to VividPair(Color(0xFF24F0EA), Color(0xFF24F0EA), Color(0xFF086E6A)),
+    // 官方服务：紫 #5D4EA8——深浅色都用原色（原来深色提亮成 #A99BE8 发灰，已弃用）
+    AppRoute.OfficialServices.id to VividPair(Color(0xFF5D4EA8), Color(0xFF5D4EA8), Color(0xFF4C3F8E)),
     AppRoute.Match.id to VividPair(Color(0xFFDB2777), Color(0xFFF9A8D4), Color(0xFF9D174D)),
     AppRoute.Games.id to VividPair(Color(0xFFFF5722), Color(0xFFFF8A65), Color(0xFFD84315)),
     AppRoute.GameXiangqi.id to VividPair(Color(0xFFDC2626), Color(0xFFF87171), Color(0xFFB91C1C)),

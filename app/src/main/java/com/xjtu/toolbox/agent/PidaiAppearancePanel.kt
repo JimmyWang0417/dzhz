@@ -43,6 +43,9 @@ import com.xjtu.toolbox.agent.bot.botColorById
 import com.xjtu.toolbox.agent.bot.botShapeById
 import com.xjtu.toolbox.agent.bot.cast.CAST
 import com.xjtu.toolbox.agent.bot.cast.CastCharacter
+import com.xjtu.toolbox.agent.bot.cast.RIG_CAST
+import com.xjtu.toolbox.agent.bot.cast.RigCast
+import com.xjtu.toolbox.agent.bot.cast.castById
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Switch
@@ -100,7 +103,7 @@ fun PidaiAppearancePanel(modifier: Modifier = Modifier) {
                 color = if (plain) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.onSurface,
             )
             // 3 列网格：经典小岱打头，后面是全部角色。缩略图直接画角色采出的一帧
-            val choices = listOf<Pair<String, CastCharacter?>>(CLASSIC_ID to null) + CAST.map { it.id to it }
+            val choices = listOf<Pair<String, CastCharacter?>>(CLASSIC_ID to null) + (CAST + RIG_CAST).map { it.id to it }
             choices.chunked(3).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { (id, cast) ->
@@ -120,6 +123,10 @@ fun PidaiAppearancePanel(modifier: Modifier = Modifier) {
                         Box(Modifier.weight(1f))
                     }
                 }
+            }
+
+            (castById(characterId) as? RigCast)?.let {
+                Text(it.credit, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             }
 
             PersonaRow(characterId)

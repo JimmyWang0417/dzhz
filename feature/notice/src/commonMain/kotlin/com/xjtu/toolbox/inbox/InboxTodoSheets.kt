@@ -50,6 +50,7 @@ import com.xjtu.toolbox.ui.components.AppDatePickerDialog
 import com.xjtu.toolbox.ui.components.AppDropdownPreference
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
 import com.xjtu.toolbox.ui.components.AppOptionGroup
+import com.xjtu.toolbox.ui.overlay.TrackOpenDrawer
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.todayOnCampus
@@ -121,6 +122,9 @@ internal fun AddTodoSheet(termStart: LocalDate?, onDismiss: () -> Unit) {
     }
 
     BackHandler { onDismiss() }
+    // 这条抽屉开着时剪贴板校园链接要让路（小岱气泡会被抽屉盖住），见 `OpenDrawers`。
+    // 它是 WindowBottomSheet，自带独立窗口，主窗口里的消息条也被它挡住 → 登记成 separateWindow，提醒留到关了再出。
+    TrackOpenDrawer(true, separateWindow = true)
     WindowBottomSheet(
         show = true,
         title = "新建待办",

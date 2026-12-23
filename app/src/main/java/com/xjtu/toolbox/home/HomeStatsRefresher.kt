@@ -24,8 +24,13 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.lms.lmsTermOrder
 import com.xjtu.toolbox.library.hintText
 import com.xjtu.toolbox.lms.newestTermCourses
-import kotlin.math.roundToInt
 import kotlin.time.Clock
+
+/** 学分展示：保留 .5，整数不带 .0；四舍五入到十分位避免浮点累加截断。 */
+internal fun formatCredits(value: Double): String {
+    val tenths = kotlin.math.round(value * 10.0).toLong()
+    return if (tenths % 10L == 0L) (tenths / 10L).toString() else (tenths / 10.0).toString()
+}
 
 /** 首页后台刷新：公开源优先，站点串行静默登录；按源缓存，取到一项就更新一项。 */
 object HomeStatsRefresher {
@@ -174,8 +179,8 @@ object HomeStatsRefresher {
                 // 空格就掉回正文档，看着像一句话而不是进度
                 // 没有课程号的课按课名区分，别全并成一门（#1026）
                 val earned = raw.grades.filter { it.passed }.distinctBy { it.code.ifEmpty { "NAME:" + it.name } }.sumOf { it.credit }
-                val value = raw.required?.let { "${earned.roundToInt()}/${it.roundToInt()}" }
-                    ?: "${earned.roundToInt()}"
+                val value = raw.required?.let { "${formatCredits(earned)}/${formatCredits(it)}" }
+                    ?: formatCredits(earned)
                 HomeStat(value, "${raw.planName} · 已修学分")
             }
         },
@@ -371,10 +376,13 @@ object HomeStatsRefresher {
             withContext(Dispatchers.IO) {
                 // 查失败算这个源失败，不能当成「没有预约」把待办和提醒清掉
                 val api = com.xjtu.toolbox.library.LibraryApi(com.xjtu.toolbox.library.AppLibrarySession(site))
+                val fetchedAtMs = System.currentTimeMillis()
                 val b = api.fetchMyBooking().getOrThrow()
                 // 在图书馆自助机上约的座位不会经过本 App 的图书馆页，首页这一轮是唯一能发现它的地方。
                 com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(roundGeneration) {
-                    if (roundIsCurrent()) com.xjtu.toolbox.library.LibraryStatus.publish(ctx, b, roundAccount)
+                    if (roundIsCurrent()) {
+                        com.xjtu.toolbox.library.LibraryStatus.publish(ctx, b, roundAccount, fetchedAtMs = fetchedAtMs)
+                    }
                 }
                 com.xjtu.toolbox.auth.checkSessionGuard()
                 if (b == null) return@withContext lastSeatStat(api)

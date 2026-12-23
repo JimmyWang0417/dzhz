@@ -10,6 +10,12 @@ import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.data.SecurePrefs
 import com.xjtu.toolbox.data.AppDatabase
+import com.xjtu.toolbox.data.recordPreferenceNames
+import com.xjtu.toolbox.data.recordPreferences
+import com.xjtu.toolbox.data.sessionIndexDirectories
+import com.xjtu.toolbox.data.writeSessionIndex
+import com.xjtu.toolbox.library.LibraryLog
+import com.xjtu.toolbox.schedule.CalendarSyncIds
 import com.xjtu.toolbox.util.redactUrl
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -247,7 +253,8 @@ class AccountManager(
             Log.w(TAG, "addAccount login failed: ${cause.message}")
             withContext(NonCancellable) {
                 rollbackTo(previousActiveId)
-                wipeAccountFiles(user, cookiesOnly = false, keep = retained)
+                runCatching { wipeAccountFiles(user, cookiesOnly = false, keep = retained) }
+                    .exceptionOrNull()?.let(cause::addSuppressed)
             }
             if (cause is CancellationException) throw cause
             return Result.failure(cause)
@@ -267,7 +274,8 @@ class AccountManager(
             withContext(NonCancellable) {
                 runCatching { accountStore.remove(user) }.exceptionOrNull()?.let(e::addSuppressed)
                 rollbackTo(previousActiveId)
-                wipeAccountFiles(user, cookiesOnly = false, keep = retained)
+                runCatching { wipeAccountFiles(user, cookiesOnly = false, keep = retained) }
+                    .exceptionOrNull()?.let(e::addSuppressed)
             }
             if (e is CancellationException) throw e
             return Result.failure(e)
@@ -395,6 +403,7 @@ class AccountManager(
                 AccountContext.activeAccountId = null
                 sessionManager.reconfigureForAnonymous()
                 accountStore.clearActive()
+                refreshNotifications(context)
             }
         }
         Log.i(TAG, "removeAccount(${accountId.redactUrl()}, deleteCache=$deleteCache) done")
@@ -462,13 +471,24 @@ class AccountManager(
         for (name in listOf("avatar$suffix.jpg", "avatar$suffix.url")) {
             if ("cache:$name" !in keep) runCatching { File(app.cacheDir, name).delete() }
         }
+        // 单独的索引行可能没有对应的目录。回滚加号时，已有的索引和正文一起保留。
+        if ("files:agent_sessions$suffix" !in keep) {
+            writeSessionIndex(File(app.filesDir, "agent_sessions$suffix/index.json"), null)
+        }
+        if ("prefs:library_log" !in keep) LibraryLog.clearAccount(accountId)
+        // 好友课表由所有账号共用一个 store，只能移除对应的两个键。
+        val friends = recordPreferences(app, "friend_timetables").edit()
+        for (key in friendKeys(suffix)) if ("friend:$key" !in keep) friends.remove(key)
+        check(friends.commit()) { "清理好友课表失败" }
         // Removing login/cache data does not establish the outcome of a school request.
         for (name in accountFileNames(suffix)) {
             if ("files:$name" !in keep) runCatching { File(app.filesDir, name).deleteRecursively() }
         }
         for (name in ACCOUNT_PREFS) {
-            if ("prefs:$name" !in keep) {
-                runCatching { app.getSharedPreferences(name + suffix, Context.MODE_PRIVATE).edit().clear().commit() }
+            if (name != "library_log" && "prefs:$name" !in keep) {
+                val prefs = recordPreferences(app, name + suffix)
+                if (name in RECORD_PREFS) check(prefs.edit().clear().commit()) { "清理账号记录失败" }
+                else runCatching { prefs.edit().clear().commit() }
             }
         }
         // 加密的 Agent 配置（API Key）：文件不存在就别为了清它去创建
@@ -482,6 +502,9 @@ class AccountManager(
         }
         if ("room:custom_courses" !in keep) {
             runCatching { AppDatabase.getInstance(app).customCourseDao().deleteByAccount(accountId) }
+        }
+        if (CALENDAR_STATE !in keep) {
+            runCatching { CalendarSyncIds.clearAccount(accountId) }
         }
     }
 
@@ -497,19 +520,34 @@ class AccountManager(
             for (name in accountFileNames(suffix)) {
                 if (File(app.filesDir, name).exists()) add("files:$name")
             }
+            if (runCatching { "agent_sessions$suffix" in sessionIndexDirectories() }.getOrDefault(true)) {
+                add("files:agent_sessions$suffix")
+            }
+            val friends = recordPreferences(app, "friend_timetables")
+            for (key in friendKeys(suffix)) {
+                if (runCatching { friends.contains(key) }.getOrDefault(true)) add("friend:$key")
+            }
+            val stored = runCatching { recordPreferenceNames() }.getOrNull()
             for (name in ACCOUNT_PREFS) {
+                if (name in RECORD_PREFS && (stored == null || name + suffix in stored)) {
+                    add("prefs:$name")
+                    continue
+                }
                 if (runCatching { app.getSharedPreferences(name + suffix, Context.MODE_PRIVATE).all.isNotEmpty() }
                         .getOrDefault(true)) add("prefs:$name")
             }
             if (File(app.applicationInfo.dataDir, "shared_prefs/agent_config_secure$suffix.xml").exists()) add("secure")
+            // 只同步过教务课表的账号也有日历标识，与自建课程是否存在无关。
+            if (runCatching { CalendarSyncIds.hasStoredIdentity(accountId) }.getOrDefault(true)) add(CALENDAR_STATE)
             // 查不到就当有，宁可留下也不误删
-            if (runCatching { AppDatabase.getInstance(app).customCourseDao().getAll(accountId).isNotEmpty() }
+            if (runCatching { AppDatabase.getInstance(app).customCourseDao().existsByAccount(accountId) }
                     .getOrDefault(true)) add("room:custom_courses")
         }
     }
 
     companion object {
         private const val TAG = "AccountManager"
+        private const val CALENDAR_STATE = "prefs:calendar_sync_ids"
 
         /**
          * 加号、切号、删号之后把后台提醒重新排一遍。各 Scheduler 的 apply 只在进程启动时跑：新装后第一次登录时
@@ -517,6 +555,7 @@ class AccountManager(
          */
         fun refreshAccountReminders(context: Context) {
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+            com.xjtu.toolbox.notification.LibraryCountdownNotifier.syncFromStore(context)
             runCatching {
                 com.xjtu.toolbox.notification.NoticeWatchScheduler.apply(context)
                 com.xjtu.toolbox.notification.ScheduleWatchScheduler.apply(context)
@@ -526,18 +565,25 @@ class AccountManager(
             }.onFailure { android.util.Log.w(TAG, "重排后台提醒失败", it) }
         }
 
+        private fun friendKeys(suffix: String) = listOf("list$suffix", "overlay$suffix")
+
         private fun accountFileNames(suffix: String) = listOf("agent_sessions$suffix", "agent_images$suffix",
             "avatar$suffix.jpg", "avatar$suffix.url", "avatar_custom$suffix.jpg")
 
-        /** 按账号后缀存放的普通 SharedPreferences 名。各 Store 自己拼后缀，改名要同步这里。 */
+        private val RECORD_PREFS = setOf(
+            "library_log", "major_history", "lms_due", "lms_submit_log",
+            "attendance_records_ug", "attendance_records_pg", "inbox", "self_todos",
+        )
+
+        /** 按账号后缀存放的 store 名。各 Store 自己拼后缀，改名要同步这里。 */
         private val ACCOUNT_PREFS = listOf(
             "campus_card", "score_cursor", "attendance_watch", "course_colors", "schedule_diff",
-            "empty_room_cache", "attendance_records_ug", "attendance_records_pg", "agent_config",
-            "agent_memory", "schedule_source", "schedule_changes", "inbox", "dorm_power",
-            "payment_code", "self_todos", "schedule_unscheduled",
+            "empty_room_cache", "agent_config", "library_seat_fact",
+            "agent_memory", "schedule_source", "schedule_changes", "dorm_power",
+            "payment_code", "schedule_unscheduled",
             // 以下是之前漏掉的（#1027）：校园卡完整流水快照（最长一年的商户与金额）、小岱分享、学业进度的抵扣确认
             "campus_card_data_cache", "agent_shares", "degree",
-        )
+        ) + RECORD_PREFS
     }
 }
 

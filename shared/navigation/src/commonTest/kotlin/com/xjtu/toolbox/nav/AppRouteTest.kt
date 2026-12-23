@@ -1,7 +1,9 @@
 package com.xjtu.toolbox.nav
 
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.test.Test
 
 /**
@@ -9,6 +11,20 @@ import kotlin.test.Test
  * 这里把「字符串 → 对象 → 字符串」来回一圈钉死，尤其是三种带参数的写法。
  */
 class AppRouteTest {
+    @Test
+    fun lmsInternalNotificationTargetsRoundTrip() {
+        listOf(
+            AppRoute.Lms(7, -42), AppRoute.Lms(7, bulletinId = 42),
+            AppRoute.Lms(bulletinId = 42), AppRoute.Lms(messages = true),
+        ).forEach { route ->
+            assertEquals(route, appRouteOf(route.id))
+            assertNull(XjtuDeepLink.linkFor(route))
+        }
+        assertEquals(AppRoute.Lms(messages = true), appRouteOf("lms?courseId=0&bulletinId=42"))
+        assertEquals(AppRoute.Lms(messages = true), appRouteOf("lms?courseId=abc&bulletinId=42"))
+        assertEquals(AppRoute.Lms(7), appRouteOf("lms?courseId=7&activityId=-2147483648"))
+    }
+
     @Test
     fun `在读证明保留工作流参数并复用电子凭证认证`() {
         com.xjtu.toolbox.home.EnrollmentCertificate.entries.forEach { certificate ->
@@ -29,9 +45,27 @@ class AppRouteTest {
 
     @Test
     fun `无参数路由来回一致`() {
-        listOf(AppRoute.Main, AppRoute.Settings, AppRoute.Jiaocai1, AppRoute.Match, AppRoute.Game2048, AppRoute.QrScan, AppRoute.OfficialServices).forEach { route ->
+        listOf(AppRoute.Main, AppRoute.Settings, AppRoute.Jiaocai1, AppRoute.Match, AppRoute.Game2048, AppRoute.QrScan, AppRoute.OfficialServices, AppRoute.SchoolLinks).forEach { route ->
             assertEquals(route, appRouteOf(route.id))
         }
+    }
+
+    /** 学校链接入口（#1056）：external 随路由字符串来回，且不走 dzpz 的登录门禁。 */
+    @Test
+    fun `学校链接浏览器路由保留 external 标记`() {
+        val url = "https://jwxt.xjtu.edu.cn/cjcx?xq=2025-2026-1#top"
+        val external = AppRoute.Browser(url, external = true)
+        assertEquals(external, appRouteOf(external.id))
+        assertTrue(external.id.contains("&external=1"))
+        assertNotEquals(external.id, AppRoute.Browser(url).id)
+        // 旧的 browser?url=… 字符串解析出来仍是应用内入口（external = false）
+        assertEquals(AppRoute.Browser(url, external = false), appRouteOf(AppRoute.Browser(url).id))
+        // 外部学校链接即使落在电子凭证平台也不先等 dzpz 登录门禁；应用内入口照旧
+        assertNull(AppRoute.Browser("https://dzpz.xjtu.edu.cn/", external = true).loginType)
+        assertEquals(com.xjtu.toolbox.auth.LoginType.DZPZ, AppRoute.Browser("https://dzpz.xjtu.edu.cn/").loginType)
+        // 服务目录里有「学校链接」独立入口（不是设置页里的一行）
+        val service = com.xjtu.toolbox.home.AppServices.all.firstOrNull { it.route == AppRoute.SchoolLinks }
+        assertTrue(service != null && service.showOnHome)
     }
 
     @Test

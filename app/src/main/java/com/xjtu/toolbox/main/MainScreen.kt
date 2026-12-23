@@ -65,6 +65,7 @@ import androidx.compose.foundation.shape.CircleShape
 import com.xjtu.toolbox.nav.ZoomOrigin
 import com.xjtu.toolbox.nav.rememberZoomOrigin
 import com.xjtu.toolbox.ui.overlay.CoverWhile
+import com.xjtu.toolbox.ui.overlay.OpenDrawers
 import com.xjtu.toolbox.ui.overlay.anchorCompanion
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -261,15 +262,18 @@ internal fun MainScreen(
     val pidaiStage = LocalPidaiStage.current
     LaunchedEffect(Unit) { snapshotFlow { tabs.selectedId }.collect { pidaiStage.hover = false } }
 
-    // 在小岱页（大半屏也算）时不自动冒泡（会遮输入框）
+    // 在小岱页（大半屏也算）、或任意半屏抽屉盖着底栏时不自动冒泡（会遮输入框 / 被抽屉盖住看不见）。
+    // 只拦「还没冒出来的」主动提醒；已经冒出来的剪贴板气泡由 ClipboardLinkWatcher 在抽屉开着时换成底部消息条。
     LaunchedEffect(bar) {
-        snapshotFlow { selectedTab() == BottomTab.PIDAI || pidaiStage.hover }.collect { ProactiveBubbleHost.autoSuppressed = it }
+        snapshotFlow {
+            selectedTab() == BottomTab.PIDAI || pidaiStage.hover || OpenDrawers.anyOpen
+        }.collect { ProactiveBubbleHost.autoSuppressed = it }
     }
 
     // 只有手动点 tab 才震动，程序切 tab 不震
     val haptics = rememberHaptics()
 
-    val pidai = rememberPidaiActions(router, tabs, bar, selectedBarTab, pidaiStage, haptics)
+    val pidai = rememberPidaiActions(router, tabs, bar, selectedBarTab, pidaiStage, haptics, demo != null)
     val onSelectTab = pidai.onSelectTab
 
     val titleSwipeStep = rememberTitleSwipeStep(bar, selectedBarTab().id, onSelectTab)
@@ -351,9 +355,9 @@ internal fun MainScreen(
                 .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
         },
         tabArt = tabArt,
-        // 小岱球：玻璃胶囊右边一块玻璃、悬浮胶囊右边一颗圆盘，经典栏最右一格，侧栏最底下（#557）
+        // 小岱：站在底栏上沿靠右，宽屏放在侧栏最底下（#557）
         barAccessory = { form ->
-            // 搜索打开时收起：占位留着，免得底栏胶囊跟着变宽
+            // 搜索打开时收起
             val shown = androidx.compose.animation.core.animateFloatAsState(if (search.expanded) 0f else 1f, label = "orbShown")
             com.xjtu.toolbox.agent.PidaiOrb(
                 modifier = if (search.expanded) Modifier.pointerInput(Unit) {
@@ -363,6 +367,8 @@ internal fun MainScreen(
                 // 子页上的悬浮球接手时由锚点把这颗整颗藏起（同一帧硬切，见 PidaiStageHost）
                 anchor = pidaiStage.barAnchor,
                 form = form,
+                motion = pidaiStage.barMotion,
+                strolls = form != com.xjtu.toolbox.shell.ShellBarAccessoryForm.RAIL && !search.expanded && !pidaiStage.hover,
                 voice = pidaiStage.voice,
                 onTap = pidai.onTap,
                 onHoldStart = pidai.onHoldStart,
@@ -370,6 +376,7 @@ internal fun MainScreen(
                 onBoundsChange = { pidaiAnchor = it },
             )
         },
+        barAnchor = pidaiStage.dockAnchor,
         topBar = { shellTab, handles ->
             // 顶栏留在这一端：它有 Android 的扫一扫图标（`R.drawable.ic_scan`）与每格自己的表头槽位。
             // 每页一份，按这一页自己的格子画，不看当前选中项
@@ -631,11 +638,15 @@ private fun rememberPidaiActions(
     selectedBarTab: () -> BarTab,
     pidaiStage: PidaiStage,
     haptics: com.xjtu.toolbox.ui.HapticsController,
+    demo: Boolean,
 ): PidaiActions {
     val context = LocalContext.current
-    // 打开小岱：首页进小岱子页，其余页弹出大半屏
+    // 打开小岱：每一格都一样，底栏就地变成输入框。小岱自己那一格上已经有输入框，不再叠一个；演示里没有这张卡片
     val openPidai: () -> Unit = {
-        if (selectedBarTab().core == BottomTab.HOME) router.selectTab(BottomTab.PIDAI) else pidaiStage.hover = true
+        if (demo) router.selectTab(BottomTab.PIDAI) else if (selectedBarTab().core != BottomTab.PIDAI) {
+            pidaiStage.hover = true
+            pidaiStage.speak()
+        }
     }
     // 点小岱：带上当前页打开；并让它在首屏说句闲话（闲话气泡收掉，正事气泡保留）
     val onTap: () -> Unit = tap@{
@@ -643,11 +654,8 @@ private fun rememberPidaiActions(
         haptics.tick()
         pidaiStage.tap(openPidai)
         if (ProactiveBubbleHost.message?.id == ProactiveRules.CHATTER_ID) ProactiveBubbleHost.clear()
-        ProactiveRules.pickOnTap(context)?.let { line ->
-            ProactiveRules.markTapped(context, line)
-            ProactiveBubbleHost.heroLine = line.text
-            ProactiveBubbleHost.heroPokes++
-        }
+        // 有卡片时说在输入框里（打开要等截图，所以在 openPidai 里说），没有卡片的两种情况说在小岱页首屏
+        if (demo || selectedBarTab().core == BottomTab.PIDAI) pidaiStage.speak()
     }
     // 按住小岱球：开始听；松手转写，识别出的话带着当前页直接交给小岱，打开方式同点击
     val onHoldStart: () -> Unit = { if (router.canOpen(AppRoute.Agent)) pidaiStage.holdStart(openPidai) }
@@ -656,7 +664,12 @@ private fun rememberPidaiActions(
         val item = bar.firstOrNull { it.id == tab.id } ?: return@select
         if (!router.canSelect(item)) return@select
         if (tab.id == BottomTab.PIDAI.name) {
-            onTap()
+            // 底栏上的小岱格是去那一页；已经在那儿就当戳了它一下
+            if (selectedBarTab().core == BottomTab.PIDAI) onTap() else {
+                haptics.tick()
+                ProactiveBubbleHost.clear()
+                tabs.selectedId = tab.id
+            }
         } else {
             if (tab.id != selectedBarTab().id) haptics.tick()
             ProactiveBubbleHost.clear()
@@ -1365,8 +1378,9 @@ internal fun CoursesTab(
     // 日程页的宿主面（本地落盘 / 教务会话 / 分享面板 / 考勤与思源那几档）—— 屏在 `:core`，
     // 这一端只把它认得的那些能力接上去。见 `AppScheduleHost` 那张表。
     val context = androidx.compose.ui.platform.LocalContext.current
-    val scheduleHost = demo ?: remember(loginState) {
-        com.xjtu.toolbox.schedule.AppScheduleHost(context, loginState)
+    val calendarWriter = com.xjtu.toolbox.calendar.rememberAndroidCalendarWriter()
+    val scheduleHost = demo ?: remember(loginState, context, calendarWriter) {
+        com.xjtu.toolbox.schedule.AppScheduleHost(context, loginState, calendarWriter)
     }
     Box(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
         ScheduleScreen(
@@ -1438,4 +1452,3 @@ internal fun PasswordInvalidatedDialog(
         }
     }
 }
-

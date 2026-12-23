@@ -1,0 +1,36 @@
+package com.xjtu.toolbox.agent
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+
+/**
+ * 对话画在一张可伸缩的卡片里时（安卓：底栏变成的输入框），卡片和对话页之间互通的几件事。
+ * 卡片收到最小时只露出输入栏，这时不画对话和顶栏。
+ */
+@Stable
+class AgentPanelState {
+    /** 只露着输入栏。由卡片写。 */
+    var collapsed by mutableStateOf(true)
+
+    /** 输入栏一共多高（像素，含上方的附件和提示条）：卡片收到最小时就是这么高。由对话页写。 */
+    var composerHeight by mutableIntStateOf(0)
+
+    /** 请输入框取焦点、弹出键盘。输入框取到就清掉，再次组合时不会重来一遍。 */
+    var focusRequested by mutableStateOf(false)
+
+    /** 收起过几次：开着时说的话，识别完已经收起了就作废。由卡片加。 */
+    var closings = 0
+
+    /** 设置页开着：卡片不能收到只剩输入栏。由对话页写。 */
+    var pinned by mutableStateOf(false)
+
+    /** 对话页要更多地方：[full] 铺满，否则展开到够看回答。由卡片接上。 */
+    var expand: (full: Boolean) -> Unit = {}
+}
+
+/** 不在卡片里（小岱页、桌面、浏览器）时为 null。 */
+val LocalAgentPanel = staticCompositionLocalOf<AgentPanelState?> { null }

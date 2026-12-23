@@ -24,6 +24,7 @@ import kotlin.reflect.KClass
  * - `SsActivity`：活动报名的屏与智慧社区登录都在 `:app`（安卓专属），本端没有对应屏，落 `NotPortedScreen`；
  * - `TermReport`：学期总结在 `:app` 里按本机数据现算（课表、成绩、校园卡、小游戏时长），本端没有这些本地数据，也没有这一屏。
  * - `OfficialServices`：官方服务页在 `:app`（安卓专属），靠内置浏览器注入统一认证的 TGC 免密，本端没有对应屏，落 `NotPortedScreen`；
+ * - `SchoolLinks`：学校链接（#1056）是 Android 专属——让系统把 `xjtu.edu.cn` 的链接交给本应用，靠的是安卓清单里的域名声明与系统「打开支持的链接」，本端没有对应屏，落 `NotPortedScreen`；
  * - `Plugins` / `PluginDetail` / `PluginTools` / `PluginWeb` / `Plugin`：插件系统整块在 `:app`——
  *   dex 加载、内置浏览器、本机文件与通知都是安卓专属能力，本端没有插件运行时，这几条一律落 `NotPortedScreen`。
  */

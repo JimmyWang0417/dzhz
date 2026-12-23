@@ -112,7 +112,7 @@ fun ChoiceList(state: ChoiceState, options: List<String>, allowOther: Boolean, m
     }
 }
 
-/** 与统计端（`announce.py` 的 `OTHER`）同一个字。 */
+/** 投票「其他（自己填）」的统计占位字，与公告投票客户端/服务端口径保持一致。 */
 const val OTHER_CHOICE = "其他"
 
 /**

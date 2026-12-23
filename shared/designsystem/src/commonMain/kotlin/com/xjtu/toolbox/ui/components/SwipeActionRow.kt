@@ -1,5 +1,15 @@
 package com.xjtu.toolbox.ui.components
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.clickable
+import com.xjtu.toolbox.ui.theme.AppCorner
+import com.xjtu.toolbox.ui.input.LocalInputProfile
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -59,6 +69,8 @@ class SwipeSpec(
  * 没拖到就弹回去；过线时震一下、底色变实，松手前看得出会不会触发。
  *
  * [swipeLeft] 是手指往左拖时执行的动作，底色从右边露出来；[swipeRight] 反之。给 null 的那一边拖不动。
+ * 指针档下鼠标停在行上时右侧露出同样的动作按钮，这时行不跟鼠标拖动（触屏手指照旧能滑）；
+ * 行尾已有按钮的行把 [hoverActions] 关掉，免得盖住它们。右键由行内容自己的 `appCombinedClickable` 接。
  * 横向拖动要先越过系统的触摸阈值才接管，竖着滚列表不受影响。
  */
 @Composable
@@ -66,6 +78,7 @@ fun SwipeActionRow(
     swipeLeft: SwipeSpec?,
     swipeRight: SwipeSpec?,
     modifier: Modifier = Modifier,
+    hoverActions: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     if (swipeLeft == null && swipeRight == null) {
@@ -102,7 +115,16 @@ fun SwipeActionRow(
         target = offset.value
     }
 
-    Box(modifier.onSizeChanged { width = it.width }.clipToBounds()) {
+    /** 点悬停按钮：会移走这一行的动作先整行滑出，和滑动触发时一样。 */
+    fun runFromButton(spec: SwipeSpec, toLeft: Boolean) = scope.launch {
+        if (spec.removesRow) offset.animateTo(if (toLeft) -width.toFloat() else width.toFloat())
+        spec.run()
+    }
+
+    val hoverSource = remember { MutableInteractionSource() }
+    val hovered = LocalInputProfile.current.isPointer && hoverSource.collectIsHoveredAsState().value
+
+    Box(modifier.onSizeChanged { width = it.width }.clipToBounds().hoverable(hoverSource)) {
         val x = offset.value
         val spec = if (x > 0) swipeRight else if (x < 0) swipeLeft else null
         if (spec != null) {
@@ -133,6 +155,7 @@ fun SwipeActionRow(
                 .absoluteOffset { IntOffset(offset.value.roundToInt(), 0) }
                 .draggable(
                     orientation = Orientation.Horizontal,
+                    enabled = !hovered,
                     state = rememberDraggableState { delta ->
                         val next = clamp(target + delta)
                         target = next
@@ -147,6 +170,31 @@ fun SwipeActionRow(
                     onDragStopped = { velocity -> settle(velocity) },
                 ),
         ) { content() }
+        if (hoverActions && hovered && offset.value == 0f) {
+            Row(
+                Modifier.align(AbsoluteAlignment.CenterRight).padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                swipeRight?.let { HoverAction(it) { runFromButton(it, toLeft = false) } }
+                swipeLeft?.let { HoverAction(it) { runFromButton(it, toLeft = true) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HoverAction(spec: SwipeSpec, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(AppCorner.Chip))
+            .background(spec.color)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(spec.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(spec.label, color = Color.White, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium)
     }
 }
 

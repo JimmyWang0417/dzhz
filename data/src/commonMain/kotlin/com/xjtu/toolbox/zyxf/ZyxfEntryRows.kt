@@ -1,11 +1,11 @@
 package com.xjtu.toolbox.zyxf
 
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -60,7 +60,7 @@ import com.xjtu.toolbox.ui.theme.AppCorner
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -69,7 +69,7 @@ import java.util.Locale
 /** 一项的点击：轻点打开，长按出操作菜单（#200）。 */
 @OptIn(ExperimentalFoundationApi::class)
 internal fun Modifier.entryClicks(onClick: () -> Unit, onLongClick: () -> Unit): Modifier =
-    combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    appCombinedClickable(onClick = onClick, onLongClick = onLongClick)
 
 /** 分组卡片里一行的形状：首行圆上角、末行圆下角，连起来是一整张卡。 */
 internal fun groupShape(first: Boolean, last: Boolean): RoundedCornerShape {

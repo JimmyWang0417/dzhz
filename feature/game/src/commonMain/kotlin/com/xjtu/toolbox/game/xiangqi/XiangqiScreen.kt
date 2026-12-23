@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.xiangqi
 
+import com.xjtu.toolbox.ui.theme.AppFontFamily
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -64,6 +65,8 @@ import com.xjtu.toolbox.game.GameResult
 import com.xjtu.toolbox.game.GameSound
 import com.xjtu.toolbox.game.Sfx
 import com.xjtu.toolbox.game.GameStore
+import com.xjtu.toolbox.game.LocalGameRecord
+import com.xjtu.toolbox.game.ui.ClearGameRecordButton
 import com.xjtu.toolbox.game.net.GameKind
 import com.xjtu.toolbox.game.net.OnlineConnState
 import com.xjtu.toolbox.game.net.OnlineGameEvent
@@ -166,6 +169,7 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
     PageScaffold(
         title = "象棋",
         navigationIcon = { LeaveButton(inProgress, leave::request) },
+        actions = { ClearGameRecordButton(if (online) LocalGameRecord.XIANGQI_ONLINE else LocalGameRecord.XIANGQI_LOCAL) },
     ) { page ->
       Column(Modifier.fillMaxSize().padding(page.toPaddingValues())) {
         // 联机这一格只有在平台提供联机入口时才出现（Web 没有 BLE ⇒ 只剩同屏双人，
@@ -452,6 +456,7 @@ private fun XiangqiBoard(
 
             // 楚河汉界
             val riverStyle = TextStyle(
+                fontFamily = AppFontFamily,
                 fontSize = (cell * 0.46f).toSp(),
                 color = line.copy(alpha = 0.6f),
                 fontWeight = FontWeight.Bold,
@@ -501,6 +506,7 @@ private fun XiangqiBoard(
                         measurer,
                         label,
                         TextStyle(
+                            fontFamily = AppFontFamily,
                             fontSize = (cell * (if (isKing) 0.3f else 0.5f) * scale).toSp(),
                             color = if (isKing) Color.White else sideColor,
                             fontWeight = FontWeight.Black,

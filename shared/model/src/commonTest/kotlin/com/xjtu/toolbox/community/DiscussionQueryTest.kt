@@ -28,9 +28,10 @@ class DiscussionQueryTest {
     }
 
     @Test
-    fun onlyAdminAndMaintainCanPostAnnouncements() {
-        for (perm in listOf("ADMIN", "MAINTAIN")) assertTrue(canPostIn(notice, perm), perm)
-        for (perm in listOf("WRITE", "TRIAGE", "READ", null)) assertFalse(canPostIn(notice, perm), perm.toString())
+    fun legacyAnnouncementCategoryIsReadOnlyForEveryone() {
+        for (perm in listOf("ADMIN", "MAINTAIN", "WRITE", "TRIAGE", "READ", null)) {
+            assertFalse(canPostIn(notice, perm), perm.toString())
+        }
     }
 
     @Test
@@ -39,18 +40,10 @@ class DiscussionQueryTest {
     }
 
     @Test
-    fun postableCategoriesHidesAnnouncementFromOrdinaryUsers() {
+    fun postableCategoriesNeverOfferLegacyAnnouncementCategory() {
         val all = listOf(general, notice)
-        assertEquals(listOf(general), postableCategories(all, "WRITE"))
-        assertEquals(listOf(general), postableCategories(all, null))
-        assertEquals(all, postableCategories(all, "MAINTAIN"))
-    }
-
-    @Test
-    fun announcementCategoryPrefillsFormSkeleton() {
-        assertEquals(ANNOUNCE_SKELETON, bodyForCategory(notice, ""))
-        assertEquals("写好的", bodyForCategory(notice, "写好的"))
-        assertEquals("", bodyForCategory(general, ANNOUNCE_SKELETON))
-        assertEquals("写好的", bodyForCategory(general, "写好的"))
+        for (perm in listOf("ADMIN", "MAINTAIN", "WRITE", "TRIAGE", "READ", null)) {
+            assertEquals(listOf(general), postableCategories(all, perm), perm.toString())
+        }
     }
 }

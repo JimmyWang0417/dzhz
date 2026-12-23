@@ -194,8 +194,16 @@ fun AgentScreen(
             showContextExhaustedDialog = true
         }
     }
-    // 宽屏下会话列表是常驻左栏，根本没有「抽屉开没开」这回事。
-    val isWide = com.xjtu.toolbox.ui.isWideLayout()
+    val panel = LocalAgentPanel.current
+    // 宽屏下会话列表是常驻左栏，根本没有「抽屉开没开」这回事。卡片里放不下左栏，按窄屏来
+    val isWide = com.xjtu.toolbox.ui.isWideLayout() && panel == null
+    if (panel != null) {
+        LaunchedEffect(showConfig) {
+            panel.pinned = showConfig
+            if (showConfig) panel.expand(true)
+        }
+        DisposableEffect(panel) { onDispose { panel.pinned = false } }
+    }
     var drawerOpen by remember { mutableStateOf(false) }
     // 长按会话 → 操作菜单 / 改名 / 删除确认（同一弹窗内切换，避免连环关闭再打开）
     var actionTarget by remember { mutableStateOf<AgentSession?>(null) }

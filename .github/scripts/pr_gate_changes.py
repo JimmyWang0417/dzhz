@@ -221,7 +221,6 @@ def self_test() -> None:
             ".github/DISCUSSION_TEMPLATE/feedback.yml",
             ".github/scripts/discussion_commands.py",
             ".github/workflows/discussion-commands.yml",
-            ".github/workflows/announce.yml",
             ".github/workflows/codeql.yml",
             ".github/workflows/vote-tally.yml",
         ],

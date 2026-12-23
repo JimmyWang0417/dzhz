@@ -6,14 +6,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import app.rive.RiveFileSource
+import com.xjtu.toolbox.R
 import com.xjtu.toolbox.agent.bot.BOT_COLORS
 import com.xjtu.toolbox.agent.bot.DEFAULT_COLOR_ID
 import com.xjtu.toolbox.agent.bot.DEFAULT_SHAPE_ID
 import com.xjtu.toolbox.agent.bot.botColorById
 import com.xjtu.toolbox.agent.bot.botShapeById
 import com.xjtu.toolbox.agent.bot.cast.CastCharacter
+import com.xjtu.toolbox.agent.bot.cast.Whale
 import com.xjtu.toolbox.agent.bot.cast.castById
 import com.xjtu.toolbox.agent.bot.cast.defaultPersona
+import com.xjtu.toolbox.agent.rive.PidaiRiveRenderer
 import com.xjtu.toolbox.util.singletonState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
@@ -52,6 +56,10 @@ object PidaiAppearanceHost {
         shapeId = saved.shape
         colorId = saved.color
         plain = saved.plain
+        // 只是登记画法，运行时等真画到她才加载；32 位系统上没有运行时，显示静态图
+        PidaiRigHost.renderers = mapOf(
+            Whale.id to PidaiRiveRenderer(RiveFileSource.RawRes(R.raw.pidai_whale, context.applicationContext.resources), R.drawable.pidai_whale),
+        )
     }
 
     /** 选择之后立即落盘 + 更新 host。 */

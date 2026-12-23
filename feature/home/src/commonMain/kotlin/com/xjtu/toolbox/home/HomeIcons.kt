@@ -150,6 +150,7 @@ object HomeIcons {
         AppRoute.DegreeProgress -> Icons.Default.Timeline
         AppRoute.WebVpnConverter -> Icons.Default.VpnKey
         AppServices.XJTU_LINKS -> Icons.Default.TravelExplore
+        AppRoute.SchoolLinks -> Icons.Outlined.Language
         AppRoute.Agent -> Icons.Default.SmartToy
         AppRoute.Community -> Icons.Default.Forum
         AppRoute.Games -> Icons.Default.SportsEsports

@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.time.Clock
 
 // ══════ 本地偏好 ══════
 
@@ -65,7 +66,12 @@ internal sealed interface LibraryEvent {
  * [viewMode] 的初值与「平面图」这一档都跟着 [LibrarySource.hasSeatPlan]：没有布局/底图端点的端
  * （Web）落到列表，也不会去请求那些拿不到的数据。
  */
-internal class LibraryViewModel(private val source: LibrarySource, private val demo: Boolean = false) : ViewModel() {
+internal class LibraryViewModel(
+    private val source: LibrarySource,
+    private val demo: Boolean = false,
+    initialTimer: LibraryBookingTimer? = null,
+    private val onTimerChanged: ((LibraryBookingTimer?) -> Unit)? = null,
+) : ViewModel() {
     private val prefs = keyValueStore(if (demo) "${PREF_NAME}_demo" else PREF_NAME)
     private val account = if (demo) AccountContext.suffixFor(com.xjtu.toolbox.account.DEMO_ACCOUNT_ID) else AccountContext.safeSuffix()
     /** 和小岱共用的「原校区」记录（见 [LibraryHomeCampus]）；init 里的 bootstrap 就要用，必须声明在它前面。 */
@@ -147,16 +153,27 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
     var bookedAtDesk by mutableStateOf(false); private set
 
     var myBooking by mutableStateOf<MyBookingInfo?>(null); private set
+    /** 本地维护的待签到 / 暂离倒计时锚点（外部操作时 deadlineEpochMs 为 null）。 */
+    var bookingTimer by mutableStateOf<LibraryBookingTimer?>(initialTimer); private set
     /** 成功查到过「我的预约」；在此之前 [myBooking] 为 null 只代表还不知道，不能当成没有预约往外发。 */
     var myBookingKnown by mutableStateOf(false); private set
 
     /** 最近一次查「我的预约」失败。 */
     var myBookingFailed by mutableStateOf(false); private set
 
+    private fun updateTimer(next: LibraryBookingTimer?) {
+        if (bookingTimer == next) return
+        bookingTimer = next
+        onTimerChanged?.invoke(next)
+    }
+
     /** 查询失败时保留上一次的结果。 */
     private suspend fun loadMyBooking() {
         runCatching { source.myBooking().getOrThrow() }
             .onSuccess {
+                val nowMs = Clock.System.now().toEpochMilliseconds()
+                // 先合并并同步锚点，再更新 myBooking，确保宿主收到 onBookingChanged 时本地锚点已就绪。
+                updateTimer(LibraryCountdownRules.reconcile(it, bookingTimer, nowMs))
                 myBooking = it
                 myBookingKnown = true
                 myBookingFailed = false
@@ -842,7 +859,11 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
             try {
                 val result = call(area)
                 bookingResult = result
-                if (result.success) LibraryLastSeat.save(LastSeat(campus.id, area, seatId), account)
+                if (result.success) {
+                    LibraryLastSeat.save(LastSeat(campus.id, area, seatId), account)
+                    val areaName = floorAreas[area] ?: source.areaNameOf(area)
+                    updateTimer(LibraryCountdownRules.timerForLocalBooking(seatId, areaName, Clock.System.now().toEpochMilliseconds()))
+                }
                 adoptCampusIfBooked(result)
                 // 「人在座位前」只在这次真约成时成立；失败则作废。
                 // 换座（atDesk=false）但成功、且原来就是扫码约上的，人还在馆里，保留标记。
@@ -886,8 +907,30 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
             try {
                 val result = source.action(url)
                 bookingResult = BookResult(result.success, "$label: ${result.message}")
-                // 取消了预约：扫码约座的「人在座位前」作废（刷新后 loadMyBooking 也会按状态再复位一次）
-                if (result.success && label.contains("取消")) bookedAtDesk = false
+                if (result.success && result.verified) {
+                    when {
+                        label.contains("取消") || label.contains("退座") -> {
+                            bookedAtDesk = false
+                            updateTimer(null)
+                        }
+                        label.contains("签到") || label.contains("返回") -> {
+                            updateTimer(null)
+                        }
+                        label.contains("离开") -> {
+                            myBooking?.seatId?.takeIf { it.isNotBlank() }?.let { seatId ->
+                                updateTimer(
+                                    LibraryCountdownRules.timerForLocalLeave(
+                                        seatId = seatId,
+                                        area = myBooking?.area,
+                                        nowEpochMs = Clock.System.now().toEpochMilliseconds(),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                } else if (result.success && !result.verified && (label.contains("取消") || label.contains("退座"))) {
+                    bookedAtDesk = false
+                }
                 refreshAfterSeatAction()
             } catch (e: CancellationException) {
                 throw e

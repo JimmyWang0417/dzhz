@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.inbox
 
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,7 +75,7 @@ import com.xjtu.toolbox.ui.components.SwipeActionRow
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import com.xjtu.toolbox.ui.components.SwitchPreference
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import com.xjtu.toolbox.ui.components.SelectionTile
 import com.xjtu.toolbox.ui.components.AppTabPager
 import com.xjtu.toolbox.ui.components.CountBadge
@@ -814,7 +814,7 @@ private fun InboxRow(e: Entry, first: Boolean, last: Boolean) {
                 bottomCornerRadius = if (last) CardDefaults.CornerRadius else 0.dp,
             )
             .fillMaxWidth()
-            .combinedClickable(
+            .appCombinedClickable(
                 onClick = { InboxRowTap.anchor = anchor; e.onClick() },
                 onLongClick = e.onLongClick?.let { longClick -> { InboxRowTap.anchor = anchor; longClick() } },
             )

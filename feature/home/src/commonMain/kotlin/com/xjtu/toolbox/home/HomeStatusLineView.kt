@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -31,7 +32,6 @@ import com.xjtu.toolbox.ui.components.MenuMorph
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 
 private val StatusGreen = Color(0xFF2E7D32)
 private val StatusBlue = Color(0xFF1E88E5)
@@ -53,7 +53,7 @@ internal fun HeroStatusLine(status: HomeStatusLine) {
             Modifier.clickable(
                 enabled = status.subsystems.isNotEmpty(),
                 interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
+                indication = appSinkFeedback(),
                 onClick = { open = true },
             ),
             verticalAlignment = Alignment.CenterVertically,

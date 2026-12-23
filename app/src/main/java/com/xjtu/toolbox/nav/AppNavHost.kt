@@ -49,6 +49,11 @@ import com.xjtu.toolbox.auth.ensureLmsWebSso
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.ensureYwtbWebSso
 import com.xjtu.toolbox.browser.BrowserScreen
+import com.xjtu.toolbox.browser.SchoolLinksScreen
+import com.xjtu.toolbox.browser.browserEntryUrl
+import com.xjtu.toolbox.browser.browserCarriesCampusSession
+import com.xjtu.toolbox.browser.isSchoolHost
+import com.xjtu.toolbox.browser.isVenueBrowserFlow
 import com.xjtu.toolbox.browser.isXjtuLinksNavigation
 import com.xjtu.toolbox.bulletin.NoticeDetailScreen
 import com.xjtu.toolbox.calendar.SchoolCalendarScreen
@@ -194,6 +199,7 @@ private val standaloneHostedRoutes: Set<AppRoute> = setOf(
     AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
     AppRoute.Community, AppRoute.Feedback, AppRoute.Faculty, AppRoute.Accounts, AppRoute.WebVpnConverter,
     AppRoute.OfficialServices,
+    AppRoute.SchoolLinks,
     AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge, AppRoute.GameBlocks,
     AppRoute.GameHop, AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi,
     AppRoute.Match,
@@ -614,6 +620,13 @@ private class PageEnv(
                     source = remember(site) { AppLibrarySource(site, libraryContext) },
                     onBack = back,
                     onBookingChanged = { booking, atDesk -> LibraryStatus.publish(libraryContext, booking, bookedAtDesk = atDesk) },
+                    initialTimer = remember(libraryContext) { com.xjtu.toolbox.library.LibrarySeatStore.loadTimer(libraryContext) },
+                    onTimerChanged = { timer ->
+                        val activeAccount = com.xjtu.toolbox.account.AccountContext.activeAccountId
+                        com.xjtu.toolbox.library.LibrarySeatStore.saveTimer(libraryContext, timer, fromLocalAction = true)
+                        com.xjtu.toolbox.notification.LibraryCountdownNotifier.sync(libraryContext, timer, account = activeAccount)
+                        com.xjtu.toolbox.home.HomeSignals.bumpStatsVersion()
+                    },
                     reAuthenticate = {
                         val creds = loginState.sessionManager?.credentials ?: error("未配置凭据")
                         withContext(Dispatchers.IO) {
@@ -747,7 +760,10 @@ private class PageEnv(
             val activityId = route.activityId
             val manager = loginState.sessionManager
             if (demo != null) {
-                LmsScreen(source = demo.lms, initialCourseId = courseId, initialActivityId = activityId, onBack = back)
+                LmsScreen(
+                    source = demo.lms, initialCourseId = route.courseId, initialActivityId = route.activityId,
+                    initialBulletinId = route.bulletinId, initialMessages = route.messages, onBack = back,
+                )
             } else if (manager == null) {
                 LaunchedEffect(Unit) { back() }
             } else {
@@ -768,6 +784,8 @@ private class PageEnv(
                     onBack = back,
                     initialCourseId = courseId,
                     initialActivityId = activityId,
+                    initialBulletinId = route.bulletinId,
+                    initialMessages = route.messages,
                     cacheStore = remember(accountId) {
                         StoreLmsCache(com.xjtu.toolbox.data.DataCache(lmsContext, accountId.ifEmpty { null }), Dispatchers.IO)
                     },
@@ -1046,39 +1064,66 @@ private class PageEnv(
         ) { browser ->
             val host = remember(browser.url) { runCatching { Uri.parse(browser.url).host?.lowercase() }.getOrNull() }
             val destinationHost = remember(browser.then) { runCatching { Uri.parse(browser.then).host?.lowercase() }.getOrNull() }
-            val site = loginState.sessionManager?.getSiteOrNull(siteKeyForHost(destinationHost ?: host.orEmpty()))
-                ?: loginState.sessionManager?.getSiteOrNull("jwxt")
+            // #1056 安全：自动登录（cookie/TGC 注入）只给学校域名白名单与场馆 IP。
+            // 以前这里对任意网址都回退 jwxt 会话，内置浏览器打开一个普通外链也会被注进学校 cookie。
+            val manager = loginState.sessionManager
+            val venueFlow = isVenueBrowserFlow(host, destinationHost)
+            val campusBrowser = isSchoolHost(host) || isSchoolHost(destinationHost) || venueFlow
+            // 「网站导航」（xjtu-links.com）不是学校域，但它是校内服务的目录页：同样带 jwxt 会话进来
+            // （browserCarriesCampusSession，含目录页），点开的校内链接才能补新后注进新 TGC、按当前访问方式
+            // 走网关（#1020）。cookie 注入仍受 restrictToSchool 白名单约束，目录自己的域拿不到任何会话 cookie。
+            val carriesSession = browserCarriesCampusSession(host, destinationHost, browser.url)
+            val site = if (carriesSession) {
+                manager?.getSiteOrNull(siteKeyForHost(destinationHost ?: host.orEmpty()))
+                    ?: manager?.getSiteOrNull("jwxt")
+            } else {
+                null
+            }
             // 这个站点走着 WebVPN（「校外全部经 WebVPN」）时，它的登录态在网关会话里，直连地址上一个 cookie 都没有，
             // 浏览器打开直连地址就得重新登录（#1015）。改成网关地址打开，cookie 用网关那份
             val viaGateway = site?.currentAccessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN
-            fun throughGateway(raw: String): String {
-                if (!viaGateway || raw.isBlank() || com.xjtu.toolbox.webvpn.WebVpnUtil.isWebVpnUrl(raw)) return raw
-                val h = runCatching { Uri.parse(raw).host?.lowercase() }.getOrNull() ?: return raw
-                if (!h.endsWith(".xjtu.edu.cn") || h == "webvpn.xjtu.edu.cn") return raw
-                return runCatching { com.xjtu.toolbox.webvpn.WebVpnUtil.toVpnUrl(raw) }.getOrDefault(raw)
-            }
-            val url = remember(browser.url, viaGateway) { throughGateway(browser.url) }
-            val thenUrl = remember(browser.then, viaGateway) { throughGateway(browser.then) }
-            val manager = loginState.sessionManager
             // 「网站导航」（xjtu-links.com）里点开的都是校内服务：进页时先把统一认证的登录态补新，
             // 点开时注进 WebView 的 TGC 才是活的；补不上（没网、取消短信验证、未登录）也照常打开，
             // 页里点开时网页还能自己登录。与「官方服务」同一条路，见 ensureYwtbWebSso（#1020、#918）。
-            val prepareWebSso: (suspend () -> Unit)? = remember(browser.url, manager, demo) {
+            // #1056：只有学校链接的**外部入口**（系统「默认打开」/页内粘贴，external = true）首载前才补新并等待；
+            // 普通内置浏览器路由（学籍证明 dzpz、学堂作业提交等应用内页面）保持基线——不额外启动前台补新
+            // （可能弹短信验证或拖慢首载），也不改变它们原来的首载时序。场馆预订有自己的会话，不额外补新。
+            val schoolEntry = browser.external && campusBrowser && !venueFlow
+            // 学校链接外部入口要补的是**目标页真正要用的那一份**登录态（#1056 审查）：「校外全部经 WebVPN」关着时，
+            // 一网通办 / 教务钉死直连，图书馆、考勤却绑在网关后端——只跑 ensureYwtbWebSso 补的是直连那份，
+            // 校外打开图书馆 / 考勤的链接时网关会话过期了照样落到网关登录页。目标站点此刻在网关后端（viaGateway，
+            // 取自同一份 site 快照）时改补网关会话（ensureWebVpnLogin：探活 / 续票 / 必要时重登，顺带覆盖网关背后
+            // 那份统一认证登录态）；直连目标仍走 ensureYwtbWebSso（同一 NORMAL backend 的 TGC 各站点共用）。
+            val prepareWebSso: (suspend () -> Unit)? = remember(browser.url, manager, demo, viaGateway, schoolEntry) {
                 val m = manager
-                if (demo != null || m == null || !isXjtuLinksNavigation(browser.url)) {
+                if (demo != null || m == null || !(isXjtuLinksNavigation(browser.url) || schoolEntry)) {
                     null
                 } else {
-                    val prepare: suspend () -> Unit = { m.ensureYwtbWebSso() }
+                    val prepare: suspend () -> Unit = {
+                        if (schoolEntry && viaGateway) m.ensureWebVpnLogin() else m.ensureYwtbWebSso()
+                    }
                     prepare
                 }
+            }
+            val deferred = schoolEntry && prepareWebSso != null
+            val url = remember(browser.url, viaGateway, deferred) {
+                browserEntryUrl(browser.url, viaGateway, deferred)
+            }
+            val thenUrl = remember(browser.then, viaGateway, deferred) {
+                browserEntryUrl(browser.then, viaGateway, deferred)
             }
             BrowserScreen(
                 initialUrl = url,
                 thenUrl = thenUrl,
                 site = site,
                 cookieClient = if (url.contains("webvpn.xjtu.edu.cn", ignoreCase = true)) loginState.webVpnClientOrNull else null,
-                extraCookieDomains = listOfNotNull(host, destinationHost, "webvpn.xjtu.edu.cn".takeIf { viaGateway }),
+                extraCookieDomains = if (carriesSession) {
+                    listOfNotNull(host, destinationHost, "webvpn.xjtu.edu.cn".takeIf { viaGateway })
+                } else {
+                    emptyList()
+                },
                 prepareWebSso = prepareWebSso,
+                awaitWebSsoBeforeLoad = deferred,
                 onAskAgent = { sendToPidai(it, router::open) },
                 onBack = back,
             )
@@ -1094,6 +1139,15 @@ private class PageEnv(
                     onOpen = { url -> router.open(AppRoute.Browser(url)) },
                 )
             }
+        }
+        // 学校链接（#1056）：独立功能页，不是设置里的一行。顶部粘贴学校网址直接交给内置浏览器，
+        // 其余篇幅说明默认打开、当前授权状态与厂商差异。外链入口（external）不走 dzpz 登录门禁，
+        // 没有校园账号也能打开；有登录态时由 Browser 页按学校域名白名单注入。
+        page<AppRoute.SchoolLinks>(transition = expand(AppRoute.SchoolLinks::class)) {
+            SchoolLinksScreen(
+                onBack = back,
+                onOpen = { url -> router.open(AppRoute.Browser(url, external = true)) },
+            )
         }
         page<AppRoute.Settings>(transition = expand(AppRoute.Settings::class)) {
             val context = androidx.compose.ui.platform.LocalContext.current
@@ -1144,7 +1198,13 @@ private class PageEnv(
         // 小贴士与常见问题：首页小贴士的「更多」、我的页入口
         page<AppRoute.Tips>(transition = expand(AppRoute.Tips::class)) {
             com.xjtu.toolbox.tips.TipsScreen(onBack = back, onRoute = { router.open(it) },
-                openableRouteIds = demo?.let { com.xjtu.toolbox.demo.demoTipRouteIds() })
+                openableRouteIds = demo?.let { com.xjtu.toolbox.demo.demoTipRouteIds() },
+                history = if (demo != null) null else com.xjtu.toolbox.bulletin.BulletinHistorySource(
+                    com.xjtu.toolbox.BuildConfig.VERSION_NAME, com.xjtu.toolbox.BuildConfig.VERSION_CODE,
+                ) {
+                    com.xjtu.toolbox.bulletin.BulletinApi.fetch(com.xjtu.toolbox.BuildConfig.VERSION_NAME)?.rawJson
+                },
+            )
         }
         // 公告详情：首页公告条「查看详情」的落点。ROM 支持金标联盟一镜到底时由
         // sharedview.SeamlessPageActivity 承载同一个屏；其余设备压这条路由，从公告卡放大进来。
@@ -1155,13 +1215,11 @@ private class PageEnv(
                 onBack = back,
                 onOpenUrl = { url -> if (demo != null) openPublicUrl(context, url) else router.open(AppRoute.Browser(url)) },
                 resolveBulletin = { noticeId ->
-                    val fetched = com.xjtu.toolbox.bulletin.BulletinApi.fetch(com.xjtu.toolbox.BuildConfig.VERSION_NAME)
-                    if (fetched != null) {
-                        com.xjtu.toolbox.bulletin.BulletinStore().cachedJson = fetched.rawJson
-                        fetched.items.firstOrNull { it.id == noticeId }
-                    } else {
-                        null
-                    }
+                    com.xjtu.toolbox.bulletin.BulletinStore().refreshFeed(
+                        com.xjtu.toolbox.BuildConfig.VERSION_NAME, com.xjtu.toolbox.BuildConfig.VERSION_CODE,
+                    ) {
+                        com.xjtu.toolbox.bulletin.BulletinApi.fetch(com.xjtu.toolbox.BuildConfig.VERSION_NAME)?.rawJson
+                    }?.items?.firstOrNull { it.id == noticeId }
                 },
             )
         }
@@ -1186,7 +1244,7 @@ private class PageEnv(
         }
         page<AppRoute.Feedback>(transition = expand(AppRoute.Feedback::class)) {
             val context = LocalContext.current
-            androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.community.LocalCommunityDiagnostics provides { communityDiagnostics(context.applicationContext) }) {
+            androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.community.LocalCommunityDiagnostics provides { feedbackDiagnostics(context.applicationContext) }) {
             FeedbackScreen(
                 source = AppFeedbackSource,
                 store = if (demo != null) com.xjtu.toolbox.feedback.FeedbackStore.demo else com.xjtu.toolbox.feedback.FeedbackStore,
@@ -1328,13 +1386,21 @@ fun AwaitSite(
     }
 }
 
-/** 内置浏览器打开某个站点时带哪套登录会话的 cookie。 */
-/** 社区发帖附的诊断信息（#463）：只有版本、机型、系统，不含账号。 */
-private fun communityDiagnostics(context: android.content.Context): String = listOfNotNull(
+/** 公开社区沿用原有诊断字段，不读取手动工单的冷启动统计。 */
+internal fun communityDiagnostics(context: android.content.Context): String = diagnosticsText(context, null)
+
+internal fun feedbackDiagnostics(context: android.content.Context): String = diagnosticsText(
+    context,
+    runCatching { com.xjtu.toolbox.feedback.FeedbackApi.config?.diagnostics?.invoke() }
+        .getOrNull()?.takeIf { it.isNotBlank() },
+)
+
+private fun diagnosticsText(context: android.content.Context, startup: String?): String = listOfNotNull(
     "app版本：${com.xjtu.toolbox.BuildConfig.VERSION_NAME} (${com.xjtu.toolbox.BuildConfig.VERSION_CODE})",
     "预览版：${if (com.xjtu.toolbox.BuildConfig.IS_PREVIEW) "是" else "否"}",
     "设备型号：${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
     "系统版本：${android.os.Build.DISPLAY}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+    startup,
     com.xjtu.toolbox.error.CrashReporter.latestCrash(context)?.let {
         "<details><summary>最近一次崩溃日志</summary>\n\n```\n${it.trim()}\n```\n</details>"
     },

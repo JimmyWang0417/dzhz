@@ -39,33 +39,76 @@ object LmsDueCollector {
         api: LmsApi,
         account: String,
         publish: (() -> Unit) -> Unit = { it() },
+        notifications: List<LmsNotification> = emptyList(),
         isCurrent: () -> Boolean,
     ): List<LmsDue> {
         if (!isCurrent()) return emptyList()
         val todos = api.getTodos()
         val now = Instant.now()
-        val items = merge(todos, LmsDueStore.load(account), now)
+        val items = merge(todos, LmsDueStore.load(account), now, notifications)
         Log.d(TAG, "学校待办 ${todos.size} 条，合并后 ${items.size} 条")
         if (!isCurrent()) return emptyList()
-        publish { if (isCurrent()) LmsDueStore.save(items, account) }
-        return items.filter { !it.exam }
+        return publishHomework(items, account, publish, isCurrent)
     }
+
+    // 同步发布期间其他采集可能已写入更正，提醒和已读标识必须使用锁内合并后的截止。
+    internal fun publishHomework(
+        items: List<LmsDue>,
+        account: String,
+        publish: (() -> Unit) -> Unit,
+        isCurrent: () -> Boolean,
+    ): List<LmsDue> {
+        var saved = emptyList<LmsDue>()
+        publish { if (isCurrent()) saved = LmsDueStore.save(items, account) }
+        return saved.filter { !it.exam }
+    }
+
+    private data class NotificationDeadline(val timestamp: Long, val deadline: Instant)
 
     /**
      * 学校待办与盘上旧记录合并。身份与 [LmsDueStore] 一致：（课、编号、是否测试），同一门课里作业和测试可以同号。
      *
-     * 在待办里的一律算没交；截止解析不了就沿用旧记录的截止，没有旧记录就留原文（解析不了的截止各处都当「没到」）。
+     * 在待办里的一律算没交。学校待办给出的有效截止优先，通知只能补缺或修正更早的通知。
      * 不在待办里的旧记录：截止没到就是交了；截止已过的原样留着，[HISTORY_KEEP] 之后清掉。
      */
-    internal fun merge(todos: List<LmsTodo>, stored: List<LmsDue>, now: Instant): List<LmsDue> {
+    internal fun merge(
+        todos: List<LmsTodo>,
+        stored: List<LmsDue>,
+        now: Instant,
+        notifications: List<LmsNotification> = emptyList(),
+    ): List<LmsDue> {
+        // 只补学校待办缺失的截止。通知本身不能证明作业仍待交，也不能覆盖待办给出的有效截止。
+        val deadlines = notifications.asSequence()
+            .filter { it.courseId > 0 && (it.activityId ?: 0) > 0 && LmsNotificationGroups.of(it.type) == LmsNotificationGroups.HOMEWORK }
+            .sortedBy { it.timestamp }
+            .mapNotNull { n ->
+                val deadline = parseDeadline(n.deadline) ?: return@mapNotNull null
+                (n.courseId to n.activityId) to NotificationDeadline(n.timestamp, deadline)
+            }.toMap() // 先按通知时间取最后一次有效观察，再检查是否已截止，避免旧的未来时间复活。
         val fetchedAt = now.toEpochMilli()
         val storedByKey = stored.associateBy { it.key }
         val pending = todos.filter { it.type == HOMEWORK || it.type == EXAM }.map { t ->
             val exam = t.type == EXAM
-            val parsed = t.endTime?.let { runCatching { ZonedDateTime.parse(it).toInstant().toString() }.getOrNull() }
+            val old = storedByKey[Triple(t.courseId, t.id, exam)]
+            val oldTimestamp = old?.deadlineNotificationAt
+            // 没有来源标记的旧版缓存沿用原优先级，不能凭猜测把真实截止降级成通知。
+            val observed = parseDeadline(t.endTime)?.toString()
+            val retainedAt = if (observed == null) old?.confirmedAt else null
+            val confirmed = observed ?: old?.deadline?.takeIf { retainedAt != null }
+            val update = deadlines[t.courseId to t.id]?.takeIf {
+                !exam && confirmed == null && (oldTimestamp == null || it.timestamp > oldTimestamp)
+            }
+            val deadline = when {
+                confirmed != null -> confirmed
+                // 更新说已经截止时清掉旧的未来时间，仍保留消息时间，防止下一轮旧通知复活。
+                update != null -> update.deadline.takeIf { it.isAfter(now) }?.toString() ?: t.endTime.orEmpty()
+                else -> old?.deadline ?: t.endTime.orEmpty()
+            }
             LmsDue(
                 courseId = t.courseId, courseName = t.courseName, activityId = t.id, title = t.title,
-                deadline = parsed ?: storedByKey[Triple(t.courseId, t.id, exam)]?.deadline ?: t.endTime.orEmpty(),
+                deadline = deadline,
+                deadlineConfirmedAt = retainedAt,
+                deadlineNotificationAt = if (confirmed != null) null else update?.timestamp ?: oldTimestamp,
                 fetchedAt = fetchedAt, exam = exam,
             )
         }
@@ -73,7 +116,7 @@ object LmsDueCollector {
         val keepAfter = now.minusMillis(HISTORY_KEEP.inWholeMilliseconds)
         val history = stored.filter { it.key !in pendingKeys }.mapNotNull { d ->
             when {
-                !isPast(d, now) -> d.copy(submitted = true, fetchedAt = fetchedAt)
+                !isPast(d, now) -> d.copy(submitted = true, fetchedAt = fetchedAt, deadlineConfirmedAt = d.confirmedAt)
                 runCatching { Instant.parse(d.deadline) }.getOrNull()?.isBefore(keepAfter) == true -> null
                 else -> d
             }
@@ -114,6 +157,8 @@ object LmsDueCollector {
     internal fun resetRefreshClock() {
         lastRefresh.clear()
     }
+
+    internal fun parseDeadline(raw: String?) = raw?.let { runCatching { ZonedDateTime.parse(it).toInstant() }.getOrNull() }
 
     /** 截止已过（解析不了不算过）。 */
     internal fun isPast(d: LmsDue, now: Instant) =

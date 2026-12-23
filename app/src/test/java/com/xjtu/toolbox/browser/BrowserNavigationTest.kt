@@ -142,6 +142,18 @@ class BrowserNavigationTest {
     }
 
     /** 校外走网关（#1015）时，导航页点开的校内直连地址要换成网关地址；外链、已经是网关地址都不动。 */
+    @Test fun deferredEntryChoosesGatewayOnlyAfterWarmUp() {
+        val direct = "https://rg.lib.xjtu.edu.cn/seat?id=3#floor"
+        val gateway = campusLoadTarget(direct, viaGateway = true)
+        assertTrue(gateway.startsWith("https://webvpn.xjtu.edu.cn/"))
+        val fromGateway = browserEntryUrl(direct, viaGateway = true, deferred = true)
+        assertEquals(direct, campusLoadTarget(fromGateway, viaGateway = false))
+        val fromDirect = browserEntryUrl(direct, viaGateway = false, deferred = true)
+        assertEquals(gateway, campusLoadTarget(fromDirect, viaGateway = true))
+        assertEquals(gateway, browserEntryUrl(direct, viaGateway = true, deferred = false))
+        assertEquals(gateway, browserEntryUrl(gateway, viaGateway = false, deferred = true))
+    }
+
     @Test fun campusLoadTargetFollowsCurrentBackend() {
         val direct = "https://ywtb.xjtu.edu.cn/dataService/H5/pc/index.html"
         val proxied = campusLoadTarget(direct, viaGateway = true)

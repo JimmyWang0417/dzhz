@@ -215,6 +215,7 @@ internal class DesktopHomeHost(
 
     /** 这一端真能打开的路由（见 [DESKTOP_OPENABLE_ROUTE_IDS]）—— 打不开的入口不画。 */
     override val openableRouteIds: Set<String> = DESKTOP_OPENABLE_ROUTE_IDS
+    override val fitCardGroups: Boolean get() = true
 
     override fun onRoute(route: AppRoute) {
         onNavigate(DesktopTarget.App(route))

@@ -129,6 +129,7 @@ internal fun extractBulletin(obj: JsonObject, courseId: Int, baseUrl: String = L
         endTime = obj.get("end_time").safeStringOrNull(),
         targets = obj.get("targets").safeArray().mapNotNull { it.safeStringOrNull() },
         targetsName = obj.get("targets_name").safeArray().mapNotNull { it.safeStringOrNull() },
+        classificationId = obj.get("classification_id").safeInt().takeIf { courseId == 0 && it > 0 },
         uploads = uploads
     )
 }
@@ -157,7 +158,7 @@ class LmsApi(private val site: SiteSession) {
      * 返回值来自 /user/index 页面中的 globalData.user
      */
     suspend fun getUserInfo(refresh: Boolean = false): LmsUserInfo {
-        if (cachedUserInfo != null && !refresh) return cachedUserInfo!!
+        if (!refresh) cachedUserInfo?.let { return it }
 
         val page = getIndexPage()
         val userBlock = extractJsBlock(page, "user", "dept")
@@ -180,12 +181,13 @@ class LmsApi(private val site: SiteSession) {
             )
         )
         // 2.0 的 /user/index 不一定还是旧版服务端页面，取不到 id 就退到 /api/profile（#826 记的 uid 来源）
-        val resolved = if (info.id == 0) {
+        val resolved = if (info.id <= 0) {
             getJson("$baseUrl/api/profile")?.let { p ->
                 info.copy(id = p.get("id").safeInt(), name = p.get("name").safeStringOrNull() ?: info.name)
             } ?: info
         } else info
-        cachedUserInfo = resolved
+        // 页面和 profile 都可能暂时缺少 uid。下次课堂或学习统计刷新要能重新取。
+        cachedUserInfo = resolved.takeIf { it.id > 0 }
         return resolved
     }
 
@@ -327,15 +329,37 @@ class LmsApi(private val site: SiteSession) {
 
     // ── 公告与学堂消息（新站；接口与已读规则见 #826）──────────────
 
+    /** 课程公告复用单课列表，避免逐页遍历所有课程的公告。 */
+    suspend fun getBulletinDetail(id: Int, courseId: Int): LmsBulletin? {
+        if (id <= 0 || courseId < 0) return null
+        if (courseId > 0) return getCourseBulletins(courseId).firstOrNull { it.id == id }
+        val data = getJson("$baseUrl/api/org-bulletin/bulletins/$id") ?: return null
+        val detail = extractOrgBulletinDetail(data, id, baseUrl) ?: return null
+        return listOf(detail).withOrgClassifications(::orgClassifications).single()
+    }
+
+    private val classificationCache = ExpiringCache<String, Map<Int, String>>(15 * 60_000L)
+
+    private suspend fun orgClassifications(): Map<Int, String> {
+        val path = "/api/org-bulletin/classifications"
+        classificationCache[path]?.let { return it }
+        return parseOrgClassifications(learningJson(path)).also { classificationCache[path] = it }
+    }
+
     /** 全校公告第 [page] 页（新到旧）；不属于哪门课，courseId 记 0。 */
     suspend fun getOrgBulletins(page: Int = 1): List<LmsBulletin> =
         pageOf("$baseUrl/api/org-bulletin/bulletins", "bulletins", page, "conditions" to BULLETIN_CONDITIONS)
             .map { extractBulletin(it, 0, baseUrl) }
+            .withOrgClassifications(::orgClassifications)
 
     /** 所有课程公告的汇总第 [page] 页，每条带自己的课程 id。 */
     suspend fun getAllCourseBulletins(page: Int = 1): List<LmsBulletin> =
         pageOf("$baseUrl/api/course-bulletins", "bulletins", page, "conditions" to BULLETIN_CONDITIONS)
-            .map { extractBulletin(it, it.get("course_id").safeInt(), baseUrl) }
+            .map {
+                val courseId = it.get("course_id").safeInt()
+                if (courseId <= 0) throw LmsBadResponse("课程公告缺少有效的课程编号")
+                extractBulletin(it, courseId, baseUrl)
+            }
 
     /** 未读公告的 id：[org] = 全校公告，否则课程公告。 */
     suspend fun unreadBulletinIds(org: Boolean): Set<Int> {
@@ -381,32 +405,6 @@ class LmsApi(private val site: SiteSession) {
         val builder = "$baseUrl/ntf/users/${getUserInfo().id}/notifications/read".toHttpUrl().newBuilder()
         types.forEach { builder.addQueryParameter("types", it) }
         return postStatus(builder.build().toString()) in 200..299
-    }
-
-    private fun extractNotification(o: JsonObject): LmsNotification {
-        val p = o.get("payload").safeObject()
-        val type = o.get("type").safeStringOrNull().orEmpty()
-        val (activityId, activityType) = when {
-            p?.get("homework_id")?.safeInt()?.takeIf { it > 0 } != null -> p.get("homework_id").safeInt() to LmsActivityType.HOMEWORK
-            p?.get("exam_id")?.safeInt()?.takeIf { it > 0 } != null -> lmsExamActivityId(p.get("exam_id").safeInt()) to LmsActivityType.EXAM
-            else -> p?.get("activity_id")?.safeInt()?.takeIf { it > 0 } to
-                LmsActivityType.fromString(p?.get("activity_type").safeStringOrNull().orEmpty())
-        }
-        return LmsNotification(
-            id = o.get("id").safeStringOrNull().orEmpty(),
-            type = type,
-            unread = o.get("unread").safeBoolean(),
-            timestamp = o.get("timestamp")?.let { runCatching { it.longValue }.getOrNull() } ?: 0,
-            courseId = p?.get("course_id").safeInt(),
-            courseName = p?.get("course_name").safeStringOrNull().orEmpty(),
-            activityId = activityId,
-            activityType = activityType,
-            bulletinId = p?.get("bulletin_id")?.safeInt()?.takeIf { it > 0 },
-            title = (p?.get("homework_title").safeStringOrNull() ?: p?.get("exam_title").safeStringOrNull()
-                ?: p?.get("activity_title").safeStringOrNull() ?: p?.get("bulletin_title").safeStringOrNull()).orEmpty(),
-            deadline = p?.get("submit_closed_time").safeStringOrNull() ?: p?.get("deadline").safeStringOrNull() ?: p?.get("end_time").safeStringOrNull(),
-            score = p?.get("score")?.takeUnless { it.isNull }?.let { it.safeStringOrNull() },
-        )
     }
 
     /** 新站分页接口的一页。 */
@@ -693,6 +691,21 @@ class LmsApi(private val site: SiteSession) {
         }
     }
 
+    /** 学习记录接口还可能返回数组或布尔值。只允许访问当前学堂内的 API。 */
+    internal suspend fun learningJson(path: String): JsonElement {
+        require(path.startsWith("/api/"))
+        val req = authenticatedRequest("$baseUrl$path").get().build()
+        return site.executeWithReAuth(req).use { response ->
+            if (!response.isSuccessful) throw LmsBadResponse("思源学堂返回 HTTP ${response.code}")
+            val body = response.body?.string() ?: throw LmsBadResponse("思源学堂返回了空响应")
+            try {
+                com.xjtu.toolbox.util.AppJson.parseToJsonElement(body)
+            } catch (e: IllegalArgumentException) {
+                throw LmsBadResponse("思源学堂返回了非预期的数据", e)
+            }
+        }
+    }
+
     private val EMPTY_JSON_BODY = "".toRequestBody("application/json".toMediaType())
 
     private fun authenticatedRequest(url: String): Request.Builder =
@@ -863,7 +876,7 @@ class LmsApi(private val site: SiteSession) {
 
     // ── 数据提取 ──────────────────────────
 
-    private fun extractCourseSummary(obj: JsonObject): LmsCourseSummary {
+    internal fun extractCourseSummary(obj: JsonObject): LmsCourseSummary {
         val instructors = obj.get("instructors").safeArray().mapNotNull { elem ->
             elem.safeObject()?.let { LmsInstructor(it.get("id").safeInt(), it.get("name").safeStringOrNull() ?: "") }
         }
@@ -1313,4 +1326,64 @@ internal fun extractForumReply(obj: JsonObject, topicId: Int, baseUrl: String = 
         userVisitsNumber = obj.get("user_visits_number").safeInt(),
         comments = comments
     )
+}
+
+/** 只接受能按公告列表结构识别的详情，避免错误响应被当成空公告标已读。 */
+internal fun extractOrgBulletinDetail(data: JsonObject, id: Int, baseUrl: String): LmsBulletin? {
+    if (data.get("id").safeInt() != id || data.get("course_id").safeInt() > 0) return null
+    if (data.get("title").safeStringOrNull().isNullOrBlank() || data.get("content").safeStringOrNull() == null) return null
+    return extractBulletin(data, 0, baseUrl)
+}
+
+internal fun extractNotification(o: JsonObject): LmsNotification {
+    val p = o.get("payload").safeObject()
+    val type = o.get("type").safeStringOrNull().orEmpty()
+    val group = LmsNotificationGroups.of(type)
+    fun positiveId(key: String) = p?.get(key)?.safeInt()?.takeIf { it > 0 }
+    val courseName = p?.get("course_name").safeStringOrNull().orEmpty()
+    // #826 的公告路由以是否有课程名为准，不能仅凭附带的 course_id 改变公告已读接口。
+    val courseId = if (group == LmsNotificationGroups.BULLETIN && courseName.isBlank()) 0 else positiveId("course_id") ?: 0
+    // payload 可能同时含多种 id。按新站分组决定目标，缺少对应 id 则只打开课程。
+    val (activityId, activityType, titleKey) = when (group) {
+        LmsNotificationGroups.HOMEWORK -> Triple(positiveId("homework_id"), LmsActivityType.HOMEWORK, "homework_title")
+        LmsNotificationGroups.EXAM -> Triple(positiveId("exam_id")?.let(::lmsExamActivityId), LmsActivityType.EXAM, "exam_title")
+        LmsNotificationGroups.BULLETIN -> Triple(null, LmsActivityType.UNKNOWN, "bulletin_title")
+        else -> Triple(positiveId("activity_id"), LmsActivityType.fromString(p?.get("activity_type").safeStringOrNull().orEmpty()), "activity_title")
+    }
+    return LmsNotification(
+        id = o.get("id").safeStringOrNull().orEmpty(),
+        type = type,
+        unread = o.get("unread").safeBoolean(),
+        timestamp = o.get("timestamp")?.let { runCatching { it.longValue }.getOrNull() } ?: 0,
+        courseId = courseId,
+        courseName = courseName,
+        activityId = activityId,
+        activityType = activityType,
+        bulletinId = if (group == LmsNotificationGroups.BULLETIN && (courseName.isBlank() || courseId > 0)) positiveId("bulletin_id") else null,
+        title = (p?.get(titleKey).safeStringOrNull() ?: p?.get("activity_title").safeStringOrNull()).orEmpty(),
+        deadline = p?.get("submit_closed_time").safeStringOrNull() ?: p?.get("deadline").safeStringOrNull() ?: p?.get("end_time").safeStringOrNull(),
+        score = p?.get("score")?.takeUnless { it.isNull }?.let { it.safeStringOrNull() },
+    )
+}
+
+internal fun parseOrgClassifications(data: JsonElement): Map<Int, String> =
+    data.safeArray().mapNotNull { item ->
+        val obj = item.safeObject() ?: return@mapNotNull null
+        val id = obj.get("id").safeInt().takeIf { it > 0 } ?: return@mapNotNull null
+        val name = obj.get("name").safeStringOrNull()?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        id to name
+    }.toMap()
+
+/** 仅在公告确有分类标识时请求；不同学校部署的可选字段可能不同。 */
+internal suspend fun List<LmsBulletin>.withOrgClassifications(load: suspend () -> Map<Int, String>): List<LmsBulletin> {
+    if (none { it.classificationId != null }) return this
+    val labels = try {
+        load()
+    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "load org bulletin classifications failed", e)
+        return this
+    }
+    return map { b -> b.classificationId?.let { labels[it] }?.let { b.copy(classificationName = it) } ?: b }
 }

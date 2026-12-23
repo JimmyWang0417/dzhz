@@ -1,5 +1,16 @@
 package com.xjtu.toolbox.ui.components
 
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.basic.Icon
+import com.xjtu.toolbox.ui.input.isRefreshKey
+import com.xjtu.toolbox.ui.input.AppShortcut
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.PaddingValues
@@ -33,6 +44,8 @@ import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
  * [isRefreshing] 是数据还在不在拉，**不直接交给 miuix**：miuix 刷新圈停着的整段时间里会吃掉
  * 全部滚动，拉得久的页面（首页要把各服务挨个拉一遍）就一直滑不动（#1055）。所以刷新圈最多停
  * [REFRESH_HOLD_MS] 就收起，数据在后台接着拉，收起时还没拉完提示「在后台刷新」。
+ * 指针档下另有 F5 / Ctrl+R 和顶栏的刷新按钮（见 [LocalPageRefresh]），走的是同一次 [onRefresh]。
+ *
  * [indicateBackgroundLoad] = false：不是下拉引起的加载（打开页面、切回前台）不弹刷新圈。
  */
 @Composable
@@ -72,6 +85,8 @@ fun AppPullToRefresh(
         spinning = true
         spinSeq++
     }
+    AppShortcut { event -> event.isRefreshKey.also { if (it) onPulled() } }
+    ProvidePageRefreshAction(onPulled)
     val gate = com.xjtu.toolbox.ui.glass.LocalTopBarScrollGate.current
     val bridge = scrollBehavior?.let { rememberMiuixBridge(it, gate) }
     if (scrollBehavior != null) {
@@ -94,6 +109,53 @@ fun AppPullToRefresh(
         androidx.compose.runtime.CompositionLocalProvider(
             com.xjtu.toolbox.ui.glass.LocalCouiScrollReporter provides (scrollBehavior ?: parentReporter),
             content = content,
+        )
+    }
+}
+
+/**
+ * 本页能不能刷新、怎么刷新：[AppPullToRefresh] 填进来，[com.xjtu.toolbox.ui.glass.PageScaffold] 据此在顶栏右侧放刷新按钮。
+ * 只在指针档提供，触屏档恒为 null。
+ */
+@Stable
+class PageRefresh {
+    private val actions = mutableStateListOf<() -> Unit>()
+
+    /** 最后登记的那一块（翻页器里只有选中的页会登记）。 */
+    val action: (() -> Unit)? get() = actions.lastOrNull()
+
+    internal fun add(action: () -> Unit) {
+        actions += action
+    }
+
+    internal fun remove(action: () -> Unit) {
+        actions -= action
+    }
+}
+
+val LocalPageRefresh = staticCompositionLocalOf<PageRefresh?> { null }
+
+@Composable
+private fun ProvidePageRefreshAction(onRefresh: () -> Unit) {
+    val slot = LocalPageRefresh.current ?: return
+    if (!com.xjtu.toolbox.ui.glass.LocalScrollReportActive.current) return
+    val current by rememberUpdatedState(onRefresh)
+    DisposableEffect(slot) {
+        val action = { current() }
+        slot.add(action)
+        onDispose { slot.remove(action) }
+    }
+}
+
+/** 顶栏上的刷新按钮，键鼠操作时代替下拉。 */
+@Composable
+fun RefreshActionButton(onRefresh: () -> Unit) {
+    com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(onClick = onRefresh) {
+        Icon(
+            Icons.Default.Refresh,
+            contentDescription = "刷新",
+            tint = MiuixTheme.colorScheme.onSurface,
+            modifier = Modifier.size(22.dp),
         )
     }
 }

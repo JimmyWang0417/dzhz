@@ -50,11 +50,13 @@ object RequestCodes {
     const val REMINDER_CAMPUS_CARD = 2112
     /** 演示通知剧本的签到按钮：与真实签到按钮分开，PendingIntent 不比较 extras，共用会互相改写。 */
     const val REMINDER_LIBRARY_DEMO_ACTION = 2113
-    /** 学堂新消息提醒，点开去思源。 */
-    const val REMINDER_LMS_MESSAGE = 2114
     /** 学期总结提醒（学期结束 / 成绩出齐），点开去学期总结。 */
     const val REMINDER_TERM_REPORT = 2115
     const val REMINDER_YEAR_REPORT = 2116
+    /** 图书馆座位倒计时静默通知，点开去图书馆页。 */
+    const val LIBRARY_COUNTDOWN = 2117
+    /** 学堂消息按组加下标，预留 2120–2129。PendingIntent 不比较 extras，复用会覆盖别组的跳转。 */
+    const val REMINDER_LMS_MESSAGE = 2120
 
     // 5xxx 发给小组件自己的广播
     /** + WidgetSize.ordinal。沿用旧值：AlarmManager 里排着的闹钟要靠同一个码才取消得掉。 */

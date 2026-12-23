@@ -21,7 +21,9 @@ import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
@@ -42,6 +44,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 
 import android.annotation.SuppressLint
+import android.content.ComponentName
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
@@ -71,6 +75,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.lms.LmsDownloadStore
+import com.xjtu.toolbox.ui.components.ErrorState
+import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.zyxf.AndroidZyxfSaver
@@ -82,11 +88,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.net.URI
 
 private const val TAG = "BrowserScreen"
+
+/** 学校链接首载前最多等统一认证补新多久（#1056）；超时先加载，补新跑完后再注一遍新 cookie。 */
+private const val SSO_WAIT_MS = 8_000L
 
 /**
  * 将 OkHttp CookieJar 中的 cookies 同步到 Android WebView CookieManager
@@ -142,16 +152,25 @@ internal fun expireCookieForWebView(cookie: okhttp3.Cookie): String = buildStrin
     if (cookie.secure) append("; Secure")
 }
 
+/**
+ * 把 App 会话里的 cookie 注进 WebView。
+ *
+ * [restrictToSchool]（#1056）：普通内置浏览器（含系统「默认打开」交进来的学校链接）只允许注入学校域名
+ * 白名单与场馆 IP 的 cookie——自动登录绝不能被任意 URL 触发；插件页声明的关联站点、受控站点有自己的
+ * 白名单与会话流程，传 false 保持原样。
+ */
 internal fun syncCookiesToWebView(
     site: SiteSession?,
-    extraDomains: List<String> = emptyList()
+    extraDomains: List<String> = emptyList(),
+    restrictToSchool: Boolean = false,
 ) {
-    syncCookiesToWebView(site?.client, extraDomains)
+    syncCookiesToWebView(site?.client, extraDomains, restrictToSchool)
 }
 
 internal fun syncCookiesToWebView(
     client: OkHttpClient?,
-    extraDomains: List<String> = emptyList()
+    extraDomains: List<String> = emptyList(),
+    restrictToSchool: Boolean = false,
 ) {
     if (client == null) return
     val webCookieManager = android.webkit.CookieManager.getInstance()
@@ -160,8 +179,8 @@ internal fun syncCookiesToWebView(
     try {
         val jar = client.cookieJar
         if (jar is com.xjtu.toolbox.network.PersistentCookieJar) {
-            // 使用 PersistentCookieJar：向常见域名查询 cookies
-            val domains = (listOf(
+            // 使用 PersistentCookieJar：向常见域名查询 cookies（固定清单全是 xjtu.edu.cn 下的学校域名）
+            val fixed = listOf(
                 "login.xjtu.edu.cn", "cas.xjtu.edu.cn", "org.xjtu.edu.cn",
                 "jwxt.xjtu.edu.cn", "ywtb.xjtu.edu.cn",
                 // 考勤：门户 kq，本科业务 bk-kq，研究生业务 yjs-kq
@@ -170,7 +189,8 @@ internal fun syncCookiesToWebView(
                 "lg.xjtu.edu.cn", "lms-new.xjtu.edu.cn", "lms-h5.xjtu.edu.cn", "webvpn.xjtu.edu.cn",
                 // 学堂（含 h5 作业提交页）的统一认证经 identity1 中转，它自己的 SSO 会话 cookie 也要带上
                 "identity1.xjtu.edu.cn",
-            ) + extraDomains).distinct()
+            )
+            val domains = (fixed + browserCookieDomains(extraDomains, restrictToSchool)).distinct()
             var count = 0
             for (domain in domains) {
                 // 用 loadAllForHost 而不是 loadForRequest：后者会按请求路径过滤，而这里只能
@@ -224,6 +244,13 @@ fun BrowserScreen(
      * null = 不补新（插件页、受控站点等入口行为不变）。
      */
     prepareWebSso: (suspend () -> Unit)? = null,
+    /**
+     * 首载前先等 [prepareWebSso] 补新跑完（#1056 学校链接）：系统「默认打开」或粘贴进来的学校网址，
+     * 首载就是校内页面，TGC 过期时直接加载会落到统一认证登录页。最多等 [SSO_WAIT_MS]，补不上
+     * （没网、取消短信验证、未登录）也照常加载；等不及的补新继续在后台跑，跑完会把新 cookie 再注一遍。
+     * 默认 false = 行为不变。
+     */
+    awaitWebSsoBeforeLoad: Boolean = false,
     /** 地址还没备好（[initialUrl] 为空）：先出空白页和进度条，等 [initialUrl] 有值再加载。 */
     waiting: Boolean = false,
     /** 只允许停留的站点（scheme + host）；空 = 不限制。只查主框架导航，子资源不管。 */
@@ -237,21 +264,37 @@ fun BrowserScreen(
     demoProfile: Boolean = false,
     onBack: () -> Unit
 ) {
-    com.xjtu.toolbox.main.PidaiAvoidWebView()
     var currentUrl by remember { mutableStateOf(initialUrl) }
-    var isLoading by remember { mutableStateOf(waiting) }
+    var isLoading by remember { mutableStateOf(waiting || awaitWebSsoBeforeLoad) }
     var pageTitle by remember { mutableStateOf("浏览器") }
-    var progress by remember { mutableFloatStateOf(if (waiting) 10f else 0f) }
+    var progress by remember { mutableFloatStateOf(if (waiting || awaitWebSsoBeforeLoad) 10f else 0f) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    if (policy?.bind != null) SideEffect {
+        (webViewRef as? GestureLockedWebView)?.checkBinding()
+    }
     var menuOpen by remember { mutableStateOf(false) }
+    // 主框架加载失败的提示（#1056）：null = 正常。只对通用浏览器生效，受控站点有自己的一套。
+    var loadError by remember { mutableStateOf<String?>(null) }
+    // 失败的那次请求的地址：重试时优先回到它（首次导航失败后 WebView.url 可能仍是空的，reload() 不一定有东西可重载）
+    var failedUrl by remember { mutableStateOf<String?>(null) }
+    // 错误页上的「重试」已发出、还在等新页面开始加载（#1056 审查）：这段时间错误页继续盖着但按钮换成加载圈，
+    // 否则错误页一撤、WebView 自己先露出空白/原生错误页，等新一页开始加载才盖上中文错误页，看起来就是「闪一下」
+    var retryPending by remember { mutableStateOf(false) }
+    // 最近几次主框架开始加载的地址（onPageStarted 记录，按时间先后）。旧页面被新导航顶掉时 Chromium 会回一次
+    // 旧地址的失败回调，那时 view.url 可能还没换成新地址；拿「已经开过的导航」判旧失败比只看 view.url 可靠（#1056 审查）：
+    // 失败地址是更早开过的导航 → 过期回调，忽略；失败地址是最近开始加载的地址、或是它重定向后的新地址 → 当前失败，要报错。
+    var startedNavigationUrls by remember { mutableStateOf(listOf<String>()) }
     // 每个访问方式（直连 / WebVPN）一份 cookie 仓库：声明的站点分布在两边时逐个同步
     val allCookieClients = remember(cookieClient, extraCookieClients) {
         (listOfNotNull(cookieClient) + extraCookieClients).distinctBy { it.cookieJar }
     }
+    // #1056：普通内置浏览器只把学校域名白名单（与场馆 IP）的 cookie 注进 WebView，自动登录不能被任意 URL 触发。
+    // 插件页（带账号代数，站点清单由插件清单声明）与受控站点（policy 非空）保持原有范围。
+    val restrictToSchool = policy == null && expectedAccountEpoch == null
     // 外部带来的 cookie 仓库属于收集时的账号：切号后不再同步进共享的 CookieManager，返回 false
     fun syncExtraCookies(domains: List<String>): Boolean {
         if (expectedAccountEpoch != null && expectedAccountEpoch != com.xjtu.toolbox.account.AccountContext.switchEpoch) return false
-        allCookieClients.forEach { syncCookiesToWebView(it, domains) }
+        allCookieClients.forEach { syncCookiesToWebView(it, domains, restrictToSchool) }
         return true
     }
     if (policy == null) PidaiBrowserReport(webViewRef, { currentUrl }, { pageTitle })
@@ -262,6 +305,11 @@ fun BrowserScreen(
     val isDark = LocalIsDarkTheme.current
     val darkState = rememberUpdatedState(isDark)
     val context = LocalContext.current
+    fun openInSystemBrowser(url: String) {
+        val opened = runCatching { openInExternalBrowser(context, url) }.getOrDefault(false)
+        if (!opened) com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器")
+    }
+
     val requireConfirmedStorage = policy != null || browserRequiresConfirmedStorage(
         initialUrl, thenUrl, hasAccountSession = site != null || allCookieClients.isNotEmpty(),
     )
@@ -286,7 +334,11 @@ fun BrowserScreen(
                     "当前系统 WebView 不支持独立网页会话，请更新后重试。"
                 }
             } else if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = requireConfirmedStorage)) {
-                storageWarning = "网页存储清理未确认，当前网页可能保留旧登录状态。校园业务请从应用对应入口重新打开。"
+                storageWarning = if (requireConfirmedStorage) {
+                    "当前系统 WebView 无法确认本地存储已清空，如遇登录状态异常请重新进入。（点击关闭）"
+                } else {
+                    "网页存储清理未确认，当前网页可能保留旧登录状态。（点击关闭）"
+                }
             }
             check(epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch) { "账号已切换，请重新打开网页。" }
             if (policy != null) {
@@ -379,12 +431,32 @@ fun BrowserScreen(
 
     // 进页先把统一认证的登录态补新（#1020，网站导航）：补完把新 TGC 重新注进 WebView。
     // 初始注入的那份可能早就过期了——App 各站点会话比统一认证活得久（#454、#918）。
+    // [awaitWebSsoBeforeLoad]（#1056 学校链接）时首载等它跑完或超时，避免过期 TGC 直接落到登录页。
+    val deferredInitialLoad = awaitWebSsoBeforeLoad && prepareWebSso != null
+    var initialLoaded by remember(requireConfirmedStorage, site, cookieClient) {
+        mutableStateOf(initialUrl.isNotBlank() && policy == null && !deferredInitialLoad)
+    }
+    val syncWarmUpCookies by rememberUpdatedState<() -> Unit>(newValue = {
+        // 首载仍在等时由 loadCampusNow 注入，已导航时只补 Cookie，不替换当前网页。
+        if (storageReady && (!deferredInitialLoad || initialLoaded)) {
+            val domains = (cookieDomains + listOfNotNull(hostOf(currentUrl))).distinct()
+            syncCookiesToWebView(site, domains, restrictToSchool)
+            syncExtraCookies(domains)
+        }
+    })
     var ssoWarmUp by remember { mutableStateOf<Job?>(null) }
+    var ssoReady by remember(awaitWebSsoBeforeLoad, prepareWebSso) {
+        mutableStateOf(!awaitWebSsoBeforeLoad || prepareWebSso == null)
+    }
     LaunchedEffect(prepareWebSso) {
         ssoWarmUp?.cancel()
         ssoWarmUp = null
-        val prepare = prepareWebSso ?: return@LaunchedEffect
-        ssoWarmUp = scope.launch {
+        val prepare = prepareWebSso
+        if (prepare == null) {
+            ssoReady = true
+            return@LaunchedEffect
+        }
+        val warmUp = scope.launch {
             try {
                 prepare()
             } catch (e: CancellationException) {
@@ -393,30 +465,19 @@ fun BrowserScreen(
                 // 补不上（没网、取消了短信验证）也照样能点，网页里还能自己登录
                 Log.w(TAG, "web SSO warm-up failed: ${e.message}")
             }
-            if (!storageReady) return@launch
-            syncCookiesToWebView(site, cookieDomains)
-            syncExtraCookies(cookieDomains)
+            syncWarmUpCookies()
+        }
+        ssoWarmUp = warmUp
+        if (awaitWebSsoBeforeLoad) {
+            withTimeoutOrNull(SSO_WAIT_MS) { warmUp.join() }
+            ssoReady = true
         }
     }
 
-    LaunchedEffect(site, allCookieClients, cookieDomains, storageReady) {
-        if (!storageReady) return@LaunchedEffect
-        syncCookiesToWebView(site, cookieDomains)
+    LaunchedEffect(site, allCookieClients, cookieDomains, storageReady, deferredInitialLoad) {
+        if (!storageReady || deferredInitialLoad) return@LaunchedEffect
+        syncCookiesToWebView(site, cookieDomains, restrictToSchool)
         syncExtraCookies(cookieDomains)
-    }
-
-    // 地址后到：WebView 已建好但当时没有可加载的，这时补加载
-    var initialLoaded by remember(requireConfirmedStorage, site, cookieClient) {
-        mutableStateOf(initialUrl.isNotBlank() && policy == null)
-    }
-    LaunchedEffect(initialUrl, webViewRef, storageReady) {
-        if (!storageReady) return@LaunchedEffect
-        val web = webViewRef ?: return@LaunchedEffect
-        if (initialLoaded || initialUrl.isBlank()) return@LaunchedEffect
-        initialLoaded = true
-        syncCookiesToWebView(site, cookieDomains)
-        syncExtraCookies(cookieDomains)
-        web.loadUrl(normalizeUrl(initialUrl))
     }
 
     // 返回：在网页里后退（跳过登录中转页），退到头就关掉浏览器。系统返回键 / 手势走这里，
@@ -443,7 +504,7 @@ fun BrowserScreen(
         val backend = site?.backend
         val target = campusLoadTarget(url, backend?.accessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN)
         val domains = listOfNotNull(hostOf(target))
-        syncCookiesToWebView(backend?.client, domains)
+        syncCookiesToWebView(backend?.client, domains, restrictToSchool)
         if (!syncExtraCookies(domains)) {
             isLoading = false
             com.xjtu.toolbox.platform.showBriefMessage("账号已切换，请重新打开网页")
@@ -452,6 +513,23 @@ fun BrowserScreen(
         }
         view.loadUrl(target)
     }
+    // 地址后到：WebView 已建好但当时没有可加载的，这时补加载
+    // （#1056：awaitWebSsoBeforeLoad 时首载统一由这里等 ssoReady，factory 里不再提前 loadUrl）
+    LaunchedEffect(initialUrl, webViewRef, storageReady, ssoReady, deferredInitialLoad) {
+        if (!storageReady) return@LaunchedEffect
+        val web = webViewRef ?: return@LaunchedEffect
+        if (initialLoaded || initialUrl.isBlank() || (deferredInitialLoad && !ssoReady)) return@LaunchedEffect
+        if (web is GestureLockedWebView && !web.checkBinding()) return@LaunchedEffect
+        initialLoaded = true
+        if (deferredInitialLoad) {
+            loadCampusNow(web, normalizeUrl(initialUrl))
+            return@LaunchedEffect
+        }
+        syncCookiesToWebView(site, cookieDomains, restrictToSchool)
+        syncExtraCookies(cookieDomains)
+        web.loadUrl(normalizeUrl(initialUrl))
+    }
+
     fun openCampusAfterWarmUp(view: WebView, url: String) {
         cancelPendingCampusOpen()
         val warmUp = ssoWarmUp
@@ -501,7 +579,8 @@ fun BrowserScreen(
     }
     fun injectPage(view: WebView, url: String) {
         if (policy?.active?.invoke() == false || !isOriginAllowed(url, allowedOrigins, allowSubdomains)) return
-        view.keepScreenOn = policy?.busy?.invoke(url) == true
+        val busy = policy?.busy?.invoke(url) == true
+        if (view is GestureLockedWebView) view.setPageBusy(busy) else view.keepScreenOn = busy
         pageScript.value?.invoke(url)?.let { view.evaluateJavascript(it, null) }
     }
 
@@ -531,7 +610,7 @@ fun BrowserScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 if (host.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (currentUrl.startsWith("https://")) {
+                                    if (currentUrl.startsWith("https://", ignoreCase = true)) {
                                         Icon(
                                             Icons.Default.Lock, contentDescription = null,
                                             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -566,7 +645,7 @@ fun BrowserScreen(
                                 onExpandedChange = { menuOpen = it },
                                 icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "更多") },
                             ) {
-                                val isWeb = currentUrl.startsWith("http")
+                                val isWeb = currentUrl.startsWith("http", ignoreCase = true)
                                 // 点任一项都由菜单自己先收起，再走动作
                                 option("刷新", icon = Icons.Default.Refresh) { guarded { webViewRef?.reload() } }
                                 option(
@@ -608,13 +687,26 @@ fun BrowserScreen(
                                     }
                                     // 校内站在校外打不开：换成网关地址重开，网关会话由网页自己走统一认证
                                     if (policy == null && !demoProfile && !WebVpnUtil.isWebVpnUrl(currentUrl)) option("通过 WebVPN 打开", icon = Icons.Default.VpnKey) {
-                                        webViewRef?.loadUrl(WebVpnUtil.toVpnUrl(browserActionUrl(currentUrl)))
+                                        // 首载还在等统一认证补新（#1056）时用户自己选了去处：作废这次延迟首载，
+                                        // 否则补新一结束，LaunchedEffect 会把网关页换回 initialUrl。
+                                        // 只有真把网关地址交给 WebView 了才作废——存储还没就绪时 WebView 尚未创建（webViewRef 为 null），
+                                        // 这时置位会让工厂和延迟首载都跳过加载，页面永远空白；那种情况下保持延迟首载，用户首载原地址。
+                                        val web = webViewRef
+                                        if (web != null) {
+                                            if (web is GestureLockedWebView && !web.checkBinding()) return@option
+                                            val target = WebVpnUtil.toVpnUrl(browserActionUrl(currentUrl))
+                                            val domains = listOfNotNull(hostOf(target))
+                                            syncCookiesToWebView(site, domains, restrictToSchool)
+                                            if (!syncExtraCookies(domains)) return@option
+                                            initialLoaded = true
+                                            web.loadUrl(target)
+                                        }
                                     }
+                                    // 「在外部浏览器打开」：把网页交给另一个 App。本应用现在可能已被用户设为学校链接的默认处理者，
+                                    // 裸 ACTION_VIEW 会被系统解析回自己（MainActivity 又会接住学校链接），等于点了没反应。
+                                    // openInExternalBrowser 会在默认解析回本应用时排除自己另选浏览器；返回 false = 没有别的浏览器。
                                     option("在外部浏览器打开", icon = Icons.AutoMirrored.Filled.OpenInNew) {
-                                        runCatching {
-                                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
-                                                android.net.Uri.parse(browserActionUrl(currentUrl))))
-                                        }.onFailure { com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器") }
+                                        openInSystemBrowser(browserActionUrl(currentUrl))
                                     }
                                 }
                             }
@@ -636,9 +728,19 @@ fun BrowserScreen(
         },
     ) { padding ->
         if (!storageReady) {
-            val message = storageError
-            if (message != null) com.xjtu.toolbox.ui.components.ErrorState(message, { storageAttempt++ },
-                modifier = Modifier.fillMaxSize().padding(padding))
+            storageError?.let { message ->
+                val externalUrl = if (policy == null && !demoProfile) {
+                    browserActionUrl(initialUrl).toHttpUrlOrNull()?.toString()
+                } else null
+                ErrorState(
+                    message = message,
+                    onRetry = { storageAttempt++ },
+                    modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()),
+                    secondaryAction = if (externalUrl != null) {
+                        { TextLink("用系统浏览器打开", onClick = { openInSystemBrowser(externalUrl) }) }
+                    } else null,
+                )
+            }
         } else Box(Modifier.fillMaxSize()) {
             AndroidView(
             factory = { context ->
@@ -676,9 +778,13 @@ fun BrowserScreen(
                         /** 还没跳去 [thenUrl]：等首个页面加载完、且已经离开登录页（登录页上要用户自己输）。 */
                         private var thenPending = thenUrl.isNotBlank()
 
-                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                            if (policy?.active?.invoke() == false) WebResourceResponse("text/plain", "utf-8", 403, "Account changed",
-                                emptyMap(), java.io.ByteArrayInputStream(byteArrayOf())) else null
+                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                            if (policy?.active?.invoke() != false) return null
+                            // 此回调运行在 WebView 工作线程，控制器只能在主线程释放。
+                            if (view is GestureLockedWebView) view.post { view.disposeBinding() }
+                            return WebResourceResponse("text/plain", "utf-8", 403, "Account changed",
+                                emptyMap(), java.io.ByteArrayInputStream(byteArrayOf()))
+                        }
 
                         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                             super.doUpdateVisitedHistory(view, url, isReload)
@@ -686,16 +792,21 @@ fun BrowserScreen(
                             if (policy != null && url != null) { currentUrl = url; injectPage(view, url) }
                         }
 
-                        override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean =
-                            view.recoverFromRendererGone {
+                        override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                            (view as? GestureLockedWebView)?.disposeBinding()
+                            return view.recoverFromRendererGone {
                                 webViewRef = null
                                 com.xjtu.toolbox.platform.showBriefMessage("网页崩溃了，已关闭")
                                 onBack()
                             }
+                        }
 
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                             super.onPageStarted(view, url, favicon)
                             isLoading = true
+                            loadError = null
+                            retryPending = false
+                            if (!url.isNullOrBlank()) startedNavigationUrls = (startedNavigationUrls + url).takeLast(8)
                             // 页面自己跳走了（后退、点别的链接、脚本跳转）：等补新的那次点击作废
                             cancelPendingCampusOpen()
                             url?.let {
@@ -704,7 +815,7 @@ fun BrowserScreen(
                                 if (host == "servicewechat.com" || host?.endsWith(".servicewechat.com") == true) {
                                     com.xjtu.toolbox.platform.showBriefMessage("小程序链接请用外部浏览器打开")
                                 }
-                                syncCookiesToWebView(site, listOfNotNull(host))
+                                syncCookiesToWebView(site, listOfNotNull(host), restrictToSchool)
                                 if (!syncExtraCookies(listOfNotNull(host))) {
                                     view?.stopLoading()
                                     com.xjtu.toolbox.platform.showBriefMessage("账号已切换，请重新打开网页")
@@ -716,16 +827,51 @@ fun BrowserScreen(
                             view?.let { WebViewNightMode.prepare(it, url, darkState.value) }
                         }
 
+                        /**
+                         * 主框架加载失败（#1056）：给错误页和重试，不留一张空白页。
+                         *
+                         * 只对通用浏览器（policy == null）生效。旧页面被新导航顶掉时 Chromium 也会回一次失败
+                         * （错误码可能是 -1），这时 WebView 的当前地址已经换成了新页面，按失败地址比对后忽略。
+                         */
+                        override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                            super.onReceivedError(view, request, error)
+                            if (policy != null || view == null || request == null || error == null) return
+                            if (!request.isForMainFrame) return
+                            val failing = request.url?.toString().orEmpty().trim()
+                            val current = runCatching { view.url }.getOrNull().orEmpty().trim()
+                            if (isStaleMainFrameFailure(failing, current, startedNavigationUrls)) return
+                            val message = browserLoadErrorMessage(isMainFrame = true, errorCode = error.errorCode) ?: return
+                            isLoading = false
+                            retryPending = false
+                            failedUrl = failing.takeIf { it.isNotEmpty() } ?: current.takeIf { it.isNotEmpty() }
+                            loadError = message
+                        }
+
+                        /**
+                         * POST 结果页重载时 WebView 默认会取消重发（`dontResend.sendToTarget()`），而且不一定会再回调
+                         * onPageStarted / onReceivedError；那样错误页的「重试」会一直停在加载圈（#1056 审查）。
+                         * 这里不自动重发（可能重复提交），而是先把「重试中」状态复原，让用户看到原来的中文错误页
+                         * 并可再次点重试（reload 仍由 WebView 自己的历史语义决定是否重发）。
+                         */
+                        override fun onFormResubmission(view: WebView?, dontResend: android.os.Message?, resend: android.os.Message?) {
+                            retryPending = false
+                            isLoading = false
+                            dontResend?.sendToTarget()
+                        }
+
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
                             isLoading = false
+                            // 重试后新页面加载完成：错误页可以收了（正常页面早已由 onPageStarted 收掉；走到这里多是重定向/空页等边界）
+                            retryPending = false
                             if (policy == null) view?.evaluateJavascript(WebBackBridge.HOOK_JS, null)
                             url?.let { currentUrl = it }
                             view?.let { WebViewNightMode.apply(it, darkState.value) }
                             if (desktopState.value && url != null && !isAuthHop(url)) view?.evaluateJavascript(DESKTOP_VIEWPORT_JS, null)
                             if (thenPending && url != null && !isAuthHop(url)) {
                                 thenPending = false
-                                view?.loadUrl(normalizeUrl(thenUrl))
+                                if (deferredInitialLoad && view != null) loadCampusNow(view, normalizeUrl(thenUrl))
+                                else view?.loadUrl(normalizeUrl(thenUrl))
                             }
                             if (policy != null && view != null && url != null) injectPage(view, url)
                         }
@@ -735,7 +881,10 @@ fun BrowserScreen(
                             request: WebResourceRequest?
                         ): Boolean {
                             val url = request?.url?.toString() ?: return false
-                            if (policy?.active?.invoke() == false) return true
+                            if (policy?.active?.invoke() == false) {
+                                (view as? GestureLockedWebView)?.disposeBinding()
+                                return true
+                            }
                             // WebVPN 网关的「登录前页」（/login，不带参数）只有一颗「登录」按钮，
                             // 按下去就是 /login?cas_login=true：走统一认证，拿到 ticket 后网关按事先记下的
                             // 目标地址跳回去。网关会话过期时直接替用户按下这一步，不在中间停一页。
@@ -883,6 +1032,7 @@ fun BrowserScreen(
                         }
                     }
 
+                    if (this is GestureLockedWebView && policy != null) bindSite(policy)
                     webViewRef = this
                     // Android exposes JavaScript interfaces to every frame, including embedded origins.
                     if (policy == null) {
@@ -902,14 +1052,14 @@ fun BrowserScreen(
                         saveHttpDownload.value(url, name, userAgent)
                     }
 
-                    // 加载 URL（受控站点要等 prepare 完成，由下方补加载那一路负责）
-                    if (initialUrl.isNotBlank() && policy == null) {
+                    // 加载 URL（受控站点要等 prepare 完成；#1056 等统一认证补新的走下面的补加载那一路）
+                    if (initialUrl.isNotBlank() && policy == null && !deferredInitialLoad) {
                         val normalizedInitialUrl = normalizeUrl(initialUrl)
                         // 第一次请求之前先把 App 的会话 cookie 注进来。上面的 LaunchedEffect 也会同步，
                         // 但它要等这一帧组合提交之后才跑，比这里的 loadUrl 晚：WebVPN 打开转换后的网址时，
                         // 第一个请求不带网关票据，被 302 到网关的登录前页，要用户再点一次「登录」
                         // （那时 onPageStarted 已经把 cookie 补进去了，所以一点就过）。
-                        syncCookiesToWebView(site, cookieDomains)
+                        syncCookiesToWebView(site, cookieDomains, restrictToSchool)
                         syncExtraCookies(cookieDomains)
                         Log.d(TAG, "load initialUrl=${normalizedInitialUrl.redactUrl()}")
                         loadUrl(normalizedInitialUrl)
@@ -917,6 +1067,7 @@ fun BrowserScreen(
                 }
             },
             onRelease = { view ->
+                (view as? GestureLockedWebView)?.disposeBinding()
                 if (webViewRef === view) webViewRef = null
                 answerLocation(false)
                 view.keepScreenOn = false
@@ -933,7 +1084,11 @@ fun BrowserScreen(
             )
             storageWarning?.let { message ->
                 Surface(
-                    modifier = Modifier.align(Alignment.TopCenter).padding(padding).padding(12.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(padding)
+                        .padding(12.dp)
+                        .clickable { storageWarning = null },
                     shape = RoundedCornerShape(14.dp),
                     color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
                 ) {
@@ -942,6 +1097,44 @@ fun BrowserScreen(
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+            }
+            // 主框架加载失败的错误页（#1056）：盖在 WebView 上，WebView 本身保留着。
+            // 「重试」后错误页先不撤（retrying = true，按钮转成加载圈），等新页面真的开始加载（onPageStarted）或再次失败
+            // 才由回调收尾——不让 WebView 在重载期间露出自己的空白页 / 原生错误页再被中文错误页盖回去（#1056 审查）。
+            loadError?.let { message ->
+                Surface(
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    color = MiuixTheme.colorScheme.surface,
+                ) {
+                    com.xjtu.toolbox.ui.components.ErrorState(
+                        message = message,
+                        retrying = retryPending,
+                        onRetry = {
+                            // 重试已经发出、还在等回调（onPageStarted / onReceivedError / onPageFinished）收尾时忽略重复点击
+                            if (retryPending) return@ErrorState
+                            val web = webViewRef
+                            // WebView 已经没了（页面被销毁 / 渲染进程崩溃回收）：没有回调会来收尾，直接复原按钮，别卡在加载圈
+                            if (web == null) {
+                                retryPending = false
+                                return@ErrorState
+                            }
+                            retryPending = true
+                            isLoading = true
+                            val failed = failedUrl
+                            // 重试的是「失败的那个地址」，不是 WebView 此刻报出来的页面（#1056 审查）：从页面 A 点向 B 失败时
+                            // view.url 可能仍是 A（内核还没换），以前只在 current 为空 / about:blank 时才 loadUrl(failed)，
+                            // 结果 reload() 重载的是 A、把 B 的失败页撤掉却根本没重试 B。现在只有「当前地址就是失败地址」
+                            // 才走 reload()（保留原始请求 / POST 语义），否则明确 loadUrl 失败地址。
+                            val current = runCatching { web.url }.getOrNull().orEmpty().trim()
+                            if (!failed.isNullOrEmpty() && current != failed) {
+                                web.loadUrl(failed)
+                            } else {
+                                web.reload()
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
             }
@@ -958,6 +1151,90 @@ fun BrowserScreen(
 
 /** 默认按桌面版打开的站点：电子凭证平台的表单只按桌面宽度排，手机宽度下文字挤成竖排。 */
 private val DESKTOP_HOSTS = listOf("dzpz.xjtu.edu.cn")
+
+/**
+ * `onReceivedError` 里判断这次主框架失败是不是「旧页面被新导航顶掉」留下的过期回调，该忽略（#1056 审查）。
+ *
+ * @param failing 失败回调里带的请求地址
+ * @param current 回调这一刻 `WebView.url`（可能还是旧页 A，也可能已换成新页，因厂商内核而异）
+ * @param started 本次页面里按时间先后记录的主框架 `onPageStarted` 地址（最近的在后）
+ *
+ * 口径（据 Chromium 源码 `AwWebContentsObserver` / `AwContentsClientBridge`：`onPageStarted` 只在导航**提交**时发，
+ * 被取消 / 被顶掉的旧导航不回调 `onReceivedError`；而失败时会在 `onReceivedError` 之前先补发一次 `onPageStarted(failing)`）：
+ * - 失败地址就是最近一次开始加载的地址 → 当前失败，要报错；
+ * - 失败地址是更早开始加载过的页面（`started` 里排在最近一次之前的地址）→ 过期回调，忽略；
+ * - 失败地址从未开始加载过（如最近地址重定向到 C 后 C 失败）→ 当前失败，要报错；
+ * - 没有 `onPageStarted` 记录时退回老口径：`WebView.url` 已换成别的非空地址才当过期。
+ * 典型场景：页面 A 已显示，点向 B，B 是最近开始加载的地址而 `view.url` 仍是 A → 不忽略，出中文错误页（以前会被丢掉）。
+ * 「B 重定向回 A 后失败」在真机上会先收到 `onPageStarted(A)`，`started` 末尾就是 A，不会被误判成过期。
+ */
+internal fun isStaleMainFrameFailure(failing: String, current: String, started: List<String>): Boolean {
+    val f = failing.trim()
+    if (f.isEmpty()) return false
+    val list = started.map { it.trim() }.filter { it.isNotEmpty() }
+    val active = list.lastOrNull()
+    if (active != null) {
+        if (f == active) return false
+        return f in list.dropLast(1)
+    }
+    val c = current.trim()
+    return c.isNotEmpty() && c != "about:blank" && f != c
+}
+
+/**
+ * 「在外部浏览器打开」（#1056 审查）把 [url] 交给本应用之外的浏览器。
+ *
+ * 本应用现在声明了学校域名的 https 接管，用户把本应用设为默认处理者后，裸的 `Intent(ACTION_VIEW, url)`
+ * 会被系统解析回 `MainActivity`（又接住学校链接重新进内置浏览器，等于点了没反应）。
+ * [externalBrowserChooser] 挑出「别的应用」能打开这条 URL 的入口：默认解析结果不是本应用就直接交给它；
+ * 解析回本应用（或没有默认）时过滤掉本包候选——只剩一个外部候选就显式启动它，多个则用 `createChooser`
+ * 并带上 `EXTRA_EXCLUDE_COMPONENTS` 把本包组件全排除。没有外部候选返回 null（调用方提示「没有可用的浏览器」）。
+ */
+internal fun openInExternalBrowser(context: android.content.Context, url: String): Boolean {
+    val view = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+    val pm = context.packageManager
+    val own = context.packageName
+    val all = runCatching { pm.queryIntentActivities(view, 0) }.getOrDefault(emptyList())
+    val defaultTarget = runCatching { pm.resolveActivity(view, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY) }.getOrNull()
+    val candidates = all.mapNotNull { ri -> ri.activityInfo?.let { ai -> ai.packageName to ai.name } }
+    val intent = externalBrowserChooser(view, defaultTarget?.activityInfo?.packageName, own, candidates)
+    if (intent == null) return false
+    // 显式指定外部浏览器失败（比如该组件在查询后被卸载/停用）时，退回带本包排除列表的 chooser 再试一次
+    if (intent.component != null) {
+        if (runCatching { context.startActivity(intent); true }.getOrDefault(false)) return true
+        val chooser = Intent.createChooser(view, null).putExtra(
+            Intent.EXTRA_EXCLUDE_COMPONENTS, ownComponents(candidates, own).toTypedArray(),
+        )
+        return runCatching { context.startActivity(chooser); true }.getOrDefault(false)
+    }
+    return runCatching { context.startActivity(intent); true }.getOrDefault(false)
+}
+
+/** 候选里属于本包的组件（本包的所有入口都排除，不只 MainActivity：别名目标也算）。 */
+private fun ownComponents(candidates: List<Pair<String, String>>, ownPackage: String): List<ComponentName> =
+    candidates.filter { it.first == ownPackage }.map { ComponentName(it.first, it.second) }.distinct()
+
+/**
+ * 可单测的纯构造：给定原始 VIEW Intent、默认解析到的包、本包包名、以及能处理该 URL 的候选（包 → 组件名），
+ * 返回要 startActivity 的 Intent；只有本应用或没有外部候选时返回 null。
+ *
+ * - 默认解析到别的应用（用户已把 Chrome 等设为浏览器）→ 原样返回 [view]；
+ * - 默认解析到本应用 / 没有默认：过滤掉本包组件；剩一个显式启动它，多个用 chooser 排除本包组件。
+ */
+internal fun externalBrowserChooser(
+    view: Intent,
+    defaultPackage: String?,
+    ownPackage: String,
+    candidates: List<Pair<String, String>>,
+): Intent? {
+    if (defaultPackage != null && defaultPackage != ownPackage && defaultPackage != "android") return view
+    val others = candidates.filter { it.first != ownPackage }.distinct()
+    if (others.isEmpty()) return null
+    if (others.size == 1) return Intent(view).setComponent(ComponentName(others.single().first, others.single().second))
+    return Intent.createChooser(view, null).putExtra(
+        Intent.EXTRA_EXCLUDE_COMPONENTS, ownComponents(candidates, ownPackage).toTypedArray(),
+    )
+}
 
 /** 把 viewport 改成 1280 宽；配合 useWideViewPort / loadWithOverviewMode 缩到整屏，可双指放大。 */
 private const val DESKTOP_VIEWPORT_JS = """(function(){var m=document.querySelector('meta[name=viewport]');
@@ -1118,9 +1395,20 @@ internal fun acceptTypesToMimeTypes(
 }
 
 
-private fun normalizeUrl(input: String): String {
+private val HTTP_SCHEME_PREFIX = Regex("^https?://", RegexOption.IGNORE_CASE)
+
+/**
+ * 把地址栏 / 路由里的地址规范成 WebView 能直接加载的形式。
+ *
+ * 方案名大小写不敏感（`HTTPS://jwxt.xjtu.edu.cn/x` 也是合法网址，okhttp 校验时按小写 scheme 放行）：
+ * 这里只把方案名规范成小写，路径、查询串、锚点原样保留——否则会被当成「缺方案的域名」再拼一层 `https://`。
+ */
+internal fun normalizeUrl(input: String): String {
     val trimmed = input.trim()
-    if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed
+    val scheme = HTTP_SCHEME_PREFIX.find(trimmed)
+    if (scheme != null) {
+        return trimmed.substring(0, scheme.value.length).lowercase() + trimmed.substring(scheme.value.length)
+    }
     if (trimmed.contains(".") && !trimmed.contains(" ")) return "https://$trimmed"
     return "https://www.bing.com/search?q=${java.net.URLEncoder.encode(trimmed, "UTF-8")}"
 }
@@ -1183,6 +1471,13 @@ internal fun isCampusWebTarget(url: String): Boolean {
  */
 internal fun needsCampusWarmUp(fromUrl: String?, targetUrl: String): Boolean =
     fromUrl != null && isXjtuLinksNavigation(fromUrl) && isCampusWebTarget(targetUrl)
+
+/** 等待补新时保留原始地址，避免换网后无法撤销预先套上的网关地址（#1072）。 */
+internal fun browserEntryUrl(raw: String, viaGateway: Boolean, deferred: Boolean): String {
+    if (deferred || !viaGateway || raw.isBlank()) return raw
+    if (hostOf(raw)?.endsWith(".xjtu.edu.cn") != true) return raw
+    return runCatching { campusLoadTarget(raw, viaGateway = true) }.getOrDefault(raw)
+}
 
 /**
  * 导航页里点向校内站点时实际要加载的地址：站点当前绑在 WebVPN 后端（「校外全部经 WebVPN」，#1015）时，

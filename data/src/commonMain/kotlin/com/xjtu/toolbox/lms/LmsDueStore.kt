@@ -32,8 +32,10 @@ private const val TAG = "LmsDueStore"
  */
 object LmsDueStore {
 
-    /** 键名。已落盘的数据按它读，别改。 */
+    /** 兼容已有缓存。旧版写回时会丢掉通知来源，因此新版单独写入，首次读取才回退到旧键。 */
     const val KEY = "lms_due_items"
+    private const val WITH_SOURCE = "lms_due_items_v2"
+    private val writeLock = Any()
 
     /**
      * 截止早于「现在减 8 天」的条目丢掉。周报要数「本周截止 N 份、交了几份」（往回 7 天），
@@ -44,8 +46,8 @@ object LmsDueStore {
     private fun store(account: String): KeyValueStore =
         keyValueStore("lms_due" + AccountContext.suffixFor(account.ifEmpty { null }))
 
-    fun save(items: List<LmsDue>, account: String) {
-        if (items.isEmpty()) return
+    fun save(items: List<LmsDue>, account: String): List<LmsDue> = synchronized(writeLock) {
+        if (items.isEmpty()) return@synchronized emptyList()
         runCatching {
             val kv = store(account)
             val existing = readItems(kv)
@@ -56,17 +58,21 @@ object LmsDueStore {
                 OwnInbox.lmsTodos(merged),
                 account.ifEmpty { null },
             )
-        }.onFailure { Log.w(TAG, "作业截止缓存写入失败", it) }
+            merged
+        }.getOrElse {
+            Log.w(TAG, "作业截止缓存写入失败", it)
+            emptyList()
+        }
     }
 
     fun load(account: String): List<LmsDue> = runCatching { readItems(store(account)) }.getOrDefault(emptyList())
 
     private fun readItems(kv: KeyValueStore): List<LmsDue> {
-        return kv.getString(KEY)?.let { decode(it) }.orEmpty()
+        return (kv.getString(WITH_SOURCE) ?: kv.getString(KEY))?.let { decode(it) }.orEmpty()
     }
 
     private fun writeItems(kv: KeyValueStore, items: List<LmsDue>) {
-        kv.putString(KEY, AppJson.encodeToString(items))
+        kv.putString(WITH_SOURCE, AppJson.encodeToString(items))
     }
 
     private fun decode(raw: String): List<LmsDue> =
@@ -75,8 +81,8 @@ object LmsDueStore {
             .getOrDefault(emptyList())
 
     /**
-     * 按 (courseId, activityId, exam) 合并：同一条以 fetchedAt 较新的为准；
-     * 截止时间早于「现在减 1 天」的条目丢掉——留着也没人会看已经过期一天以上的作业。
+     * 按 (courseId, activityId, exam) 合并：采集时间相同取后写入的，截止来源单独比较。
+     * 截止超过 [EXPIRE_MARGIN] 的记录不再参与周报。
      *
      * 公开而非 internal：`:app` 的既有单测（`LmsDueStoreTest` / `InboxTest`）直接调它，
      * 那两个测试逐字不动地留着当成这条规则的契约。
@@ -90,7 +96,34 @@ object LmsDueStore {
         return (existing + incoming)
             .groupBy { Triple(it.courseId, it.activityId, it.exam) }
             .values
-            .map { group -> group.maxBy { it.fetchedAt } }
+            .map { group -> group.reduce(::mergeRecord) }
             .filter { item -> runCatching { Instant.parse(item.deadline) }.getOrNull()?.isAfter(cutoff) ?: true }
     }
+
+    // 首页和提醒可能从同一份快照出发。普通刷新带回的旧通知不能覆盖另一轮刚收到的更正。
+    private fun mergeRecord(previous: LmsDue, incoming: LmsDue): LmsDue {
+        val latest = if (incoming.fetchedAt >= previous.fetchedAt) incoming else previous
+        val other = if (latest === incoming) previous else incoming
+        // 截止和提交状态可来自不同轮次。按真实观察时间比较，时间相同时仍以后写入为准。
+        val previousAt = previous.confirmedAt
+        val incomingAt = incoming.confirmedAt
+        val otherNotice = other.deadlineNotificationAt
+        val latestNotice = latest.deadlineNotificationAt
+        val source = when {
+            incomingAt != null && (previousAt == null || incomingAt >= previousAt) -> incoming
+            previousAt != null -> previous
+            otherNotice != null && (latestNotice == null || otherNotice > latestNotice) -> other
+            else -> latest
+        }
+        return if (source === latest) latest else latest.copy(
+            deadline = source.deadline,
+            deadlineNotificationAt = source.deadlineNotificationAt,
+            deadlineConfirmedAt = source.confirmedAt,
+        )
+    }
 }
+
+internal val LmsDue.confirmedAt: Long?
+    get() = if (deadlineNotificationAt == null && LmsDueCollector.parseDeadline(deadline) != null) {
+        deadlineConfirmedAt ?: fetchedAt
+    } else null

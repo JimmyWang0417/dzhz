@@ -8,6 +8,8 @@ kotlin {
     sourceSets {
         jvmTest.dependencies {
             implementation(compose.desktop.currentOs)
+            // 界面测试里触发系统返回
+            implementation(libs.navigationevent.compose)
         }
         commonMain.dependencies {
             api(project(":shared:model"))

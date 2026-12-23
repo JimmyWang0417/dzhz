@@ -54,6 +54,9 @@
 
   const FRICTION = { friction: 0.008, frictionStatic: 0.01, frictionAir: 0.0008, restitution: 0.15 };
   const STORAGE_KEY = 'merge-xjtu-highscore';
+  const RESET_KEY = 'merge-xjtu-highscore-reset';
+  const CLEAR_ID_KEY = 'merge-xjtu-highscore-clear-id';
+  const storedBestScore = () => Number.parseInt(localStorage.getItem(STORAGE_KEY), 10) || 0;
   const TOKEN_SIZE = 320;           // 烘焙棋子的边长（像素），最大的球显示出来也不糊
 
   const COLORS = DARK
@@ -318,6 +321,15 @@
     ui: document.getElementById('game-ui'),
     score: document.getElementById('game-score'),
     highscore: document.getElementById('game-highscore-value'),
+    clearBest: document.getElementById('game-clear-best'),
+    resetDialog: document.getElementById('game-reset-dialog'),
+    resetError: document.getElementById('game-reset-error'),
+    resetCancel: document.getElementById('game-reset-cancel'),
+    resetConfirm: document.getElementById('game-reset-confirm'),
+    resetUndo: document.getElementById('game-reset-undo'),
+    resetStatus: document.getElementById('game-reset-status'),
+    undoClear: document.getElementById('game-undo-clear'),
+    nextWrap: document.getElementById('game-next-wrap'),
     nextCanvas: document.getElementById('game-next-fruit'),
     end: document.getElementById('game-end-container'),
     endScore: document.getElementById('game-end-score-value'),
@@ -381,7 +393,7 @@
     // localStorage 只作浏览器里单独调试时的后备，两边取大。
     loadHighscore() {
       let local = 0, host = 0;
-      try { local = Number.parseInt(localStorage.getItem(STORAGE_KEY), 10) || 0; } catch (e) { /* 忽略 */ }
+      try { local = storedBestScore(); } catch (e) { /* 忽略 */ }
       try {
         if (window.AndroidGameBridge && typeof window.AndroidGameBridge.bestScore === 'function') {
           host = window.AndroidGameBridge.bestScore() || 0;
@@ -436,8 +448,10 @@
 
     start() {
       Game.state = GameStates.READY;
+      Game.hasDropped = false;
       Game.startHighscore = Game.highscore;
       Game.setScore(0);
+      els.clearBest.disabled = Game.highscore === 0 || previousBest > 0;
       Game.aboveLineSince = null;
       Game.maxReached = 0;
       Game.angels = 0;
@@ -453,6 +467,8 @@
     drop(x) {
       if (Game.state !== GameStates.READY) return;
       Game.state = GameStates.DROP;
+      Game.hasDropped = true;
+      els.clearBest.disabled = true;
       const dropX = clampX(x, Game.currentLevel);
       const body = Game.makeBody(dropX, PREVIEW_HEIGHT, Game.currentLevel, {});
       Composite.add(engine.world, body);
@@ -478,16 +494,19 @@
       if (Game.state === GameStates.LOSE) return;
       Game.state = GameStates.LOSE;
       Runner.stop(runner);
-      const isRecord = Game.score > Game.startHighscore && Game.score > 0;
       Game.saveHighscore();
       els.endScore.innerText = Game.score;
-      els.endBest.innerText = Game.highscore;
-      els.endRecord.style.display = isRecord ? 'block' : 'none';
+      Game.updateEndRecord();
       els.end.style.display = 'flex';
       sfx('SAD_TROMBONE');
       submitScoreToHost(Game.score);
       finishRunToHost(Game.score);
       progressToHost(Game.score, true);
+    },
+
+    updateEndRecord() {
+      els.endBest.innerText = Game.highscore;
+      els.endRecord.style.display = Game.score > Game.startHighscore ? 'block' : 'none';
     },
 
     celebrate(text) {
@@ -746,7 +765,7 @@
     stopRender();
   };
   window.resumeGame = function () {
-    if (!Game.textures.length) return; // 还没加载完，加载完会自己开
+    if (!Game.textures.length || els.resetDialog.open) return;
     startRender();
     if (Game.state !== GameStates.LOSE) Runner.run(runner, engine);
   };
@@ -756,6 +775,97 @@
     restartGame();
     startRender();
   };
+
+  let previousBest = 0;
+  let undoClearId = null;
+  let undoTimer;
+
+  function closeUndo() {
+    clearTimeout(undoTimer);
+    previousBest = 0;
+    undoClearId = null;
+    els.resetUndo.hidden = true;
+    els.clearBest.disabled = Game.highscore === 0 || Game.hasDropped;
+  }
+
+  window.addEventListener('storage', event => {
+    if (event.key === CLEAR_ID_KEY && undoClearId && localStorage.getItem(CLEAR_ID_KEY) !== undoClearId) closeUndo();
+  });
+
+  els.clearBest.addEventListener('click', () => {
+    els.resetError.hidden = true;
+    window.pauseGame();
+    els.resetDialog.showModal();
+  });
+  els.resetCancel.addEventListener('click', () => els.resetDialog.close());
+  els.resetDialog.addEventListener('cancel', event => {
+    if (els.resetConfirm.disabled) event.preventDefault();
+  });
+  els.resetDialog.addEventListener('close', window.resumeGame);
+  els.resetConfirm.addEventListener('click', async () => {
+    els.resetConfirm.disabled = els.resetCancel.disabled = true;
+    els.resetError.hidden = true;
+    try {
+      const bridge = window.AndroidGameBridge;
+      const scoreToClear = Math.max(Game.highscore, storedBestScore());
+      localStorage.removeItem(STORAGE_KEY);
+      if (bridge && typeof bridge.clearBestScore === 'function') {
+        await bridge.clearBestScore();
+      } else {
+        // 宿主同步 iframe 分数时，先清除上次保存的最高分。
+        const clearId = Date.now() + ':' + Math.random();
+        localStorage.setItem(CLEAR_ID_KEY, clearId);
+        localStorage.setItem(RESET_KEY, '1');
+        undoClearId = clearId;
+      }
+      Game.highscore = Game.startHighscore = 0;
+      els.highscore.innerText = '0';
+      els.clearBest.disabled = true;
+      previousBest = scoreToClear;
+      els.resetStatus.textContent = '最高分已清除';
+      els.undoClear.textContent = '撤销';
+      els.resetUndo.hidden = false;
+      undoTimer = setTimeout(closeUndo, 8000);
+      els.resetDialog.close();
+    } catch (e) {
+      els.resetError.hidden = false;
+    } finally {
+      els.resetConfirm.disabled = els.resetCancel.disabled = false;
+    }
+  });
+  els.undoClear.addEventListener('click', async () => {
+    if (previousBest === 0) return;
+    const scoreToRestore = previousBest;
+    clearTimeout(undoTimer);
+    els.undoClear.disabled = true;
+    try {
+      const bridge = window.AndroidGameBridge;
+      let restored = Math.max(Game.highscore, scoreToRestore);
+      if (bridge && typeof bridge.restoreBestScore === 'function') {
+        restored = Number(await bridge.restoreBestScore(restored));
+        if (!Number.isSafeInteger(restored) || restored < scoreToRestore) throw new Error('Score restore failed');
+        try { localStorage.setItem(STORAGE_KEY, String(Math.max(restored, Game.highscore))); } catch (e) { /* 宿主已保存 */ }
+      } else {
+        if (undoClearId !== localStorage.getItem(CLEAR_ID_KEY)) {
+          closeUndo();
+          return;
+        }
+        restored = Math.max(restored, storedBestScore());
+        localStorage.setItem(STORAGE_KEY, String(restored));
+      }
+      Game.highscore = Math.max(Game.highscore, restored);
+      Game.startHighscore = Math.max(Game.startHighscore, scoreToRestore);
+      els.highscore.innerText = String(Game.highscore);
+      if (Game.state === GameStates.LOSE) Game.updateEndRecord();
+      closeUndo();
+    } catch (e) {
+      els.resetStatus.textContent = '最高分恢复失败';
+      els.undoClear.textContent = '重试';
+      undoTimer = setTimeout(closeUndo, 8000);
+    } finally {
+      els.undoClear.disabled = false;
+    }
+  });
 
   // ------------------------------------------------------------------
   // 自适应：等比缩放到容器里；画布像素密度跟着实际显示尺寸走（不糊、也不浪费）
@@ -781,6 +891,8 @@
     els.ui.style.width = WIDTH + 'px';
     els.ui.style.height = HEIGHT + 'px';
     els.ui.style.transform = 'scale(' + scale + ')';
+    // 垃圾箱按 CSS 像素布局，预览在缩放后的棋盘里也要留出相同宽度。
+    els.nextWrap.style.right = Math.max(114, (els.clearBest.offsetWidth + 17) / Math.max(scale, 0.01)) + 'px';
 
     // 「下一个」小图同样按实际像素画
     const px = Math.round(52 * ratio);

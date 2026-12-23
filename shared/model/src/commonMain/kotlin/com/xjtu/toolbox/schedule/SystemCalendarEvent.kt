@@ -11,7 +11,7 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 
 /**
- * 系统日历里的一条日程（一次发生；重复日程已经按次展开）。只读：岱宗盒子只显示，不改系统日历。
+ * 系统日历里的一条日程（一次发生；重复日程已经按次展开）。只用于日程叠加，写入自建日程使用独立的确认流程。
  *
  * 全天日程的 [begin] / [end] 已换成校园时区那天的 0 点（`end` 是最后一天的次日 0 点，开区间），
  * 和定时日程按同一套「这段时间落在哪几天」的规则处理，见 [SystemCalendarRules.toEvents]。

@@ -102,7 +102,7 @@ import com.xjtu.toolbox.ui.components.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -413,6 +413,7 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
 private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
     var cacheSizeText by remember { mutableStateOf("计算中…") }
     var showClearCacheDialog by remember { mutableStateOf(false) }
+    var telemetryEnabled by remember { mutableStateOf(com.xjtu.toolbox.telemetry.TelemetryRecorder.isEnabled) }
     var crashReportEnabled by remember { mutableStateOf(com.xjtu.toolbox.error.CrashReporter.isEnabled(context)) }
     var widgetExamPlace by remember { mutableStateOf(com.xjtu.toolbox.widget.ScheduleWidgetUpdater.showExamPlace(context)) }
 
@@ -479,6 +480,18 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
             startAction = { SettingsIcon(Icons.Default.Refresh, SettingsColors.BlueGray) },
             onClick = { showClearCacheDialog = true }
         )
+        if (com.xjtu.toolbox.telemetry.TelemetryRecorder.isAvailable) {
+            SwitchPreference(
+                title = "匿名使用统计",
+                summary = "允许时统计活跃与版本；关闭时仅上报随机标识和暂不开启状态，不计入活跃。不含学号、账号或使用内容",
+                checked = telemetryEnabled,
+                startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
+                onCheckedChange = {
+                    telemetryEnabled = it
+                    com.xjtu.toolbox.telemetry.TelemetryRecorder.setEnabled(it)
+                }
+            )
+        }
         SwitchPreference(
             title = "自动上报崩溃日志",
             summary = "匿名，已去除学号等个人信息",
@@ -933,4 +946,3 @@ private fun clearableCacheFiles(context: Context): List<java.io.File> =
 
 private fun clearableCacheBytes(context: Context): Long =
     clearableCacheFiles(context).sumOf { root -> root.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
-

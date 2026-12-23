@@ -80,6 +80,22 @@ class HomeLayoutStoreTest {
         assertEquals(0, grad.count(degree))
     }
 
+    @Test
+    fun `默认布局按 openableRouteIds 过滤后再排位，不留空洞`() {
+        val desktopToolRoutes = setOf(
+            AppRoute.WebVpnConverter.id,
+            AppServices.XJTU_LINKS.id,
+            AppRoute.Agent.id,
+            AppRoute.Community.id,
+        )
+        val layout = HomeLayoutDefaults.of(AccountType.UNDERGRADUATE, openableRouteIds = desktopToolRoutes)
+        val tool = layout.group(ServiceCategory.TOOL.name)!!
+        val agent = tool.tiles.first { it.routeId == AppRoute.Agent.id }
+        // OfficialServices 与 SchoolLinks 不在可打开清单里，小岱直接紧贴着排进第 0 行右半，不留空洞
+        assertEquals(0f, agent.y)
+        assertEquals(2f, agent.x)
+    }
+
     private companion object {
         const val KEY_LAYOUT = "home_cards_layout"
         const val KEY_SEEN = "home_seen_routes"

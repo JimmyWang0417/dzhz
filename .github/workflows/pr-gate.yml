@@ -28,7 +28,6 @@ on:
       - '.github/DISCUSSION_TEMPLATE/**'
       - '.github/scripts/**'
       - '!.github/scripts/pr_gate_changes.py'
-      - '.github/workflows/announce.yml'
       - '.github/workflows/discussion-commands.yml'
       - '.github/workflows/vote-tally.yml'
       - '.github/workflows/beta-sync.yml'
@@ -117,7 +116,9 @@ jobs:
 
       - name: 装中日字体（离屏布局测试要量中文字宽）
         run: |
-          sudo apt-get update -q
+          sudo apt-get update -q \
+            -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+            -o Dir::Etc::sourceparts=-
           sudo apt-get install -y -q --no-install-recommends fonts-noto-cjk
           fc-list :lang=zh | grep -q . || { echo "::error::装完 fonts-noto-cjk 仍查不到中文字体"; exit 1; }
 
@@ -178,7 +179,9 @@ jobs:
       # 桌面端测试里有离屏渲染的断言，中文字宽同样要量。
       - name: 装中日字体
         run: |
-          sudo apt-get update -q
+          sudo apt-get update -q \
+            -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+            -o Dir::Etc::sourceparts=-
           sudo apt-get install -y -q --no-install-recommends fonts-noto-cjk
           fc-list :lang=zh | grep -q . || { echo "::error::装完 fonts-noto-cjk 仍查不到中文字体"; exit 1; }
 

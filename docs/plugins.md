@@ -433,6 +433,10 @@ App 从**索引地址**拉一份目录（默认 `https://dzhz.top/plugin-market.
 | `id` `name` `type` `download` | 必填；`type` 只认 `dex` / `web` / `web-ui`，`download` 与 `mirrors[]` 必须是 https，缺一条就跳过这一条 |
 | `versionCode` | 和包里清单一致；大于已装版本时市场标「可更新」，否则点进去直接到详情页 |
 | `minAppVersionCode` | App 版本不够时不下载，提示先更新 App |
+| `downloadCount` | 可选非负整数。GitHub 正式 Release 的插件 ZIP 附件累计下载次数，缺失时隐藏 |
+| `downloadCountUpdatedAt` | 可选 ISO 8601 时间，上次成功统计的时间 |
+| `downloadCountSource` | 可选统计来源。填写 `repository`（`owner/repo`）和 `assetNames`（ZIP 文件名列表）；文件名允许 `{id}` 和 `{version}`，后者使用去掉前导 `v` 的 Release 标签 |
+| `downloadCountOrigin` | 同步任务记录的实际统计来源，使用相同的仓库和附件名结构 |
 | `sha256` | **整包 zip** 的摘要（可带 `sha256:` 前缀，就是 GitHub Release 资产的 digest）；没有就不让装 |
 | `mirrors` | 同一个包的备用地址，主地址失败按顺序试 |
 | `featured` | 进顶部横滑「精选」 |
@@ -443,6 +447,8 @@ App 从**索引地址**拉一份目录（默认 `https://dzhz.top/plugin-market.
 目录先进内存，再在缓存目录留一份：开着「只在 Wi-Fi 下加载」且不在不计流量的网络上、或者拉取失败时，用上一份并提示「显示的是上次的目录」。
 
 上架 / 更新插件：发 Release 后改 `plugin-market.json` 里那一条的 `version`、`versionCode`、`download`、`sha256`、`size`，推到 dzhz-server 的 main 即自动部署。
+
+下载量由定时任务更新，统计来源须是公开仓库。未配置来源时，从 `download` 或 `mirrors` 里的 GitHub Release 附件链接识别仓库和文件名。历史版本采用其他命名时，通过 `downloadCountSource.assetNames` 配置。来源变化后会清除旧统计。统计包含重复下载、更新和站外直链下载，仅覆盖 GitHub 附件，镜像流量另计。
 
 ---
 

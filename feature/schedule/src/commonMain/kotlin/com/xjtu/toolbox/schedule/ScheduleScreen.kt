@@ -24,7 +24,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.window.WindowDialog
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
@@ -306,6 +306,7 @@ private class ScheduleScreenState(
     var showWeekPicker by mutableStateOf(false)
     var showExportMenu by mutableStateOf(false)
     var showCalendarPanel by mutableStateOf(false)
+    val calendarSync = ScheduleCalendarSync(host, vm, scope)
     var calendarWatch by mutableIntStateOf(0)
     var showWallpaper by mutableStateOf(false)
 
@@ -474,6 +475,7 @@ private fun ScheduleDialogs(
         s.calendarWatch++
     }
     IcsPreviewDialog(vm)
+    ScheduleCalendarSyncDialog(s.calendarSync)
 
     // 自定义日程弹窗
     if (s.showAddCourseDialog) {
@@ -714,6 +716,21 @@ private fun ScheduleHeaderActions(s: ScheduleScreenState, d: ScheduleData, hasWa
                 }
                 if (hasCalendarPanel) {
                     option("系统日历与导入", icon = Icons.Default.Event) { s.showCalendarPanel = true }
+                }
+                if (s.calendarSync.hasTimetable()) {
+                    option("同步第${vm.currentWeek}周的教务课表", icon = Icons.Default.Event) {
+                        s.calendarSync.prepareTimetable()
+                    }
+                }
+                val syncChoices = s.calendarSync.choices()
+                if (syncChoices.isNotEmpty()) {
+                    submenu("同步第${vm.currentWeek}周的自建日程", icon = Icons.Default.Event) {
+                        syncChoices.forEach { occurrence ->
+                            option("${calendarSyncDateTime(occurrence.fields.startMs)} · ${occurrence.fields.title}") {
+                                s.calendarSync.prepare(occurrence)
+                            }
+                        }
+                    }
                 }
                 // 上课自动勿扰：开 / 关直接用菜单项的「选中」样式表示（高亮 + 主题色），
                 // 不再在标题后面写「已开启 / 已关闭」。没授权时点它是去系统权限页。
@@ -1006,7 +1023,8 @@ private fun SchedulePageHeader(
                 it,
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 4.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             )
         }
         dndPrompt?.let {
@@ -1499,6 +1517,9 @@ private fun ScheduleTabContent(
                     if (pagerState.currentPage != targetPage || pagerState.isScrollInProgress) {
                         pagerState.scrollToPage(targetPage)
                     }
+                }
+                com.xjtu.toolbox.ui.input.HorizontalArrowKeys { step ->
+                    (targetPage + step in 0 until pageWeeks).also { if (it) selectWeek(targetPage + step + 1) }
                 }
                 HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                     val weekN = page + 1

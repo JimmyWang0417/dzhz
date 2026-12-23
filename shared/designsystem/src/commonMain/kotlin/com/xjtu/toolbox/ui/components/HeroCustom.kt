@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.components
 
+import com.xjtu.toolbox.ui.input.onWheelZoom
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -276,6 +277,12 @@ fun ImageCropContent(
                         .onSizeChanged {
                             viewport = Size(it.width.toFloat(), it.height.toFloat())
                             offset = clampCropOffset(offset, image, viewport, zoom)
+                        }
+                        .onWheelZoom { at, factor ->
+                            val next = (zoom * factor).coerceIn(1f, 6f)
+                            val center = Offset(vw / 2f, vh / 2f)
+                            offset = clampCropOffset((offset + center - at) * (next / zoom) + at - center, image, Size(vw, vh), next)
+                            zoom = next
                         }
                         .pointerInput(image, vw, vh) {
                             detectTransformGestures { centroid, pan, gestureZoom, _ ->

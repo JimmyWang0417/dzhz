@@ -15,7 +15,7 @@ import java.util.UUID
  *   - `index.json`        —— 全部会话元数据（抽屉列表用，快速加载）
  *   - `convo_{id}.json`   —— 单个会话的消息与 LLM 历史
  *
- * 单机本地存储，无需 SQLite；每会话一个 JSON 文件的方案对标 opencode 早期实现，足够规范。
+ * Android 宿主可接管索引；正文和孤立会话恢复仍使用原文件。
  *
  * 根目录走 [dataFilesDir] 缝（可由宿主另传）；目录名、文件名、JSON 字段不能改，否则老会话读不回来。
  */
@@ -139,12 +139,19 @@ class AgentSessionStore(
     }
 
     private fun readIndex(): List<AgentSession> =
-        if (!indexFile.exists()) emptyList()
-        else runCatching { AppJson.decodeFromString<List<AgentSession>>(indexFile.readText()) }.getOrDefault(emptyList())
+        indexFile.let { file ->
+            val backend = indexBackend
+            val raw = if (backend != null && backend.handles(file)) backend.read(file)
+                else runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull()
+            raw?.let { runCatching { AppJson.decodeFromString<List<AgentSession>>(it) }.getOrNull() }.orEmpty()
+        }
 
     /** 写不进去就抛（空间不足、权限），由调用方决定怎么提示；不再悄悄吞掉。 */
     private fun writeIndex(list: List<AgentSession>) {
-        indexFile.writeAtomically(AppJson.encodeToString(list))
+        val file = indexFile
+        val raw = AppJson.encodeToString(list)
+        val backend = indexBackend
+        if (backend != null && backend.handles(file)) backend.write(file, raw) else file.writeAtomically(raw)
     }
 
     private fun writeConvo(id: String, convo: StoredConversation) {
@@ -161,7 +168,15 @@ class AgentSessionStore(
         Files.move(tmp.toPath(), toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
     }
 
+    interface IndexBackend {
+        fun handles(file: File): Boolean
+        fun read(file: File): String?
+        fun write(file: File, value: String)
+    }
+
     companion object {
+        @Volatile var indexBackend: IndexBackend? = null
+
         const val DEFAULT_TITLE = AGENT_SESSION_DEFAULT_TITLE
 
         /** 合法会话 id 仅允许 ASCII 字母、数字、下划线与连字符（防路径穿越）。 */

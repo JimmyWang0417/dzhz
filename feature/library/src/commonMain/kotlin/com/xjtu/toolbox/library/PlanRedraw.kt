@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.library
 
+import com.xjtu.toolbox.ui.theme.AppFontFamily
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -62,6 +63,8 @@ internal class PlanPalette(
     val used: Color,
     val booked: Color,
     val bookedFill: Color,
+    val mineFill: Color,
+    val mineText: Color,
     val shelf: Color,
     val shelfLine: Color,
     val pillar: Color,
@@ -90,6 +93,7 @@ internal fun rememberPlanPalette(): PlanPalette {
             outside = Color(0xFFF2F3F5), room = Color.White, roomLine = Color(0xFFDDE0E6), voidFill = Color(0xFFE9EBEF),
             table = Color(0xFFEEE6D8), tableLine = Color(0xFFDCCFB9),
             free = Color(0xFF2EBD6B), used = Color(0xFFC9CDD4), booked = Color(0xFFF5A623), bookedFill = Color(0xFFFFF3DC),
+            mineFill = Color(0xFFFFD54F), mineText = Color(0xFF1F1A00),
             shelf = Color(0xFFE9EBEF), shelfLine = Color(0xFFD3D7DE), pillar = Color(0xFFB9BEC7),
             sofa = Color(0xFFF1EEF7), sofaLine = Color(0xFFDAD3E8), wall = Color(0xFFB0B5BE), window = Color(0xFF8EC5FF),
             heatLow = Color(0xFFDDF4E6), heatHigh = Color(0xFFFADBD5),
@@ -100,6 +104,7 @@ internal fun rememberPlanPalette(): PlanPalette {
             outside = Color(0xFF0E0E10), room = Color(0xFF1C1C1E), roomLine = Color(0xFF303034), voidFill = Color(0xFF151517),
             table = Color(0xFF35312B), tableLine = Color(0xFF443E35),
             free = Color(0xFF2BB765), used = Color(0xFF45454A), booked = Color(0xFFE79B1E), bookedFill = Color(0xFF3A2E17),
+            mineFill = Color(0xFFE6B800), mineText = Color(0xFF1F1A00),
             shelf = Color(0xFF2A2A2D), shelfLine = Color(0xFF3A3A3E), pillar = Color(0xFF5A5A60),
             sofa = Color(0xFF2B2833), sofaLine = Color(0xFF3A3546), wall = Color(0xFF55555B), window = Color(0xFF3D79B8),
             heatLow = Color(0xFF173726), heatHigh = Color(0xFF4A2520),
@@ -175,6 +180,8 @@ internal fun DrawScope.drawRedrawnPlan(
     /** 这次刷新状态变了的座位（座号 → 旧状态）与过渡进度：旧色过渡到新色，同时轻轻弹一下。 */
     changes: Map<String, Int> = emptyMap(),
     changeT: Float = 1f,
+    /** 当前区域内「我的预约 / 使用中 / 暂离」座位号：优先级低于选中态，高于普通状态。 */
+    mySeatId: String? = null,
 ) {
     drawRect(pal.outside)
     if (!t.ready) return
@@ -183,9 +190,9 @@ internal fun DrawScope.drawRedrawnPlan(
     withTransform({ t.applyTo(this) }) {
         drawPlanStructure(scene, pal, px)
         drawPlanFurniture(scene, pal, lod, px)
-        drawPlanSeats(scene, pal, lod, px, selectedSeatId, statusFade, changes, changeT)
+        drawPlanSeats(scene, pal, lod, px, selectedSeatId, statusFade, changes, changeT, mySeatId)
     }
-    drawPlanLabels(scene, t, pal, lod, measurer, selectedSeatId, statusFade)
+    drawPlanLabels(scene, t, pal, lod, measurer, selectedSeatId, statusFade, mySeatId)
     drawPlanMarkers(scene, t, pal, lod, icons, measurer, selectedSeatId, favorites, picks)
 }
 
@@ -241,12 +248,13 @@ private fun DrawScope.drawPlanFurniture(scene: PlanScene, pal: PlanPalette, lod:
 
 private fun DrawScope.drawPlanSeats(
     scene: PlanScene, pal: PlanPalette, lod: PlanLod, px: Float, selectedSeatId: String?, fade: Float = 1f,
-    changes: Map<String, Int> = emptyMap(), changeT: Float = 1f,
+    changes: Map<String, Int> = emptyMap(), changeT: Float = 1f, mySeatId: String? = null,
 ) {
     val u = scene.unit
     for (seat in scene.seats) {
         val c = seat.center
         val selected = seat.seatId == selectedSeatId
+        val isMine = !selected && seat.seatId == mySeatId
         val old = if (changeT < 1f && !selected) changes[seat.seatId] else null
         // 变了的座位弹一下：放大到 1.25 倍再落回
         val bump = if (old != null) 1f + 0.25f * sin(PI.toFloat() * changeT) else 1f
@@ -258,31 +266,39 @@ private fun DrawScope.drawPlanSeats(
             // 状态还没回来：先画一层无状态的灰座，实时状态在上面淡入
             if (fade < 1f && !selected) drawRoundRect(pal.used.copy(alpha = 0.4f * (1f - fade)), tl, Size(side, side), corner)
             // 状态刚变：旧状态淡出、新状态淡入
-            if (old != null) drawSeatMark(old, tl, Size(side, side), corner, density * px, pal, cross = lod != PlanLod.Overview, alpha = fade * (1f - changeT))
-            if (fade > 0f || selected) drawSeatMark(
+            if (old != null) drawSeatMark(old, tl, Size(side, side), corner, density * px, pal, cross = lod != PlanLod.Overview, alpha = fade * (1f - changeT), isMine = isMine)
+            if (fade > 0f || selected || isMine) drawSeatMark(
                 if (selected) null else seat.status, tl, Size(side, side), corner,
-                density * px, pal, cross = lod != PlanLod.Overview, alpha = if (selected) 1f else fade * (if (old != null) changeT else 1f),
+                density * px, pal, cross = lod != PlanLod.Overview,
+                alpha = if (selected) 1f else if (isMine && fade <= 0f) 1f else fade * if (old != null) changeT else 1f,
+                isMine = isMine,
             )
         }
         // 椅背：背离桌子一侧的短横条，看得出朝哪边坐
         if (lod == PlanLod.Detail) scene.backrest[seat.seatId]?.let { b ->
             val bc = c + b * (side * 0.64f)
             val n = Offset(-b.y, b.x) * (side * 0.32f)
-            val col = if (selected) pal.primary else if (seat.status == PlanSeat.FREE) pal.free else if (seat.status == PlanSeat.BOOKED) pal.booked else pal.used
-            drawLine(lerp(pal.used, col, if (selected) 1f else fade).copy(alpha = 0.55f), bc - n, bc + n, side * 0.16f, StrokeCap.Round)
+            val col = when {
+                selected -> pal.primary
+                isMine -> pal.mineFill
+                seat.status == PlanSeat.FREE -> pal.free
+                seat.status == PlanSeat.BOOKED -> pal.booked
+                else -> pal.used
+            }
+            drawLine(lerp(pal.used, col, if (selected || isMine) 1f else fade).copy(alpha = 0.55f), bc - n, bc + n, side * 0.16f, StrokeCap.Round)
         }
     }
 }
 
 private fun DrawScope.drawPlanLabels(
     scene: PlanScene, t: PlanTransform, pal: PlanPalette, lod: PlanLod, measurer: TextMeasurer, selectedSeatId: String?,
-    fade: Float = 1f,
+    fade: Float = 1f, mySeatId: String? = null,
 ) {
     val s = t.scaleNow
     val u = scene.unit
     // ── 屏幕空间 ──
     val view = Rect(0f, 0f, size.width, size.height)
-    val labelStyle = TextStyle(fontWeight = FontWeight.SemiBold)
+    val labelStyle = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.SemiBold)
     if (lod != PlanLod.Overview) scene.map.objects.forEachIndexed { i, o ->
         val label = o.label ?: return@forEachIndexed
         // 同一处还放了设施图标：图标就代表它，不再写字（图标会盖住居中的字）
@@ -305,11 +321,18 @@ private fun DrawScope.drawPlanLabels(
         for (seat in scene.seats) {
             val c = t.toScreen(seat.center)
             if (c.x < -side || c.y < -side || c.x > size.width + side || c.y > size.height + side) continue
+            val isSelected = seat.seatId == selectedSeatId
+            val isMine = !isSelected && seat.seatId == mySeatId
             // 状态没回来时座号一律按暗字写，免得在灰座上看着像空座
-            val light = seat.seatId == selectedSeatId || (seat.status == PlanSeat.FREE && fade > 0.5f)
+            val textColor = when {
+                isSelected -> pal.seatText
+                isMine -> pal.mineText
+                seat.status == PlanSeat.FREE && fade > 0.5f -> pal.seatText
+                else -> pal.seatTextDim
+            }
             val m = measurer.measure(
                 scene.shortIds[seat.seatId] ?: seat.seatId,
-                labelStyle.copy(color = if (light) pal.seatText else pal.seatTextDim, fontSize = fs.toSp()),
+                labelStyle.copy(color = textColor, fontSize = fs.toSp()),
             )
             drawText(m, topLeft = Offset(c.x - m.size.width / 2f, c.y - m.size.height / 2f))
         }
@@ -351,13 +374,16 @@ private fun DrawScope.drawSeatMark(
     status: Int?, tl: Offset, sz: Size, corner: CornerRadius, k: Float, pal: PlanPalette, cross: Boolean,
     /** 整个标记的不透明度（状态淡入用）。 */
     alpha: Float = 1f,
+    /** 是否为当前账号自己预约/入座/暂离的座位（仅在非选中态生效：黄色实心填充，保留原有实线/虚线橙框）。 */
+    isMine: Boolean = false,
 ) {
     fun Color.a() = copy(alpha = this.alpha * alpha)
-    val base = when (status) {
-        null -> pal.primary
-        PlanSeat.FREE -> pal.free
-        PlanSeat.BOOKED -> pal.bookedFill
-        PlanSeat.CANCELLED -> pal.used.copy(alpha = 0.45f)
+    val base = when {
+        status == null -> pal.primary
+        isMine -> pal.mineFill
+        status == PlanSeat.FREE -> pal.free
+        status == PlanSeat.BOOKED -> pal.bookedFill
+        status == PlanSeat.CANCELLED -> pal.used.copy(alpha = 0.45f)
         else -> pal.used
     }
     drawRoundRect(base.a(), tl, sz, corner)
@@ -427,7 +453,7 @@ private fun DrawScope.drawPin(tip: Offset, n: Int, pal: PlanPalette, measurer: T
     }
     drawPath(path, pal.primary)
     drawPath(path, Color.White, style = Stroke(2f * k))
-    val m = measurer.measure("$n", TextStyle(color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold))
+    val m = measurer.measure("$n", TextStyle(fontFamily = AppFontFamily, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold))
     drawText(m, topLeft = Offset(c.x - m.size.width / 2f, c.y - m.size.height / 2f))
 }
 
@@ -445,7 +471,7 @@ private fun DrawScope.drawPoi(poi: PlanPoi, t: PlanTransform, pal: PlanPalette, 
         // 图外设施：箭头 + 图标的小胶囊贴在视口边上，跟着旋转换方向；标注里写了「开水间」的再带一个饮水图标
         val dir = turnDir(poi.dir, t.quarterTurns)
         val arrow = when (dir) { "left" -> "←"; "right" -> "→"; "up" -> "↑"; "down" -> "↓"; else -> "" }
-        val m = measurer.measure(arrow, TextStyle(color = pal.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold))
+        val m = measurer.measure(arrow, TextStyle(fontFamily = AppFontFamily, color = pal.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold))
         val kinds = listOfNotNull(poi.k, "water".takeIf { poi.k != "water" && poi.label?.let { "开水" in it || "饮水" in it } == true })
         val iconSize = 15f * k
         val gap = 3f * k
@@ -485,7 +511,7 @@ private fun DrawScope.drawPoi(poi: PlanPoi, t: PlanTransform, pal: PlanPalette, 
 
 /** 图例：重绘后没有学校底图上那排图例了，在地图角上补一行。 */
 @Composable
-internal fun PlanLegend(pal: PlanPalette, modifier: Modifier = Modifier) {
+internal fun PlanLegend(pal: PlanPalette, modifier: Modifier = Modifier, showMine: Boolean = false) {
     Row(
         modifier
             .clip(RoundedCornerShape(10.dp))
@@ -498,16 +524,17 @@ internal fun PlanLegend(pal: PlanPalette, modifier: Modifier = Modifier) {
         LegendItem("在用", PlanSeat.INSIDE, pal)
         LegendItem("预约", PlanSeat.BOOKED, pal)
         LegendItem("暂离", PlanSeat.LEAVE, pal)
+        if (showMine) LegendItem("我的", PlanSeat.INSIDE, pal, isMine = true)
         LegendItem("不可用", PlanSeat.CANCELLED, pal)
     }
 }
 
 @Composable
-private fun LegendItem(label: String, status: Int, pal: PlanPalette) {
+private fun LegendItem(label: String, status: Int, pal: PlanPalette, isMine: Boolean = false) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Canvas(Modifier.size(11.dp)) {
             val k = density
-            drawSeatMark(status, Offset(k, k), Size(size.width - 2 * k, size.height - 2 * k), CornerRadius(3f * k), k, pal, cross = true)
+            drawSeatMark(status, Offset(k, k), Size(size.width - 2 * k, size.height - 2 * k), CornerRadius(3f * k), k, pal, cross = true, isMine = isMine)
         }
         Spacer(Modifier.size(3.dp))
         Text(label, fontSize = 10.sp, color = pal.muted)

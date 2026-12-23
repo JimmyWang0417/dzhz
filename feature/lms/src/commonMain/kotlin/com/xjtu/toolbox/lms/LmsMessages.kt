@@ -26,7 +26,9 @@ import com.xjtu.toolbox.ui.components.AppChipTabRow
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.tabContentPadding
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
@@ -41,6 +43,9 @@ private val STALE_AFTER = kotlin.time.Duration.parse("2m")
 /** 学校公告与学堂消息，跟着 [LmsPageCache] 走：切页回来不重拉。消息按条数、两种公告各按页往下翻。 */
 internal class LmsMessagesState {
     var notifications by mutableStateOf<List<LmsNotification>?>(null)
+    // offset 按服务端已返回的条数推进。新消息插入会让相邻页重叠，去重后的行数不能当游标。
+    var notificationOffset by mutableIntStateOf(0)
+        private set
     var notificationsEnd by mutableStateOf(false)
     /** 两种公告分开记：一路没拉下来，另一路照常显示，失败那路留着旧数据。 */
     var orgBulletins by mutableStateOf<List<LmsBulletin>?>(null)
@@ -82,6 +87,13 @@ internal class LmsMessagesState {
     val bulletins: List<LmsBulletin>? get() = mergedBulletins
 
     val bulletinsEnd: Boolean get() = orgEnd && courseEnd
+
+    /** 通知可能早于已加载的公告页。两张表的 id 会重复，必须同时核对课程。 */
+    suspend fun resolveBulletin(source: LmsSource, n: LmsNotification): LmsBulletin? {
+        val id = n.bulletinId?.takeIf { it > 0 } ?: return null
+        fun matches(b: LmsBulletin) = b.id == id && b.courseId == n.courseId
+        return bulletins?.firstOrNull(::matches) ?: source.bulletinDetail(id, n.courseId)?.takeIf(::matches)
+    }
 
     fun isUnread(b: LmsBulletin) = b.unreadKey() in unreadBulletins
 
@@ -125,7 +137,8 @@ internal class LmsMessagesState {
     }
 
     /** 正在整页重拉的轮数；期间不翻页（翻页按的是马上要被归零的旧页码）。 */
-    private var refreshing = 0
+    private var refreshing by mutableIntStateOf(0)
+    val canPage get() = refreshing == 0
 
     private suspend fun refreshOnce(source: LmsSource) = coroutineScope {
         val gen = ++generation
@@ -136,6 +149,8 @@ internal class LmsMessagesState {
         // 又来了一轮重拉：这一轮作废，别拿旧结果盖新的
         if (gen != generation) return@coroutineScope
         // 消息先上屏，不等公告
+        notificationOffset = list.size
+        moreError = null
         notifications = list.distinctBy { it.id }
         notificationsEnd = list.size < LMS_MESSAGE_PAGE_SIZE
         val orgResult = org.await()
@@ -159,9 +174,9 @@ internal class LmsMessagesState {
         try {
             when (tab) {
                 MessagesTab.Notifications -> if (!notificationsEnd) {
-                    val current = notifications.orEmpty()
-                    val next = source.notifications(current.size)
+                    val next = source.notifications(notificationOffset)
                     if (gen != generation) return
+                    notificationOffset += next.size
                     notifications = (notifications.orEmpty() + next).distinctBy { it.id }
                     notificationsEnd = next.size < LMS_MESSAGE_PAGE_SIZE
                 }
@@ -176,6 +191,7 @@ internal class LmsMessagesState {
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (gen != generation) return
             Log.w(TAG, "load more messages failed", e)
             moreError = com.xjtu.toolbox.error.FriendlyError.of(e, "加载更多学堂消息")
         } finally {
@@ -199,6 +215,12 @@ internal class LmsMessagesState {
             Log.w(TAG, "load bulletins failed", it)
             com.xjtu.toolbox.error.FriendlyError.of(it, "加载公告")
         }
+    }
+
+    // 学校接口按类型批量确认，无法只标记某次通知展示的几条。通知直达时保持未读。
+    suspend fun acknowledgeList(source: LmsSource, fresh: Boolean, fromReminder: Boolean) {
+        if (fromReminder || !fresh || tab != MessagesTab.Notifications || unreadNotifications <= 0 || notifications == null) return
+        if (attempt { source.markNotificationsRead() }.getOrDefault(false)) markNotificationsReadLocally()
     }
 
     /** 已读同步成功后，本地的未读数和每行的未读点一起清掉。 */
@@ -253,13 +275,14 @@ internal fun MessagesEntryCard(unread: Int, onClick: () -> Unit, modifier: Modif
 internal enum class MessagesTab(val title: String) { Notifications("消息"), Bulletins("公告") }
 
 /**
- * 学堂消息与公告。消息照新站分组的类型取；看过这一页就把消息标成已读（新站也是点开消息栏即读）。
+ * 学堂消息与公告。消息照新站分组的类型取；仅在应用内主动进入消息栏时批量确认已读。
  * 公告点开时才单条标已读，后台拉取不标。
  */
 @Composable
 internal fun LmsMessagesPage(
     source: LmsSource,
     state: LmsMessagesState,
+    fromReminder: Boolean,
     onBack: () -> Unit,
     onOpenBulletin: (LmsBulletin) -> Unit,
     onOpenNotification: (LmsNotification) -> Unit,
@@ -270,6 +293,31 @@ internal fun LmsMessagesPage(
     /** 这次进页后列表拉到过最新的：没拉到之前不标已读，免得把用户还没看见的新消息标掉。 */
     var fresh by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var opening by remember { mutableStateOf<Job?>(null) }
+    fun openNotification(n: LmsNotification) {
+        opening?.cancel()
+        state.openedNotification = n.id
+        if (n.bulletinId == null) {
+            if (n.courseId > 0) onOpenNotification(n)
+            else if (LmsNotificationGroups.of(n.type) == LmsNotificationGroups.BULLETIN) state.tab = MessagesTab.Bulletins
+            return
+        }
+        opening = scope.launch {
+            val detail = try {
+                state.resolveBulletin(source, n)
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "load bulletin failed", e)
+                null
+            }
+            ensureActive()
+            if (detail != null) onOpenBulletin(detail) else {
+                com.xjtu.toolbox.platform.showBriefMessage("未能打开这条公告，请在公告列表中查找")
+                state.tab = MessagesTab.Bulletins
+            }
+        }
+    }
     fun load() = scope.launch {
         loading = true
         error = null
@@ -291,12 +339,8 @@ internal fun LmsMessagesPage(
     // 或者隔得久了才拉；从公告详情退回来这种马上回来的不拉，列表停在原处。
     // 重拉期间底部不翻页、在途的翻页作废（见 LmsMessagesState.generation），不会重复
     LaunchedEffect(Unit) { if (state.needsRefresh()) load() else fresh = true }
-    // 看了消息栏就算读过；成功了本地未读数清零
-    // 未读数晚到也要触发；成功后清零，effect 重启时条件不再成立
-    LaunchedEffect(tab, state.notifications, state.unreadNotifications, fresh) {
-        if (fresh && tab == MessagesTab.Notifications && state.unreadNotifications > 0 && state.notifications != null) {
-            if (runCatching { source.markNotificationsRead() }.getOrDefault(false)) state.markNotificationsReadLocally()
-        }
+    LaunchedEffect(tab, state.notifications, state.unreadNotifications, fresh, fromReminder) {
+        state.acknowledgeList(source, fresh, fromReminder)
     }
 
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
@@ -316,7 +360,10 @@ internal fun LmsMessagesPage(
                         AppChipTabRow(
                             options = MessagesTab.entries,
                             selected = tab,
-                            onSelect = { state.tab = it },
+                            onSelect = {
+                                opening?.cancel()
+                                state.tab = it
+                            },
                             label = { t ->
                                 val n = if (t == MessagesTab.Notifications) state.unreadNotifications else state.unreadBulletins.size
                                 if (n > 0) "${t.title} $n" else t.title
@@ -325,10 +372,7 @@ internal fun LmsMessagesPage(
                     }
                     val more = { scope.launch { state.loadMore(source, tab) }; Unit }
                     when (tab) {
-                        MessagesTab.Notifications -> notificationItems(state, more) { n ->
-                            state.openedNotification = n.id
-                            onOpenNotification(n)
-                        }
+                        MessagesTab.Notifications -> notificationItems(state, more, ::openNotification)
                         MessagesTab.Bulletins -> bulletinItems(state, more, onOpenBulletin)
                     }
                 }
@@ -349,7 +393,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.notificationItems(
         val sharedKey = if (n.id == state.openedNotification) state.sharedKeyOf(n) else null
         Box(Modifier.animateItem()) { NotificationRow(n, sharedKey) { onOpen(n) } }
     }
-    if (!state.notificationsEnd) item(key = "more_n") { MoreFooter(list.size, state.loadingMore, state.moreError, onMore) }
+    if (!state.notificationsEnd && state.canPage) item(key = "more_n") {
+        MoreFooter(state.notificationOffset, state.loadingMore, state.moreError, onMore)
+    }
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.bulletinItems(
@@ -369,8 +415,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.bulletinItems(
 
 /** 列表底部：滑到这里自动翻下一页；失败了停下来，点一下重试。 */
 @Composable
-private fun MoreFooter(loaded: Int, loading: Boolean, error: String?, onLoad: () -> Unit) {
-    LaunchedEffect(loaded) { if (error == null) onLoad() }
+private fun MoreFooter(cursor: Int, loading: Boolean, error: String?, onLoad: () -> Unit) {
+    LaunchedEffect(cursor) { if (error == null) onLoad() }
     Text(
         when {
             loading -> "加载中…"
@@ -454,6 +500,7 @@ private fun NotificationRow(n: LmsNotification, sharedKey: String?, onClick: () 
 private fun BulletinRow(b: LmsBulletin, unread: Boolean, onClick: () -> Unit) {
     val org = b.courseId == 0
     val meta = listOfNotNull(
+        b.classificationName,
         b.createdBy.name.ifBlank { null },
         b.createdAt.takeIf { it.isNotBlank() }?.let(::formatLmsTime),
     ).joinToString(" · ")

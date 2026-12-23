@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop.notify
 
+import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.XjtuDeepLink
 import com.xjtu.toolbox.notification.ReminderMessage
 import com.xjtu.toolbox.notify.ChainNotifier
@@ -47,5 +48,6 @@ private object TrayBalloonNotifier : DesktopNotifier {
 internal fun ReminderMessage.toDesktopNotice(): DesktopNotice = DesktopNotice(
     title = title,
     text = if (lines.size > 1) lines.joinToString("\n") else text,
-    launch = XjtuDeepLink.linkFor(route),
+    // 通知激活经过外部协议，不能带入内部课程、作业或公告参数。统一退回学堂入口。
+    launch = XjtuDeepLink.linkFor(if (route is AppRoute.Lms) AppRoute.Lms() else route),
 )

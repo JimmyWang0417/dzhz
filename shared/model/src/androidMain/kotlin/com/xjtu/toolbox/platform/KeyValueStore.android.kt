@@ -16,9 +16,14 @@ fun androidPlatformContext(): Context? = appContext
 private fun requireContext(): Context = appContext
     ?: error("initAndroidPlatform(context) 还没被调用 —— 见 :core 的 platform/KeyValueStore.kt")
 
+/** 仅 Android 宿主安装。测试及未安装的宿主沿用原来的偏好存储。 */
+@Volatile
+var androidPreferenceProvider: ((Context, String) -> SharedPreferences)? = null
+
 private class AndroidKeyValueStore(private val name: String) : KeyValueStore {
     private val prefs: SharedPreferences
-        get() = requireContext().getSharedPreferences(name, Context.MODE_PRIVATE)
+        get() = androidPreferenceProvider?.invoke(requireContext(), name)
+            ?: requireContext().getSharedPreferences(name, Context.MODE_PRIVATE)
 
     // 迁移前有些键是 putInt/putLong 存的，按字符串读会抛 ClassCastException，转成文本交回去
     override fun getString(key: String): String? =

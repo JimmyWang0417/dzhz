@@ -1,0 +1,163 @@
+{
+  "questions": {
+    "ranking": {"question": "为什么我的小游戏成绩没有进排名", "answer": "请检查网络"},
+    "windows": {"question": "Windows版多项功能不可用，窄屏布局怪异", "answer": "开发版 dev 也会修复"},
+    "timetable": {"question": "课程表页面打不开了", "answer": "请重新登录"},
+    "card": {"question": "校园卡余额不正确", "answer": "请刷新"},
+    "map": {"question": "校园地图在哪里", "answer": "从首页进入"},
+    "loadingMap": {"question": "loading 地图", "answer": ""},
+    "loading": {"question": "loading", "answer": ""},
+    "spacedMap": {"question": "地 图", "answer": ""},
+    "mixedMap": {"question": "loading 地  图", "answer": ""},
+    "answerOnly": {"question": "希望恢复旧版", "answer": "旧版没有地图"},
+    "library": {"question": "进入图书馆不会自动开启免打扰", "answer": "现在是需要主动刷新预约状态才会开"},
+    "recharge": {"question": "校园卡充值，当前移动交大里的充值功能点进去登录后提示404", "answer": "充值可以使用支付宝或者移动交大官方应用"},
+    "clock": {"question": "番茄钟每次切后台回来就会在专注和休息阶段来回跳。", "answer": "我好像没有复现诶，可以截图看看嘛"},
+    "replay": {"question": "思源学堂点进去课程录播我看到居然提供了下载按钮", "answer": "是不是那个课程其实没有回放"},
+    "tips": {"question": "礼貌投稿，桌面卡片可不可以做一个翻动效果", "answer": "收到，已转issue"},
+    "location": {"question": "礼貌投稿，希望加一个校内的地图不用导航", "answer": "其实小岱是有校内地图的！"},
+    "gpa": {"question": "如何查询 GPA", "answer": ""},
+    "grades": {"question": "学业成绩更新", "answer": ""},
+    "assistant": {"question": "小岱的校内地图", "answer": ""},
+    "example": {"question": "Mail 和 ＡＩ", "answer": "AI"},
+    "exact": {"question": "饭卡充值", "answer": "入口"},
+    "noise": {"question": "今天扫码签到，查看体育场馆预约", "answer": "busway development"},
+    "category": {"question": "学辅资料", "answer": ""},
+    "direct": {"question": "仲英学辅", "answer": ""},
+    "sport": {"question": "体育场馆预约", "answer": "教室座位"},
+    "mail": {"question": "Email 收不到验证码", "answer": "mail"},
+    "tools": {"question": "devtools", "answer": "4040"},
+    "seats": {"question": "图书馆座位", "answer": ""},
+    "support": {"question": "支持一个功能", "answer": "切后台回来"},
+    "schedule": {"question": "日程", "answer": ""},
+    "lms": {"question": "思源", "answer": ""},
+    "floating": {"question": "小岱的悬浮球", "answer": ""},
+    "campusCard": {"question": "校园卡余额", "answer": ""},
+    "schoolLinks": {"question": "school_links 崩溃", "answer": ""},
+    "downloadManager": {"question": "下载管理", "answer": ""},
+    "longReport": {"question": "思源学堂录播崩溃", "answer": ""},
+    "map1": {"question": "地图1", "answer": ""},
+    "map2": {"question": "地图2", "answer": ""},
+    "map3": {"question": "地图3", "answer": ""},
+    "map4": {"question": "地图4", "answer": ""},
+    "map5": {"question": "地图5", "answer": ""},
+    "map6": {"question": "地图6", "answer": ""}
+  },
+  "sets": {
+    "basic": ["ranking", "windows", "timetable", "card", "answerOnly", "map"],
+    "public": ["ranking", "windows", "library", "recharge", "clock", "replay", "tips", "location"],
+    "ties": ["map1", "map2", "map3", "map4", "map5", "map6"],
+    "grades": ["ranking", "gpa", "grades", "assistant"],
+    "unrelated": ["sport", "mail", "tools", "ranking"],
+    "polite": ["ranking", "windows", "library", "recharge", "clock", "replay", "tips", "location", "support"],
+    "tie": ["recharge", "exact"],
+    "related": ["category", "direct"]
+  },
+  "cases": {
+    "fragments": [
+      {"items": "basic", "query": "课表打不开", "first": "timetable", "terms": ["课程表", "不开"]},
+      {"items": "basic", "query": "饭卡余额", "first": "card"},
+      {"items": "basic", "query": "GPA", "order": []},
+      {"items": "basic", "query": "DEV", "first": "windows"}
+    ],
+    "pinyin": [
+      {"items": "basic", "query": "kebiao", "first": "timetable"},
+      {"items": "basic", "query": "fanka", "first": "card"},
+      {"items": "basic", "query": "ditu", "first": "map", "pinyinSpan": [2, 3]},
+      {"items": "loading", "query": "di", "mode": "both", "order": []},
+      {"items": "loadingMap", "query": "di", "mode": "both", "first": "loadingMap", "titleSpan": [8, 8], "noLiteralHighlight": true},
+      {"items": "map", "query": "dt", "first": "map", "titleSpan": [2, 3]},
+      {"items": "spacedMap", "query": "dt", "first": "spacedMap", "titleSpan": [0, 2]},
+      {"items": "mixedMap", "query": "ditu", "first": "mixedMap", "titleSpan": [8, 11]}
+    ],
+    "draft": [
+      {"items": "basic", "query": "希望加个地图", "mode": "draft", "order": ["map", "answerOnly"]},
+      {"items": "basic", "query": "为什么不能这样", "mode": "draft", "order": []},
+      {"items": "basic", "query": "礼貌投稿，可以加个功能吗", "mode": "draft", "order": []},
+      {"items": "basic", "query": "地图", "mode": "draft", "first": "map"}
+    ],
+    "coverage": [
+      {"items": "basic", "query": "地图 公交 地铁", "order": ["map"]},
+      {"items": "basic", "query": "地图 公交 地铁", "mode": "draft", "order": []}
+    ],
+    "ties": [
+      {"items": "basic", "query": "  ", "order": ["ranking", "windows", "timetable", "card", "answerOnly", "map"]},
+      {"items": "ties", "query": "地图", "mode": "draft", "order": ["map1", "map2", "map3"]}
+    ],
+    "campus": [
+      {"items": "public", "query": "图书馆勿扰", "mode": "both", "first": "library"},
+      {"items": "public", "query": "饭卡充值404", "mode": "both", "first": "recharge"},
+      {"items": "public", "query": "一卡通 登陆", "mode": "both", "first": "recharge"},
+      {"items": "public", "query": "番茄钟切后台", "mode": "both", "first": "clock"},
+      {"items": "public", "query": "回放下载", "mode": "both", "first": "replay"},
+      {"items": "public", "query": "widget翻动", "mode": "both", "first": "tips"},
+      {"items": "public", "query": "礼貌投稿，希望加个地图", "mode": "both", "first": "location"},
+      {"items": "public", "query": "windows 窄屏", "mode": "both", "first": "windows"},
+      {"items": "public", "query": "小游戏 排名", "mode": "both", "first": "ranking"},
+      {"items": "public", "query": "支付宝", "mode": "both", "first": "recharge"}
+    ],
+    "grades": [
+      {"items": "grades", "query": "课程成绩", "contains": "gpa"},
+      {"items": "grades", "query": "学业成绩", "contains": "gpa"},
+      {"items": "grades", "query": "成绩", "contains": "gpa"},
+      {"items": "grades", "query": "绩点", "contains": "gpa"},
+      {"items": "grades", "query": "GPA", "mode": "draft", "order": ["gpa", "grades"]},
+      {"items": "grades", "query": "小游戏成绩", "order": ["ranking"]},
+      {"items": "grades", "query": "助手", "order": ["assistant"]},
+      {"items": "grades", "query": "AI", "mode": "draft", "order": ["assistant"]}
+    ],
+    "boundaries": [
+      {"items": "unrelated", "query": "图书馆", "order": []},
+      {"items": "unrelated", "query": "AI", "order": []},
+      {"items": "unrelated", "query": "DEV", "order": []},
+      {"items": "unrelated", "query": "404", "order": []},
+      {"items": "unrelated", "query": "ＧＰＡ", "order": []},
+      {"items": "seats", "query": "预约", "order": []},
+      {"items": "example", "query": "Ａｉ", "order": ["example"], "titleSpan": [7, 8], "answerSpan": [0, 1]}
+    ],
+    "polite": [
+      {"items": "polite", "query": "请问一下，能不能加一个功能呢？", "mode": "draft", "order": []},
+      {"items": "polite", "query": "礼貌投稿，希望可以新增一个功能，谢谢啊", "mode": "draft", "order": []},
+      {"items": "polite", "query": "建议加个功能吧", "mode": "draft", "order": []},
+      {"items": "polite", "query": "希望支持一下", "mode": "draft", "order": []},
+      {"items": "polite", "query": "希望支持一下！", "mode": "draft", "order": []},
+      {"items": "polite", "query": "能不能把功能加回来", "mode": "draft", "order": []},
+      {"items": "public", "query": "每次打开番茄钟切后台回来的时候，休息阶段会来回跳", "mode": "draft", "first": "clock", "prefix": "补充操作细节\n", "repeat": 160}
+    ],
+    "exact": [
+      {"items": "tie", "query": "饭卡充值", "first": "exact"},
+      {"items": "map", "query": "dt", "order": ["map"], "titleSpan": [2, 3], "noLiteralHighlight": true}
+    ],
+    "long": [
+      {"items": "longReport", "query": "LMS 回放 闪退", "mode": "draft", "order": ["longReport"], "logLines": 600, "before": "line", "after": "other", "suffix": "结束"},
+      {"items": "floating", "query": "这个小dai", "order": ["floating"]},
+      {"items": "noise", "query": "课表", "order": []},
+      {"items": "noise", "query": "付款码", "order": []},
+      {"items": "noise", "query": "图书馆", "order": []},
+      {"items": "noise", "query": "校车", "order": []},
+      {"items": "noise", "query": "开发版", "order": []}
+    ],
+    "related": [
+      {"items": "related", "query": "仲英学辅", "order": ["direct", "category"]},
+      {"items": "schedule", "query": "今天", "order": []},
+      {"items": "schedule", "query": "课程", "mode": "draft", "order": []},
+      {"items": "lms", "query": "课件", "order": []}
+    ],
+    "layers": [
+      {"items": "gpa", "query": "「成绩？」", "mode": "both", "order": ["gpa"]},
+      {"items": "gpa", "query": "_成绩_", "mode": "both", "order": ["gpa"]},
+      {"items": "gpa", "query": "成绩_排名", "order": []},
+      {"items": "schedule", "query": "＿课程＿", "order": ["schedule"]},
+      {"items": "gpa", "query": "小游戏成绩？", "order": []},
+      {"items": "schedule", "query": "课程？", "order": ["schedule"]},
+      {"items": "schedule", "query": "课程？", "mode": "draft", "order": []},
+      {"items": "schedule", "query": "？。", "order": []},
+      {"items": "schoolLinks", "query": "school_links 崩溃", "mode": "draft", "order": ["schoolLinks"], "terms": ["school", "links"], "logLines": 300, "before": "line", "after": "other"},
+      {"items": "downloadManager", "query": "下载管理", "mode": "draft", "order": ["downloadManager"], "logLines": 300, "before": "line", "after": "other"},
+      {"items": "campusCard", "query": "餐卡", "order": ["campusCard"]},
+      {"items": "schedule", "query": "课程", "order": ["schedule"]},
+      {"items": "schedule", "query": "课程", "mode": "draft", "order": []},
+      {"items": "schedule", "query": "今天", "order": []}
+    ]
+  }
+}

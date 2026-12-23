@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.shell
 
+import com.xjtu.toolbox.ui.input.LocalInputProfile
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -135,6 +136,7 @@ fun ShellTabHost(
     val pageColor = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface
     val tabSlideDistance = with(LocalDensity.current) { 28.dp.toPx() }
     val slideOnly = slide && zoom == null
+    val profile = LocalInputProfile.current
     // 上一次选中的格：第一次打开的页签据此决定从哪一侧滑进来
     val lastIndex = remember { intArrayOf(selectedIndex) }
     SideEffect { lastIndex[0] = selectedIndex }
@@ -151,7 +153,7 @@ fun ShellTabHost(
                 val animated = zoom != null || slideOnly
                 val tabAlpha by animateFloatAsState(
                     targetValue = if (isActive) 1f else 0f,
-                    animationSpec = if (animated) tween(if (isActive) 340 else 260) else snap(),
+                    animationSpec = if (animated) tween(profile.motionMs(if (isActive) 340 else 260)) else snap(),
                     label = "tabAlpha",
                 )
                 // 不是启动时那一页：外壳一开始就藏着，以后切过来走的是切页过渡
@@ -160,7 +162,7 @@ fun ShellTabHost(
                 val isUnder = zoom != null && !isActive && tab.id == zoom.underId
                 // 返回时正缩回按钮的那页；它在收的时候，当前这页（退回来的）从后面浮上来
                 val isClosing = zoom != null && tab.id == zoom.closingId
-                LaunchedEffect(Unit) { if (zoom != null) firstEntrance.animateTo(1f, tween(340)) }
+                LaunchedEffect(Unit) { if (zoom != null) firstEntrance.animateTo(1f, tween(profile.motionMs(340))) }
                 // 横移量按「几个单位」记：-1 = 在左边，1 = 在右边；一个单位多宽在绘制时定
                 val tabIndex = nav.tabs.indexOf(tab.id)
                 val offsetTarget = if (isActive) 0f else if (tabIndex < selectedIndex) -1f else 1f
@@ -175,14 +177,14 @@ fun ShellTabHost(
                         // 只有切出去的那页（此刻在屏幕正中）和切进来的那页走动画
                         !isActive && kotlin.math.abs(tabOffset.value) >= 1f -> tabOffset.snapTo(offsetTarget)
                         // 照 SleepDown 的整页滑动：一条不弹的减速曲线，末尾收得干净
-                        slideOnly -> tabOffset.animateTo(offsetTarget, tween(TAB_SLIDE_MS, easing = TabSlideEasing))
-                        animated -> tabOffset.animateTo(offsetTarget, tween(260))
+                        slideOnly -> tabOffset.animateTo(offsetTarget, tween(profile.motionMs(TAB_SLIDE_MS), easing = TabSlideEasing))
+                        animated -> tabOffset.animateTo(offsetTarget, tween(profile.motionMs(260)))
                         else -> tabOffset.snapTo(offsetTarget)
                     }
                 }
                 val tabScale by animateFloatAsState(
                     targetValue = if (isActive || slideOnly) 1f else 0.96f,
-                    animationSpec = if (animated) tween(360) else snap(),
+                    animationSpec = if (animated) tween(profile.motionMs(360)) else snap(),
                     label = "tabScale",
                 )
                 // 测量回调只读这个离散的「已完全藏起」：直接读逐帧变化的 tabAlpha，淡出期间每帧都要重测
@@ -508,6 +510,7 @@ class ShellTabZoom internal constructor(
 @Composable
 fun rememberShellTabZoom(nav: ShellNavState, enabled: Boolean): ShellTabZoom? {
     if (!enabled) return null
+    val profile = LocalInputProfile.current
     val selectedId = nav.selected?.id
     val zoom = remember(nav) { ShellTabZoom({ nav.tabs.indexOf(nav.selected?.id) }, { nav.tabs.tabs.size }) }
     // 在组合里同步切到新一轮：第一帧就是起始状态，不会闪一下全屏
@@ -531,14 +534,14 @@ fun rememberShellTabZoom(nav: ShellNavState, enabled: Boolean): ShellTabZoom? {
     SideEffect { shownId.id = selectedId }
     LaunchedEffect(zoom.run) {
         if (zoom.closingId != null) {
-            zoom.run.animateTo(0f, tween(TAB_CLOSE_MS, easing = ButtonZoom.Easing))
+            zoom.run.animateTo(0f, tween(profile.motionMs(TAB_CLOSE_MS), easing = ButtonZoom.Easing))
             zoom.closingId = null
             zoom.run = Animatable(1f)
             return@LaunchedEffect
         }
         // 新页第一次组合要好几十毫秒：等它画出来再开始计时，不然飞行的开头正好被这一帧吃掉
         if (zoom.run.value < 1f) repeat(2) { androidx.compose.runtime.withFrameNanos { } }
-        zoom.run.animateTo(1f, tween(TAB_ZOOM_MS, easing = ButtonZoom.Easing))
+        zoom.run.animateTo(1f, tween(profile.motionMs(TAB_ZOOM_MS), easing = ButtonZoom.Easing))
     }
     return zoom
 }

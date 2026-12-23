@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.emptyroom
 
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
@@ -23,7 +24,7 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.RangeSlider
 import com.xjtu.toolbox.ui.glass.*
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import androidx.compose.material.icons.filled.Tune
 import com.xjtu.toolbox.ui.components.SelectionTile
 import top.yukonga.miuix.kmp.utils.SinkFeedback
@@ -34,7 +35,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
@@ -1086,7 +1086,7 @@ private fun SmartRoomCard(room: RoomInfo, currentPeriod: Int) {
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize()
-            .combinedClickable(
+            .appCombinedClickable(
                 onClick = { expanded = !expanded },
                 onLongClick = { copy(room.name) }
             ),
@@ -1226,7 +1226,7 @@ private fun LiveRoomCard(
     top.yukonga.miuix.kmp.basic.Card(
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(
+            .appCombinedClickable(
                 onClick = {},
                 onLongClick = { copy(room.name) }
             ),
@@ -1360,7 +1360,7 @@ private fun UpcomingRoomCard(upcoming: UpcomingRoom, schedule: RoomInfo?, curren
     }
     val seats = room.seats.takeIf { it > 0 } ?: schedule?.size ?: 0
     top.yukonga.miuix.kmp.basic.Card(
-        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = { copy(room.name) }),
+        modifier = Modifier.fillMaxWidth().appCombinedClickable(onClick = {}, onLongClick = { copy(room.name) }),
         colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor),
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {

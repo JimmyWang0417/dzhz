@@ -23,6 +23,7 @@ import com.xjtu.toolbox.library.MyBookingInfo
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
@@ -75,20 +76,30 @@ class LibraryReminderWorker(
         fun ownsCheck() = current() && generation == DemoOptions.generation && AccountContext.activeAccountId == owner
         withSessionGuard(::ownsCheck) {
             val site = HeadlessSessions.site(LoginType.LIBRARY) ?: return@withSessionGuard
+            val fetchedAtMs = System.currentTimeMillis()
             val booking = LibraryApi(AppLibrarySession(site)).fetchMyBooking().getOrThrow()
             DemoOptions.publishIfCurrent(generation) {
-                if (ownsCheck()) publishBooking(booking, action, attempt, owner)
+                if (ownsCheck()) publishBooking(booking, action, attempt, owner, fetchedAtMs)
             }
         }
     }
 
-    private fun publishBooking(booking: MyBookingInfo?, action: String, attempt: Int, owner: String) {
+    private fun publishBooking(booking: MyBookingInfo?, action: String, attempt: Int, owner: String, fetchedAtMs: Long) {
         val app = applicationContext
         // 顺带告诉自动勿扰：到点一查发现已经在闸机签过到（「使用中」）就该开了，离馆了就该关
         com.xjtu.toolbox.library.LibraryStatus.publishPresence(app, booking, owner)
         val pending = pendingAction(action, booking?.actionUrls?.keys.orEmpty())
         if (pending == null) {
             ReminderNotifier.cancelLibrary(app)
+            if (com.xjtu.toolbox.library.LibraryCountdownRules.kindOf(booking) == null) {
+                val cleared = com.xjtu.toolbox.library.LibrarySeatStore.clearTimerIfNotSuperseded(
+                    app, AccountContext.suffixFor(owner), fetchedAtMs,
+                )
+                if (cleared && owner == AccountContext.activeAccountId) {
+                    LibraryCountdownNotifier.cancel(app)
+                    com.xjtu.toolbox.home.HomeSignals.bumpStatsVersion()
+                }
+            }
             return
         }
         ReminderNotifier.notifyLibrary(app, owner, pending, booking?.seatId)
@@ -130,16 +141,17 @@ class LibraryReminderWorker(
  * 查不到（断网、掉登录）什么也不做，等在馆状态过期自己还原（见 [AutoDndScheduler.LIBRARY_STALE_MS]）。
  */
 internal object LibraryPresenceCheck {
-    suspend fun run(context: Context) {
-        if (!AutoDndScheduler.isLibraryInsideRecorded(context)) return
-        if (DemoOptions.isActive()) return
-        val owner = AccountStore().activeAccountId() ?: return
-        try {
-            LibraryBookingProbe.fetch(context, owner)
+    suspend fun run(context: Context): Job? {
+        if (!AutoDndScheduler.isLibraryInsideRecorded(context)) return null
+        if (DemoOptions.isActive()) return null
+        val owner = AccountStore().activeAccountId() ?: return null
+        return try {
+            (LibraryBookingProbe.fetch(context, owner) as? LibraryProbeResult.Got)?.dndRefresh
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "在馆确认没查到预约，等它自己过期：${e.message}")
+            null
         }
     }
 }
@@ -166,14 +178,11 @@ object LibraryReminderScheduler {
 
     internal const val RETURN_INTERVAL_MINUTES = 20L
 
-    /** 饭点窗口（校园时间），与智能卡片的饭点口径一致，别一处一个说法。 */
-    private val MEAL_WINDOWS = listOf(11 * 60 to 13 * 60 + 30, 17 * 60 to 19 * 60 + 30)
-
     /** 饭点的回馆提示推迟这么久。 */
     private const val MEAL_RETURN_EXTRA_MINUTES = 30L
 
     internal fun isMealTime(minuteOfDay: Int): Boolean =
-        MEAL_WINDOWS.any { (from, to) -> minuteOfDay in from until to }
+        com.xjtu.toolbox.library.LibraryCountdownRules.isMealTime(minuteOfDay)
 
     internal fun returnDelayMinutes(minuteOfDay: Int): Long =
         if (isMealTime(minuteOfDay)) RETURN_INTERVAL_MINUTES + MEAL_RETURN_EXTRA_MINUTES else RETURN_INTERVAL_MINUTES

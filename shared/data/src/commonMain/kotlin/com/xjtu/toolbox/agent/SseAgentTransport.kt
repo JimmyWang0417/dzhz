@@ -59,12 +59,28 @@ class SseAgentTransport : AgentTransport {
         var body = reqBody
         var attempt = 0
         var downgrades = 0
+        val outerServerTools = currentCoroutineContext()[AgentServerToolListener]
+        val guardedServerTools = outerServerTools?.let { listener ->
+            AgentServerToolListener(
+                onCall = { name ->
+                    emitted = true
+                    listener.onCall(name)
+                },
+                onResult = { name, success, errMsg ->
+                    emitted = true
+                    listener.onResult(name, success, errMsg)
+                },
+            )
+        }
         while (true) {
             try {
-                return streamOnce(config, body,
-                    onDelta = { if (it.isNotEmpty()) emitted = true; onDelta(it) },
-                    onReasoningDelta = { if (it.isNotEmpty()) emitted = true; onReasoningDelta(it) },
-                )
+                val invoke: suspend () -> AgentStreamResult = {
+                    streamOnce(config, body,
+                        onDelta = { if (it.isNotEmpty()) emitted = true; onDelta(it) },
+                        onReasoningDelta = { if (it.isNotEmpty()) emitted = true; onReasoningDelta(it) },
+                    )
+                }
+                return if (guardedServerTools != null) withContext(guardedServerTools) { invoke() } else invoke()
             } catch (e: ReasoningRejected) {
                 // Responses：先只去掉 summary（组织未验证），还不行再整个去掉 reasoning；
                 // Chat：去掉 reasoning_effort 重试一次。推理参数去光了还 400 就是别的错，原样抛。
@@ -350,6 +366,7 @@ class SseAgentTransport : AgentTransport {
         onReasoningDelta: suspend (String) -> Unit,
     ): AgentStreamResult {
         val parser = AnthropicStreamParser()
+        val serverTools = currentCoroutineContext()[AgentServerToolListener]
         while (!parser.completed) {
             currentCoroutineContext().ensureActive()
             val line = try {
@@ -361,6 +378,12 @@ class SseAgentTransport : AgentTransport {
             val delta = parser.feed(line) ?: continue
             if (delta.text.isNotEmpty()) withContext(callbackDispatcher) { onDelta(delta.text) }
             if (delta.reasoning.isNotEmpty()) withContext(callbackDispatcher) { onReasoningDelta(delta.reasoning) }
+            delta.serverToolStart?.let { name ->
+                serverTools?.let { listener -> withContext(callbackDispatcher) { listener.onCall(name) } }
+            }
+            delta.serverToolResult?.let { result ->
+                serverTools?.let { listener -> withContext(callbackDispatcher) { listener.onResult(result.name, result.success, result.errorMessage) } }
+            }
         }
         if (!parser.completed) throw java.io.IOException("连接中断，回复尚未完成，请重试")
         return parser.result()

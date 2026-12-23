@@ -6,6 +6,15 @@ package com.xjtu.toolbox.lms
 /** 思源学堂（`lms-new.xjtu.edu.cn`）的取数端口 —— 屏与批量下载的编排都在 `:core`，「谁来取数、谁把文件落到哪儿」由各端自己实现。 */
 interface LmsSource {
 
+    val classroom: LmsClassroomSource? get() = null
+    val studyStats: LmsStudyStatsSource? get() = null
+    val courseTools: LmsCourseTools? get() = null
+    val supportsLearningRecords: Boolean get() = false
+    suspend fun recentCourses(): List<LmsCourseSummary> = emptyList()
+    suspend fun coursewareQuizzes(activityId: Int, onlineVideo: Boolean = false): List<LmsCoursewareQuiz> = emptyList()
+    suspend fun quizSubmission(quizId: Int, onlineVideo: Boolean = false): LmsQuizSubmission? = null
+    suspend fun unplayedSegments(activityId: Int): List<LmsUnplayedSegment> = emptyList()
+
     /** 站点根，富文本相对地址和视频同源头按它补。 */
     val siteUrl: String get() = LMS_SITE_URL
 
@@ -26,6 +35,9 @@ interface LmsSource {
 
     /** 活动详情（`GET /api/activities/{id}`）。 */
     suspend fun activityDetail(activityId: Int, brief: LmsActivity? = null): LmsActivity
+
+    /** 点开尚未翻到的公告通知才查详情。全校公告的 courseId 为 0。查询不标已读。 */
+    suspend fun bulletinDetail(id: Int, courseId: Int): LmsBulletin? = null
 
     /** 课程公告（`GET /api/courses/{id}/bulletins`）；本端没接这个接口时恒空（列表里就只有活动）。 */
     suspend fun courseBulletins(courseId: Int): List<LmsBulletin> = emptyList()

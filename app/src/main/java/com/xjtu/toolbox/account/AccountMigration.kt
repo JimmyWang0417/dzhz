@@ -2,6 +2,9 @@ package com.xjtu.toolbox.account
 
 import android.content.Context
 import android.util.Log
+import com.xjtu.toolbox.data.readSessionIndex
+import com.xjtu.toolbox.data.sessionIndexDirectories
+import com.xjtu.toolbox.data.writeSessionIndex
 import com.xjtu.toolbox.data.AppDatabase
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.network.PersistentCookieJar
@@ -79,7 +82,17 @@ object AccountMigration {
             // （data_cache 不用迁：DataCache.clearIfPackageChanged 每次换包都会先清空 data_cache*）
 
             // 3) Agent 会话目录迁移
-            migrateDir(File(appContext.filesDir, "agent_sessions"), File(appContext.filesDir, "agent_sessions$suffix"))
+            val oldSessions = File(appContext.filesDir, "agent_sessions")
+            val newSessions = File(appContext.filesDir, "agent_sessions$suffix")
+            migrateDir(oldSessions, newSessions)
+            // 旧索引若已进 Room，目录改名不会移动它。先保证目标可读，再删除源，允许中断后重试。
+            if (oldSessions.name in sessionIndexDirectories()) {
+                val source = File(oldSessions, "index.json")
+                val target = File(newSessions, "index.json")
+                val index = readSessionIndex(source)
+                if (index != null && readSessionIndex(target) == null) writeSessionIndex(target, index)
+                writeSessionIndex(source, null)
+            }
 
             // 4) Room custom_courses.accountId 回填（关键：失败则旧自定义课程将永远查不到）
             try {

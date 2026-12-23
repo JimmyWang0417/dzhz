@@ -161,6 +161,7 @@ fun AppPageScaffold(
     floatingActionButton: @Composable () -> Unit = {},
     snackbarHost: @Composable () -> Unit = {},
     contentWindowInsets: WindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
+    containerColor: Color = pageBackgroundColor,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     Scaffold(
@@ -169,7 +170,7 @@ fun AppPageScaffold(
         bottomBar = bottomBar,
         floatingActionButton = floatingActionButton,
         snackbarHost = snackbarHost,
-        containerColor = pageBackgroundColor,
+        containerColor = containerColor,
         contentWindowInsets = contentWindowInsets,
         content = content,
     )

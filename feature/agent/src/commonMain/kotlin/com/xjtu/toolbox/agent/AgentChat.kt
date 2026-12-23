@@ -2,11 +2,13 @@
 
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import com.xjtu.toolbox.util.collapseWhitespace
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
+import com.xjtu.toolbox.ui.components.reportBottomDock
 import com.xjtu.toolbox.ui.glass.LocalGlassStyle
 import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
 import androidx.compose.ui.draw.shadow
@@ -23,7 +25,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
@@ -34,11 +35,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.foundation.shape.CircleShape
@@ -104,6 +107,7 @@ internal fun ChatPanel(
     modifier: Modifier = Modifier
 ) {
     var input by rememberSaveable { mutableStateOf("") }
+    val panel = LocalAgentPanel.current
     val sharedMaterials = remember(host.accountId) { host.sharedMaterials() }
     val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current.value
     var showSharedMaterials by remember(host.accountId) { mutableStateOf(false) }
@@ -188,6 +192,7 @@ internal fun ChatPanel(
         attachments = emptyList()
         vm.draftImages = emptyList()
         keyboard?.hide()
+        panel?.expand(false)
         if (editingLast) {
             editingLast = false
             vm.replaceLastUserAndSend(text, config)
@@ -240,6 +245,7 @@ internal fun ChatPanel(
             } else {
                 vm.newSession()
                 showSharedMaterials = false
+                panel?.expand(false)
                 vm.sendMessage(material.text, config, llmAnnex = AgentAnnex.SHARED_MATERIAL, images = images, contextLabel = "分享材料")
             }
         },
@@ -261,11 +267,11 @@ internal fun ChatPanel(
             // 只吃顶部（TopAppBar 高度）；底部由输入栏自己的 navigationBarsPadding + imePadding 处理，
             // 否则会和输入栏的 inset 双重叠加，键盘弹出时把输入框顶飞。
             .padding(top = padding.calculateTopPadding())
-            // 垫 pageBackgroundColor 而不是写死 surface：有壁纸时透明，露出全局背景（#847）
-            .background(pageBackgroundColor)
+            // 垫 pageBackgroundColor 而不是写死 surface：有壁纸时透明，露出全局背景（#847）。卡片里用卡片自己的底
+            .then(if (panel == null) Modifier.background(pageBackgroundColor) else Modifier)
     ) {
         // 内容层只录聊天列表和气泡；输入栏玻璃采样这一层，不能把自己也录进去。
-        Box(
+        if (panel?.collapsed != true) Box(
             Modifier
                 .fillMaxSize()
                 .then(if (glass) couiChatBackdrop?.recordInto(Modifier) ?: Modifier else Modifier)
@@ -377,6 +383,7 @@ internal fun ChatPanel(
                             toolEvents = row.tools,
                             streaming = loading && row === chatRows.last() && row.msg.content.isBlank() &&
                                 messages.lastOrNull()?.role?.let(::isToolRole) != true,
+                            generating = loading && row === chatRows.last(),
                             onAskFromWidget = ::askFromWidget,
                             onWidgetTool = { name, args -> widgetTools.await().execute(name, args) },
                             onPushPreferences = onPushPreferences.takeIf { sessionId == AgentPushFocus.SESSION_ID },
@@ -399,8 +406,27 @@ internal fun ChatPanel(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .onSizeChanged { composerHeightPx = it.height }
-                .then(if (glass) Modifier else Modifier.background(MiuixTheme.colorScheme.surface))
+                // 底部输入区会挡住浮在上面的提示（剪贴板校园链接的消息条）：把顶边报给 BottomDock，
+                // 消息条按同一窗口里最高的输入栏抬到它上方（审核 #1131）
+                .reportBottomDock()
+                // 卡片收到最小时高度就按这一块来，所以它自己不能反过来被卡片压矮
+                .then(if (panel != null) Modifier.wrapContentHeight(Alignment.Bottom, unbounded = true) else Modifier)
+                .onSizeChanged {
+                    composerHeightPx = it.height
+                    panel?.composerHeight = it.height
+                }
+                .then(
+                    when {
+                        // 卡片里：消息滚到输入栏后面就渐隐，不在它下面露出半行字
+                        panel?.collapsed == false -> Modifier.background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0f to MiuixTheme.colorScheme.surface.copy(alpha = 0f), 0.5f to MiuixTheme.colorScheme.surface,
+                            ),
+                        )
+                        glass || panel != null -> Modifier
+                        else -> Modifier.background(MiuixTheme.colorScheme.surface)
+                    },
+                )
         ) {
         // 未配置模型时的提示条。放在输入栏正上方而不是弹窗或整页表单，
         // 是因为它要解释「为什么现在发不出去」，紧挨着发送动作才说得通。
@@ -453,6 +479,7 @@ internal fun ChatPanel(
         ) {
             ContextChip(
                 text = "附带：$shownContextLabel",
+                bare = panel?.collapsed == true,
                 closeDescription = "不附带这段内容",
                 onClose = { vm.draftContext = null },
             )
@@ -466,6 +493,7 @@ internal fun ChatPanel(
             ContextChip(
                 text = host.editLastLabel,
                 icon = Icons.Default.Edit,
+                bare = panel?.collapsed == true,
                 closeDescription = "取消修改",
                 onClose = {
                     editingLast = false
@@ -514,7 +542,10 @@ internal fun ChatPanel(
             onVoiceStart = {
                 keyboard?.hide()
                 // 松手识别完直接发出去；输入框里已经打了字的，接在后面一起发
+                val opened = panel?.closings
                 voice?.begin(config.voiceKey) { text ->
+                    // 识别完之前卡片已经收起：作废，不发也不把卡片重新打开
+                    if (panel?.closings != opened) return@begin
                     input = if (input.isBlank()) text else "${input.trimEnd()} $text"
                     if (vm.draftImages.isEmpty()) send()
                 }
@@ -531,13 +562,15 @@ private fun ContextChip(
     closeDescription: String,
     onClose: () -> Unit,
     icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Default.AttachFile,
+    /** 放在收着的输入栏里：让开卡片的上沿和圆角，底色按卡片的来，不投影。 */
+    bare: Boolean = false,
 ) {
     val primary = MiuixTheme.colorScheme.primary
     // 实底：半透明会被下面的气泡透花
-    val chip = androidx.compose.ui.graphics.lerp(MiuixTheme.colorScheme.surface, primary, 0.16f)
+    val chip = androidx.compose.ui.graphics.lerp(if (bare) MiuixTheme.colorScheme.surfaceContainer else MiuixTheme.colorScheme.surface, primary, 0.16f)
     Row(
-        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
-            .shadow(6.dp, RoundedCornerShape(50), ambientColor = primary.copy(alpha = 0.25f), spotColor = primary.copy(alpha = 0.25f))
+        Modifier.padding(start = 16.dp, end = 16.dp, top = if (bare) 12.dp else 0.dp, bottom = if (bare) 2.dp else 8.dp)
+            .shadow(if (bare) 0.dp else 6.dp, RoundedCornerShape(50), ambientColor = primary.copy(alpha = 0.25f), spotColor = primary.copy(alpha = 0.25f))
             .clip(RoundedCornerShape(50))
             .background(chip)
             .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
@@ -624,7 +657,7 @@ private fun AgentTraceCard(
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = MiuixTheme.colorScheme.surfaceVariant,
+        color = com.xjtu.toolbox.ui.components.AppInsetColor,
         modifier = modifier
             .widthIn(max = 340.dp)
             .fillMaxWidth()
@@ -768,6 +801,8 @@ private fun MessageBubble(
     toolEvents: List<ChatMessage> = emptyList(),
     /** 这一行是正在生成、还没出正文的最后一行：思考卡上显示跳动的点。 */
     streaming: Boolean = false,
+    /** 这一行还在生成，不管出没出正文：没写完的回复不给整条复制。 */
+    generating: Boolean = false,
     /** 卡片替用户问一句（如资料卡上点"打开目录"）。 */
     onAskFromWidget: (String) -> Unit = {},
     /** 卡片上的操作（加入日程等）转给工具执行。 */
@@ -816,18 +851,22 @@ private fun MessageBubble(
                             .widthIn(max = 300.dp)
                             .clip(RoundedCornerShape(20.dp, 6.dp, 20.dp, 20.dp))
                             .then(
-                                if (canEdit) Modifier.combinedClickable(
+                                if (canEdit) Modifier.appCombinedClickable(
                                     onClick = {},
                                     onLongClick = onEdit,
                                 ) else Modifier
                             ),
                     ) {
-                        Text(
-                            msg.content,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            style = MiuixTheme.textStyles.body1,
-                            color = MiuixTheme.colorScheme.onPrimary
-                        )
+                        val body = @Composable {
+                            Text(
+                                msg.content,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                style = MiuixTheme.textStyles.body1,
+                                color = MiuixTheme.colorScheme.onPrimary
+                            )
+                        }
+                        // 能改的那条长按是编辑，其余的长按选字
+                        if (canEdit) body() else SelectionContainer { body() }
                     }
                 }
             }
@@ -867,20 +906,31 @@ private fun MessageBubble(
                             )
                         }
                         if (msg.content.isNotBlank()) {
-                            MarkdownText(
-                                text = msg.content,
-                                color = MiuixTheme.colorScheme.onSurface,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .combinedClickable(
-                                        onClick = {},
-                                        onLongClick = { copyText(msg.content) },
-                                    ),
-                                images = host.images,
-                                onLink = { url ->
-                                    onNavigate(AppRoute.Browser(url))
-                                }
-                            )
+                            // 长按选字，选多少复制多少（#1144）；整条复制走下面的按钮
+                            SelectionContainer {
+                                MarkdownText(
+                                    text = msg.content,
+                                    color = MiuixTheme.colorScheme.onSurface,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    images = host.images,
+                                    onLink = { url ->
+                                        onNavigate(AppRoute.Browser(url))
+                                    }
+                                )
+                            }
+                            if (!generating) {
+                                Icon(
+                                    Icons.Default.ContentCopy,
+                                    contentDescription = "复制整条回复",
+                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    modifier = Modifier
+                                        .align(Alignment.End)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(role = androidx.compose.ui.semantics.Role.Button) { copyText(msg.content) }
+                                        .padding(8.dp)
+                                        .size(16.dp),
+                                )
+                            }
                         }
                         onPushPreferences?.let { open ->
                             Text("减少此类推送…", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.primary,

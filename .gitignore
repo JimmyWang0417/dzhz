@@ -65,6 +65,7 @@ plan.md
 !/tools/gen-campus-map.py
 !/tools/gen-library-plan.py
 !/tools/library-plan/
+!/tools/pidai-rive/
 
 # 示例插件的签名私钥（演示用，不进仓库）
 plugin/sample/signing/

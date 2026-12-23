@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.components.RefreshActionButton
+import com.xjtu.toolbox.ui.input.LocalInputProfile
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.animateFloat
@@ -92,7 +94,10 @@ internal fun HomeTopBar(
     alignWithGreeting: Boolean = false,
     /** 首页下拉刷新还在后台拉：头像露出来、外圈转一道细环（#1055）。 */
     refreshing: Boolean = false,
+    /** 指针档代替下拉的刷新按钮；null = 这一端不能刷新。触屏档不显示。 */
+    onRefresh: (() -> Unit)? = null,
 ) {
+    val refreshButton = onRefresh?.takeIf { LocalInputProfile.current.isPointer }
     // 经 rememberUpdatedState 读最新的 progress：刊头量完高度后折叠区间会变，只记第一份会判早。
     // 折叠判据放 derivedStateOf：滚动时每帧都在变，直接读会让整条顶栏跟着重组。
     val latestProgress by rememberUpdatedState(progress)
@@ -231,7 +236,10 @@ internal fun HomeTopBar(
                                 }
                             }
                         } else {
-                            actions?.invoke()
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (!searching) refreshButton?.let { RefreshActionButton(it) }
+                                actions?.invoke()
+                            }
                         }
                         }
                     }

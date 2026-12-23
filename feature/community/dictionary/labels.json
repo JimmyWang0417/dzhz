@@ -1,0 +1,14 @@
+{
+  "draftMatches": "这些可能已经回答过",
+  "emptyDraft": "先看看有没有人问过",
+  "showAll": "全部",
+  "searchCategory": "在「{category}」里搜",
+  "clearCategory": "看全部",
+  "search": "搜问题和回答",
+  "noResults": "没有对得上的",
+  "noResultsHint": "换个说法，或者直接去提一条",
+  "onlyCategory": "只看{category}",
+  "loadError": "没拉到问答，检查下网络",
+  "emptyListTitle": "还没有公开的问答",
+  "emptyListHint": "精选的反馈和回复会出现在这里"
+}

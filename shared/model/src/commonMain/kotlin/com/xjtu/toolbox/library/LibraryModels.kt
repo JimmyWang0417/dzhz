@@ -15,11 +15,12 @@ data class AreaStats(val available: Int, val total: Int) {
     val label get() = "${available}/${total}"
 }
 
-/** 预约结果（含失败原因） */
+/** 预约结果（含失败原因；[verified] 为 false 表示请求已提交但未能回查确认最终状态）。 */
 data class BookResult(
     val success: Boolean,
     val message: String,
-    val finalUrl: String = ""
+    val finalUrl: String = "",
+    val verified: Boolean = true,
 )
 
 /** "我的预约"信息 */

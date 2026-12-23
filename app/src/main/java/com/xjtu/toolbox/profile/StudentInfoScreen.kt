@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.profile
 
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -12,7 +13,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -364,7 +364,7 @@ private fun MentorRow(role: String, name: String, office: String, phone: String)
                         .size(40.dp)
                         .clip(CircleShape)
                         .background(cs.primary.copy(alpha = 0.12f))
-                        .combinedClickable(
+                        .appCombinedClickable(
                             onClickLabel = if (numbers.size == 1) "拨打 ${numbers[0]}" else "选择号码拨打",
                             onLongClickLabel = "复制号码",
                             onLongClick = { copy(shownPhone) },

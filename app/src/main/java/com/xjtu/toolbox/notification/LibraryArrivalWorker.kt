@@ -17,11 +17,13 @@ import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.auth.withSessionGuard
 import com.xjtu.toolbox.dev.DemoOptions
 import com.xjtu.toolbox.library.AppLibrarySession
+import com.xjtu.toolbox.library.INACTIVE_BOOKING_STATUSES
 import com.xjtu.toolbox.library.LibraryApi
 import com.xjtu.toolbox.library.LibraryStatus
 import com.xjtu.toolbox.library.MyBookingInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
@@ -29,11 +31,11 @@ private const val TAG = "LibraryArrival"
 
 /**
  * 到馆即勿扰：约好座、人还没进馆（或暂离还没回来）时，后台每隔几分钟现查一次预约，
- * 闸机一刷、状态变成「使用中」就交给 [LibraryStatus.publishPresence] 开勿扰。
+ * 状态变成「使用中」后，在本轮任务内刷新勿扰。
  *
  * 以前只有 App 在前台刷新、或签到提醒到点（约后 15 分钟）才会查，进馆后要过好一阵才静音，
  * 关了签到提醒的人更是要等回到 App 才开。这条只看自动勿扰开没开、有没有授权，和提醒开关无关。
- * 签到完成、取消、过期（预约里不再有「入馆签到」「中途返回」）就停。
+ * 签到完成、取消或过期后停止复查。
  */
 class LibraryArrivalWorker(
     context: Context,
@@ -59,7 +61,10 @@ class LibraryArrivalWorker(
             LibraryProbeResult.Failed
         }
         val waiting = when (booking) {
-            is LibraryProbeResult.Got -> LibraryArrivalWatch.waiting(booking.booking)
+            is LibraryProbeResult.Got -> {
+                booking.dndRefresh?.join()
+                LibraryArrivalWatch.waiting(booking.booking)
+            }
             LibraryProbeResult.Failed -> true
             LibraryProbeResult.Skipped -> false
         }
@@ -84,10 +89,15 @@ object LibraryArrivalWatch {
     /** 自动勿扰开着且有授权才值得在后台查。 */
     fun wanted(context: Context): Boolean = AutoDndScheduler.isEnabled(context) && AutoDndScheduler.hasAccess(context)
 
-    /** 还在等人进馆：有待做的入馆签到或返座签到。 */
+    /** 还在等人进馆：签到按钮缺失时，用预约状态继续复查。 */
     internal fun waiting(booking: MyBookingInfo?): Boolean {
-        val pending = booking?.actionUrls?.keys.orEmpty()
-        return LibraryReminderWorker.ACTION_CHECK_IN in pending || LibraryReminderWorker.ACTION_RETURN in pending
+        if (booking == null) return false
+        return when (booking.statusText) {
+            "已预约", "暂离" -> true
+            "使用中", in INACTIVE_BOOKING_STATUSES -> false
+            else -> LibraryReminderWorker.ACTION_CHECK_IN in booking.actionUrls ||
+                LibraryReminderWorker.ACTION_RETURN in booking.actionUrls
+        }
     }
 
     fun sync(context: Context, booking: MyBookingInfo?, owner: String?) {
@@ -123,14 +133,14 @@ object LibraryArrivalWatch {
 }
 
 internal sealed interface LibraryProbeResult {
-    data class Got(val booking: MyBookingInfo?) : LibraryProbeResult
+    data class Got(val booking: MyBookingInfo?, val dndRefresh: Job?) : LibraryProbeResult
     /** 没去查或结果作废：没存密码、演示中、账号换了。 */
     data object Skipped : LibraryProbeResult
     data object Failed : LibraryProbeResult
 }
 
 /**
- * 后台现查一次「我的预约」，查到就按「人在不在馆」更新自动勿扰（不碰提醒排程，见 [LibraryStatus.publishPresence]）。
+ * 后台现查一次「我的预约」，记下是否在馆，由调用方在本轮任务内等待勿扰刷新。
  * 只认 [owner] 这个账号、只认这一代会话：中途切了账号或进了演示，结果丢掉。
  */
 internal object LibraryBookingProbe {
@@ -149,8 +159,8 @@ internal object LibraryBookingProbe {
             val booking = LibraryApi(AppLibrarySession(site)).fetchMyBooking().getOrThrow()
             DemoOptions.publishIfCurrent(generation) {
                 if (owns()) {
-                    LibraryStatus.publishPresence(context, booking, owner)
-                    result = LibraryProbeResult.Got(booking)
+                    val refresh = LibraryStatus.publishPresence(context, booking, owner)
+                    result = LibraryProbeResult.Got(booking, refresh)
                 }
             }
         }

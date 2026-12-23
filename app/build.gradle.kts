@@ -30,12 +30,14 @@ android {
     }
 
     defaultConfig {
+        // 回退过渡包：首次启动先把已迁移的最新记录导回旧版，再使用旧存储。
+        buildConfigField("boolean", "EXPORT_LEGACY_RECORDS", providers.gradleProperty("exportLegacyRecords").orNull.toBoolean().toString())
         applicationId = "com.xjtu.toolbox"
         // Android 12 起可装；低于 Android 15 时玻璃特效统一退回朴素外观（见 GlassSupport），PDF 取文字不可用
         minSdk = 31
         targetSdk = 36
-        versionCode = 109
-        versionName = "6.6.6"
+        versionCode = 110
+        versionName = "6.6.7"
         // 本地 dev.local 包没有序号，检查更新拿最近一次提交的时间和远端 dev 的发布时间比
         // （见 AppUpdater.isNewerUpdate）。取提交时间而不是构建时刻：同一提交反复构建值不变，不打断构建缓存
         val commitSeconds = runCatching {
@@ -59,6 +61,13 @@ android {
                 ?: props.getProperty("baseUrl")?.trim()
                 ?: "https://api.dzhz.top/feedback"
             buildConfigField("String", "FEEDBACK_BASE_URL", "\"$fbUrl\"")
+
+            // 第一方匿名遥测（dzhz-server services/telemetry）。地址是公开的只写入口，不是密钥；
+            // 默认指向正式环境，本地联调可用环境变量 TELEMETRY_BASE_URL 覆盖。
+            // 正式版、预览版与 CI 的 Dev 预览包在用户明确同意后才上报；普通本地 debug 不上报。
+            val telemetryUrl = System.getenv("TELEMETRY_BASE_URL")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: "https://api.dzhz.top/telemetry"
+            buildConfigField("String", "TELEMETRY_BASE_URL", "\"$telemetryUrl\"")
 
             // 小游戏全服榜的服务端地址（服务端在独立仓库 Guochaoo/dzhz-server 的 services/leaderboard）。
             //
@@ -236,6 +245,15 @@ androidComponents {
     }
 }
 
+// 大肥鱼用的 Rive 运行时（docs/pidai-rive.md）：so 只带 arm64，32 位系统上她是静态图；压缩存放，省 5 MB 多安装包
+androidComponents.onVariants { variant ->
+    variant.packaging.jniLibs.excludes.addAll(
+        "lib/armeabi-v7a/librive-android.so",
+        "lib/armeabi-v7a/libc++_shared.so",
+    )
+    variant.packaging.jniLibs.useLegacyPackaging.set(true)
+}
+
 // 插件只会把 profile 打进非 debuggable 变体（release），debug 不做 AOT、拿它没用。
 baselineProfile {
     // 每次构建都重新采集会要求构建机常驻真机——本项目的 CI 没有设备，
@@ -340,6 +358,7 @@ dependencies {
     implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.serialization.kotlinx.json)
+    implementation(libs.rive.android)
     testImplementation(libs.junit)
     testImplementation("org.robolectric:robolectric:4.17")
     testImplementation("androidx.compose.ui:ui-test-junit4")

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.community
 
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.fadeOut
@@ -24,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.animation.togetherWith
@@ -120,7 +120,7 @@ fun LikePill(
         Modifier
             .clip(androidx.compose.foundation.shape.CircleShape)
             .background(bg)
-            .combinedClickable(
+            .appCombinedClickable(
                 enabled = enabled || liked,
                 onClick = onToggle,
                 onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLongPress() },
@@ -154,7 +154,7 @@ fun SideLike(
     androidx.compose.foundation.layout.Column(
         modifier
             .clip(RoundedCornerShape(10.dp))
-            .combinedClickable(
+            .appCombinedClickable(
                 enabled = enabled || liked,
                 onClick = onToggle,
                 onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLongPress() },

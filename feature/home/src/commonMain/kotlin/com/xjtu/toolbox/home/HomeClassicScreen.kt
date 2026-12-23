@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,7 +59,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 /**
@@ -162,8 +163,10 @@ fun HomeClassicScreen(
                 .fillMaxSize()
                 .then(if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier)
                 .overScrollVertical()
-                .verticalScroll(scroll)
+                .verticalScroll(scroll),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            Column(Modifier.widthIn(max = WIDE_CONTENT_MAX_WIDTH).fillMaxWidth()) {
             Spacer(Modifier.height(contentTopPadding))
             HomeMastheadSection(host, honored, masthead, collapsible, collapse)
             HomeFrontSection(host, honored, masthead, quick = quick?.let { { it(40.dp, null) } })
@@ -205,6 +208,7 @@ fun HomeClassicScreen(
                 GapNote(note)
             }
             Spacer(Modifier.height(SECTION_GAP + extraBottomPadding + 8.dp))
+            }
         }
         }
         if (topActions != null) HomeSearchLayer(searching, contentTopPadding + BAR_HEIGHT, searchContent)
@@ -222,6 +226,7 @@ fun HomeClassicScreen(
                 searching = searching,
                 alignWithGreeting = masthead,
                 refreshing = host.pullRefreshing,
+                onRefresh = host::onPullRefresh.takeIf { host.canPullRefresh },
             )
         }
     }
@@ -398,7 +403,7 @@ private fun Modifier.opensRow(
         .instantPress(press)
         .clickable(
             interactionSource = press,
-            indication = SinkFeedback(),
+            indication = appSinkFeedback(),
             onClick = {
                 openWhilePressed {
                     // 先登记 Compose 起点：KIT 走独立 Activity 时会被 KitOneTake 清掉，回落时正好用它做放大转场。

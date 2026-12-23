@@ -40,6 +40,18 @@ internal val GROUP_GAP = 20.dp
 /** 第一组与上方头卡之间的间距。 */
 internal val FIRST_GROUP_GAP = 20.dp
 
+/** 宽屏下卡片组并排两列时的列间距。 */
+internal val BOARD_COLUMN_GAP = 24.dp
+
+/** 内容区宽度达到这一档时，卡片组拆成两列并排（macOS 全屏 / 平板横屏）。 */
+internal val WIDE_TWO_COL_MIN_WIDTH = 760.dp
+
+/** 单列首页内容区最大宽度（超过后居中，防止半屏桌面窗口把 1×1 方块拉成巨块）。 */
+internal val SINGLE_COL_MAX_WIDTH = 520.dp
+
+/** 双列宽屏首页内容区最大宽度（两列各约 460dp，单格保持手机级比例）。 */
+internal val WIDE_CONTENT_MAX_WIDTH = 980.dp
+
 /** 自由拖拽模式的边界联动容差（格）：离邻居的边不到这个距离就吸过去。 */
 private const val EDGE_LINK_CELLS = 0.28f
 
@@ -69,15 +81,19 @@ internal data class BoardMetrics(
     val firstGapPx: Float,
     val handlePx: Float,
     val removePx: Float,
+    val columns: Int = 1,
+    val colGapPx: Float = 0f,
 )
 
-internal fun Density.boardMetrics() = BoardMetrics(
+internal fun Density.boardMetrics(columns: Int = 1) = BoardMetrics(
     tileGapPx = HomeTileGap.toPx(),
     groupGapPx = GROUP_GAP.toPx(),
     headerPx = GROUP_HEADER_HEIGHT.toPx(),
     firstGapPx = FIRST_GROUP_GAP.toPx(),
     handlePx = RESIZE_HANDLE_TOUCH.toPx(),
     removePx = REMOVE_TOUCH.toPx(),
+    columns = columns.coerceAtLeast(1),
+    colGapPx = if (columns > 1) BOARD_COLUMN_GAP.toPx() else 0f,
 )
 
 /** 标题为空的组：标题区随编辑态进度展开，几何表按进度折算它们的高度。 */
@@ -128,7 +144,7 @@ internal class EditMotion(on: Boolean) {
     var pinch by mutableFloatStateOf(Float.NaN)
     // 捏合可以捏得比编辑态小得多（进度远大于 1），那一截只给整页缩放用；卡片、压暗最多按略过头算
     val boardProgress: () -> Float = { if (pinch.isNaN()) editAnim.value else pinch }
-    val editProgress: () -> Float = { boardProgress().coerceAtMost(EDIT_PROGRESS_CAP) }
+    val editProgress: () -> Float = { boardProgress().coerceIn(0f, EDIT_PROGRESS_CAP) }
     // 装饰进度（角标、把手、组头按钮、无名组标题区）：不跟手，编辑态一切换就自己走完
     val chromeAnim = Animatable(if (on) 1f else 0f)
     val chromeProgress: () -> Float = { chromeAnim.value }
@@ -142,29 +158,42 @@ internal class EditMotion(on: Boolean) {
     // 松手时就只剩起动画，不再有重活。没捏成就悄悄撤掉
     var armed by mutableStateOf(false)
 
-    /** 捏合松手：[commit] 为真就进编辑态，否则回弹到常规态；松手这一帧整页弹簧就带着手指的速度在走。 */
-    suspend fun settlePinch(commit: Boolean, progress: Float, velocity: Float, editing: HomeEditState, stored: HomeLayout) {
+    /** 捏合松手：[exiting] 为真表示编辑态向外张；[commit] 为真就切换状态，否则弹回原状态。 */
+    suspend fun settlePinch(
+        exiting: Boolean,
+        commit: Boolean,
+        progress: Float,
+        velocity: Float,
+        editing: HomeEditState,
+        stored: HomeLayout,
+        onSaveAndQuit: () -> Unit,
+    ) {
         // 动画值先接到手指松开的位置，再交还给它：中间没有一帧跳变
         editAnim.snapTo(progress)
         pinch = Float.NaN
-        // 回弹的初速度：已经捏过头就从零起步、直接往回弹；没捏满的才带一点手上的速度。
-        // 不然快捏时弹簧会顺着手势再往里冲一大截，松手反而先缩一下再弹回
-        val start = when {
-            !commit -> velocity.coerceIn(-3f, 0f)
-            progress >= 1f -> 0f
-            else -> velocity.coerceIn(0f, 3f)
+        val toEdit = if (exiting) !commit else commit
+        val target = if (toEdit) 1f else 0f
+        // 回弹的初速度：已经越过目标就从零起步、直接往回弹；没拉满的才带一点手上的速度。
+        // 不然快捏/快张时弹簧会顺着手势再往外冲一大截，松手反而先跑过头再弹回
+        val start = if (toEdit) {
+            if (progress >= 1f) 0f else velocity.coerceIn(0f, 3f)
+        } else {
+            if (progress <= 0f) 0f else velocity.coerceIn(-3f, 0f)
         }
         if (commit) {
-            // 编辑态的重组在两指落下时就做完了（见 onArm），这里只是把装饰放出来：
-            // 回弹和装饰同一帧起步，松手这一刻没有重活
-            if (!editing.on) editing.begin(stored)
             pinchSettling[0] = true
-            armed = false
+            if (exiting) {
+                onSaveAndQuit()
+            } else {
+                // 编辑态的重组在两指落下时就做完了（见 onArm），这里只是把装饰放出来：
+                // 回弹和装饰同一帧起步，松手这一刻没有重活
+                if (!editing.on) editing.begin(stored)
+                armed = false
+            }
         }
-        // 回弹按帧步进、每帧最多算 20 毫秒：进编辑态后主线程还会连卡几帧，按真实时间走的
+        // 回弹按帧步进、每帧最多算 20 毫秒：进/出编辑态后主线程还会连卡几帧，按真实时间走的
         // 弹簧会在卡顿里走完大半程，画面一恢复就一步跨到头、再弹回来——看着就是跳一下。
         // 步进的弹簧卡住时原地等，恢复后接着走
-        val target = if (commit) 1f else 0f
         val epoch = ++editSettleEpoch[0]
         val omega = (2 * kotlin.math.PI / PINCH_SETTLE_RESPONSE).toFloat()
         // 从捏得很深的地方弹回来路程长，同样的阻尼会往回冲过头一大截：路远就压稳些
@@ -246,9 +275,13 @@ internal class ScrollAnchor(
      * 编辑态进度每走 1，视口里最靠上那一组的顶边会被上面展开的标题区推下去多少（px）。
      * 进度一动就按它同步补滚动：那一组原地不动，它下面的卡片平滑让位。
      */
-    private fun headerGrowthAboveAnchor(groups: List<HomeGroup>, headerPx: Float): Float {
-        val anchor = groups.minByOrNull { abs(groupTops[it.id] ?: Float.MAX_VALUE) } ?: return 0f
-        return groups.takeWhile { it.id != anchor.id }.count { it.title.isBlank() } * headerPx
+    internal fun headerGrowthAboveAnchor(groups: List<HomeGroup>, metrics: BoardMetrics): Float {
+        val anchor = groups.indices.minByOrNull { abs(groupTops[groups[it].id] ?: Float.MAX_VALUE) } ?: return 0f
+        val column = boardColumn(anchor, metrics.columns)
+        // 另一列的标题展开不影响锚点所在列的高度。
+        return (0 until anchor).count {
+            boardColumn(it, metrics.columns) == column && groups[it].title.isBlank()
+        } * metrics.headerPx
     }
 
     // 滚动补偿里被滚动上限截掉的部分：页面滚在最底下时内容还没长高，上限是旧的，这一下补不满，
@@ -309,6 +342,8 @@ internal class ScrollAnchor(
             firstGapPx = m.firstGapPx,
             headerlessIds = blankTitled(groups),
             headerScale = scale,
+            columns = m.columns,
+            colGapPx = m.colGapPx,
         ).slot(anchor.key)?.top
         val before = topOf(beforeGroups) ?: return 0f
         val after = topOf(visibleGroups) ?: return 0f
@@ -336,11 +371,11 @@ internal class ScrollAnchor(
     }
 
     /** 编辑态切换：装饰弹簧一边走一边按标题区的展开补滚动，整页收拢弹簧同一时刻起步。 */
-    suspend fun animateSwitch(editShown: Boolean, visibleGroups: List<HomeGroup>, headerPx: Float): Unit = coroutineScope {
+    suspend fun animateSwitch(editShown: Boolean, visibleGroups: List<HomeGroup>, metrics: BoardMetrics): Unit = coroutineScope {
         val target = if (editShown) 1f else 0f
         // 从静止出发的给一脚初速度，第一帧就在动
         fun kick(from: Float) = if (from == target) 0f else if (editShown) EDIT_KICK else -EDIT_KICK
-        headerScroll[0] = headerGrowthAboveAnchor(visibleGroups, headerPx)
+        headerScroll[0] = headerGrowthAboveAnchor(visibleGroups, metrics)
         headerScroll[1] = motion.chromeAnim.value.coerceIn(0f, 1f)
         launch {
             // 按帧步进：切换这一刻主线程要是卡了几帧，装饰原地等着、恢复后从头演，不会一步跳到快演完
@@ -410,8 +445,8 @@ internal class CardGroupBoard(
     // 这几个只当状态的初值：参数若与属性同名，类体里所有初始化器（包括下面那些 derivedStateOf）
     // 读到的都会是参数——也就是首页第一次组合时的那一份，之后 sync 进来的新布局一概看不见
     initialLayout: HomeLayout,
+    initialFitGroups: Boolean,
     initialGrid: Boolean,
-    initialVisibleGroups: List<HomeGroup>,
     initialMetrics: BoardMetrics,
     var stored: HomeLayout,
     private var shownRoutes: Set<String>,
@@ -420,28 +455,31 @@ internal class CardGroupBoard(
     val session = HomeDragSession()
     val anchor = ScrollAnchor(scroll, session, motion)
 
-    /** 显示用的布局（编辑态是草稿）。 */
+    /** 已过滤不可用入口的原布局（编辑态是草稿）。手势只能从这份布局起手。 */
     var layout by mutableStateOf(initialLayout)
         private set
+    private var fitGroups by mutableStateOf(initialFitGroups)
+    private val displayLayout by derivedStateOf { if (fitGroups) layout.fitVisibleGroups() else layout }
     var grid by mutableStateOf(initialGrid)
         private set
-    var visibleGroups by mutableStateOf(initialVisibleGroups)
+    var visibleGroups by mutableStateOf(displayLayout.groups.filter(groupVisible))
         private set
     var metrics by mutableStateOf(initialMetrics)
         private set
 
     fun sync(
         layout: HomeLayout,
+        fitGroups: Boolean,
         grid: Boolean,
-        visibleGroups: List<HomeGroup>,
         metrics: BoardMetrics,
         stored: HomeLayout,
         shownRoutes: Set<String>,
         groupVisible: (HomeGroup) -> Boolean,
     ) {
         this.layout = layout
+        this.fitGroups = fitGroups
         this.grid = grid
-        this.visibleGroups = visibleGroups
+        this.visibleGroups = displayLayout.groups.filter(groupVisible)
         this.metrics = metrics
         this.stored = stored
         this.shownRoutes = shownRoutes
@@ -464,8 +502,13 @@ internal class CardGroupBoard(
     /**
      * 落盘。拖拽和编辑都是在**显示用的布局**上算的，那一份滤掉了这一端不显示的卡片（目录里没有、
      * 这个账号打不开的）；直接存它，这些卡片的分组和尺寸就丢了，以后再看得见时只会被补成默认的一张。
+     *
+     * 没有改动就不写：存过盘的布局会当成用户自己摆的，默认布局不再随功能目录更新，也不再补位。
      */
-    fun save(next: HomeLayout) = layoutStore.save(next.keepingHidden(stored, shownRoutes))
+    fun save(next: HomeLayout) {
+        val merged = next.keepingHidden(stored, shownRoutes)
+        if (merged != stored) layoutStore.save(merged)
+    }
 
     /** 改当前布局：编辑态改草稿（点「对勾」才落盘），其余情况直接落盘。 */
     fun update(block: (HomeLayout) -> HomeLayout) {
@@ -505,8 +548,12 @@ internal class CardGroupBoard(
      * 组区几何表：命中与落点的唯一依据。拖拽中按起手快照算，空闲时按当前可见组算。
      */
     val dragGeometry by derivedStateOf {
+        geometryFor(session.baseGroups.ifEmpty { visibleGroups }, if (session.active) extraRows else emptyMap())
+    }
+
+    private fun geometryFor(groups: List<HomeGroup>, extraRows: Map<String, Float> = emptyMap()) =
         buildBoardGeometry(
-            groups = session.baseGroups.ifEmpty { visibleGroups },
+            groups = groups,
             left = 0f,
             top = 0f,
             width = session.boardWidth,
@@ -516,12 +563,13 @@ internal class CardGroupBoard(
             firstGapPx = firstGapPx,
             // 给「已经多开了行」的那几组补上高度，命中区间与渲染才继续相等。
             // 松手后这些行已落进数据、每帧维护循环也停了，再叠一次命中会整体低一行
-            extraRows = if (session.active) extraRows else emptyMap(),
+            extraRows = extraRows,
             // 常规态长按拿起时标题区还在展开：几何表逐帧跟着它，过渡途中落点也准
-            headerlessIds = blankTitled(session.baseGroups.ifEmpty { visibleGroups }),
+            headerlessIds = blankTitled(groups),
             headerScale = chromeProgress().coerceIn(0f, 1f),
+            columns = metrics.columns,
+            colGapPx = metrics.colGapPx,
         )
-    }
 
     /**
      * 手指的**板内坐标** = 页面根局部坐标 − 组区容器左上角。
@@ -595,22 +643,28 @@ internal class CardGroupBoard(
         )
     }
 
-    /** 组排序：目标下标（越过相邻组中线才换序，中线按快照算，所以是静止的、不抖）。 */
+    /** 组排序：目标下标（所在列内越过相邻组中线才换序，中线按快照算，所以是静止的、不抖）。 */
     private val reorderTarget by derivedStateOf {
         if (session.mode != HomeDragMode.GROUP) return@derivedStateOf -1
         val g = dragGeometry
-        val top = g.slots.getOrNull(session.groupIndex)?.top ?: return@derivedStateOf -1
-        val offset = pointerBoard.y - session.groupGrabY - top
-        HomeGridMath.reorderTargetIndex(g.heights(groupGapPx), session.groupIndex, offset)
+        val held = g.slots.getOrNull(session.groupIndex) ?: return@derivedStateOf -1
+        val colSlots = g.columnSlots(held.column)
+        val fromInCol = colSlots.indexOfFirst { it.groupId == held.groupId }
+        if (fromInCol < 0) return@derivedStateOf -1
+        val offset = pointerBoard.y - session.groupGrabY - held.top
+        HomeGridMath.reorderTargetIndex(colSlots.map { it.height + groupGapPx }, fromInCol, offset)
     }
 
-    /** 组排序：其它组各自要让位多少（px）。被拖组自己不在表里——它跟手。 */
+    /** 组排序：同列其它组各自要让位多少（px）。被拖组与其它列不在表里。 */
     val reorderShiftMap by derivedStateOf {
         if (session.mode != HomeDragMode.GROUP || reorderTarget < 0) return@derivedStateOf emptyMap<String, Float>()
         val g = dragGeometry
-        val ids = g.slots.map { it.groupId }
-        HomeGridMath.reorderShifts(g.heights(groupGapPx), session.groupIndex, reorderTarget)
-            .mapKeys { (i, _) -> ids[i] }
+        val held = g.slots.getOrNull(session.groupIndex) ?: return@derivedStateOf emptyMap<String, Float>()
+        val colSlots = g.columnSlots(held.column)
+        val fromInCol = colSlots.indexOfFirst { it.groupId == held.groupId }
+        if (fromInCol < 0) return@derivedStateOf emptyMap<String, Float>()
+        HomeGridMath.reorderShifts(colSlots.map { it.height + groupGapPx }, fromInCol, reorderTarget)
+            .mapKeys { (i, _) -> colSlots[i].groupId }
     }
 
     /**
@@ -627,7 +681,7 @@ internal class CardGroupBoard(
      */
     private val candidateLayout by derivedStateOf {
         val base = session.base
-        val current = layout
+        val current = displayLayout
         when {
             base == null -> current
             session.mode == HomeDragMode.RESIZE -> {
@@ -815,22 +869,11 @@ internal class CardGroupBoard(
         // 落点留在板内坐标里（幽灵画在不滚动的覆盖层上，每帧现换到页面上，见 HomeDragGhost）
         // 拖拽中幽灵块被抬高（GhostDragLift），松手时从「抬起位」落回真实格——吸附动画
         // 的起点要跟拖拽中看到的抬起位一致，否则会瞬间下跳。
-        val destination = if (committed != null) {
-            val placed = committed.locate(id)
-            val settledGroups = committed.groups.filter(groupVisible)
-            val settled = buildBoardGeometry(
-                headerlessIds = blankTitled(settledGroups),
-                headerScale = chromeProgress().coerceIn(0f, 1f),
-                groups = settledGroups,
-                left = 0f,
-                top = 0f,
-                width = session.boardWidth,
-                gapPx = tileGapPx,
-                headerPx = headerPx,
-                groupGapPx = groupGapPx,
-                firstGapPx = firstGapPx,
-            )
-            placed?.let { (g, t) -> settled.cellOrigin(g.id, t.x, t.y) }
+        val destination = if (committed != null || fitGroups) {
+            // 存盘后就是用户摆过的布局，不再补位；没有改动或没落下时仍回到当前展示的位置。
+            val settledLayout = committed?.takeIf { !fitGroups || it != layout } ?: displayLayout
+            val settled = geometryFor(settledLayout.groups.filter(groupVisible))
+            settledLayout.locate(id)?.let { (g, t) -> settled.tileOrigin(g.id, t) }
         } else {
             null
         }
@@ -920,11 +963,13 @@ internal class CardGroupBoard(
         val id = session.groupId ?: return
         // 同 cancelGroupDrop：目标下标与归位补偿都按指针板坐标算，先刷原点
         session.refreshBoardFromCoordinates()
-        val from = session.groupIndex
-        val target = reorderTarget
         val g = dragGeometry
-        val heights = g.heights(groupGapPx)
-        val groupTop = g.slots.getOrNull(from)?.top ?: 0f
+        val held = g.slots.getOrNull(session.groupIndex)
+        val colSlots = held?.let { g.columnSlots(it.column) }.orEmpty()
+        val from = colSlots.indexOfFirst { it.groupId == id }
+        val target = reorderTarget
+        val heights = colSlots.map { it.height + groupGapPx }
+        val groupTop = held?.top ?: 0f
         val liftNow = pointerBoard.y - session.groupGrabY - groupTop
         if (target < 0 || target == from || from !in heights.indices) {
             cancelGroupDrop()
@@ -935,8 +980,8 @@ internal class CardGroupBoard(
         } else {
             -heights.subList(target, from).fold(0f) { a, b -> a + b }
         }
-        // 几何下标是「可见组序列」的；落盘要映射回全量序列（被设置关掉的组原地不动）
-        val order = g.slots.map { it.groupId }
+        // 几何下标是「所在列可见组序列」的；落盘要映射回全量序列（其余列与隐藏组原地不动）
+        val order = colSlots.map { it.groupId }
         reorderSettleId = id
         val epoch = ++reorderEpoch
         scope.launch {
@@ -977,13 +1022,16 @@ internal class CardGroupBoard(
         when (hit) {
             is HomeHit.Tile -> {
                 val tile = layout.tile(hit.tileId) ?: return
-                val tileOrigin = dragGeometry.tileOrigin(hit.groupId, tile) ?: return
+                // 常规态长按不进编辑态。起手时绘制与命中一起切回原布局，抓取偏移也按原格位算，
+                // 否则补位挪过的卡片即使只轻微移动，松手时也会被当作换了位置。
+                val origin = if (fitGroups) {
+                    geometryFor(layout.groups.filter(groupVisible)).tileOrigin(hit.groupId, tile)?.let(session::toViewport)
+                } else {
+                    tileOriginOverride ?: dragGeometry.tileOrigin(hit.groupId, tile)?.let(session::toViewport)
+                } ?: return
                 session.beginTile(
                     layout, ids, tile, hit.groupId,
-                    // 块原点是板内坐标，加 boardOrigin 换成页面坐标——grab 是两者之差，
-                    // 天然与坐标系无关。这版写法在真机上确认过拖拽正确，别再动。
-                    // 常规态长按拿起的那一下给的是卡片当时在屏幕上的位置：进编辑态版面会挪，按它算卡片才不跳
-                    origin = tileOriginOverride ?: session.toViewport(tileOrigin),
+                    origin = origin,
                     startPointer = viewport,
                 )
             }
@@ -1034,7 +1082,7 @@ internal class CardGroupBoard(
         val geometry = dragGeometry
         val mine = geometry.slot(groupId)
         val held = geometry.slots.getOrNull(session.groupIndex)
-        if (session.mode != HomeDragMode.GROUP || mine == null || held == null || held.groupId == groupId) return 0f
+        if (session.mode != HomeDragMode.GROUP || mine == null || held == null || held.groupId == groupId || mine.column != held.column) return 0f
         // 两组边缘之间还隔多远（已经让位的按让位后的位置算）；三个组间距以内开始推，越近越狠
         val heldCenter = pointerBoard.y - session.groupGrabY + held.height / 2f
         val myCenter = mine.top + (reorderShiftMap[groupId] ?: 0f) + mine.height / 2f
@@ -1126,12 +1174,12 @@ internal class CardGroupBoard(
         motion.pinch = progress
     }
 
-    fun onPinchEnd(commit: Boolean, progress: Float, velocity: Float, haptic: HapticFeedback) {
+    fun onPinchEnd(exiting: Boolean, commit: Boolean, progress: Float, velocity: Float, haptic: HapticFeedback) {
         if (commit) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         // 不经调度、当场起步：松手这一帧整页的弹簧就带着手指的速度在走；
-        // 进编辑态也在这一刻，装饰从这里才开始出场
+        // 进/出编辑态也在这一刻，装饰从这里开始出场/收起
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            motion.settlePinch(commit, progress, velocity, editing, stored)
+            motion.settlePinch(exiting, commit, progress, velocity, editing, stored, ::saveAndQuitEdit)
         }
     }
 
@@ -1202,11 +1250,13 @@ internal fun CardGroupBoard.gestureModifier(
         onMove = { viewport -> session.move(viewport) },
         onUp = this::onGestureUp,
         onCancel = this::onGestureCancel,
-    ).pinchInToEdit(
-        enabled = !searching && (!editing.on || motion.armed),
+    ).pinchToToggleEdit(
+        enabled = !searching,
+        editing = editShown,
+        currentProgress = motion.boardProgress,
         onArm = this::armEdit,
         onDisarm = this::disarmEdit,
         onProgress = this::onPinchProgress,
-        onEnd = { commit, progress, velocity -> onPinchEnd(commit, progress, velocity, haptic) },
+        onEnd = { exiting, commit, progress, velocity -> onPinchEnd(exiting, commit, progress, velocity, haptic) },
     )
 }

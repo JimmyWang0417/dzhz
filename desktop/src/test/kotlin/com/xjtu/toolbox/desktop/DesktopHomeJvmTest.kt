@@ -12,6 +12,7 @@ import com.xjtu.toolbox.home.HomeHero
 import com.xjtu.toolbox.home.HomeScheduleStats
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.dataRootOverride
+import com.xjtu.toolbox.platform.keyValueStoreRootOverride
 import com.xjtu.toolbox.platform.wipeSecureStore
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.ExamItem
@@ -209,6 +210,7 @@ class DesktopHomeJvmTest {
 
         // 宫格按「这一端真能打开的路由」筛：打不开的入口**不画**
         val all = HomeCards.groups(AccountType.UNDERGRADUATE, emptyMap())
+        assertTrue(host.fitCardGroups)
         val shown = HomeCards.groups(AccountType.UNDERGRADUATE, emptyMap(), host.openableRouteIds)
         assertTrue(
             all.flatMap { it.rows }.any { it.key == AppRoute.Agent.id },
@@ -276,6 +278,65 @@ class DesktopHomeJvmTest {
         assertTrue(forced.heroBulletins.none { it.id == forcedId }, "推迟之后条上不该还挂着它")
         assertTrue(BulletinStore.sessionSnoozedIds().contains(forcedId), "推迟只记在进程内，不是永久关闭")
         assertFalse(BulletinStore().dismissedIds.contains(forcedId), "「必须升级」不该被一个 ✕ 永久消掉")
+    }
+
+    private fun withBulletinRoot(block: () -> Unit) {
+        val previous = keyValueStoreRootOverride
+        keyValueStoreRootOverride = Files.createTempDirectory("desktop-history").toFile()
+        try {
+            block()
+        } finally {
+            keyValueStoreRootOverride = previous
+        }
+    }
+
+    @Test
+    fun desktopHistoryRequiresVersionNameFallbackForCodeLimitedNotices() = withBulletinRoot {
+        val json = """[
+            {"id":"code","title":"仅内部版本","targetVersionCode":99},
+            {"id":"both","title":"可按版本名判断","targetVersionCode":99,"targetVersion":"999.0.0"}
+        ]"""
+        val host = DesktopBulletins(CoroutineScope(Dispatchers.Unconfined), "1.0.0") {
+            BulletinApi.FetchResult(BulletinRules.parsePayload(json), json)
+        }
+        runBlocking {
+            host.check()
+            assertEquals(listOf("both"), host.history.cached().map { it.id })
+            assertEquals(listOf("both"), host.history.refresh()?.map { it.id })
+            assertEquals(listOf("both"), offlineBulletins().history.cached().map { it.id })
+        }
+    }
+
+    @Test
+    fun desktopNoticeDetailsStayWithinTipsWhileOrdinaryRoutesLeave() {
+        val navigation = DesktopTipsNavigation()
+        val notice = AppRoute.NoticeDetail("archive", title = "已关闭的公告")
+        val destinations = mutableListOf<DesktopTarget>()
+        navigation.open(notice) { destinations += it }
+        assertEquals(notice, navigation.notice)
+        navigation.closeNotice()
+        assertNull(navigation.notice)
+        assertTrue(destinations.isEmpty())
+        navigation.open(AppRoute.Settings) { destinations += it }
+        assertEquals(DesktopTarget.App(AppRoute.Settings), destinations.single())
+    }
+
+    @Test
+    fun historySurvivesOfflineAfterDesktopRefreshAndSourceRemoval() = withBulletinRoot {
+        val id = "history-fixture"
+        val online = DesktopBulletins(CoroutineScope(Dispatchers.Unconfined), FIXTURE_VERSION) {
+            fixtureFetch("info", id, "历史页专属")
+        }
+        runBlocking {
+            assertTrue(online.history.refresh().orEmpty().any { it.id == id })
+            assertTrue(offlineBulletins().history.cached().any { it.id == id })
+            val empty = DesktopBulletins(CoroutineScope(Dispatchers.Unconfined), FIXTURE_VERSION) {
+                BulletinApi.FetchResult(emptyList(), "[]")
+            }
+            empty.check()
+            assertTrue(empty.heroBulletins.isEmpty())
+            assertTrue(offlineBulletins().history.cached().any { it.id == id })
+        }
     }
 
     private companion object {

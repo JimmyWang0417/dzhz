@@ -37,7 +37,7 @@ import com.xjtu.toolbox.shell.ShellTab
 import com.xjtu.toolbox.shell.ShellTabs
 import com.xjtu.toolbox.shell.ShellTarget
 import com.xjtu.toolbox.testing.ComposeTestApplication
-import com.xjtu.toolbox.ui.glass.GLASS_BAR_HEIGHT
+import com.xjtu.toolbox.agent.PERCH_BOX
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -57,7 +57,7 @@ class FloatingPidaiBarTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun tabletPillKeepsTheOrbClickableAndAnchorsTheBubble() {
+    fun tabletPillCarriesPidaiOnTopAndAnchorsTheBubble() {
         val tabs = ShellTabs(listOf("首页", "日程", "学辅", "我的").map { label ->
             ShellTab(label, label, Icons.Default.Home, ShellTarget.Custom(label))
         })
@@ -76,9 +76,9 @@ class FloatingPidaiBarTest {
                         accessory = { form ->
                             assertEquals(ShellBarAccessoryForm.FLOATING, form)
                             Box(
-                                Modifier.size(GLASS_BAR_HEIGHT)
+                                Modifier.size(PERCH_BOX)
                                     .offset { IntOffset(shift, 0) }
-                                    // 和正式代码一样：位置由底栏球的元素锚点报告
+                                    // 和正式代码一样：位置由底栏那只小岱的元素锚点报告
                                     .elementAnchor(stage.barAnchor)
                                     .onGloballyPositioned { fallback = it.boundsInRoot() }
                                     .clickable { taps++ }
@@ -95,17 +95,19 @@ class FloatingPidaiBarTest {
         val lastTab = compose.onNodeWithContentDescription("我的").getUnclippedBoundsInRoot()
         val bubble = compose.onNodeWithText("主动提醒").getUnclippedBoundsInRoot()
 
-        val gap = button.left - lastTab.right
-        assertTrue("小岱球紧邻胶囊", gap in 0.dp..48.dp)
-        assertTrue("小岱球与胶囊同一中线", abs((button.top + button.bottom - lastTab.top - lastTab.bottom).value) <= 4f)
-        assertTrue("气泡对准小岱球", abs((bubble.left + bubble.right - button.left - button.right).value) <= 4f)
+        // 只留胶囊自己的上内边距那点缝；不挡住任何一格
+        val gap = lastTab.top - button.bottom
+        assertTrue("小岱站在胶囊上沿，离最后一格 $gap", gap in 0.dp..16.dp)
+        assertTrue("小岱在胶囊右端以内", button.right <= lastTab.right + 24.dp)
+        assertTrue("气泡在小岱头顶上，不盖住它", bubble.bottom <= button.top + 8.dp)
+        assertTrue("气泡对准小岱", abs((bubble.left + bubble.right - button.left - button.right).value) <= 4f)
         orb.performTouchInput { click(center) }
         compose.runOnIdle { assertEquals(1, taps) }
 
         compose.runOnIdle { shift = 24 }
         val movedButton = orb.getUnclippedBoundsInRoot()
         val movedBubble = compose.onNodeWithText("主动提醒").getUnclippedBoundsInRoot()
-        assertTrue("小岱球的位置确实变化", movedButton.left > button.left)
-        assertTrue("气泡跟随小岱球移动", abs((movedBubble.left + movedBubble.right - movedButton.left - movedButton.right).value) <= 4f)
+        assertTrue("小岱的位置确实变化", movedButton.left > button.left)
+        assertTrue("气泡跟随小岱移动", abs((movedBubble.left + movedBubble.right - movedButton.left - movedButton.right).value) <= 4f)
     }
 }

@@ -85,6 +85,12 @@ fun CustomCourse.toEntity(): CustomCourseEntity = CustomCourseEntity(
 
 @Dao
 interface CustomCourseDao {
+    @Query("SELECT EXISTS(SELECT 1 FROM custom_courses WHERE accountId = :accountId)")
+    suspend fun existsByAccount(accountId: String): Boolean
+
+    @Query("SELECT COUNT(*) FROM custom_courses WHERE accountId = :accountId AND termCode = :termCode")
+    suspend fun countByTerm(accountId: String, termCode: String): Int
+
     @Query("SELECT * FROM custom_courses WHERE accountId = :accountId AND termCode = :termCode ORDER BY dayOfWeek, startSection, startMinuteOfDay")
     suspend fun getByTerm(accountId: String, termCode: String): List<CustomCourseEntity>
 

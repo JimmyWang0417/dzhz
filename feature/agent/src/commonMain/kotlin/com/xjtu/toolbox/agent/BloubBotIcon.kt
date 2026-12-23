@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.agent
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,6 +27,7 @@ import com.xjtu.toolbox.agent.bot.BotEngine
 import com.xjtu.toolbox.agent.bot.BotFrame
 import com.xjtu.toolbox.agent.bot.NOTIF_BLUE
 import com.xjtu.toolbox.agent.bot.cast.CastCharacter
+import com.xjtu.toolbox.agent.bot.cast.RigCast
 import com.xjtu.toolbox.ui.components.LocalPageVisible
 
 /**
@@ -71,9 +73,72 @@ fun BloubBotIcon(
     kickSerial: Int = 0,
     /** 倾听（[PidaiBeat.LISTEN]）时的实时音量 0..1，只在帧循环 / 绘制阶段读。 */
     voiceLevel: () -> Float = { 0f },
+    /** 姿势自己看的方向（踱步看前面、扒在边上看里侧）：没有 [gaze] 和 [glance] 时才用，不算在盯着手指。 */
+    aim: () -> Offset? = { null },
+    /** 踱步走了几步，见 [PidaiMotion.gait]；null = 按时间原地踏步。 */
+    gait: (() -> Float)? = null,
+    /**
+     * 经典小岱的描边与眼睛底色。直接站在页面上（身后没有圆盘）时给纸色：身体和页面分得开，
+     * 眼睛也不会透出后面的文字。null = 不描边，眼睛是真的洞。
+     */
+    outline: Color? = null,
+) {
+    // 骨骼角色：准备好之前、加载失败后、以及缩略图都用它的静态图；这一端画不了就画经典小岱
+    val rig = (cast as? RigCast)?.let { PidaiRigHost.renderers[it.id] }
+    if (rig != null && frozenAt != null) {
+        rig.Still(modifier)
+        return
+    }
+    if (rig != null) {
+        val currentBeat = rememberUpdatedState(beat)
+        val currentGaze = rememberUpdatedState(gaze)
+        val currentGlance = rememberUpdatedState(glance)
+        val currentPokes = rememberUpdatedState(pokeSerial)
+        val currentKicks = rememberUpdatedState(kickSerial)
+        val currentVoice = rememberUpdatedState(voiceLevel)
+        val currentRigAim = rememberUpdatedState(aim)
+        val inputs = remember {
+            PidaiRigInputs(
+                beat = { currentBeat.value },
+                gaze = { currentGaze.value() },
+                glance = { currentGlance.value },
+                pokeSerial = { currentPokes.value },
+                kickSerial = { currentKicks.value },
+                voiceLevel = { currentVoice.value() },
+                aim = { currentRigAim.value() },
+            )
+        }
+        var ready by remember(rig) { mutableStateOf(false) }
+        var failed by remember(rig) { mutableStateOf(false) }
+        Box(modifier) {
+            if (!failed) rig.Render(inputs, Modifier.matchParentSize(), onReady = { ready = true }, onFailed = { failed = true })
+            if (!ready || failed) rig.Still(Modifier.matchParentSize())
+        }
+        return
+    }
+    BuiltinPidaiIcon(beat, ink, modifier, cast.takeIf { it !is RigCast }, shape, frozenAt, gaze, glance, pokeSerial, kickSerial, voiceLevel, aim, gait, outline)
+}
+
+/** 内置角色：经典屁岱或 [CastIcon]。参数含义同 [BloubBotIcon]。 */
+@Composable
+private fun BuiltinPidaiIcon(
+    beat: PidaiBeat,
+    ink: Color,
+    modifier: Modifier,
+    cast: CastCharacter?,
+    shape: DoubleArray?,
+    frozenAt: Double?,
+    gaze: () -> Offset?,
+    glance: PidaiGlance?,
+    pokeSerial: Int,
+    kickSerial: Int,
+    voiceLevel: () -> Float,
+    aim: () -> Offset?,
+    gait: (() -> Float)?,
+    outline: Color?,
 ) {
     if (cast != null) {
-        CastIcon(cast, beat, modifier, frozenAt, gaze, glance, pokeSerial, kickSerial, voiceLevel)
+        CastIcon(cast, beat, modifier, frozenAt, gaze, glance, pokeSerial, kickSerial, voiceLevel, aim, gait)
         return
     }
     // 经典屁岱在听：姿态见 STATE_LISTEN，音量在这里让整只一鼓一鼓
@@ -98,6 +163,8 @@ fun BloubBotIcon(
     val currentBeat by rememberUpdatedState(beat)
     val currentGaze by rememberUpdatedState(gaze)
     val currentGlance by rememberUpdatedState(glance)
+    val currentAim by rememberUpdatedState(aim)
+    val currentGait by rememberUpdatedState(gait)
     // 最近一次瞟眼的时刻，帧循环里读，不需要是 State
     val glanceAt = remember { doubleArrayOf(-10.0) }
     LaunchedEffect(glance?.serial) {
@@ -111,12 +178,14 @@ fun BloubBotIcon(
     fun steer(now: Double): Boolean {
         val target = currentGaze()
             ?: currentGlance?.takeIf { now - glanceAt[0] < GLANCE_SECONDS }?.let { Offset(it.dx, it.dy) }
-        engine.lookAt(yaw = (target?.x ?: 0f) * 28.0, pitch = -(target?.y ?: 0f) * 18.0)
+        val look = target ?: currentAim()
+        engine.gait = currentGait?.invoke()?.toDouble()
+        engine.lookAt(yaw = (look?.x ?: 0f) * 28.0, pitch = -(look?.y ?: 0f) * 18.0)
         return target != null
     }
 
     val stateId = when (beat) {
-        PidaiBeat.REST -> "idle"
+        PidaiBeat.REST, PidaiBeat.DANGLE -> "idle"
         PidaiBeat.IDLE -> "wink"
         PidaiBeat.THINKING -> "orbit"
         PidaiBeat.ALERT -> "notify"
@@ -124,9 +193,15 @@ fun BloubBotIcon(
         PidaiBeat.COMET -> "dizzy"
         PidaiBeat.LISTEN -> "listen"
         PidaiBeat.TRANSCRIBE -> "transcribe"
+        PidaiBeat.WALK -> "walk"
+        PidaiBeat.STRUGGLE -> "struggle"
+        PidaiBeat.PEEK -> "peek"
     }
 
-    var frame by remember { mutableStateOf<BotFrame?>(null) }
+    // 直接站在页面上的那只要和另一只同一帧换手（#952），第一帧就得有画面，不能先画占位的素球
+    var frame by remember {
+        mutableStateOf(if (outline == null) null else engine.apply { setShape(shape, -BotEngine.SHAPE_MORPH) }.sample(0.0))
+    }
 
     if (frozenAt != null) {
         // 冻结缩略图：状态与形状都摆到 0 时刻，再按 [frozenAt] 采一帧。
@@ -152,7 +227,7 @@ fun BloubBotIcon(
                 val t = clock.now()
                 val looking = steer(t)
                 // 看某处、以及看完回正的那半秒要全速跑，眼神才跟得上手指
-                val resting = currentBeat == PidaiBeat.REST && t - clock.stateChangedAt > 0.6 &&
+                val resting = currentBeat.quiet && t - clock.stateChangedAt > 0.6 &&
                     !looking && t - glanceAt[0] > GLANCE_SECONDS + 0.6
                 if (resting) {
                     // 待命：入场形变结束后只剩眨眼 / 漂移，~30fps 足够。用定时器而不是逐帧回调：
@@ -186,12 +261,12 @@ fun BloubBotIcon(
             translate(size.width / 2f, size.height / 2f)
             scale(unitPx, unitPx, pivot = Offset.Zero)
         }) {
-            drawFrame(f, ink)
+            drawFrame(f, ink, outline)
         }
     }
 }
 
-private fun DrawScope.drawFrame(f: BotFrame, ink: Color) {
+private fun DrawScope.drawFrame(f: BotFrame, ink: Color, outline: Color?) {
     fun drawDots() {
         for (d in f.dots) {
             // depth < 0：在身体前面，纯墨色；depth ∈ [0,1]：在身体后面，挖空以后
@@ -226,6 +301,9 @@ private fun DrawScope.drawFrame(f: BotFrame, ink: Color) {
     // 彩带后半段：画在身体之前，被身体遮住
     drawArcs()
 
+    // 描边先画，里面那半圈随后被挖掉，只剩身体外面一圈
+    if (outline != null) drawPath(f.bodyPath, outline, alpha = f.bodyAlpha.toFloat(), style = Stroke(width = OUTLINE_WIDTH))
+
     // 挖空身体轮廓：先把身后的粒子、彩带清掉，腾出一块干净区域，
     // 免得它们透过之后的 alpha 混合渗出到身体边缘。
     drawPath(f.bodyPath, Color.Black, alpha = f.bodyAlpha.toFloat(), blendMode = BlendMode.Clear)
@@ -240,7 +318,8 @@ private fun DrawScope.drawFrame(f: BotFrame, ink: Color) {
         )
         // 眼洞与通知点凹槽：真的挖穿，不再拿背景色回填
         for (eye in f.eyes) {
-            drawPath(eye.path, Color.Black, alpha = eye.alpha.toFloat(), blendMode = BlendMode.Clear)
+            if (outline != null) drawPath(eye.path, outline, alpha = eye.alpha.toFloat())
+            else drawPath(eye.path, Color.Black, alpha = eye.alpha.toFloat(), blendMode = BlendMode.Clear)
         }
         f.notif?.let { n ->
             drawCircle(
@@ -265,6 +344,9 @@ private fun DrawScope.drawFrame(f: BotFrame, ink: Color) {
     // 彩带前半段：最后画，压在身体上
     drawArcs()
 }
+
+/** 描边线宽（引擎单位，球半径 = 100），露在身体外面的是一半。 */
+private const val OUTLINE_WIDTH = 14f
 
 /** 一次瞟眼的方向：横 [dx] 或纵 [dy] 取 ±1（负为左 / 上）；[serial] 变了才算新的一次。 */
 @androidx.compose.runtime.Immutable

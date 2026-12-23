@@ -132,6 +132,17 @@ object AppServices {
                 "校内服务：学校标为校内的服务，在校外自动经 WebVPN 打开",
             )),
         AppService(AppRoute.Agent, "小岱", "校园 AI 助手", ServiceCategory.TOOL, listOf("问小岱", "屁岱", "ai", "助手")),
+        // #1056：独立功能页（不是设置里的一行）——两件并列的事：设为默认打开，以及自动识别剪贴板里的校园链接让小岱冒泡
+        AppService(AppRoute.SchoolLinks, "校园链接", "默认打开，或识别剪贴板里的校园链接", ServiceCategory.TOOL,
+            listOf(
+                "学校链接", "默认打开", "默认打开学校链接", "默认打开校园链接", "学校域名", "域名接管",
+                "打开支持的链接", "剪贴板", "剪贴板识别", "小岱冒泡", "school_links", "domain", "clipboard",
+            ),
+            features = listOf(
+                "默认打开校园链接：查看系统是否已允许本应用打开 xjtu.edu.cn 的校园链接，一键跳到系统设置",
+                "自动识别剪贴板：开启后进入或切回盒子时识别剪贴板里的校园链接（省了协议头的也认）；在主界面小岱冒泡，不在主界面或主界面开着半屏抽屉时底部弹出可点的消息条，都只显示域名，点了直接进内置浏览器；通过系统「默认打开」把链接交给盒子时不会再弹剪贴板提醒；默认关闭，不阻塞启动",
+                "粘贴打开：粘贴或输入 xjtu.edu.cn 的网址，直接交给内置浏览器打开并带上登录态",
+            )),
         AppService(AppRoute.Community, "社区", "提建议、报问题", ServiceCategory.TOOL, listOf("社区讨论", "讨论", "论坛", "交流", "建议", "github")),
         AppService(AppRoute.Feedback, "反馈中心", "报问题、提建议、看回复、参与投票", ServiceCategory.TOOL, listOf("反馈", "建议", "投票", "bug", "issue", "闪退"), showOnHome = false),
 

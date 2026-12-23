@@ -263,6 +263,8 @@ internal data class LibraryActionResult(
     val ok: Boolean,
     /** `:data` 的 `BookResult.message` 原样转发（已是中文短句）。 */
     val message: String,
+    /** 是否已通过回查确认最终状态。 */
+    val verified: Boolean = true,
 )
 
 // ── 写路径的小工具 ─────────────────────────────────────────────────────
@@ -270,7 +272,7 @@ internal data class LibraryActionResult(
 /** 一次写动作的结果 → 信封。 */
 private suspend fun ApplicationCall.respondBookResult(result: BookResult) {
     if (result.success) {
-        return respond(ApiEnvelope.ok(LibraryActionResult(ok = true, message = result.message)))
+        return respond(ApiEnvelope.ok(LibraryActionResult(ok = true, message = result.message, verified = result.verified)))
     }
     // `:data` 的 BookResult 只有 `success` + `message`（业务拒绝与网络故障不分档），所以这里只分一处：
     // 会话失效（那边把话吞进 message 里了）⇒ 401 指路先登录；其余一律 409 + 原文。

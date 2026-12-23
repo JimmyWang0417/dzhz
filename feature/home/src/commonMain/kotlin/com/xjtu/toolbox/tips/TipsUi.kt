@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.tips
 
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,7 +22,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.xjtu.toolbox.bulletin.BulletinHistoryScreen
+import com.xjtu.toolbox.bulletin.BulletinHistorySource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -45,7 +49,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 
 private val PANEL_RADIUS = 18.dp
 
@@ -81,7 +84,7 @@ private fun TipRows(tip: Tip, onRoute: (AppRoute) -> Unit, embedded: HeroRowInk?
         Row(
             Modifier
                 .fillMaxWidth()
-                .clickable(remember { MutableInteractionSource() }, SinkFeedback()) { expanded = !expanded }
+                .clickable(remember { MutableInteractionSource() }, appSinkFeedback()) { expanded = !expanded }
                 .padding(start = edge, end = 8.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -134,13 +137,23 @@ private fun TipAction(text: String, primary: Boolean = true, tone: androidx.comp
         style = if (primary) MiuixTheme.textStyles.body2 else MiuixTheme.textStyles.footnote1,
         fontWeight = if (primary) FontWeight.Bold else FontWeight.Normal,
         color = tone ?: if (primary) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier = Modifier.clickable(remember { MutableInteractionSource() }, SinkFeedback(), onClick = onClick),
+        modifier = Modifier.clickable(remember { MutableInteractionSource() }, appSinkFeedback(), onClick = onClick),
     )
 }
 
 /** 「小贴士与常见问题」：全部小贴士按类分组，顶上是首页开关。 */
 @Composable
-fun TipsScreen(onBack: () -> Unit, onRoute: (AppRoute) -> Unit, openableRouteIds: Set<String>? = null) {
+fun TipsScreen(
+    onBack: () -> Unit,
+    onRoute: (AppRoute) -> Unit,
+    openableRouteIds: Set<String>? = null,
+    history: BulletinHistorySource? = null,
+) {
+    var showingHistory by rememberSaveable { mutableStateOf(false) }
+    if (history != null && showingHistory) {
+        BulletinHistoryScreen(history, onBack = { showingHistory = false }, onRoute)
+        return
+    }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val revision = TipsStore.revision
     val enabled = remember(revision) { TipsStore.enabled }
@@ -165,6 +178,12 @@ fun TipsScreen(onBack: () -> Unit, onRoute: (AppRoute) -> Unit, openableRouteIds
                 )
                 if (dismissed > 0) {
                     ArrowPreference(title = "恢复已关掉的 $dismissed 条", onClick = TipsStore::restore)
+                }
+            }
+            if (history != null) {
+                Spacer(Modifier.height(12.dp))
+                CouiSettingsCard {
+                    ArrowPreference(title = "历史通知", summary = "回看已关闭的站内公告", onClick = { showingHistory = true })
                 }
             }
             TipKind.entries.forEach { kind ->
