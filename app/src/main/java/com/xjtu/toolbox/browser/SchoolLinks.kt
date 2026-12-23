@@ -184,7 +184,7 @@ internal fun browserCookieDomains(domains: List<String>, restrictToSchool: Boole
     return allowed.distinct()
 }
 
-/** 「学校链接」页输入框的解析结果。 */
+/** 「校园链接」页输入框的解析结果。 */
 sealed interface SchoolLinkInput {
     /** 可以交给内置浏览器打开的完整地址。 */
     data class Open(val url: String) : SchoolLinkInput
@@ -194,13 +194,17 @@ sealed interface SchoolLinkInput {
 }
 
 private const val INVALID_URL_MESSAGE = "这不是一个有效的网址，请检查后重试"
-private const val NOT_SCHOOL_MESSAGE = "只支持 xjtu.edu.cn 的学校链接（含子域名）"
+private const val NOT_SCHOOL_MESSAGE = "只支持 xjtu.edu.cn 的校园链接（含子域名）"
+
+/** 开头就是别的带 `://` 的协议（ftp://、xjtu://、file://…）：scheme 在第一段，不能当省了协议的主机名去补 https。 */
+private val OTHER_SCHEME_PREFIX = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://")
 
 /**
- * 解析「学校链接」页输入框里的内容：粘贴的完整网址，或省了 `https://` 的主机名（如 `jwxt.xjtu.edu.cn/`）。
+ * 解析「校园链接」页输入框里的内容：粘贴的完整网址，或省了 `https://` 的主机名（如 `jwxt.xjtu.edu.cn/`）。
  * 只放行 http/https、主机在学校白名单里、不带用户信息的地址（与清单接管的口径一致）；其他一律说明原因，不替用户去搜网页。
  * `http://` 的学校链接同样接受，并统一升级成 `https://` 再打开（#1056：系统选中文字后点「打开」交来的常是 http）。
- * 非 http(s) 的 scheme（ftp、javascript、file…）由 `toHttpUrlOrNull()` 直接拒掉，归到「不是有效网址」。
+ * 非 http(s) 的 scheme：开头的 `://` 协议（ftp、xjtu、file…）直接归到「不是有效网址」；`javascript:` 这类没有 `://`
+ * 的由 `toHttpUrlOrNull()` 拒掉，同样归到「不是有效网址」。
  *
  * 粘贴进来的若是统一认证 / 开放平台的**登录中转页**（`login.xjtu.edu.cn/cas/login?service=…` 这种，微信里
  * 「在默认浏览器打开」传出来的常是它），与实际打开时一样还原成原始校务地址（[unwrapLoginRelay]），
@@ -208,10 +212,17 @@ private const val NOT_SCHOOL_MESSAGE = "只支持 xjtu.edu.cn 的学校链接（
  */
 internal fun parseSchoolLinkInput(raw: String): SchoolLinkInput {
     val text = raw.trim()
-    if (text.isEmpty()) return SchoolLinkInput.Invalid("请先粘贴或输入学校链接")
+    if (text.isEmpty()) return SchoolLinkInput.Invalid("请先粘贴或输入校园链接")
     // 中间带空白说明不是一条链接（粘贴了带标题的分享文本也算），不猜
     if (text.any { it.isWhitespace() }) return SchoolLinkInput.Invalid(INVALID_URL_MESSAGE)
-    val candidate = if (text.contains("://")) text else "https://$text"
+    // 协议头只看开头（RFC 3986 的 scheme 形态）：省了协议的链接，查询串里完全可能带着 `service=https://…`
+    // 这样的 `://`（如 `login.xjtu.edu.cn/cas/login?service=https://…`），不能因为正文中间出现 `://`
+    // 就当成已带协议头；开头是别的带 `://` 的协议（ftp://、xjtu://、file://…）仍归到「不是有效网址」。
+    val candidate = when {
+        text.startsWith("http://", ignoreCase = true) || text.startsWith("https://", ignoreCase = true) -> text
+        OTHER_SCHEME_PREFIX.containsMatchIn(text) -> return SchoolLinkInput.Invalid(INVALID_URL_MESSAGE)
+        else -> "https://$text"
+    }
     val url = candidate.toHttpUrlOrNull() ?: return SchoolLinkInput.Invalid(INVALID_URL_MESSAGE)
     if (url.username.isNotEmpty() || url.password.isNotEmpty()) return SchoolLinkInput.Invalid(INVALID_URL_MESSAGE)
     if (!isSchoolHost(url.host)) return SchoolLinkInput.Invalid(NOT_SCHOOL_MESSAGE)
@@ -298,8 +309,8 @@ data class SchoolLinksCopy(
  * 不再单开「开启后会怎样」卡片。http 升级、手动批准、部分开启等细节留在下方折叠项。
  */
 internal const val SCHOOL_LINKS_EFFECT =
-    "学校链接直接用岱宗盒子打开，带着统一认证登录态，不用再输密码。" +
-        "只对 xjtu.edu.cn 及子域名生效；没开启时仍走原来的浏览器。"
+    "点 xjtu.edu.cn 及子域名的校园链接时，直接用岱宗盒子打开，带着统一认证登录态，不用再输密码。" +
+        "没开启时仍走原来的浏览器。"
 
 /**
  * 「开关打不开，或列表里找不到岱宗盒子？」折叠项的标题与说明。
@@ -320,22 +331,22 @@ internal const val SCHOOL_LINKS_TROUBLESHOOT_BODY =
 internal fun schoolLinksCopy(summary: SchoolLinksSummary): SchoolLinksCopy = when (summary.status) {
     SchoolLinksStatus.ACTIVE -> SchoolLinksCopy(
         title = "已设为默认打开",
-        detail = "现在点 xjtu.edu.cn 的学校链接，系统会交给岱宗盒子打开。",
+        detail = "现在点 xjtu.edu.cn 的校园链接，系统会交给岱宗盒子打开。",
         actionLabel = "查看系统设置",
     )
     SchoolLinksStatus.PARTIAL -> SchoolLinksCopy(
         title = "已部分开启（${summary.approvedHosts}/${summary.totalHosts}）",
-        detail = "部分学校链接已经交给岱宗盒子，还有一部分没生效。",
+        detail = "部分校园链接已经交给岱宗盒子，还有一部分没生效。",
         actionLabel = "去系统设置开启全部",
     )
     SchoolLinksStatus.INACTIVE -> SchoolLinksCopy(
         title = "还没开启",
-        detail = "系统目前不会把学校链接交给岱宗盒子。",
+        detail = "系统目前不会把校园链接交给岱宗盒子。",
         actionLabel = "去系统设置开启",
     )
     SchoolLinksStatus.UNKNOWN -> SchoolLinksCopy(
         title = "读不到系统授权状态",
-        detail = "可以到系统设置的「打开支持的链接」里查看，或直接在下面粘贴学校链接打开。",
+        detail = "可以到系统设置的「打开支持的链接」里查看，或直接在下面粘贴校园链接打开。",
         actionLabel = "去系统设置查看",
     )
 }

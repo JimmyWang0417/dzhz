@@ -65,6 +65,7 @@ import androidx.compose.foundation.shape.CircleShape
 import com.xjtu.toolbox.nav.ZoomOrigin
 import com.xjtu.toolbox.nav.rememberZoomOrigin
 import com.xjtu.toolbox.ui.overlay.CoverWhile
+import com.xjtu.toolbox.ui.overlay.OpenDrawers
 import com.xjtu.toolbox.ui.overlay.anchorCompanion
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -261,9 +262,12 @@ internal fun MainScreen(
     val pidaiStage = LocalPidaiStage.current
     LaunchedEffect(Unit) { snapshotFlow { tabs.selectedId }.collect { pidaiStage.hover = false } }
 
-    // 在小岱页（大半屏也算）时不自动冒泡（会遮输入框）
+    // 在小岱页（大半屏也算）、或任意半屏抽屉盖着底栏时不自动冒泡（会遮输入框 / 被抽屉盖住看不见）。
+    // 只拦「还没冒出来的」主动提醒；已经冒出来的剪贴板气泡由 ClipboardLinkWatcher 在抽屉开着时换成底部消息条。
     LaunchedEffect(bar) {
-        snapshotFlow { selectedTab() == BottomTab.PIDAI || pidaiStage.hover }.collect { ProactiveBubbleHost.autoSuppressed = it }
+        snapshotFlow {
+            selectedTab() == BottomTab.PIDAI || pidaiStage.hover || OpenDrawers.anyOpen
+        }.collect { ProactiveBubbleHost.autoSuppressed = it }
     }
 
     // 只有手动点 tab 才震动，程序切 tab 不震
@@ -1439,4 +1443,3 @@ internal fun PasswordInvalidatedDialog(
         }
     }
 }
-

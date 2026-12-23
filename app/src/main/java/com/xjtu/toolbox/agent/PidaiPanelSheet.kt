@@ -34,6 +34,7 @@ import com.xjtu.toolbox.ui.components.PidaiComposer
 import com.xjtu.toolbox.ui.components.PidaiPanel
 import com.xjtu.toolbox.ui.components.PidaiPanelScope
 import com.xjtu.toolbox.ui.components.TextLink
+import com.xjtu.toolbox.ui.components.reportBottomDock
 
 /**
  * 大半屏里先出来的「这一页的面板」：上面是页面登记的面板正文，底下常驻一条转进对话的输入框。
@@ -79,6 +80,8 @@ internal fun PidaiPanelSheet(
         Column(
             Modifier
                 .fillMaxWidth()
+                // 面板底部的输入栏同样会让剪贴板消息条压住：把顶边报给 BottomDock，消息条抬到它上方（审核 #1131）
+                .reportBottomDock()
                 .imePadding()
                 .navigationBarsPadding()
                 .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),

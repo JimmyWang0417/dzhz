@@ -1,10 +1,10 @@
 package com.xjtu.toolbox.browser
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.expandVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Language
@@ -36,6 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -54,22 +57,40 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
+/** 「自动识别剪贴板」卡片的主说明：效果 + 不阻塞启动。 */
+internal const val CLIPBOARD_LINK_EFFECT =
+    "进入盒子或切回盒子时，自动看看剪贴板里有没有校园链接，不拖慢启动。" +
+        "发现有，主界面小岱会冒个泡；不在主界面或主界面开着半屏抽屉时，底部会弹一条消息条，点它直接用内置浏览器打开，带着统一认证登录态。" +
+        "通过系统「默认打开」把链接交给盒子时不会再弹剪贴板提醒。"
+
+/** 开关打开时的状态说明。 */
+internal const val CLIPBOARD_LINK_EFFECT_ON =
+    "已开启 · 只在盒子处于前台时读取，每次复制只提醒一次（重新复制同一条会再提醒），内容不会上传。"
+
+/** 开关关闭时的状态说明（默认关）。 */
+internal const val CLIPBOARD_LINK_EFFECT_OFF =
+    "未开启 · 打开后才会读取剪贴板。"
+
 /**
- * 「学校链接」（#1056）独立功能页：不是设置页里的一行。
+ * 「校园链接」（#1056）独立功能页：不是设置页里的一行。
  *
- * 顶部一个输入框：粘贴或输入学校链接直接交给内置浏览器打开（辅助入口）；
- * 下面一张状态卡：当前系统授权状态、效果说明、去系统设置开启的按钮；
- * 开启步骤、各厂商入口差异、「开关打不开」的排查都收在这张卡里，默认折叠，不再各占一张卡。
+ * 从上到下：
+ * 1. 顶部「粘贴链接，直接打开」——一个输入框，粘贴 / 输入校园链接直接交给内置浏览器（辅助入口）；
+ * 2. 「默认打开校园链接」——系统「打开支持的链接」的授权状态、效果说明、去系统设置；开启步骤与厂商差异折叠在卡内；
+ * 3. 「自动识别剪贴板」——回到盒子时看一眼剪贴板，有校园链接就让小岱冒泡，点气泡直接进内置浏览器。
  * 不做首启强引导——用户自己打开这一页才会看到这些。
  *
- * @param onOpen 把校验通过的学校网址交给导航层（会以 `Browser(url, external = true)` 打开）
+ * @param onOpen 把校验通过的校园网址交给导航层（会以 `Browser(url, external = true)` 打开）
  * @param stateReader 读系统授权状态；默认问 `DomainVerificationManager`，单测可注入
  * @param settingsOpener 跳系统设置；默认走 [openAppLinksSettings] 的回退链，单测可注入
+ * @param clipboardEnabled 剪贴板识别开关当前值；默认读 [ClipboardSchoolLink.enabled]（默认关）
+ * @param onClipboardEnabledChange 拨动开关；默认写进 [ClipboardSchoolLink]，单测可注入
  */
 @Composable
 fun SchoolLinksScreen(
@@ -77,8 +98,13 @@ fun SchoolLinksScreen(
     onOpen: (String) -> Unit,
     stateReader: (android.content.Context) -> SchoolLinksSummary = ::readSchoolLinksSummary,
     settingsOpener: (android.content.Context) -> Boolean = { openAppLinksSettings(it) },
+    clipboardEnabled: Boolean = ClipboardSchoolLink.enabled,
+    onClipboardEnabledChange: ((Boolean) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val changeClipboard: (Boolean) -> Unit = onClipboardEnabledChange ?: { value ->
+        ClipboardSchoolLink.setEnabled(context, value)
+    }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     var input by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -97,7 +123,7 @@ fun SchoolLinksScreen(
                 val fresh = stateReader(context)
                 summary = fresh
                 if (fresh.status != SchoolLinksStatus.ACTIVE) {
-                    showBriefMessage("已用内置浏览器打开。想让学校链接以后默认进这里：在本页点「去系统设置开启」")
+                    showBriefMessage("已用内置浏览器打开。想让校园链接以后默认进这里：在本页点「去系统设置开启」")
                 }
                 onOpen(parsed.url)
             }
@@ -105,7 +131,7 @@ fun SchoolLinksScreen(
     }
 
     PageScaffold(
-        title = "学校链接",
+        title = "校园链接",
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
@@ -133,9 +159,13 @@ fun SchoolLinksScreen(
                     },
                     onSubmit = { submit() },
                 )
-                StatusCard(
+                DefaultOpenCard(
                     summary = summary,
                     onOpenSettings = { settingsOpener(context) },
+                )
+                ClipboardCard(
+                    enabled = clipboardEnabled,
+                    onEnabledChange = changeClipboard,
                 )
             }
             Spacer(Modifier.height(24.dp))
@@ -143,84 +173,14 @@ fun SchoolLinksScreen(
     }
 }
 
-/** 顶部输入框：粘贴 / 输入学校链接，直接打开。 */
-@Composable
-private fun OpenLinkCard(
-    input: String,
-    onInputChange: (String) -> Unit,
-    error: String?,
-    onClear: () -> Unit,
-    onSubmit: () -> Unit,
-) {
-    Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 14.dp) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Default.Language,
-                    contentDescription = null,
-                    tint = MiuixTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "粘贴链接，直接打开",
-                    style = MiuixTheme.textStyles.subtitle,
-                    fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "粘贴或输入 xjtu.edu.cn 的网址，直接用内置浏览器打开。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-            Spacer(Modifier.height(12.dp))
-            TextField(
-                value = input,
-                onValueChange = onInputChange,
-                label = "学校链接（如 jwxt.xjtu.edu.cn）",
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { onSubmit() }),
-                trailingIcon = if (input.isNotEmpty()) {
-                    {
-                        IconButton(onClick = onClear, modifier = Modifier.padding(end = 8.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "清空输入")
-                        }
-                    }
-                } else null,
-            )
-            if (error != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    error,
-                    color = MiuixTheme.colorScheme.error,
-                    style = MiuixTheme.textStyles.footnote1,
-                    modifier = Modifier.padding(start = 4.dp),
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            Button(
-                onClick = onSubmit,
-                colors = ButtonDefaults.buttonColorsPrimary(),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("打开链接", color = MiuixTheme.colorScheme.onPrimary)
-            }
-        }
-    }
-}
-
 /**
- * 当前授权状态 + 效果说明 + 去系统设置，以及收在同一张卡里的折叠说明。
+ * 「默认打开校园链接」卡：系统授权状态 + 效果说明 + 去系统设置，以及收在同一张卡里的折叠说明。
  *
  * 用户一眼必须知道的（现在是什么状态、开启后有什么效果、去哪儿开）常显；
  * 开启步骤、厂商差异、开关打不开的排查默认折叠——需要的人自己点开，不把整页堆满字。
  */
 @Composable
-private fun StatusCard(
+private fun DefaultOpenCard(
     summary: SchoolLinksSummary,
     onOpenSettings: () -> Unit,
 ) {
@@ -235,36 +195,46 @@ private fun StatusCard(
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    if (active) Icons.Default.CheckCircle else Icons.Default.Warning,
+                    Icons.Default.Language,
                     contentDescription = null,
-                    tint = tone.foreground,
-                    modifier = Modifier.size(22.dp),
+                    tint = MiuixTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "当前状态",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    "默认打开校园链接",
+                    style = MiuixTheme.textStyles.subtitle,
+                    fontWeight = FontWeight.Bold,
+                    color = MiuixTheme.colorScheme.onSurface,
                 )
             }
             Spacer(Modifier.height(6.dp))
+            // 只讲默认打开这一件事；剪贴板识别在下一张卡里，两者互不依赖
             Text(
-                copy.title,
-                style = MiuixTheme.textStyles.subtitle,
-                fontWeight = FontWeight.Bold,
-                color = MiuixTheme.colorScheme.onSurface,
+                SCHOOL_LINKS_EFFECT,
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (active) Icons.Default.CheckCircle else Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = tone.foreground,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    copy.title,
+                    style = MiuixTheme.textStyles.subtitle,
+                    fontWeight = FontWeight.Bold,
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+            }
             Spacer(Modifier.height(4.dp))
             Text(
                 copy.detail,
                 style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-            Spacer(Modifier.height(10.dp))
-            // 功能效果直接写在卡里，不再单开「开启后会怎样」卡片
-            Text(
-                SCHOOL_LINKS_EFFECT,
-                style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(12.dp))
@@ -275,8 +245,6 @@ private fun StatusCard(
             ) {
                 Text(copy.actionLabel, color = MiuixTheme.colorScheme.onPrimary)
             }
-            Spacer(Modifier.height(4.dp))
-            HorizontalDivider(color = divider)
             CollapsedSection(title = "怎么开启", expanded = stepsOpen, onToggle = { stepsOpen = !stepsOpen }) {
                 StepLine("1", "点上面的按钮进入系统设置。")
                 StepLine("2", "打开「打开支持的链接」（有的系统叫「默认打开」）。")
@@ -312,6 +280,129 @@ private fun StatusCard(
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
+            }
+        }
+    }
+}
+
+/**
+ * 「自动识别剪贴板」卡：和默认打开并列的另一件事，不依赖系统授权，有自己的开关（默认关）。
+ * 开关在标题行右侧，整张卡只讲剪贴板识别，不和默认打开的授权状态混在一起。
+ */
+@Composable
+private fun ClipboardCard(
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 14.dp) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Default.ContentPaste,
+                    contentDescription = null,
+                    tint = MiuixTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "自动识别剪贴板",
+                    style = MiuixTheme.textStyles.subtitle,
+                    fontWeight = FontWeight.Bold,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = onEnabledChange,
+                    modifier = Modifier.semantics { contentDescription = "自动识别剪贴板" },
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                CLIPBOARD_LINK_EFFECT,
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                if (enabled) CLIPBOARD_LINK_EFFECT_ON else CLIPBOARD_LINK_EFFECT_OFF,
+                style = MiuixTheme.textStyles.footnote1,
+                color = if (enabled) {
+                    SemanticColors.current.success.foreground
+                } else {
+                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                },
+            )
+        }
+    }
+}
+
+/** 顶部入口：粘贴 / 输入校园链接，直接打开。 */
+@Composable
+private fun OpenLinkCard(
+    input: String,
+    onInputChange: (String) -> Unit,
+    error: String?,
+    onClear: () -> Unit,
+    onSubmit: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 14.dp) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Default.Language,
+                    contentDescription = null,
+                    tint = MiuixTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "粘贴链接，直接打开",
+                    style = MiuixTheme.textStyles.subtitle,
+                    fontWeight = FontWeight.Bold,
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "粘贴或输入 xjtu.edu.cn 的校园链接，直接用内置浏览器打开。",
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.height(12.dp))
+            TextField(
+                value = input,
+                onValueChange = onInputChange,
+                label = "校园链接（如 jwxt.xjtu.edu.cn）",
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { onSubmit() }),
+                trailingIcon = if (input.isNotEmpty()) {
+                    {
+                        IconButton(onClick = onClear, modifier = Modifier.padding(end = 8.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "清空输入")
+                        }
+                    }
+                } else null,
+            )
+            if (error != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    error,
+                    color = MiuixTheme.colorScheme.error,
+                    style = MiuixTheme.textStyles.footnote1,
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Button(
+                onClick = onSubmit,
+                colors = ButtonDefaults.buttonColorsPrimary(),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("打开链接", color = MiuixTheme.colorScheme.onPrimary)
             }
         }
     }

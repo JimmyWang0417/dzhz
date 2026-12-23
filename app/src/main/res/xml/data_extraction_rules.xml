@@ -30,6 +30,9 @@
         <exclude domain="sharedpref" path="crash_reporter*"/>
         <exclude domain="sharedpref" path="feedback*"/>
         <exclude domain="sharedpref" path="telemetry*"/>
+        <!-- 剪贴板校园链接：存的是上一次提醒过的目标地址（可能带路径 / 参数）与开关，
+             页面承诺「只在本机」，既不跟云备份也不跟换机迁移走 -->
+        <exclude domain="sharedpref" path="school_link_clipboard.xml"/>
     </cloud-backup>
     <device-transfer>
         <exclude domain="database" path="."/>
@@ -58,5 +61,6 @@
         <exclude domain="sharedpref" path="crash_reporter*"/>
         <exclude domain="sharedpref" path="feedback*"/>
         <exclude domain="sharedpref" path="telemetry*"/>
+        <exclude domain="sharedpref" path="school_link_clipboard.xml"/>
     </device-transfer>
 </data-extraction-rules>

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import com.xjtu.toolbox.ui.components.reportBottomDock
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -135,6 +136,8 @@ internal fun AgentComposer(
     Column(
         Modifier
             .fillMaxWidth()
+            // 输入栏的顶边报给 BottomDock：剪贴板消息条按它往上抬，不压住输入框与发送键（审核 #1131）
+            .reportBottomDock()
             .windowInsetsPadding(bottomInsets)
             // 悬浮底栏的 reserve 本来就按上限留了空隙，下边再加 8dp 输入框就悬得偏高
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (bottomReserve > 0.dp) 0.dp else 8.dp),
@@ -358,6 +361,7 @@ internal fun PushLogFooter(bottomReserve: Dp, onNewChat: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
+            .reportBottomDock()
             .windowInsetsPadding(resting)
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (bottomReserve > 0.dp) 0.dp else 8.dp)
             .clip(RoundedCornerShape(24.dp))

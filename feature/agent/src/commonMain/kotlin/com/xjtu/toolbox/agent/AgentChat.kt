@@ -7,6 +7,7 @@ import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
+import com.xjtu.toolbox.ui.components.reportBottomDock
 import com.xjtu.toolbox.ui.glass.LocalGlassStyle
 import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
 import androidx.compose.ui.draw.shadow
@@ -399,6 +400,9 @@ internal fun ChatPanel(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                // 底部输入区会挡住浮在上面的提示（剪贴板校园链接的消息条）：把顶边报给 BottomDock，
+                // 消息条按同一窗口里最高的输入栏抬到它上方（审核 #1131）
+                .reportBottomDock()
                 .onSizeChanged { composerHeightPx = it.height }
                 .then(if (glass) Modifier else Modifier.background(MiuixTheme.colorScheme.surface))
         ) {
