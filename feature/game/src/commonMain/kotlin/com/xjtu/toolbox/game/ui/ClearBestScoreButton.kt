@@ -60,16 +60,16 @@ internal fun ClearBestScoreButton(
     record: LocalGameRecord,
     reset: BestScoreReset,
     enabled: Boolean = true,
+    button: @Composable (enabled: Boolean, onClick: () -> Unit) -> Unit = { canClear, onClick ->
+        CouiToolbarActionButton(enabled = canClear, onClick = onClick) {
+            Icon(Icons.Default.DeleteOutline, contentDescription = "清除最高分")
+        }
+    },
     onScoreChanged: () -> Unit,
 ) {
     var confirming by remember { mutableStateOf(false) }
     val hasRecord = remember(record, GameStore.version) { GameStore.hasRecord(record) }
-    CouiToolbarActionButton(
-        enabled = enabled && hasRecord && !reset.undoAvailable,
-        onClick = { confirming = true },
-    ) {
-        Icon(Icons.Default.DeleteOutline, contentDescription = "清除最高分")
-    }
+    button(enabled && hasRecord && !reset.undoAvailable) { confirming = true }
     if (confirming) {
         val scope = if (record == LocalGameRecord.BLOCKS) "所有玩法的" else ""
         ConfirmGameRecordClear(
