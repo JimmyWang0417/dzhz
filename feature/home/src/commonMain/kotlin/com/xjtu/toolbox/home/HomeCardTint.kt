@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.skin.AppSkins
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -98,12 +99,31 @@ private val VIVID_PALETTE: Map<String, VividPair> = mapOf(
 
 /** 卡片着色与水印用色。内置路由取色板；插件声明的颜色原样保留（深色下提亮）。 */
 internal fun homeCardVividColor(key: String, fallback: Color, dark: Boolean): Color {
+    skinTileColor(key, dark)?.let { return it }
     val preset = VIVID_PALETTE[key] ?: return if (dark) lerp(fallback, Color.White, 0.22f) else fallback
     return if (dark) preset.dark else preset.light
 }
 
+/** 主题只给五类颜色：同一类功能一个色，整页不再是三十多种颜色。插件不在目录里，保留它自己声明的。 */
+private fun skinTileColor(key: String, dark: Boolean): Color? {
+    val tiles = AppSkins.current?.tiles ?: return null
+    val category = CATEGORY_OF[key] ?: return null
+    return (if (dark) tiles.dark else tiles.light).getOrNull(
+        when (category) {
+            ServiceCategory.CLASS -> 0
+            ServiceCategory.STUDY -> 1
+            ServiceCategory.LIFE -> 2
+            ServiceCategory.TOOL -> 3
+            ServiceCategory.PLAY -> 4
+        },
+    )
+}
+
+private val CATEGORY_OF: Map<String, ServiceCategory> by lazy { AppServices.all.associate { it.route.id to it.category } }
+
 /** 卡片内小标题用色：浅色下取更深一档保对比。 */
 internal fun homeCardLabelColor(key: String, fallback: Color, dark: Boolean): Color {
+    skinTileColor(key, dark)?.let { return it }
     val preset = VIVID_PALETTE[key] ?: return if (dark) lerp(fallback, Color.White, 0.30f) else fallback
     return if (dark) preset.dark else preset.labelLight
 }
@@ -131,11 +151,21 @@ internal fun HomeCardTintOverlay(
 ) {
     val spec = homeCardTintSpec(dark = dark, glass = glass)
     val painter = rememberVectorPainter(icon)
+    // 主题的图标是完整的线条画：整枚露出来、不铺同色渐变
+    val skinned = AppSkins.current?.tiles != null
     val clipModifier = if (useSquircle) Modifier.squircleClip(cornerRadius) else Modifier.clip(RoundedCornerShape(cornerRadius))
     Spacer(
         modifier = modifier
             .then(clipModifier)
             .drawBehind {
+                if (skinned) {
+                    val side = (homeCardWatermarkSizeDp(size.width / density, size.height / density) * 0.8f).coerceIn(24f, 46f).dp.toPx()
+                    val edge = 9.dp.toPx()
+                    translate(left = size.width - side - edge, top = size.height - side - edge) {
+                        with(painter) { draw(size = Size(side, side), alpha = 0.92f, colorFilter = ColorFilter.tint(color)) }
+                    }
+                    return@drawBehind
+                }
                 if (spec.tintBottomAlpha > 0f) {
                     val top = if (spec.multiply) lerp(Color.White, color, spec.tintTopAlpha) else color.copy(alpha = spec.tintTopAlpha)
                     val bottom = if (spec.multiply) lerp(Color.White, color, spec.tintBottomAlpha) else color.copy(alpha = spec.tintBottomAlpha)

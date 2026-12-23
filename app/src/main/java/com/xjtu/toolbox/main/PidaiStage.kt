@@ -828,13 +828,21 @@ private fun FloatingOrb(
                         val down = awaitFirstDown(requireUnconsumed = false)
                         hold = down.position
                         finger = inWindow(down.position)
-                        // 走过一小段才算拎起；拎起后手指和身上那一点重新对齐，不留起步的那段差
+                        // 走过一小段才算拎起；拎起后身子很快滑过去，让中心对准手指
                         val start = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
                         com.xjtu.toolbox.agent.PidaiTouch.orbHeld = true
                         tracker.resetTracking()
                         flight[0]?.cancel()
                         swinging[0]?.cancel()
-                        swinging[0] = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { motion.grab(hold.y / size.height) }
+                        swinging[0] = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { motion.grab(0.5f) }
+                        val touched = hold
+                        val middle = Offset(size.width / 2f, size.height / 2f)
+                        val centering = scope.launch {
+                            androidx.compose.animation.core.animate(0f, 1f, animationSpec = tween(130)) { k, _ ->
+                                hold = touched + (middle - touched) * k
+                                if (carried != null) carried = finger - hold - Offset(insetLeft.toFloat(), insetTop.toFloat())
+                            }
+                        }
                         scope.launch { leap.animateTo(0f, tween(120)) }
                         scope.launch { hang.animateTo(0f, tween(120)) }
                         var dropped = false
@@ -845,6 +853,7 @@ private fun FloatingOrb(
                                 carry(change)
                             }.also { dropped = true }
                         } finally {
+                            centering.cancel()
                             com.xjtu.toolbox.agent.PidaiTouch.orbHeld = false
                             // 拖到一半窗口变了，这段手势作废：放手，按新的大小摆
                             if (!dropped) {

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ui.components
 
+import com.xjtu.toolbox.ui.skin.LocalSkinTone
+import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.ui.input.appSinkFeedback
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -40,13 +42,15 @@ fun AppFilterChip(
     trailingIcon: @Composable (() -> Unit)? = null,
 ) {
     val cs = MiuixTheme.colorScheme
-    val bgColor by animateColorAsState(if (selected) cs.primary else cs.onSurface.copy(alpha = 0.06f), tween(180), label = "chipBg")
-    val textColor by animateColorAsState(if (selected) cs.onPrimary else cs.onSurfaceVariantActions, tween(180), label = "chipFg")
+    val tone = LocalSkinTone.current
+    val radius = AppSkins.current?.card?.chipRadius ?: 16.dp
+    val bgColor by animateColorAsState(if (selected) tone?.accent ?: cs.primary else tone?.card ?: cs.onSurface.copy(alpha = 0.06f), tween(180), label = "chipBg")
+    val textColor by animateColorAsState(if (selected) tone?.onAccent ?: cs.onPrimary else cs.onSurfaceVariantActions, tween(180), label = "chipFg")
 
     Box(
         modifier = modifier
             .height(32.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(radius))
             .background(bgColor)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },

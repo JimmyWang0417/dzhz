@@ -29,12 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
@@ -65,25 +61,19 @@ internal fun bulletinLevelLabel(level: BulletinLevel) = when (level) {
 
 private val NOTICE_PANEL_RADIUS = 18.dp
 
-/** 通知、小贴士嵌进首页头卡当一行时用的颜色（跟头卡的字色走）。 */
-class HeroRowInk(val ink: Color, val muted: Color, val rule: Color)
-
-/**
- * [embedded] 非 null = 嵌在头卡里：不画自己的卡面，颜色跟头卡，默认收起只占一行。
- */
+/** 公告堆叠条：一张卡里逐条列，默认展开第一条。 */
 @Composable
 fun BulletinNoticePanel(
     bulletins: List<Bulletin>,
     onTap: (Bulletin) -> Unit,
     onDetail: (Bulletin, SeamlessCardSource?) -> Unit,
     onDismiss: (Bulletin) -> Unit,
-    embedded: HeroRowInk? = null,
 ) {
     if (bulletins.isEmpty()) return
-    var expandedId by remember { mutableStateOf(if (embedded != null) null else bulletins.first().id) }
-    val titleColor = embedded?.ink ?: MiuixTheme.colorScheme.onSurface
-    val mutedColor = embedded?.muted ?: MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val edge = if (embedded != null) 18.dp else 14.dp
+    var expandedId by remember { mutableStateOf<String?>(bulletins.first().id) }
+    val titleColor = MiuixTheme.colorScheme.onSurface
+    val mutedColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val edge = 14.dp
     LaunchedEffect(bulletins.map { it.id }) {
         if (expandedId != null && bulletins.none { it.id == expandedId }) {
             expandedId = bulletins.first().id
@@ -99,12 +89,10 @@ fun BulletinNoticePanel(
                 if (index > 0) {
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = edge),
-                        color = embedded?.rule ?: MiuixTheme.colorScheme.outline.copy(alpha = 0.18f),
+                        color = MiuixTheme.colorScheme.outline.copy(alpha = 0.18f),
                     )
                 }
-                val dot = bulletinAccent(bulletin.level)
-                // 头卡是深色花底，级别色压上去看不清：圆点留级别色，字用头卡的字色
-                val accent = embedded?.ink ?: dot
+                val accent = bulletinAccent(bulletin.level)
                 val expanded = expandedId == bulletin.id
                 // 返回转场的源元素快照：缩回时画在原位，和卡面同一套内容与底色。
                 val snapshot: @Composable (Modifier) -> Unit = { m -> NoticePanelSnapshot(bulletin, m) }
@@ -126,7 +114,7 @@ fun BulletinNoticePanel(
                             Modifier
                                 .size(8.dp)
                                 .clip(CircleShape)
-                                .background(dot),
+                                .background(accent),
                         )
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
@@ -265,17 +253,13 @@ fun BulletinNoticePanel(
             }
         }
     }
-    if (embedded != null) {
-        Box(Modifier.fillMaxWidth().then(origin.modifier)) { rows() }
-    } else {
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(origin.modifier),
-            cornerRadius = NOTICE_PANEL_RADIUS,
-            colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(color = AppCardColor),
-        ) { rows() }
-    }
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(origin.modifier),
+        cornerRadius = NOTICE_PANEL_RADIUS,
+        colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(color = AppCardColor),
+    ) { rows() }
 }
 
 @Composable

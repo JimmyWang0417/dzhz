@@ -46,12 +46,12 @@ class PidaiMotionTest {
     }
 
     @Test
-    fun `歪着身子晃停时不跳`() = runBlocking {
+    fun `歪着身子弹停时不跳`() = runBlocking {
         val motion = PidaiMotion()
         val scope = CoroutineScope(Dispatchers.Unconfined + clock)
         scope.launch { motion.grab() }
         frames(1)
-        motion.drag(Offset(20f, 0f))
+        motion.drag(Offset(20f, 14f))
         frames(2)
         motion.release()
         // 脚底中心在图层里的位置，由支点、旋转、位移算出来；头顶同理
@@ -104,18 +104,18 @@ class PidaiMotionTest {
     }
 
     @Test
-    fun `匀速拖着垂直，急停才甩，停稳了垂着不动也不蹬`() {
+    fun `左右怎么拖身子都不转，停稳了垂着也不蹬`() {
         val motion = PidaiMotion()
         CoroutineScope(Dispatchers.Unconfined + clock).launch { motion.grab() }
         fun tilt() = Layer(Size(100f, 100f)).also { with(motion) { it.pose(1f, 100f) } }.rotationZ
         frames(1)
         assertEquals(PidaiBeat.STRUGGLE, motion.stance)
-        repeat(200) { motion.drag(Offset(8f, 0f)); frames(1) }
-        assertEquals("匀速走着", 0f, tilt(), 1f)
-        frames(6)
-        assertTrue("急停往前荡 ${tilt()}", tilt() < -5f)
-        frames(300)
-        assertEquals(0f, tilt(), 0.1f)
+        for (step in listOf(8f, -40f, 60f)) repeat(20) {
+            motion.drag(Offset(step, 0f))
+            frames(1)
+            assertEquals("拖着走", 0f, tilt(), 1e-4f)
+        }
+        repeat(300) { frames(1); assertEquals("急停", 0f, tilt(), 1e-4f) }
         assertEquals("累了", PidaiBeat.DANGLE, motion.stance)
         motion.release()
     }
@@ -135,6 +135,31 @@ class PidaiMotionTest {
         frames(1)
         assertEquals(before, shift(), 3f)
         motion.release()
+    }
+
+    @Test
+    fun `脚一直踩地的角色匀速走，走到整步的位置`() {
+        val motion = PidaiMotion().apply { glide = true }
+        val walk = CoroutineScope(Dispatchers.Unconfined + clock).launch { motion.stroll(steps = 5, stride = 10f) }
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (motion.stance != PidaiBeat.WALK || motion.walkX == 0f) { frames(1); check(System.nanoTime() < deadline) { "没走起来" } }
+        frames(15)
+        val steps = (0 until 40).map { val before = motion.walkX; frames(1); motion.walkX - before }
+        steps.forEach { assertEquals("每帧走得一样远", -10f / 300f * 16f, it, 0.02f) }
+        frames(100)
+        walk.cancel()
+        assertEquals(-50f, motion.walkX, 1e-3f)
+    }
+
+    @Test
+    fun `拎起来放大，放下恢复`() {
+        val motion = PidaiMotion()
+        CoroutineScope(Dispatchers.Unconfined + clock).launch { motion.grab(0.5f) }
+        frames(60)
+        assertEquals(1.3f, motion.scaleY(), 0.01f)
+        motion.release()
+        frames(200)
+        assertEquals(1f, motion.scaleY(), 1e-4f)
     }
 
     private class Layer(override val size: Size) : GraphicsLayerScope by GraphicsLayerScope()

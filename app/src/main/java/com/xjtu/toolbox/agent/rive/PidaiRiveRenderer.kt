@@ -73,9 +73,12 @@ class PidaiRiveRenderer(private val source: RiveFileSource, @param:DrawableRes p
         val file = fileResult.value
         // 先核对属性再画：运行时对不存在的属性只打日志，不会报错
         var checked by remember(file) { mutableStateOf(false) }
+        var sided by remember(file) { mutableStateOf(false) }
         LaunchedEffect(file) {
             val missing = try {
-                PidaiRigContract.missing(file.getViewModelProperties(VIEW_MODEL).associate { it.name to it.type.toKind() })
+                val found = file.getViewModelProperties(VIEW_MODEL).associate { it.name to it.type.toKind() }
+                sided = found[PidaiRigContract.SIDE] == PidaiRigContract.Kind.NUMBER
+                PidaiRigContract.missing(found)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -122,7 +125,7 @@ class PidaiRiveRenderer(private val source: RiveFileSource, @param:DrawableRes p
 
         // 页面盖住或正在转场时停下（与内置角色同一条规则）
         val visible = LocalPageVisible.current.value && !LocalPageSettling.current.value
-        val driver = remember(instance) { PidaiRigDriver(instance.asSink()) }
+        val driver = remember(instance) { PidaiRigDriver(instance.asSink(), sided) }
         // 首帧回调是 post 出来的，可能在离开界面、instance 已关闭之后才到
         var disposed by remember(instance) { mutableStateOf(false) }
         DisposableEffect(instance) { onDispose { disposed = true } }

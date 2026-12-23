@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.ui.theme
 
+import com.xjtu.toolbox.ui.skin.applyTo
+import com.xjtu.toolbox.ui.skin.ProvideGlassColors
+import com.xjtu.toolbox.ui.skin.LocalSkinTone
+import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.ui.input.platformInputProfile
 import com.xjtu.toolbox.ui.input.LocalInputProfile
 import com.xjtu.toolbox.ui.input.InputProfile
@@ -53,7 +57,9 @@ fun XJTUToolBoxTheme(
         hex.takeIf { it.isNotEmpty() }?.removePrefix("#")?.toLong(16)?.let { Color(0xFF000000 or it) }
     }
     val wallpaperSeed = rememberHomeWallpaperSeed(useHomeWallpaperSeed && seed == null)
-    val monet = dynamicColor || seed != null || wallpaperSeed != null
+    // 选了主题就用主题的配色；用户再挑主题色时只换掉它的主色，背景和其余颜色跟着重新推
+    val tone = AppSkins.current?.tone(darkTheme, accent = seed)
+    val monet = tone == null && (dynamicColor || seed != null || wallpaperSeed != null)
     val mode = when {
         monet && darkTheme -> ColorSchemeMode.MonetDark
         monet -> ColorSchemeMode.MonetLight
@@ -68,18 +74,23 @@ fun XJTUToolBoxTheme(
         MiuixTheme(controller = controller) {
             val baseTextStyles = MiuixTheme.textStyles
             val colors = when {
+                tone != null -> tone.applyTo(MiuixTheme.colorScheme)
                 !monet -> MiuixTheme.colorScheme
                 // 系统取色（dynamicColor）背后没有「用户挑的颜色」，照旧用 Monet 那套
                 seed == null -> remapMonetColorsToMiuix(MiuixTheme.colorScheme, darkTheme)
                 else -> remapMonetColorsToMiuix(MiuixTheme.colorScheme, darkTheme).withExactPrimary(seed, darkTheme)
             }
             MiuixTheme(
-                colors = if (darkTheme) colors else colors.copy(surface = LightPageBackground),
+                colors = if (darkTheme || tone != null) colors else colors.copy(surface = LightPageBackground),
                 textStyles = remember(baseTextStyles) { baseTextStyles.withFontFamily(AppFontFamily) },
             ) {
                 val tint = MiuixTheme.colorScheme.onSurface
                 val indication = remember(tint, inputProfile) { com.xjtu.toolbox.ui.components.SlowPressIndication(tint, inputProfile) }
-                CompositionLocalProvider(androidx.compose.foundation.LocalIndication provides indication) { AppShortcutHost(content) }
+                CompositionLocalProvider(androidx.compose.foundation.LocalIndication provides indication) {
+                    CompositionLocalProvider(LocalSkinTone provides tone) {
+                        ProvideGlassColors(tone, darkTheme) { AppShortcutHost(content) }
+                    }
+                }
             }
         }
     }

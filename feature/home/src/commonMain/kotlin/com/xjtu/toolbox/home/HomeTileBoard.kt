@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.skin.propSize
+import com.xjtu.toolbox.ui.skin.sceneLayout
+import com.xjtu.toolbox.ui.skin.drawSkinScene
+import com.xjtu.toolbox.ui.skin.LocalSkinTone
+import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.ui.input.appSinkFeedback
 import com.xjtu.toolbox.ui.input.appCombinedClickable
 import com.xjtu.toolbox.ui.components.LocalWallpaperGlass
@@ -88,6 +93,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
@@ -761,7 +767,8 @@ private fun GroupHeader(
     editProgress: () -> Float,
 ) {
     val dark = LocalIsDarkTheme.current
-    val ink = MiuixTheme.colorScheme.onSurface
+    // 压在头图上的那一组跟头图的字色；编辑态头图压暗、标题换成输入框，用回主题字色
+    val ink = LocalHeadOverlap.current?.ink?.takeUnless { editing } ?: MiuixTheme.colorScheme.onSurface
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
     // 把手、按钮、命名胶囊共用的一层很淡的底：同一行里的可操作件读成一套
     val chip = ink.copy(alpha = if (dark) 0.12f else 0.06f)
@@ -1531,7 +1538,8 @@ internal fun HomeTileFaceBox(
     val dark = LocalIsDarkTheme.current
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val tintColor = homeCardVividColor(face.key, face.color, dark)
-    val iconColor = homeCardLabelColor(face.key, face.color, dark)
+    // 画面有自己的底色，分类色压上去看不清：小标题改用次要字色
+    val iconColor = if (AppSkins.scene(face.key) != null) LocalSkinTone.current?.summaryOnScene ?: muted else homeCardLabelColor(face.key, face.color, dark)
     val glassFrame = rememberTileGlassFrame(liquid, refraction, backdrop, blurGlass, cornerRadius)
 
     // 明细第一条和状态是同一句（通知的状态就是最新一条标题）时，状态让给明细列表，免得一句话画两遍
@@ -1555,7 +1563,23 @@ internal fun HomeTileFaceBox(
         val backing = glassFrame.backing
         if (backing != null) Spacer(Modifier.matchParentSize().graphicsLayer().then(backing))
         // 同色渐变 + 右下角水印。裁切形状跟底下材质一致：玻璃按普通圆角画，套 squircle 角上会漏出一条
-        HomeCardTintOverlay(
+        val scene = AppSkins.scene(face.key)
+        val tone = LocalSkinTone.current
+        // 主题给这张卡画了画面：底色、地面、主体铺满整张，替掉渐变和水印图标
+        val crowded = lines.isNotEmpty()
+        if (scene != null && tone != null) Spacer(
+            Modifier
+                .matchParentSize()
+                .then(if (liquid) Modifier.clip(RoundedCornerShape(cornerRadius)) else Modifier.squircleClip(cornerRadius))
+                .drawBehind {
+                    drawSkinScene(
+                        scene, tone,
+                        layout = sceneLayout(size.width, size.height, density, crowded, scene.bleed, fontScale, scene.propSize),
+                        alert = face.tone == HomeTone.ALERT,
+                        solid = !liquid,
+                    )
+                },
+        ) else HomeCardTintOverlay(
             icon = face.icon,
             color = tintColor,
             dark = dark,
@@ -1568,12 +1592,23 @@ internal fun HomeTileFaceBox(
         val shape by remember(w, h, liveSpan) {
             derivedStateOf { tileShapeOf(liveSpan?.invoke() ?: Offset(w, h)) }
         }
+        // 字让开画面：横卡往左收，竖的、方的往上收。逐帧按实际大小算，拖着改尺寸时一起动
+        val yieldToScene = if (scene == null || tone == null) Modifier else Modifier.layout { measurable, constraints ->
+            val room = sceneLayout(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), density, crowded, scene.bleed, fontScale, scene.propSize)
+            val placeable = measurable.measure(
+                Constraints.fixed(
+                    (constraints.maxWidth - room.endReserve).roundToInt().coerceAtLeast(0),
+                    (constraints.maxHeight - room.bottomReserve).roundToInt().coerceAtLeast(0),
+                ),
+            )
+            layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
+        }
         // 形态或内容变了都淡入淡出：旧层画的是当时的内容，数字刷新不会瞬间跳变
         androidx.compose.animation.core.updateTransition(shape to face, label = "tileFace").Crossfade(
-            modifier = if (contentSize == null) Modifier else Modifier.layout { measurable, constraints ->
+            modifier = (if (contentSize == null) Modifier else Modifier.layout { measurable, constraints ->
                 val placeable = measurable.measure(Constraints.fixed(contentSize.width, contentSize.height))
                 layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
-            },
+            }).then(yieldToScene),
             animationSpec = tween(240),
             contentKey = { (s, f) -> listOf(s, f.stat, f.statDetail, f.lines) },
         ) { (now, face) ->
@@ -1595,7 +1630,9 @@ private fun rememberTileGlassFrame(
 ): TileGlassFrame {
     val ink = MiuixTheme.colorScheme.onSurface
     val dark = LocalIsDarkTheme.current
-    val fill = if (dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.72f)
+    val fill = (if (dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.72f))
+        // 压在头图上的那几张铺成不透明的：颜色和下面的卡一样，头图不从里面透出来
+        .let { if (LocalHeadOverlap.current != null) it.compositeOver(MiuixTheme.colorScheme.surface) else it }
     val hairline = homeCardHairline(ink, dark)
     val hairlineWidth = with(LocalDensity.current) { 1f.toDp() }
     // 液态玻璃的白要比毛玻璃更薄：折射与高光是主角，填浓了就只剩一张白卡。
@@ -1607,6 +1644,7 @@ private fun rememberTileGlassFrame(
     //   卡面不透明，投影用系统原生阴影。快照没到、设备跑不了着色器时退回柔光玻璃；
     // - 柔光玻璃：贴模糊快照（快照没到时贴糊好的背景层）+ 白光 + 细描边；
     // - 没有壁纸细节（纯色 / 渐变 / 壁纸已被糊平）：不贴背景，卡片是透的。
+    val tone = LocalSkinTone.current
     val sample = backdrop?.takeIf { blurGlass }
     val glass = LocalWallpaperGlass.current
     val glassReady = liquid && refraction && sample != null && glass != null && glass.ready && wallpaperGlassSupported
@@ -1614,6 +1652,10 @@ private fun rememberTileGlassFrame(
         // 不带投影：卡片打开 / 收回的连续转场里没有它，首尾会跳一下
         glassReady -> Modifier
         liquid -> Modifier
+        tone != null -> Modifier
+            .squircleClip(radius)
+            .background(tone.card)
+            .squircleBorder(AppSkins.current?.card?.outlineWidth?.takeIf { it > 0.dp } ?: hairlineWidth, tone.outline, radius)
         else -> Modifier
             .squircleClip(radius)
             .background(fill)
@@ -1655,6 +1697,9 @@ private class TileFaceInput(
     val muted: Color,
     val iconColor: Color,
 )
+
+private val FIGURE_SIZES = listOf(19)
+private val SCENE_FIGURE_SIZES = listOf(19, 17, 15, 14)
 
 /** 按形态分派到各档排版。[face] 是淡入淡出里这一层自己的卡面，[w] 是落定的格宽。 */
 @Composable
@@ -1700,11 +1745,16 @@ private fun TileFaceInput.WideFace(face: HomeServiceRow) {
         val labelHeight = HomeTileType.line(13f, fontScale)
         val detailHeight = with(LocalDensity.current) { CompactTypography.lineHeight.toDp() }
         val statText = face.stat?.takeIf { it.isNotBlank() } ?: lines.firstOrNull()?.text ?: face.heroText
-        val figureStyle = Editorial.figure.copy(fontSize = 19.sp, lineHeight = 23.sp)
-        // 去掉左侧小图标后可用宽度更宽，长一点的数据也不容易过早退回正文
-        val figureWidth = rememberTextMeasurer().measure(AnnotatedString(statText), figureStyle, maxLines = 1).size.width
-        val useFigure = figure &&
-            figureWidth <= with(LocalDensity.current) { (maxWidth - 4.dp).toPx() }
+        // 去掉左侧小图标后可用宽度更宽，长一点的数据也不容易过早退回正文；
+        // 主题的画面占掉一截宽度时先缩一两号，还放不下才退回正文
+        val measurer = rememberTextMeasurer()
+        val widthLimit = with(LocalDensity.current) { (maxWidth - 4.dp).toPx() }
+        val fit = (if (AppSkins.scene(face.key) != null) SCENE_FIGURE_SIZES else FIGURE_SIZES).firstOrNull { size ->
+            val style = Editorial.figure.copy(fontSize = size.sp, lineHeight = 23.sp)
+            measurer.measure(AnnotatedString(statText), style, maxLines = 1).size.width <= widthLimit
+        }
+        val figureStyle = Editorial.figure.copy(fontSize = (fit ?: 19).sp, lineHeight = 23.sp)
+        val useFigure = figure && fit != null
         val statHeight = HomeTileType.line(if (useFigure) 23f else 16f, fontScale)
         val wideDetail = face.statDetail?.takeIf { it.isNotBlank() } ?: lines.firstOrNull()?.text
         val showDetail = useFigure && wideDetail != null &&

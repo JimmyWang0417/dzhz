@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.components
 
+import com.xjtu.toolbox.ui.skin.LocalSkinTone
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,8 +97,9 @@ internal fun SegmentedTabsFallback(
     val dark = LocalIsDarkTheme.current
     val height = if (small) 32.dp else 40.dp
     val inset = if (small) 2.dp else 4.dp
-    val track = if (dark) Color.White.copy(alpha = .12f) else Color.Black.copy(alpha = .06f)
-    val thumb = if (dark) Color.White.copy(alpha = .2f) else Color.White.copy(alpha = .72f)
+    val tone = LocalSkinTone.current
+    val track = if (tone != null) tone.ink.copy(alpha = if (dark) .12f else .08f) else if (dark) Color.White.copy(alpha = .12f) else Color.Black.copy(alpha = .06f)
+    val thumb = if (tone != null) { if (dark) tone.accent.copy(alpha = .34f) else tone.card } else if (dark) Color.White.copy(alpha = .2f) else Color.White.copy(alpha = .72f)
     val shape = RoundedCornerShape(percent = 50)
     val progress by animateFloatAsState(
         selectedIndex.toFloat(),

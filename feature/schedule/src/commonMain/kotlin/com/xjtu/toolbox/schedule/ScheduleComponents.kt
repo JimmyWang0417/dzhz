@@ -751,7 +751,8 @@ fun CourseCell(
     val radius = 12.dp
     val shape = RoundedCornerShape(radius)
     val colors = MiuixTheme.colorScheme
-    val wallpaper = LocalPageWallpaper.current
+    // 主题自带的背景很淡，课格照没有壁纸时画实色
+    val wallpaper = LocalPageWallpaper.current?.takeIf { it.skin == null }
     val reducedEffects = LocalReducedEffects.current
     val frost = LocalFrostedWallpaper.current
     val glass = LocalWallpaperGlass.current

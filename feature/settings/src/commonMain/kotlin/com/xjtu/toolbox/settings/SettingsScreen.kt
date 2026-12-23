@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.settings
 
+import androidx.compose.material.icons.filled.Style
+import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.ui.components.coveredPage
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import com.xjtu.toolbox.settings.SettingsColors.Blue as cBlue
@@ -244,6 +246,35 @@ fun SettingsScreen(
         val themeRows = showDarkMode || showDynamicColor || showNavStyle || showChannelBanner || transitionPreference != null
         if (themeRows) SmallTitle("主题")
         if (themeRows) SettingsCard {
+            AppDropdownPreference(
+                title = "主题",
+                items = listOf("默认") + AppSkins.all.map { it.name },
+                selectedIndex = AppSkins.all.indexOfFirst { it.id == AppSkins.current?.id } + 1,
+                startAction = { SettingsIcon(Icons.Default.Style, cPurple) },
+                onSelectedIndexChange = change@{ idx ->
+                    val before = AppSkins.current
+                    val skin = AppSkins.all.getOrNull(idx - 1)
+                    // 点的就是正在用的那一项：什么都不动
+                    if (skin?.id == before?.id) return@change
+                    // 整套换上：之前自选的主题色先收起来，想换主色再从下面挑；不用主题了就换回原来的
+                    if (before == null) store.colorsBeforeSkin = when {
+                        customColorEnabled -> "custom"
+                        colorFromHomeWallpaper -> "wallpaper"
+                        dynamicColor -> "system"
+                        else -> ""
+                    }
+                    val colors = if (skin == null) store.colorsBeforeSkin else ""
+                    AppSkins.select(skin)
+                    customColorEnabled = colors == "custom"
+                    colorFromHomeWallpaper = colors == "wallpaper"
+                    dynamicColor = colors == "system" || colors == "wallpaper"
+                    store.customColorEnabled = customColorEnabled
+                    store.colorFromHomeWallpaper = colorFromHomeWallpaper
+                    store.dynamicColor = dynamicColor
+                    HomeLayoutRevision.bump()
+                    host.onAppearanceChanged()
+                },
+            )
             if (showDarkMode) {
                 AppDropdownPreference(
                     title = "深色模式",
@@ -271,12 +302,16 @@ fun SettingsScreen(
                 }
             }
             if (showDynamicColor) {
+                // 用着主题时只能换它的主色：整套配色是主题的，不从系统或背景图取
+                val skinned = AppSkins.current != null
+                val sources = if (skinned) listOf(0, 2) else listOf(0, 1, 2, 3)
                 AppDropdownPreference(
                     title = "主题取色",
-                    items = listOf("默认配色", "跟随系统", "自定义颜色", "从首页背景取色"),
-                    selectedIndex = if (customColorEnabled) 2 else if (colorFromHomeWallpaper) 3 else if (dynamicColor) 1 else 0,
+                    items = sources.map { listOf(if (skinned) "主题自带" else "默认配色", "跟随系统", "自定义颜色", "从首页背景取色")[it] },
+                    selectedIndex = sources.indexOf(if (customColorEnabled) 2 else if (colorFromHomeWallpaper) 3 else if (dynamicColor) 1 else 0).coerceAtLeast(0),
                     startAction = { SettingsIcon(Icons.Default.Palette, cPink) },
-                    onSelectedIndexChange = { idx ->
+                    onSelectedIndexChange = { at ->
+                        val idx = sources[at]
                         if (idx == 2 && customLightHex.isEmpty() && customDarkHex.isEmpty()) {
                             showThemeColor = true
                         } else {

@@ -87,7 +87,7 @@ fun ClassicBottomBar(
                     NavigationBarItem(
                         selected = nav.selected?.id == tab.id,
                         onClick = { nav.onSelect(tab) },
-                        icon = tab.icon,
+                        icon = tab.shownIcon,
                         label = tab.label,
                         colors = colors,
                         badge = nav.badge(tab),
@@ -148,7 +148,7 @@ fun GlassBottomBar(
                     } else {
                         Box {
                             Icon(
-                                tab.icon,
+                                tab.shownIcon,
                                 contentDescription = tab.label,
                                 tint = if (selected) selectedColor else unselectedColor,
                                 modifier = Modifier.size(tab.iconSize),
@@ -248,7 +248,7 @@ fun FloatingBottomBar(
                             FloatingNavigationBarItem(
                                 selected = nav.selected?.id == tab.id,
                                 onClick = { nav.onSelect(tab) },
-                                icon = tab.icon,
+                                icon = tab.shownIcon,
                                 label = tab.label,
                                 colors = colors,
                                 badge = nav.badge(tab),
@@ -327,7 +327,7 @@ fun ShellNavigationRail(
                         NavigationRailItem(
                             selected = nav.selected?.id == tab.id,
                             onClick = { nav.onSelect(tab) },
-                            icon = tab.icon,
+                            icon = tab.shownIcon,
                             label = tab.label,
                             badge = nav.badge(tab),
                         )

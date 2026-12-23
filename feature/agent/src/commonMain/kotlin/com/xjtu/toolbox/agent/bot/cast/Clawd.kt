@@ -16,7 +16,7 @@ import kotlin.math.sin
  * - 被戳：一巴掌拍成饼，弹回来气得发抖冒烟；
  * - 彩蛋：翻两圈，落地晃悠，头顶一圈星星；
  * - 倾听：眯着眼跟着晃，头顶几根音量条；转写：抱着电脑狂敲，急得冒汗；
- * - 踱步：四条腿倒腾；被拎起：像螃蟹那样举着两只钳子乱抖、腿乱蹬、飙汗；探头：隔几秒冲你挥挥手。
+ * - 踱步：四条腿倒腾；被拎起：像螃蟹那样两只钳子轮着飞快地举起、伸出去，腿也往外伸；探头：隔几秒冲你挥挥手。
  */
 object Clawd : CastCharacter("clawd", "Clawd") {
     override val microSec = 1.6
@@ -71,6 +71,10 @@ object Clawd : CastCharacter("clawd", "Clawd") {
         val scribe = p.amt(Act.TRANSCRIBE); val ts = p.t(Act.TRANSCRIBE)
         val walk = p.amt(Act.WALK)
         val fight = p.amt(Act.STRUGGLE); val tf = p.t(Act.STRUGGLE)
+        // 挣扎：两只钳子轮着飞快地举，举到头就伸出去，放下时收回来；越挣越没劲。一拎就发力，不等淡入；身子不晃
+        val vigor = (fight * 3).coerceAtMost(1.0) * (1 - 0.25 * ramp(tf, 0.2, 0.9))
+        val clawL = vigor * reach(tf / CLAW)
+        val clawR = vigor * reach(tf / CLAW + 0.5)
         val peek = p.amt(Act.PEEK); val tk = p.t(Act.PEEK) % 7.0
 
         val hop = (tm % HOP) / HOP
@@ -92,25 +96,25 @@ object Clawd : CastCharacter("clawd", "Clawd") {
         val lift = hopUp + walk * 0.3 * swing + think * 0.15 * abs(stamp)
         val flat = micro * 0.2 * crouch(hop) + alert * 0.16 * crouch(jolt) + 0.58 * slam -
             0.16 * poke * wobble(tp - 0.3, 18.0, 7.0) + combo * 0.35 * window(tc, 0.76, 0.84, 0.88, 1.0) +
-            listen * (0.05 + 0.07 * p.voice) * abs(sin(tl * 6)) - 0.08 * fight + 0.012 * p.breath * (1 - fight)
-        val tilt = listen * 7 * sin(tl * 3) + walk * 4 * step + think * 3 * sin(tt * 3) + daze * 8 * sin((tc - 0.85) * 9) + fight * 5 * sin(tf * 23)
+            listen * (0.05 + 0.07 * p.voice) * abs(sin(tl * 6)) - 0.05 * maxOf(clawL, clawR) + 0.012 * p.breath * (1 - fight)
+        val tilt = listen * 7 * sin(tl * 3) + walk * 4 * step + think * 3 * sin(tt * 3) + daze * 8 * sin((tc - 0.85) * 9)
         val shake = rage * 0.4 * sin(tp * 75)
 
         // 手抬多高（度），0 = 平伸
         val wave = peek * window(tk, 2.0, 2.3, 3.7, 4.0)
         val armL = micro * (58 + 24 * sin(tm * 38)) + alert * (66 + 16 * sin(ta * 42)) + listen * 30 * sin(tl * 3) -
             scribe * (24 + 18 * sin(ts * 47)) + rage * -28 + flying * 60 - daze * 25 + walk * 16 * step +
-            fight * (74 + 14 * sin(tf * 26)) + wave * (55 + 25 * sin(tk * 14))
+            fight * 8 + 66 * clawL + wave * (55 + 25 * sin(tk * 14))
         val armR = micro * (58 - 24 * sin(tm * 38)) + alert * (66 - 16 * sin(ta * 42)) - listen * 30 * sin(tl * 3) -
             scribe * (24 - 18 * sin(ts * 47)) + rage * -28 + flying * 60 - daze * 25 - walk * 16 * step +
-            think * (62 + 10 * sin(tt * 25)) + fight * (74 - 14 * sin(tf * 26)) + wave * (55 + 25 * sin(tk * 14))
+            think * (62 + 10 * sin(tt * 25)) + fight * 8 + 66 * clawR + wave * (55 + 25 * sin(tk * 14))
 
         // 表情三选一：开心「^ ^」、挤眼「> <」、平时两根竖条。方块画风不做渐变，过半就换
-        val squint = maxOf(slam, rage, flying, fight * window(tf % 1.2, 0.6, 0.65, 1.1, 1.15))
+        val squint = maxOf(slam, rage, flying, fight * window(tf % 1.2, 0.0, 0.05, 0.8, 0.85))
         val happy = maxOf(micro, listen)
         val glance = alert * (if ((ta % 0.8) < 0.4) -1.3 else 1.3)
         val lookX = p.lookX * 1.2 * (1 - alert) + glance + daze * 1.3 * sin((tc - 0.85) * 13) + think * 0.9 * sin(tt * 2.2)
-        val lookY = p.lookY * 0.8 - think * 0.9 - alert * 0.6 + scribe * 0.4 + daze * 0.8 * cos((tc - 0.85) * 13) - peek * 0.2
+        val lookY = p.lookY * 0.8 - think * 0.9 - alert * 0.6 + scribe * 0.4 + daze * 0.8 * cos((tc - 0.85) * 13) - peek * 0.2 - fight * 0.7
 
         s.group {
             translate(shake * U, floor - lift * U)
@@ -122,13 +126,15 @@ object Clawd : CastCharacter("clawd", "Clawd") {
 
             for (i in 0..3) {
                 val odd = if (i % 2 == 0) 1.0 else -1.0
-                val up = walk * 0.9 * max(0.0, odd * step) + think * 0.7 * max(0.0, odd * stamp) - fight * 0.5 * sin(tf * 24 + i * 1.7)
-                box(LEGS[i] + fight * 0.4 * sin(tf * 19 + i * 2.1), -1.4 - up, 1.0, 2.8, BODY)
+                val up = walk * 0.9 * max(0.0, odd * step) + think * 0.7 * max(0.0, odd * stamp)
+                // 挣扎时对角的钳子和腿一起伸：伸长，并且往外撇
+                val stretch = if (odd > 0) clawR else clawL
+                box(LEGS[i] + (if (LEGS[i] < 0) -0.9 else 0.9) * stretch, -1.4 - up + 0.6 * stretch, 1.0, 2.8 + 1.2 * stretch, BODY)
             }
             translate(0.0, -MID * U)
             rotate(tilt)
-            arm(-1.0, armL, scribe, fight)
-            arm(1.0, armR, scribe, fight)
+            arm(-1.0, armL, scribe, clawL)
+            arm(1.0, armR, scribe, clawR)
             box(0.0, 0.0, 11.0, 7.0, BODY)
             when {
                 squint > 0.5 -> for (q in SIDES) {
@@ -196,11 +202,14 @@ object Clawd : CastCharacter("clawd", "Clawd") {
         }
     }
 
-    /** 一只手：从肩膀伸出去，[raise] 度往上抬；敲键盘时往中间收；挣扎时像螃蟹举钳子，整只伸到头顶上面。 */
+    /** 第 [turn] 圈里钳子举到几成（0..1）：猛地举上去伸直，停一下，很快收回来。 */
+    private fun reach(turn: Double): Double = window(turn % 1.0, 0.0, 0.3, 0.5, 0.85)
+
+    /** 一只手：从肩膀伸出去，[raise] 度往上抬；敲键盘时往中间收；挣扎时像螃蟹举钳子，边举边伸长，伸到头顶上面。 */
     private fun Sketch.arm(side: Double, raise: Double, typing: Double, claws: Double) = group {
         translate(side * (5.3 - 1.6 * typing) * U, (0.5 + 1.8 * typing - 2.6 * claws) * U)
         rotate(-side * raise)
-        box(side * (1.0 + 0.6 * claws), 0.0, 2.2 + 1.2 * claws, 2.0, BODY)
+        box(side * (1.0 + 1.0 * claws), 0.0, 2.2 + 2.0 * claws, 2.0, BODY)
     }
 
     /** 四个小方块摆成的星星。 */
@@ -214,6 +223,9 @@ object Clawd : CastCharacter("clawd", "Clawd") {
 
     /** 蹦一下多久：1.6 秒正好三下。 */
     private const val HOP = 1.6 / 3
+
+    /** 一只钳子举一次多久；两只错开半拍，看着是每秒六七下。 */
+    private const val CLAW = 0.3
     private val SIDES = doubleArrayOf(-1.0, 1.0)
     private val LEGS = doubleArrayOf(-4.0, -2.0, 2.0, 4.0)
     private val SPARK_X = doubleArrayOf(-7.0, 7.2, -7.6, 7.4)

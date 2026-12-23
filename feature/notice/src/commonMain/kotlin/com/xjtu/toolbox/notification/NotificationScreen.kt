@@ -16,7 +16,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import com.xjtu.toolbox.ui.components.AppSnackbarHost
 import com.xjtu.toolbox.ui.components.showReplacing
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.SnackbarResult

@@ -25,20 +25,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
-import kotlin.math.atan2
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
+import kotlin.random.Random
 
 /**
  * 小岱的身体：站在哪、歪多少、压扁多少，以及此刻该摆的姿势（[stance]）。规则和桌宠的通行做法一样：
  * - 以脚底为准，脚下总得有东西：底栏的上沿或屏幕的侧边；
- * - 走路时位移由步子推出来（[gait]），落脚的那一段不动，只走整步，所以脚不打滑；
+ * - 走路时位移由步子推出来（[gait]），落脚的那一段不动，只走整步，所以脚不打滑；一直有脚着地的（[glide]）匀速走；
+ * - 踱步走走停停，停下来会左右张望；
  * - 被打断就停在原地，闲下来再自己走回去，不会瞬移；
- * - 被拎起时手抓着的那一点不动，身子是挂在下面的重物，跟着手的加速度甩；
+ * - 被拎起时手抓着的那一点不动，身子一直正着、不转，只在上下甩时抻长或缩短；
  * - 换地方一律是跳：抛物线（[hopArc]）过去，落地压扁再弹起。
  *
- * 位移、摇晃、压扁对所有角色都一样，统一在这里做；角色只画自己的表情和手脚。别的地方（如督学页）要放一只小岱，
+ * 位移、歪倒、压扁对所有角色都一样，统一在这里做；角色只画自己的表情和手脚。别的地方（如督学页）要放一只小岱，
  * 也拿一份就行：把 [stance]、[gait]、[aim] 交给画小岱的组件，外层挂 [walkX] 和 [pose]，要它摆某个姿势时设 [cue]。
  */
 @Stable
@@ -55,6 +54,12 @@ class PidaiMotion {
     private var facing by mutableFloatStateOf(0f)
     private var walking by mutableStateOf(false)
 
+    /** 停下来张望的方向，同 [facing]。 */
+    private var peer by mutableFloatStateOf(0f)
+
+    /** 一直有脚踩着地的角色匀速走，它的脚按这个速度往后退；一步一蹦的按 [gait] 一顿一顿地走。 */
+    var glide = false
+
     /** 正被拎着。 */
     var held by mutableStateOf(false)
         private set
@@ -65,14 +70,17 @@ class PidaiMotion {
     /** 外面指定的姿势，排在被拎起之后、踱步和探头之前；null = 不指定。 */
     var cue: PidaiBeat? by mutableStateOf(null)
 
-    /** 手在哪、身子坠在哪（像素），两者的差就是荡开和抻长的幅度。松手后手停在最后的地方，身子自己荡回来。 */
+    /** 手在哪、身子坠在多高（像素），上下的差就是抻长的幅度。松手后手停在最后的地方，身子自己弹回来。 */
     private var hand = Offset.Zero
     private var handSpeed = Offset.Zero
-    private var body = Offset.Zero
-    private var bodySpeed = Offset.Zero
-    private var sway by mutableStateOf(Offset.Zero)
+    private var body = 0f
+    private var bodySpeed = 0f
+    private var sag by mutableFloatStateOf(0f)
 
-    /** 手抓在画布里的多高（0..1），荡起来绕着它转。 */
+    /** 拎起来放大几倍。 */
+    private var zoom by mutableFloatStateOf(1f)
+
+    /** 手抓在画布里的多高（0..1），抻长时这一点不动。 */
     private var grip by mutableFloatStateOf(HEAD)
 
     /** 正蹬着：刚被拎起来的一小会儿，和被使劲晃的时候。 */
@@ -94,16 +102,45 @@ class PidaiMotion {
         get() = when {
             held -> null
             facing != 0f -> Offset(facing * 0.8f, 0f)
+            peer != 0f -> Offset(peer * 0.7f, -0.15f)
             edge != 0f -> Offset(-edge * 0.7f, 0f)
             else -> null
         }
 
-    /** 往左踱 [steps] 步，站着看看，再走回原位。系统关了动画时不走。 */
+    /** 往左踱 [steps] 步，张望一会儿，再走回原位；路长时半道上也会停下来看看。系统关了动画时不走。 */
     suspend fun stroll(steps: Int, stride: Float) {
         if (currentCoroutineContext()[MotionDurationScale]?.scaleFactor == 0f) return
+        val halfway = if (steps >= 6 && Random.nextFloat() < 0.6f) (steps * (0.35f + 0.3f * Random.nextFloat())).roundToInt() else 0
+        // 半道那一停随机放在去程或回程，不是每趟都一样
+        val outbound = Random.nextBoolean()
+        if (halfway > 0 && outbound) {
+            walkTo(-halfway * stride, stride)
+            lookAround(brief = true)
+        }
         walkTo(-steps * stride, stride)
-        delay(PAUSE_MS)
+        lookAround(brief = false)
+        if (halfway > 0 && !outbound) {
+            walkTo(-halfway * stride, stride)
+            lookAround(brief = true)
+        }
         walkTo(0f, stride)
+    }
+
+    /** 站住了四处看看：先愣一下，看一边，有时再看另一边。 */
+    private suspend fun lookAround(brief: Boolean) {
+        try {
+            delay(Random.nextLong(250, 700))
+            peer = if (Random.nextBoolean()) 1f else -1f
+            delay(Random.nextLong(500, if (brief) 900 else 1_500))
+            if (!brief || Random.nextFloat() < 0.4f) {
+                peer = -peer
+                delay(Random.nextLong(450, 1_100))
+            }
+            peer = 0f
+            delay(Random.nextLong(200, 600))
+        } finally {
+            peer = 0f
+        }
     }
 
     /** 直接站回原位：换到没地方走的栏（侧栏）时用。 */
@@ -122,6 +159,20 @@ class PidaiMotion {
         val steps = (abs(distance) / stride).roundToInt().coerceAtLeast(1)
         try {
             facing = if (distance < 0f) -1f else 1f
+            if (glide) {
+                // 起身、转过去的时候脚已经在动，身子晚一点跟上
+                walking = true
+                delay(RISE_MS)
+                val speed = stride / STEP_MS
+                val total = abs(distance) / speed + RAMP_MS
+                animate(0f, total, animationSpec = tween(total.roundToInt(), easing = LinearEasing)) { t, _ ->
+                    val gone = (speed * ramped(t, total)).coerceAtMost(abs(distance))
+                    gait = gone / stride
+                    walkX = from + facing * gone
+                }
+                walkX = x
+                return
+            }
             delay(TURN_MS)
             walking = true
             animate(0f, steps.toFloat(), animationSpec = tween(steps * STEP_MS, easing = LinearEasing)) { value, _ ->
@@ -134,6 +185,13 @@ class PidaiMotion {
         }
     }
 
+    /** 匀速走了 [t] 毫秒等于走了多久：头尾各 [RAMP_MS] 慢慢起步、慢慢停。 */
+    private fun ramped(t: Float, total: Float): Float = when {
+        t < RAMP_MS -> t * t / (2f * RAMP_MS)
+        t > total - RAMP_MS -> total - RAMP_MS - (total - t).let { it * it / (2f * RAMP_MS) }
+        else -> t - RAMP_MS / 2f
+    }
+
     /** 走到第 [gait] 步时身体该在第几步：抬脚的那一段往前送，落脚的那一段不动。 */
     private fun planted(gait: Float): Float {
         val n = gait.toInt()
@@ -142,16 +200,16 @@ class PidaiMotion {
     }
 
     /**
-     * 被拎起来，抓在 [at]（画布里的高度，0..1）。一直算到松手后荡停为止，下一次拎起前取消上一次的。
-     * 身子是挂在手底下的重物：手匀速走它跟着走，加速、急停才甩开，停稳了就垂着。蹬几下就不蹬了，使劲晃才又蹬。
+     * 被拎起来，抓在 [at]（画布里的高度，0..1）。一直算到松手后弹停为止，下一次拎起前取消上一次的。
+     * 左右拖只是跟着走，不转；上下加速、急停时身子像挂在弹簧上，抻长一点再弹回来。蹬几下就不蹬了，使劲晃才又蹬。
      */
     suspend fun grab(at: Float = HEAD) {
         held = true
         val gripTo = at.coerceIn(HEAD, 0.9f)
-        // 身子还歪着时换抓的地方，慢慢挪过去，不然会跳一下
-        if (sway.getDistance() < 1f) grip = gripTo
-        // 上一次还没荡完的接着荡
-        body -= hand
+        // 身子还抻着时换抓的地方，慢慢挪过去，不然会跳一下
+        if (abs(sag) < 1f) grip = gripTo
+        // 上一次还没弹完的接着弹
+        body -= hand.y
         hand = Offset.Zero
         handSpeed = Offset.Zero
         var kick = KICK_SECONDS
@@ -171,19 +229,21 @@ class PidaiMotion {
             val h = dt / steps
             repeat(steps) { i ->
                 // 手在这一帧里是匀着挪过来的，不是一下跳到位
-                val at = seen + (hand - seen) * ((i + 1f) / steps)
-                bodySpeed += ((at - body) * PULL + (handSpeed - bodySpeed) * DRAG) * h
+                val at = seen.y + (hand.y - seen.y) * ((i + 1f) / steps)
+                bodySpeed += ((at - body) * PULL + (handSpeed.y - bodySpeed) * DRAG) * h
                 body += bodySpeed * h
             }
             seen = hand
-            sway = hand - body
+            sag = hand.y - body
+            zoom += ((if (held) LIFTED else 1f) - zoom) * (dt / (dt + 0.07f))
             kick = if ((handSpeed - before).getDistance() / dt > SHAKE) KICK_SECONDS else kick - dt
             kicking = held && kick > 0f
-            if (!held && sway.getDistance() < 0.3f && bodySpeed.getDistance() < 3f) break
+            if (!held && abs(sag) < 0.3f && abs(bodySpeed) < 3f && zoom < 1.005f) break
         }
-        body = hand
-        bodySpeed = Offset.Zero
-        sway = Offset.Zero
+        body = hand.y
+        bodySpeed = 0f
+        sag = 0f
+        zoom = 1f
     }
 
     /** 手挪了 [delta] 像素。 */
@@ -191,7 +251,7 @@ class PidaiMotion {
         hand += delta
     }
 
-    /** 松手，剩下的摆动自己停。 */
+    /** 松手，剩下的弹动自己停。 */
     fun release() {
         held = false
         kicking = false
@@ -227,23 +287,21 @@ class PidaiMotion {
     }
 
     /**
-     * 把摇晃和压扁画出来，在图层阶段读。[feet] 是脚底在画布里的高度（0..1）。支点固定在脚底，绕头顶荡的那一份
-     * 折成位移补上：换支点的话，身子还歪着时（扒在边上）每换一次就跳一下。
+     * 把歪倒、抻长和压扁画出来，在图层阶段读。[feet] 是脚底在画布里的高度（0..1）。支点固定在脚底，抻长时手抓着的
+     * 那一点靠位移补回来：换支点的话，身子还歪着时（扒在边上）每换一次就跳一下。
      * [reach] 是头到脚多长（像素）；[lean] 是额外歪多少度（扒在边上时往里探）；[air] 是腾空几成，腾空时身子抻长。
      */
     fun GraphicsLayerScope.pose(feet: Float, reach: Float, lean: Float = 0f, air: Float = 0f) {
-        val angle = atan2(sway.x, reach).coerceIn(-MAX_SWING, MAX_SWING)
         // 竖着甩：往上提时坠着抻长，往下按时缩短
-        val stretch = (-sway.y / reach * 0.5f).coerceIn(-0.16f, 0.22f)
+        val stretch = (-sag / reach * 0.5f).coerceIn(-0.16f, 0.22f)
         val drop = if (size.isSpecified) (feet - grip) * size.height else 0f
         transformOrigin = TransformOrigin(0.5f, feet)
-        rotationZ = DEGREES * angle + lean + tip.value
+        rotationZ = lean + tip.value
         // 抓着的那一点不动
-        translationX = -drop * (1f + stretch) * sin(angle)
-        translationY = drop * ((1f + stretch) * cos(angle) - 1f)
+        translationY = drop * ((1f + stretch) * zoom - 1f)
         val f = flat.value - 0.12f * air - stretch
-        scaleX = 1f + 0.6f * f
-        scaleY = 1f - f
+        scaleX = (1f + 0.6f * f) * zoom
+        scaleY = (1f - f) * zoom
     }
 
     companion object {
@@ -251,14 +309,16 @@ class PidaiMotion {
         private const val STEP_MS = 300
         private const val STEP_GROUND = 0.18f
         private const val TURN_MS = 220L
-        private const val PAUSE_MS = 1_100L
-        private const val MAX_SWING = 0.8f
-        private const val DEGREES = 57.29578f
+        private const val RISE_MS = 200L
+        private const val RAMP_MS = 160f
+
+        /** 拎在手里放大多少，免得全被手指挡住。 */
+        private const val LIFTED = 1.3f
 
         /** 戳在最边上时歪倒的初速（度每秒），最多歪十几度。 */
         private const val SHOVE = 330f
 
-        /** 拎着时身子往回坠的劲、和手之间的阻尼：约 0.55 秒荡一个来回，荡两三下停。 */
+        /** 拎着时身子往回坠的劲、和手之间的阻尼：约 0.55 秒弹一个来回，两三下停。 */
         private const val PULL = 130f
         private const val DRAG = 5.5f
 
@@ -266,7 +326,7 @@ class PidaiMotion {
         private const val KICK_SECONDS = 0.9f
         private const val SHAKE = 45_000f
 
-        /** 头顶在画布里的高度，拎得再高也从这里转。 */
+        /** 头顶在画布里的高度，拎得再高也算抓在这里。 */
         private const val HEAD = 0.12f
 
         /** 跳到 [t]（0..1）时离地几成：抛物线，两头着地。 */

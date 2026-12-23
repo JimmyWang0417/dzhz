@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.home
 
 import android.app.Activity
-import android.content.Context
 import com.xjtu.toolbox.notification.AutoDndScheduler
 import com.xjtu.toolbox.plugin.rememberPluginServices
 import com.xjtu.toolbox.demo.DemoScheduleHost
@@ -60,17 +59,6 @@ internal class AppHome(
     /** 「主页设置」抽屉的开关（首页编辑态里点「设置」）。 */
     val showSettingsSheet: MutableState<Boolean>,
 )
-
-/**
- * 「下一项」的副行：饭点时换成食堂推荐（[meal]）；上课自动勿扰开着时末尾带一句状态。
- * 只改有路由的项（即日程、饭点相关），登录、加载等占位不动。
- */
-private fun withHomeHints(context: Context, up: HomeNextUp?, meal: String?, gap: String?): HomeNextUp? {
-    val dnd = AutoDndScheduler.isEnabled(context)
-    if (up?.route == null || (meal == null && gap == null && !dnd)) return up
-    val detail = listOfNotNull(meal ?: gap ?: up.detail, "上课勿扰已开".takeIf { dnd }).joinToString(" · ")
-    return up.copy(detail = detail)
-}
 
 /** 首页的宿主面（`:app` 这一端）—— 把「首页要的数据从哪来」收成一个对象。 */
 @Composable
@@ -369,11 +357,16 @@ internal fun rememberAppHome(
                         loaded = isScheduleReminderLoaded,
                         scheduleMissing = scheduleDataMissing,
                         loadingTitle = "正在读取今日安排…",
-                        emptyDetail = "问问小岱怎么安排",
                     )
                 }
-                return if (demo == null) withHomeHints(context, next, mealHint, freeGap) else next
+                // 上课勿扰开着时大卡上画个小月亮；只标真有时刻的日程，登录、加载等占位不标
+                return if (demo == null && next.startAt != null && AutoDndScheduler.isEnabled(context)) next.copy(quiet = true) else next
             }
+
+        // 饭点推荐优先于空堂建议，只在头部小行空着时出
+        override val hint: String? get() = mealHint ?: freeGap
+
+        override val exam: HomeExam? get() = if (loggedInNow.value) super.exam else null
 
         override val glances: List<HomeGlanceItem>
             get() {

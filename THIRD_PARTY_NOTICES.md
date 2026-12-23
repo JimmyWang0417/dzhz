@@ -67,9 +67,41 @@
 - **改动**：从贴图切出零件，重新构图成趴着的半身，用 Rive 重新绑骨骼、做动作（`tools/pidai-rive/make_whale.py`）。没有使用原来的 Live2D 模型文件和 Cubism SDK。
 - **范围**：改编后的素材同样按 CC BY-NC-SA 4.0 提供，不属于本仓库 GPL-3.0 的授权范围。用于商业用途的分发要移除这两个文件。
 
+### 「小猫」主题的猫 —— MIT
+
+小岱角色「橘猫」和小猫主题里所有的猫，长相改自 [viztopia/meltycat](https://github.com/viztopia/meltycat)。
+
+- **用在**：`app/src/main/res/raw/pidai_cat.riv`、`app/src/main/res/drawable-nodpi/pidai_cat.webp`、`tools/pidai-rive/make_cat.py`、`shared/designsystem/.../ui/skin/CatArt.kt`。
+- **取用**：橘色虎斑皮肤的配色，以及脸型、耳朵、眼睛和花纹的画法。
+- **改动**：路径重新画过；身子和姿势、骨架、全部动作、灰猫和白猫的配色是本项目做的。没有并入 MeltyCat 的程序代码。
+
+```
+MIT License
+
+Copyright (c) 2026 viztopia
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ### rive-android —— MIT
 
-绘制「大肥鱼」用的运行时，[rive-app/rive-android](https://github.com/rive-app/rive-android)，Copyright (c) 2020-2024 Rive。
+绘制「大肥鱼」和「橘猫」用的运行时，[rive-app/rive-android](https://github.com/rive-app/rive-android)，Copyright (c) 2020-2024 Rive。
 
 ## 合成西交大
 

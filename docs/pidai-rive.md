@@ -1,6 +1,6 @@
 # 小岱的骨骼角色（Rive）
 
-「大肥鱼」是一条绑了骨骼的位图角色，用 [rive-android](https://github.com/rive-app/rive-android) 播放，随安装包内置。评估过程见 #1121。
+「大肥鱼」是一条绑了骨骼的位图角色，「橘猫」是一只全矢量的猫（小猫主题自带），都用 [rive-android](https://github.com/rive-app/rive-android) 播放，随安装包内置。评估过程见 #1121。
 
 **还没做的**：没有在中低端真机上量过帧率、功耗和显存，下面的开销都是模拟器数据。
 
@@ -31,6 +31,7 @@
 | `beat` | Number | `PidaiBeat`：REST 0、IDLE 1、ALERT 2、TAP 3、COMET 4、THINKING 5、LISTEN 6、TRANSCRIBE 7、WALK 8、STRUGGLE 9、PEEK 10、DANGLE 11 |
 | `gazeX`、`gazeY` | Number，-1..1 | `gaze`；没有时用 `glance`，再没有用 `aim`（踱步看前面、探头看里侧） |
 | `voice` | Number，0..1 | `voiceLevel`，只在聆听时写 |
+| `side` | Number，右 1、左 -1 | 可选。踱步往哪边走、扒在屏幕哪一边，左右姿势不同的角色才用。身子朝向不能用 `gazeX` 判断：视线会被手指引走 |
 | `poke`、`kick` | Trigger | `pokeSerial`、`kickSerial` 变化 |
 | `blink` | Trigger | 应用在待命和探头时每 2.4–5.6 秒触发一次 |
 
@@ -91,4 +92,15 @@ python tools/pidai-rive/make_whale.py texture_00.png 输出目录
 - 离开栏时（拎起、掉落、扒边）换成另一套身子（`air`）：衣领、领结、爱心围裙，围裙的花边收底，整只缩小一点腾出位置。
 - 尾巴、呆毛、侧发、搭在肩上的两缕是网格：顶点绕根部转，离根越远越慢半拍。
 - `make_riv.py` 是写文件格式的底层，也能单独生成一个几何体测试角色。
+
+橘猫 `pidai_cat.riv` 由 `tools/pidai-rive/make_cat.py` 生成，图形全写在脚本里，约 300 KB。长相改自 MeltyCat（MIT，见 `THIRD_PARTY_NOTICES.md`），骨架和动作是自己做的。
+
+- 从头到尾只有一套身子：一圈 48 点的轮廓和 13 点的尾巴。每个姿势（`POSES`：正面、侧身、长条、缩成球、贴边探头）给一组点，切换动作时逐点插过去，所以待命到踱步是转身，不是淡入淡出。
+- 状态机按 `STATES` 走，每个动作有自己的过渡毫秒数；表情（`FACE`）另放一层，切得快。向左、向右走是两个状态，贴边探头也分左右，都按 `side` 选。
+- 贴边时应用把画布往屏幕外推、往里歪 14 度。橘猫只画脑袋和两只扒着边的爪子，屏幕边落在画布的哪条线上由 `wall()` 算；改了 `PidaiStage` 的 `HANG_OUT`、`HANG_LEAN`，它也要改。
+- 画不能碰到画布四边，否则会被切平。用预览页的 `edges=1` 检查，趴着的爪子和笔记本底下贴着栏是正常的。
+- 走路时脚的位置是算出来的（`steps()`）：踩在地上的脚按 `SPEED` 往后退，和应用推着它走的速度一致，才不打滑。改了 `PidaiMotion` 的步速，这里要一起改。
+- 想换一只角色，照着它改 `BONES`（骨架）、`parts()`（图形）和 `beats()`（动作）最快。
+
+看效果用 `tools/pidai-rive/preview.html`：它从 CDN 加载 Rive 官方网页运行时，把十二个动作逐帧排开，下面几行是动作之间的过渡和真正的状态机。静态图也是用它的 `still=1` 截的。
 - Live2D 的模型文件（`.moc3`）不能给 Rive 用，动作都是重做的。

@@ -199,7 +199,8 @@ internal fun MainScreen(
     val showQuickActions by appearance.showQuickActions.collectAsStateWithLifecycle()
     val showChannelBanner by appearance.showChannelBanner.collectAsStateWithLifecycle()
     val barIds by appearance.bottomTabs.collectAsStateWithLifecycle()
-    val bar = remember(barIds) { BarTab.barOf(barIds) }
+    // 放上来的功能的图标跟着主题走
+    val bar = remember(barIds, com.xjtu.toolbox.ui.skin.AppSkins.current) { BarTab.barOf(barIds) }
     val shellTabs = remember(bar) { androidShellTabs(bar) }
     val pidaiInBar = bar.any { it.core == BottomTab.PIDAI }
     LaunchedEffect(bar) { tabs.bar = bar }
@@ -847,6 +848,8 @@ private fun MainProactiveBubble(handles: ShellHandles, msg: ProactiveMessage, ma
             // 气泡说的事收纳里也有一份：点开就是看过，别让收纳的红点还挂着
             com.xjtu.toolbox.inbox.InboxStore.acknowledge(msg.inboxIds, msg.inboxCategory)
             val route = msg.openRoute
+            // 去收纳的气泡说的是某一条消息：落到「消息」栏并打开它，不停在待办
+            if (route == AppRoute.Inbox) msg.inboxIds.firstOrNull()?.let(com.xjtu.toolbox.inbox.InboxFocus::request)
             when {
                 route != null -> router.open(route)
                 msg.prompt.isNotBlank() -> {

@@ -112,6 +112,7 @@ internal fun PidaiOrb(
 ) {
     val style = pidaiNavAppearance()
     val plain = PidaiAppearanceHost.plain
+    motion.glide = (style.cast as? com.xjtu.toolbox.agent.bot.cast.RigCast)?.glides == true
     val gaze = rememberPidaiGaze()
     val haptics = LocalHapticFeedback.current
     var armed by remember { mutableStateOf(false) }

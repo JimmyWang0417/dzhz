@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import com.xjtu.toolbox.ui.glass.CouiPageBackdrop
 import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
+import com.xjtu.toolbox.ui.skin.SkinWallpaper
+import com.xjtu.toolbox.ui.skin.SkinWallpaperPicture
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -44,6 +46,8 @@ data class PageWallpaper(
     val imageOpacity: Int = 100,
     /** 这一页在第几层（0 = 首页和底栏页）：每深一层壁纸再淡一档、再糊一档，见 [depthCover] / [depthBlur]。 */
     val depth: Int = 0,
+    /** 主题自带的整屏背景；有它时不看 [image]，卡片保持实底、不采样。 */
+    val skin: SkinWallpaper? = null,
 )
 
 /** 第 [depth] 层在本来的遮罩 [cover] 上再盖多少：每深一层，壁纸露出来的部分再收掉 [DEPTH_FADE]。 */
@@ -85,7 +89,7 @@ fun PageWallpaperHost(
     content: @Composable () -> Unit,
 ) {
     // 卡片玻璃与首页同一套规则：按背景实际糊到多少（用户设的 + 层级加的）判断还采不采样
-    val sampleCards = frostCards && wallpaper != null && !wallpaper.system &&
+    val sampleCards = frostCards && wallpaper != null && !wallpaper.system && wallpaper.skin == null &&
         wallpaperGlassHasDetail(depthBlur(wallpaper.blur, wallpaper.depth))
     val frost = if (sampleCards) {
         val radius = with(LocalDensity.current) { WallpaperGlassBlur.toPx() }
@@ -105,7 +109,7 @@ fun PageWallpaperHost(
     val clear = if (glass != null && clearLayer != null) rememberLayerBackdrop(clearLayer, onDraw = glass.recordBackground).also { it.onRecorded = glass::markDirty } else null
     val surface = MiuixTheme.colorScheme.surface
     // 壁纸上盖主题底色，盖到正文看得清为止（见 WallpaperCover）；字一律照主题走
-    val cover = if (wallpaper != null && !wallpaper.system) rememberWallpaperCover(wallpaper.image, wallpaper.imageOpacity) else null
+    val cover = if (wallpaper != null && !wallpaper.system && wallpaper.skin == null) rememberWallpaperCover(wallpaper.image, wallpaper.imageOpacity) else null
     CompositionLocalProvider(
         LocalPageWallpaper provides wallpaper,
         LocalWallpaperBackdrop provides backdrop,
@@ -128,7 +132,11 @@ fun PageWallpaperHost(
                         } else Modifier)
                         .background(surface),
                 ) {
-                    HeroCustomBackground(wallpaper.image, Modifier.matchParentSize(), blur = depthBlur(wallpaper.blur, wallpaper.depth))
+                    if (wallpaper.skin != null) {
+                        SkinWallpaperPicture(wallpaper.skin, Modifier.matchParentSize())
+                        val depth = wallpaper.depth
+                        if (depth > 0) Spacer(Modifier.matchParentSize().drawBehind { drawRect(surface, alpha = depthCover(0f, depth)) })
+                    } else HeroCustomBackground(wallpaper.image, Modifier.matchParentSize(), blur = depthBlur(wallpaper.blur, wallpaper.depth))
                     if (cover != null) {
                         val depth = wallpaper.depth
                         Spacer(Modifier.matchParentSize().drawBehind { drawRect(surface, alpha = depthCover(cover(), depth)) })

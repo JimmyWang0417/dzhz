@@ -45,6 +45,8 @@ import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.launch
+import com.xjtu.toolbox.ui.components.LinearProgressIndicator
+import com.xjtu.toolbox.ui.components.Switch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType

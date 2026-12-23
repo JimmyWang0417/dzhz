@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.skin.AppSkins
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.TravelExplore
@@ -119,7 +120,11 @@ import com.xjtu.toolbox.nav.AppRoute
 /** 首页「哪个功能配哪个图标」的那张表（目录里没有图标字段）。 */
 object HomeIcons {
 
-    fun of(route: AppRoute): ImageVector = when (route) {
+    /** 主题画了这个功能就用主题的，没画到的用下面的默认图标。 */
+    fun of(route: AppRoute): ImageVector =
+        AppSkins.icon(route.id) ?: default(route)
+
+    private fun default(route: AppRoute): ImageVector = when (route) {
         AppRoute.Schedule -> Icons.Default.CalendarMonth
         AppRoute.EmptyRoom -> Icons.Default.MeetingRoom
         is AppRoute.Lms -> Icons.Default.School

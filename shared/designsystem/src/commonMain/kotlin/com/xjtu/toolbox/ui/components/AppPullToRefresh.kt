@@ -25,6 +25,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.Velocity
@@ -32,6 +35,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.PullToRefresh
+import top.yukonga.miuix.kmp.basic.PullToRefreshDefaults
 import top.yukonga.miuix.kmp.basic.PullToRefreshState
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.TopAppBarState
@@ -57,6 +61,8 @@ fun AppPullToRefresh(
     topPadding: Dp = 0.dp,
     state: PullToRefreshState = rememberPullToRefreshState(),
     indicateBackgroundLoad: Boolean = true,
+    /** 刷新圈和提示字的颜色；不给用默认的灰（首页的圈转在头图上，要跟头图的字色）。 */
+    indicatorColor: Color = Color.Unspecified,
     content: @Composable () -> Unit,
 ) {
     val loading by rememberUpdatedState(isRefreshing)
@@ -102,7 +108,10 @@ fun AppPullToRefresh(
         pullToRefreshState = state,
         contentPadding = PaddingValues(top = topPadding),
         topAppBarScrollBehavior = bridge,
+        color = indicatorColor.takeOrElse { PullToRefreshDefaults.color },
         refreshTexts = if (isRefreshing) BackgroundRefreshTexts else RefreshTexts,
+        refreshTextStyle = PullToRefreshDefaults.refreshTextStyle
+            .let { if (indicatorColor.isSpecified) it.copy(color = indicatorColor) else it },
     ) {
         // 里面的列表据此把实际滚动位置报给顶栏（见 LocalCouiScrollReporter）；未传 scrollBehavior 时保留外层骨架的 reporter
         val parentReporter = com.xjtu.toolbox.ui.glass.LocalCouiScrollReporter.current

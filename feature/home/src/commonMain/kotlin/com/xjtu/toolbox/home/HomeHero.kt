@@ -218,8 +218,4 @@ object HomeHero {
             in 3..6 -> WEEKDAY_NAMES_ZH[targetDate.dayOfWeek.ordinal]
             else -> "${targetDate.month.ordinal + 1}月${targetDate.day}日"
         }
-
-    /** 「距 1970 的分钟数」（commonMain 的 `LocalDateTime` 没有不带时区的 `toEpochSeconds`）。 */
-    private fun LocalDateTime.minutesFromEpoch(): Long =
-        date.toEpochDays() * 24L * 60L + hour * 60L + minute
 }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.shell
 
+import com.xjtu.toolbox.ui.skin.LocalSkinTone
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -170,7 +171,8 @@ fun AppShell(
                         ShellForm.GLASS_BAR -> Box(Modifier.onGloballyPositioned { barGeometry.barBottom = it.boundsInWindow().bottom }) {
                             GlassBottomBar(
                                 nav = nav,
-                                selectedColor = navSelectedContent,
+                                // 主题把选中块铺成实色，上面的字跟着换
+                                selectedColor = LocalSkinTone.current?.onAccent ?: navSelectedContent,
                                 unselectedColor = navUnselectedContent,
                                 bottomPadding = layout.glassBarSlotBottomPadding,
                                 bubble = bubble,

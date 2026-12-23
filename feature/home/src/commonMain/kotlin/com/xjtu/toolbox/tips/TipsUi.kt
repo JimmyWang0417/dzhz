@@ -28,14 +28,12 @@ import com.xjtu.toolbox.bulletin.BulletinHistoryScreen
 import com.xjtu.toolbox.bulletin.BulletinHistorySource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.bulletin.HeroRowInk
 import com.xjtu.toolbox.ui.components.ArrowPreference
 import com.xjtu.toolbox.ui.components.CouiSettingsCard
 import com.xjtu.toolbox.ui.components.SmallTitle
@@ -53,7 +51,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private val PANEL_RADIUS = 18.dp
 
 /**
- * 首页公告条位置的小贴士：和公告条同一副卡面，标签用中性色。默认收起只露标题，点开看正文和「去试试」。
+ * 首页「接下来」弹层里的小贴士：和公告条同一副卡面，标签用中性色。默认收起只露标题，点开看正文和「去试试」。
  * 今天没有该出的（关了、今天刚关过一条、全看完了）就什么都不画，连 [bottomGap] 也不留。
  */
 @Composable
@@ -65,21 +63,17 @@ fun HomeTipPanel(onRoute: (AppRoute) -> Unit, bottomGap: Dp, openableRouteIds: S
             modifier = Modifier.fillMaxWidth(),
             cornerRadius = PANEL_RADIUS,
             colors = CardDefaults.defaultColors(color = AppCardColor),
-        ) { TipRows(tip, onRoute, null) }
+        ) { TipRows(tip, onRoute) }
         Spacer(Modifier.height(bottomGap))
     }
 }
 
-/** 头卡里的一行小贴士：不画卡面，颜色跟头卡。 */
 @Composable
-fun HomeTipRow(tip: Tip, onRoute: (AppRoute) -> Unit, ink: HeroRowInk) = TipRows(tip, onRoute, ink)
-
-@Composable
-private fun TipRows(tip: Tip, onRoute: (AppRoute) -> Unit, embedded: HeroRowInk?) {
+private fun TipRows(tip: Tip, onRoute: (AppRoute) -> Unit) {
     var expanded by remember(tip.id) { mutableStateOf(false) }
-    val muted = embedded?.muted ?: MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val title = embedded?.ink ?: MiuixTheme.colorScheme.onSurface
-    val edge = if (embedded != null) 18.dp else 14.dp
+    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val title = MiuixTheme.colorScheme.onSurface
+    val edge = 14.dp
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier
@@ -121,9 +115,9 @@ private fun TipRows(tip: Tip, onRoute: (AppRoute) -> Unit, embedded: HeroRowInk?
                 Text(tip.body, style = MiuixTheme.textStyles.footnote1, color = muted)
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    tip.route?.let { route -> TipAction("去试试 →", tone = embedded?.ink) { tip.open(route, onRoute) } }
+                    tip.route?.let { route -> TipAction("去试试 →") { tip.open(route, onRoute) } }
                     Spacer(Modifier.weight(1f))
-                    TipAction("更多小贴士", primary = false, tone = embedded?.muted) { onRoute(AppRoute.Tips) }
+                    TipAction("更多小贴士", primary = false) { onRoute(AppRoute.Tips) }
                 }
             }
         }

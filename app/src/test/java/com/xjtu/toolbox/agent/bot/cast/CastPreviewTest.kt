@@ -36,7 +36,7 @@ class CastPreviewTest {
         Clip("listen", "倾听", Act.LISTEN, 4.0),
         Clip("transcribe", "转写", Act.TRANSCRIBE, 3.0),
         Clip("walk", "踱步", Act.WALK, 2.0, -0.8),
-        Clip("struggle", "被拎起", Act.STRUGGLE, 2.0),
+        Clip("struggle", "被拎起", Act.STRUGGLE, 0.9),
         Clip("peek", "探头", Act.PEEK, 7.0, -0.7),
         Clip("left", "看左边", null, 2.0, -1.0),
         Clip("right", "看右边", null, 2.0, 1.0),

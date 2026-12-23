@@ -7,3 +7,6 @@ import androidx.compose.runtime.Composable
 actual fun PlatformSystemBars(darkTheme: Boolean) {
     // 浏览器端无需处理。
 }
+
+@Composable
+actual fun LightStatusBarIcons(light: Boolean) = Unit

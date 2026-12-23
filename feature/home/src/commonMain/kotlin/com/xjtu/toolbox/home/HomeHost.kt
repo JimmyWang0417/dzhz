@@ -87,6 +87,8 @@ data class HomeNextUp(
     val startAt: LocalDateTime? = null,
     val detail: String? = null,
     val route: AppRoute? = null,
+    /** 到点会自动勿扰：地点旁画一个小月亮。 */
+    val quiet: Boolean = false,
 )
 
 /** 首页的宿主槽位 —— 「这一端有什么」，而不是「这一端是不是 Android」。 */
@@ -138,6 +140,12 @@ interface HomeHost {
 
     /** 「下一项安排」的内容；null = 这一端算不出来（不画）。 */
     val nextUp: HomeNextUp? get() = null
+
+    /** 最近一场考试；null = 没有，或这一端没有考试表。 */
+    val exam: HomeExam? get() = stats[EXAM_KEY]?.toExam()
+
+    /** 饭点、空堂这类顺带一提的建议，只在头部小行空着时出；null = 此刻没有。 */
+    val hint: String? get() = null
 
     /** 速览格的内容（空 = 不画这一排）。 */
     val glances: List<HomeGlanceItem> get() = emptyList()

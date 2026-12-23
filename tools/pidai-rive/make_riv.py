@@ -66,7 +66,7 @@ BP_NUMBER, BP_INT = 636, 686
 # ── 契约：与 PidaiRigContract.kt 一致，顺序即属性编号 ───────────────────────
 
 VM_NAME = "Pidai"
-NUMBERS = ["beat", "gazeX", "gazeY", "voice"]
+NUMBERS = ["beat", "gazeX", "gazeY", "voice", "side"]  # side 可以不用
 TRIGGERS = ["poke", "kick", "blink"]
 PROPS = NUMBERS + TRIGGERS
 BEATS = ["REST", "IDLE", "ALERT", "TAP", "COMET", "THINKING", "LISTEN", "TRANSCRIBE", "WALK", "STRUGGLE", "PEEK", "DANGLE"]
@@ -75,6 +75,15 @@ INK, WHITE, PINK, BLUE = 0xFF2B2F3A, 0xFFFFFFFF, 0xFFFF9DB0, 0xFF3482FF
 SKIN, EAR = 0xFFFFC94D, 0xFFF2A72E
 
 FPS = 60
+
+# 角色自己要加的区间映射：(输入下限, 上限, 输出下限, 上限)，编号从 3 起，给 Rig.bind 用
+EXTRA_RANGES = []
+
+# 状态机里的状态：(动画名, 节拍编号, 过渡毫秒, 额外条件)。None = 每个节拍一个，都过渡 180 毫秒
+STATES = None
+
+# 单独放一层的骨头（表情）和这一层的过渡毫秒：身子可以慢慢变，表情要立刻换，不然新旧两张脸叠着。None = 不分层
+FACE = None
 
 
 class Rig:
@@ -227,8 +236,9 @@ def transition(to, ms=0, *conditions, exit_time=False):
     return obj(65, *props) + b"".join(conditions)
 
 
-def when_number(source, value):
-    return (obj(482, (650, u(0)))
+def when_number(source, value, op=0):
+    """[op]：0 等于，3 不小于，4 小于。"""
+    return (obj(482, (650, u(op)))
             + obj(473, (BP_NUMBER, f(0)))
             + obj(447, (586, u(BP_NUMBER)), (587, u(0)), (588, blob(varuint(0) + varuint(PROPS.index(source)))))
             + obj(479) + obj(484, (652, f(value))))
@@ -273,7 +283,7 @@ def build(breathe) -> bytes:
     for i, _ in enumerate(TRIGGERS):
         out += obj(501, (554, u(len(NUMBERS) + i)))
     # 区间映射：视线 -1..1 → 像素；音量 0..1 → 声圈倍率。上下限都夹住
-    for lo, hi, a, b in ((-1, 1, -30, 30), (-1, 1, -22, 22), (0, 1, 1.0, 1.35)):
+    for lo, hi, a, b in ((-1, 1, -30, 30), (-1, 1, -22, 22), (0, 1, 1.0, 1.35), *EXTRA_RANGES):
         out += obj(519, (713, u(1)), (715, u(3)), (716, f(lo)), (717, f(hi)), (718, f(a)), (719, f(b)))
 
     rig = build_scene()
@@ -285,12 +295,20 @@ def build(breathe) -> bytes:
             out += b
 
     beats = beat_tracks(breathe)
-    for name in BEATS:
+    states = STATES or [(name, i, 180, ()) for i, name in enumerate(BEATS)]
+    for name, _, _, _ in states:
         duration, loop, tracks = beats[name]
         full = {k: [(0, v)] for k, v in POSE.items()}
         full.update(tracks)
-        out += animation(rig, name, duration, loop, full, ease)
-    n = len(BEATS)
+        out += animation(rig, name, duration, loop, {k: v for k, v in full.items() if not FACE or k[0] not in FACE[0]}, ease)
+    if FACE:
+        for name, _, _, _ in states:
+            duration, loop, tracks = beats[name]
+            full = {k: [(0, v)] for k, v in POSE.items()}
+            full.update(tracks)
+            out += animation(rig, name + "Face", duration, loop, {k: v for k, v in full.items() if k[0] in FACE[0]}, ease)
+    n = len(states)
+    anims = n * (2 if FACE else 1)
     still = {("squash", SX): [(0, 1)], ("squash", SY): [(0, 1)]}
     out += animation(rig, "pokeIdle", 1, 0, still, ease)
     out += animation(rig, "poke", 30, 0, {
@@ -305,14 +323,21 @@ def build(breathe) -> bytes:
 
     out += obj(53, (55, s("Pidai")))
     out += layer("beat") + obj(ENTRY) + transition(3) + obj(ANY)
-    for i in range(n):
-        out += transition(3 + i, 180, when_number("beat", i))
+    for i, (_, code, ms, extra) in enumerate(states):
+        out += transition(3 + i, ms, when_number("beat", code), *extra)
     out += obj(EXIT)
     for i in range(n):
         out += obj(61, (149, u(i)))
-    out += pulse_layer("poke", "poke", n, n + 1)
-    out += pulse_layer("blink", "blink", n + 2, n + 3)
-    out += pulse_layer("kick", "kick", n + 4, n + 5)
+    if FACE:
+        out += layer("face") + obj(ENTRY) + transition(3) + obj(ANY)
+        for i, (_, code, _, extra) in enumerate(states):
+            out += transition(3 + i, FACE[1], when_number("beat", code), *extra)
+        out += obj(EXIT)
+        for i in range(n):
+            out += obj(61, (149, u(n + i)))
+    out += pulse_layer("poke", "poke", anims, anims + 1)
+    out += pulse_layer("blink", "blink", anims + 2, anims + 3)
+    out += pulse_layer("kick", "kick", anims + 4, anims + 5)
     return bytes(out)
 
 

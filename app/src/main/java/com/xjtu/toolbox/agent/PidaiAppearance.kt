@@ -14,10 +14,12 @@ import com.xjtu.toolbox.agent.bot.DEFAULT_SHAPE_ID
 import com.xjtu.toolbox.agent.bot.botColorById
 import com.xjtu.toolbox.agent.bot.botShapeById
 import com.xjtu.toolbox.agent.bot.cast.CastCharacter
+import com.xjtu.toolbox.agent.bot.cast.Kitten
 import com.xjtu.toolbox.agent.bot.cast.Whale
 import com.xjtu.toolbox.agent.bot.cast.castById
 import com.xjtu.toolbox.agent.bot.cast.defaultPersona
 import com.xjtu.toolbox.agent.rive.PidaiRiveRenderer
+import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.util.singletonState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
@@ -35,7 +37,14 @@ const val CLASSIC_ID = "classic"
  * 外观偏好，不是某个学号的业务数据。跟着账号走会让切账号时形象莫名重置。
  */
 object PidaiAppearanceHost {
-    var characterId by singletonState { mutableStateOf(CLASSIC_ID) }
+    private var chosenId by singletonState { mutableStateOf(CLASSIC_ID) }
+
+    /** 用着哪个主题时，用户没要它自带的小岱、换回了自己选的；空串 = 没有。换别的主题不受影响。 */
+    private var keptIn by singletonState { mutableStateOf("") }
+
+    /** 此刻画的是谁：主题自带角色的优先，除非用户在这个主题里又自己挑过。不用主题了就回到原来选的。 */
+    val characterId: String
+        get() = AppSkins.current?.takeIf { it.id != keptIn }?.pidai?.takeIf { castById(it) != null } ?: chosenId
     var shapeId by singletonState { mutableStateOf(DEFAULT_SHAPE_ID) }
     var colorId by singletonState { mutableStateOf(DEFAULT_COLOR_ID) }
 
@@ -52,22 +61,31 @@ object PidaiAppearanceHost {
     /** 从磁盘读一次并写入 host。幂等。 */
     fun load(context: Context) {
         val saved = PidaiAppearanceStore(context).load()
-        characterId = saved.character
+        chosenId = saved.character
+        keptIn = saved.keptIn
         shapeId = saved.shape
         colorId = saved.color
         plain = saved.plain
         // 只是登记画法，运行时等真画到她才加载；32 位系统上没有运行时，显示静态图
         PidaiRigHost.renderers = mapOf(
             Whale.id to PidaiRiveRenderer(RiveFileSource.RawRes(R.raw.pidai_whale, context.applicationContext.resources), R.drawable.pidai_whale),
+            Kitten.id to PidaiRiveRenderer(RiveFileSource.RawRes(R.raw.pidai_cat, context.applicationContext.resources), R.drawable.pidai_cat),
         )
     }
 
     /** 选择之后立即落盘 + 更新 host。 */
     fun set(context: Context, character: String? = null, shape: String? = null, color: String? = null) {
-        if (character != null) characterId = character
+        if (character != null) {
+            val skin = AppSkins.current
+            // 挑的就是主题自带的那只：跟着主题走，不动原来选的
+            if (skin?.pidai == character) keptIn = "" else {
+                chosenId = character
+                if (skin?.pidai != null) keptIn = skin.id
+            }
+        }
         if (shape != null) shapeId = shape
         if (color != null) colorId = color
-        PidaiAppearanceStore(context).save(characterId, shapeId, colorId, plain)
+        PidaiAppearanceStore(context).save(chosenId, shapeId, colorId, plain, keptIn)
     }
 
     /**
@@ -86,7 +104,7 @@ object PidaiAppearanceHost {
     /** 「朴素图标」开关：角色仍然保留在存档里，只是暂时不画。 */
     fun setPlain(context: Context, value: Boolean) {
         plain = value
-        PidaiAppearanceStore(context).save(characterId, shapeId, colorId, value)
+        PidaiAppearanceStore(context).save(chosenId, shapeId, colorId, value, keptIn)
     }
 }
 
@@ -102,7 +120,7 @@ class PidaiAppearanceStore(context: Context) {
      * [plain] 旧版本存档里没有这个字段，`getBoolean` 的默认值就是 `false`，
      * 老用户升级上来不会突然变成朴素图标。
      */
-    data class Saved(val character: String, val shape: String, val color: String, val plain: Boolean = false)
+    data class Saved(val character: String, val shape: String, val color: String, val plain: Boolean = false, val keptIn: String = "")
 
     fun load(): Saved {
         purgeLegacy()
@@ -115,12 +133,12 @@ class PidaiAppearanceStore(context: Context) {
         val color = prefs.getString("color", DEFAULT_COLOR_ID)
             ?.takeIf { id -> BOT_COLORS.any { it.id == id } }
             ?: DEFAULT_COLOR_ID
-        return Saved(character, shape, color, prefs.getBoolean("plain", false))
+        return Saved(character, shape, color, prefs.getBoolean("plain", false), prefs.getString("kept_in", "").orEmpty())
     }
 
-    fun save(character: String, shape: String, color: String, plain: Boolean) {
+    fun save(character: String, shape: String, color: String, plain: Boolean, keptIn: String) {
         prefs.edit().putString("character", character).putString("shape", shape).putString("color", color)
-            .putBoolean("plain", plain).apply()
+            .putBoolean("plain", plain).putString("kept_in", keptIn).apply()
     }
 
     /** 用户改过的角色提示词；没改过为 null。 */

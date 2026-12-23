@@ -1,10 +1,10 @@
 package com.xjtu.toolbox.ui.glass
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 
 /** JVM 桌面端没有 COUI AGSL：首页顶栏退回实色底。 */
@@ -16,7 +16,8 @@ actual fun CouiHomeTopBarSurface(
     backgroundAlpha: () -> Float,
     content: @Composable () -> Unit,
 ) {
-    Box(modifier.background(gradientColor)) { content() }
+    // 停在顶部时透出下面的头图，折叠时才铺实底（同 COUI 顶栏）
+    Box(modifier.drawBehind { drawRect(gradientColor, alpha = backgroundAlpha()) }) { content() }
 }
 
 /** JVM 桌面端没有 COUI AGSL：顶栏动作按钮退回半透明圆钮。 */

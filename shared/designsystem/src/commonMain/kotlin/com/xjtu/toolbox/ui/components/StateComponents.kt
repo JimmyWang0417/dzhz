@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.ui.components
 
+import androidx.compose.foundation.layout.width
+import com.xjtu.toolbox.ui.skin.SkinPicture
+import com.xjtu.toolbox.ui.skin.SkinLoading
+import com.xjtu.toolbox.ui.skin.AppSkins
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -63,7 +67,8 @@ fun LoadingState(
     ) {
         val ink = MiuixTheme.colorScheme.onSurfaceVariantSummary
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            MorphingLoader()
+            val loader = AppSkins.current?.loader
+            if (loader != null) SkinLoading(loader) else MorphingLoader()
             if (message != null) {
                 Spacer(Modifier.height(16.dp))
                 Text(
@@ -150,7 +155,8 @@ fun EmptyState(
     ) {
         val ink = MiuixTheme.colorScheme.onSurfaceVariantSummary
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
+            val art = AppSkins.current?.empty
+            if (art != null) SkinPicture(art, Modifier.width(118.dp)) else Icon(
                 icon,
                 contentDescription = null,
                 modifier = Modifier.size(48.dp),

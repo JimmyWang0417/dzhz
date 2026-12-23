@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.shell
 
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.ui.skin.AppSkins
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
@@ -26,6 +29,17 @@ data class ShellTab(
      */
     val prewarm: Boolean = false,
 )
+
+/** 主题给这一格画的图标，没画就用原来的；日程、学辅和首页同名功能共用一枚。 */
+val ShellTab.shownIcon: ImageVector
+    get() = AppSkins.icon(
+        when (id) {
+            SettingsStore.TAB_COURSES -> AppRoute.Schedule.id
+            SettingsStore.TAB_TOOLS -> AppRoute.Zyxf.id
+            SettingsStore.TAB_HOME, SettingsStore.TAB_PIDAI, SettingsStore.TAB_PROFILE -> id
+            else -> (target as? ShellTarget.App)?.route?.id ?: id
+        },
+    ) ?: icon
 
 /** 一个端的那份 tab 集合。 */
 @Stable

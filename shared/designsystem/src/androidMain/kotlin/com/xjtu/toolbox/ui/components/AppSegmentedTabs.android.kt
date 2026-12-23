@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ui.components
 
+import com.xjtu.toolbox.ui.glass.coui.CouiSegmentedControlDefaults
+import com.xjtu.toolbox.ui.skin.LocalSkinTone
 import com.xjtu.toolbox.ui.glass.coui.couiEffectsSupported
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -24,6 +26,7 @@ internal actual fun PlatformSegmentedTabs(
 ) {
     if (!couiEffectsSupported) return SegmentedTabsFallback(labels, selectedIndex, onSelected, modifier, small, reselectable)
     val toolbar = LocalCouiToolbarBackdrop.current
+    val tone = LocalSkinTone.current
     val renderer = remember(toolbar) {
         if (toolbar == null) null else runCatching { CouiFloatingRenderer.standalone() }.getOrNull()
     }
@@ -37,5 +40,7 @@ internal actual fun PlatformSegmentedTabs(
         small = small,
         reselectable = reselectable,
         renderer = renderer,
+        containerColor = tone?.ink?.copy(alpha = if (tone.dark) 0.12f else 0.08f) ?: CouiSegmentedControlDefaults.containerColor(LocalIsDarkTheme.current),
+        indicatorColor = tone?.let { if (it.dark) it.accent.copy(alpha = 0.34f) else it.card } ?: CouiSegmentedControlDefaults.indicatorColor(LocalIsDarkTheme.current),
     )
 }

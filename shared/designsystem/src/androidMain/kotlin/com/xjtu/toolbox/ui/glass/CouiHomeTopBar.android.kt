@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.ui.glass
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import com.xjtu.toolbox.ui.glass.coui.CouiText
 import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarButton
@@ -43,7 +43,9 @@ actual fun CouiHomeTopBarSurface(
         // 材质照原版画，只是采到的是这层底色而不是背后的画面。
         val solidBackdrop = rememberCouiBackdrop()
         // 经典风格 = 兜底：纯白 / 纯黑实底（不再用主题表面色，和所有兜底表面同一观感）。
-        Box(modifier.fillMaxSize().couiBackdrop(solidBackdrop).background(if (LocalIsDarkTheme.current) Color.Black else Color.White)) {
+        // 停在顶部时透出下面的头图，折叠时才铺实底
+        val solid = if (LocalIsDarkTheme.current) Color.Black else Color.White
+        Box(modifier.fillMaxSize().couiBackdrop(solidBackdrop).drawBehind { drawRect(solid, alpha = backgroundAlpha()) }) {
             CompositionLocalProvider(LocalCouiToolbarBackdrop provides solidBackdrop, content = content)
         }
         return

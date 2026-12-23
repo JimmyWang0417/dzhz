@@ -29,10 +29,11 @@ object CouiTopAppBarButtonDefaults {
         val colors = CouiTheme.colorSchemeFor(dark)
         val contentColor = LocalCouiToolbarContentColor.current.takeOrElse { colors.onSurface }
         val textStyle = CouiTheme.typography.body
+        val tint = CouiTheme.materialTintFor(dark)
         // 样式里带 lambda，每次新建都不相等，会让捕获它的父级 lambda 跟着失效、整棵子树重组
-        return remember(dark, search, density, contour, contentColor, textStyle, colors.accent) {
+        return remember(dark, search, density, contour, contentColor, textStyle, colors.accent, tint) {
             CouiToolbarStyle(dark, circleShape, CouiCapsuleShape,
-                material = { capsule -> material(dark, capsule, search) },
+                material = { capsule -> material(dark, capsule, search).copy(themeTint = tint) },
                 shadow = { capsule -> shadow(dark, capsule, density, contour, search) },
                 contentColor = contentColor,
                 textStyle = textStyle,

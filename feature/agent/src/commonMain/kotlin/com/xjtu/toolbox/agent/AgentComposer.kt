@@ -49,6 +49,11 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -290,12 +295,18 @@ internal fun AgentComposer(
                     )
                 }
             }
-            if (voicePhase != null) {
+            if (isLoading && canSend) IconButton(onClick = onStop, modifier = Modifier.size(ComposerTouchTarget)) {
+                Icon(Icons.Default.Stop, contentDescription = "停止生成", modifier = Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            }
+            // 没打字时发送键就是麦克风，一打字变回发送：不多占一个按钮，也不会误触
+            if (voicePhase != null && (voicePhase != VoicePhase.IDLE || input.isBlank() && attachments.isEmpty() && !isLoading && !contextExhausted)) {
                 HoldToTalkMic(
                     phase = voicePhase,
                     armed = voiceArmed,
-                    enabled = !contextExhausted && voicePhase != VoicePhase.TRANSCRIBING,
-                    onTap = { holdHint = true },
+                    enabled = voicePhase != VoicePhase.TRANSCRIBING,
+                    // 有推荐问法时点一下就发它，按住才是说话
+                    sends = placeholderSends,
+                    onTap = { if (placeholderSends) onSend() else holdHint = true },
                     onStart = {
                         voiceArmed = false
                         onVoiceStart()
@@ -306,11 +317,7 @@ internal fun AgentComposer(
                         voiceArmed = false
                     },
                 )
-            }
-            if (isLoading && canSend) IconButton(onClick = onStop, modifier = Modifier.size(ComposerTouchTarget)) {
-                Icon(Icons.Default.Stop, contentDescription = "停止生成", modifier = Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            }
-            Box(
+            } else Box(
                 Modifier
                     .size(ComposerTouchTarget)
                     .clip(CircleShape)
@@ -433,7 +440,8 @@ internal fun PushLogFooter(bottomReserve: Dp, onNewChat: () -> Unit) {
 }
 
 /**
- * 按住说话的麦克风：长按开始录，松手结束，按着往上滑过 60dp 进入「松手取消」。点一下只提示要按住。
+ * 发送键位置上的麦克风：长按开始录，松手结束，按着往上滑过 60dp 进入「松手取消」。点一下只提示要按住；
+ * [sends] 时输入框里有一句推荐问法，图标是发送，点一下发它，按住照样能说话。
  * 录音时圆钮放大、主色底，滑进取消区变红。
  */
 @Composable
@@ -441,6 +449,7 @@ private fun HoldToTalkMic(
     phase: VoicePhase,
     armed: Boolean,
     enabled: Boolean,
+    sends: Boolean,
     onTap: () -> Unit,
     onStart: () -> Unit,
     onMove: (armed: Boolean) -> Unit,
@@ -449,7 +458,10 @@ private fun HoldToTalkMic(
     val recording = phase == VoicePhase.RECORDING
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val accent = if (armed) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
-    val bg by animateColorAsState(if (recording) accent else androidx.compose.ui.graphics.Color.Transparent, tween(160), label = "micBg")
+    val bg by animateColorAsState(
+        if (recording) accent else if (sends && phase == VoicePhase.IDLE) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.primary.copy(alpha = 0.14f),
+        tween(160), label = "micBg",
+    )
     val scale by androidx.compose.animation.core.animateFloatAsState(
         if (recording) 1.22f else 1f,
         androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 500f),
@@ -462,6 +474,14 @@ private fun HoldToTalkMic(
     Box(
         Modifier
             .size(ComposerTouchTarget)
+            // 手势是自己认的，给读屏补上点按
+            .semantics(mergeDescendants = true) {
+                role = androidx.compose.ui.semantics.Role.Button
+                if (enabled) onClick { tap(); true } else {
+                    contentDescription = "正在识别"
+                    disabled()
+                }
+            }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 val cancelPx = 60.dp.toPx()
@@ -516,10 +536,10 @@ private fun HoldToTalkMic(
             CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
         } else {
             Icon(
-                Icons.Default.Mic,
-                contentDescription = "按住说话",
-                tint = if (recording) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.size(20.dp),
+                if (sends && !recording) Icons.AutoMirrored.Filled.Send else Icons.Default.Mic,
+                contentDescription = if (sends) "发送，按住说话" else "按住说话",
+                tint = if (recording || sends) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.primary,
+                modifier = Modifier.size(if (sends && !recording) 18.dp else 20.dp),
             )
         }
     }
