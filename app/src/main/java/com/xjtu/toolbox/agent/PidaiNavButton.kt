@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -106,6 +107,14 @@ internal fun PidaiNavButton(
     /** 眼神：一直盯着的方向与一次性的瞟眼，见 [BloubBotIcon]。 */
     gaze: () -> Offset? = { null },
     glance: PidaiGlance? = null,
+    /** 身体给的姿势（见 [PidaiMotion.stance]）：被拎起时压过点击和思考，踱步、探头只在闲着时摆。 */
+    stance: PidaiBeat? = null,
+    /** 姿势自己看的方向，见 [PidaiMotion.aim]。 */
+    aim: () -> Offset? = { null },
+    /** 踱步走了几步，见 [PidaiMotion.gait]。 */
+    gait: (() -> Float)? = null,
+    /** 经典小岱的描边色，见 [BloubBotIcon]；null = 不描边。 */
+    outline: Color? = null,
     /** 语音输入此刻在哪一步：录音中画倾听、转写中画转写，压过其余一切节拍。 */
     voicePhase: VoicePhase = VoicePhase.IDLE,
     voiceLevel: () -> Float = { 0f },
@@ -200,11 +209,13 @@ internal fun PidaiNavButton(
     val holdMove by rememberUpdatedState(onHoldMove)
     val holdEnd by rememberUpdatedState(onHoldEnd)
     val currentTap by rememberUpdatedState(tap)
-    // 语音压过一切：录音中画倾听、转写中画转写
-    val shownBeat = when (voicePhase) {
-        VoicePhase.RECORDING -> PidaiBeat.LISTEN
-        VoicePhase.TRANSCRIBING -> PidaiBeat.TRANSCRIBE
-        VoicePhase.IDLE -> beat
+    // 语音压过一切：录音中画倾听、转写中画转写；其次是被拎着；别的姿势只在闲着时摆
+    val shownBeat = when {
+        voicePhase == VoicePhase.RECORDING -> PidaiBeat.LISTEN
+        voicePhase == VoicePhase.TRANSCRIBING -> PidaiBeat.TRANSCRIBE
+        stance == PidaiBeat.STRUGGLE -> stance
+        stance != null && (beat == PidaiBeat.REST || beat == PidaiBeat.IDLE) -> stance
+        else -> beat
     }
     // 开始录时整只「凑过来」一下：放大再落回，告诉你它在听了
     LaunchedEffect(voicePhase) {
@@ -274,7 +285,8 @@ internal fun PidaiNavButton(
     ) {
         Box(
             Modifier
-                .size(diameter)
+                // 画布可以比能点的范围大
+                .requiredSize(diameter)
                 .graphicsLayer {
                     scaleX = bounce.value
                     scaleY = bounce.value
@@ -307,8 +319,7 @@ internal fun PidaiNavButton(
                     modifier = Modifier.size(diameter),
                 )
             } else {
-                // 画布比触摸区大一圈：球和通知点/彩带需要更多作画空间，触摸目标保持 diameter。
-                // 1.5 倍时球径约 1.23 倍触摸区（经典栏 ~46dp），是底栏高度约束下的舒适上限。
+                // 画布就是 diameter 这么大，四周的余量（通知点、彩带）由引擎自己留
                 BloubBotIcon(
                     beat = shownBeat,
                     ink = ink,
@@ -320,7 +331,10 @@ internal fun PidaiNavButton(
                     pokeSerial = pokes.serial,
                     kickSerial = pokes.kicks,
                     voiceLevel = voiceLevel,
-                    modifier = Modifier.size(diameter * 1.5f),
+                    aim = aim,
+                    gait = gait,
+                    outline = outline,
+                    modifier = Modifier.size(diameter),
                 )
             }
         }

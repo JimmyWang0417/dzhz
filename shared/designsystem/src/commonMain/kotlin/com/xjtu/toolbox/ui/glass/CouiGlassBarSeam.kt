@@ -73,7 +73,6 @@ expect fun rememberCouiGlassBarBackdrop(): CouiGlassBarBackdrop?
  *
  * @param tabs 底栏各格
  * @param selectedIndex 选中格序号，-1 = 一格都不高亮（移植时放宽的宿主接缝，原厂不允许 -1）
- * @param accessory 胶囊右边的圆形附件，见 [GlassBarAccessory]
  */
 @Composable
 expect fun CouiGlassBottomBar(
@@ -82,7 +81,6 @@ expect fun CouiGlassBottomBar(
     selectedIndex: Int,
     onTabSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    accessory: (@Composable () -> Unit)? = null,
 )
 
 /** 供宿主把采样源一路传到底栏；null 时玻璃底栏不画。 */

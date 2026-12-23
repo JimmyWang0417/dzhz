@@ -33,7 +33,7 @@ actual fun rememberCouiGlassBarBackdrop(): CouiGlassBarBackdrop? {
     return remember(backdrop) { AndroidCouiBackdrop(backdrop) }
 }
 
-/** COUI-Kit `NavigationBar` 的移植；有 [accessory] 时胶囊右边多一颗圆形玻璃主体，走双主体融球。 */
+/** COUI-Kit `NavigationBar` 的移植。 */
 @Composable
 actual fun CouiGlassBottomBar(
     backdrop: CouiGlassBarBackdrop,
@@ -41,7 +41,6 @@ actual fun CouiGlassBottomBar(
     selectedIndex: Int,
     onTabSelected: (Int) -> Unit,
     modifier: Modifier,
-    accessory: (@Composable () -> Unit)?,
 ) {
     // COUI 的宿主接法：App 有独立深浅开关时，在同一作用域提供实际的 darkTheme
     CompositionLocalProvider(LocalCouiDarkTheme provides LocalIsDarkTheme.current) {
@@ -50,7 +49,6 @@ actual fun CouiGlassBottomBar(
             backdrop = (backdrop as AndroidCouiBackdrop).backdrop,
             itemCount = tabs.size,
             selectedIndex = selectedIndex,
-            accessory = accessory,
             itemContent = { index, selected -> tabs[index].content(this, selected) },
             onSelection = onTabSelected,
         )

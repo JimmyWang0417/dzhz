@@ -45,10 +45,13 @@ internal fun CastIcon(
     pokeSerial: Int,
     kickSerial: Int,
     voiceLevel: () -> Float = { 0f },
+    aim: () -> Offset? = { null },
+    gait: (() -> Float)? = null,
 ) {
     val engine = remember(cast) { CastEngine(cast) }
     val currentVoice by rememberUpdatedState(voiceLevel)
-    val sketch = remember { Sketch() }
+    // 第一帧就要有画面：底栏和子页两只同一帧换手
+    val sketch = remember(engine) { Sketch().also { engine.sample(0.0, it) } }
     val paths = remember { ArrayList<Path>() }
     val clock = remember { BotClock() }
     val drawn = remember { SketchFrame() }
@@ -64,6 +67,8 @@ internal fun CastIcon(
     val currentBeat by rememberUpdatedState(beat)
     val currentGaze by rememberUpdatedState(gaze)
     val currentGlance by rememberUpdatedState(glance)
+    val currentAim by rememberUpdatedState(aim)
+    val currentGait by rememberUpdatedState(gait)
     val glanceAt = remember { doubleArrayOf(-10.0) }
     LaunchedEffect(glance?.serial, engine) {
         val g = glance ?: return@LaunchedEffect
@@ -75,7 +80,9 @@ internal fun CastIcon(
     fun steer(now: Double): Boolean {
         val target = currentGaze()
             ?: currentGlance?.takeIf { now - glanceAt[0] < GLANCE_SECONDS }?.let { Offset(it.dx, it.dy) }
-        engine.lookAt((target?.x ?: 0f).toDouble(), (target?.y ?: 0f).toDouble())
+        val look = target ?: currentAim()
+        engine.gait = currentGait?.invoke()?.toDouble()
+        engine.lookAt((look?.x ?: 0f).toDouble(), (look?.y ?: 0f).toDouble())
         return target != null
     }
 
@@ -88,6 +95,9 @@ internal fun CastIcon(
         PidaiBeat.COMET -> Act.COMBO
         PidaiBeat.LISTEN -> Act.LISTEN
         PidaiBeat.TRANSCRIBE -> Act.TRANSCRIBE
+        PidaiBeat.WALK -> Act.WALK
+        PidaiBeat.STRUGGLE -> Act.STRUGGLE
+        PidaiBeat.PEEK -> Act.PEEK
     }
 
     if (frozenAt != null) {
@@ -110,7 +120,7 @@ internal fun CastIcon(
                 val t = clock.now()
                 engine.hear(if (currentBeat == PidaiBeat.LISTEN) currentVoice().toDouble() else 0.0)
                 val looking = steer(t)
-                val resting = currentBeat == PidaiBeat.REST && t - clock.stateChangedAt > 0.6 &&
+                val resting = currentBeat.quiet && t - clock.stateChangedAt > 0.6 &&
                     !looking && t - glanceAt[0] > GLANCE_SECONDS + 0.6
                 if (resting) {
                     kotlinx.coroutines.delay(33)

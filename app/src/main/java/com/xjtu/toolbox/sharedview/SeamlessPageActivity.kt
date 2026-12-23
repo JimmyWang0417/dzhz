@@ -55,7 +55,6 @@ import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.calculateIsWideLayout
 import com.xjtu.toolbox.ui.glass.LocalGlassStyle
-import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
@@ -243,11 +242,9 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
                 true
             }
         }
-        val pageBackdrop = if (LocalGlassStyle.current) com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop() else null
         com.xjtu.toolbox.main.ProvidePidaiStage(pidaiStage) {
             Box(
-                Modifier.fillMaxSize().feedPidaiTouch()
-                    .then(if (pageBackdrop != null) Modifier.couiBackdrop(pageBackdrop) else Modifier),
+                Modifier.fillMaxSize().feedPidaiTouch(),
             ) {
                 NavDisplay(backStack = backStack, onBack = back) {
                     appPageEntries(deps, back) { type ->
@@ -258,7 +255,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
                 // 在这个窗口里打开的插件页（教材 PDF 的插件工具等）画在这里
                 com.xjtu.toolbox.plugin.PluginPageOverlayHost(windowId)
             }
-            com.xjtu.toolbox.main.PidaiStageHost(pidaiStage, topRoute, loginState, pageBackdrop, router::open)
+            com.xjtu.toolbox.main.PidaiStageHost(pidaiStage, topRoute, loginState, router::open)
         }
 
         com.xjtu.toolbox.main.BriefMessageHost(dockVisible = false)

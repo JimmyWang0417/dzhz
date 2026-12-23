@@ -76,7 +76,6 @@ import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.calculateIsWideLayout
 import com.xjtu.toolbox.ui.components.MorphingLoader
 import com.xjtu.toolbox.ui.glass.LocalGlassStyle
-import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
 import com.xjtu.toolbox.widget.CampusCardWidgetUpdater
 import com.xjtu.toolbox.widget.NoticeWidgetUpdater
 import com.xjtu.toolbox.widget.ScheduleWidgetUpdater
@@ -300,11 +299,9 @@ private fun AppSessionContent(
         }
         ProvidePidaiStage(pidaiStage) {
         // 别在这里套 Scaffold 给弹窗当宿主：SubcomposeLayout 会让整棵导航树被丢弃重建。
-        // 外面这层 Box 喂手指位置给屁岱的眼睛，全 App 所有页面都算；玻璃风格下它还是子页悬浮球的采样源
-        val pageBackdrop = if (LocalGlassStyle.current) com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop() else null
+        // 外面这层 Box 喂手指位置给屁岱的眼睛，全 App 所有页面都算
         Box(
-            Modifier.fillMaxSize().feedPidaiTouch()
-                .then(if (pageBackdrop != null) Modifier.couiBackdrop(pageBackdrop) else Modifier),
+            Modifier.fillMaxSize().feedPidaiTouch(),
         ) {
         AppNavHost(backStack = backStack, deps = pageDeps) {
             MainScreen(
@@ -328,7 +325,7 @@ private fun AppSessionContent(
         }
 
         // 子页上的悬浮小岱球 + 大半屏小岱：盖在所有页面之上
-        PidaiStageHost(pidaiStage, topRoute, loginState, pageBackdrop, router::open, demo = demo != null)
+        PidaiStageHost(pidaiStage, topRoute, loginState, router::open, demo = demo != null)
         // 不在主界面（或主界面有半屏抽屉盖着底栏）时，剪贴板校园链接的底部消息条：
         // 点一下先收起半屏小岱、再用内置浏览器打开（与主界面小岱气泡同一去处）。
         // 半屏小岱开着时消息条就在它面板上面，不先收掉的话浏览器页会被半屏小岱压在后面。

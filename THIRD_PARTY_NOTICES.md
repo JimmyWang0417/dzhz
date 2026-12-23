@@ -49,6 +49,12 @@
 
 ---
 
+### 小岱角色「Clawd」
+
+- **版权**：Clawd 形象归 Anthropic 所有。本应用与 Anthropic 无关联，不由其出品或背书。
+- **来源**：图形由本项目用代码自绘（`feature/agent/.../bot/cast/Clawd.kt`），没有取用现成素材文件；比例与动作习惯参考了 [clawd-on-desk](https://github.com/rullerzhou-afk/clawd-on-desk)。
+- **范围**：该形象不属于本仓库 GPL-3.0 的授权范围，仅供本项目非商业使用。
+
 ## 合成西交大
 
 本游戏（`app/src/main/assets/games/merge/`）在

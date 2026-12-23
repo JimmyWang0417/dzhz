@@ -114,6 +114,9 @@ class BotEngine(
         /** 记住最近几下加戳；一下的反应 [KICK_SECONDS] 秒内收完。 */
         private const val KICK_MEMORY = 6
         private const val KICK_SECONDS = 1.0
+
+        /** 原地踏步的快慢，与 PidaiMotion 踱步同一个节奏。 */
+        const val STEPS_PER_SECOND = 3.3
     }
 
     private var cur: String = initial
@@ -153,6 +156,9 @@ class BotEngine(
     private val kicks = DoubleArray(KICK_MEMORY) { -10.0 }
 
     val state: String get() = cur
+
+    /** 踱步走了几步（见 [STATE_WALK]）；null = 没人推着走，按时间原地踏步。 */
+    var gait: Double? = null
 
     /**
      * 彩蛋播放中又被戳了一下：不打断当前状态，叠一次压扁回弹，脸再甩一整圈。
@@ -231,7 +237,7 @@ class BotEngine(
         )
 
     private fun posed(def: StateDef, t: Double, shape: DoubleArray?): Pose {
-        var pose = def.pose(maxOf(0.0, t))
+        var pose = def.pose(if (def === STATE_WALK) gait ?: (t * STEPS_PER_SECOND) else maxOf(0.0, t))
         // 形状只替换「静息轮廓」状态的身体：其余状态的轮廓就是动画本身，不许被覆盖。
         if (def.baseBody && shape != null) {
             pose = Pose(

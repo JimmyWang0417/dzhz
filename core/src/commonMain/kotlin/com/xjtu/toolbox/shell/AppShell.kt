@@ -66,7 +66,7 @@ fun AppShell(
     snackbarHost: @Composable () -> Unit = {},
     topBar: (@Composable (ShellTab?, ShellHandles) -> Unit)? = null,
     barBubble: (@Composable (ShellHandles) -> Unit)? = null,
-    /** 底栏 / 侧栏旁的常驻附件（Android：小岱球），见 [ShellBarAccessoryForm]。 */
+    /** 站在底栏上沿 / 侧栏底下的常驻附件（Android：小岱），见 [ShellBarAccessoryForm]。 */
     barAccessory: (@Composable (ShellBarAccessoryForm) -> Unit)? = null,
     railOverlay: (@Composable (ShellHandles) -> Unit)? = null,
     overlays: (@Composable (ShellHandles) -> Unit)? = null,

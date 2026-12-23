@@ -35,6 +35,9 @@ class CastPreviewTest {
         Clip("combo", "连戳彩蛋", Act.COMBO, c.comboSec + 0.3),
         Clip("listen", "倾听", Act.LISTEN, 4.0),
         Clip("transcribe", "转写", Act.TRANSCRIBE, 3.0),
+        Clip("walk", "踱步", Act.WALK, 2.0, -0.8),
+        Clip("struggle", "被拎起", Act.STRUGGLE, 2.0),
+        Clip("peek", "探头", Act.PEEK, 7.0, -0.7),
         Clip("left", "看左边", null, 2.0, -1.0),
         Clip("right", "看右边", null, 2.0, 1.0),
     )
@@ -92,10 +95,9 @@ class CastPreviewTest {
             var worst = 0.0
             var at = 0.0
             frames(c, clip, 30.0) { t, s ->
-                val leave = c.leavesCanvas && (clip.act == Act.POKE || clip.act == Act.COMBO)
                 val e = extent(s)
-                if (!leave && e > worst) { worst = e; at = t }
-                if (s.count == 0 && !leave) bad.add("${c.id}/${clip.key} 空画面 @${"%.2f".format(t)}")
+                if (e > worst) { worst = e; at = t }
+                if (s.count == 0) bad.add("${c.id}/${clip.key} 空画面 @${"%.2f".format(t)}")
             }
             if (worst > 123.0) bad.add("${c.id}/${clip.key} 越界 ${"%.1f".format(worst)} @${"%.2f".format(at)}")
         }

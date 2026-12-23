@@ -117,13 +117,13 @@ object Tips {
             "内置浏览器会把网页一起变暗。哪个网站显示错乱，就在浏览器右上角菜单里点「此网站不用深色」；全部关掉在「我的 → 设置 → 外观 → 网页跟随深色模式」。",
             AppRoute.Settings, androidOnly = true),
         Tip("pidai-quiet", TipKind.LOOKS_LIKE_BUG, "戳小岱它不说话？",
-            "小岱页设置里的「主动提醒」关掉以后，点小岱球它也不回话，只会打开小岱。", AppRoute.Agent, agentSettings = true, androidOnly = true),
+            "小岱页设置里的「主动提醒」关掉以后，点它也不回话，只会打开小岱。", AppRoute.Agent, agentSettings = true, androidOnly = true),
 
         // ── 梗 ──
         Tip("pidai-combo", TipKind.MEME, "连戳小岱三下",
             "在小岱页新对话中间那只大小岱上连戳三下，它会放出自己的彩蛋：经典小岱被戳成陀螺转两圈、晕头转向，换了角色各有各的。"),
         Tip("pidai-cast", TipKind.MEME, "小岱可以换角色",
-            "小岱页右上角设置 → 小岱形象：除了经典小岱，还有早八人、木鱼、喵、仓鼠和 MJ。", AppRoute.Agent, agentSettings = true),
+            "小岱页右上角设置 → 小岱形象：除了经典小岱，还有橙色小方块 Clawd。", AppRoute.Agent, agentSettings = true),
         Tip("pidai-nickname", TipKind.MEME, "搜「屁岱」也行",
             "全局搜索里输「屁岱」，一样能找到小岱。"),
     )

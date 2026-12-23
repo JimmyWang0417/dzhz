@@ -24,8 +24,8 @@ class GlassHostGuardTest {
 
     /** 玻璃件：画在边界外的投影由 COUI 浮层渲染器画。 */
     private val glassCall = Regex(
-        """\b(CouiToolbarActionButton|CouiToolbarTextButton|CouiTopAppBarButton|TopAppBarSearchButton|CouiGlassOrb|HomeRoundAction|""" +
-            """CouiGlassPanel|CountBadge|CouiGlassBottomBar|GlassBottomBar|PidaiOrb)\s*\(""" +
+        """\b(CouiToolbarActionButton|CouiToolbarTextButton|CouiTopAppBarButton|TopAppBarSearchButton|HomeRoundAction|""" +
+            """CouiGlassPanel|CountBadge|CouiGlassBottomBar|GlassBottomBar)\s*\(""" +
             """|\.(couiFloatingSurface|couiFloatingSurfaces|couiFloatingPair)\s*\(""",
     )
 

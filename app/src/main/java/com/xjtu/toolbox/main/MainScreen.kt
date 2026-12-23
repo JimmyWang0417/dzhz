@@ -355,9 +355,9 @@ internal fun MainScreen(
                 .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
         },
         tabArt = tabArt,
-        // 小岱球：玻璃胶囊右边一块玻璃、悬浮胶囊右边一颗圆盘，经典栏最右一格，侧栏最底下（#557）
+        // 小岱：站在底栏上沿靠右，宽屏放在侧栏最底下（#557）
         barAccessory = { form ->
-            // 搜索打开时收起：占位留着，免得底栏胶囊跟着变宽
+            // 搜索打开时收起
             val shown = androidx.compose.animation.core.animateFloatAsState(if (search.expanded) 0f else 1f, label = "orbShown")
             com.xjtu.toolbox.agent.PidaiOrb(
                 modifier = if (search.expanded) Modifier.pointerInput(Unit) {
@@ -367,6 +367,8 @@ internal fun MainScreen(
                 // 子页上的悬浮球接手时由锚点把这颗整颗藏起（同一帧硬切，见 PidaiStageHost）
                 anchor = pidaiStage.barAnchor,
                 form = form,
+                motion = pidaiStage.barMotion,
+                strolls = form != com.xjtu.toolbox.shell.ShellBarAccessoryForm.RAIL && !search.expanded,
                 voice = pidaiStage.voice,
                 onTap = pidai.onTap,
                 onHoldStart = pidai.onHoldStart,
