@@ -10,6 +10,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -274,5 +276,60 @@ class ExternalEntrySecurityTest {
         assertNull(MainActivity.launchRequestAfterConsumed(null, a))
         // 非 LaunchRequest 的任意令牌不能误清
         assertTrue(MainActivity.launchRequestAfterConsumed(b, Any()) === b)
+    }
+
+    // ── #1141：默认打开的校园链接落地后要像剪贴板一样先收起半屏小岱 ──
+
+    @Test
+    fun `默认打开的校园链接落地后收起半屏小岱，没落地或别的启动不动它`() {
+        val school = AppRoute.Browser("https://jwxt.xjtu.edu.cn/cjcx?xq=1", external = true)
+        var collapsed = 0
+        val collapse: () -> Unit = { collapsed++ }
+        // 落地（router.tryOpen 返回 true）：收起半屏小岱
+        com.xjtu.toolbox.main.collapsePidaiForSchoolLink(school, opened = true, collapse)
+        assertEquals("校园链接落地后收起半屏小岱", 1, collapsed)
+        // 导航没落地（离线 / 维护 / 被拒绝）：不动小岱
+        com.xjtu.toolbox.main.collapsePidaiForSchoolLink(school, opened = false, collapse)
+        assertEquals("没落地不收起", 1, collapsed)
+        // 其它启动（应用内浏览器、别的深链、通知）：不是校园链接默认打开，不动小岱
+        listOf<AppRoute?>(
+            AppRoute.Browser("https://jwxt.xjtu.edu.cn/cjcx?xq=1", external = false),
+            AppRoute.Browser("https://example.com/", external = true),
+            AppRoute.Schedule,
+            AppRoute.Agent,
+            null,
+        ).forEach { route ->
+            com.xjtu.toolbox.main.collapsePidaiForSchoolLink(route, opened = true, collapse)
+        }
+        assertEquals("只有校园链接默认打开落地才收起", 1, collapsed)
+    }
+
+    @Test
+    fun `已采纳的启动请求先交回所有权再结清，会话被拆时结清仍做完`() = kotlinx.coroutines.runBlocking {
+        // 审核 #1131 五轮：切号会拆掉旧会话组合，已采纳的请求必须已经交回 Activity（新账号不再重放），
+        // 且 IO 上的结清用 NonCancellable 包住：协程被取消时也会做完。
+        // 审核 #1147：取消必须发生在进入 IO 结清之前（onConsumed 里就地取消自己）——
+        // 若等结清已经阻塞在 IO 上再取消，去掉 NonCancellable 也会通过，测不出它保护的那种情况。
+        val order = mutableListOf<String>()
+        val settled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+            val self = kotlin.coroutines.coroutineContext[Job]!!
+            com.xjtu.toolbox.main.completeAdoptedLaunch(
+                markLanded = { order += "landed" },
+                // 会话在交回所有权之后被拆：取消发生在进入 IO 结清之前
+                onConsumed = { order += "consumed"; self.cancel() },
+                settle = {
+                    order += "settled"
+                    settled.set(true)
+                },
+            )
+        }
+        job.join()
+        assertEquals("交回所有权发生在结清之前", listOf("landed", "consumed", "settled"), order)
+        assertTrue("取消后结清仍做完", settled.get())
+        // 没有挂起时：顺序同样是先落地、再交回、最后结清
+        val quick = mutableListOf<String>()
+        com.xjtu.toolbox.main.completeAdoptedLaunch({ quick += "landed" }, { quick += "consumed" }, { quick += "settled" })
+        assertEquals(listOf("landed", "consumed", "settled"), quick)
     }
 }

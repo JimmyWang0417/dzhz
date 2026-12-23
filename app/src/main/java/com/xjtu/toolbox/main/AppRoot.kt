@@ -38,8 +38,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -52,7 +50,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.AppLoginStateViewModel
 import com.xjtu.toolbox.auth.LocalAppLoginState
@@ -89,9 +86,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.xjtu.toolbox.ui.components.showReplacing
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -184,10 +180,22 @@ private fun AppSessionContent(
     val restore = rememberSessionRestore(loginState, demo, onReady)
     val mainWindow = remember(router, navigator) { AppWindow(AppWindow.MAIN, router, com.xjtu.toolbox.nav.ExpandOrigins.mainScope) { navigator.current } }
     RegisterAppWindow(mainWindow)
+    // 栈顶子页（栈底主界面为 null）：子页上放悬浮小岱球，小岱也据此知道没登记快照的页叫什么
+    val topRoute by remember(backStack) {
+        androidx.compose.runtime.derivedStateOf { (backStack.lastOrNull() as? AppRoute)?.takeIf { it != AppRoute.Main } }
+    }
+    // 小岱大半屏（半屏面板）画在所有页面之上：默认打开的校园链接要像剪贴板消息条那样先把它收起来（#1141），
+    // 所以这里先建好 stage，再交给启动路由的 effect 用。
+    val pidaiStage = rememberPidaiStage(
+        top = { topRoute },
+        // 首页上点球是直接进小岱页，没有「这一页」；小岱页自己也不算
+        tabTitle = { tabs.bar.firstOrNull { it.id == tabs.selectedId && it.core != BottomTab.HOME && it.core != BottomTab.PIDAI }?.label },
+    )
     SessionLaunchEffects(loginState, router, demo != null, restore.gateReady, initialTab, onInitialTabConsumed)
     LaunchRouteEffect(
         initialRoute, launchOwner, schoolLinkHold, restore.gateReady, router, tabs, onInitialRouteConsumed,
         initialLmsRecipient, loginState.accountId.takeIf { demo == null },
+        onSchoolLinkOpened = { pidaiStage.hover = false },
     )
     if (demo == null) MainHandoffEffect(restore.gateReady, router)
 
@@ -258,18 +266,9 @@ private fun AppSessionContent(
         val pageDeps = remember(router, loginState, credentialStore) {
             AppPageDeps(router, loginState, credentialStore, viewModel.accountManager, demo = demo) { currentOpenWithWebVpn(it) }
         }
-        // 栈顶子页（栈底主界面为 null）：子页上放悬浮小岱球，小岱也据此知道没登记快照的页叫什么
         LaunchedEffect(DemoOptions.openDeveloperPage) {
             if (demo != null && DemoOptions.openDeveloperPage) router.open(AppRoute.Settings)
         }
-        val topRoute by remember(backStack) {
-            androidx.compose.runtime.derivedStateOf { (backStack.lastOrNull() as? AppRoute)?.takeIf { it != AppRoute.Main } }
-        }
-        val pidaiStage = rememberPidaiStage(
-            top = { topRoute },
-            // 首页上点球是直接进小岱页，没有「这一页」；小岱页自己也不算
-            tabTitle = { tabs.bar.firstOrNull { it.id == tabs.selectedId && it.core != BottomTab.HOME && it.core != BottomTab.PIDAI }?.label },
-        )
         // 剪贴板里的校园链接（开关默认关，不阻塞启动）：
         // - 主界面露着、不在小岱页 / 大半屏小岱、也没有半屏抽屉盖着底栏：小岱球头顶冒泡；
         //   有半屏抽屉（主页设置、通知来源、收纳设置……）开着时气泡位被抽屉盖住，不用小岱气泡，
@@ -485,6 +484,16 @@ internal fun openLaunchRoute(
     return opened
 }
 
+/**
+ * #1141：系统「默认打开」把校园链接交给盒子、内置浏览器页真的打开（[opened]）时，像剪贴板消息条那样先收起半屏小岱
+ * （`pidaiStage.hover = false`）。半屏小岱画在所有页面之上，不先收掉的话浏览器页会被它压在后面；
+ * 别处（压栈子页、小岱整页、本来就没开半屏）置 false 无副作用。导航没落地（离线 / 维护 / 被拒绝）时不动它。
+ * 纯函数只为能单测「什么时候收」；真正的收起来由调用方传入的 [collapsePidai] 做。
+ */
+internal fun collapsePidaiForSchoolLink(route: AppRoute?, opened: Boolean, collapsePidai: () -> Unit) {
+    if (opened && route.isSchoolLinkLaunch()) collapsePidai()
+}
+
 @Composable
 private fun LaunchRouteEffect(
     initialRoute: AppRoute?,
@@ -496,13 +505,16 @@ private fun LaunchRouteEffect(
     onConsumed: (Any?) -> Unit,
     lmsRecipient: String?,
     sessionAccount: String?,
+    onSchoolLinkOpened: () -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val windowInfo = LocalWindowInfo.current
     // 登录恢复前由 Activity 保有请求，避免切号重建页面时丢掉尚未处理的跳转。
     // launchOwner 也是 key：同路由的新一次启动（新对象）必须重启这一趟，旧那趟被取消时不能收尾新启动。
-    LaunchedEffect(initialRoute, launchOwner, gateReady, lmsRecipient, sessionAccount) {
+    // 不要把 sessionAccount（账号）放进 key：切号会拆掉并重建整个会话组合，旧会话里已经采纳的启动请求如果没收尾，
+    // 新账号会把同一条请求再执行一遍（外部校园 Browser 路由会在新账号下重新导航）；消费与所有权只认 launchOwner。
+    LaunchedEffect(initialRoute, launchOwner, gateReady, lmsRecipient) {
         if (initialRoute == null) return@LaunchedEffect
         if (!gateReady) {
             // 日程在底栏时先切过去显示缓存，不提前消费启动请求。
@@ -518,33 +530,45 @@ private fun LaunchRouteEffect(
         ) {
             com.xjtu.toolbox.inbox.InboxStore.acknowledge(category = com.xjtu.toolbox.inbox.InboxCategories.LMS)
         }
+        // #1141：默认打开的校园链接落地后，像剪贴板消息条那样先收起半屏小岱，浏览器页才不会被它压在后面
+        collapsePidaiForSchoolLink(initialRoute, opened, onSchoolLinkOpened)
+        // 在真正读之前现查窗口焦点与生命周期状态（不能读进 effect 启动时的快照：挂起期间可能已经失焦）
+        val canRead = { windowInfo.isWindowFocused && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
         // 系统「默认打开」的剪贴板抑制：只有导航真的落地（router.tryOpen 返回 true）才记为已提醒并解除抑制；
         // 没落地（离线、维护、被拒绝）就撤销抑制，同一次复制之后照常提醒（审核 #1131 三轮）。
         // 结清只在窗口 RESUMED 且有焦点时读剪贴板：此刻不满足 / 读不成，抑制留着并记为已落地，
         // 由前台扫描补结清（审核 #1131 四轮）。这里先记上「已落地」，免得 Activity 销毁时被当成没落地而撤销。
-        if (schoolLinkHold != null && opened) com.xjtu.toolbox.browser.ClipboardSchoolLink.markLaunchLanded(schoolLinkHold)
-        // 在真正读之前现查窗口焦点与生命周期状态（不能读进 effect 启动时的快照：挂起期间可能已经失焦）
-        val canRead = { windowInfo.isWindowFocused && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
-        withContext(Dispatchers.IO) { settleSchoolLinkLaunch(context, initialRoute, opened, canRead, schoolLinkHold) }
-        // 只消费自己那条启动请求：把所有权对象原样交回，Activity 按对象身份决定清不清——
-        // 结清在 IO 上挂起期间来的新启动（新对象）不能被旧启动的恢复清掉（审核 #1131 四轮 Major）。
-        onConsumed(launchOwner)
+        // 采纳与结清的顺序、以及会话组合被拆（切号）时结清不被取消，都收在 [completeAdoptedLaunch] 里（审核 #1131 五轮）。
+        completeAdoptedLaunch(
+            markLanded = {
+                if (schoolLinkHold != null && opened) com.xjtu.toolbox.browser.ClipboardSchoolLink.markLaunchLanded(schoolLinkHold)
+            },
+            // 只消费自己那条启动请求：把所有权对象原样交回，Activity 按对象身份决定清不清——
+            // 结清在 IO 上挂起期间来的新启动（新对象）不能被旧启动的恢复清掉（审核 #1131 四轮 Major）。
+            onConsumed = { onConsumed(launchOwner) },
+            settle = { settleSchoolLinkLaunch(context, initialRoute, opened, canRead, schoolLinkHold) },
+        )
     }
-    // 导航已落地、只差前台扫描补结清的剪贴板抑制：每次回到前台（RESUMED）且窗口有焦点时补结清一次。
-    // 抑制还没落地（导航没完成）时这里什么都不做，照常交给上面的启动结清。
-    LaunchedEffect(lifecycle, windowInfo) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            try {
-                // 等这一帧画完；窗口没焦点（分屏 / 多窗口里另一个窗口有焦点）时不读，等下次回到前台有焦点再补结清
-                snapshotFlow { windowInfo.isWindowFocused }.first { it }
-                withFrameNanos { }
-                withContext(Dispatchers.IO) { com.xjtu.toolbox.browser.ClipboardSchoolLink.settleLandedLaunch(context) }
-                awaitCancellation()
-            } catch (e: CancellationException) {
-                throw e
-            }
-        }
-    }
+    // 已落地待补结清的剪贴板抑制由监听器在前台有焦点时补结清（见 ClipboardLinkWatcher 的扫描），这里不再重复一份：
+    // 补结清也要实时核对焦点与 RESUMED（审核 #1131 五轮），且同一件事只留一个调用点，免得两处各自读剪贴板。
+}
+
+/**
+ * 启动请求被本会话采纳之后的三步（审核 #1131 五轮）：
+ * 1. 导航已落地就先记上「已落地」（纯内存，不读剪贴板）；
+ * 2. **在挂起之前**同步交回请求所有权（[onConsumed]）：切号会拆掉并重建整个会话组合（[AccountPageScope] 按账号 key），
+ *    已采纳的请求若还留在 Activity 里，新账号的会话会拿到同一条再执行一遍（外部校园 Browser 路由会重新导航）；
+ * 3. 再挂起到 IO 上结清剪贴板抑制。这一步用 [NonCancellable] 包住：组合被拆、协程被取消时结清也会做完
+ *    （只读剪贴板、写「已提醒」，不绑定账号），不会留下半截状态；即便没来得及做完，已落地的抑制也会由前台扫描补结清。
+ */
+internal suspend fun completeAdoptedLaunch(
+    markLanded: () -> Unit,
+    onConsumed: () -> Unit,
+    settle: suspend () -> Unit,
+) {
+    markLanded()
+    onConsumed()
+    withContext(NonCancellable) { withContext(Dispatchers.IO) { settle() } }
 }
 
 /**
@@ -556,6 +580,7 @@ private fun LaunchRouteEffect(
  * - 导航没落地（离线、维护、被拒绝）：只撤销抑制、不写盘，同一次复制之后照常提醒。
  *
  * @param hold 这条启动的抑制凭据（[com.xjtu.toolbox.MainActivity.LaunchRequest.hold]）；null = 不是校园链接启动或没有抑制
+ * @param canRead 实时谓词：窗口 RESUMED 且有焦点时才读剪贴板；不满足时保留抑制并记为已落地待补结清
  */
 internal fun settleSchoolLinkLaunch(
     context: Context,

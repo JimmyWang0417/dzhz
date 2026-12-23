@@ -726,4 +726,211 @@ class ClipboardSchoolLinkTest {
         assertFalse(ClipboardSchoolLink.suppressed)
         assertEquals(link, ClipboardSchoolLink.lastAlerted(app)?.target)
     }
+
+    // ── 审核 #1131 五轮（#1145）：启动边界、待结清队列、补结清守住焦点、发布前同一把锁里复查已提醒 ──
+
+    @Test fun settlementOnlyAcknowledgesTheCopyThatExistedWhenTheLaunchStarted() {
+        val link = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
+        copy(link)
+        ClipboardSchoolLink.setEnabled(app, true)
+        val hold = ClipboardSchoolLink.suppressNextAlert(link)!!
+        // 时基守卫：剪贴板时间戳是 System.currentTimeMillis()（AOSP ClipDescription.setTimestamp），不是 uptimeMillis。
+        // 用 uptimeMillis 当边界时，真实设备上所有复制（墙钟毫秒，远大于开机毫秒）都会被判成「晚于边界」而不补记，
+        // 默认打开落地后回到前台又弹一遍提醒。Robolectric 的剪贴板时钟恰好和 uptimeMillis 同量级，单测测不出这个差异，
+        // 所以这里直接对着墙钟断言启动边界的量级。
+        val wallNow = System.currentTimeMillis()
+        assertTrue(
+            "启动边界必须是墙钟毫秒（currentTimeMillis）：hold=${hold.launchStamp} wall=$wallNow",
+            hold.launchStamp in (wallNow - 60_000L)..(wallNow + 60_000L),
+        )
+        // 推迟结清期间用户又复制了一次同一条链接：新快照的时间戳晚于启动边界
+        val recopied = ClipboardSnapshot(link, hold.launchStamp + 50L)
+        assertEquals(
+            "只承认启动边界内（原始那次）的复制，之后重新复制的同一条不补记",
+            LaunchSettlement.Settled,
+            ClipboardSchoolLink.commitSuppressedLaunch(
+                app, link, hold,
+                probe = { ClipboardProbe.Text(recopied) },
+            ),
+        )
+        assertNull("启动后重新复制的那次还没提醒过，不补记为已提醒", ClipboardSchoolLink.lastAlerted(app))
+        assertFalse("抑制已解除", ClipboardSchoolLink.suppressed)
+        // 下一次前台扫描照常为这次新复制提醒
+        assertEquals(recopied.stamp, ClipboardSchoolLink.findNew(app) { recopied }?.stamp)
+        // 对照组：启动边界内的原始复制照常补记为已提醒
+        val inBoundary = ClipboardSnapshot(link, hold.launchStamp - 50L)
+        val second = ClipboardSchoolLink.suppressNextAlert(link)!!
+        assertEquals(
+            LaunchSettlement.Settled,
+            ClipboardSchoolLink.commitSuppressedLaunch(app, link, second, probe = { ClipboardProbe.Text(inBoundary) }),
+        )
+        assertEquals(inBoundary.stamp, ClipboardSchoolLink.lastAlerted(app)?.stamp)
+        assertNull("同一次复制不再提醒", ClipboardSchoolLink.findNew(app) { inBoundary })
+    }
+
+    @Test fun deferredLandedLaunchIsNotLostWhenANewerCampusLaunchReplacesTheSuppression() {
+        val a = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
+        val b = "https://ywtb.xjtu.edu.cn/main.html"
+        copy(a)
+        ClipboardSchoolLink.setEnabled(app, true)
+        val originalA = readClipboardSnapshot(app)!!
+        val holdA = ClipboardSchoolLink.suppressNextAlert(a)!!
+        assertTrue(ClipboardSchoolLink.markLaunchLanded(holdA))
+        // A 落地但此刻没焦点：结清推迟，A 记为已落地待补结清
+        assertEquals(LaunchSettlement.Deferred, ClipboardSchoolLink.commitSuppressedLaunch(app, a, holdA, canRead = { false }) { ClipboardProbe.Unreadable })
+        // 补结清前又来了校园启动 B：B 的抑制替换当前抑制，但 A 的待结清项不丢
+        val holdB = ClipboardSchoolLink.suppressNextAlert(b)!!
+        assertTrue("A 仍待补结清", ClipboardSchoolLink.suppressed)
+        assertEquals("当前抑制是 B", b, ClipboardSchoolLink.suppressedTarget)
+        assertTrue("剪贴板里仍是 A 时被 A 的待结清压着，不会被当成没提醒过再弹", ClipboardSchoolLink.isSuppressedTarget(a))
+        assertFalse("B 还没落地，不压住别的链接的提醒", ClipboardSchoolLink.isSuppressedTarget("https://library.xjtu.edu.cn/"))
+        // B 还没落地（例如登录恢复中）：B 的抑制随新启动到来被撤销也不该带走 A 的待结清
+        assertTrue(ClipboardSchoolLink.cancelSuppressedLaunch(holdB))
+        assertTrue("B 撤销后 A 仍待补结清", ClipboardSchoolLink.suppressed)
+        // 前台有焦点的扫描补结清：把 A 那次复制记为已提醒
+        assertEquals(LaunchSettlement.Settled, ClipboardSchoolLink.settleLandedLaunch(app))
+        assertFalse("补结清后没有待结清项", ClipboardSchoolLink.suppressed)
+        assertEquals(a, ClipboardSchoolLink.lastAlerted(app)?.target)
+        assertEquals(originalA.stamp, ClipboardSchoolLink.lastAlerted(app)?.stamp)
+        assertNull("A 不再被提醒", ClipboardSchoolLink.findNew(app))
+        assertNull("没有待补结清时再调返回 null", ClipboardSchoolLink.settleLandedLaunch(app))
+    }
+
+    @Test fun deferredSettlementChecksLiveFocusBeforeAndAfterReadingTheClipboard() {
+        val link = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
+        copy(link)
+        ClipboardSchoolLink.setEnabled(app, true)
+        val hold = ClipboardSchoolLink.suppressNextAlert(link)!!
+        assertTrue(ClipboardSchoolLink.markLaunchLanded(hold))
+        // 补结清传入的实时谓词此刻为假（等帧期间已经失焦）：一次也不读剪贴板，保留待结清
+        var probes = 0
+        assertEquals(
+            LaunchSettlement.Deferred,
+            ClipboardSchoolLink.settleLandedLaunch(app, canRead = { false }) { probes++; ClipboardProbe.Text(readClipboardSnapshot(app)!!) },
+        )
+        assertEquals("没焦点时一次也不读剪贴板", 0, probes)
+        assertTrue(ClipboardSchoolLink.suppressed)
+        assertNull(ClipboardSchoolLink.lastAlerted(app))
+        // 读之前有焦点、读的过程中失焦（平台此时可能返回 null → Absent）：清抑制前再核一次焦点，失焦则保留待结清
+        var focusCalls = 0
+        var focused = true
+        val absentAfterLosingFocus = ClipboardSchoolLink.settleLandedLaunch(app, canRead = { focused }) {
+            focused = false
+            ClipboardProbe.Absent
+        }
+        assertEquals(LaunchSettlement.Deferred, absentAfterLosingFocus)
+        assertTrue("失焦时读到 Absent 不清抑制", ClipboardSchoolLink.suppressed)
+        // 焦点回来再补结清：这次确实为空，才解除抑制且不写盘
+        assertEquals(LaunchSettlement.Settled, ClipboardSchoolLink.settleLandedLaunch(app, canRead = { focusCalls++; true }) { ClipboardProbe.Absent })
+        assertTrue("Absent 分支清抑制前核过一次实时焦点", focusCalls >= 1)
+        assertFalse(ClipboardSchoolLink.suppressed)
+        assertNull(ClipboardSchoolLink.lastAlerted(app))
+    }
+
+    @Test fun claimingBeforePublishRechecksTheAlertRecordInTheSameLock() {
+        val link = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
+        copy(link)
+        ClipboardSchoolLink.setEnabled(app, true)
+        val hit = ClipboardSchoolLink.findNew(app)!!
+        // 复核已返回 Current，但真正发布前别的组件（匹配的默认打开落地）已把同一次复制记为已提醒并清掉抑制
+        ClipboardSchoolLink.markAlerted(app, hit)
+        assertEquals("已提醒过的不再发布", AlertClaim.AlreadyDone, ClipboardSchoolLink.claimAlerted(app, hit))
+        // 新的一次复制还没提醒过，但正被默认打开抑制着：先不发布、不写盘
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(50))
+        copy(link)
+        val next = ClipboardSchoolLink.findNew(app)!!
+        assertTrue("重新复制的时间戳应不同于上次提醒", next.stamp != hit.stamp)
+        val hold = ClipboardSchoolLink.suppressNextAlert(link)!!
+        assertEquals(AlertClaim.Suppressed, ClipboardSchoolLink.claimAlerted(app, next))
+        assertEquals("被抑制时不写盘", hit.stamp, ClipboardSchoolLink.lastAlerted(app)?.stamp)
+        // 落地结清后：这次复制已记为已提醒 → 不发布
+        assertEquals(LaunchSettlement.Settled, ClipboardSchoolLink.commitSuppressedLaunch(app, link, hold))
+        assertEquals(next.stamp, ClipboardSchoolLink.lastAlerted(app)?.stamp)
+        assertEquals(AlertClaim.AlreadyDone, ClipboardSchoolLink.claimAlerted(app, next))
+        // 新的一次复制（时间戳不同）：同一把锁里认领成功并写下已提醒
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(50))
+        copy(link)
+        val newer = ClipboardSchoolLink.findNew(app)!!
+        assertTrue("重新复制的时间戳应晚于上次提醒", newer.stamp != next.stamp)
+        assertEquals(AlertClaim.Granted, ClipboardSchoolLink.claimAlerted(app, newer))
+        assertEquals(newer.stamp, ClipboardSchoolLink.lastAlerted(app)?.stamp)
+        // 认领之后同一次复制再认领：AlreadyDone
+        assertEquals(AlertClaim.AlreadyDone, ClipboardSchoolLink.claimAlerted(app, newer))
+        // 关掉开关：不认领、不写盘
+        ClipboardSchoolLink.setEnabled(app, false)
+        assertEquals(AlertClaim.AlreadyDone, ClipboardSchoolLink.claimAlerted(app, ClipboardLinkHit(link, newer.stamp + 1)))
+        assertNull(ClipboardSchoolLink.lastAlerted(app))
+    }
+
+    // ── 审核 #1147（#1145 五轮遗留）：启动边界同样管提醒抑制；已落地待结清的旧启动不能一直压着同一条链接的新复制 ──
+
+    @Test fun aRecopiedCopyIsNotSuppressedByAnEarlierLaunchWhoseSettlementWasDeferred() {
+        val a = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
+        val b = "https://ywtb.xjtu.edu.cn/main.html"
+        copy(a)
+        ClipboardSchoolLink.setEnabled(app, true)
+        val original = readClipboardSnapshot(app)!!
+        val holdA = ClipboardSchoolLink.suppressNextAlert(a)!!
+        assertTrue(ClipboardSchoolLink.markLaunchLanded(holdA))
+        // A 落地但此刻没焦点：结清推迟，A 记为已落地待补结清
+        assertEquals(LaunchSettlement.Deferred, ClipboardSchoolLink.commitSuppressedLaunch(app, a, holdA, canRead = { false }) { ClipboardProbe.Unreadable })
+        // 补结清前又来了校园启动 B：A 进待结清队列，B 是当前抑制
+        ClipboardSchoolLink.suppressNextAlert(b)
+        // 剪贴板里仍是 A 启动时那份复制：按 A 的边界压着，不会被当成没提醒过再弹
+        assertTrue("启动时那份复制仍被 A 的待结清压着", ClipboardSchoolLink.isSuppressedCopy(a, original.stamp))
+        // 读不到时间戳（0）的 ROM：分不出前后，退化成按同一条压住
+        assertTrue(ClipboardSchoolLink.isSuppressedCopy(a, 0L))
+        // 用户重新复制了同一条链接（时间戳晚于 A 的启动边界）：这是新的一份复制，不属于 A 打开的那份
+        val recopied = ClipboardSnapshot(a, holdA.launchStamp + 50L)
+        val fresh = ClipboardLinkHit(a, recopied.stamp)
+        assertFalse("启动后重新复制的同一条不被旧启动按地址压着", ClipboardSchoolLink.isSuppressedCopy(a, recopied.stamp))
+        assertEquals(AlertClaim.Granted, ClipboardSchoolLink.claimAlerted(app, fresh))
+        assertEquals(recopied.stamp, ClipboardSchoolLink.lastAlerted(app)?.stamp)
+        // B 还没落地，它的抑制仍在等它自己
+        assertTrue(ClipboardSchoolLink.isSuppressedCopy(b, 0L))
+    }
+
+    @Test fun recheckingWithAFreshCopyDrainsLandedPendingWithoutWaitingForTheNextForegroundScan() {
+        val a = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
+        val b = "https://ywtb.xjtu.edu.cn/main.html"
+        copy(a)
+        ClipboardSchoolLink.setEnabled(app, true)
+        val original = readClipboardSnapshot(app)!!
+        val holdA = ClipboardSchoolLink.suppressNextAlert(a)!!
+        assertTrue(ClipboardSchoolLink.markLaunchLanded(holdA))
+        // 扫描时探测失败（Unreadable）→ 推迟结清，A 待补结清
+        assertEquals(LaunchSettlement.Deferred, ClipboardSchoolLink.commitSuppressedLaunch(app, a, holdA) { ClipboardProbe.Unreadable })
+        ClipboardSchoolLink.suppressNextAlert(b)
+        assertTrue("A 待补结清", ClipboardSchoolLink.suppressed)
+        // 复核在实时焦点下读到了新复制：顺手把 A 的待结清结清（不补记这份新复制），新复制照常可显示
+        val recopied = ClipboardSnapshot(a, holdA.launchStamp + 50L)
+        val fresh = ClipboardLinkHit(a, recopied.stamp)
+        assertEquals(
+            PendingRecheck.Current,
+            ClipboardSchoolLink.recheckPending(app, fresh) { recopied },
+        )
+        assertNull("新复制没被补记成已提醒", ClipboardSchoolLink.lastAlerted(app))
+        assertFalse("A 的待结清已顺手结清：不再压着新复制", ClipboardSchoolLink.isSuppressedCopy(a, recopied.stamp))
+        assertEquals(AlertClaim.Granted, ClipboardSchoolLink.claimAlerted(app, fresh))
+        assertEquals(recopied.stamp, ClipboardSchoolLink.lastAlerted(app)?.stamp)
+    }
+
+    @Test fun recheckingWithTheCopyFromLaunchTimeAcknowledgesTheLandedPendingLaunchInsteadOfAlertingAgain() {
+        val a = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
+        copy(a)
+        ClipboardSchoolLink.setEnabled(app, true)
+        val original = readClipboardSnapshot(app)!!
+        val hold = ClipboardSchoolLink.suppressNextAlert(a)!!
+        assertTrue(ClipboardSchoolLink.markLaunchLanded(hold))
+        // 扫描时探测失败（Unreadable）→ 推迟结清，A 待补结清
+        assertEquals(LaunchSettlement.Deferred, ClipboardSchoolLink.commitSuppressedLaunch(app, a, hold) { ClipboardProbe.Unreadable })
+        assertTrue(ClipboardSchoolLink.suppressed)
+        // 复核在实时焦点下读到的仍是 A 启动时那份复制：顺手补记为已提醒，这次不再提醒
+        assertEquals(
+            PendingRecheck.Done,
+            ClipboardSchoolLink.recheckPending(app, ClipboardLinkHit(a, original.stamp)) { original },
+        )
+        assertEquals(original.stamp, ClipboardSchoolLink.lastAlerted(app)?.stamp)
+        assertFalse("待结清已顺手结清", ClipboardSchoolLink.suppressed)
+    }
 }

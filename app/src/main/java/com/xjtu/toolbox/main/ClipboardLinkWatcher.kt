@@ -16,6 +16,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
+import com.xjtu.toolbox.browser.AlertClaim
 import com.xjtu.toolbox.browser.ClipboardLinkHit
 import com.xjtu.toolbox.browser.ClipboardSchoolLink
 import com.xjtu.toolbox.browser.PendingRecheck
@@ -71,12 +72,14 @@ import kotlinx.coroutines.withContext
  *   传读取函数而不是布尔快照：复核剪贴板要挂起在 IO 上，等它返回时调用方可能还没重组、旧布尔值已经过期，
  *   守卫必须每次现读此刻的状态（审核 #1131 三轮）。半屏抽屉盖没盖着底栏由本函数自己读 [OpenDrawers] 判定，
  *   调用方不用把它算进这个值——否则抽屉关掉的那一刻计数已归零、重组还没把新值交进来，会拿旧值误判落点。
- * @param focused 窗口此刻有焦点（默认读窗口信息；单测可直接传）
+ * @param focused 实时读取「窗口此刻有焦点」（默认读窗口信息；单测可直接传）。
+ *   传读取函数而不是布尔快照：复核、发布都可能挂起在 IO 上，等它返回时窗口可能已经失焦，
+ *   守卫必须每次现读此刻的焦点（审核 #1131 五轮）；函数本身被记住，读取的是 Compose 状态的当前值。
  */
 @Composable
 internal fun ClipboardLinkWatcher(
     bubbleSlotReady: () -> Boolean,
-    focused: Boolean = LocalWindowInfo.current.isWindowFocused,
+    focused: () -> Boolean = rememberWindowFocus(),
     window: Any? = LocalWindowInfo.current,
     recheck: suspend (Context, ClipboardLinkHit) -> PendingRecheck = { context, hit -> recheckPending(context, hit) },
 ) {
@@ -84,6 +87,8 @@ internal fun ClipboardLinkWatcher(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val overlayHost = rememberOverlayHost()
     var pending by remember { mutableStateOf<ClipboardLinkHit?>(null) }
+    // 组合期读一次作为重组 key（失焦 / 回前台要重启扫描与展示）；守卫与 IO 回调里一律现读 focused()
+    val focusedNow = focused()
 
     LaunchedEffect(Unit) { ClipboardSchoolLink.load(context) }
     val enabled = ClipboardSchoolLink.enabled
@@ -93,13 +98,14 @@ internal fun ClipboardLinkWatcher(
 
     WithdrawWhenDisabled(loaded, enabled) { pending = null }
     WithdrawSuppressed(suppressedTarget)
-    ScanClipboardOnResume(context, enabled, focused, lifecycle) { hit -> if (hit != null) pending = hit }
+    ScanClipboardOnResume(context, enabled, focusedNow, focused, lifecycle) { hit -> if (hit != null) pending = hit }
     // 注意不把 suppressedTarget 放进 key：抑制在导航落地时被清掉、或新一次默认打开置位，都不该重启这个显示流程。
     // 待显示的是否被抑制由循环里现读（recheckPending 在同一把锁里判断），新抑制到来时上面的 effect 会作废匹配的 pending。
     PresentPendingReminder(
         pending = pending,
         enabled = enabled,
-        focused = focused,
+        focused = focusedNow,
+        focusNow = focused,
         context = context,
         bubbleSlotReady = bubbleSlotReady,
         overlayHost = overlayHost,
@@ -107,6 +113,13 @@ internal fun ClipboardLinkWatcher(
         recheck = recheck,
         onPendingChange = { pending = it },
     )
+}
+
+/** 窗口焦点的实时读取函数（记住同一个 lambda，读取的是窗口信息状态的当前值，不随重组换新对象）。 */
+@Composable
+private fun rememberWindowFocus(): () -> Boolean {
+    val info = LocalWindowInfo.current
+    return remember(info) { { info.isWindowFocused } }
 }
 
 /**
@@ -148,6 +161,7 @@ private fun ScanClipboardOnResume(
     context: Context,
     enabled: Boolean,
     focused: Boolean,
+    focusNow: () -> Boolean,
     lifecycle: Lifecycle,
     onHit: (ClipboardLinkHit?) -> Unit,
 ) {
@@ -159,7 +173,13 @@ private fun ScanClipboardOnResume(
                 withFrameNanos { }
                 // 上次「默认打开」的浏览器页已落地、只差前台补结清的抑制：这次前台有焦点的扫描先把它结清
                 // （记已提醒并解除抑制，或确定不在剪贴板里只解除）。读不成时抑制保留，下次前台再试。
-                withContext(Dispatchers.IO) { ClipboardSchoolLink.settleLandedLaunch(context) }
+                // 传实时焦点谓词：这次扫描等帧 / 在 IO 上挂起期间可能已经失焦，失焦时一次也不读剪贴板（审核 #1131 五轮）。
+                withContext(Dispatchers.IO) {
+                    ClipboardSchoolLink.settleLandedLaunch(
+                        context,
+                        canRead = { focusNow() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) },
+                    )
+                }
                 // 读到的这次复制先都放进 pending（包括正被默认打开抑制着的那条）：
                 // 是否显示由显示循环现读抑制状态决定——落地记了已提醒就作废，撤销抑制后照常提醒，
                 // 别的链接不受这次默认打开影响。
@@ -182,6 +202,7 @@ private fun PresentPendingReminder(
     pending: ClipboardLinkHit?,
     enabled: Boolean,
     focused: Boolean,
+    focusNow: () -> Boolean,
     context: Context,
     bubbleSlotReady: () -> Boolean,
     overlayHost: OverlayHostState?,
@@ -203,8 +224,9 @@ private fun PresentPendingReminder(
             overlayHost = overlayHost,
             window = window,
             recheck = recheck,
-            focused = focused,
-            active = { enabled && focused },
+            focused = focusNow,
+            // 实时读取：挂起（复核 / 等抽屉 / 等别的气泡）期间开关可能关了、窗口可能失焦
+            active = { ClipboardSchoolLink.enabled && focusNow() },
             onPendingChange = onPendingChange,
         )
     }
@@ -226,7 +248,7 @@ private suspend fun presentClipboardLink(
     overlayHost: OverlayHostState?,
     window: Any?,
     recheck: suspend (Context, ClipboardLinkHit) -> PendingRecheck,
-    focused: Boolean,
+    focused: () -> Boolean,
     active: () -> Boolean,
     onPendingChange: (ClipboardLinkHit?) -> Unit,
 ) {
@@ -278,7 +300,7 @@ private suspend fun presentInBottomBar(
     onPendingChange: (ClipboardLinkHit?) -> Unit,
 ): PresentStep = when (val check = recheck(context, hit)) {
     is PendingRecheck.Changed -> replacePending(check.next, onPendingChange)
-    PendingRecheck.Deferred -> awaitSuppressionThenRetry(hit.target)
+    PendingRecheck.Deferred -> awaitSuppressionThenRetry(hit)
     PendingRecheck.Done -> replacePending(null, onPendingChange)
     PendingRecheck.Current -> publishBottomBar(hit, context, window, overlayHost, bubbleSlotReady, active, onPendingChange)
 }
@@ -298,13 +320,18 @@ private suspend fun publishBottomBar(
     val stillBottomBar = !OpenDrawers.anyWindowOpen && overlayHost?.blocking != true &&
         !(bubbleSlotReady() && !OpenDrawers.anyOpen)
     if (!stillBottomBar) return PresentStep.Retry
-    // 复核返回后抑制可能刚被置位（新一次默认打开）：现读一次，别抢在默认打开前冒出来
-    if (ClipboardSchoolLink.isSuppressedTarget(hit.target)) return awaitSuppressionThenRetry(hit.target)
-    ClipboardSchoolLink.markAlerted(context, hit)
-    // 带上本窗口的身份：消息条只在叫出它的这个窗口里画（主界面与独立页各挂一个宿主）
-    ClipboardLinkBar.show(hit.target, window)
-    onPendingChange(null)
-    return PresentStep.Finished
+    // 在同一把锁里认领这次复制：既看抑制（新一次默认打开可能刚置位），也看已提醒记录
+    // （别的组件可能刚把同一次复制记为已提醒并清掉抑制）——别抢在默认打开前冒出来，也别重复提醒（审核 #1131 五轮）。
+    return when (ClipboardSchoolLink.claimAlerted(context, hit)) {
+        AlertClaim.Suppressed -> awaitSuppressionThenRetry(hit)
+        AlertClaim.AlreadyDone -> replacePending(null, onPendingChange)
+        AlertClaim.Granted -> {
+            // 带上本窗口的身份：消息条只在叫出它的这个窗口里画（主界面与独立页各挂一个宿主）
+            ClipboardLinkBar.show(hit.target, window)
+            onPendingChange(null)
+            PresentStep.Finished
+        }
+    }
 }
 
 /**
@@ -320,7 +347,7 @@ private suspend fun presentOnBubbleSlot(
     overlayHost: OverlayHostState?,
     bubbleSlotReady: () -> Boolean,
     recheck: suspend (Context, ClipboardLinkHit) -> PendingRecheck,
-    focused: Boolean,
+    focused: () -> Boolean,
     active: () -> Boolean,
     onPendingChange: (ClipboardLinkHit?) -> Unit,
 ): PresentStep {
@@ -329,7 +356,7 @@ private suspend fun presentOnBubbleSlot(
     if (toBottomBar) return PresentStep.Retry
     return when (val check = recheck(context, hit)) {
         is PendingRecheck.Changed -> replacePending(check.next, onPendingChange)
-        PendingRecheck.Deferred -> awaitSuppressionThenRetry(hit.target)
+        PendingRecheck.Deferred -> awaitSuppressionThenRetry(hit)
         PendingRecheck.Done -> replacePending(null, onPendingChange)
         PendingRecheck.Current -> publishBubble(hit, context, overlayHost, bubbleSlotReady, active, onPendingChange)
     }
@@ -342,10 +369,10 @@ private suspend fun presentOnBubbleSlot(
 private fun bubbleWaitState(
     bubbleSlotReady: () -> Boolean,
     overlayHost: OverlayHostState?,
-    focused: Boolean,
+    focused: () -> Boolean,
 ): Boolean? {
     val barNow = !bubbleSlotReady() || OpenDrawers.anyOpen
-    val bubbleFree = focused && !OpenDrawers.anyWindowOpen && overlayHost?.blocking != true &&
+    val bubbleFree = focused() && !OpenDrawers.anyWindowOpen && overlayHost?.blocking != true &&
         ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
     return when {
         barNow -> true
@@ -367,11 +394,16 @@ private suspend fun publishBubble(
     val stillBubble = bubbleSlotReady() && !OpenDrawers.anyOpen && !OpenDrawers.anyWindowOpen &&
         overlayHost?.blocking != true && ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
     if (!stillBubble) return PresentStep.Retry
-    if (ClipboardSchoolLink.isSuppressedTarget(hit.target)) return awaitSuppressionThenRetry(hit.target)
-    ClipboardSchoolLink.markAlerted(context, hit)
-    ProactiveBubbleHost.message = clipboardLinkMessage(hit.target)
-    onPendingChange(null)
-    return PresentStep.Finished
+    // 同一把锁里认领这次复制：抑制与已提醒记录都要现核（审核 #1131 五轮）
+    return when (ClipboardSchoolLink.claimAlerted(context, hit)) {
+        AlertClaim.Suppressed -> awaitSuppressionThenRetry(hit)
+        AlertClaim.AlreadyDone -> replacePending(null, onPendingChange)
+        AlertClaim.Granted -> {
+            ProactiveBubbleHost.message = clipboardLinkMessage(hit.target)
+            onPendingChange(null)
+            PresentStep.Finished
+        }
+    }
 }
 
 /** 复核发现剪贴板换成了新的一次复制（或 null 作废）：换成新的继续走 / 清掉待提醒，本次流程结束。 */
@@ -380,20 +412,24 @@ private fun replacePending(next: ClipboardLinkHit?, onPendingChange: (ClipboardL
     return PresentStep.Finished
 }
 
-/** 这次复制正被默认打开抑制着：挂起等抑制结束（落地记已提醒 / 撤销 / 关开关），再回到循环顶部复核。 */
-private suspend fun awaitSuppressionThenRetry(target: String): PresentStep {
-    awaitSuppressionChanged(target)
+/** 这份复制正被默认打开抑制着：挂起等抑制结束（落地记已提醒 / 撤销 / 关开关），再回到循环顶部复核。 */
+private suspend fun awaitSuppressionThenRetry(hit: ClipboardLinkHit): PresentStep {
+    awaitSuppressionChanged(hit)
     return PresentStep.Retry
 }
 
 /**
- * 挂起直到「这次复制（[target]）不再被默认打开抑制」：导航落地记了已提醒 / 导航失败被撤销 / 开关关掉，
+ * 挂起直到「这次复制（[hit] 的地址 + 时间戳）不再被默认打开抑制」：导航落地记了已提醒 / 导航失败被撤销 / 开关关掉，
  * 或者抑制被换成了**别的地址**的新启动（A 的抑制已被撤销，只是单例里还留着 B 的抑制在等 B 自己结清——
  * 不能因为 B 还没结清就压着 A 的提醒，审核 #1131 四轮）。
+ * 已落地待补结清的启动同样压着**它启动时的那份复制**（按启动边界，见 [ClipboardSchoolLink.isSuppressedCopy]）：
+ * A 落地后还没补结清时 B 来了，剪贴板里仍是 A 时先等 A 补记完，而不是抢在补结清前把 A 再提醒一遍（审核 #1131 五轮）。
+ * 启动之后用户重新复制的同一条（时间戳晚于启动边界）不属于那次启动打开的那份复制，不在这里等：
+ * 复核读到它时已顺手把待结清项结清（[ClipboardSchoolLink.recheckPending]），它该照常提醒。
  * 返回后调用方回到循环顶部，按同一把锁里的复核结果决定照常显示还是作废。
  */
-private suspend fun awaitSuppressionChanged(target: String) {
-    snapshotFlow { ClipboardSchoolLink.isSuppressedTarget(target) }.first { !it }
+private suspend fun awaitSuppressionChanged(hit: ClipboardLinkHit) {
+    snapshotFlow { ClipboardSchoolLink.isSuppressedCopy(hit.target, hit.stamp) }.first { !it }
 }
 
 /** 正在冒的剪贴板气泡说的是哪条链接；不是剪贴板气泡（或没在冒）返回 null。 */
