@@ -50,7 +50,7 @@ latex = "1.6.3"
 # 金标联盟 SharedViewKit（一镜到底）：发布在联盟内测 Nexus（HTTP），版本必须钉死。
 # 仓库声明在 settings.gradle.kts 的 dependencyResolutionManagement。
 sharedViewKit = "1.0.0.5"
-# 小岱外部角色原型（#1121），只在 -PpidaiRive 构建里引入
+# 小岱的骨骼角色（大肥鱼）
 riveAndroid = "11.17.2"
 junit = "4.13.2"
 junitVersion = "1.3.0"

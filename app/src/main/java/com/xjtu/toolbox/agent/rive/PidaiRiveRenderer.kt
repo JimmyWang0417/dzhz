@@ -2,6 +2,8 @@ package com.xjtu.toolbox.agent.rive
 
 import android.content.Context
 import android.util.Log
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -14,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import app.rive.Result
 import app.rive.Rive
 import app.rive.RiveFileSource
@@ -40,8 +43,11 @@ import kotlinx.coroutines.delay
 private const val TAG = "PidaiRive"
 private const val VIEW_MODEL = "Pidai"
 
-/** 用 rive-android 的 Compose API 画小岱（#1121 原型）。属性契约见 [PidaiRigContract]。 */
-class PidaiRiveRenderer(private val source: RiveFileSource) : PidaiRigRenderer {
+/** 用 rive-android 的 Compose API 画小岱（#1121）。属性契约见 [PidaiRigContract]，[still] 是待命姿势的静态图。 */
+class PidaiRiveRenderer(private val source: RiveFileSource, @param:DrawableRes private val still: Int) : PidaiRigRenderer {
+
+    @Composable
+    override fun Still(modifier: Modifier) = Image(painterResource(still), contentDescription = null, modifier = modifier)
 
     @Composable
     override fun Render(inputs: PidaiRigInputs, modifier: Modifier, onReady: () -> Unit, onFailed: () -> Unit) {

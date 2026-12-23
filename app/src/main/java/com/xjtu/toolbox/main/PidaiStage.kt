@@ -112,8 +112,9 @@ internal class PidaiStage(
     var hover: Boolean
         get() = hovering
         set(value) {
+            // 本来就没开着的（切底栏时也会设一次）不算收起
+            if (hovering && !value) panel.agent.closings++
             hovering = value
-            if (!value) panel.agent.closings++
             // 截图只活到这次小岱收起
             if (!value) dropShot()
         }
@@ -305,9 +306,9 @@ internal class PidaiStage(
         // 按下那一刻的页面：说话期间页面可能还在变，以开口时看到的为准
         ownShot = !hover
         if (ownShot) shoot(isCurrent) {}
-        val session = panel.agent.closings.takeIf { hover }
+        val session = panel.agent.closings
         voice.begin(key) { text ->
-            if (!isCurrent() || session != null && session != panel.agent.closings) return@begin
+            if (!isCurrent() || session != panel.agent.closings) return@begin
             AgentPendingPrompt.set(text)
             open()
         }
@@ -713,6 +714,12 @@ private fun FloatingOrb(
         // 到了停靠点才开始探头；从底栏过来、飞在半空的时候还是平常的样子
         LaunchedEffect(maxX) {
             androidx.compose.runtime.snapshotFlow { if (!motion.held && !flying && stage.clinging && travel() > 0.7f) side() else 0f }.collect { motion.edge = it }
+        }
+        // 飞在半空、从底栏跳过来的路上：脚下没东西，摆悬空的样子
+        LaunchedEffect(Unit) {
+            androidx.compose.runtime.snapshotFlow { flying || travel() in 0.03f..0.97f }.collect {
+                motion.cue = if (it) com.xjtu.toolbox.agent.PidaiBeat.DANGLE else null
+            }
         }
         val air: () -> Float = { maxOf(leap.value, PidaiMotion.hopArc(travel())) }
         // 从底栏跳过来，扒住的那一下

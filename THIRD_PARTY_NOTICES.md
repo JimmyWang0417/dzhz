@@ -55,6 +55,22 @@
 - **来源**：图形由本项目用代码自绘（`feature/agent/.../bot/cast/Clawd.kt`），没有取用现成素材文件；比例与动作习惯参考了 [clawd-on-desk](https://github.com/rullerzhou-afk/clawd-on-desk)。
 - **范围**：该形象不属于本仓库 GPL-3.0 的授权范围，仅供本项目非商业使用。
 
+### 小岱角色「大肥鱼」
+
+- **素材**：`app/src/main/res/raw/pidai_whale.riv`、`app/src/main/res/drawable-nodpi/pidai_whale.webp`。
+- **版权**：
+  - 上善无形：角色原作，原创 OC「溟月」（[Pixiv](https://www.pixiv.net/users/62155430)）
+  - ZipZipPipe：女仆鲸鱼娘二次设计（[Pixiv](https://www.pixiv.net/users/18604994)）
+  - 氵六青：Live2D 模型的绑定、动作与表情（[Bilibili](https://space.bilibili.com/11272072)）
+- **来源**：[A8Chann/dsh-pet-live2d](https://github.com/A8Chann/dsh-pet-live2d) 的 `ds-whale-girl` 贴图。
+- **许可**：[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh)。
+- **改动**：从贴图切出零件，重新构图成趴着的半身，用 Rive 重新绑骨骼、做动作（`tools/pidai-rive/make_whale.py`）。没有使用原来的 Live2D 模型文件和 Cubism SDK。
+- **范围**：改编后的素材同样按 CC BY-NC-SA 4.0 提供，不属于本仓库 GPL-3.0 的授权范围。用于商业用途的分发要移除这两个文件。
+
+### rive-android —— MIT
+
+绘制「大肥鱼」用的运行时，[rive-app/rive-android](https://github.com/rive-app/rive-android)，Copyright (c) 2020-2024 Rive。
+
 ## 合成西交大
 
 本游戏（`app/src/main/assets/games/merge/`）在

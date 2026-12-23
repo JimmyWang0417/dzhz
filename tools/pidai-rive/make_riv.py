@@ -69,7 +69,7 @@ VM_NAME = "Pidai"
 NUMBERS = ["beat", "gazeX", "gazeY", "voice"]
 TRIGGERS = ["poke", "kick", "blink"]
 PROPS = NUMBERS + TRIGGERS
-BEATS = ["REST", "IDLE", "ALERT", "TAP", "COMET", "THINKING", "LISTEN", "TRANSCRIBE", "WALK", "STRUGGLE", "PEEK"]
+BEATS = ["REST", "IDLE", "ALERT", "TAP", "COMET", "THINKING", "LISTEN", "TRANSCRIBE", "WALK", "STRUGGLE", "PEEK", "DANGLE"]
 
 INK, WHITE, PINK, BLUE = 0xFF2B2F3A, 0xFFFFFFFF, 0xFFFF9DB0, 0xFF3482FF
 SKIN, EAR = 0xFFFFC94D, 0xFFF2A72E
@@ -200,6 +200,7 @@ def beat_tracks(breathe):
                              ("mouth", SY): [(0, 1.8)]}),
         # 扒在边上会一直挂着：姿势静止，状态机才能停帧
         "PEEK": (1, 0, {("eyeL", SY): [(0, 1.15)], ("eyeR", SY): [(0, 1.15)], ("mouth", SX): [(0, 0.6)]}),
+        "DANGLE": (1, 0, {}),
     }
 
 

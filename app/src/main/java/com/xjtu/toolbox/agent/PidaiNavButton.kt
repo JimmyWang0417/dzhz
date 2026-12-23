@@ -223,7 +223,7 @@ internal fun PidaiNavButton(
     val shownBeat = when {
         voicePhase == VoicePhase.RECORDING -> PidaiBeat.LISTEN
         voicePhase == VoicePhase.TRANSCRIBING -> PidaiBeat.TRANSCRIBE
-        stance == PidaiBeat.STRUGGLE -> stance
+        stance == PidaiBeat.STRUGGLE || stance == PidaiBeat.DANGLE -> stance
         stance != null && (beat == PidaiBeat.REST || beat == PidaiBeat.IDLE) -> stance
         else -> beat
     }

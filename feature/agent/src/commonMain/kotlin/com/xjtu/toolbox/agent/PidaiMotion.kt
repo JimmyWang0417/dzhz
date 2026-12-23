@@ -82,7 +82,7 @@ class PidaiMotion {
     /** 此刻的姿势；null = 没有特别的姿势，照常待命。 */
     val stance: PidaiBeat?
         get() = when {
-            held -> if (kicking) PidaiBeat.STRUGGLE else null
+            held -> if (kicking) PidaiBeat.STRUGGLE else PidaiBeat.DANGLE
             cue != null -> cue
             walking -> PidaiBeat.WALK
             edge != 0f -> PidaiBeat.PEEK

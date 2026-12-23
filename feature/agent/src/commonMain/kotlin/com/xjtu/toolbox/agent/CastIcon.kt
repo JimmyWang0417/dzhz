@@ -87,7 +87,7 @@ internal fun CastIcon(
     }
 
     val act = when (beat) {
-        PidaiBeat.REST -> null
+        PidaiBeat.REST, PidaiBeat.DANGLE -> null
         PidaiBeat.IDLE -> Act.MICRO
         PidaiBeat.THINKING -> Act.THINK
         PidaiBeat.ALERT -> Act.ALERT

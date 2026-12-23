@@ -116,7 +116,7 @@ class PidaiMotionTest {
         assertTrue("急停往前荡 ${tilt()}", tilt() < -5f)
         frames(300)
         assertEquals(0f, tilt(), 0.1f)
-        assertEquals("累了", null, motion.stance)
+        assertEquals("累了", PidaiBeat.DANGLE, motion.stance)
         motion.release()
     }
 

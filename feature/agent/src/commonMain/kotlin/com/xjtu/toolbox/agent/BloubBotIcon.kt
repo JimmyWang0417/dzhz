@@ -27,6 +27,7 @@ import com.xjtu.toolbox.agent.bot.BotEngine
 import com.xjtu.toolbox.agent.bot.BotFrame
 import com.xjtu.toolbox.agent.bot.NOTIF_BLUE
 import com.xjtu.toolbox.agent.bot.cast.CastCharacter
+import com.xjtu.toolbox.agent.bot.cast.RigCast
 import com.xjtu.toolbox.ui.components.LocalPageVisible
 
 /**
@@ -82,9 +83,13 @@ fun BloubBotIcon(
      */
     outline: Color? = null,
 ) {
-    // 外部骨骼角色（默认没有）：准备好之前、以及加载失败后都画内置角色；静态缩略图始终用内置角色
-    val rig = PidaiRigHost.renderer
-    if (rig != null && frozenAt == null) {
+    // 骨骼角色：准备好之前、加载失败后、以及缩略图都用它的静态图；这一端画不了就画经典小岱
+    val rig = (cast as? RigCast)?.let { PidaiRigHost.renderers[it.id] }
+    if (rig != null && frozenAt != null) {
+        rig.Still(modifier)
+        return
+    }
+    if (rig != null) {
         val currentBeat = rememberUpdatedState(beat)
         val currentGaze = rememberUpdatedState(gaze)
         val currentGlance = rememberUpdatedState(glance)
@@ -107,13 +112,11 @@ fun BloubBotIcon(
         var failed by remember(rig) { mutableStateOf(false) }
         Box(modifier) {
             if (!failed) rig.Render(inputs, Modifier.matchParentSize(), onReady = { ready = true }, onFailed = { failed = true })
-            if (!ready || failed) {
-                BuiltinPidaiIcon(beat, ink, Modifier.matchParentSize(), cast, shape, null, gaze, glance, pokeSerial, kickSerial, voiceLevel, aim, gait, outline)
-            }
+            if (!ready || failed) rig.Still(Modifier.matchParentSize())
         }
         return
     }
-    BuiltinPidaiIcon(beat, ink, modifier, cast, shape, frozenAt, gaze, glance, pokeSerial, kickSerial, voiceLevel, aim, gait, outline)
+    BuiltinPidaiIcon(beat, ink, modifier, cast.takeIf { it !is RigCast }, shape, frozenAt, gaze, glance, pokeSerial, kickSerial, voiceLevel, aim, gait, outline)
 }
 
 /** 内置角色：经典屁岱或 [CastIcon]。参数含义同 [BloubBotIcon]。 */
@@ -182,7 +185,7 @@ private fun BuiltinPidaiIcon(
     }
 
     val stateId = when (beat) {
-        PidaiBeat.REST -> "idle"
+        PidaiBeat.REST, PidaiBeat.DANGLE -> "idle"
         PidaiBeat.IDLE -> "wink"
         PidaiBeat.THINKING -> "orbit"
         PidaiBeat.ALERT -> "notify"

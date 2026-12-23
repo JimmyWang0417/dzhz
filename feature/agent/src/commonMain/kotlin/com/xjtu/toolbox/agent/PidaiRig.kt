@@ -12,21 +12,25 @@ import kotlin.math.exp
 /**
  * 外部骨骼角色的接入层（#1121）：角色由素材文件里的状态机驱动，App 只往里写属性。
  *
- * 渲染器由各端注入 [PidaiRigHost]，默认为空；为空、素材加载失败或缺属性时，[BloubBotIcon] 照旧画
- * 内置角色。公共代码不依赖任何具体运行时。
+ * 渲染器由各端按角色 id 注入 [PidaiRigHost]，默认为空。加载好之前、加载失败或缺属性时显示角色自己的静态图；
+ * 这一端没有渲染器时 [BloubBotIcon] 画经典小岱。公共代码不依赖任何具体运行时。
  */
 object PidaiRigHost {
-    var renderer by mutableStateOf<PidaiRigRenderer?>(null)
+    var renderers by mutableStateOf<Map<String, PidaiRigRenderer>>(emptyMap())
 }
 
 /** 一种外部角色的画法。 */
 interface PidaiRigRenderer {
     /**
-     * 第一帧画出来后调一次 [onReady]，在那之前调用方会一直显示内置角色；素材不可用时调 [onFailed]，
+     * 第一帧画出来后调一次 [onReady]，在那之前调用方会一直显示 [Still]；素材不可用时调 [onFailed]，
      * 之后调用方不再组合它。
      */
     @Composable
     fun Render(inputs: PidaiRigInputs, modifier: Modifier, onReady: () -> Unit, onFailed: () -> Unit)
+
+    /** 待命姿势的静态图，和动起来时同一个取景。缩略图也用它。 */
+    @Composable
+    fun Still(modifier: Modifier)
 }
 
 /** [BloubBotIcon] 收到的实时状态。函数型的几项不是 State，只能在帧循环里读。 */
@@ -91,6 +95,7 @@ object PidaiRigContract {
         PidaiBeat.WALK -> 8
         PidaiBeat.STRUGGLE -> 9
         PidaiBeat.PEEK -> 10
+        PidaiBeat.DANGLE -> 11
     }
 }
 
