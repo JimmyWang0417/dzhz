@@ -6,8 +6,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -42,6 +45,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -97,10 +101,24 @@ internal fun AgentComposer(
     val canSend = (input.isNotBlank() || attachments.isNotEmpty() || placeholderSends) && !contextExhausted
     val actionEnabled = isLoading || canSend
     var focused by remember { mutableStateOf(false) }
+    val panel = LocalAgentPanel.current
+    // 卡片里只剩输入栏：卡片自己就是胶囊，这里不再套一层边框和底色
+    val bare = panel?.collapsed == true
+    val focusRequester = remember { FocusRequester() }
+    if (panel != null) {
+        val keyboard = LocalSoftwareKeyboardController.current
+        LaunchedEffect(panel.focusRequested) {
+            if (!panel.focusRequested) return@LaunchedEffect
+            focusRequester.requestFocus()
+            keyboard?.show()
+            panel.focusRequested = false
+        }
+    }
 
     // 聚焦时描边亮起来。这是唯一的状态反馈，所以别做得太隐晦，也别做成整框变色。
     val borderColor by animateColorAsState(
         targetValue = when {
+            bare -> androidx.compose.ui.graphics.Color.Transparent
             contextExhausted -> MiuixTheme.colorScheme.outline.copy(alpha = 0.5f)
             focused -> MiuixTheme.colorScheme.primary.copy(alpha = 0.55f)
             else -> MiuixTheme.colorScheme.outline.copy(alpha = 0.35f)
@@ -132,6 +150,7 @@ internal fun AgentComposer(
         WindowInsets.navigationBars
     }
     val bottomInsets = WindowInsets.ime.union(restingInsets)
+    val bareness by animateFloatAsState(if (bare) 1f else 0f, tween(180), label = "composerBare")
 
     Column(
         Modifier
@@ -140,7 +159,12 @@ internal fun AgentComposer(
             .reportBottomDock()
             .windowInsetsPadding(bottomInsets)
             // 悬浮底栏的 reserve 本来就按上限留了空隙，下边再加 8dp 输入框就悬得偏高
-            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (bottomReserve > 0.dp) 0.dp else 8.dp),
+            .padding(
+                start = if (panel != null) 8.dp * (1f - bareness) + 4.dp else 12.dp,
+                end = if (panel != null) 8.dp * (1f - bareness) + 4.dp else 12.dp,
+                top = if (panel != null) 4.dp else 8.dp,
+                bottom = if (panel != null) 8.dp * (1f - bareness) + 4.dp * bareness else if (bottomReserve > 0.dp) 0.dp else 8.dp,
+            ),
     ) {
         // 待发送的图片：贴在输入框上方，每张右上角一个叉。
         if (attachments.isNotEmpty()) {
@@ -148,7 +172,7 @@ internal fun AgentComposer(
                 Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
+                    .padding(start = 4.dp + 8.dp * bareness, end = 4.dp + 8.dp * bareness, top = 8.dp * bareness, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 attachments.forEach { path ->
@@ -178,13 +202,11 @@ internal fun AgentComposer(
         }
         val pillTint = MiuixTheme.colorScheme.surfaceVariant
         // 玻璃底交给 COUI 面板：采样源是聊天列表那层（不含输入框自己），拿不到就纯白/黑。
-        CouiGlassPanel(
+        ComposerSurface(
+            card = panel != null,
+            fill = pillTint.copy(alpha = 1f - bareness),
             pageBackdrop = pageBackdrop,
-            modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 24.dp,
             tint = pillTint.copy(alpha = 0.55f),
-            // 默认 10 太浅，压在聊天气泡上字都透出来；输入框要能看清自己的字
-            blurRadius = 32f,
         ) {
         Row(
             Modifier
@@ -194,7 +216,7 @@ internal fun AgentComposer(
                 .padding(2.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            onOpenShared?.let { open ->
+            onOpenShared?.takeIf { !bare }?.let { open ->
                 IconButton(onClick = open, modifier = Modifier.size(ComposerTouchTarget)) {
                     Icon(Icons.Default.Inbox, "分享材料", modifier = Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
@@ -246,6 +268,7 @@ internal fun AgentComposer(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 8.dp)
+                        .focusRequester(focusRequester)
                         .onFocusChanged { focused = it.isFocused },
                 )
                 if (input.isEmpty()) {
@@ -311,6 +334,28 @@ internal fun AgentComposer(
         }
     }
 }
+
+/** 输入栏的底：页面上是玻璃；卡片（[card]）里压着的是卡片自己的实底，用 [fill] 就够，收到最小时它是透明的。 */
+@Composable
+private fun ComposerSurface(
+    card: Boolean,
+    fill: androidx.compose.ui.graphics.Color,
+    pageBackdrop: com.xjtu.toolbox.ui.glass.CouiPageBackdrop?,
+    tint: androidx.compose.ui.graphics.Color,
+    content: @Composable () -> Unit,
+) {
+    if (card) {
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(fill)) { content() }
+    } else CouiGlassPanel(
+        pageBackdrop = pageBackdrop,
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 24.dp,
+        tint = tint,
+        // 默认 10 太浅，压在聊天气泡上字都透出来；输入框要能看清自己的字
+        blurRadius = 32f,
+    ) { content() }
+}
+
 /**
  * 本地图片缩略图。
  *

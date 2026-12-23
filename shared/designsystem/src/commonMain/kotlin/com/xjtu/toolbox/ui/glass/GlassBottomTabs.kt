@@ -4,12 +4,13 @@ package com.xjtu.toolbox.ui.glass
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 
 /**
  * 底栏的一格。
  *
  * @param key 稳定标识，一般传 tab 的枚举值本身，方便调用方在 [GlassBottomTabs] 的 `onTabSelected` 里反查。
- * @param content 格子内容，横排：图标在前，选中时文字在后。`selected` 含拖动时的预选。
+ * @param content 格子内容，横排。`selected` 含拖动时的预选。
  */
 class GlassTab(
     val key: Any,
@@ -30,9 +31,11 @@ fun GlassBottomTabs(
     selectedIndex: Int,
     onTabSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    maxWidth: Dp = Dp.Infinity,
+    capsuleModifier: Modifier = Modifier,
 ) {
     if (tabs.isEmpty()) return
     val couiBackdrop = LocalCouiGlassBarBackdrop.current ?: return
     if (!couiGlassBarSupported) return
-    CouiGlassBottomBar(couiBackdrop, tabs, selectedIndex, onTabSelected, modifier)
+    CouiGlassBottomBar(couiBackdrop, tabs, selectedIndex, onTabSelected, modifier, maxWidth, capsuleModifier)
 }

@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,7 +41,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.agent.AgentHost
 import com.xjtu.toolbox.agent.AgentScreen
-import com.xjtu.toolbox.agent.PidaiHoverPanel
+import com.xjtu.toolbox.agent.PidaiDetent
+import com.xjtu.toolbox.agent.PidaiInputPanel
+import com.xjtu.toolbox.agent.PidaiPanelState
 import com.xjtu.toolbox.agent.PidaiPanelSheet
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.browser.ClipboardSchoolLink
@@ -72,7 +73,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * #1131 行内评论回归（离屏渲染 + 真实触摸）：
- * 1. 小岱页（真实 [AgentScreen] 对话）与半屏小岱（真实 [PidaiHoverPanel] + [PidaiPanelSheet]）里，
+ * 1. 小岱页（真实 [AgentScreen] 对话）与半屏小岱（真实 [PidaiInputPanel] + [PidaiPanelSheet]）里，
  *    底部消息条抬到输入栏上方，不压住输入框与发送键，消息条自己和输入栏都还点得到；
  * 2. 横滑时消息条的底板跟着手势一起走：拖到一半时原来的位置上不再留一块空底板。
  */
@@ -201,8 +202,14 @@ class ClipboardLinkBarDockUiTest {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     Box(Modifier.fillMaxSize()) {
-                        PidaiHoverPanel(
-                            visibility = remember { MutableTransitionState(true) },
+                        PidaiInputPanel(
+                            state = remember { PidaiPanelState() },
+                            visible = true,
+                            dock = { null },
+                            figureOrigin = { null },
+                            figure = {},
+                            still = true,
+                            floor = PidaiDetent.SHEET,
                             onDismiss = {},
                         ) {
                             PidaiPanelSheet(panel = panel, onClose = {}, onChat = { chatted += it })

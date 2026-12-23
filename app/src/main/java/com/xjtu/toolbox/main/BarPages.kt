@@ -141,6 +141,8 @@ internal fun AndroidAgentScreen(
     localPromptInbox: com.xjtu.toolbox.agent.AgentPendingPrompt.LocalInbox? = null,
 ) {
     val context = LocalContext.current
+    // 卡片上沿已经站着一只小岱，首屏不再画第二只
+    val inPanel = com.xjtu.toolbox.agent.LocalAgentPanel.current != null
     AgentScreen(
         // 端装配与端上资源：`:core` 的小岱只认这条缝（见 AgentHost）
         host = remember(demo) { AndroidAgentHost(context, loginState, demo) },
@@ -149,8 +151,11 @@ internal fun AndroidAgentScreen(
         voiceInput = com.xjtu.toolbox.agent.rememberAndroidAgentVoiceInput(),
         contentModifier = if (demo == null) com.xjtu.toolbox.agent.rememberAgentDropTarget() else Modifier,
         // 小岱形象那三块（首屏问候头、戳一下的回应气泡、形象选择）认 `ProactiveBubbleHost` / 形象设置 / `PidaiPokes`
-        hero = { title, facts, now -> AndroidPidaiHero(title, facts, now) },
-        pokeWhisper = { AndroidPokeWhisper(it) },
+        hero = { title, facts, now ->
+            if (inPanel) com.xjtu.toolbox.agent.agentWelcomePlainHero(title, facts, now) else AndroidPidaiHero(title, facts, now)
+        },
+        // 卡片里它的话从站着的那只身上冒出来，这里不再冒一次
+        pokeWhisper = { if (!inPanel) AndroidPokeWhisper(it) },
         appearanceSection = if (demo == null) ({ PidaiAppearancePanel() }) else null,
         pushPreferences = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiPushPreferences() }) else null,
         extraBottomPadding = extraBottomPadding,
@@ -181,10 +186,13 @@ internal fun AgentRoutePage(
     var navIcon by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
     val overlays = remember { AgentOverlays() }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val panel = com.xjtu.toolbox.agent.LocalAgentPanel.current
     Box(Modifier.fillMaxSize()) {
     StandalonePage(
+        // 小岱卡片自己让开了系统栏；只剩输入栏时不要顶栏
+        insets = if (panel != null) WindowInsets(0) else null,
         topBar = { glass ->
-            CouiPageTopAppBar(
+            if (panel?.collapsed != true) CouiPageTopAppBar(
                 title = title,
                 pinned = title.isBlank(),
                 color = glassBarColor(glass),
@@ -306,17 +314,24 @@ internal const val ZYXF_TITLE = "仲英学辅资料站"
 @Composable
 private fun StandalonePage(
     topBar: @Composable (glass: LayerBackdrop?) -> Unit,
+    /** 非空 = 画在别的容器里：系统栏按它让，底色也由容器给。 */
+    insets: WindowInsets? = null,
     content: @Composable (topPadding: Dp, bottomPadding: Dp) -> Unit,
 ) {
     val glass = rememberPageGlass()
-    AppPageScaffold(topBar = { topBar(glass) }) { padding ->
+    AppPageScaffold(
+        topBar = { topBar(glass) },
+        containerColor = if (insets != null) androidx.compose.ui.graphics.Color.Transparent else com.xjtu.toolbox.ui.components.pageBackgroundColor,
+        contentWindowInsets = insets ?: WindowInsets.systemBars.union(WindowInsets.displayCutout),
+    ) { padding ->
         val glassTop = padding.glassTop(glass)
         Box(
             Modifier
                 .fillMaxSize()
                 .padding(padding.withoutTop(glass))
                 .consumeWindowInsets(padding)
-                .glassSource(glass),
+                // 小岱卡片只剩输入栏时没有顶栏要采它，也不能铺页面的底色
+                .then(if (com.xjtu.toolbox.agent.LocalAgentPanel.current?.collapsed == true) Modifier else Modifier.glassSource(glass)),
         ) {
             CompositionLocalProvider(LocalTabBottomPadding provides 0.dp) {
                 content(glassTop, padding.calculateBottomPadding())

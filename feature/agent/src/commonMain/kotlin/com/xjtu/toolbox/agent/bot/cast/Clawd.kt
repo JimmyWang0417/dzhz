@@ -16,7 +16,7 @@ import kotlin.math.sin
  * - 被戳：一巴掌拍成饼，弹回来气得发抖冒烟；
  * - 彩蛋：翻两圈，落地晃悠，头顶一圈星星；
  * - 倾听：眯着眼跟着晃，头顶几根音量条；转写：抱着电脑狂敲，急得冒汗；
- * - 踱步：四条腿倒腾；被拎起：手脚乱蹬、飙汗；探头：隔几秒冲你挥挥手。
+ * - 踱步：四条腿倒腾；被拎起：像螃蟹那样举着两只钳子乱抖、腿乱蹬、飙汗；探头：隔几秒冲你挥挥手。
  */
 object Clawd : CastCharacter("clawd", "Clawd") {
     override val microSec = 1.6
@@ -100,10 +100,10 @@ object Clawd : CastCharacter("clawd", "Clawd") {
         val wave = peek * window(tk, 2.0, 2.3, 3.7, 4.0)
         val armL = micro * (58 + 24 * sin(tm * 38)) + alert * (66 + 16 * sin(ta * 42)) + listen * 30 * sin(tl * 3) -
             scribe * (24 + 18 * sin(ts * 47)) + rage * -28 + flying * 60 - daze * 25 + walk * 16 * step +
-            fight * (40 + 45 * sin(tf * 26)) + wave * (55 + 25 * sin(tk * 14))
+            fight * (74 + 14 * sin(tf * 26)) + wave * (55 + 25 * sin(tk * 14))
         val armR = micro * (58 - 24 * sin(tm * 38)) + alert * (66 - 16 * sin(ta * 42)) - listen * 30 * sin(tl * 3) -
             scribe * (24 - 18 * sin(ts * 47)) + rage * -28 + flying * 60 - daze * 25 - walk * 16 * step +
-            think * (62 + 10 * sin(tt * 25)) + fight * (40 - 45 * sin(tf * 26)) + wave * (55 + 25 * sin(tk * 14))
+            think * (62 + 10 * sin(tt * 25)) + fight * (74 - 14 * sin(tf * 26)) + wave * (55 + 25 * sin(tk * 14))
 
         // 表情三选一：开心「^ ^」、挤眼「> <」、平时两根竖条。方块画风不做渐变，过半就换
         val squint = maxOf(slam, rage, flying, fight * window(tf % 1.2, 0.6, 0.65, 1.1, 1.15))
@@ -127,8 +127,8 @@ object Clawd : CastCharacter("clawd", "Clawd") {
             }
             translate(0.0, -MID * U)
             rotate(tilt)
-            arm(-1.0, armL, scribe)
-            arm(1.0, armR, scribe)
+            arm(-1.0, armL, scribe, fight)
+            arm(1.0, armR, scribe, fight)
             box(0.0, 0.0, 11.0, 7.0, BODY)
             when {
                 squint > 0.5 -> for (q in SIDES) {
@@ -196,11 +196,11 @@ object Clawd : CastCharacter("clawd", "Clawd") {
         }
     }
 
-    /** 一只手：从肩膀伸出去，[raise] 度往上抬；敲键盘时往中间收。 */
-    private fun Sketch.arm(side: Double, raise: Double, typing: Double) = group {
-        translate(side * (5.3 - 1.6 * typing) * U, (0.5 + 1.8 * typing) * U)
+    /** 一只手：从肩膀伸出去，[raise] 度往上抬；敲键盘时往中间收；挣扎时像螃蟹举钳子，整只伸到头顶上面。 */
+    private fun Sketch.arm(side: Double, raise: Double, typing: Double, claws: Double) = group {
+        translate(side * (5.3 - 1.6 * typing) * U, (0.5 + 1.8 * typing - 2.6 * claws) * U)
         rotate(-side * raise)
-        box(side * 1.0, 0.0, 2.2, 2.0, BODY)
+        box(side * (1.0 + 0.6 * claws), 0.0, 2.2 + 1.2 * claws, 2.0, BODY)
     }
 
     /** 四个小方块摆成的星星。 */

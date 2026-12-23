@@ -107,6 +107,7 @@ internal fun ChatPanel(
     modifier: Modifier = Modifier
 ) {
     var input by rememberSaveable { mutableStateOf("") }
+    val panel = LocalAgentPanel.current
     val sharedMaterials = remember(host.accountId) { host.sharedMaterials() }
     val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current.value
     var showSharedMaterials by remember(host.accountId) { mutableStateOf(false) }
@@ -191,6 +192,7 @@ internal fun ChatPanel(
         attachments = emptyList()
         vm.draftImages = emptyList()
         keyboard?.hide()
+        panel?.expand(false)
         if (editingLast) {
             editingLast = false
             vm.replaceLastUserAndSend(text, config)
@@ -243,6 +245,7 @@ internal fun ChatPanel(
             } else {
                 vm.newSession()
                 showSharedMaterials = false
+                panel?.expand(false)
                 vm.sendMessage(material.text, config, llmAnnex = AgentAnnex.SHARED_MATERIAL, images = images, contextLabel = "分享材料")
             }
         },
@@ -264,11 +267,11 @@ internal fun ChatPanel(
             // 只吃顶部（TopAppBar 高度）；底部由输入栏自己的 navigationBarsPadding + imePadding 处理，
             // 否则会和输入栏的 inset 双重叠加，键盘弹出时把输入框顶飞。
             .padding(top = padding.calculateTopPadding())
-            // 垫 pageBackgroundColor 而不是写死 surface：有壁纸时透明，露出全局背景（#847）
-            .background(pageBackgroundColor)
+            // 垫 pageBackgroundColor 而不是写死 surface：有壁纸时透明，露出全局背景（#847）。卡片里用卡片自己的底
+            .then(if (panel == null) Modifier.background(pageBackgroundColor) else Modifier)
     ) {
         // 内容层只录聊天列表和气泡；输入栏玻璃采样这一层，不能把自己也录进去。
-        Box(
+        if (panel?.collapsed != true) Box(
             Modifier
                 .fillMaxSize()
                 .then(if (glass) couiChatBackdrop?.recordInto(Modifier) ?: Modifier else Modifier)
@@ -406,8 +409,24 @@ internal fun ChatPanel(
                 // 底部输入区会挡住浮在上面的提示（剪贴板校园链接的消息条）：把顶边报给 BottomDock，
                 // 消息条按同一窗口里最高的输入栏抬到它上方（审核 #1131）
                 .reportBottomDock()
-                .onSizeChanged { composerHeightPx = it.height }
-                .then(if (glass) Modifier else Modifier.background(MiuixTheme.colorScheme.surface))
+                // 卡片收到最小时高度就按这一块来，所以它自己不能反过来被卡片压矮
+                .then(if (panel != null) Modifier.wrapContentHeight(Alignment.Bottom, unbounded = true) else Modifier)
+                .onSizeChanged {
+                    composerHeightPx = it.height
+                    panel?.composerHeight = it.height
+                }
+                .then(
+                    when {
+                        // 卡片里：消息滚到输入栏后面就渐隐，不在它下面露出半行字
+                        panel?.collapsed == false -> Modifier.background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0f to MiuixTheme.colorScheme.surface.copy(alpha = 0f), 0.5f to MiuixTheme.colorScheme.surface,
+                            ),
+                        )
+                        glass || panel != null -> Modifier
+                        else -> Modifier.background(MiuixTheme.colorScheme.surface)
+                    },
+                )
         ) {
         // 未配置模型时的提示条。放在输入栏正上方而不是弹窗或整页表单，
         // 是因为它要解释「为什么现在发不出去」，紧挨着发送动作才说得通。
@@ -460,6 +479,7 @@ internal fun ChatPanel(
         ) {
             ContextChip(
                 text = "附带：$shownContextLabel",
+                bare = panel?.collapsed == true,
                 closeDescription = "不附带这段内容",
                 onClose = { vm.draftContext = null },
             )
@@ -473,6 +493,7 @@ internal fun ChatPanel(
             ContextChip(
                 text = host.editLastLabel,
                 icon = Icons.Default.Edit,
+                bare = panel?.collapsed == true,
                 closeDescription = "取消修改",
                 onClose = {
                     editingLast = false
@@ -521,7 +542,10 @@ internal fun ChatPanel(
             onVoiceStart = {
                 keyboard?.hide()
                 // 松手识别完直接发出去；输入框里已经打了字的，接在后面一起发
+                val opened = panel?.closings
                 voice?.begin(config.voiceKey) { text ->
+                    // 识别完之前卡片已经收起：作废，不发也不把卡片重新打开
+                    if (panel?.closings != opened) return@begin
                     input = if (input.isBlank()) text else "${input.trimEnd()} $text"
                     if (vm.draftImages.isEmpty()) send()
                 }
@@ -538,13 +562,15 @@ private fun ContextChip(
     closeDescription: String,
     onClose: () -> Unit,
     icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Default.AttachFile,
+    /** 放在收着的输入栏里：让开卡片的上沿和圆角，底色按卡片的来，不投影。 */
+    bare: Boolean = false,
 ) {
     val primary = MiuixTheme.colorScheme.primary
     // 实底：半透明会被下面的气泡透花
-    val chip = androidx.compose.ui.graphics.lerp(MiuixTheme.colorScheme.surface, primary, 0.16f)
+    val chip = androidx.compose.ui.graphics.lerp(if (bare) MiuixTheme.colorScheme.surfaceContainer else MiuixTheme.colorScheme.surface, primary, 0.16f)
     Row(
-        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
-            .shadow(6.dp, RoundedCornerShape(50), ambientColor = primary.copy(alpha = 0.25f), spotColor = primary.copy(alpha = 0.25f))
+        Modifier.padding(start = 16.dp, end = 16.dp, top = if (bare) 12.dp else 0.dp, bottom = if (bare) 2.dp else 8.dp)
+            .shadow(if (bare) 0.dp else 6.dp, RoundedCornerShape(50), ambientColor = primary.copy(alpha = 0.25f), spotColor = primary.copy(alpha = 0.25f))
             .clip(RoundedCornerShape(50))
             .background(chip)
             .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),

@@ -1,13 +1,6 @@
 package com.xjtu.toolbox.shell
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +11,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -32,8 +26,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -41,6 +33,8 @@ import com.xjtu.toolbox.ui.glass.GlassBottomTabs
 import com.xjtu.toolbox.ui.glass.GlassTab
 import com.xjtu.toolbox.ui.glass.LocalCouiGlassBarBackdrop
 import com.xjtu.toolbox.ui.glass.couiGlassBarSupported
+import com.xjtu.toolbox.ui.overlay.ElementAnchor
+import com.xjtu.toolbox.ui.overlay.elementAnchor
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
 import top.yukonga.miuix.kmp.basic.Icon
@@ -51,7 +45,6 @@ import top.yukonga.miuix.kmp.basic.NavigationBarItemColors
 import top.yukonga.miuix.kmp.basic.NavigationRail
 import top.yukonga.miuix.kmp.basic.NavigationRailItem
 import top.yukonga.miuix.kmp.basic.NavigationRailState
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 import kotlin.math.round
@@ -68,11 +61,12 @@ fun ClassicBottomBar(
     bubble: @Composable () -> Unit,
     tabArt: ShellTabArt = ShellTabArt.None,
     accessory: (@Composable (ShellBarAccessoryForm) -> Unit)? = null,
+    anchor: ElementAnchor? = null,
 ) {
     Column {
         PerchedBubble(accessory != null, 0.dp, bubble)
         if (accessory != null) BarPerch(end = 16.dp) { accessory(ShellBarAccessoryForm.CLASSIC) }
-        NavigationBar(mode = NavigationBarDisplayMode.IconAndText) {
+        NavigationBar(modifier = Modifier.anchoredTo(anchor), mode = NavigationBarDisplayMode.IconAndText) {
             nav.tabs.tabs.forEach { tab ->
                 if (tabArt.handles(tab)) {
                     tabArt.barTab(
@@ -105,7 +99,7 @@ fun ClassicBottomBar(
 }
 
 /**
- * 手机竖屏的玻璃胶囊底栏，可以拖动切 tab。选中格展开出文字，其余只留图标；
+ * 手机竖屏的玻璃胶囊底栏，可以拖动切 tab。只有图标，胶囊收到刚好包住它们（[glassPillWidth]）；
  * 附件（小岱）站在胶囊上沿靠右的地方，见 [BarPerch]。
  */
 @Composable
@@ -117,7 +111,9 @@ fun GlassBottomBar(
     bubble: @Composable () -> Unit,
     tabArt: ShellTabArt = ShellTabArt.None,
     accessory: (@Composable (ShellBarAccessoryForm) -> Unit)? = null,
+    anchor: ElementAnchor? = null,
 ) {
+    val pillWidth = glassPillWidth(nav.tabs.tabs.size)
     // COUI 路径：底栏本体是 COUI NavigationBar 的移植，自带 20dp 外边距与 tappableElement
     // 导航条适配，外层不能再加本机的 20dp 侧距和 bottomPadding；只补 miuix floatingToolbar
     // 槽位私有的 4dp（FloatingToolbarSpacing），让胶囊下沿与 COUI 自己的 Scaffold 栏位同高。
@@ -133,7 +129,7 @@ fun GlassBottomBar(
             PerchedBubble(accessory != null, pillTop, bubble)
         }
         if (accessory != null) {
-            BarPerch(end = if (couiBar) 40.dp else 20.dp, sink = pillTop) { accessory(ShellBarAccessoryForm.GLASS) }
+            BarPerch(end = 12.dp, sink = pillTop, side = if (couiBar) 20.dp else 0.dp, width = pillWidth) { accessory(ShellBarAccessoryForm.GLASS) }
         }
         GlassBottomTabs(
             tabs = nav.tabs.tabs.map { tab ->
@@ -161,23 +157,6 @@ fun GlassBottomBar(
                                 Box(Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-4).dp)) { badge() }
                             }
                         }
-                        // 文字跟着格子一起展开；格子放不下时末尾省略（#622）
-                        AnimatedVisibility(
-                            visible = selected,
-                            enter = fadeIn(tween(180, delayMillis = 60)) + expandHorizontally(spring(dampingRatio = 0.9f, stiffness = 460f)),
-                            exit = fadeOut(tween(90)) + shrinkHorizontally(spring(dampingRatio = 0.9f, stiffness = 460f)),
-                        ) {
-                            Text(
-                                tab.label,
-                                modifier = Modifier.padding(start = 6.dp),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                color = selectedColor,
-                            )
-                        }
                     }
                 }
             },
@@ -187,9 +166,17 @@ fun GlassBottomBar(
                 nav.onSelect(nav.tabs[index])
             },
             modifier = if (couiBar) Modifier.offset(y = MIUIX_FLOATING_TOOLBAR_SPACING) else Modifier,
+            maxWidth = pillWidth,
+            capsuleModifier = Modifier.anchoredTo(anchor),
         )
     }
 }
+
+/** 每格 52dp，加格间 4dp 和两头 8dp。格子少时也留够附件在上面走动的宽度。 */
+fun glassPillWidth(tabs: Int): Dp = maxOf(52.dp * tabs + 4.dp * (tabs - 1) + 16.dp, 232.dp)
+
+/** 把栏的位置报给 [anchor]；栏变成别的东西时由它藏起整条。 */
+private fun Modifier.anchoredTo(anchor: ElementAnchor?): Modifier = if (anchor == null) this else elementAnchor(anchor)
 
 /** COUI `NavigationBar` 自带的上边距。 */
 private val COUI_BAR_TOP_PADDING = 16.dp
@@ -205,10 +192,10 @@ private fun PerchedBubble(perched: Boolean, pillTop: Dp, bubble: @Composable () 
 
 /**
  * 附件站的地方：底边对着栏的上沿，靠右留 [end]。自己不占高度，往上溢出绘制，所以栏的高度、页面的留白都不变。
- * [sink] 是栏的上沿比这里低多少。
+ * [sink] 是栏的上沿比这里低多少。栏比屏幕窄时给 [width]（居中，两边至少空 [side]），[end] 从栏的右端算起。
  */
 @Composable
-private fun BarPerch(end: Dp, sink: Dp = 0.dp, content: @Composable () -> Unit) {
+private fun BarPerch(end: Dp, sink: Dp = 0.dp, side: Dp = 0.dp, width: Dp = Dp.Infinity, content: @Composable () -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
@@ -217,9 +204,11 @@ private fun BarPerch(end: Dp, sink: Dp = 0.dp, content: @Composable () -> Unit) 
                 val placeable = measurable.measure(constraints)
                 layout(placeable.width, 0) { placeable.place(0, sink.roundToPx() - placeable.height) }
             }
-            .padding(end = end),
-        contentAlignment = Alignment.BottomEnd,
-    ) { content() }
+            .padding(horizontal = side),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.widthIn(max = width).fillMaxWidth().padding(end = end), contentAlignment = Alignment.BottomEnd) { content() }
+    }
 }
 
 /** 平板竖屏的悬浮胶囊（miuix FloatingNavigationBar）。 */
@@ -231,13 +220,14 @@ fun FloatingBottomBar(
     bubble: @Composable () -> Unit,
     tabArt: ShellTabArt = ShellTabArt.None,
     accessory: (@Composable (ShellBarAccessoryForm) -> Unit)? = null,
+    anchor: ElementAnchor? = null,
 ) {
     Column(Modifier.offset(y = offsetY), horizontalAlignment = Alignment.CenterHorizontally) {
         PerchedBubble(accessory != null, 0.dp, bubble)
         // miuix 的外层会占满可用宽度。有附件时按胶囊内容宽度量，附件才对得上胶囊的右端
         Column(if (accessory == null) Modifier else Modifier.width(IntrinsicSize.Max)) {
             if (accessory != null) BarPerch(end = 20.dp) { accessory(ShellBarAccessoryForm.FLOATING) }
-            Box {
+            Box(Modifier.anchoredTo(anchor)) {
                 FloatingNavigationBar(
                     color = MiuixTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier.clip(RoundedCornerShape(50)),

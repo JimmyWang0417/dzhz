@@ -614,9 +614,9 @@ private fun MainWallpaperEffect(
         selectedTab?.core == BottomTab.HOME ||
             selectedTab != null && shared.forRoute(selectedTab.route)?.system == true
     }
-    val hover = pidaiStage.hoverVisibility
+    val pidaiShown by remember(pidaiStage) { androidx.compose.runtime.derivedStateOf { pidaiStage.hoverShown } }
     val legacyOverlay = com.xjtu.toolbox.ui.components.LocalLegacyWallpaperTouch.current &&
-        (qrLoginOverlay.value || hover.targetState || hover.currentState || !hover.isIdle)
+        (qrLoginOverlay.value || pidaiShown)
     val wanted = pageUsesWallpaper && !legacyOverlay && com.xjtu.toolbox.plugin.PluginOverlay.current == null
     ApplySystemWallpaperAfterTransition(window, wanted)
 }

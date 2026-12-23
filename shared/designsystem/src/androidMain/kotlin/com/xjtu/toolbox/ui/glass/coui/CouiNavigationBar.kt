@@ -6,9 +6,9 @@
 // 宿主接缝：
 //   1. selectedIndex 允许 -1（当前页不属于任何一格 → 无高亮）；原厂 require 是 in items.indices。
 //   2. 格子内容全由 [itemContent] 画（图标、文字、屁岱机器人、徽标）；原厂的「图标 + 文字」默认画法删了。
-//   3. 格子排法是本 App 的：选中格加宽、展开出文字，底下一枚药丸跟着选中项滑；原厂是五格等宽、
-//      图标在上文字在下、只靠颜色区分选中。
-//   4. 胶囊宽度铺满、左右各 20dp 侧距；原厂为 16dp 侧距 + 136dp 附件预留 + maximumMenuWidth 上限。
+//   3. 格子排法是本 App 的：等宽、只有图标，底下一枚药丸跟着选中项滑；原厂是图标在上文字在下、
+//      只靠颜色区分选中。
+//   4. 胶囊宽度由 [menuMaxWidth] 定、居中，左右至少各留 20dp；原厂为 16dp 侧距 + 136dp 附件预留 + maximumMenuWidth 上限。
 package com.xjtu.toolbox.ui.glass.coui
 
 import android.graphics.BlendMode
@@ -79,9 +79,6 @@ import androidx.compose.ui.unit.dp
 private val ItemInset = 8.dp
 private val ItemGap = 4.dp
 
-/** 选中格比别的格宽出多少倍：腾出来放文字。 */
-private const val SelectedGrow = 1.2f
-
 /** 只负责底栏装配，页面状态和导航提交仍由宿主持有。 */
 @Composable
 fun NavigationBar(
@@ -95,6 +92,8 @@ fun NavigationBar(
     lightColor: Color = Color.White,
     themeTint: Color = CouiTheme.materialTintFor(dark),
     capsuleShape: Shape = CouiCapsuleShape,
+    menuMaxWidth: Dp = Dp.Infinity,
+    menuModifier: Modifier = Modifier,
     itemContent: @Composable RowScope.(index: Int, selected: Boolean) -> Unit,
     onSelection: (Int) -> Unit,
 ) {
@@ -124,10 +123,10 @@ fun NavigationBar(
             .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp + bottomMargin),
         contentAlignment = Alignment.Center,
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val menuWidth = maxWidth
+        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val menuWidth = minOf(maxWidth, menuMaxWidth)
             Row(
-                modifier = Modifier.fillMaxWidth().height(56.dp)
+                modifier = menuModifier.width(menuWidth).height(56.dp)
                     .onGloballyPositioned { rowCoordinates = it }
                     .then(surfaces),
                 verticalAlignment = Alignment.CenterVertically,
@@ -141,7 +140,7 @@ fun NavigationBar(
                 ) {
                     val itemBounds = remember(itemCount) { mutableMapOf<Int, Rect>() }
                     var menuCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-                    // 每格的选中进度 0..1：格宽、药丸位置都按它算，换格时药丸从旧格滑到新格
+                    // 每格的选中进度 0..1：药丸位置按它算，换格时药丸从旧格滑到新格
                     val selection = key(itemCount) {
                         List(itemCount) { index ->
                             animateFloatAsState(if (previewSelection == index) 1f else 0f,
@@ -203,20 +202,14 @@ fun NavigationBar(
                                 val total = selection.sumOf { it.value.coerceAtLeast(0f).toDouble() }.toFloat()
                                 if (total < 0.01f) return@drawBehind
                                 val inset = ItemInset.toPx()
-                                val unit = (size.width - 2 * inset - ItemGap.toPx() * (itemCount - 1)) / (itemCount + SelectedGrow * total)
+                                val unit = (size.width - 2 * inset - ItemGap.toPx() * (itemCount - 1)) / itemCount
                                 // 药丸 = 各格位置按选中进度加权：两格都在半路时它正好在两格之间
-                                var x = inset
                                 var left = 0f
-                                var right = 0f
-                                selection.forEach { state ->
-                                    val f = state.value.coerceAtLeast(0f)
-                                    val width = unit * (1f + SelectedGrow * f)
-                                    left += f * x
-                                    right += f * (x + width)
-                                    x += width + ItemGap.toPx()
+                                selection.forEachIndexed { index, state ->
+                                    left += state.value.coerceAtLeast(0f) * (inset + index * (unit + ItemGap.toPx()))
                                 }
                                 val height = size.height - 2 * inset
-                                drawRoundRect(pill, Offset(left / total, inset), Size((right - left) / total, height),
+                                drawRoundRect(pill, Offset(left / total, inset), Size(unit, height),
                                     CornerRadius(height / 2), alpha = total.coerceAtMost(1f))
                             }.padding(horizontal = ItemInset),
                         horizontalArrangement = Arrangement.spacedBy(ItemGap),
@@ -226,7 +219,7 @@ fun NavigationBar(
                             val isSelected = previewSelection == index
                             val interactionSource = remember { MutableInteractionSource() }
                             Box(
-                                Modifier.weight(1f + SelectedGrow * selection[index].value.coerceAtLeast(0f)).height(48.dp)
+                                Modifier.weight(1f).height(48.dp)
                                     .onGloballyPositioned { node -> menuCoordinates?.let { itemBounds[index] = it.localBoundingBoxOf(node, false) } }
                                     .semantics(mergeDescendants = true) {
                                         role = Role.Tab

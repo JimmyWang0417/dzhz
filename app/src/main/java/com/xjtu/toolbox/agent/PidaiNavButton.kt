@@ -79,6 +79,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun PidaiNavButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 戳在身上哪儿（-1..1，右、下为正）；只有支持按住说话的那种报。 */
+    onPokeAt: (Offset) -> Unit = {},
+    /** 连戳三下放彩蛋的那一刻。 */
+    onCombo: () -> Unit = {},
+    /** 每加一次就当被戳了一下（没有真的点它）：从别处接手过来时把反应接着演完。 */
+    nudge: Int = 0,
     diameter: Dp = 40.dp,
     excited: Boolean = false,
     selected: Boolean = false,
@@ -196,8 +202,12 @@ internal fun PidaiNavButton(
     )
     val accent = MiuixTheme.colorScheme.primary
 
+    LaunchedEffect(nudge) { if (nudge > 0) beat = pokes.poke(beat) }
+    val currentPokeAt by rememberUpdatedState(onPokeAt)
     val tap: () -> Unit = {
+        val wild = beat == PidaiBeat.COMET
         beat = pokes.poke(beat)
+        if (beat == PidaiBeat.COMET && !wild) onCombo()
         scope.launch {
             // 身体自己会被按扁，外层只轻轻一缩，免得两层缩放叠成一大下
             bounce.snapTo(0.9f)
@@ -254,7 +264,11 @@ internal fun PidaiNavButton(
                             }
                             if (finished) {
                                 scope.launch { interactionSource.emit(androidx.compose.foundation.interaction.PressInteraction.Release(press)) }
-                                up?.let { it.consume(); currentTap() }
+                                up?.let {
+                                    it.consume()
+                                    currentPokeAt(Offset(2f * down.position.x / size.width - 1f, 2f * down.position.y / size.height - 1f))
+                                    currentTap()
+                                }
                                 return@awaitEachGesture
                             }
                             // 长按：开始听。按下变淡只管点击，听的时候要看得清，先收掉

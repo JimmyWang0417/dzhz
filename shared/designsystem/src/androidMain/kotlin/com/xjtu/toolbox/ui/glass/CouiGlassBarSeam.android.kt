@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import com.xjtu.toolbox.ui.glass.coui.CouiBackdrop
 import com.xjtu.toolbox.ui.glass.coui.LocalCouiDarkTheme
 import com.xjtu.toolbox.ui.glass.coui.NavigationBar
@@ -41,11 +42,15 @@ actual fun CouiGlassBottomBar(
     selectedIndex: Int,
     onTabSelected: (Int) -> Unit,
     modifier: Modifier,
+    maxWidth: Dp,
+    capsuleModifier: Modifier,
 ) {
     // COUI 的宿主接法：App 有独立深浅开关时，在同一作用域提供实际的 darkTheme
     CompositionLocalProvider(LocalCouiDarkTheme provides LocalIsDarkTheme.current) {
         NavigationBar(
             modifier = modifier,
+            menuMaxWidth = maxWidth,
+            menuModifier = capsuleModifier,
             backdrop = (backdrop as AndroidCouiBackdrop).backdrop,
             itemCount = tabs.size,
             selectedIndex = selectedIndex,

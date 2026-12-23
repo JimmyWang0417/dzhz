@@ -105,6 +105,10 @@ internal fun PidaiOrb(
     lean: () -> Float = { 0f },
     /** 腾空几成，跳着换地方时用。 */
     air: () -> Float = { 0f },
+    /** 见 [PidaiNavButton]。 */
+    onPokeAt: (Offset) -> Unit = {},
+    onCombo: () -> Unit = {},
+    nudge: Int = 0,
 ) {
     val style = pidaiNavAppearance()
     val plain = PidaiAppearanceHost.plain
@@ -170,6 +174,9 @@ internal fun PidaiOrb(
             }
             PidaiNavButton(
                 onClick = onTap,
+                onPokeAt = onPokeAt,
+                onCombo = onCombo,
+                nudge = nudge,
                 excited = excited,
                 thinking = thinking,
                 diameter = figure.diameter,
