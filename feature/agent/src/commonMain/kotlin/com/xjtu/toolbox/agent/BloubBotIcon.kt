@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.agent
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,6 +81,58 @@ fun BloubBotIcon(
      * 眼睛也不会透出后面的文字。null = 不描边，眼睛是真的洞。
      */
     outline: Color? = null,
+) {
+    // 外部骨骼角色（默认没有）：准备好之前、以及加载失败后都画内置角色；静态缩略图始终用内置角色
+    val rig = PidaiRigHost.renderer
+    if (rig != null && frozenAt == null) {
+        val currentBeat = rememberUpdatedState(beat)
+        val currentGaze = rememberUpdatedState(gaze)
+        val currentGlance = rememberUpdatedState(glance)
+        val currentPokes = rememberUpdatedState(pokeSerial)
+        val currentKicks = rememberUpdatedState(kickSerial)
+        val currentVoice = rememberUpdatedState(voiceLevel)
+        val currentRigAim = rememberUpdatedState(aim)
+        val inputs = remember {
+            PidaiRigInputs(
+                beat = { currentBeat.value },
+                gaze = { currentGaze.value() },
+                glance = { currentGlance.value },
+                pokeSerial = { currentPokes.value },
+                kickSerial = { currentKicks.value },
+                voiceLevel = { currentVoice.value() },
+                aim = { currentRigAim.value() },
+            )
+        }
+        var ready by remember(rig) { mutableStateOf(false) }
+        var failed by remember(rig) { mutableStateOf(false) }
+        Box(modifier) {
+            if (!failed) rig.Render(inputs, Modifier.matchParentSize(), onReady = { ready = true }, onFailed = { failed = true })
+            if (!ready || failed) {
+                BuiltinPidaiIcon(beat, ink, Modifier.matchParentSize(), cast, shape, null, gaze, glance, pokeSerial, kickSerial, voiceLevel, aim, gait, outline)
+            }
+        }
+        return
+    }
+    BuiltinPidaiIcon(beat, ink, modifier, cast, shape, frozenAt, gaze, glance, pokeSerial, kickSerial, voiceLevel, aim, gait, outline)
+}
+
+/** 内置角色：经典屁岱或 [CastIcon]。参数含义同 [BloubBotIcon]。 */
+@Composable
+private fun BuiltinPidaiIcon(
+    beat: PidaiBeat,
+    ink: Color,
+    modifier: Modifier,
+    cast: CastCharacter?,
+    shape: DoubleArray?,
+    frozenAt: Double?,
+    gaze: () -> Offset?,
+    glance: PidaiGlance?,
+    pokeSerial: Int,
+    kickSerial: Int,
+    voiceLevel: () -> Float,
+    aim: () -> Offset?,
+    gait: (() -> Float)?,
+    outline: Color?,
 ) {
     if (cast != null) {
         CastIcon(cast, beat, modifier, frozenAt, gaze, glance, pokeSerial, kickSerial, voiceLevel, aim, gait)

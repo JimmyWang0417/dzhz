@@ -245,6 +245,23 @@ androidComponents {
     }
 }
 
+// 小岱 Rive 角色原型（#1121，见 docs/pidai-rive.md）：带 -PpidaiRive 才编入运行时、素材和测试台架，
+// 默认构建的源码、依赖和清单都不变。
+val pidaiRive = providers.gradleProperty("pidaiRive").isPresent
+if (pidaiRive) {
+    androidComponents.onVariants { variant ->
+        variant.sources.kotlin?.addStaticSourceDirectory("src/pidaiRive/kotlin")
+        variant.sources.res?.addStaticSourceDirectory("src/pidaiRive/res")
+        variant.sources.manifests.addStaticManifestFile("src/pidaiRive/AndroidManifest.xml")
+        // Rive 的 so 只带 arm64，32 位系统加载不到就用内置角色；压缩存放
+        variant.packaging.jniLibs.excludes.addAll(
+            "lib/armeabi-v7a/librive-android.so",
+            "lib/armeabi-v7a/libc++_shared.so",
+        )
+        variant.packaging.jniLibs.useLegacyPackaging.set(true)
+    }
+}
+
 // 插件只会把 profile 打进非 debuggable 变体（release），debug 不做 AOT、拿它没用。
 baselineProfile {
     // 每次构建都重新采集会要求构建机常驻真机——本项目的 CI 没有设备，
@@ -349,6 +366,7 @@ dependencies {
     implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.serialization.kotlinx.json)
+    if (pidaiRive) implementation(libs.rive.android)
     testImplementation(libs.junit)
     testImplementation("org.robolectric:robolectric:4.17")
     testImplementation("androidx.compose.ui:ui-test-junit4")
