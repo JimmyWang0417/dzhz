@@ -1,0 +1,96 @@
+name: Handle issue and PR commands
+
+on:
+  issue_comment:
+    types: [created]
+  workflow_run:
+    workflows: [Signal inline toissue]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  preflight:
+    permissions:
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      dispatch: ${{ steps.filter.outputs.dispatch }}
+    if: >-
+      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '/toissue')) ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'pull_request_review_comment' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       startsWith(github.event.workflow_run.display_title, 'review-comment-') &&
+       github.event.workflow_run.path == '.github/workflows/toissue-review.yml')
+    steps:
+      - id: filter
+        name: Check command shape before joining the write queue
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          # Keep in sync with automation/scripts/comment_commands.py::command.
+          def is_command(body):
+              lines = body.splitlines()
+              for i, line in enumerate(lines):
+                  if not line.strip() or re.match(r"^ {0,3}>", line):
+                      continue
+                  if i and lines[i - 1].strip():
+                      return False  # Markdown lazy quote continuation
+                  return bool(re.fullmatch(r" {0,3}/toissue(?:[ \t]+.*)?", line))
+              return False
+
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+          inline = os.environ["GITHUB_EVENT_NAME"] == "workflow_run"
+          if inline:
+              run = event["workflow_run"]
+              match = re.fullmatch(r"review-comment-([1-9][0-9]*)", run["display_title"])
+              if not match or run["repository"]["full_name"] != os.environ["GITHUB_REPOSITORY"]:
+                  raise SystemExit(0)
+              path = f"repos/{os.environ['GITHUB_REPOSITORY']}/pulls/comments/{match[1]}"
+              comment = json.loads(subprocess.check_output(["gh", "api", path], timeout=30))
+              if comment["user"]["login"] != run["actor"]["login"]:
+                  raise SystemExit(0)
+          else:
+              comment = event["comment"]
+
+          # A maintainer may rerun a failed task to recover a pending receipt
+          # after the inline comment was edited. Ordinary events retain the original body.
+          if comment["user"]["type"] != "User":
+              raise SystemExit(0)
+          dispatch = is_command(comment["body"])
+          if inline and not dispatch and int(os.environ["GITHUB_RUN_ATTEMPT"]) > 1:
+              number = int(comment["pull_request_url"].rsplit("/", 1)[1])
+              path = f"repos/{os.environ['GITHUB_REPOSITORY']}/pulls/{number}/comments?per_page=100"
+              pages = json.loads(subprocess.check_output(
+                  ["gh", "api", "--paginate", "--slurp", path], timeout=45))
+              link = f"[命令]({comment['html_url']})"
+              dispatch = any(
+                  row["user"]["login"] == "github-actions[bot]"
+                  and row["body"].startswith("<!-- toissue:receipt=review-comment:")
+                  and link in row["body"].splitlines()[3:4]
+                  for page in pages for row in page
+              )
+          if dispatch:
+              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                  print("dispatch=true", file=output)
+
+  convert:
+    needs: preflight
+    if: needs.preflight.outputs.dispatch == 'true'
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    # Pin both workflow and script to the same tested automation revision.
+    uses: xjtu-dzhz/automation/.github/workflows/comment-commands.yml@9a8c2e30bf4158d50a6ba3c8cec4801259e5943e
+    with:
+      ref: 9a8c2e30bf4158d50a6ba3c8cec4801259e5943e
