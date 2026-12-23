@@ -240,20 +240,7 @@ abstract class CampusAgentTools(
      *
      * 原因要分开写：被熔断、撞 MFA、单纯断网时，一律说「去登录」会把用户支去做一件解决不了问题的事。
      */
-    protected suspend fun loginHint(type: LoginType): String = when (val e = lastSiteError()) {
-        is com.xjtu.toolbox.auth.MfaRequiredException ->
-            ToolReply.loginFailed(type.label, "sms_verification_required_in_app")
-        is com.xjtu.toolbox.auth.CasGate.ThrottledException ->
-            ToolReply.loginFailed(type.label, "cas_throttled", e.message)
-        is com.xjtu.toolbox.auth.PasswordInvalidatedException ->
-            ToolReply.loginFailed(type.label, "cas_password_invalid; auto_login: off")
-        is com.xjtu.toolbox.auth.LoginCooldownException ->
-            ToolReply.loginFailed(type.label, "cooldown; retry_after_s: ${e.retryAfterSeconds}")
-        is com.xjtu.toolbox.auth.AuthExpiredException ->
-            ToolReply.loginFailed(type.label, "no_saved_credentials")
-        null -> ToolReply.notLoggedIn(type.label)
-        else -> ToolReply.loginFailed(type.label, "connection", e.message?.take(60))
-    }
+    protected suspend fun loginHint(type: LoginType): String = loginFailureReply(type, lastSiteError())
 
     /**
      * 查教师主页。
@@ -860,3 +847,21 @@ abstract class CampusAgentTools(
 }
 
 internal inline fun String.ifNotEmpty(block: (String) -> String): String = if (isEmpty()) "" else block(this)
+
+/** 站点登录失败的原因写成给模型看的状态行；[e] 为 null 是没登录。 */
+fun loginFailureReply(type: LoginType, e: Throwable?): String = when (e) {
+    is com.xjtu.toolbox.auth.MfaRequiredException ->
+        ToolReply.loginFailed(type.label, "sms_verification_required_in_app")
+    is com.xjtu.toolbox.auth.MfaCancelledException ->
+        ToolReply.loginFailed(type.label, "sms_verification_cancelled")
+    is com.xjtu.toolbox.auth.CasGate.ThrottledException ->
+        ToolReply.loginFailed(type.label, "cas_throttled", e.message)
+    is com.xjtu.toolbox.auth.PasswordInvalidatedException ->
+        ToolReply.loginFailed(type.label, "cas_password_invalid; auto_login: off")
+    is com.xjtu.toolbox.auth.LoginCooldownException ->
+        ToolReply.loginFailed(type.label, "cooldown; retry_after_s: ${e.retryAfterSeconds}")
+    is com.xjtu.toolbox.auth.AuthExpiredException ->
+        ToolReply.loginFailed(type.label, "no_saved_credentials")
+    null -> ToolReply.notLoggedIn(type.label)
+    else -> ToolReply.loginFailed(type.label, "connection", e.message?.take(60))
+}

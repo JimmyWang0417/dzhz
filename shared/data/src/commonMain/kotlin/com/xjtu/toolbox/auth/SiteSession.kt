@@ -635,7 +635,7 @@ abstract class SiteSession(
         }
         // 不在锁外 invalidate（会误伤并发协程刚建立的新会话），
         // 由 ensureLogin 依据代数决定是复用还是真正重登录。
-        ensureLogin(creds.first, creds.second, force = true, staleEpoch = epochBefore, silent = reAuthSilent, accountEpoch = currentEpoch)
+        ensureLogin(creds.first, creds.second, force = true, staleEpoch = epochBefore, silent = reAuthSilent || currentCoroutineContext()[SilentReAuth] != null, accountEpoch = currentEpoch)
         return executeWithReAuth(request, retried = true, followRedirects = followRedirects, accountEpoch = accountEpoch)
     }
 
@@ -689,7 +689,7 @@ abstract class SiteSession(
                 // 不在锁外 invalidate（会误伤并发协程刚建立的新会话），
                 // 由 ensureLogin 依据代数决定是复用还是真正重登录。
                 ensureLogin(
-                    creds.first, creds.second, force = true, staleEpoch = epochBefore, silent = reAuthSilent,
+                    creds.first, creds.second, force = true, staleEpoch = epochBefore, silent = reAuthSilent || currentCoroutineContext()[SilentReAuth] != null,
                     accountEpoch = accountEpoch,
                 )
             },

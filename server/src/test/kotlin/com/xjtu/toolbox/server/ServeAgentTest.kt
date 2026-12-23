@@ -821,7 +821,7 @@ class ServeAgentTest {
                 listOf(
                     "get_calendar", "get_schedule", "get_exam_schedule", "get_empty_rooms",
                     "search_yellow_page", "preference", "find_faculty", "app_guide", "search_campus_guide", "calculate", "campus_map",
-                    "get_campus_bus", "get_degree_progress",
+                    "get_campus_bus", "get_degree_progress", "get_venue_slots",
                 ),
                 agent.toolAllowlist(AgentConfig()),
             )
