@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.ui.components
 
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import com.xjtu.toolbox.ui.input.LocalInputProfile
 import kotlin.time.TimeSource
 
 import androidx.compose.animation.core.Animatable
@@ -143,8 +146,8 @@ fun rememberRevealProgress(
 @Composable
 fun rememberEnterProgress(index: Int, maxAnimated: Int = ENTER_MAX): State<Float> =
     rememberRevealProgress(
-        delayMillis = index * ENTER_STAGGER_MS,
-        spec = tween(ENTER_MS, easing = FastOutSlowInEasing),
+        delayMillis = LocalInputProfile.current.motionMs(index * ENTER_STAGGER_MS),
+        spec = tween(LocalInputProfile.current.motionMs(ENTER_MS), easing = FastOutSlowInEasing),
         skip = index >= maxAnimated || !LocalEnterAnimations.current.peek(),
     )
 
@@ -230,6 +233,7 @@ fun breath(phase: Float, low: Float = 0.35f, offset: Float = 0f): Float {
 @Composable
 fun Modifier.enterOnce(index: Int, maxAnimated: Int = ENTER_MAX): Modifier {
     val enter = LocalEnterAnimations.current.peek()
+    val profile = LocalInputProfile.current
     val played = rememberSaveable { mutableStateOf(!enter) }
     val p = remember {
         Animatable(if (androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { played.value }) 1f else 0f)
@@ -247,7 +251,7 @@ fun Modifier.enterOnce(index: Int, maxAnimated: Int = ENTER_MAX): Modifier {
         if (offset >= 0f) {
             val wait = offset.toLong() - (wave[0]?.elapsedNow()?.inWholeMilliseconds ?: 0L)
             if (wait > 0) delay(wait)
-            p.animateTo(1f, tween(ENTER_MS, easing = FastOutSlowInEasing))
+            p.animateTo(1f, tween(profile.motionMs(ENTER_MS), easing = FastOutSlowInEasing))
         } else {
             p.snapTo(1f)
         }
@@ -262,7 +266,7 @@ fun Modifier.enterOnce(index: Int, maxAnimated: Int = ENTER_MAX): Modifier {
             if (whole) EnterWave.open()
             val joins = whole || (onScreen && EnterWave.active())
             wave[0] = if (joins) EnterWave.openedAt else null
-            plan.floatValue = if (joins) y / screen * ENTER_SPREAD_MS else -1f
+            plan.floatValue = if (joins) y / screen * ENTER_SPREAD_MS * (if (profile.isPointer) 0.5f else 1f) else -1f
         }
     }.graphicsLayer {
         val v = p.value
@@ -279,27 +283,50 @@ val AppDecelerate: androidx.compose.animation.core.Easing = androidx.compose.ani
 
 /**
  * 按下时缓缓缩小、松手慢慢回来，不回弹。卡片、圆钮用它；小圆钮可以压得更深（如 0.92）。
+ * 指针档缩放很快做完，悬停时微微变淡。
  * 整行的列表项用 [pressHighlight]：一整行跟着缩放太晃。
  */
 @Composable
 fun Modifier.pressScale(source: MutableInteractionSource, pressed: Float = 0.96f): Modifier {
+    val pointer = LocalInputProfile.current.isPointer
     val isPressed by source.collectIsPressedAsState()
     val s = animateFloatAsState(
         if (isPressed) pressed else 1f,
-        if (isPressed) tween(200) else tween(360),
+        pressScaleSpec(isPressed, pointer),
         label = "pressScale",
     )
-    return graphicsLayer {
+    val scaled = graphicsLayer {
         scaleX = s.value
         scaleY = s.value
     }
+    if (!pointer) return scaled
+    val hovered by source.collectIsHoveredAsState()
+    val h = animateFloatAsState(if (hovered) 1f else 0f, tween(80), label = "pressScaleHover")
+    // 挂它的元素形状各异，盖一层矩形会露角：只把内容本身减淡一点。
+    // 逐层乘透明度，不走离屏图，自带投影的元素不会被裁
+    return scaled.graphicsLayer {
+        alpha = 1f - 0.14f * h.value
+        compositingStrategy = CompositingStrategy.ModulateAlpha
+    }
 }
 
-/** 列表行的按压：盖一层淡淡的前景色，缓缓压暗、松手慢慢退；深浅色主题下都看得见。 */
+/** [pressScale] 的节奏；`MorphSource` 自己持有缩放值，也用这一份。 */
+internal fun pressScaleSpec(pressed: Boolean, pointer: Boolean): AnimationSpec<Float> = when {
+    pointer -> tween(if (pressed) 60 else 120)
+    else -> tween(if (pressed) 200 else 360)
+}
+
+/** 列表行的按压：盖一层淡淡的前景色，缓缓压暗、松手慢慢退；深浅色主题下都看得见。指针档节奏更快，悬停时有一半深。 */
 @Composable
 fun Modifier.pressHighlight(source: MutableInteractionSource): Modifier {
     val isPressed by source.collectIsPressedAsState()
-    val a = animateFloatAsState(if (isPressed) 1f else 0f, tween(if (isPressed) 200 else 440), label = "pressHighlight")
+    val pointer = LocalInputProfile.current.isPointer
+    val hovered = pointer && source.collectIsHoveredAsState().value
+    val a = animateFloatAsState(
+        if (isPressed) 1f else if (hovered) 0.5f else 0f,
+        if (pointer) tween(if (isPressed) PressTiming.POINTER_IN_MS else PressTiming.POINTER_OUT_MS) else tween(if (isPressed) 200 else 440),
+        label = "pressHighlight",
+    )
     val tint = MiuixTheme.colorScheme.onSurface
     return drawWithContent {
         drawContent()

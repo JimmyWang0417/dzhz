@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.library
 
+import com.xjtu.toolbox.ui.theme.AppFontFamily
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -297,7 +298,7 @@ private fun DrawScope.drawPlanLabels(
     val u = scene.unit
     // ── 屏幕空间 ──
     val view = Rect(0f, 0f, size.width, size.height)
-    val labelStyle = TextStyle(fontWeight = FontWeight.SemiBold)
+    val labelStyle = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.SemiBold)
     if (lod != PlanLod.Overview) scene.map.objects.forEachIndexed { i, o ->
         val label = o.label ?: return@forEachIndexed
         // 同一处还放了设施图标：图标就代表它，不再写字（图标会盖住居中的字）
@@ -452,7 +453,7 @@ private fun DrawScope.drawPin(tip: Offset, n: Int, pal: PlanPalette, measurer: T
     }
     drawPath(path, pal.primary)
     drawPath(path, Color.White, style = Stroke(2f * k))
-    val m = measurer.measure("$n", TextStyle(color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold))
+    val m = measurer.measure("$n", TextStyle(fontFamily = AppFontFamily, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold))
     drawText(m, topLeft = Offset(c.x - m.size.width / 2f, c.y - m.size.height / 2f))
 }
 
@@ -470,7 +471,7 @@ private fun DrawScope.drawPoi(poi: PlanPoi, t: PlanTransform, pal: PlanPalette, 
         // 图外设施：箭头 + 图标的小胶囊贴在视口边上，跟着旋转换方向；标注里写了「开水间」的再带一个饮水图标
         val dir = turnDir(poi.dir, t.quarterTurns)
         val arrow = when (dir) { "left" -> "←"; "right" -> "→"; "up" -> "↑"; "down" -> "↓"; else -> "" }
-        val m = measurer.measure(arrow, TextStyle(color = pal.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold))
+        val m = measurer.measure(arrow, TextStyle(fontFamily = AppFontFamily, color = pal.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold))
         val kinds = listOfNotNull(poi.k, "water".takeIf { poi.k != "water" && poi.label?.let { "开水" in it || "饮水" in it } == true })
         val iconSize = 15f * k
         val gap = 3f * k

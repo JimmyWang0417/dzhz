@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.xiangqi
 
+import com.xjtu.toolbox.ui.theme.AppFontFamily
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -455,6 +456,7 @@ private fun XiangqiBoard(
 
             // 楚河汉界
             val riverStyle = TextStyle(
+                fontFamily = AppFontFamily,
                 fontSize = (cell * 0.46f).toSp(),
                 color = line.copy(alpha = 0.6f),
                 fontWeight = FontWeight.Bold,
@@ -504,6 +506,7 @@ private fun XiangqiBoard(
                         measurer,
                         label,
                         TextStyle(
+                            fontFamily = AppFontFamily,
                             fontSize = (cell * (if (isKing) 0.3f else 0.5f) * scale).toSp(),
                             color = if (isKing) Color.White else sideColor,
                             fontWeight = FontWeight.Black,

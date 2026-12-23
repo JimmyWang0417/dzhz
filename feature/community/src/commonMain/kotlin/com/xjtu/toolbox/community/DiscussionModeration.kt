@@ -1,11 +1,11 @@
 package com.xjtu.toolbox.community
 
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -201,7 +201,7 @@ fun MinimizedNotice(reason: String, onExpand: () -> Unit) {
                 .clip(RoundedCornerShape(8.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
-                    indication = SinkFeedback(),
+                    indication = appSinkFeedback(),
                     onClick = onExpand,
                 )
                 .padding(horizontal = 8.dp, vertical = 6.dp),

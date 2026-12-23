@@ -1,9 +1,10 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.input.appSinkFeedback
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -60,7 +61,6 @@ import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 import com.xjtu.toolbox.ui.overlay.ElementAnchor
 import com.xjtu.toolbox.ui.overlay.MorphDialog
 import com.xjtu.toolbox.ui.overlay.morphSource
@@ -264,9 +264,9 @@ private fun HomeQuickAction(
             .then(if (morphAnchor != null) Modifier.morphSource(morphAnchor, cornerRadius = 18.dp) else Modifier)
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .combinedClickable(
+            .appCombinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
+                indication = appSinkFeedback(),
                 onLongClick = onLongClick,
                 onClick = {
                     // 先登记 Compose 起点：KIT 走独立 Activity 时会被 KitOneTake 清掉，回落时正好用它做放大转场。

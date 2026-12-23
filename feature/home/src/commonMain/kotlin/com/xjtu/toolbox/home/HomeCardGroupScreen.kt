@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.input.appSinkFeedback
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import com.xjtu.toolbox.ui.components.LocalWallpaperGlass
 import com.xjtu.toolbox.ui.components.cardFrostRadius
 import com.xjtu.toolbox.ui.components.wallpaperGlassHasDetail
@@ -12,7 +14,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -107,7 +108,6 @@ import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import com.xjtu.toolbox.ui.overlay.MorphDialog
 
@@ -271,6 +271,7 @@ fun HomeCardGroupScreen(
                 onHomeSettings = { host.onOpenHomeSettings() },
                 alignWithGreeting = masthead,
                 refreshing = host.pullRefreshing,
+                onRefresh = host::onPullRefresh.takeIf { host.canPullRefresh },
             )
         }
 
@@ -526,7 +527,7 @@ private fun Modifier.pageRoot(board: CardGroupBoard, dragLayer: Modifier, stored
             if (editing.on) {
                 Modifier
             } else {
-                Modifier.combinedClickable(
+                Modifier.appCombinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {},
@@ -1079,7 +1080,7 @@ private fun AddGroupRow(onClick: () -> Unit) {
             .border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
+                indication = appSinkFeedback(),
                 onClick = onClick,
             )
             .padding(vertical = 14.dp),

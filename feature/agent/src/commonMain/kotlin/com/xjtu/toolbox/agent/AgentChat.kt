@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import com.xjtu.toolbox.util.collapseWhitespace
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.nav.AppRoute
@@ -24,7 +25,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
@@ -820,7 +820,7 @@ private fun MessageBubble(
                             .widthIn(max = 300.dp)
                             .clip(RoundedCornerShape(20.dp, 6.dp, 20.dp, 20.dp))
                             .then(
-                                if (canEdit) Modifier.combinedClickable(
+                                if (canEdit) Modifier.appCombinedClickable(
                                     onClick = {},
                                     onLongClick = onEdit,
                                 ) else Modifier
@@ -876,7 +876,7 @@ private fun MessageBubble(
                                 color = MiuixTheme.colorScheme.onSurface,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .combinedClickable(
+                                    .appCombinedClickable(
                                         onClick = {},
                                         onLongClick = { copyText(msg.content) },
                                     ),

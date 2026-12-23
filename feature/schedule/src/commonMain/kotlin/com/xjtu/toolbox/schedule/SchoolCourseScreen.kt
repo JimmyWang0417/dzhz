@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
@@ -44,7 +45,6 @@ import top.yukonga.miuix.kmp.basic.*
 import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.preference.OverlaySpinnerPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
@@ -240,7 +240,7 @@ fun SchoolCourseScreen(
                                             .clip(RoundedCornerShape(8.dp))
                                             .clickable(
                                                 interactionSource = remember { MutableInteractionSource() },
-                                                indication = SinkFeedback()
+                                                indication = appSinkFeedback()
                                             ) { clearFilters() }
                                             .padding(horizontal = 4.dp, vertical = 6.dp)
                                     )
@@ -251,7 +251,7 @@ fun SchoolCourseScreen(
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
-                                        indication = SinkFeedback()
+                                        indication = appSinkFeedback()
                                     ) { showAdvancedFilter = !showAdvancedFilter }
                                     .padding(start = 4.dp, top = 6.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -559,7 +559,7 @@ private fun CourseCard(course: SchoolCourse, onClick: () -> Unit) {
             .clip(RoundedCornerShape(16.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback()
+                indication = appSinkFeedback()
             ) { onClick() },
         cornerRadius = 16.dp
     ) {

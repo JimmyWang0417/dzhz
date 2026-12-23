@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.hop
 
+import com.xjtu.toolbox.ui.theme.AppFontFamily
 import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
@@ -354,7 +355,7 @@ fun HopScreen(
                 }
                 drawPad(pad, iso, pressOf(pad), if (pad === game.current) crumbleShake else 0f, fx.time, night, if (pad === game.current) stay else -1f)
                 if (pad.bonus > 0 && !pad.fading) {
-                    val label = measurer.measure("+$FORK_BONUS", TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Black, color = Color(0xFFE09A00)))
+                    val label = measurer.measure("+$FORK_BONUS", TextStyle(fontFamily = AppFontFamily, fontSize = 15.sp, fontWeight = FontWeight.Black, color = Color(0xFFE09A00)))
                     val at = iso.p(pad.x, pad.z, 0.42f + 0.04f * sin(fx.time * 4f))
                     drawText(label, topLeft = at - Offset(label.size.width / 2f, label.size.height / 2f))
                 }
@@ -365,7 +366,7 @@ fun HopScreen(
             drawMotes(fx.motes, iso)
             drawMotes(fx.gathered, iso)
             for (p in fx.popups) {
-                val layout = measurer.measure(p.text, TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Black, color = p.color))
+                val layout = measurer.measure(p.text, TextStyle(fontFamily = AppFontFamily, fontSize = 22.sp, fontWeight = FontWeight.Black, color = p.color))
                 val at = iso.p(p.x, p.z, p.y + p.t * 0.5f)
                 drawText(layout, topLeft = at - Offset(layout.size.width / 2f, layout.size.height / 2f), alpha = 1f - p.t * p.t)
             }

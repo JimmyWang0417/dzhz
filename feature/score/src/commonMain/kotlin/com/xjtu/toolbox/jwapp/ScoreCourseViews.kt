@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.jwapp
 
+import com.xjtu.toolbox.ui.input.appSinkFeedback
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -15,7 +17,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,7 +61,6 @@ import top.yukonga.miuix.kmp.basic.CheckboxDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 
 /** 分数的字色分档：不及格红、90 以上主题色、80 以上主题次色、其余正文色。 */
 @Composable
@@ -229,9 +229,9 @@ internal fun ScoreRow(
                     }
                 }
             )
-            .combinedClickable(
+            .appCombinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
+                indication = appSinkFeedback(),
                 enabled = onClick != null || onLongPress != null,
                 onClick = { onClick?.invoke() },
                 onLongClick = onLongPress?.let { enter ->
@@ -460,7 +460,7 @@ internal fun TranscriptFooter(onClick: () -> Unit, textColor: Color) {
                 .clip(RoundedCornerShape(10.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
-                    indication = SinkFeedback(),
+                    indication = appSinkFeedback(),
                     onClick = onClick,
                 )
                 .padding(top = 10.dp, bottom = 2.dp),

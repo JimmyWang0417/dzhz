@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.input.appSinkFeedback
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import com.xjtu.toolbox.ui.components.LocalWallpaperGlass
 import com.xjtu.toolbox.ui.components.liquidGlass
 import com.xjtu.toolbox.ui.components.liquidGlassFill
@@ -31,7 +33,6 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -157,7 +158,6 @@ import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 import com.xjtu.toolbox.settings.HomeSettingsOverlay
 
 /**
@@ -701,7 +701,7 @@ private fun EmptyGroupHint(onAddTile: () -> Unit) {
             )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
+                indication = appSinkFeedback(),
                 onClick = onAddTile,
             ),
         contentAlignment = Alignment.Center,
@@ -961,7 +961,7 @@ private fun Modifier.tileOpen(
     return this
         .zoomOrigin(origin)
         .instantPress(press)
-        .combinedClickable(
+        .appCombinedClickable(
             interactionSource = press,
             indication = null,
             onClick = {
@@ -2057,7 +2057,7 @@ private fun Modifier.lineLink(link: String?, onLine: ((String) -> Unit)?, radius
     if (link != null && onLine != null) {
         clip(RoundedCornerShape(radius)).clickable(
             interactionSource = remember { MutableInteractionSource() },
-            indication = SinkFeedback(),
+            indication = appSinkFeedback(),
             onClick = { onLine(link) },
         )
     } else {

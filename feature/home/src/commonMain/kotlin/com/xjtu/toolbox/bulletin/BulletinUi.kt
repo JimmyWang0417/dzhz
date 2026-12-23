@@ -1,9 +1,9 @@
 package com.xjtu.toolbox.bulletin
 
 
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import androidx.compose.animation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -114,7 +114,7 @@ fun BulletinNoticePanel(
                             .fillMaxWidth()
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
-                                indication = SinkFeedback(),
+                                indication = appSinkFeedback(),
                                 onClick = {
                                     expandedId = if (expanded) null else bulletin.id
                                 },
@@ -189,7 +189,7 @@ fun BulletinNoticePanel(
                                     color = accent,
                                     modifier = Modifier.clickable(
                                         interactionSource = remember { MutableInteractionSource() },
-                                        indication = SinkFeedback(),
+                                        indication = appSinkFeedback(),
                                         onClick = { onTap(bulletin) },
                                     ),
                                 )
@@ -204,7 +204,7 @@ fun BulletinNoticePanel(
                                         color = accent,
                                         modifier = Modifier.clickable(
                                             interactionSource = remember { MutableInteractionSource() },
-                                            indication = SinkFeedback(),
+                                            indication = appSinkFeedback(),
                                             onClick = { onTap(bulletin) },
                                         ),
                                     )
@@ -217,7 +217,7 @@ fun BulletinNoticePanel(
                                         color = accent,
                                         modifier = Modifier.clickable(
                                             interactionSource = remember { MutableInteractionSource() },
-                                            indication = SinkFeedback(),
+                                            indication = appSinkFeedback(),
                                             onClick = { onTap(bulletin) },
                                         ),
                                     )
@@ -230,7 +230,7 @@ fun BulletinNoticePanel(
                                         color = accent,
                                         modifier = Modifier.clickable(
                                             interactionSource = remember { MutableInteractionSource() },
-                                            indication = SinkFeedback(),
+                                            indication = appSinkFeedback(),
                                             onClick = { onDismiss(bulletin) },
                                         ),
                                     )
@@ -244,7 +244,7 @@ fun BulletinNoticePanel(
                                             color = accent,
                                             modifier = Modifier.clickable(
                                                 interactionSource = remember { MutableInteractionSource() },
-                                                indication = SinkFeedback(),
+                                                indication = appSinkFeedback(),
                                                 onClick = {
                                                     // 先登记起点再跳：ROM 支持 KIT 时起点给 Bitmap 源用，
                                                     // 不支持时 AppNavigator 压栈会消费它，走 Compose 转场。

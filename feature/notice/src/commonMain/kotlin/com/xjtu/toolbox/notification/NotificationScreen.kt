@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.ui.input.onSecondaryClick
+import com.xjtu.toolbox.ui.input.cardShowsIndication
+import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -573,10 +576,12 @@ private fun NotificationCardBody(
 ) {
     top.yukonga.miuix.kmp.basic.Card(
         modifier = Modifier
-            .fillMaxWidth(),
+            .fillMaxWidth()
+            .onSecondaryClick(enabled = onLongPress != null) { onLongPress?.invoke() },
         onClick = onClick,
         onLongPress = onLongPress,
-        pressFeedbackType = top.yukonga.miuix.kmp.utils.PressFeedbackType.Sink,
+        pressFeedbackType = appPressFeedbackType(),
+        showIndication = cardShowsIndication(),
         colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant
         )
     ) {

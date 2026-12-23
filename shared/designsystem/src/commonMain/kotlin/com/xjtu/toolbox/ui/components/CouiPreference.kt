@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.components
 
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -36,7 +37,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 
 /**
  * 设置项的规格，照 COUI demo 的 `CouiPageDefaults` 抄（见 COUI-Kit 的
@@ -150,7 +150,7 @@ fun CouiPreferenceItem(
                 if (onClick != null && enabled) {
                     Modifier.clickable(
                         interactionSource = interaction,
-                        indication = SinkFeedback(),
+                        indication = appSinkFeedback(),
                         onClick = onClick,
                     )
                 } else {

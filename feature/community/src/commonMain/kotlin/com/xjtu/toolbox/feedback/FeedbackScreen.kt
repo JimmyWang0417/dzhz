@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.feedback
 
+import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -110,7 +111,6 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 private const val FEEDBACK_GITHUB_ISSUE_URL = "https://github.com/xjtu-dzhz/dzhz/issues/new"
@@ -1153,7 +1153,7 @@ private fun QuestionRow(
         cornerRadius = CARD_RADIUS,
         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         colors = CardDefaults.defaultColors(color = AppCardColor),
-        pressFeedbackType = PressFeedbackType.Sink,
+        pressFeedbackType = appPressFeedbackType(),
         showIndication = true,
         onClick = onClick,
     ) {

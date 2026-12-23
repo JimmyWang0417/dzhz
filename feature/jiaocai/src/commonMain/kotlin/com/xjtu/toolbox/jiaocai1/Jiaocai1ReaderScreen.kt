@@ -235,6 +235,11 @@ private fun ReaderContent(
         }
     }
 
+    com.xjtu.toolbox.ui.input.HorizontalArrowKeys(enabled = !vertical) { step ->
+        val target = vm.pageIndex + step
+        (target in pages.indices).also { if (it) jumpTo(target) }
+    }
+
     // 上下滚动时书页从顶栏下面滚过去；左右翻页时每页让出顶栏高度。点书页收起顶栏和底部进度条
     PageScaffold(
         title = title,

@@ -65,6 +65,25 @@
 - 卡片底色用 `AppCardColor`，卡内嵌块用 `AppInsetColor`，其余取 `MiuixTheme.colorScheme`；状态色、分组色见上文「颜色」。
 - 选色用 `AppColorPicker`。MIUIX 的 `ColorPalette`、`ColorPicker` 内置透明度滑条且无法关闭，而颜色只存 `#RRGGBB`，拖出半透明色后色块与 Hex 对不上（#311）。
 
+## 触屏与键鼠
+
+手感分两档，由主题按平台放进 `LocalInputProfile`：安卓 `Touch`，桌面和 Web `Pointer`。差别都在 `:shared:designsystem` 的组件里，页面不判断平台。指针档只是多出键鼠操作，触屏手势照样能用。
+
+| 手势 | 键鼠操作 | 页面用什么 |
+| --- | --- | --- |
+| 下拉刷新 | F5、Ctrl+R、顶栏刷新按钮 | `AppPullToRefresh`，外面是 `PageScaffold` |
+| 左右滑切栏 | ← / → | `AppTabPager`；自己放翻页器的调 `HorizontalArrowKeys` |
+| 侧滑行 | 悬停出现的按钮、右键 | `SwipeActionRow`，行内用 `appCombinedClickable` |
+| 双指缩放 | Ctrl+滚轮，拖动平移 | `ZoomableBox`；自己写缩放的加 `Modifier.onWheelZoom` |
+| 长按菜单 | 右键 | `Modifier.appCombinedClickable`；自己写手势的加 `Modifier.onSecondaryClick` |
+| 长按拖动排序 | 按住直接拖 | `detectReorderDragGestures` |
+| 下滑关闭浮层 | Esc、点浮层外 | `MorphSheet` 等现有浮层 |
+
+- 不直接用 `combinedClickable`、`PressFeedbackType.Sink`、`SinkFeedback()`，换成 `appCombinedClickable`、`appPressFeedbackType()`（配 `showIndication = cardShowsIndication()`）、`appSinkFeedback()`。指针档靠底色变化做反馈，圆角元素要先 `clip`。
+- 快捷键由组件层用 `AppShortcut` 登记，页面不自己加：按键从焦点处往上冒泡，文本框先用，不会被抢走。
+- 转场时长写触屏的值，再过一遍 `LocalInputProfile.current.motionMs(...)`，指针档取一半。
+- 桌面字体由主题带上（`AppFontFamily`，只用系统自带的）；自己写 `TextStyle(...)` 时传 `fontFamily = AppFontFamily`。
+
 ## COUI 玻璃件
 
 顶栏圆钮、底栏、小岱球、浮层这些玻璃件由 COUI 浮层渲染器画（`shared/designsystem/.../ui/glass/coui/`）。它们的投影画在自身边界外 20–30dp，内部是几层分开合成的（投影、按外扩矩形裁出的 `Src` 材质贴片、焦散），背景从页面采样层取。

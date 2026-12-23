@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.tips
 
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -48,7 +49,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 
 private val PANEL_RADIUS = 18.dp
 
@@ -84,7 +84,7 @@ private fun TipRows(tip: Tip, onRoute: (AppRoute) -> Unit, embedded: HeroRowInk?
         Row(
             Modifier
                 .fillMaxWidth()
-                .clickable(remember { MutableInteractionSource() }, SinkFeedback()) { expanded = !expanded }
+                .clickable(remember { MutableInteractionSource() }, appSinkFeedback()) { expanded = !expanded }
                 .padding(start = edge, end = 8.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -137,7 +137,7 @@ private fun TipAction(text: String, primary: Boolean = true, tone: androidx.comp
         style = if (primary) MiuixTheme.textStyles.body2 else MiuixTheme.textStyles.footnote1,
         fontWeight = if (primary) FontWeight.Bold else FontWeight.Normal,
         color = tone ?: if (primary) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier = Modifier.clickable(remember { MutableInteractionSource() }, SinkFeedback(), onClick = onClick),
+        modifier = Modifier.clickable(remember { MutableInteractionSource() }, appSinkFeedback(), onClick = onClick),
     )
 }
 

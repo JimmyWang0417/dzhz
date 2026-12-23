@@ -3,6 +3,8 @@
 package com.xjtu.toolbox.faculty
 
 
+import com.xjtu.toolbox.ui.input.cardShowsIndication
+import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.components.sharedText
 import androidx.compose.animation.EnterExitState
@@ -89,7 +91,6 @@ import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 /**
@@ -408,7 +409,8 @@ private fun FacultyTile(member: FacultyMember, photo: @Composable (FacultyMember
         // 点开时这张名片长成教师主页（一镜到底）；挂在 Card 外面，底色和圆角都算在飞的那一块里
         modifier = Modifier.fillMaxWidth().sharedContainer(facultyCardKey(member.teacherId), FacultyCardShape),
         onClick = onClick,
-        pressFeedbackType = PressFeedbackType.Sink,
+        pressFeedbackType = appPressFeedbackType(),
+        showIndication = cardShowsIndication(),
         cornerRadius = com.xjtu.toolbox.ui.theme.AppCorner.Card,
         colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
     ) {
@@ -464,7 +466,8 @@ private fun FacultyRow(member: FacultyMember, photo: @Composable (FacultyMember,
     Card(
         modifier = Modifier.fillMaxWidth().sharedContainer(facultyCardKey(member.teacherId), FacultyCardShape),
         onClick = onClick,
-        pressFeedbackType = PressFeedbackType.Sink,
+        pressFeedbackType = appPressFeedbackType(),
+        showIndication = cardShowsIndication(),
         cornerRadius = com.xjtu.toolbox.ui.theme.AppCorner.Card,
         colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
     ) {

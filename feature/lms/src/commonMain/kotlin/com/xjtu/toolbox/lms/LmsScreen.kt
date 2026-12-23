@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.drillTransform
+import com.xjtu.toolbox.ui.input.platformInputProfile
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import com.xjtu.toolbox.html.renderer.HtmlImageLoader
 
@@ -554,6 +556,9 @@ fun LmsScreen(
                 (targetState is LmsPage.Messages && (initialState is LmsPage.ActivityDetail || initialState is LmsPage.BulletinDetail))
             if (sharedPair) {
                 com.xjtu.toolbox.ui.components.sharedFade()
+            } else if (platformInputProfile.isPointer) {
+                // 各页没有自己的底色，按透明页处理，免得推入时两页的字叠在一起
+                drillTransform(fromDepth = if (forward) 0 else 1, toDepth = if (forward) 1 else 0, seeThrough = true)
             } else if (forward) {
                 (slideInHorizontally { it / 3 } + fadeIn()) togetherWith
                     (slideOutHorizontally { -it / 3 } + fadeOut())

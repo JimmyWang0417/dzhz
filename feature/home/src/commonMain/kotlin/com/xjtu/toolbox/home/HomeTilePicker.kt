@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.spring
@@ -51,7 +52,6 @@ import com.xjtu.toolbox.ui.components.AppCardColor
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 
 private const val PICKER_COLUMNS = 3
 private val PickerShape = RoundedCornerShape(22.dp)
@@ -160,7 +160,7 @@ private fun PickerCell(service: AppService, modifier: Modifier, onClick: () -> U
     Column(
         modifier
             .clip(RoundedCornerShape(14.dp))
-            .clickable(remember { MutableInteractionSource() }, SinkFeedback(), onClick = onClick)
+            .clickable(remember { MutableInteractionSource() }, appSinkFeedback(), onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

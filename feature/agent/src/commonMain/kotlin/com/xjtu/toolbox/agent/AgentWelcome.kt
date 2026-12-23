@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import com.xjtu.toolbox.ui.components.pressScale
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -426,7 +427,7 @@ private fun BriefCard(lines: List<BriefLine>, onAsk: (String) -> Unit) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable(interactionSource = source, indication = top.yukonga.miuix.kmp.utils.SinkFeedback()) {
+                    .clickable(interactionSource = source, indication = appSinkFeedback()) {
                         line.open?.invoke() ?: onAsk(line.question)
                     }
                     .padding(horizontal = 16.dp, vertical = 12.dp),

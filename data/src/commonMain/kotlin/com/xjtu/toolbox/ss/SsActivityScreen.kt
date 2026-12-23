@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ss
 
+import com.xjtu.toolbox.ui.input.cardShowsIndication
+import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -245,7 +247,8 @@ private fun MineList(vm: SsActivityViewModel, padding: PaddingValues, glassTop: 
                 itemsIndexed(mine, key = { index, _ -> keys[index] }) { _, m ->
                     Card(
                         Modifier.fillMaxWidth(),
-                        pressFeedbackType = if (m.activityId.isNotBlank()) top.yukonga.miuix.kmp.utils.PressFeedbackType.Sink else top.yukonga.miuix.kmp.utils.PressFeedbackType.None,
+                        pressFeedbackType = if (m.activityId.isNotBlank()) appPressFeedbackType() else top.yukonga.miuix.kmp.utils.PressFeedbackType.None,
+                        showIndication = m.activityId.isNotBlank() && cardShowsIndication(),
                         onClick = if (m.activityId.isNotBlank()) ({ vm.open(m.activityId) }) else null,
                     ) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {

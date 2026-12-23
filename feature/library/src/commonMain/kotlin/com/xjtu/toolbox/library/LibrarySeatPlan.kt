@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.library
 
+import com.xjtu.toolbox.ui.input.onWheelZoom
+import com.xjtu.toolbox.ui.input.onSecondaryClick
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.snapshotFlow
@@ -65,6 +67,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -155,7 +158,10 @@ private fun Modifier.planGestures(
     val latestTap by androidx.compose.runtime.rememberUpdatedState(onTap)
     val latestAllowPan by androidx.compose.runtime.rememberUpdatedState(allowSingleFingerPanAlways)
     val latestRotated by androidx.compose.runtime.rememberUpdatedState(onRotated)
-    return planGesturesInput(t, key, { latestAllowPan }, { latestLongPress }, { latestRotated }, { latestTap })
+    return this
+        .onWheelZoom { center, factor -> t.zoomAround(t.scale * factor, center) }
+        .onSecondaryClick(enabled = onLongPress != null) { latestLongPress?.invoke(it) }
+        .planGesturesInput(t, key, { latestAllowPan }, { latestLongPress }, { latestRotated }, { latestTap })
 }
 
 /** 双指转过这么多度才算要转，免得普通的捏合也带着地图晃。 */
@@ -175,6 +181,8 @@ private fun Modifier.planGesturesInput(
     coroutineScope {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
+            // 右键归 onSecondaryClick，这里再接就成了一次点按
+            if (currentEvent.buttons.isSecondaryPressed) return@awaitEachGesture
             var moved = false
             var multi = false
             var longPressed = false

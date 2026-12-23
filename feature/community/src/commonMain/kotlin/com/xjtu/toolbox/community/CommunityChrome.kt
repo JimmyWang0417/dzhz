@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.community
 
+import com.xjtu.toolbox.ui.input.platformInputProfile
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -170,8 +171,8 @@ internal object PostShared {
  * 往回走反过来，退出的那页盖在上面滑走。
  */
 fun <S> AnimatedContentTransitionScope<S>.communitySlide(forward: Boolean): ContentTransform {
-    val slide = tween<IntOffset>(380, easing = FastOutSlowInEasing)
-    val fade = tween<Float>(260)
+    val slide = tween<IntOffset>(platformInputProfile.motionMs(380), easing = FastOutSlowInEasing)
+    val fade = tween<Float>(platformInputProfile.motionMs(260))
     return if (forward) {
         ContentTransform(
             targetContentEnter = slideInHorizontally(slide) { it } + fadeIn(fade),

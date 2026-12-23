@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.components
 
+import com.xjtu.toolbox.ui.theme.AppFontFamily
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -109,10 +110,10 @@ fun CampusMapView(
                 drawCircle(Color.White, 9.dp.toPx(), c)
                 drawCircle(accent, 7.dp.toPx(), c)
                 m.order?.let { n ->
-                    val t = measurer.measure("$n", TextStyle(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold))
+                    val t = measurer.measure("$n", TextStyle(fontFamily = AppFontFamily, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold))
                     drawText(t, topLeft = Offset(c.x - t.size.width / 2f, c.y - t.size.height / 2f))
                 }
-                val label = measurer.measure(m.label, TextStyle(color = colors.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Medium))
+                val label = measurer.measure(m.label, TextStyle(fontFamily = AppFontFamily, color = colors.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Medium))
                 val lx = (c.x + 11.dp.toPx()).coerceAtMost(size.width - label.size.width - 2f)
                 drawText(label, topLeft = Offset(lx, c.y - label.size.height / 2f))
             }

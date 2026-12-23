@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.home
 
+import androidx.compose.ui.input.pointer.PointerType
+import com.xjtu.toolbox.ui.input.awaitMouseDragStart
+import com.xjtu.toolbox.ui.input.LocalInputProfile
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
@@ -89,6 +92,8 @@ internal fun Modifier.homeDragLayer(
     val currentIdleGrab by rememberUpdatedState(idleGrab)
     val currentGrabReady by rememberUpdatedState(grabReady)
 
+    val currentPointer by rememberUpdatedState(LocalInputProfile.current.isPointer)
+
     return this.pointerInput("homeDragLayer") {
         awaitEachGesture {
             // 这里**不**要求「没被别人消费」：我们在 Initial pass 上是最先看到 down 的，
@@ -102,7 +107,8 @@ internal fun Modifier.homeDragLayer(
             if (!currentEditing()) {
                 // 常规态：长按卡片直接拿起来挪位置（不进编辑态，和系统桌面拿起图标一样）。
                 // 长按成立之前不消费，点按、滑动照旧归卡片和页面
-                val press = awaitGrabOrCancellation(down.id) ?: return@awaitEachGesture
+                // 指针档的鼠标不用等长按：按住挪开就拿起（右键进编辑态，见卡片与页面根的点击层）
+                val press = awaitPickUp(down, currentPointer) ?: return@awaitEachGesture
                 val grab = currentIdleGrab(press.position)
                 if (grab == null) return@awaitEachGesture
                 currentOnPickUp()
@@ -174,7 +180,7 @@ internal fun Modifier.homeDragLayer(
                 } else {
                     // 长按之前一个事件都不消费：普通上下滑照常归页面滚动。
                     // 长按没成立（抬手 / 滑过了 slop / 被下层消费）就是这一下与我们无关。
-                    val press = awaitGrabOrCancellation(down.id) ?: return@awaitEachGesture
+                    val press = awaitPickUp(down, currentPointer) ?: return@awaitEachGesture
                     currentOnPickUp()
                     started = true
                     currentOnDown(hit, press.position)
@@ -200,6 +206,14 @@ internal fun Modifier.homeDragLayer(
         }
     }
 }
+
+/** 等「拿起」成立：手指是长按，指针档（[pointer]）的鼠标是按住挪开一小段。 */
+private suspend fun AwaitPointerEventScope.awaitPickUp(down: PointerInputChange, pointer: Boolean): PointerInputChange? =
+    if (pointer && down.type == PointerType.Mouse) {
+        awaitMouseDragStart(down, PointerEventPass.Initial)
+    } else {
+        awaitGrabOrCancellation(down.id)
+    }
 
 /**
  * 等「拿起」的长按：按住够久返回这根手指最近的一次变更，否则 null。

@@ -1,11 +1,11 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import com.xjtu.toolbox.ui.components.sharedText
 import androidx.compose.ui.graphics.Shape
 
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
 
-import androidx.compose.foundation.combinedClickable
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 
@@ -739,7 +739,7 @@ private fun LmsActivityCardBody(
             .clip(shape)
             // 和课程卡、其他页面的卡片同一个不透明底色：贴在页面底色上看得出边界
             .background(com.xjtu.toolbox.ui.components.AppCardColor)
-            .combinedClickable(onClick = onClick, onLongClick = onLongPress),
+            .appCombinedClickable(onClick = onClick, onLongClick = onLongPress),
     ) {
         if (divider) Box(Modifier.padding(start = 68.dp).fillMaxWidth().height(0.5.dp).background(cs.onSurface.copy(alpha = 0.08f)))
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {

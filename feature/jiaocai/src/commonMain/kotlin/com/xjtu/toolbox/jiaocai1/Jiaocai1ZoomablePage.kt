@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.jiaocai1
 
+import com.xjtu.toolbox.ui.input.onWheelZoom
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -130,6 +131,7 @@ fun Jiaocai1ZoomablePage(
         modifier
             .fillMaxSize()
             .onSizeChanged { container = it }
+            .onWheelZoom { center, factor -> applyScale(scale * factor, center) }
             .pointerInput(aspect, container) {
                 var pendingTap: Job? = null
                 awaitEachGesture {

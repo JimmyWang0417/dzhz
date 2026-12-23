@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.card
 
 
+import com.xjtu.toolbox.ui.input.cardShowsIndication
+import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.glass.tabContentPadding
@@ -535,7 +537,8 @@ private fun OverviewCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? =
             modifier = modifier.fillMaxWidth(),
             cornerRadius = 20.dp,
             colors = colors,
-            pressFeedbackType = top.yukonga.miuix.kmp.utils.PressFeedbackType.Sink,
+            pressFeedbackType = appPressFeedbackType(),
+            showIndication = cardShowsIndication(),
             onClick = onClick,
         ) { content() }
     }

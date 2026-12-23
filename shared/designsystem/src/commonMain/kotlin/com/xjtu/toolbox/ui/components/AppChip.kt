@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.components
 
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -49,7 +50,7 @@ fun AppFilterChip(
             .background(bgColor)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback()
+                indication = appSinkFeedback()
             ) { onClick() },
         contentAlignment = Alignment.Center,
     ) {
@@ -96,7 +97,7 @@ fun AppSuggestionChip(
             )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback()
+                indication = appSinkFeedback()
             ) { onClick() },
     ) {
         Row(

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.theme.AppFontFamily
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -100,7 +101,7 @@ internal fun GroupTitleField(
                         latestFocusChange(it.isFocused)
                     },
                 singleLine = true,
-                textStyle = TextStyle(color = ink, fontSize = 17.sp, fontWeight = FontWeight.Bold),
+                textStyle = TextStyle(fontFamily = AppFontFamily, color = ink, fontSize = 17.sp, fontWeight = FontWeight.Bold),
                 cursorBrush = SolidColor(accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),

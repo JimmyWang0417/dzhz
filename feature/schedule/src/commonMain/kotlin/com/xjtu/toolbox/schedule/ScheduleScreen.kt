@@ -1517,6 +1517,9 @@ private fun ScheduleTabContent(
                         pagerState.scrollToPage(targetPage)
                     }
                 }
+                com.xjtu.toolbox.ui.input.HorizontalArrowKeys { step ->
+                    (targetPage + step in 0 until pageWeeks).also { if (it) selectWeek(targetPage + step + 1) }
+                }
                 HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                     val weekN = page + 1
                     val w = rememberWeekData(host, weekN, courses, friendCourses, startOfTerm, exams, customCourses, calendarRevision)
