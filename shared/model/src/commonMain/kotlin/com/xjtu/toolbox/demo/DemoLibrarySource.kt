@@ -8,7 +8,12 @@ import kotlin.time.Clock
 @Suppress("UNUSED_PARAMETER")
 class DemoLibrarySource(clock: Clock) : LibrarySource {
     // 不编真实账号没有的功能（#949）：图书馆页没有「在借」，演示账号也不给
-    private data class Booking(val area: String, val seat: String)
+    private enum class BookingState(val statusText: String) {
+        BOOKED("已预约"),
+        USING("使用中"),
+        LEAVE("暂离"),
+    }
+    private data class Booking(val area: String, val seat: String, val state: BookingState = BookingState.BOOKED)
     private val booking = MutableStateFlow<Booking?>(null)
     val currentBooking: kotlinx.coroutines.flow.Flow<MyBookingInfo?> = booking.map { bookingInfo() }
     private var selectedCampus = LibraryCampus.DEFAULT
@@ -23,7 +28,8 @@ class DemoLibrarySource(clock: Clock) : LibrarySource {
     override suspend fun areas(floorCode: String) = if (floorCode in floors) listOf("东区", "西区").associateBy { "$floorCode-$it" } else emptyMap()
     private fun seatList(area: String): List<SeatInfo> = (1..16).map { number ->
         val id = "${if (area.endsWith("东区")) 'A' else 'B'}${number.toString().padStart(2, '0')}"
-        SeatInfo(id, area.endsWith("东区") && number <= 8 && booking.value != Booking(area, id))
+        val booked = booking.value
+        SeatInfo(id, area.endsWith("东区") && number <= 8 && !(booked?.area == area && booked.seat == id))
     }
     override suspend fun seats(areaCode: String): SeatResult = if (floorOfArea(areaCode) != null) {
         SeatResult.Success(seatList(areaCode), areaStats())
@@ -32,7 +38,12 @@ class DemoLibrarySource(clock: Clock) : LibrarySource {
     override suspend fun planBase(areaCode: String): ByteArray? = null
     override suspend fun planTiles(areaCode: String): Map<Int, ByteArray> = emptyMap()
     fun bookingInfo(): MyBookingInfo? = booking.value?.let {
-        MyBookingInfo(it.seat, areaNameOf(it.area), "已预约", mapOf("取消预约" to CANCEL))
+        val actions = when (it.state) {
+            BookingState.BOOKED -> linkedMapOf("入馆签到" to CHECK_IN, "取消预约" to CANCEL)
+            BookingState.USING -> linkedMapOf("中途离开" to LEAVE, "取消预约" to CANCEL)
+            BookingState.LEAVE -> linkedMapOf("中途返回" to RETURN, "取消预约" to CANCEL)
+        }
+        MyBookingInfo(it.seat, areaNameOf(it.area), it.state.statusText, actions)
     }
     override suspend fun myBooking() = Result.success(bookingInfo())
     override suspend fun seatAvailability(qr: LibrarySeatQr): LibrarySeatStatus =
@@ -61,13 +72,31 @@ class DemoLibrarySource(clock: Clock) : LibrarySource {
     }
     override suspend fun swapSeat(seatId: String, areaCode: String) = bookSeat(seatId, areaCode, true)
     override suspend fun action(actionUrl: String): BookResult {
-        val current = booking.value
-        if (actionUrl != CANCEL || current == null || !booking.compareAndSet(current, null)) return BookResult(false, "没有可取消的预约")
-        return BookResult(true, "已取消预约")
+        val current = booking.value ?: return BookResult(false, "当前没有预约")
+        return when (actionUrl) {
+            CHECK_IN -> if (current.state == BookingState.BOOKED && booking.compareAndSet(current, current.copy(state = BookingState.USING))) {
+                BookResult(true, "已入馆签到")
+            } else BookResult(false, "当前状态不能签到")
+            LEAVE -> if (current.state == BookingState.USING && booking.compareAndSet(current, current.copy(state = BookingState.LEAVE))) {
+                BookResult(true, "已登记中途离开")
+            } else BookResult(false, "当前状态不能中途离开")
+            RETURN -> if (current.state == BookingState.LEAVE && booking.compareAndSet(current, current.copy(state = BookingState.USING))) {
+                BookResult(true, "已返回座位")
+            } else BookResult(false, "当前状态不能中途返回")
+            CANCEL -> if (booking.compareAndSet(current, null)) {
+                BookResult(true, "已取消预约")
+            } else BookResult(false, "预约已变化，请刷新")
+            else -> BookResult(false, "不支持的操作")
+        }
     }
     override fun restoreCampus(campus: LibraryCampus, onRestored: () -> Unit) {
         selectedCampus = campus
         onRestored()
     }
-    private companion object { const val CANCEL = "demo:library/cancel" }
+    private companion object {
+        const val CHECK_IN = "demo:library/check-in"
+        const val LEAVE = "demo:library/leave"
+        const val RETURN = "demo:library/return"
+        const val CANCEL = "demo:library/cancel"
+    }
 }

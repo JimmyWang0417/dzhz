@@ -9,3 +9,6 @@ actual fun PlatformSystemBars(darkTheme: Boolean) {
     val window = LocalSkikoWindow.current ?: return
     LaunchedEffect(window, darkTheme) { window.setSystemBars(darkTheme) }
 }
+
+@Composable
+actual fun LightStatusBarIcons(light: Boolean) = Unit

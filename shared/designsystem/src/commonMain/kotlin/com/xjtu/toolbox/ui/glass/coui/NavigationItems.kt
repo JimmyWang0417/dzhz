@@ -1,4 +1,9 @@
-// 从 COUI-Kit NavigationBar 移植，保留两端相同的导航行为。
+// 移植自 COUI-Kit `navigation/NavigationBar.kt`（0.0.1-alpha10，MPL 2.0，见 THIRD_PARTY_NOTICES.md）：手势与松手提交规则。
+//
+// 和原厂不同的地方：
+//   1. selectedIndex 允许 -1（当前页不属于任何一格 → 无高亮）；原厂 require 是 in items.indices。
+//   2. 格子内容全由 [itemContent] 画（图标、文字、屁岱机器人、徽标）；原厂的「图标 + 文字」默认画法删了。
+//   3. 格子等宽、只有图标，底下一枚药丸跟着选中项滑；原厂是图标在上文字在下、只靠颜色区分选中。
 package com.xjtu.toolbox.ui.glass.coui
 
 import androidx.compose.animation.core.animateFloatAsState
@@ -12,8 +17,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,15 +52,15 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.skin.AppSkins
+import com.xjtu.toolbox.ui.skin.LocalSkinTone
+import com.xjtu.toolbox.ui.skin.drawSkinArt
 
 /** 格子离胶囊边的内距，也是选中药丸离胶囊边的距离（上下左右一样，药丸和胶囊同心）。 */
 private val ItemInset = 8.dp
 private val ItemGap = 4.dp
 
-/** 选中格比别的格宽出多少倍：腾出来放文字。 */
-private const val SelectedGrow = 1.2f
-
-/** Android 与鸿蒙共用格子、拖动和选中动画，外层负责平台的材质和触摸取消信号。 */
+/** 各端共用格子、拖动和选中动画，外层负责平台的材质和触摸取消信号。 */
 @Composable
 internal fun NavigationItems(
     itemCount: Int,
@@ -74,14 +77,16 @@ internal fun NavigationItems(
     LaunchedEffect(selectedIndex) { previewSelection = selectedIndex }
     val itemBounds = remember(itemCount) { mutableMapOf<Int, Rect>() }
     var menuCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    // 每格的选中进度 0..1：格宽、药丸位置都按它算，换格时药丸从旧格滑到新格
+    // 每格的选中进度 0..1：药丸位置按它算，换格时药丸从旧格滑到新格
     val selection = key(itemCount) {
         List(itemCount) { index ->
             animateFloatAsState(if (previewSelection == index) 1f else 0f,
                 spring(dampingRatio = 0.9f, stiffness = 460f), label = "navSelection")
         }
     }
-    val pill = if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.07f)
+    val pill = LocalSkinTone.current?.accent
+        ?: if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.07f)
+    val perch = AppSkins.current?.perch
     Row(
         Modifier.fillMaxSize().selectableGroup().onGloballyPositioned { menuCoordinates = it }
             .pointerInput(itemCount) {
@@ -136,21 +141,20 @@ internal fun NavigationItems(
                 val total = selection.sumOf { it.value.coerceAtLeast(0f).toDouble() }.toFloat()
                 if (total < 0.01f) return@drawBehind
                 val inset = ItemInset.toPx()
-                val unit = (size.width - 2 * inset - ItemGap.toPx() * (itemCount - 1)) / (itemCount + SelectedGrow * total)
+                val unit = (size.width - 2 * inset - ItemGap.toPx() * (itemCount - 1)) / itemCount
                 // 药丸 = 各格位置按选中进度加权：两格都在半路时它正好在两格之间
-                var x = inset
                 var left = 0f
-                var right = 0f
-                selection.forEach { state ->
-                    val f = state.value.coerceAtLeast(0f)
-                    val width = unit * (1f + SelectedGrow * f)
-                    left += f * x
-                    right += f * (x + width)
-                    x += width + ItemGap.toPx()
+                selection.forEachIndexed { index, state ->
+                    left += state.value.coerceAtLeast(0f) * (inset + index * (unit + ItemGap.toPx()))
                 }
                 val height = size.height - 2 * inset
-                drawRoundRect(pill, Offset(left / total, inset), Size((right - left) / total, height),
+                drawRoundRect(pill, Offset(left / total, inset), Size(unit, height),
                     CornerRadius(height / 2), alpha = total.coerceAtMost(1f))
+                // 主题的小装饰站在选中块上沿，跟着它一起滑；高度正好是选中块到胶囊边的那道缝
+                if (perch != null) {
+                    val w = inset * perch.aspect
+                    drawSkinArt(perch, Offset(left / total + 15.dp.toPx(), 0.5.dp.toPx()), w, alpha = total.coerceAtMost(1f))
+                }
             }.padding(horizontal = ItemInset),
         horizontalArrangement = Arrangement.spacedBy(ItemGap),
         verticalAlignment = Alignment.CenterVertically,
@@ -159,7 +163,7 @@ internal fun NavigationItems(
             val isSelected = previewSelection == index
             val interactionSource = remember { MutableInteractionSource() }
             Box(
-                Modifier.weight(1f + SelectedGrow * selection[index].value.coerceAtLeast(0f)).height(48.dp)
+                Modifier.weight(1f).height(48.dp)
                     .onGloballyPositioned { node -> menuCoordinates?.let { itemBounds[index] = it.localBoundingBoxOf(node, false) } }
                     .semantics(mergeDescendants = true) {
                         role = Role.Tab

@@ -9,7 +9,7 @@ import org.w3c.files.FileReader
 import kotlin.coroutines.resume
 
 @OptIn(ExperimentalEncodingApi::class)
-internal suspend fun pickImageBytes(): ByteArray? = suspendCancellableCoroutine { cont ->
+internal actual suspend fun pickImageBytes(): ByteArray? = suspendCancellableCoroutine { cont ->
     val input = document.createElement("input") as? HTMLInputElement
     if (input == null) {
         cont.resume(null)

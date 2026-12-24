@@ -20,9 +20,9 @@ concurrency:
 jobs:
   sync:
     if: github.ref == 'refs/heads/main'
-    uses: xjtu-dzhz/automation/.github/workflows/market-download-counts.yml@9a2a96c49e1fd4719a2a26523737d1708dcdb166
+    uses: xjtu-dzhz/automation/.github/workflows/market-download-counts.yml@66d0b096133ed9bb218202e56facc5c1f89e1a27
     with:
-      ref: 9a2a96c49e1fd4719a2a26523737d1708dcdb166
+      ref: 66d0b096133ed9bb218202e56facc5c1f89e1a27
       dry_run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
     secrets:
       MARKET_SYNC_TOKEN: ${{ secrets.MARKET_SYNC_TOKEN }}

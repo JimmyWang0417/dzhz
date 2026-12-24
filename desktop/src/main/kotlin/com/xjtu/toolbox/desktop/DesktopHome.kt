@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.Bulletin
@@ -48,6 +50,7 @@ internal fun DesktopHomeScreen(
     auth: DesktopAuth,
     demo: DemoScheduleHost? = null,
     bulletins: DesktopBulletins,
+    bottomPadding: Dp = 0.dp,
     onNavigate: (DesktopTarget) -> Unit,
 ) {
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
@@ -106,6 +109,7 @@ internal fun DesktopHomeScreen(
             showQuickActions = desktopSettings.showQuickActions,
             onPinQuick = { desktopSettings.pinnedQuickRoutes = it },
         ),
+        extraBottomPadding = bottomPadding,
     )
 }
 
@@ -215,6 +219,7 @@ internal class DesktopHomeHost(
 
     /** 这一端真能打开的路由（见 [DESKTOP_OPENABLE_ROUTE_IDS]）—— 打不开的入口不画。 */
     override val openableRouteIds: Set<String> = DESKTOP_OPENABLE_ROUTE_IDS
+    override val fitCardGroups: Boolean get() = true
 
     override fun onRoute(route: AppRoute) {
         onNavigate(DesktopTarget.App(route))

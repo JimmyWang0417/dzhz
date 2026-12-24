@@ -15,15 +15,21 @@ actual fun archiveCacheRoot(): String? = androidPlatformContext()?.cacheDir?.abs
 class AndroidFileBackend(
     private val dataRoot: File,
     private val cacheRoot: File?,
+    private val indexReader: ((File) -> String?)? = null,
 ) : ArchiveFileBackend {
 
     override fun list(suffix: String, prefix: String): List<String> = when (prefix) {
         // 只导出 .json，原子写盘残留的 .tmp 不进备份
-        "agent_sessions" -> agentSessionsDir(suffix)
-            ?.listFiles { f -> f.isFile && f.name.endsWith(".json") }
-            ?.map { "agent_sessions/${it.name}" }
-            ?.sorted()
-            ?: emptyList()
+        "agent_sessions" -> agentSessionsDir(suffix)?.let { dir ->
+            val names = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }
+                .orEmpty().mapTo(mutableSetOf()) { "agent_sessions/${it.name}" }
+            if (indexReader != null) {
+                val index = resolveWithin(dir, "index.json")
+                if (index != null && indexReader.invoke(index) != null) names.add("agent_sessions/index.json")
+                else names.remove("agent_sessions/index.json")
+            }
+            names.sorted()
+        }.orEmpty()
         // `files/schedule/<key>.json` 的键名升序；`.tmp` 残片要忽略。
         "schedule" -> scheduleDir(suffix)
             ?.listFiles { f -> f.isFile && f.name.endsWith(".json") }
@@ -37,6 +43,7 @@ class AndroidFileBackend(
         relPath.startsWith("agent_sessions/") -> {
             val dir = agentSessionsDir(suffix) ?: return null
             val file = resolveWithin(dir, relPath.removePrefix("agent_sessions/")) ?: return null
+            if (indexReader != null && relPath == "agent_sessions/index.json") return indexReader.invoke(file)
             if (file.isFile) runCatching { file.readText() }.getOrNull() else null
         }
         relPath.startsWith("schedule/") -> {

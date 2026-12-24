@@ -6,12 +6,12 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 
-internal suspend fun saveSkikoText(name: String, text: String): TextSave {
+internal actual suspend fun saveSkikoText(name: String, text: String): TextSave? {
     downloadText(name, text)
     return TextSave.Download(name)
 }
 
-internal suspend fun pickSkikoText(): String? = suspendCancellableCoroutine { pending ->
+internal actual suspend fun pickSkikoText(): String? = suspendCancellableCoroutine { pending ->
     pickTextFile(
         { pending.resume(it) },
         { pending.resume(null) },

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.ui.theme.AppFontFamily
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -127,7 +128,7 @@ internal fun Modifier.peekSheetModifier(peek: HomeSliderPeek): Modifier {
     }
     val dim = MiuixTheme.colorScheme.windowDimming
     val labelBg = MiuixTheme.colorScheme.surface.copy(alpha = 0.86f)
-    val labelStyle = TextStyle(fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurface)
+    val labelStyle = TextStyle(fontFamily = AppFontFamily, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurface)
     val measurer = rememberTextMeasurer()
     return onGloballyPositioned { peek.sheet = it }.drawWithContent {
         val f = peek.fade

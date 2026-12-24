@@ -39,6 +39,21 @@ class ThemePaletteTest {
     }
 
     @Test
+    fun schoolLinksAndOfficialServicesHaveTheirOwnAccents() {
+        // 学校链接走亮青（#24F0EA）系、官方服务走紫（#5D4EA8）系：浅色下都够暗能读，深色下提亮；两者互不相同、也不再落到默认 Slate
+        for (dark in listOf(false, true)) {
+            val cyan = serviceColor("school_links", dark)
+            val violet = serviceColor("official_services", dark)
+            assertTrue(cyan != violet, "dark=$dark")
+            assertTrue(cyan != serviceColor("unknown_key", dark), "dark=$dark")
+            assertTrue(violet != serviceColor("unknown_key", dark), "dark=$dark")
+            for (color in listOf(cyan, violet)) for (surface in surfaces(dark)) assertContrast(color, surface)
+        }
+        assertTrue(serviceColor("school_links", true).luminance() > serviceColor("school_links", false).luminance())
+        assertTrue(serviceColor("official_services", true).luminance() > serviceColor("official_services", false).luminance())
+    }
+
+    @Test
     fun manifestOverridesKeepTheirExactColor() {
         assertEquals(Color(0xFF2F7CFF), serviceColorOverride(" #2f7cff "))
         assertNull(serviceColorOverride("#xyzxyz"))

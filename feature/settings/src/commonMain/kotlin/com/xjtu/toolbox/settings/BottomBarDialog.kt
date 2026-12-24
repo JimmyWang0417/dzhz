@@ -1,9 +1,10 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.ui.input.detectReorderDragGestures
+import com.xjtu.toolbox.ui.input.LocalInputProfile
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -97,6 +98,7 @@ internal fun BottomBarDialog(
         dragY = 0f
     }
 
+    val pointer = LocalInputProfile.current.isPointer
     WindowDialog(
         show = true,
         title = "底栏",
@@ -137,8 +139,9 @@ internal fun BottomBarDialog(
                                 )
                                 .then(
                                     if (checked) {
-                                        Modifier.pointerInput(route) {
-                                            detectDragGesturesAfterLongPress(
+                                        Modifier.pointerInput(route, pointer) {
+                                            detectReorderDragGestures(
+                                                pointer,
                                                 onDragStart = { startDrag(route) },
                                                 onDrag = { change, delta -> change.consume(); drag(route, delta.y) },
                                                 onDragEnd = { endDrag() },

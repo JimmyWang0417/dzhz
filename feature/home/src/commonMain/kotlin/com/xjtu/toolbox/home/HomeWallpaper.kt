@@ -12,6 +12,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
 import com.xjtu.toolbox.ui.components.HeroCustomBackground
+import com.xjtu.toolbox.ui.skin.AppSkins
+import com.xjtu.toolbox.ui.skin.SkinWallpaperPicture
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -40,6 +42,7 @@ internal fun HomeWallpaper(
             // 主题色底就是页面底色本身（浅 #F0F1F2 / 深 #000000），不再混一档主题色，
             // 这样经典分类卡和卡片组两种布局的「主题色」背景与其余页面完全一致。
             Box(Modifier.matchParentSize().background(surface))
+            AppSkins.current?.wallpaper?.let { SkinWallpaperPicture(it, Modifier.matchParentSize()) }
         } else if (imageData.isNotEmpty()) {
             HeroCustomBackground(
                 imageData = imageData,

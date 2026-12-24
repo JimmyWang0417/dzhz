@@ -3,7 +3,7 @@ package com.xjtu.toolbox.platform
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.IntSize
 
-internal const val SKIA_PIXEL_LIMIT = Long.MAX_VALUE
+internal actual val skiaPixelLimit: Long = Long.MAX_VALUE
 
 actual fun decodeImage(bytes: ByteArray, size: IntSize, maxDim: Int): ImageBitmap? = decodeImageFull(bytes)
 

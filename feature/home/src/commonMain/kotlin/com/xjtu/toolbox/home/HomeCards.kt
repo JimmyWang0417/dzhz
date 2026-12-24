@@ -27,8 +27,8 @@ data class HomeInboxSummary(
     val unreadCount: Int,
     /** 最该先办的那条待办的标题（`InboxRules.todos` 的排序：快截止的在前；没有待办时为 null）。 */
     val nextTodo: String?,
-    /** 最早一条还没到截止的待办：截止比下一项安排早时，首页「下一项」就换成它（见 [HomeHero.dueLead]）。 */
-    val nextDue: InboxItem? = null,
+    /** 全部待办，快截止的在前（`InboxRules.todos` 的顺序）；头部展开面板逐条列它们。 */
+    val todos: List<InboxItem> = emptyList(),
 ) {
     val isEmpty: Boolean get() = todoCount == 0 && unreadCount == 0
 }
@@ -97,7 +97,7 @@ object HomeCards {
             todoCount = todos.size,
             unreadCount = InboxRules.groups(data, now).count { it.unread },
             nextTodo = todos.firstOrNull()?.title?.takeIf { t -> t.isNotBlank() },
-            nextDue = todos.filter { it.expiresAt > now && it.title.isNotBlank() }.minByOrNull { it.expiresAt },
+            todos = todos.filter { it.title.isNotBlank() },
         )
     }
 }

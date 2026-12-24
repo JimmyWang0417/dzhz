@@ -110,78 +110,90 @@ private class AndroidCalendarWriter(
             }
         }
 
-    override suspend fun write(change: CalendarSyncChange, isCurrent: () -> Boolean): Long =
+    override suspend fun write(changes: List<CalendarSyncChange>, isCurrent: () -> Boolean) {
         withContext(Dispatchers.IO) {
             writeAccess.withLock {
                 requireCurrent(isCurrent)
-                val key = change.key
-                val before = change.previous
+                val key = changes.first().key
+                val destination = checkNotNull(changes.first().destination)
+                require(changes.map { it.key }.distinct().size == changes.size && changes.all {
+                    it.key.accountNamespace == key.accountNamespace && it.key.term == key.term &&
+                        it.key.source == key.source && it.destination == destination
+                })
                 val existing = ownedDestination(key)
-                val destination = checkNotNull(change.destination)
                 check(existing == destination || (existing == null && destination.calendarId == null)) {
                     "日历已变化，请重新预览"
                 }
                 val calendar = existing?.calendarId ?: run {
-                    val name = destination.displayName
-                    check(before == null) { "日历归属无法确认" }
+                    check(changes.all { it.previous == null }) { "日历归属无法确认" }
                     requireCurrent(isCurrent)
-                    createCalendar(key, name)
+                    createCalendar(key, destination.displayName)
                 }
-                val found = matchingEvents(calendar, key)
-                check(found == listOfNotNull(before)) { "系统日历已变化，请重新预览" }
-                requireCurrent(isCurrent)
-
-                val fields = change.fields
-                val marker = eventMarker(key)
-                val values = ContentValues().apply {
-                    put(Events.TITLE, fields.title)
-                    put(Events.DTSTART, fields.startMs)
-                    put(Events.DTEND, fields.endMs)
-                    put(Events.EVENT_LOCATION, fields.location)
-                    put(Events.DESCRIPTION, fields.description)
-                    put(Events.EVENT_TIMEZONE, "Asia/Shanghai")
-                }
-                val operation = if (before == null) {
-                    ContentProviderOperation.newInsert(Events.CONTENT_URI)
-                        .withValue(Events.CALENDAR_ID, calendar)
-                        .withValue(Events.UID_2445, marker)
-                        .withValue(Events.CUSTOM_APP_PACKAGE, context.packageName)
-                        .withValues(values).build()
-                } else {
-                    // The provider compares these fields and updates the single row in one transaction.
-                    val where = "${Events._ID} = ? AND $ownedEvent AND ${Events.CUSTOM_APP_PACKAGE} = ? AND " +
-                        "${Events.TITLE} = ? AND ${Events.DTSTART} = ? AND ${Events.DTEND} = ? AND " +
-                        "COALESCE(${Events.EVENT_LOCATION}, '') = ? AND COALESCE(${Events.DESCRIPTION}, '') = ? AND " +
-                        "${Events.ALL_DAY} = 0 AND COALESCE(${Events.RRULE}, '') = '' AND COALESCE(${Events.RDATE}, '') = ''"
-                    val expected = before.fields
-                    val args = arrayOf(
-                        before.eventId.toString(), calendar.toString(), marker, context.packageName,
-                        expected.title, expected.startMs.toString(), expected.endMs.toString(),
-                        expected.location, expected.description,
-                    )
-                    ContentProviderOperation.newUpdate(Events.CONTENT_URI).withSelection(where, args)
-                        .withValues(values).withExpectedCount(1).build()
-                }
-                val assertOwnCalendar = ContentProviderOperation.newAssertQuery(Calendars.CONTENT_URI)
-                    .withSelection("${Calendars._ID} = ? AND $calendarAccount", calendarArgs(key, calendar))
-                    .withExpectedCount(1).build()
-                val operations = arrayListOf(assertOwnCalendar)
-                if (before == null) {
+                // 所有课次在同一事务内复核并写入，避免权限变化或冲突时只改了半周。
+                val operations = arrayListOf(
+                    ContentProviderOperation.newAssertQuery(Calendars.CONTENT_URI)
+                        .withSelection("${Calendars._ID} = ? AND $calendarAccount AND ${Calendars.CALENDAR_DISPLAY_NAME} = ?",
+                            calendarArgs(key, calendar) + destination.displayName)
+                        .withExpectedCount(1).build(),
+                )
+                val indices = changes.map { change ->
+                    val marker = eventMarker(change.key)
                     operations += ContentProviderOperation.newAssertQuery(Events.CONTENT_URI)
-                        .withSelection(ownedEvent, arrayOf(calendar.toString(), marker)).withExpectedCount(0).build()
-                }
-                operations += operation
-                val written = resolver.applyBatch(CalendarContract.AUTHORITY, operations).last()
-                val id = before?.eventId ?: checkNotNull(written.uri?.lastPathSegment?.toLongOrNull()) {
-                    "系统日历结果无法确认"
+                        .withSelection(ownedEvent, arrayOf(calendar.toString(), marker))
+                        .withExpectedCount(if (change.previous == null) 0 else 1).build()
+                    operations += eventOperation(calendar, change)
+                    operations.lastIndex
                 }
                 requireCurrent(isCurrent)
-                check(matchingEvents(calendar, key) == listOf(CalendarSyncSnapshot(id, fields))) {
-                    "系统日历结果无法确认，请重新预览"
+                val written = resolver.applyBatch(CalendarContract.AUTHORITY, operations)
+                changes.forEachIndexed { index, change ->
+                    requireCurrent(isCurrent)
+                    val id = change.previous?.eventId ?: checkNotNull(
+                        written[indices[index]].uri?.lastPathSegment?.toLongOrNull()
+                    ) { "系统日历结果无法确认" }
+                    check(matchingEvents(calendar, change.key) == listOf(CalendarSyncSnapshot(id, change.fields))) {
+                        "系统日历结果无法确认，请重新预览"
+                    }
                 }
-                id
             }
         }
+    }
+
+    private fun eventOperation(calendar: Long, change: CalendarSyncChange): ContentProviderOperation {
+        val before = change.previous
+        val key = change.key
+        val fields = change.fields
+        val marker = eventMarker(key)
+        val values = ContentValues().apply {
+            put(Events.TITLE, fields.title)
+            put(Events.DTSTART, fields.startMs)
+            put(Events.DTEND, fields.endMs)
+            put(Events.EVENT_LOCATION, fields.location)
+            put(Events.DESCRIPTION, fields.description)
+            put(Events.EVENT_TIMEZONE, "Asia/Shanghai")
+        }
+        return if (before == null) {
+            ContentProviderOperation.newInsert(Events.CONTENT_URI)
+                .withValue(Events.CALENDAR_ID, calendar)
+                .withValue(Events.UID_2445, marker)
+                .withValue(Events.CUSTOM_APP_PACKAGE, context.packageName)
+                .withValues(values).build()
+        } else {
+            // The provider compares these fields and updates the single row in one transaction.
+            val where = "${Events._ID} = ? AND $ownedEvent AND ${Events.CUSTOM_APP_PACKAGE} = ? AND " +
+                "${Events.TITLE} = ? AND ${Events.DTSTART} = ? AND ${Events.DTEND} = ? AND " +
+                "COALESCE(${Events.EVENT_LOCATION}, '') = ? AND COALESCE(${Events.DESCRIPTION}, '') = ? AND " +
+                "${Events.ALL_DAY} = 0 AND COALESCE(${Events.RRULE}, '') = '' AND COALESCE(${Events.RDATE}, '') = ''"
+            val expected = before.fields
+            val args = arrayOf(
+                before.eventId.toString(), calendar.toString(), marker, context.packageName,
+                expected.title, expected.startMs.toString(), expected.endMs.toString(),
+                expected.location, expected.description,
+            )
+            ContentProviderOperation.newUpdate(Events.CONTENT_URI).withSelection(where, args)
+                .withValues(values).withExpectedCount(1).build()
+        }
+    }
 
     private suspend fun requireCurrent(isCurrent: () -> Boolean) {
         currentCoroutineContext().ensureActive()
@@ -246,7 +258,8 @@ private class AndroidCalendarWriter(
             put(Calendars.CALENDAR_TIME_ZONE, "Asia/Shanghai")
             put(Calendars.CALENDAR_ACCESS_LEVEL, Calendars.CAL_ACCESS_OWNER)
             put(Calendars.VISIBLE, 1)
-            put(Calendars.SYNC_EVENTS, 0)
+            // 本地日历也需要此标志，系统才会在新日期范围展开 Instances。
+            put(Calendars.SYNC_EVENTS, 1)
         }
         val id = resolver.insert(uri, values)?.let(ContentUris::parseId)
         check(id != null && ownedCalendar(key) == id) { "无法确认本应用的系统日历" }

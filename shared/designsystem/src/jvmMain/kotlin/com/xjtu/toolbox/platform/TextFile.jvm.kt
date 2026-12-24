@@ -4,7 +4,7 @@ import java.io.File
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
 
-internal suspend fun saveSkikoText(name: String, text: String): TextSave? {
+internal actual suspend fun saveSkikoText(name: String, text: String): TextSave? {
     val chooser = JFileChooser().apply { selectedFile = File(name) }
     if (chooser.showSaveDialog(null) != JFileChooser.APPROVE_OPTION) return null
     val target = chooser.selectedFile
@@ -16,7 +16,7 @@ internal suspend fun saveSkikoText(name: String, text: String): TextSave? {
     }
 }
 
-internal suspend fun pickSkikoText(): String? {
+internal actual suspend fun pickSkikoText(): String? {
     val chooser = JFileChooser().apply {
         fileFilter = FileNameExtensionFilter("布局文本", "txt", "json", "md")
         isAcceptAllFileFilterUsed = true

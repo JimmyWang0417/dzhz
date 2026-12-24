@@ -7,7 +7,7 @@ import org.jetbrains.compose.desktop.application.dsl.TargetFormat
  * 桌面包的版本号（jpackage 的 `--app-version`）。⚠️ 必须与 `:app` 的 `versionName` 逐字相同：
  * 两个手抄本会漂（App 5.2.0 / 安装包 5.1.1 就是这么来的），`DesktopPackageVersionJvmTest` 盯着这件事。
  */
-val desktopPackageVersion = "6.6.7"
+val desktopPackageVersion = "6.7.0"
 
 /** 打包机是不是 Windows：jpackage 不能交叉构建，安装包与 app-image 都在本机系统上产出。 */
 val isWindowsHost = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
@@ -62,6 +62,7 @@ kotlin {
 dependencies {
     implementation(project(":core"))
     implementation(project(":data"))
+    implementation(project(":feature:agent-rive"))
     implementation(compose.desktop.currentOs)
     implementation(libs.kotlinx.coroutines.core)
     // 桌面的 `Dispatchers.Main`（viewModelScope 要用），Compose Desktop 自己不带。
@@ -178,7 +179,11 @@ tasks.register<JavaExec>("renderHomePreview") {
     description = "Render the shared home screen with offline fixtures at phone and desktop sizes"
     mainClass.set("com.xjtu.toolbox.desktop.RenderHomePreviewKt")
     classpath = sourceSets["test"].runtimeClasspath
-    args = listOf(layout.buildDirectory.dir("home-preview").get().asFile.absolutePath)
+    // -PhomePreview=home-head-busy.png,home-mobile.png 只渲染这几张
+    args = listOfNotNull(
+        layout.buildDirectory.dir("home-preview").get().asFile.absolutePath,
+        providers.gradleProperty("homePreview").orNull,
+    )
 }
 
 tasks.register<JavaExec>("renderInterfaceRefinements") {

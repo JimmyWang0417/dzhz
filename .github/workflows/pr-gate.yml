@@ -28,7 +28,6 @@ on:
       - '.github/DISCUSSION_TEMPLATE/**'
       - '.github/scripts/**'
       - '!.github/scripts/pr_gate_changes.py'
-      - '.github/workflows/announce.yml'
       - '.github/workflows/discussion-commands.yml'
       - '.github/workflows/vote-tally.yml'
       - '.github/workflows/beta-sync.yml'
@@ -117,7 +116,9 @@ jobs:
 
       - name: 装中日字体（离屏布局测试要量中文字宽）
         run: |
-          sudo apt-get update -q
+          sudo apt-get update -q \
+            -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+            -o Dir::Etc::sourceparts=-
           sudo apt-get install -y -q --no-install-recommends fonts-noto-cjk
           fc-list :lang=zh | grep -q . || { echo "::error::装完 fonts-noto-cjk 仍查不到中文字体"; exit 1; }
 
@@ -129,7 +130,7 @@ jobs:
           ./gradlew --continue -PdebugSuffix -PtestForks=2 $TASKS
 
       - name: 上传 Debug APK
-        if: always() && env.WITH_APK == 'true'
+        if: ${{ !cancelled() && env.WITH_APK == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: pr-${{ github.event.pull_request.number || github.run_number }}-debug-apk
@@ -178,7 +179,9 @@ jobs:
       # 桌面端测试里有离屏渲染的断言，中文字宽同样要量。
       - name: 装中日字体
         run: |
-          sudo apt-get update -q
+          sudo apt-get update -q \
+            -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+            -o Dir::Etc::sourceparts=-
           sudo apt-get install -y -q --no-install-recommends fonts-noto-cjk
           fc-list :lang=zh | grep -q . || { echo "::error::装完 fonts-noto-cjk 仍查不到中文字体"; exit 1; }
 
@@ -252,7 +255,9 @@ jobs:
   gate:
     name: gate
     needs: [changes, app, jvm, wasm]
-    if: always()
+    # 推 dev 时被新提交顶掉就跳过，不留误报的红叉；PR 上被取消仍要跑完并判失败：
+    # 必过检查显示成 skipped 时 GitHub 算通过，没测完的 PR 会变成可合并。
+    if: ${{ github.event_name != 'push' || !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

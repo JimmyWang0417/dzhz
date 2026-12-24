@@ -45,6 +45,26 @@ val phoneVersion = tasks.register("phoneVersion") {
     }
 }
 
+// 将同一份 UTF-8 词典嵌入鸿蒙客户端，与 feature/community/build.gradle.kts 同源。
+val embedQaDictionary = tasks.register("embedQaDictionary") {
+    val sources = fileTree(repo.resolve("feature/community/dictionary")) { include("*.json") }
+    val output = layout.buildDirectory.dir("generated/qaDictionary/kotlin").get().asFile
+    inputs.files(sources).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(output)
+    doLast {
+        val data = sources.files.sortedBy { it.name }.joinToString(",\n", prefix = "{", postfix = "}") { file ->
+            require(file.nameWithoutExtension.matches(Regex("[a-zA-Z]+")))
+            "\"${file.nameWithoutExtension}\":${file.readText()}"
+        }
+        require('$' !in data) { "QA dictionary contains '\$', escape it for Kotlin string literals" }
+        val literal = groovy.json.JsonOutput.toJson(data)
+        output.mkdirs()
+        output.resolve("QaDictionaryData.kt").writeText(
+            "package com.xjtu.toolbox.feedback\n\ninternal const val QA_DICTIONARY_JSON = $literal\n"
+        )
+    }
+}
+
 // Compile only dependencies needed by the mobile screens. No generated code is committed.
 val portableSources = tasks.register<Sync>("portableSources") {
     inputs.file(buildFile)
@@ -88,13 +108,12 @@ val skikoActuals = tasks.register<Sync>("skikoActuals") {
 
     from(repo.resolve("shared/designsystem/src/jvmMain/kotlin")) {
         exclude("**/LiquidBackground.jvm.kt", "**/Share.jvm.kt", "**/TextFile.jvm.kt", "**/ImageDecode.jvm.kt", "**/HeroImageApi.jvm.kt",
-            "**/CouiGlassBarSeam.jvm.kt", "**/Dialer.jvm.kt",
+            "**/CouiEffectSupport.jvm.kt", "**/InputProfile.jvm.kt", "**/PlatformFonts.jvm.kt", "**/Dialer.jvm.kt",
             "**/SensitiveContent.jvm.kt")
     }
     from(repo.resolve("feature/jiaocai/src/jvmMain/kotlin")) {
         include("**/TextbookStrokePrediction.jvm.kt")
     }
-    from(repo.resolve("thirdparty/backdrop/src/skikoMain/kotlin"))
 }
 
 // Compile the original KMP sources until matching OHOS artifacts are available.
@@ -168,6 +187,7 @@ kotlin {
             kotlin.exclude("**/DemoAccountSettings.kt", "**/DemoAccounts.kt")
             kotlin.srcDir(portableSources)
             kotlin.srcDir(phoneVersion)
+            kotlin.srcDir(embedQaDictionary)
             dependencies {
                 implementation("org.jetbrains.compose.foundation:foundation:$cmp")
                 implementation("org.jetbrains.compose.material3:material3:$cmp")
@@ -182,17 +202,29 @@ kotlin {
                 implementation("io.ktor:ktor-client-curl:3.5.1-0.1.0")
             }
         }
+        val skikoMain by creating {
+            dependsOn(commonMain.get())
+            kotlin.srcDir(repo.resolve("shared/designsystem/src/skikoMain/kotlin"))
+            kotlin.srcDir(repo.resolve("thirdparty/backdrop/src/skikoMain/kotlin"))
+        }
         ohosMain {
+            dependsOn(skikoMain)
+            dependsOn(nativeMain.get())
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("nativeMain") })
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("appleMain") })
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("jvmMain") })
             kotlin.srcDir(skikoActuals)
-            kotlin.srcDir(repo.resolve("shared/designsystem/src/skikoMain/kotlin"))
             kotlin.srcDir(tasks.named("miuixOhos"))
             dependencies {
                 implementation("org.jetbrains.kotlinx:atomicfu:0.33.0-0.1.0")
                 api("org.jetbrains.compose.export:export:$cmp")
             }
+        }
+        ohosArm64Main {
+            dependsOn(ohosMain.get())
+        }
+        if (providers.environmentVariable("DZHZ_SIMULATOR_PACKAGE").orNull == "true") {
+            getByName("ohosX64Main").dependsOn(ohosMain.get())
         }
     }
 }

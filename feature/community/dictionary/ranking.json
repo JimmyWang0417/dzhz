@@ -1,0 +1,9 @@
+{
+  "titleWeight": 1.0,
+  "answerWeight": 0.5,
+  "searchCoverage": 0.3333333333333333,
+  "draftCoverage": 0.5,
+  "maxDraftThreshold": 3.0,
+  "suggestionLimit": 3,
+  "preferExactTitle": true
+}

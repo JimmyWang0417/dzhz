@@ -34,6 +34,22 @@ class FeedbackApiJvmTest {
         }
     }
 
+    @Test
+    fun manualFeedbackDoesNotCollectStartupMetricsAgain() = withFakeFeedback { fake ->
+        var reads = 0
+        FeedbackApi.config = checkNotNull(FeedbackApi.config).copy(diagnostics = { reads++; "冷启动 456ms" })
+        for (content in listOf("示例反馈", "示例反馈，冷启动 123ms")) {
+            runBlocking { FeedbackApi.submit(TICKET, "有bug", content, "", "anon01") }
+            val body = fake.feedback.lastSubmitBody.orEmpty()
+            assertTrue(DEVICE_LABEL in body && OS_LABEL in body && content in body, body)
+            assertFalse("456ms" in body, body)
+            assertEquals(0, reads)
+        }
+        runBlocking { FeedbackApi.submit(TICKET, "崩溃", "示例堆栈", "", "anon01") }
+        assertEquals(1, reads)
+        assertTrue("456ms" in fake.feedback.lastSubmitBody.orEmpty())
+    }
+
     private fun withFakeFeedback(block: (FakeCampusProxy) -> Unit) {
         val fake = FakeCampusProxy()
         FakeCampusProxy.installFakeUpstreams()

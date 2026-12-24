@@ -91,29 +91,6 @@ class SystemCalendarSyncTest {
     }
 
     @Test
-    fun calendarReturnNeverInfersDeletionFromMissingOrReplacedRecords() {
-        val fields = CalendarSyncFields("日程", "", "", 100, 200)
-        val row = CalendarSyncSnapshot(42, fields)
-        val destination = CalendarSyncDestination("课表", 7)
-        val original = CalendarSyncReview(listOf(row), destination)
-        fun result(after: CalendarSyncReview) = calendarVisitResult(original, after)
-        assertTrue(original.canVisit(99))
-        assertFalse(original.canVisit(100))
-        assertFalse(original.copy(matches = emptyList()).canVisit(0))
-        assertFalse(original.copy(destination = null).canVisit(0))
-        assertEquals(CalendarVisitResult.UNCHANGED, result(original))
-        assertEquals(CalendarVisitResult.CHANGED, result(original.copy(matches =
-            listOf(row.copy(fields = fields.copy(title = "手改"))))))
-        assertEquals(CalendarVisitResult.NOT_FOUND, result(original.copy(matches = emptyList())))
-        for (other in listOf(
-            original.copy(destination = destination.copy(calendarId = 8), matches = emptyList()),
-            original.copy(destination = destination.copy(displayName = "其他")),
-            original.copy(matches = listOf(row, row)),
-            original.copy(matches = listOf(row.copy(eventId = 43))),
-        )) assertEquals(CalendarVisitResult.UNKNOWN, result(other))
-    }
-
-    @Test
     fun staleAccountCannotAllocateAnIdentifier() {
         val owner = "sample-" + Uuid.random()
         val occurrence = checkNotNull(calendarSyncOccurrence(course.copy(accountId = owner), owner, term, start, 1))
@@ -122,95 +99,62 @@ class SystemCalendarSyncTest {
         }
         assertNull(CalendarSyncIds.knownNamespace(owner))
     }
-}
 
-class CalendarRemovalTest {
-    private val owner = Uuid.random().toString()
-    private val term = "2026-2027-1"
-    private val key = CalendarSyncKey(owner, term, Uuid.random().toString(), CalendarSyncKey.SOURCE)
-    private val receipt = CalendarRemovalReceipt(
-        key, 8, CalendarSyncSnapshot(10, CalendarSyncFields("自建", "", "", 100, 120)),
-        "instance", "reminder=5", singleOccurrence = true,
+    private val lecture = CourseItem(
+        courseName = "示例课", courseCode = "CS101", location = "A", teacher = "教师",
+        weekBits = "110", dayOfWeek = 1, startSection = 1, endSection = 2,
     )
-    private val one = listOf(receipt)
-
-    private fun preview(record: CalendarRemovalReceipt? = receipt, rows: List<CalendarRemovalReceipt> = one) =
-        CalendarRemovalPreview.prepare(record, rows, owner, term, "样例账号", 1, 90)
 
     @Test
-    fun onlyAnUnmodifiedFutureInstanceInTheSameSessionMayBeSubmitted() {
-        assertNull(preview(null))
-        assertNull(preview(rows = one + one))
-        assertFailsWith<IllegalArgumentException> { receipt.copy(singleOccurrence = false) }
-        assertFailsWith<IllegalArgumentException> { receipt.copy(instanceToken = "") }
-        assertFailsWith<IllegalArgumentException> { receipt.copy(attributes = "") }
-        val view = checkNotNull(preview())
-        var writes = 0
-        fun confirm(
-            rows: List<CalendarRemovalReceipt>? = one, yes: Boolean = true, epoch: Long = 1,
-            namespace: String = owner, currentTerm: String = term, authorized: Boolean = true, now: Long = 99,
-        ) = view.confirm(yes, epoch, namespace, currentTerm, authorized, now, rows, {
-            writes++
-            true
-        }, { true })
-
-        val otherAccount = Uuid.random().toString()
-        val otherWeek = Uuid.random().toString()
-        val unavailable = CalendarRemovalResult.NOT_SUBMITTED
-        assertEquals(unavailable, confirm(null))
-        assertEquals(unavailable, confirm(emptyList()))
-        assertEquals(unavailable, confirm(one + one))
-        assertEquals(unavailable, confirm(listOf(receipt.copy(key = key.copy(accountNamespace = otherAccount)))))
-        assertEquals(unavailable, confirm(listOf(receipt.copy(key = key.copy(uid = otherWeek)))))
-        assertEquals(unavailable, confirm(listOf(receipt.copy(calendarId = 9))))
-        assertEquals(unavailable, confirm(listOf(receipt.copy(event = receipt.event.copy(eventId = 11)))))
-        assertEquals(unavailable, confirm(listOf(receipt.copy(attributes = "reminder=10"))))
-        assertEquals(unavailable, confirm(listOf(receipt.copy(instanceToken = "replacement"))))
-        assertEquals(unavailable, confirm(yes = false))
-        assertEquals(unavailable, confirm(epoch = 2))
-        assertEquals(unavailable, confirm(namespace = otherAccount))
-        assertEquals(unavailable, confirm(currentTerm = "2026-2027-2"))
-        assertEquals(unavailable, confirm(authorized = false))
-        assertEquals(unavailable, confirm(now = 100))
-        assertEquals(unavailable, view.confirm(true, 1, owner, term, true, 90, one, null) {
-            error("verify called without an atomic operation")
-        })
-        assertEquals(0, writes)
-    }
-
-    @Test
-    fun onlyVerifiedAbsenceCanClearTheExactReceipt() {
-        var verificationCalls = 0
-        fun confirm(result: Boolean?, absent: Boolean, view: CalendarRemovalPreview = checkNotNull(preview())) =
-            view.confirm(true, 1, owner, term, true, 90, one, { target ->
-                assertEquals(receipt, target)
-                result
-            }, { target ->
-                assertEquals(receipt, target)
-                verificationCalls++
-                absent
-            })
-
-        assertEquals(CalendarRemovalResult.CHANGED, confirm(false, false))
-        val pending = checkNotNull(preview())
-        assertEquals(CalendarRemovalResult.PENDING_VERIFICATION, confirm(null, false, pending))
-        assertEquals(CalendarRemovalResult.NOT_SUBMITTED, confirm(true, true, pending))
-        assertEquals(0, verificationCalls)
-        assertEquals(CalendarRemovalResult.PENDING_VERIFICATION, confirm(true, false))
-        assertEquals(CalendarRemovalResult.VERIFIED_REMOVED, confirm(true, true))
-        assertEquals(2, verificationCalls)
-    }
-
-    @Test
-    fun aVerifiedSingleMutationLeavesAnotherAccountAndWeekIntact() {
-        val otherAccount = receipt.copy(key = key.copy(accountNamespace = Uuid.random().toString()))
-        val otherWeek = receipt.copy(key = key.copy(uid = Uuid.random().toString()))
-        val events = mutableListOf(receipt, otherAccount, otherWeek)
-        val view = checkNotNull(preview())
-        val result = view.confirm(true, 1, owner, term, true, 90, one, events::remove) { target ->
-            events.none { it.key == target.key }
+    fun timetableIncludesOnlyTeachingSlotsOfSelectedWeek() {
+        val owner = "sample-" + Uuid.random()
+        try {
+            val courses = listOf(
+                lecture.copy(dayOfWeek = 3), lecture, lecture,
+                lecture.copy(weekBits = "001"), lecture.copy(courseCode = "syscal:1"),
+                lecture.copy(courseCode = "exam:1"), course.toCourseItem(),
+            )
+            val entries = CalendarSyncIds.timetable(courses, owner, term, start, 1) { true }
+            assertEquals(2, entries.size)
+            val first = entries.values.first()
+            assertEquals(LocalDateTime(2026, 9, 7, 8, 0), campusDateTimeOf(first.startMs))
+            assertEquals(LocalDateTime(2026, 9, 7, 9, 50), campusDateTimeOf(first.endMs))
+            assertTrue(entries.keys.all { it.source == CalendarSyncKey.TIMETABLE && "CS101" !in it.identifier })
+            assertEquals(2, entries.keys.map { it.uid }.distinct().size)
+        } finally {
+            CalendarSyncIds.clearAccount(owner)
         }
-        assertEquals(CalendarRemovalResult.VERIFIED_REMOVED, result)
-        assertEquals(listOf(otherAccount, otherWeek), events)
+    }
+
+    @Test
+    fun timetableEditsKeepKeysAndSeparateAccountsWeeksAndTerms() {
+        val owner = "sample-" + Uuid.random()
+        val other = "sample-" + Uuid.random()
+        fun key(item: CourseItem, account: String = owner, week: Int = 1, semester: String = term) =
+            CalendarSyncIds.timetable(listOf(item), account, semester, start, week) { true }.keys.single()
+        try {
+            val first = key(lecture)
+            assertEquals(first, key(lecture.copy(location = "B", teacher = "新教师", endSection = 3)))
+            assertNotEquals(first, key(lecture, week = 2))
+            assertNotEquals(first, key(lecture, semester = "2026-2027-2"))
+            assertNotEquals(first.accountNamespace, key(lecture, other).accountNamespace)
+            val custom = calendarSyncOccurrence(course.copy(accountId = owner), owner, term, start, 1)!!
+            assertEquals(first.accountNamespace, CalendarSyncIds.keyFor(custom) { true }.accountNamespace)
+        } finally {
+            CalendarSyncIds.clearAccount(owner)
+            CalendarSyncIds.clearAccount(other)
+        }
+    }
+
+    @Test
+    fun ambiguousOrStaleTimetableStopsBeforeWriting() {
+        val owner = "sample-" + Uuid.random()
+        assertFailsWith<IllegalStateException> {
+            CalendarSyncIds.timetable(listOf(lecture, lecture.copy(location = "B")), owner, term, start, 1) { true }
+        }
+        assertFailsWith<IllegalArgumentException> {
+            CalendarSyncIds.timetable(listOf(lecture), owner, term, start, 1) { false }
+        }
+        assertNull(CalendarSyncIds.knownNamespace(owner))
     }
 }

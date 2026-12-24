@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.drillTransform
+import com.xjtu.toolbox.ui.input.platformInputProfile
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import com.xjtu.toolbox.html.renderer.HtmlImageLoader
 
@@ -545,6 +547,7 @@ fun LmsScreen(
         onFirstUseHintRead()
     }
 
+    /** 课程与消息页共用公告入口：点开才标已读（新站同一时机），标成功才从本地未读里拿掉。 */
     fun openBulletin(b: LmsBulletin, course: LmsCourseSummary, returnPage: LmsPage? = null) {
         currentPage = LmsPage.BulletinDetail(course, b, returnPage)
         lmsScope.launch {
@@ -562,6 +565,7 @@ fun LmsScreen(
         null
     }
 
+    // 系统通知可能指向已翻出首屏的公告。只消费一次，避免回到前台时重复打开。
     LaunchedEffect(retained, source, fromMessage, initialBulletinId, initialCourseId, initialMessages) {
         val messageKey = "${initialMessages}_${initialBulletinId}_${initialCourseId}"
         if (!fromMessage || (retained.handledMessage && retained.handledMessageKey == messageKey)) return@LaunchedEffect
@@ -648,6 +652,9 @@ fun LmsScreen(
                 (targetState is LmsPage.Messages && (initialState is LmsPage.ActivityDetail || initialState is LmsPage.BulletinDetail))
             if (sharedPair) {
                 com.xjtu.toolbox.ui.components.sharedFade()
+            } else if (platformInputProfile.isPointer) {
+                // 各页没有自己的底色，按透明页处理，免得推入时两页的字叠在一起
+                drillTransform(fromDepth = if (forward) 0 else 1, toDepth = if (forward) 1 else 0, seeThrough = true)
             } else if (forward) {
                 (slideInHorizontally { it / 3 } + fadeIn()) togetherWith
                     (slideOutHorizontally { -it / 3 } + fadeOut())
@@ -735,6 +742,7 @@ fun LmsScreen(
             LmsPage.Messages -> LmsMessagesPage(
                 source = source,
                 state = cache.messages,
+                fromReminder = fromMessage,
                 onBack = { goBack() },
                 onOpenBulletin = { b ->
                     openBulletin(b, courseOf(b.courseId, if (b.courseId == 0) "全校公告" else ""), LmsPage.Messages)

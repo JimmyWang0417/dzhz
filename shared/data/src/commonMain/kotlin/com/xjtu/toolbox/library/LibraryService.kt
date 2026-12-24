@@ -682,7 +682,7 @@ class LibraryService private constructor(
                     LibraryPages.ActionVerdict.DONE -> BookResult(true, msg.ifBlank { "✓ 已取消预约" }, finalUrl)
                     LibraryPages.ActionVerdict.NOT_DONE ->
                         BookResult(false, "取消未生效，当前仍为 ${after.getOrNull()?.seatId}。$msg", finalUrl)
-                    LibraryPages.ActionVerdict.UNKNOWN -> BookResult(true, "已提交取消，状态以下方刷新结果为准", finalUrl)
+                    LibraryPages.ActionVerdict.UNKNOWN -> BookResult(true, "已提交取消，状态以下方刷新结果为准", finalUrl, verified = false)
                 }
             }
 
@@ -698,7 +698,7 @@ class LibraryService private constructor(
                     "未生效，当前状态：${after.getOrNull()?.statusText ?: "无预约"}" + msg.takeIf { it.isNotBlank() }?.let { "（$it）" }.orEmpty(),
                     finalUrl,
                 )
-                LibraryPages.ActionVerdict.UNKNOWN -> BookResult(true, "已提交，状态以下方刷新结果为准", finalUrl)
+                LibraryPages.ActionVerdict.UNKNOWN -> BookResult(true, "已提交，状态以下方刷新结果为准", finalUrl, verified = false)
             }
         } catch (e: SessionExpiredException) {
             return BookResult(false, "登录状态已失效，请退出图书馆页面后重新进入")

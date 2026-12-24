@@ -82,5 +82,10 @@ internal fun examStat(exams: List<ExamItem>, now: LocalDateTime): HomeStat? {
         e.location.takeIf { it.isNotBlank() },
         e.seatNumber.takeIf { it.isNotBlank() }?.let { "座 $it" },
     )
-    return HomeStat(e.courseName.ifBlank { "考试" }, parts.joinToString(" · "))
+    val exam = homeExam(next, parts.first())
+    return HomeStat(
+        exam.title,
+        parts.joinToString(" · "),
+        startAt = if (exam.hasClock) exam.startAt.toString() else exam.startAt.date.toString(),
+    )
 }

@@ -1,0 +1,111 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>小岱骨骼角色预览</title>
+<!-- 用 Rive 官方网页运行时播生成的 .riv：一行一个动作、从左到右是时间；最下面一行走真正的状态机。
+     用法：preview.html?file=pidai_cat.riv[&beats=WALK,TAP&frames=9&size=150][&part=0.25 只看前四分之一][&moves=1 连过渡一起看][&still=1][&edges=1 把画出画布边的动作打到控制台]，浏览器要允许读本地文件，或随便起个静态服务器 -->
+<style>
+  body { margin: 0; background: #f4efe6; font: 13px sans-serif; color: #4b3529 }
+  .row { display: flex; align-items: center; border-bottom: 1px solid #0002 }
+  .row b { width: 96px; padding-left: 8px }
+  canvas { display: block; border-bottom: 2px solid #0003; margin: 4px }
+  body.still { background: none } .still .row { border: 0 } .still canvas { border: 0; margin: 0 }
+</style>
+<script type="module">
+import load from "https://cdn.jsdelivr.net/npm/@rive-app/canvas-advanced@2.61.0/canvas_advanced.mjs";
+const ask = new URLSearchParams(location.search);
+const BEATS = ask.get("beats")?.split(",") ?? ["REST", "IDLE", "ALERT", "TAP", "COMET", "THINKING", "LISTEN", "TRANSCRIBE", "WALKR", "WALKL", "STRUGGLE", "PEEKR", "PEEKL", "DANGLE"];
+const rive = await load({ locateFile: () => "https://cdn.jsdelivr.net/npm/@rive-app/canvas-advanced@2.61.0/rive.wasm" });
+const file = await rive.load(new Uint8Array(await (await fetch(ask.get("file") || "pidai_cat.riv")).arrayBuffer()));
+const FRAMES = +(ask.get("frames") || 9), SIZE = +(ask.get("size") || 150);
+function row(label) {
+  const div = document.createElement("div");
+  div.className = "row";
+  if (!ask.has("still")) div.innerHTML = `<b>${label}</b>`;
+  document.body.append(div);
+  return div;
+}
+function draw(artboard, to, size, name = "") {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  // 贴边的姿势照 App 的摆法看：往屏幕外推、往里歪 14 度，出了屏幕的不显示
+  const wall = ask.has("wall") ? +ask.get("wall") : /PEEKR$/.test(name) ? 1 : /PEEKL$/.test(name) ? -1 : 0;
+  if (wall) {
+    const screen = document.createElement("div");
+    screen.style = `overflow:hidden;width:${size * 44 / 72}px;border-${wall > 0 ? "right" : "left"}:3px solid #a33;margin:4px`;
+    canvas.style = `border:0;margin:0 0 0 ${wall > 0 ? 0 : -size * 28 / 72}px;transform-origin:50% 100%;transform:rotate(${-14 * wall}deg)`;
+    screen.append(canvas);
+    to.append(screen);
+  } else to.append(canvas);
+  const renderer = rive.makeRenderer(canvas);
+  renderer.clear();
+  renderer.save();
+  renderer.align(rive.Fit.contain, rive.Alignment.center, { minX: 0, minY: 0, maxX: size, maxY: size }, artboard.bounds);
+  artboard.draw(renderer);
+  renderer.restore();
+  renderer.flush?.();
+  rive.resolveAnimationFrame?.();
+  if (ask.has("edges") && name) {
+    const pixels = canvas.getContext("2d").getImageData(0, 0, size, size).data, at = (x, y) => pixels[(y * size + x) * 4 + 3] > 40;
+    const every = [...Array(size).keys()], sides = { 上: every.some((i) => at(i, 0)), 左: every.some((i) => at(0, i)), 右: every.some((i) => at(size - 1, i)), 下: every.some((i) => at(i, size - 1)) };
+    console.log(`${name} ${Object.keys(sides).filter((k) => sides[k]).join("") || "-"}`);
+  }
+}
+/** 走真正的状态机：先写属性，再推 seconds 秒。 */
+function machine() {
+  const artboard = file.defaultArtboard();
+  const state = new rive.StateMachineInstance(artboard.stateMachineByIndex(0), artboard);
+  const model = file.viewModelByName("Pidai").defaultInstance() ?? file.viewModelByName("Pidai").instance();
+  artboard.bindViewModelInstance?.(model);
+  state.bindViewModelInstance(model);
+  return { artboard, model, run(seconds) { for (let t = 0; t < seconds; t += 1 / 60) { state.advanceAndApply(1 / 60) } } };
+}
+if (ask.has("still")) {
+  document.body.className = "still";
+  const m = machine();
+  m.run(0.5);
+  draw(m.artboard, row(""), 384);
+} else {
+  for (const name of BEATS) {
+    const to = row(name);
+    const source = file.defaultArtboard();
+    const animation = source.animationByName(name);
+    for (let i = 0; i < FRAMES; i++) {
+      const artboard = file.defaultArtboard();
+      for (const part of [name, name + "Face"]) {
+        const found = artboard.animationByName(part);
+        if (!found) continue;
+        const player = new rive.LinearAnimationInstance(found, artboard);
+        player.time = animation.duration / animation.fps * i / FRAMES * (ask.get("part") || 1);
+        player.apply(1);
+      }
+      artboard.advance(0);
+      draw(artboard, to, SIZE, name);
+    }
+  }
+  // 从一个节拍过渡到另一个：[先, 后, 视线, 看多少秒]
+  for (const [from, into, gaze, seconds, edge = 0] of [[0, 8, .8, .3], [8, 0, .8, .3], [0, 8, -.8, .3], [0, 9, 0, .2], [9, 11, 0, .75], [11, 0, 0, .3], [11, 10, -.7, .3, 1], [11, 10, .7, .3, -1]]) {
+    if (ask.has("beats") && !ask.has("moves")) break;
+    const m = machine();
+    m.model.number("gazeX").value = gaze;
+    m.model.number("side") && (m.model.number("side").value = edge || Math.sign(gaze));
+    m.model.number("beat").value = from;
+    m.run(1.2);
+    m.model.number("beat").value = into;
+    m.model.number("side") && (m.model.number("side").value = edge || Math.sign(gaze));
+    const to = row(`${from} → ${into}`);
+    for (let i = 0; i < FRAMES; i++) { draw(m.artboard, to, SIZE, edge > 0 ? "PEEKR" : edge < 0 ? "PEEKL" : ""); m.run(seconds / (FRAMES - 1)); }
+  }
+  const to = row("状态机");
+  const cases = [
+    { gazeX: -1 }, { gazeX: 1, gazeY: -1 }, { beat: 8, side: 1, gazeX: -1 }, { beat: 8, side: -1, gazeX: 1 }, { beat: 6, voice: 0 }, { beat: 6, voice: 1 }, { beat: 11 }, { fire: "blink" }, { fire: "poke" },
+  ];
+  for (const one of cases) {
+    const m = machine();
+    for (const [key, value] of Object.entries(one)) if (key !== "fire") m.model.number(key).value = value;
+    m.run(0.5);
+    if (one.fire) { m.model.trigger(one.fire).trigger(); m.run(0.1); }
+    draw(m.artboard, to, SIZE);
+  }
+}
+document.title = "ok";
+</script>

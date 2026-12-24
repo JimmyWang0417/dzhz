@@ -578,6 +578,7 @@ class ServeAgent(
                             com.xjtu.toolbox.campusmap.CampusMapAgentTools(),
                             com.xjtu.toolbox.bus.BusAgentTools(bus),
                             com.xjtu.toolbox.degree.DegreeAgentTools(session.degreeSource()),
+                            com.xjtu.toolbox.venue.venueAgentTools(session.sessionManager),
                             config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it) },
                         ),
                     )

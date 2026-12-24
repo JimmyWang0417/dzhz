@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -26,8 +27,10 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.xjtu.toolbox.desktop.archive.DesktopArchiveHost
 import com.xjtu.toolbox.core.net.createToolboxClient
+import com.xjtu.toolbox.network.CampusDirectProxySelector
 import com.xjtu.toolbox.platform.InstanceLock
 import com.xjtu.toolbox.platform.StoreWriteGate
+import com.xjtu.toolbox.ui.glass.coui.DesktopGraphics
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
@@ -37,12 +40,15 @@ import java.awt.Desktop
 import java.net.URI
 import java.util.concurrent.Executors
 import kotlin.system.exitProcess
+import org.jetbrains.skiko.GraphicsApi
 
 
 /** 免登录接口用的共享 Ktor 客户端（现在只有黄页）。 */
 internal val yellowPageClient: HttpClient by lazy { createToolboxClient() }
 /** `./gradlew :desktop:run` —— 真窗口。参数见 [DesktopActivation.parse]：`--quit`、`xjtu://…`。 */
-fun main(args: Array<String>) {
+fun main(args: Array<String>) = runDesktop(args, ::launchDesktop)
+
+internal fun runDesktop(args: Array<String>, launch: (AppRoute?, Boolean) -> Unit) {
     // 第二个进程（点通知、安装器 --quit、协议拉起）：交给正在运行的那个实例，自己不碰任何存储。
     val command = DesktopActivation.parse(args)
     if (command != null && DesktopActivation.submit(command)) exitProcess(0)
@@ -51,6 +57,13 @@ fun main(args: Array<String>) {
     // 安装器写的开机自启命令带 `--background`：开机时最小化启动，不弹到用户脸上（#1014）
     val startInBackground = args.any { it.equals("--background", ignoreCase = true) }
 
+    // 必须在首次创建 HttpClients / Ktor 客户端前安装：macOS OpenJDK 会自动读取系统代理（如 Clash），
+    // 导致 *.xjtu.edu.cn 被送进代理而超时；校园网强制直连，外部域名（GitHub 更新、AI 接口）照常走系统代理。
+    CampusDirectProxySelector.install()
+    launch(deepLink, startInBackground)
+}
+
+private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
     // ── 单实例闸门（B-13）──
     //
     // 键值存储是「init 整份读进内存、每次改动整份回写」的，两个进程同开就是互相覆盖（桌面窗口 +
@@ -104,6 +117,8 @@ fun main(args: Array<String>) {
     DesktopFeedback.install()
     // 小游戏全服榜：桌面没有 BuildConfig，直接用正式环境（公开地址，不是密钥）
     com.xjtu.toolbox.game.board.LeaderboardApi.install(com.xjtu.toolbox.game.board.LeaderboardApi.DEFAULT_BASE_URL)
+    com.xjtu.toolbox.agent.rive.installPidaiRive()
+    com.xjtu.toolbox.agent.PidaiAppearanceHost.load() // 首帧前读入，免得先闪默认形象
     val initialSize = initialWindowSize()
 
     application {
@@ -129,6 +144,8 @@ fun main(args: Array<String>) {
             state = windowState,
         ) {
             LaunchedEffect(Unit) { window.minimumSize = Dimension(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT) }
+            // 写在页面前面：第一帧就按实际的渲染后端决定开不开玻璃
+            remember(window) { window.registerGraphics() }
             // 点通知 / 深链：除了切页面，还要把窗口还原、提到前台，否则最小化时看着像没反应（#1014）
             LaunchedEffect(pendingRoute) {
                 if (pendingRoute != null) {
@@ -154,6 +171,19 @@ fun main(args: Array<String>) {
 
     }
 }
+
+/** 登记这个窗口有没有显卡加速。驱动不行时 Skiko 会在运行中退回软件渲染，换了就重新登记。 */
+private fun ComposeWindow.registerGraphics() {
+    fun sync() {
+        DesktopGraphics.accelerated = when (renderApi) {
+            GraphicsApi.UNKNOWN, GraphicsApi.SOFTWARE_FAST, GraphicsApi.SOFTWARE_COMPAT -> false
+            else -> true
+        }
+    }
+    onRenderApiChanged(::sync)
+    sync()
+}
+
 private const val MIN_WINDOW_WIDTH = 360
 private const val MIN_WINDOW_HEIGHT = 520
 

@@ -2,6 +2,9 @@ package com.xjtu.toolbox.lms
 
 import com.xjtu.toolbox.lms.LMS_API_LOG_TAG as TAG
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.util.safeInt
+import com.xjtu.toolbox.util.safeStringOrNull
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import com.xjtu.toolbox.auth.SiteSession
 import okhttp3.MediaType.Companion.toMediaType
@@ -41,7 +44,7 @@ class LmsApi(private val site: SiteSession) {
         val resolved = LmsIndexProfile.resolve(getIndexPage()) {
             getJson("$baseUrl/${LmsIndexProfile.PROFILE}")
         }
-        cachedUserInfo = resolved
+        cachedUserInfo = resolved.takeIf { it.id > 0 }
         return resolved
     }
 
@@ -232,4 +235,33 @@ class LmsApi(private val site: SiteSession) {
         Request.Builder()
             .url(url)
             .apply { LmsLogin.API_HEADERS.forEach { (name, value) -> header(name, value) } }
+}
+
+/** 只接受能按公告列表结构识别的详情，避免错误响应被当成空公告标已读。 */
+internal fun extractOrgBulletinDetail(data: JsonObject, id: Int, baseUrl: String): LmsBulletin? {
+    if (data.get("id").safeInt() != id || data.get("course_id").safeInt() > 0) return null
+    if (data.get("title").safeStringOrNull().isNullOrBlank() || data.get("content").safeStringOrNull() == null) return null
+    return extractBulletin(data, 0, baseUrl)
+}
+
+internal fun parseOrgClassifications(data: JsonElement): Map<Int, String> =
+    data.safeArray().mapNotNull { item ->
+        val obj = item.safeObject() ?: return@mapNotNull null
+        val id = obj.get("id").safeInt().takeIf { it > 0 } ?: return@mapNotNull null
+        val name = obj.get("name").safeStringOrNull()?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        id to name
+    }.toMap()
+
+/** 仅在公告确有分类标识时请求；不同学校部署的可选字段可能不同。 */
+internal suspend fun List<LmsBulletin>.withOrgClassifications(load: suspend () -> Map<Int, String>): List<LmsBulletin> {
+    if (none { it.classificationId != null }) return this
+    val labels = try {
+        load()
+    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "load org bulletin classifications failed", e)
+        return this
+    }
+    return map { b -> b.classificationId?.let { labels[it] }?.let { b.copy(classificationName = it) } ?: b }
 }

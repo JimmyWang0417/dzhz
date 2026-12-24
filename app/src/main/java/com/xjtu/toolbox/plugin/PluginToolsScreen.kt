@@ -1,12 +1,12 @@
 package com.xjtu.toolbox.plugin
 
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -42,10 +42,10 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import top.yukonga.miuix.kmp.basic.Switch
+import com.xjtu.toolbox.ui.components.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.SinkFeedback
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -157,7 +157,7 @@ private fun ToolRow(
         title = tool.name,
         summary = description,
         // CouiPreferenceItem 的 onClick 不带长按，自己挂 combinedClickable，按压反馈照它用下沉
-        modifier = Modifier.combinedClickable(
+        modifier = Modifier.appCombinedClickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = SinkFeedback(),
             onClick = onToggle,

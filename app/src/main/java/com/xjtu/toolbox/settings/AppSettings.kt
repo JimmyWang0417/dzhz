@@ -251,6 +251,7 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
 
 @Composable
 private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
+    var telemetryEnabled by remember { mutableStateOf(com.xjtu.toolbox.telemetry.TelemetryRecorder.isEnabled) }
     var crashReportEnabled by remember { mutableStateOf(com.xjtu.toolbox.error.CrashReporter.isEnabled(context)) }
 
     var pendingExportArchive by remember { mutableStateOf<Map<String, String>?>(null) }
@@ -313,6 +314,18 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
                     com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
                 },
             )
+            if (com.xjtu.toolbox.telemetry.TelemetryRecorder.isAvailable) {
+                SwitchPreference(
+                    title = "匿名使用统计",
+                    summary = "允许时统计活跃与版本；关闭时仅上报随机标识和暂不开启状态，不计入活跃。不含学号、账号或使用内容",
+                    checked = telemetryEnabled,
+                    startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
+                    onCheckedChange = {
+                        telemetryEnabled = it
+                        com.xjtu.toolbox.telemetry.TelemetryRecorder.setEnabled(it)
+                    }
+                )
+            }
             SwitchPreference(
                 title = "自动上报崩溃日志",
                 summary = "匿名，已去除学号等个人信息",

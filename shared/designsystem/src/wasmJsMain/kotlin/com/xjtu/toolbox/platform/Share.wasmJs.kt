@@ -2,7 +2,7 @@
 
 package com.xjtu.toolbox.platform
 
-internal suspend fun shareSkikoLink(title: String, url: String): ShareResult =
+internal actual suspend fun shareSkikoLink(title: String, url: String): ShareResult =
     if (webShare(title, url)) ShareResult.HANDED_OFF else ShareResult.COPY_LINK
 
 @JsFun(

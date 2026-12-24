@@ -59,12 +59,12 @@ fun AgentScreen(
     onActionsChange: ((@Composable RowScope.() -> Unit)?) -> Unit = {},
     onNavIconChange: ((@Composable () -> Unit)?) -> Unit = {},
     overlays: AgentOverlays? = null,
-    /** 首屏那个「屁岱形象 + 问候」：`:app` 交 `AndroidPidaiHero`（形象、瞟眼、戳一下换一句话）；没有形象的端用默认实现（纯文字问候，见 [agentWelcomePlainHero]）。 */
+    /** 首屏那个「屁岱形象 + 问候」：宿主交 [PidaiHero]（形象、瞟眼、戳一下换一句话）；没有形象的端用默认实现（纯文字问候，见 [agentWelcomePlainHero]）。 */
     hero: @Composable (title: String, facts: WelcomeFacts, now: kotlinx.datetime.LocalDateTime) -> Unit =
         { title, f, n -> agentWelcomePlainHero(title, f, n) },
-    /** 「戳一下底栏屁岱」的回应气泡：`:app` 交 `AndroidPokeWhisper`；没有形象的端默认不画。 */
+    /** 「戳一下底栏屁岱」的回应气泡：宿主交 [PokeWhisper]；没有形象的端默认不画。 */
     pokeWhisper: @Composable (Modifier) -> Unit = {},
-    /** 「形象选择」那一整块：`:app` 交 `PidaiAppearancePanel`；没有形象设置的端传 null。 */
+    /** 「形象选择」那一整块：宿主交 [PidaiAppearancePanel]；没有形象设置的端传 null。 */
     appearanceSection: (@Composable () -> Unit)? = null,
     pushPreferences: (@Composable () -> Unit)? = null,
     /** 配置面板里那两格要交给宿主的（见 [ConfigPanel] 的 `apiKeySection` / `memorySection`）：浏览器那一端拿不到 key（它在 serve 上）、模型用的记忆也在 serve ⇒ 这两块得由它自己画。 */
@@ -205,8 +205,16 @@ fun AgentScreen(
             showContextExhaustedDialog = true
         }
     }
-    // 宽屏下会话列表是常驻左栏，根本没有「抽屉开没开」这回事。
-    val isWide = com.xjtu.toolbox.ui.isWideLayout()
+    val panel = LocalAgentPanel.current
+    // 宽屏下会话列表是常驻左栏，根本没有「抽屉开没开」这回事。卡片里放不下左栏，按窄屏来
+    val isWide = com.xjtu.toolbox.ui.isWideLayout() && panel == null
+    if (panel != null) {
+        LaunchedEffect(showConfig) {
+            panel.pinned = showConfig
+            if (showConfig) panel.expand(true)
+        }
+        DisposableEffect(panel) { onDispose { panel.pinned = false } }
+    }
     var drawerOpen by remember { mutableStateOf(false) }
     if (vm is AgentViewModel && onToolNavigate != null && AgentCapability.OPEN_PAGE in host.honored) {
         val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle

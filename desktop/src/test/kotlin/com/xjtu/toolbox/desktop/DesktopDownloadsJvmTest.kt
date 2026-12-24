@@ -49,8 +49,8 @@ class DesktopDownloadsJvmTest {
     }
 
     /** 与 `DesktopDownloads.manager` 同一套装配（只是每次测试自己建一个，作用域可回收）。 */
-    private fun newManager(): DownloadManager = DownloadManager(
-        store = DesktopDownloadTaskStore(),
+    private fun newManager(store: DesktopDownloadTaskStore = DesktopDownloadTaskStore()): DownloadManager = DownloadManager(
+        store = store,
         engine = HttpDownloadEngine(),
         fileSystem = JvmDownloadFileSystem(),
         scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
@@ -120,7 +120,8 @@ class DesktopDownloadsJvmTest {
 
     @Test
     fun `断点续传：本地已有前半段时带 Range 接着下，最终字节仍是整份`() = withFakeCampus {
-        val manager = newManager()
+        val store = DesktopDownloadTaskStore()
+        val manager = newManager(store)
         // 先把「上次下到一半」的临时文件摆好（`.part`，引擎续传认的就是它）。
         // 正式路径上已有的同名文件不再当半截续：那可能是删记录时保留下来的另一个视频（#1028）
         val dir = File(manager.videoDirPath, DownloadFakeUpstream.COURSE_NAME)
@@ -129,8 +130,27 @@ class DesktopDownloadsJvmTest {
         val head = 12_345
         assertTrue(head < DownloadFakeUpstream.SIZE_BYTES)
         File(target.path + ".part").writeBytes(DownloadFakeUpstream.BYTES.copyOfRange(0, head))
+        // 新任务会避开磁盘上没有记录归属的 `.part` 文件；先落一条暂停中的同源记录模拟真正中断过的下载
+        val pausedId = runBlocking {
+            store.insert(
+                DownloadTask(
+                    activityId = 7,
+                    courseName = DownloadFakeUpstream.COURSE_NAME,
+                    activityTitle = DownloadFakeUpstream.ACTIVITY_TITLE,
+                    cameraType = "instructor",
+                    videoUrl = DownloadFakeUpstream.INSTRUCTOR_URL,
+                    audioSource = "instructor",
+                    filePath = target.path,
+                    fileSize = -1,
+                    downloadedSize = head.toLong(),
+                    status = DownloadStatus.PAUSED,
+                    createTime = 1L,
+                )
+            )
+        }
 
         val id = enqueueOne(manager)
+        assertEquals(pausedId, id, "应复用中断的那条任务继续续传")
         val task = awaitFinished(manager, id)
 
         assertEquals(DownloadStatus.COMPLETED, task.status, "续传应当跑完")

@@ -57,10 +57,10 @@ class AppRouter(
      */
     internal var offMain: ((MainHandoff.Request) -> Unit)? = null
 
-    fun open(route: AppRoute) = open(route, asPage = false)
+    fun open(route: AppRoute) { tryOpen(route) }
 
     /** 从某个子页借用功能时，保留来路，哪怕该功能也在底栏。 */
-    fun openAsPage(route: AppRoute) = open(route, asPage = true)
+    fun openAsPage(route: AppRoute) { tryOpen(route, asPage = true) }
 
     /** [open] 这一页是切到底栏那格（而不是压栈）。 */
     fun landsOnBar(route: AppRoute): Boolean = tabs.bar.any { it.route == route }
@@ -87,10 +87,12 @@ class AppRouter(
     }
 
     internal fun openSeat(request: LibraryFocus.Request) {
-        if (request.current()) open(AppRoute.Library, asPage = false, seat = request)
+        if (request.current()) tryOpen(AppRoute.Library, asPage = false, seat = request)
     }
 
-    private fun open(route: AppRoute, asPage: Boolean, seat: LibraryFocus.Request? = null) {
+    /** 只有本窗口实际切到目标页面才返回 true。拒绝导航或转交其他窗口都不能确认通知。 */
+    internal fun tryOpen(route: AppRoute, asPage: Boolean = false, seat: LibraryFocus.Request? = null): Boolean {
+        var landed = false
         navigator.openMobileRoute(
             tabs, route, demo, com.xjtu.toolbox.dev.DemoOptions.isActive(),
             isOnline = ::isOnline,
@@ -98,6 +100,7 @@ class AppRouter(
             recordSiteUse = { recordSiteUse(credentialStore, it) },
             asPage = asPage, showPayment = { showPaymentCode = true },
             notify = ::notify,
+            onLanding = { landed = true },
             scannedSeat = seat,
             intercept = { target ->
                 val handOff = offMain
@@ -111,6 +114,14 @@ class AppRouter(
                 }
             },
         )
+        if (!landed) return false
+        val tab = tabs.bar.firstOrNull { it.route == route }
+        return when {
+            route == AppRoute.Main -> true
+            tab != null && !asPage -> true
+            route == AppRoute.PaymentCode -> true
+            else -> navigator.current == route
+        }
     }
 
     /** 切到底栏 [tab]，顺带退回主界面；用户已把它移出底栏时改为打开那一页。 */

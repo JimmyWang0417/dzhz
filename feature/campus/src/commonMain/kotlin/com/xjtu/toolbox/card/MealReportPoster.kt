@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.card
 
+import com.xjtu.toolbox.ui.theme.AppFontFamily
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -243,7 +244,7 @@ fun MealReportPoster(report: MealReport, modifier: Modifier = Modifier, dark: Bo
 private fun MealReportPosterContent(report: MealReport, modifier: Modifier) {
     fun money(v: Double) = "¥" + if (v >= 100) money0(v) else money1(v)
     fun clock(tx: Transaction) = tx.time.substringAfter(' ', "").take(5)
-    val body = TextStyle(fontSize = 13.sp, lineHeight = 19.sp, color = INK_MUTED)
+    val body = TextStyle(fontFamily = AppFontFamily, fontSize = 13.sp, lineHeight = 19.sp, color = INK_MUTED)
     val accent = Accent
 
     Column(
@@ -352,10 +353,10 @@ private fun MealReportPosterContent(report: MealReport, modifier: Modifier) {
 @Composable
 private fun ReportMetric(label: String, value: String, unit: String, modifier: Modifier) {
     Column(modifier.clip(RoundedCornerShape(10.dp)).background(PaperInset).padding(10.dp)) {
-        Text(label, style = TextStyle(fontSize = 10.sp, color = INK_MUTED))
+        Text(label, style = TextStyle(fontFamily = AppFontFamily, fontSize = 10.sp, color = INK_MUTED))
         Row(verticalAlignment = Alignment.Bottom) {
             Text(value, style = Editorial.figure.copy(fontSize = 24.sp), color = INK)
-            Text(unit, style = TextStyle(fontSize = 10.sp, color = INK_MUTED), modifier = Modifier.padding(start = 3.dp, bottom = 4.dp))
+            Text(unit, style = TextStyle(fontFamily = AppFontFamily, fontSize = 10.sp, color = INK_MUTED), modifier = Modifier.padding(start = 3.dp, bottom = 4.dp))
         }
     }
 }
@@ -384,10 +385,10 @@ private fun MealRhythm(counts: List<Int>, accent: Color) {
 private fun PosterItem(label: String, value: String, note: String) {
     Box(Modifier.fillMaxWidth().height(0.8.dp).background(RULE))
     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = TextStyle(fontSize = 12.sp, color = INK_MUTED, fontWeight = FontWeight.Medium), modifier = Modifier.width(78.dp))
+        Text(label, style = TextStyle(fontFamily = AppFontFamily, fontSize = 12.sp, color = INK_MUTED, fontWeight = FontWeight.Medium), modifier = Modifier.width(78.dp))
         Column(Modifier.weight(1f)) {
             Text(value, style = Editorial.figure.copy(fontSize = 19.sp), color = INK, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(note, style = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, color = INK_MUTED), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(note, style = TextStyle(fontFamily = AppFontFamily, fontSize = 11.sp, lineHeight = 15.sp, color = INK_MUTED), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

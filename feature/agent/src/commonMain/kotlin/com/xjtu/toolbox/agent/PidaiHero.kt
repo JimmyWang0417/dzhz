@@ -27,7 +27,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 const val PIDAI_PROACTIVE_STORE = "pidai_proactive"
 const val PIDAI_LEVEL_KEY = "level"
-private const val COMBO_HINT_KEY = "combo_hint_shown"
+internal const val COMBO_HINT_KEY = "combo_hint_shown"
 
 /** 首次提示不算闲话，不能写入 Android 的已展示句子、生日或一次性事件记录。 */
 data class PidaiPokeReply(val text: String, val line: ChatterLine? = null)
@@ -79,8 +79,15 @@ private fun pickLine(facts: WelcomeFacts, now: LocalDateTime, avoid: String?): S
     return null
 }
 
+/** 首屏那个「小岱形象 + 问候」，由宿主交给 [AgentScreen] 的 `hero`。 */
 @Composable
-fun PidaiHero(title: String, facts: WelcomeFacts, now: LocalDateTime, heroLine: String?, heroPokes: Int) {
+fun PidaiHero(
+    title: String,
+    facts: WelcomeFacts,
+    now: LocalDateTime,
+    heroLine: String? = ProactiveBubbleHost.heroLine,
+    heroPokes: Int = ProactiveBubbleHost.heroPokes,
+) {
     if (PidaiAppearanceHost.plain) {
         agentWelcomePlainHero(title, facts, now)
         return

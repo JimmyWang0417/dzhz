@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.input.cardShowsIndication
+import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
 import androidx.compose.foundation.layout.*
@@ -34,7 +36,6 @@ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 /** 公告主题强调色（暖橙金） */
 val LmsBulletinColor = Color(0xFFD97706)
@@ -57,7 +58,8 @@ internal fun LmsBulletinCard(
 ) {
     Card(
         onClick = onClick,
-        pressFeedbackType = PressFeedbackType.Sink,
+        pressFeedbackType = appPressFeedbackType(),
+        showIndication = cardShowsIndication(),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 3.dp)
@@ -328,6 +330,10 @@ private fun BulletinInfoCard(course: LmsCourseSummary, bulletin: LmsBulletin) {
                     label = "发布时间",
                     value = formatLmsTime(bulletin.createdAt)
                 )
+            }
+            bulletin.classificationName?.let { name ->
+                Spacer(Modifier.height(6.dp))
+                MetaRow(icon = Icons.Default.Campaign, label = "公告分类", value = name)
             }
             val targets = if (bulletin.targetsName.isNotEmpty()) bulletin.targetsName.joinToString("、") else "所有人"
             Spacer(Modifier.height(6.dp))

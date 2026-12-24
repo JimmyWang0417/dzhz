@@ -728,9 +728,12 @@ object ChatterPool {
         nextCourseName: String?,
         minutesToClass: Long?,
         facts: ChatterFacts? = null,
+        /** 说不说介绍手机 App 功能的句子。 */
+        promos: Boolean = true,
     ): ChatterLine? {
         val recent = recentIds.toSet()
-        val pool = eligible(now) + situational(now, nextCourseName, minutesToClass, facts)
+        val pool = (eligible(now) + situational(now, nextCourseName, minutesToClass, facts))
+            .filter { promos || !it.id.startsWith(PROMO_PREFIX) }
         // 还没祝过的生日优先：不参加分组抽签，免得被宣传组或普通闲话抽走，当天只开一次就错过。
         // 祝没祝过按 ChatterFacts.birthdayWished 判断，不看 recentIds
         pool.filter { it.birthdayOf != null }.takeIf { it.isNotEmpty() }?.let { return weightedPick(it) }

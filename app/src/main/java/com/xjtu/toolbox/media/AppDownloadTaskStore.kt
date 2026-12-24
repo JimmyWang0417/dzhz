@@ -7,10 +7,9 @@ class AppDownloadTaskStore(private val dao: DownloadTaskDao) : DownloadTaskStore
 
     override suspend fun getAll(): List<DownloadTask> = dao.getAll().map { it.toModel() }
 
-    override suspend fun hasOtherTaskAtPath(path: String, exceptId: Long): Boolean =
-        dao.hasOtherTaskAtPath(path, exceptId)
-
     override suspend fun getById(id: Long): DownloadTask? = dao.getById(id)?.toModel()
+
+    override suspend fun existsByFilePath(path: String): Boolean = dao.existsByFilePath(path)
 
     override suspend fun getActiveTasks(): List<DownloadTask> = dao.getActiveTasks().map { it.toModel() }
 

@@ -14,15 +14,7 @@ internal fun LmsStudyStatsSection(source: LmsSource, courseId: Int) {
     val stats = source.studyStats ?: return
     if (courseId <= 0) return
     key(stats, courseId) {
-        var expanded by remember { mutableStateOf(false) }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(
-                text = if (expanded) "收起学习统计" else "学习统计",
-                onClick = { expanded = !expanded },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (!expanded) return@Column
-            Text("数值和单位按学堂原样显示，— 表示未提供。", style = MiuixTheme.textStyles.footnote1)
+        LearningRecordCard {
             StatsResult("个人统计", { stats.studentStats(courseId) }) { record ->
                 StatsLine("个人完成度", record.completeness)
                 StatsLine("作业比例", record.homeworkRatio)
@@ -34,12 +26,17 @@ internal fun LmsStudyStatsSection(source: LmsSource, courseId: Int) {
                 StatsLine("课程页显示的个人完成度", value)
             }
         }
+        Text(
+            "数值和单位按学堂原样显示，— 表示未提供。",
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
     }
 }
 
 @Composable
 private fun StatsLine(name: String, value: String?) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(name, Modifier.weight(1f))
         Text(value ?: "—", color = MiuixTheme.colorScheme.primary)
     }
@@ -61,7 +58,7 @@ private fun <T> StatsResult(label: String, load: suspend () -> T, content: @Comp
     }
     val current = result
     when {
-        current == null -> Text("正在加载$label…")
+        current == null -> RecordLine("正在加载$label…", MiuixTheme.colorScheme.onSurfaceVariantSummary)
         current.isSuccess -> content(current.getOrThrow())
         else -> {
             val reason = if (current.exceptionOrNull() is UnknownStudyStats) "格式无法识别" else "加载失败"

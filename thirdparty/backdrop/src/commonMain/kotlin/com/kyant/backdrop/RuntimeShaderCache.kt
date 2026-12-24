@@ -12,7 +12,7 @@ sealed interface RuntimeShaderCache {
  * 共用是安全的：每处使用前都把这种着色器的全部 uniform 重设一遍，RenderEffect 与画笔取用时
  * 拿的是当时参数的快照，之后别处再改不影响已经录下的。只在 UI 线程使用。
  */
-internal object SharedRuntimeShaders : RuntimeShaderCache {
+object SharedRuntimeShaders : RuntimeShaderCache {
 
     private val runtimeShaders = mutableMapOf<String, RuntimeShader>()
 

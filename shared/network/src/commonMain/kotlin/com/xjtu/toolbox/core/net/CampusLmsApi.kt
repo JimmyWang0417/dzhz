@@ -86,6 +86,12 @@ class CampusLmsApi(
         return AppJson.decodeFromJsonElement(data.arr("notifications") ?: return emptyList())
     }
 
+    override suspend fun bulletinDetail(id: Int, courseId: Int): LmsBulletin? {
+        val data = client.serveData("加载公告详情", baseUrl, "$bulletinsPath/detail",
+            listOf("id" to id.toString(), COURSE_ID_PARAM to courseId.toString()))
+        return AppJson.decodeFromJsonElement<List<LmsBulletin>>(data.arr("bulletins") ?: return null).singleOrNull()
+    }
+
     override suspend fun orgBulletins(page: Int): List<LmsBulletin> = bulletins("org", page)
 
     override suspend fun allCourseBulletins(page: Int): List<LmsBulletin> = bulletins("course", page)

@@ -1,3 +1,3 @@
 package com.xjtu.toolbox.platform
 
-internal suspend fun openSkikoDialer(number: String): DialResult? = null
+internal actual suspend fun openSkikoDialer(number: String): DialResult? = null

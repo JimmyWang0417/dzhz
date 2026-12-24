@@ -18,6 +18,12 @@ import kotlinx.coroutines.withContext
 import com.xjtu.toolbox.nav.AppRoute
 import kotlin.time.Clock
 
+/** 学分展示：保留 .5，整数不带 .0；四舍五入到十分位避免浮点累加截断。 */
+internal fun formatCredits(value: Double): String {
+    val tenths = kotlin.math.round(value * 10.0).toLong()
+    return if (tenths % 10L == 0L) (tenths / 10L).toString() else (tenths / 10.0).toString()
+}
+
 /** 首页后台刷新：公开源优先，站点串行静默登录；按源缓存，取到一项就更新一项。 */
 object HomeStatsRefresher {
 
@@ -84,7 +90,12 @@ object HomeStatsRefresher {
         // 学业进度：已修学分 / 要求学分。按天刷（培养方案不会一天变几次），要登录教务。
         Source(HomeFeedSpec.DEGREE) { _, _ ->
             val m = manager ?: return@Source null
-            homeStatOrEmpty { degreeHomeStat(com.xjtu.toolbox.degree.AppDegreeSource(m).fetchHome()) }
+            homeStatOrEmpty {
+                val raw = com.xjtu.toolbox.degree.AppDegreeSource(m).fetchHome()
+                val earned = raw.grades.filter { it.passed }.distinctBy { it.code.ifEmpty { "NAME:" + it.name } }.sumOf { it.credit }
+                val value = raw.required?.let { "${formatCredits(earned)}/${formatCredits(it)}" } ?: formatCredits(earned)
+                degreeHomeStat(raw).copy(value = value)
+            }
         },
         Source(HomeFeedSpec.YELLOW_PAGE) { ctx, _ ->
             publicCards.yellowPage(com.xjtu.toolbox.yellowpage.appYellowPageApi(ctx, roundAccount))
@@ -217,11 +228,14 @@ object HomeStatsRefresher {
                 loadLibraryHome(
                     accountSuffix = com.xjtu.toolbox.account.AccountContext.suffixFor(roundAccount),
                     booking = {
+                        val fetchedAtMs = System.currentTimeMillis()
                         val booking = api.fetchMyBooking()
                         val value = booking.getOrThrow()
                         // 成功读取后立即同步预约待办，即使接下来的座位布局查询失败。
                         com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(roundGeneration) {
-                            if (roundIsCurrent()) com.xjtu.toolbox.library.LibraryStatus.publish(ctx, value, roundAccount)
+                            if (roundIsCurrent()) {
+                                com.xjtu.toolbox.library.LibraryStatus.publish(ctx, value, roundAccount, fetchedAtMs = fetchedAtMs)
+                            }
                         }
                         com.xjtu.toolbox.auth.checkSessionGuard()
                         booking

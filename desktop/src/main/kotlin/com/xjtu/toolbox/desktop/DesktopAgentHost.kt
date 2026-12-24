@@ -92,6 +92,7 @@ internal class DesktopAgentHost(
             ),
             com.xjtu.toolbox.campusmap.CampusMapAgentTools(),
             com.xjtu.toolbox.bus.BusAgentTools(com.xjtu.toolbox.bus.BusApi(yellowPageClient)),
+            com.xjtu.toolbox.venue.venueAgentTools(auth.sessionManager, interactive),
             config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it) },
         ),
     )
@@ -112,10 +113,24 @@ internal class DesktopAgentHost(
     override fun writeAppSetting(key: String, value: String): String = appSettings.write(key, value)
 
     override val supportsMcp get() = demo == null
-    override fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools =
-        com.xjtu.toolbox.agent.McpAgentTools(config, confirm)
-    override suspend fun testMcp(config: AgentConfig): String =
-        com.xjtu.toolbox.agent.McpAgentTools(config, confirm = { _, _, _ -> false }).testConnection()
+    override fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools {
+        val sessionCurrent = captureSession()
+        val expectedAccount = accountId
+        return com.xjtu.toolbox.agent.McpAgentTools(
+            config,
+            confirm,
+            active = { demo == null && sessionCurrent() && accountId == expectedAccount },
+        )
+    }
+    override suspend fun testMcp(config: AgentConfig): String {
+        val sessionCurrent = captureSession()
+        val expectedAccount = accountId
+        return com.xjtu.toolbox.agent.McpAgentTools(
+            config,
+            confirm = { _, _, _ -> false },
+            active = { demo == null && sessionCurrent() && accountId == expectedAccount },
+        ).testConnection()
+    }
 
     override fun transport(): AgentTransport = SseAgentTransport()
 
@@ -125,6 +140,8 @@ internal class DesktopAgentHost(
 
     /** 打招呼用的名字：空串（只问候，不写名字）。 */
     override val greetingName: String = ""
+
+    override fun personaPrompt(): String = if (demo == null) com.xjtu.toolbox.agent.PidaiAppearanceHost.persona() else ""
 
     /** 登录态指纹：与 `:app` 的 `isLoggedIn|activeUsername` 同义（这一端用户名就是激活账号）。 */
     override val loginKey: String get() = if (demo != null) accountId else "${auth.loggedIn}|${AccountContext.activeAccountId.orEmpty()}"

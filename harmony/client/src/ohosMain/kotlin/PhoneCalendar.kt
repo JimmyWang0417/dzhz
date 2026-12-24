@@ -102,7 +102,7 @@ internal object PhoneCalendar : CalendarReadHost {
 }
 
 internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : SystemCalendarWriter {
-    override val visitCalendar: suspend (Long, Long) -> Boolean = { requestedAt, launchBefore ->
+    val visitCalendar: suspend (Long, Long) -> Boolean = { requestedAt, launchBefore ->
         call("calendarOpen", "$requestedAt,$launchBefore") == "1"
     }
 
@@ -125,9 +125,12 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
         return Json.decodeFromString(call("calendarSyncPreview", Json.encodeToString(request)))
     }
 
-    override suspend fun write(change: CalendarSyncChange, isCurrent: () -> Boolean): Long =
-        call("calendarSyncWrite", Json.encodeToString(change), isCurrent).toLongOrNull()
-            ?: throw HostError("系统日历结果无法确认")
+    override suspend fun write(changes: List<CalendarSyncChange>, isCurrent: () -> Boolean) {
+        for (change in changes) {
+            call("calendarSyncWrite", Json.encodeToString(change), isCurrent).toLongOrNull()
+                ?: throw HostError("系统日历结果无法确认")
+        }
+    }
 
     private suspend fun call(op: String, payload: String, validReview: () -> Boolean = { true }): String {
         val valid = { isCurrent() && validReview() }

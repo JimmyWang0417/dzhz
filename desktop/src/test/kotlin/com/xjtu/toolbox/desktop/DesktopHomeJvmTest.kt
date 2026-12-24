@@ -210,6 +210,7 @@ class DesktopHomeJvmTest {
 
         // 宫格按「这一端真能打开的路由」筛：打不开的入口**不画**
         val all = HomeCards.groups(AccountType.UNDERGRADUATE, emptyMap())
+        assertTrue(host.fitCardGroups)
         val shown = HomeCards.groups(AccountType.UNDERGRADUATE, emptyMap(), host.openableRouteIds)
         assertTrue(
             all.flatMap { it.rows }.any { it.key == AppRoute.Agent.id },

@@ -56,4 +56,44 @@ class ArticleEntryTest {
         assertNull(DeepLinkRouter.articleTarget(DeepLinkRouter.PIDAI_LINK_ALIAS, Intent.ACTION_VIEW, "file:///a.html"))
         assertNull(DeepLinkRouter.articleTarget(DeepLinkRouter.PIDAI_LINK_ALIAS, Intent.ACTION_SEND, null, listOf("只有标题")))
     }
+
+    // ── 选中文字入口（ACTION_PROCESS_TEXT，#1056 起替代「用其他方式打开」承接文本） ──
+
+    @Test fun selectedTextWithLinkBecomesDraftReadingRequest() {
+        val target = DeepLinkRouter.processTextTarget("推荐看看 https://mp.weixin.qq.com/s?__biz=abc&sn=xyz 这篇文章")!!
+        assertEquals(AppRoute.Agent, target.route)
+        assertFalse(target.autoSend)
+        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://mp.weixin.qq.com/s?__biz=abc&sn=xyz", target.prompt)
+    }
+
+    @Test fun selectedTextWithSchemeLessLinkAlsoBecomesDraftReadingRequest() {
+        // #1056 审查：选中文字里经常是没写 https:// 的裸链接，点小岱也要套用「读这篇文章」模板，不自动发送
+        val target = DeepLinkRouter.processTextTarget("推荐看看 mp.weixin.qq.com/s?__biz=abc&sn=xyz 这篇文章")!!
+        assertEquals(AppRoute.Agent, target.route)
+        assertFalse(target.autoSend)
+        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://mp.weixin.qq.com/s?__biz=abc&sn=xyz", target.prompt)
+        // 带协议的优先于裸链接
+        val both = DeepLinkRouter.processTextTarget("先 www.bilibili.com/video/BV1xx 再 https://example.com/a 完")!!
+        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://example.com/a", both.prompt)
+        // 裸的是纯文字 / 文件名 / 邮箱时仍原样填入，不误判成链接
+        assertEquals("README.md 和 main.py", DeepLinkRouter.processTextTarget("README.md 和 main.py")!!.prompt)
+        assertEquals("xjtu@mail.xjtu.edu.cn", DeepLinkRouter.processTextTarget("xjtu@mail.xjtu.edu.cn")!!.prompt)
+        // #1056 审查：本地部分是 .org 的邮箱（help.org@xjtu.edu.cn）不能被当成裸链接 help.org
+        assertEquals("help.org@xjtu.edu.cn", DeepLinkRouter.processTextTarget("help.org@xjtu.edu.cn")!!.prompt)
+        // 裸链接带 ?/# 后缀时查询串与锚点保留；冷门顶级域 + 路径也认
+        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://example.com/?article=123#section", DeepLinkRouter.processTextTarget("看 example.com?article=123#section")!!.prompt)
+        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://www.example.museum/article", DeepLinkRouter.processTextTarget("www.example.museum/article")!!.prompt)
+    }
+
+    @Test fun selectedTextWithoutLinkIsFilledAsDraftOnly() {
+        val target = DeepLinkRouter.processTextTarget("  明天下午三点开组会  ")!!
+        assertEquals(AppRoute.Agent, target.route)
+        assertFalse(target.autoSend)
+        assertEquals("明天下午三点开组会", target.prompt)
+        assertNull(DeepLinkRouter.processTextTarget("   "))
+        assertNull(DeepLinkRouter.processTextTarget(null))
+        // 超长选中文本截断，和分享材料同一个上限
+        assertEquals(30_000, DeepLinkRouter.processTextTarget("字".repeat(40_000))!!.prompt!!.length)
+    }
+
 }

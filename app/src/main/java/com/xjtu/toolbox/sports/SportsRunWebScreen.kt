@@ -26,6 +26,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  */
 @Composable
 internal fun SportsRunWebScreen(site: SiteSession?, accountId: String, onClose: (ran: Boolean) -> Unit) {
+    // 跑步时盯着地图和按钮，小岱扒在边上碍事（#1170）
+    com.xjtu.toolbox.agent.PidaiHideOrb()
     val context = LocalContext.current
     // 原生实时跑步已下线：清掉旧版本留下的加密草稿，避免它们占空间。
     remember(accountId) { runCatching { java.io.File(context.filesDir, "sports_run").deleteRecursively() } }

@@ -5,6 +5,9 @@ import android.content.SharedPreferences
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.data.AppDatabase
+import com.xjtu.toolbox.data.readSessionIndex
+import com.xjtu.toolbox.data.recordPreferences
+import com.xjtu.toolbox.data.writeSessionIndex
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -104,9 +107,9 @@ class AppArchiveImportTarget(
                 accountIdsOf = { localAccountIds() + archiveAccountIds },
             )
             return AppArchiveImportTarget(
-                prefsOf = { name -> context.getSharedPreferences(name, Context.MODE_PRIVATE) },
-                storeBackend = archiveStoreBackend(),
-                files = AndroidArchiveFileWriter(filesRoot = context.filesDir, cacheRoot = context.cacheDir, room = room),
+                prefsOf = { name -> recordPreferences(context, name) },
+                storeBackend = AppArchiveUx.stores(context),
+                files = AndroidArchiveFileWriter(filesRoot = context.filesDir, cacheRoot = context.cacheDir, room = room, roomIndex = true),
                 rows = room,
             )
         }
@@ -158,6 +161,7 @@ class AndroidArchiveFileWriter(
     private val filesRoot: File,
     private val cacheRoot: File?,
     private val room: RoomRowWriter,
+    private val roomIndex: Boolean = false,
 ) : AppArchiveFileWriter {
 
     override fun read(suffix: String, relPath: String): String? = when {
@@ -165,6 +169,7 @@ class AndroidArchiveFileWriter(
         relPath.startsWith(AGENT_SESSIONS_PREFIX) -> {
             val dir = agentSessionsDir(suffix) ?: return null
             val file = resolveWithin(dir, relPath.removePrefix(AGENT_SESSIONS_PREFIX)) ?: return null
+            if (roomIndex && relPath == INDEX) return readSessionIndex(file)
             if (file.isFile) runCatching { file.readText() }.getOrNull() else null
         }
         relPath.startsWith(SCHEDULE_PREFIX) -> {
@@ -184,7 +189,8 @@ class AndroidArchiveFileWriter(
                     ?: throw IllegalArgumentException("非法的会话目录后缀：$suffix")
                 val target = resolveWithin(dir, relPath.removePrefix(AGENT_SESSIONS_PREFIX))
                     ?: throw IllegalArgumentException("非法的会话文件路径：$relPath")
-                writeAtomically(target, content)
+                if (roomIndex && relPath == INDEX) writeSessionIndex(target, content)
+                else writeAtomically(target, content)
             }
             relPath.startsWith(SCHEDULE_PREFIX) -> {
                 if (cacheRoot == null) return
@@ -204,7 +210,11 @@ class AndroidArchiveFileWriter(
      * 子目录一律不返回：少列一条只是少删一条，拿不准就不删。
      */
     override fun list(suffix: String, family: String): List<String> = when (family) {
-        AGENT_SESSIONS_FAMILY -> agentSessionsDir(suffix)?.let { entriesOf(it, AGENT_SESSIONS_PREFIX) } ?: emptyList()
+        AGENT_SESSIONS_FAMILY -> agentSessionsDir(suffix)?.let { dir ->
+            val paths = entriesOf(dir, AGENT_SESSIONS_PREFIX)
+            if (!roomIndex) paths else if (read(suffix, INDEX) == null) paths - INDEX
+            else (paths + INDEX).distinct().sorted()
+        }.orEmpty()
         SCHEDULE_FAMILY -> scheduleDir(suffix)?.let { entriesOf(it, SCHEDULE_PREFIX) } ?: emptyList()
         else -> emptyList()
     }
@@ -214,7 +224,10 @@ class AndroidArchiveFileWriter(
             relPath.startsWith(AGENT_SESSIONS_PREFIX) -> {
                 val dir = agentSessionsDir(suffix) ?: return@runCatching false
                 val target = resolveWithin(dir, relPath.removePrefix(AGENT_SESSIONS_PREFIX)) ?: return@runCatching false
-                target.delete()
+                if (roomIndex && relPath == INDEX) {
+                    writeSessionIndex(target, null)
+                    true
+                } else target.delete()
             }
             relPath.startsWith(SCHEDULE_PREFIX) -> {
                 val dir = scheduleDir(suffix) ?: return@runCatching false
@@ -277,6 +290,7 @@ class AndroidArchiveFileWriter(
             RoomArchiveFamilies.DOWNLOAD_TASKS_REL,
             RoomArchiveFamilies.JIAOCAI_SHELF_REL,
         )
+        const val INDEX = "agent_sessions/index.json"
         const val AGENT_SESSIONS_PREFIX = "agent_sessions/"
         const val SCHEDULE_PREFIX = "schedule/"
 

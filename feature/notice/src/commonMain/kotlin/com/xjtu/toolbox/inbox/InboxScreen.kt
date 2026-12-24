@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.inbox
 
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,7 +75,7 @@ import com.xjtu.toolbox.ui.components.SwipeActionRow
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import com.xjtu.toolbox.ui.components.SwitchPreference
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import com.xjtu.toolbox.ui.components.SelectionTile
 import com.xjtu.toolbox.ui.components.AppTabPager
 import com.xjtu.toolbox.ui.components.CountBadge
@@ -90,6 +90,7 @@ import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.withoutTop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -156,7 +157,9 @@ fun InboxScreen(
     // 点开过的这次就算看了，返回时红点立刻熄掉
     var openedTodos by remember { mutableStateOf(emptySet<String>()) }
 
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    // 小岱的气泡点进来：直接到「消息」栏，等页面展开完再打开那一条
+    val focus = remember { InboxFocus.take() }
+    var tab by rememberSaveable { mutableIntStateOf(if (focus != null) 1 else 0) }
     com.xjtu.toolbox.ui.components.ReportToPidai("消息", hint = "要我帮你理一理待办和未读消息吗？") {
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
             filter("栏", if (tab == 0) "待办" else "消息")
@@ -285,6 +288,13 @@ fun InboxScreen(
             if (item.category == InboxCategories.SCHOOL_TODO) schoolTodoOpened = true
             onOpen(route)
         }
+    }
+
+    val settling = com.xjtu.toolbox.ui.components.LocalPageSettling.current
+    androidx.compose.runtime.LaunchedEffect(focus) {
+        if (focus == null) return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { settling.value }.first { !it }
+        groups.firstOrNull { focus in it.ids }?.let { open(it.latest, it.ids) }
     }
 
     fun refreshIfBackFromSchoolTodo() {
@@ -814,7 +824,7 @@ private fun InboxRow(e: Entry, first: Boolean, last: Boolean) {
                 bottomCornerRadius = if (last) CardDefaults.CornerRadius else 0.dp,
             )
             .fillMaxWidth()
-            .combinedClickable(
+            .appCombinedClickable(
                 onClick = { InboxRowTap.anchor = anchor; e.onClick() },
                 onLongClick = e.onLongClick?.let { longClick -> { InboxRowTap.anchor = anchor; longClick() } },
             )

@@ -17,10 +17,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import com.xjtu.toolbox.platform.Log
 import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
 
-/** 两个手机端使用同一段着色器、时间轴与可见性规则。 */
+/** 各端使用同一段着色器、时间轴与可见性规则。 */
 @Composable
 internal fun MobileLiquidBackground(
     modifier: Modifier,
@@ -31,7 +32,11 @@ internal fun MobileLiquidBackground(
     animated: Boolean,
     frameRate: Modifier = Modifier,
 ) {
-    val shader = remember { runCatching { RuntimeShader(LIQUID_AGSL) }.getOrNull() }
+    val shader = remember {
+        runCatching { RuntimeShader(LIQUID_AGSL) }
+            .onFailure { Log.w("LiquidBackground", "液体着色器编译失败，退回渐变", it) }
+            .getOrNull()
+    }
         ?: return FallbackLiquidBackground(modifier = modifier, colors = colors)
     val lifecycleOwner = LocalLifecycleOwner.current
     val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()

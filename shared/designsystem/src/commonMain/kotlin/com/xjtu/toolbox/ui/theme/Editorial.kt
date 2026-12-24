@@ -17,19 +17,19 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 杂志风排版的字号与字距，字体用系统默认。只给大标题、刊头、期号、大号数字用。 */
 object Editorial {
     /** 刊头大字，如问候语。 */
-    val masthead = TextStyle(fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp, letterSpacing = 0.5.sp)
+    val masthead = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp, letterSpacing = 0.5.sp)
 
     /** 头条：首页的下一节课、海报的主数字说明。 */
-    val headline = TextStyle(fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 27.sp, letterSpacing = 0.3.sp)
+    val headline = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 27.sp, letterSpacing = 0.3.sp)
 
     /** 栏目标题，如「01 上课」里的「上课」。 */
-    val section = TextStyle(fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 24.sp, letterSpacing = 1.5.sp)
+    val section = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 24.sp, letterSpacing = 1.5.sp)
 
     /** 大号数字，等高数字对齐。 */
-    val figure = TextStyle(fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 24.sp, fontFeatureSettings = "lnum")
+    val figure = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 24.sp, fontFeatureSettings = "lnum")
 
     /** 期号、栏目序号这类西文小字：大写、拉开字距。 */
-    val kicker = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 2.sp)
+    val kicker = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 2.sp)
 
     /** 发丝线：分区靠线和留白，不靠框。 */
     val hairline: Dp = 0.6.dp

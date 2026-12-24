@@ -147,8 +147,9 @@ internal fun rememberAppHome(
                 isRestoring = isRestoring,
             ) { loginState.sessionManager?.getSiteOrNull(it.siteKey())?.hasLogin == true },
             schedule = dashboard.schedule,
-            mealHint = dashboard.mealHint,
-            classDndEnabled = { AutoDndScheduler.isEnabled(context) },
+            // 饭点推荐/空堂建议与上课勿扰已改走 HomeHost.hint 与 HomeNextUp.quiet，不在 nextUp.detail 里拼接
+            mealHint = null,
+            classDndEnabled = { false },
             stats = dashboard.stats,
             card = card,
             bulletins = bulletinItems,
@@ -176,10 +177,26 @@ internal fun rememberAppHome(
         )
     }
 
+    val scheduleNow = rememberUpdatedState(dashboard.schedule)
+    val mealHintNow = rememberUpdatedState(dashboard.mealHint)
+    val loggedInNow = rememberUpdatedState(isLoggedIn)
     val navigateNow = rememberUpdatedState(onNavigate)
     val onBarNow = rememberUpdatedState(onBar)
 
-    val host = remember(mobile) { object : HomeHost by mobile {
+    val host = remember(mobile, context, demo) { object : HomeHost by mobile {
+        override val nextUp: HomeNextUp?
+            get() {
+                val schedule = scheduleNow.value
+                val next = schedule.next ?: HomeHero.mobilePlaceholder(loggedInNow.value, schedule.loaded, schedule.missing)
+                // 上课勿扰开着时大卡上画个小月亮；只标真有时刻的日程，登录、加载等占位不标
+                return if (demo == null && next.startAt != null && AutoDndScheduler.isEnabled(context)) next.copy(quiet = true) else next
+            }
+
+        // 饭点推荐优先于空堂建议，只在头部小行空着时出
+        override val hint: String? get() = mealHintNow.value ?: scheduleNow.value.freeGap
+
+        override val exam: HomeExam? get() = if (loggedInNow.value) mobile.exam else null
+
         // 「查看详情」走站内公告详情页：ROM 支持金标联盟一镜到底时由 KitOneTake 换成独立 Activity，
         // 否则压 AppRoute.NoticeDetail，走同一条 Compose 放大转场（BulletinNoticePanel 已登记起点）。
         override fun onBulletinDetail(bulletin: Bulletin, source: SeamlessCardSource?) =

@@ -33,7 +33,7 @@ class AndroidTermReportEnv(context: Context) : TermReportEnv {
     override fun reportsDir(account: String?): File = File(context.filesDir, "term_reports${AccountContext.suffixFor(account)}")
 
     override suspend fun customCourseCount(account: String?, termCode: String): Int =
-        AppDatabase.getInstance(context).customCourseDao().getByTerm(account.orEmpty(), termCode).size
+        AppDatabase.getInstance(context).customCourseDao().countByTerm(account.orEmpty(), termCode)
 
     override fun fitness(account: String?): HomeStat? = HomeStats.pushed(context, AppRoute.Fitness, account)
 

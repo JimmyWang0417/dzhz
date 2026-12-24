@@ -5,7 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.foundation.combinedClickable
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -105,6 +105,7 @@ fun OfficialServicesDirectoryScreen(
     onWarmUpFailure: (Exception) -> Unit = {},
     parseUrl: (String) -> OfficialServiceUrl? = ::parseOfficialServiceUrl,
     resolveOffCampus: (suspend () -> Boolean?)? = null,
+    topBarActions: (@Composable () -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.OfficialServices, onBack) } }
@@ -283,6 +284,7 @@ fun OfficialServicesDirectoryScreen(
             title = "官方服务",
             onBack = onBack,
             scrollBehavior = scrollBehavior,
+            actions = topBarActions?.let { block -> { block() } },
         ) { page ->
             val glassTop = page.top
             // 两个 Overlay 都放在这一层 Box 里
@@ -495,7 +497,7 @@ private fun ServiceTile(s: OfficialServiceEntry, modifier: Modifier, onClick: ()
     Column(
         modifier
             .clip(RoundedCornerShape(14.dp))
-            .combinedClickable(onClickLabel = if (s.needsRefresh) "服务详情" else "打开",
+            .appCombinedClickable(onClickLabel = if (s.needsRefresh) "服务详情" else "打开",
                 onLongClickLabel = "服务详情", onLongClick = onLongClick, onClick = onClick)
             .padding(horizontal = 2.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

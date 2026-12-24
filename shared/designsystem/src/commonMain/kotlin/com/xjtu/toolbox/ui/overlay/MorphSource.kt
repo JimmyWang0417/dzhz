@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.ui.overlay
 
+import androidx.compose.foundation.interaction.HoverInteraction
+import com.xjtu.toolbox.ui.components.pressScaleSpec
+import com.xjtu.toolbox.ui.components.PressTiming
+import com.xjtu.toolbox.ui.input.LocalInputProfile
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -269,7 +273,7 @@ fun rememberMorphSource(
         // 和 pressScale 一样的按压手感，只是值要交给接手方，所以自己持有
         animateFloatAsState(
             if (pressed) pressedScale else 1f,
-            if (pressed) tween(200) else tween(360),
+            pressScaleSpec(pressed, LocalInputProfile.current.isPointer),
             label = "morphSourcePress",
         )
     }
@@ -286,24 +290,33 @@ fun rememberMorphSource(
 @Composable
 private fun rememberPressHighlight(interaction: MutableInteractionSource): State<Float> {
     val level = remember(interaction) { Animatable(0f) }
-    LaunchedEffect(interaction) {
+    val pointer = LocalInputProfile.current.isPointer
+    LaunchedEffect(interaction, pointer) {
         var active = 0
+        var hovering = 0
+        val inMs = if (pointer) PressTiming.POINTER_IN_MS else PressTiming.TOUCH_IN_MS
+        val outMs = if (pointer) PressTiming.POINTER_OUT_MS else PressTiming.TOUCH_OUT_MS
         var running: Job? = null
         coroutineScope {
             interaction.interactions.collect { event ->
                 when (event) {
                     is PressInteraction.Press -> active++
                     is PressInteraction.Release, is PressInteraction.Cancel -> active = (active - 1).coerceAtLeast(0)
+                    is HoverInteraction.Enter -> if (pointer) hovering++ else return@collect
+                    is HoverInteraction.Exit -> if (pointer) hovering = (hovering - 1).coerceAtLeast(0) else return@collect
                     else -> return@collect
                 }
                 val down = active > 0
+                // 悬停时停在一半深，按下再加深；触屏档恒为 0
+                val rest = if (hovering > 0) 0.5f else 0f
+                val pressEvent = event is PressInteraction
                 running?.cancel()
                 running = launch {
                     if (down) {
-                        level.animateTo(1f, tween(PressHighlightInMs, easing = LinearOutSlowInEasing))
+                        level.animateTo(1f, tween(inMs, easing = LinearOutSlowInEasing))
                     } else {
-                        if (level.value < 0.5f) level.animateTo(0.5f, tween(90))
-                        level.animateTo(0f, tween(PressHighlightOutMs, easing = FastOutSlowInEasing))
+                        if (pressEvent && level.value < 0.5f) level.animateTo(0.5f, tween(90))
+                        level.animateTo(rest, tween(outMs, easing = FastOutSlowInEasing))
                     }
                 }
             }
@@ -629,7 +642,5 @@ internal fun morphSmoothStep(t: Float): Float {
     return x * x * (3f - 2f * x)
 }
 
-// 按压压暗：和全局按压反馈（ui.components.SlowPressIndication）同一条节奏、同一个深度
-private const val PressHighlightInMs = 220
-private const val PressHighlightOutMs = 460
+// 按压压暗：和全局按压反馈（ui.components.SlowPressIndication）同一个深度，节奏见 PressTiming
 private const val PressHighlightAlpha = 0.08f

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,7 +59,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 /**
@@ -139,14 +140,16 @@ fun HomeClassicScreen(
     // 有宿主给的按钮才有折叠顶栏（桌面、Web 的壳有自己的顶栏）
     val collapsible = topActions != null
     val masthead = HomeCard.GREETING in honored
-    val collapse = rememberMastheadCollapse(scroll, masthead)
+    val collapse = rememberCollapseProgress(scroll)
+    val refraction = remember(com.xjtu.toolbox.home.HomeLayoutRevision.current) { HomeLayoutStore().liquidRefraction }
+    val head = rememberHomeHead(host, scroll, refraction = refraction)
     // 顶栏的模糊带采这一页自己的滚动层：顶栏本身在壳的采样层里，采壳的层会采到自己
     val pageBackdrop = rememberCouiPageBackdrop()
     com.xjtu.toolbox.ui.glass.SampleForGlassBar(pageBackdrop.takeIf { topActions != null }, com.xjtu.toolbox.ui.components.LocalPageVisible.current.value)
     // 模糊带两种导航风格都画：首页顶栏是页面自己的，跟底栏用不用玻璃无关
     val glass = collapsible
 
-    Box(modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize().then(head.stage.rootModifier)) {
         // 壁纸和滚动内容一起录进顶栏的采样层，模糊带里也有壁纸
         Box(Modifier.matchParentSize().then(if (glass) (pageBackdrop?.recordInto(Modifier) ?: Modifier) else Modifier)) {
         HomeWallpaper(
@@ -155,18 +158,25 @@ fun HomeClassicScreen(
             blur = wallpaperBlur,
             opacity = remember(HomeLayoutRevision.current, com.xjtu.toolbox.home.HomeLayoutRevision.current) { HomeLayoutStore().backgroundOpacity },
         )
+        HeadPicture(head)
         // 下拉刷新（#950）：圈出在顶栏下面
-        HomePullRefresh(host, contentTopPadding + if (topActions != null) BAR_HEIGHT else 0.dp) {
+        HomePullRefresh(host, head, contentTopPadding, if (topActions != null) BAR_HEIGHT else 0.dp) {
         Column(
             Modifier
                 .fillMaxSize()
                 .then(if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier)
                 .overScrollVertical()
-                .verticalScroll(scroll)
+                .verticalScroll(scroll),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(contentTopPadding))
-            HomeMastheadSection(host, honored, masthead, collapsible, collapse)
-            HomeFrontSection(host, honored, masthead, quick = quick?.let { { it(40.dp, null) } })
+            HeadSection(host, head, contentTopPadding, hasBar = collapsible, contentMaxWidth = WIDE_CONTENT_MAX_WIDTH)
+            Column(Modifier.widthIn(max = WIDE_CONTENT_MAX_WIDTH).fillMaxWidth()) {
+            // 常用功能独立成一张白卡，和下面的分类卡同一套纸面
+            if (quick != null) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = SECTION_GAP).editorialPaper()) {
+                    Box(Modifier.padding(horizontal = 8.dp, vertical = 10.dp)) { quick(40.dp, null) }
+                }
+            }
 
             if (HomeCard.SERVICE_GRID in honored && groups.isNotEmpty()) {
                 Spacer(Modifier.height(20.dp))
@@ -205,6 +215,7 @@ fun HomeClassicScreen(
                 GapNote(note)
             }
             Spacer(Modifier.height(SECTION_GAP + extraBottomPadding + 8.dp))
+            }
         }
         }
         if (topActions != null) HomeSearchLayer(searching, contentTopPadding + BAR_HEIGHT, searchContent)
@@ -213,17 +224,19 @@ fun HomeClassicScreen(
             val scope = rememberCoroutineScope()
             // 两套首页共用同一份顶栏（见 HomeTopBar）；经典版没有编辑态，只递宿主那排按钮。
             HomeTopBar(
-                progress = collapse.progress,
+                progress = collapse,
                 topInset = contentTopPadding,
                 pageBackdrop = if (glass) pageBackdrop else null,
                 onTapCollapsed = { scope.launch { scroll.animateScrollTo(0) } },
                 actions = topActions,
                 searchContent = topBarSearch,
                 searching = searching,
-                alignWithGreeting = masthead,
+                greeting = if (masthead) { { HomeGreeting(host, head.look, touchable = false, lineEnd = GREETING_END - 20.dp) } } else null,
                 refreshing = host.pullRefreshing,
+                onRefresh = host::onPullRefresh.takeIf { host.canPullRefresh },
             )
         }
+        HomeHeadAppearance(host, head)
     }
 }
 
@@ -398,7 +411,7 @@ private fun Modifier.opensRow(
         .instantPress(press)
         .clickable(
             interactionSource = press,
-            indication = SinkFeedback(),
+            indication = appSinkFeedback(),
             onClick = {
                 openWhilePressed {
                     // 先登记 Compose 起点：KIT 走独立 Activity 时会被 KitOneTake 清掉，回落时正好用它做放大转场。

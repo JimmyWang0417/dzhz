@@ -18,6 +18,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalWindowInfo
 import com.xjtu.toolbox.game.GameIds
 import com.xjtu.toolbox.game.GameStore
+import com.xjtu.toolbox.game.merge.clearMergeGameBestScore
 import com.xjtu.toolbox.ui.components.BackButton
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import kotlinx.browser.localStorage
@@ -85,6 +86,7 @@ internal const val MERGE_GAME_PAGE: String = "games/merge/index.html"
 
 /** 游戏页自己那份最高分的 localStorage 键。 */
 internal const val MERGE_GAME_HIGHSCORE_KEY: String = "merge-xjtu-highscore"
+internal const val MERGE_GAME_RESET_KEY: String = "merge-xjtu-highscore-reset"
 
 /** 把 App 侧那份最高分与游戏页那份对齐。 */
 internal object MergeGameScoreBridge {
@@ -93,11 +95,16 @@ internal object MergeGameScoreBridge {
     fun pageBest(): Int = localStorage.getItem(MERGE_GAME_HIGHSCORE_KEY)?.trim()?.toIntOrNull() ?: 0
 
     fun mirrorAppBestToPage() {
+        if (localStorage.getItem(MERGE_GAME_RESET_KEY) != null) collectPageBestIntoApp()
         val app = GameStore.bestScore(GameIds.MERGE)
         if (app > pageBest()) localStorage.setItem(MERGE_GAME_HIGHSCORE_KEY, app.toString())
     }
 
     fun collectPageBestIntoApp() {
+        if (localStorage.getItem(MERGE_GAME_RESET_KEY) != null) {
+            clearMergeGameBestScore()
+            localStorage.removeItem(MERGE_GAME_RESET_KEY)
+        }
         val page = pageBest()
         if (page > 0) GameStore.submitScore(GameIds.MERGE, page)
     }

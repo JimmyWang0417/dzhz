@@ -4,13 +4,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import com.xjtu.toolbox.ui.glass.coui.MobileBarRenderer
 import com.xjtu.toolbox.ui.glass.coui.MobileGlassNavigation
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 
 /**
- * 页面内容的采样源。Android 由 COUI 的 `CouiBackdrop` 实现（GraphicsLayer 录制 + 逐帧重绘），
- * Skia 使用 LayerBackdrop。没有采样后端时 [rememberCouiGlassBarBackdrop] 返回 null。
+ * 页面内容的采样源，由 COUI 的 `CouiBackdrop` 实现（GraphicsLayer 录制 + 逐帧重绘）。画不出玻璃时 [rememberCouiGlassBarBackdrop] 返回 null。
  */
 interface CouiGlassBarBackdrop {
     /** 把采样层挂到页面内容节点上。同一子树只能挂一次。 */
@@ -52,18 +52,14 @@ fun SampleForGlassBar(page: CouiPageBackdrop?, active: Boolean = true) {
 }
 
 /**
- * 当前平台是否有玻璃底栏绘制后端。
- *
- * AGSL 管线整包移植在 androidMain/coui：COUI-Kit 0.0.1-alpha10 的浮层材质、边缘光、内发光、
- * 轮廓光、阴影与焦散、融球、弹簧与跟手光，外加 `NavigationBar` 本体（三主体底栏）。
- * 页面采样层由 [rememberCouiGlassBarBackdrop] 挂在内容节点上，底栏按 `CouiFloatingSurface` 的
- * bounds 采样。鸿蒙使用 Skia 采样。没有后端时玻璃底栏不画（宿主应改走经典底栏，见 `glassNavStyle`）。
+ * 这台设备画不画得出玻璃底栏和玻璃顶栏。安卓恒为 true（15 以下是简化材质），
+ * 桌面、网页看有没有显卡加速。为 false 时宿主走经典底栏（见 `glassNavStyle`）、顶栏是实底。
  */
 val couiGlassBarSupported: Boolean get() = couiGlassBarPlatformSupported()
 
 expect fun couiGlassBarPlatformSupported(): Boolean
 
-/** 页面背后的采样源；没有绘制后端的平台返回 null。 */
+/** 页面背后的采样源；画不出玻璃时返回 null。 */
 @Composable
 fun rememberCouiGlassBarBackdrop(): CouiGlassBarBackdrop? {
     if (!couiGlassBarSupported) return null
@@ -71,10 +67,13 @@ fun rememberCouiGlassBarBackdrop(): CouiGlassBarBackdrop? {
     return remember(shell) { shell.createBarBackdrop() }
 }
 
-/** 两端只提供材质和原生触摸反馈。标签绑定、布局和附件动画由共享底栏负责。
+/**
+ * 共享玻璃底栏入口：渲染器只提供材质表面和触摸反馈，标签绑定、布局与药丸滑移由共享底栏负责。
+ *
  * @param tabs 底栏各格
+ * @param maxWidth 胶囊最多多宽，居中
+ * @param capsuleModifier 挂在胶囊本体上（不含四周的边距），用来报告它的位置
  * @param selectedIndex 选中格序号，-1 = 一格都不高亮（移植时放宽的宿主接缝，原厂不允许 -1）
- * @param accessory 胶囊右边的圆形附件，见 [GlassBarAccessory]
  */
 @Composable
 fun CouiGlassBottomBar(
@@ -83,18 +82,23 @@ fun CouiGlassBottomBar(
     selectedIndex: Int,
     onTabSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    accessory: (@Composable () -> Unit)? = null,
+    maxWidth: Dp = Dp.Infinity,
+    capsuleModifier: Modifier = Modifier,
 ) {
     val renderer = backdrop as? MobileBarRenderer ?: return
     val dark = LocalIsDarkTheme.current
-    val orb = remember { GlassBarAccessory() }
-    renderer.Surface(orb, accessory != null, dark) { surface ->
+    renderer.Surface(dark) { surface ->
         MobileGlassNavigation(
-            modifier, surface.insets, tabs.size, selectedIndex, dark, orb, accessory,
+            modifier = modifier,
+            insets = surface.insets,
+            itemCount = tabs.size,
+            selectedIndex = selectedIndex,
+            dark = dark,
             itemContent = { index, selected -> tabs[index].content(this, selected) },
             onSelection = onTabSelected,
+            menuMaxWidth = maxWidth,
+            capsuleModifier = capsuleModifier,
             rowSurface = surface.row,
-            recordedOrb = surface.recordedOrb,
             isCancelled = surface.isCancelled,
             feedback = surface.feedback,
             menu = surface.menu,

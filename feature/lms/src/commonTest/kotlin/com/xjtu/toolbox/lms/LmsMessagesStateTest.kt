@@ -18,7 +18,9 @@ class LmsMessagesStateTest {
     }
 
     /** 每一页的结果由测试手动放行，好排出交错的先后。 */
-    private class GatedSource : LmsSource {
+    private class GatedSource(
+        val messages: suspend (Int) -> List<LmsNotification> = { emptyList() },
+    ) : LmsSource {
         val orgGates = mutableMapOf<Int, MutableList<CompletableDeferred<List<LmsBulletin>>>>()
         fun gate(page: Int) = CompletableDeferred<List<LmsBulletin>>().also { orgGates.getOrPut(page) { mutableListOf() } += it }
 
@@ -26,7 +28,7 @@ class LmsMessagesStateTest {
         override suspend fun orgBulletins(page: Int): List<LmsBulletin> =
             orgGates[page]?.removeFirstOrNull()?.await() ?: emptyList()
         override suspend fun allCourseBulletins(page: Int): List<LmsBulletin> = emptyList()
-        override suspend fun notifications(offset: Int): List<LmsNotification> = emptyList()
+        override suspend fun notifications(offset: Int) = messages(offset)
 
         override suspend fun myCourses() = emptyList<LmsCourseSummary>()
         override suspend fun courseActivities(courseId: Int) = emptyList<LmsActivity>()
@@ -38,6 +40,52 @@ class LmsMessagesStateTest {
         override val supportsVideoQueue = false
         override suspend fun queueReplayVideos(courseName: String, activityTitle: String, activityId: Int, videos: List<LmsReplayVideo>) = 0
         override fun publicPathLabel() = ""
+    }
+
+    @Test
+    fun reminderEntryDoesNotAcknowledgeOtherGroupsOrNewMessages() = runTest {
+        val state = LmsMessagesState()
+        var writes = 0
+        val source = object : LmsSource by GatedSource() {
+            override suspend fun markNotificationsRead(): Boolean {
+                writes++
+                return true
+            }
+        }
+        state.notifications = listOf(LmsNotification(id = "1", unread = true), LmsNotification(id = "2", unread = true))
+        state.unreadNotifications = 2
+        state.acknowledgeList(source, fresh = true, fromReminder = true)
+        state.acknowledgeList(source, fresh = false, fromReminder = false)
+        assertEquals(0, writes)
+        assertEquals(2, state.unreadNotifications)
+        state.acknowledgeList(source, fresh = true, fromReminder = false)
+        assertEquals(1, writes)
+        assertEquals(0, state.unreadNotifications)
+    }
+
+    @Test
+    fun notificationResolvesByScopeWithoutMarkingRead() = runTest {
+        val state = LmsMessagesState()
+        val org = page(5, org = true).first()
+        val course = page(5, org = false).first()
+        state.courseBulletins = listOf(course)
+        state.unreadBulletins = setOf(-5, 5)
+        var calls = 0
+        val source = object : LmsSource by GatedSource() {
+            override suspend fun bulletinDetail(id: Int, courseId: Int): LmsBulletin {
+                calls++
+                return org
+            }
+            override suspend fun markBulletinRead(bulletin: LmsBulletin): Boolean = error("查询不能标已读")
+        }
+        val n = LmsNotification(bulletinId = 5)
+        assertEquals(course, state.resolveBulletin(source, n.copy(courseId = 7)))
+        assertEquals(0, calls)
+        assertEquals(org, state.resolveBulletin(source, n))
+        assertEquals(1, calls)
+        assertEquals(null, state.resolveBulletin(source, n.copy(courseId = 9)))
+        assertEquals(null, state.resolveBulletin(source, n.copy(bulletinId = 6)))
+        assertEquals(setOf(-5, 5), state.unreadBulletins)
     }
 
     private fun LmsMessagesState.assertNoDuplicateKeys() {
@@ -103,5 +151,59 @@ class LmsMessagesStateTest {
         first.complete(page(0, org = true))
         refresh.join()
         assertEquals(20, state.bulletins!!.size)
+    }
+
+    @Test
+    fun `整页消息重复时继续按服务端条数翻页，刷新后从头计数`() = runTest {
+        val size = LMS_MESSAGE_PAGE_SIZE
+        val first = List(size) { LmsNotification(id = "n$it") }
+        val last = LmsNotification(id = "last")
+        val offsets = mutableListOf<Int>()
+        val source = GatedSource { offset ->
+            offsets += offset
+            if (offset < 2 * size) first else listOf(last)
+        }
+        val state = LmsMessagesState()
+        state.refresh(source)
+        state.loadMore(source, MessagesTab.Notifications)
+        assertEquals(first, state.notifications)
+        assertEquals(2 * size, state.notificationOffset)
+        state.loadMore(source, MessagesTab.Notifications)
+        assertEquals(first + last, state.notifications)
+        assertEquals(true, state.notificationsEnd)
+        state.refresh(source)
+        state.loadMore(source, MessagesTab.Notifications)
+        assertEquals(2 * size, state.notificationOffset)
+        assertEquals(listOf(0, size, 2 * size, 0, size), offsets)
+    }
+
+    @Test
+    fun `刷新后旧消息翻页报错不污染新列表，失败重试不跳页`() = runTest {
+        val size = LMS_MESSAGE_PAGE_SIZE
+        val first = List(size) { LmsNotification(id = "n$it") }
+        val delayed = CompletableDeferred<List<LmsNotification>>()
+        val offsets = mutableListOf<Int>()
+        val source = GatedSource { offset ->
+            offsets += offset
+            when {
+                offset == 0 -> first
+                offsets.size == 2 -> delayed.await()
+                offsets.size == 4 -> error("临时失败")
+                else -> emptyList()
+            }
+        }
+        val state = LmsMessagesState()
+        state.refresh(source)
+        val oldPage = launch { state.loadMore(source, MessagesTab.Notifications) }
+        runCurrent()
+        state.refresh(source)
+        delayed.completeExceptionally(IllegalStateException("已过期"))
+        oldPage.join()
+        assertEquals(null, state.moreError)
+        state.loadMore(source, MessagesTab.Notifications)
+        assertEquals(true, state.moreError != null)
+        state.loadMore(source, MessagesTab.Notifications)
+        assertEquals(null, state.moreError)
+        assertEquals(listOf(0, size, 0, size, size), offsets)
     }
 }

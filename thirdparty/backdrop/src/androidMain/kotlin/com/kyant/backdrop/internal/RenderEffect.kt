@@ -10,7 +10,7 @@ import com.kyant.backdrop.RuntimeShader
 import com.kyant.backdrop.asAndroidRuntimeShader
 
 @RequiresApi(Build.VERSION_CODES.S)
-internal actual fun RenderEffect?.chain(other: RenderEffect): RenderEffect {
+actual fun RenderEffect?.chain(other: RenderEffect): RenderEffect {
     return if (this != null) {
         android.graphics.RenderEffect.createChainEffect(
             other.asAndroidRenderEffect(),
@@ -22,7 +22,7 @@ internal actual fun RenderEffect?.chain(other: RenderEffect): RenderEffect {
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-internal actual fun RuntimeShaderEffect(
+actual fun RuntimeShaderEffect(
     runtimeShader: RuntimeShader,
     uniformShaderName: String
 ): RenderEffect {
@@ -33,7 +33,7 @@ internal actual fun RuntimeShaderEffect(
 }
 
 @RequiresApi(Build.VERSION_CODES.S)
-internal actual fun ColorFilterEffect(
+actual fun ColorFilterEffect(
     renderEffect: RenderEffect?,
     colorFilter: ColorFilter
 ): RenderEffect {
@@ -48,3 +48,11 @@ internal actual fun ColorFilterEffect(
         ).asComposeRenderEffect()
     }
 }
+
+@RequiresApi(Build.VERSION_CODES.S)
+actual fun OverlayEffect(background: RenderEffect, foreground: RenderEffect): RenderEffect =
+    android.graphics.RenderEffect.createBlendModeEffect(
+        background.asAndroidRenderEffect(),
+        foreground.asAndroidRenderEffect(),
+        android.graphics.BlendMode.SRC_OVER,
+    ).asComposeRenderEffect()

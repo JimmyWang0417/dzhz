@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.ui.components
 
+import com.xjtu.toolbox.ui.glass.coui.CouiFloatingRenderer
+import com.xjtu.toolbox.ui.glass.coui.CouiSegmentedControlDefaults
+import com.xjtu.toolbox.ui.glass.coui.LocalCouiToolbarBackdrop
+import com.xjtu.toolbox.ui.glass.coui.SegmentedControl
+import com.xjtu.toolbox.ui.glass.coui.couiEffectsSupported
+import com.xjtu.toolbox.ui.skin.LocalSkinTone
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,11 +38,11 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 页面级分段选择器：COUI 的胶囊分段控件（Android 上是 COUI `SegmentedControl` 的移植）。
+ * 页面级分段选择器：COUI 的胶囊分段控件（COUI `SegmentedControl` 的移植）。
  *
  * 外观是「一枚圆角轨道 + 底下白色滑块」：滑块跟着选中项滑、拖过新项就切，宽度按标签自然宽度分配、
  * 放不下时截断长标签；`compact` 用 32dp / 2dp 的紧凑预设（原版 `small`）。
- * 其它平台没有 AGSL，退回同样式样的普通绘制版本。
+ * 画不了玻璃的设备退回同样式样的普通绘制版本。
  *
  * [embedded]：已经放在卡片里时用，左右少让一点、上下留白（见下面的边距注释）。
  */
@@ -62,7 +68,7 @@ fun AppSegmentedTabs(
         else -> 16.dp
     }
     val vertical = if (embedded) 10.dp else 0.dp
-    PlatformSegmentedTabs(
+    GlassSegmentedTabs(
         labels = tabs,
         selectedIndex = selectedTabIndex.coerceIn(0, tabs.lastIndex),
         onSelected = onTabSelected,
@@ -72,19 +78,43 @@ fun AppSegmentedTabs(
     )
 }
 
+/**
+ * COUI 原版分段选择器：顶栏里采顶栏那层表面（透明模糊），
+ * 卡片 / 弹层里没有采样源时走 COUI 的普通填色外观；renderer 建不起来也退回普通填色。
+ */
 @Composable
-internal expect fun PlatformSegmentedTabs(
+private fun GlassSegmentedTabs(
     labels: List<String>,
     selectedIndex: Int,
     onSelected: (Int) -> Unit,
     modifier: Modifier,
     small: Boolean,
     reselectable: Boolean,
-)
+) {
+    if (!couiEffectsSupported) return SegmentedTabsFallback(labels, selectedIndex, onSelected, modifier, small, reselectable)
+    val toolbar = LocalCouiToolbarBackdrop.current
+    val tone = LocalSkinTone.current
+    val renderer = remember(toolbar) {
+        if (toolbar == null) null else runCatching { CouiFloatingRenderer.standalone() }.getOrNull()
+    }
+    SegmentedControl(
+        modifier = modifier,
+        labels = labels,
+        selectedIndex = selectedIndex,
+        onSelected = onSelected,
+        backdrop = if (renderer != null) toolbar else null,
+        dark = LocalIsDarkTheme.current,
+        small = small,
+        reselectable = reselectable,
+        renderer = renderer,
+        containerColor = tone?.ink?.copy(alpha = if (tone.dark) 0.12f else 0.08f) ?: CouiSegmentedControlDefaults.containerColor(LocalIsDarkTheme.current),
+        indicatorColor = tone?.let { if (it.dark) it.accent.copy(alpha = 0.34f) else it.card } ?: CouiSegmentedControlDefaults.indicatorColor(LocalIsDarkTheme.current),
+    )
+}
 
-/** 非 Android 端的同款样式：普通填色轨道 + 白色滑块，点击切换。 */
+/** 同款样式：普通填色轨道 + 白色滑块，点击切换。 */
 @Composable
-internal fun SegmentedTabsFallback(
+private fun SegmentedTabsFallback(
     labels: List<String>,
     selectedIndex: Int,
     onSelected: (Int) -> Unit,
@@ -96,8 +126,9 @@ internal fun SegmentedTabsFallback(
     val dark = LocalIsDarkTheme.current
     val height = if (small) 32.dp else 40.dp
     val inset = if (small) 2.dp else 4.dp
-    val track = if (dark) Color.White.copy(alpha = .12f) else Color.Black.copy(alpha = .06f)
-    val thumb = if (dark) Color.White.copy(alpha = .2f) else Color.White.copy(alpha = .72f)
+    val tone = LocalSkinTone.current
+    val track = if (tone != null) tone.ink.copy(alpha = if (dark) .12f else .08f) else if (dark) Color.White.copy(alpha = .12f) else Color.Black.copy(alpha = .06f)
+    val thumb = if (tone != null) { if (dark) tone.accent.copy(alpha = .34f) else tone.card } else if (dark) Color.White.copy(alpha = .2f) else Color.White.copy(alpha = .72f)
     val shape = RoundedCornerShape(percent = 50)
     val progress by animateFloatAsState(
         selectedIndex.toFloat(),

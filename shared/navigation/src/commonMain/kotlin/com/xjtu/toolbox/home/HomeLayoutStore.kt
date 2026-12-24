@@ -52,16 +52,20 @@ object HomeLayoutDefaults {
         accountType: AccountType,
         quickRoutes: List<AppRoute> = emptyList(),
         extra: List<AppService> = emptyList(),
+        openableRouteIds: Set<String>? = null,
     ): HomeLayout {
         val groups = mutableListOf<HomeGroup>()
 
         val quick = pack(
             groupId = QUICK_GROUP,
-            items = quickRoutes.distinctBy { it.id }.map { DefaultSlot(it.id, 1, 1) },
+            items = quickRoutes.distinctBy { it.id }
+                .filter { openableRouteIds == null || it.id in openableRouteIds }
+                .map { DefaultSlot(it.id, 1, 1) },
         )
         groups += HomeGroup(id = QUICK_GROUP, title = "常用功能", tiles = quick)
 
         AppServices.homeFor(accountType)
+            .filter { openableRouteIds == null || it.route.id in openableRouteIds }
             .groupBy { it.category }
             .forEach { (category, services) ->
                 val tiles = pack(
@@ -171,11 +175,12 @@ class HomeLayoutStore(
         accountType: AccountType,
         quickRoutes: List<AppRoute> = emptyList(),
         extra: List<AppService> = emptyList(),
+        openableRouteIds: Set<String>? = null,
     ): HomeLayout {
         val stored = saved
         return (
             stored?.let { withPluginGroup(withEveryService(it, accountType), extra) }
-                ?: HomeLayoutDefaults.of(accountType, quickRoutes, extra)
+                ?: HomeLayoutDefaults.of(accountType, quickRoutes, extra, openableRouteIds)
             ).compactGaps(grid)
     }
 

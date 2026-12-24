@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.jiaocai1
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.platform.BackHandler
@@ -70,7 +72,7 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -79,7 +81,6 @@ import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
@@ -360,7 +361,7 @@ private fun ImportPdfChip(onClick: () -> Unit) {
             )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
+                indication = appSinkFeedback(),
                 onClick = onClick,
             )
             .padding(horizontal = 10.dp, vertical = 5.dp),
@@ -403,9 +404,10 @@ private fun ShelfCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(CardDefaults.CornerRadius))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
+                indication = appSinkFeedback(),
                 onClick = { cover.open(AppRoute.Jiaocai1Reader(row.ssno, row.title), fallback = onOpen) },
             ),
         cornerRadius = 18.dp,
@@ -467,7 +469,7 @@ private fun ShelfCard(
                     .clip(CircleShape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
-                        indication = SinkFeedback(),
+                        indication = appSinkFeedback(),
                         onClick = onRemove,
                     ),
                 contentAlignment = Alignment.Center,
@@ -560,7 +562,7 @@ private fun SearchTab(
                             )
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
-                                indication = SinkFeedback(),
+                                indication = appSinkFeedback(),
                                 onClickLabel = "回到分类树里这一层",
                                 onClick = onBrowseCls,
                             )
@@ -676,9 +678,10 @@ private fun Jiaocai1BookCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(CardDefaults.CornerRadius))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
+                indication = appSinkFeedback(),
                 onClick = { cover.open(AppRoute.Jiaocai1Reader(book.ssno, book.title), fallback = onClick) },
             ),
         cornerRadius = 18.dp,
@@ -909,7 +912,7 @@ private fun CategoryBrowseAllRow(
             .fillMaxWidth()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
+                indication = appSinkFeedback(),
                 onClick = onClick,
             )
             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -950,7 +953,7 @@ private fun CategoryRow(
             .fillMaxWidth()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
+                indication = appSinkFeedback(),
                 onClick = onClick,
             )
             .padding(horizontal = 14.dp, vertical = 12.dp),

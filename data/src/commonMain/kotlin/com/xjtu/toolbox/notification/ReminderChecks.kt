@@ -85,9 +85,9 @@ class ReminderChecks(
                 if (current() && host.deliver(batch.message)) state.markSeen(kind, batch.ids)
             }
         }
-        if (messagesOn) {
+        val notifications = if (messagesOn) {
             // 学堂消息失败不影响后续的作业采集，取消和切号仍中止本轮。
-            val notifications = try {
+            val recent = try {
                 reminder.recentNotifications(::current) { offset -> api.getNotifications(offset = offset) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -95,13 +95,16 @@ class ReminderChecks(
                 emptyList()
             }
             if (!current()) return
-            reminder.messageBatches(notifications, state.seen(ReminderKind.LMS_MESSAGE).toSet(), dueOn)
+            reminder.messageBatches(recent, state.seen(ReminderKind.LMS_MESSAGE).toSet(), dueOn)
                 .forEach { deliver(ReminderKind.LMS_MESSAGE, it) }
+            recent
+        } else {
+            emptyList()
         }
         if (!dueOn || !current()) return
         val due = LmsDueCollector.collect(api, account.orEmpty(), { write ->
             host.publishIfCurrent { if (current()) write() }
-        }, ::current)
+        }, notifications, ::current)
         // 请求期间切过账号（含切走又切回）：这批作业属于别的账号，不弹也不记游标
         if (!current()) return
         reminder.dueBatch(due, state.seen(ReminderKind.LMS).toSet())?.let { deliver(ReminderKind.LMS, it) }

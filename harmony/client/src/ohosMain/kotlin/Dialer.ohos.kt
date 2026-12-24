@@ -3,7 +3,7 @@ package com.xjtu.toolbox.platform
 import com.xjtu.toolbox.harmony.Host
 import com.xjtu.toolbox.harmony.HostError
 
-internal suspend fun openSkikoDialer(number: String): DialResult = try {
+internal actual suspend fun openSkikoDialer(number: String): DialResult? = try {
     val digits = number.trim().replace(" ", "").replace("-", "")
     when (Host.call("deviceDial", digits)) {
         "ok" -> DialResult.OPENED

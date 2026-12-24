@@ -30,11 +30,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.decodeImage
 import com.xjtu.toolbox.platform.decodeImageSize
 import com.xjtu.toolbox.schedule.CourseColors
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.ui.skin.AppSkins
+import com.xjtu.toolbox.ui.skin.SkinHeroPicture
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.util.singletonState
 import kotlin.io.encoding.Base64
@@ -73,6 +76,8 @@ data class HeroAppearance(
     val imageBlur: Int = 0,
     /** 自定义背景的亮度（百分比，20..100）；100 = 原图。 */
     val imageBrightness: Int = 100,
+    /** 用主题自带的那张头图；为 true 时上面几项都先放着不用，换掉主题头图时再接着用。 */
+    val skin: Boolean = false,
 ) {
     /** 挑过的纯色；null = 没挑过 ⇒ 纯色模式跟随主题色。 */
     val pickedSolidColor: Color? get() = CourseColors.parseHex(colorHex)
@@ -94,9 +99,13 @@ data class HeroAppearance(
         if (background == "solid" && solidColorOn(primary).luminance() > SOLID_BLACK_TEXT_MIN_LUMINANCE) Color.Black
         else Color.White
 
-    /** 设置页那一行右侧的摘要：只报样式名（液体 / 森林 / 像素 / 纯色 / 自定义）。 */
+    /** 当前样式：[background]，或主题自带的 `skin`。 */
+    val style: String get() = if (skin) "skin" else background
+
+    /** 设置页那一行右侧的摘要：只报样式名（主题自带 / 液体 / 森林 / 像素 / 纯色 / 自定义）。 */
     val summary: String
-        get() = when (background) {
+        get() = when (style) {
+            "skin" -> "主题自带"
             "solid" -> "纯色"
             "forest" -> "森林"
             "pixel" -> "像素"
@@ -105,6 +114,8 @@ data class HeroAppearance(
         }
 
     fun save(store: SettingsStore, dark: Boolean) {
+        // 自己挑了头图，主题自带的那张就让开
+        store.skinHero = skin
         store.heroBackground = background
         store.heroPalette = palette
         store.setHeroColorHex(dark, colorHex)
@@ -139,6 +150,7 @@ data class HeroAppearance(
             imageData = store.heroImageData,
             imageBlur = store.heroImageBlur,
             imageBrightness = store.heroImageBrightness,
+            skin = store.skinHero && AppSkins.current?.hero != null,
         )
     }
 }
@@ -252,14 +264,18 @@ fun HeroAppearanceDialog(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text("样式", style = MiuixTheme.textStyles.body2)
-                    val styles = HeroAppearance.styles
+                    val skinHero = AppSkins.current?.hero
+                    val styles = listOfNotNull(("skin" to "主题自带").takeIf { skinHero != null }) + HeroAppearance.styles
                     AppSegmentedTabs(
                         tabs = styles.map { it.second },
-                        selectedTabIndex = styles.indexOfFirst { it.first == draft.background }.coerceAtLeast(0),
-                        onTabSelected = { draft = draft.copy(background = styles[it].first) },
+                        selectedTabIndex = styles.indexOfFirst { it.first == draft.style }.coerceAtLeast(0),
+                        onTabSelected = { draft = if (styles[it].first == "skin") draft.copy(skin = true) else draft.copy(background = styles[it].first, skin = false) },
                         compact = true,
                     )
-                    Box(Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(20.dp))) {
+                    if (draft.skin && skinHero != null) {
+                        val floor = with(LocalDensity.current) { 104.dp.toPx() }
+                        SkinHeroPicture(skinHero, dark, cardTop = { floor }, Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(20.dp)))
+                    } else Box(Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(20.dp))) {
                         when (draft.background) {
                             "solid" -> Box(Modifier.matchParentSize().background(draft.solidColorOn(MiuixTheme.colorScheme.primary)))
                             "forest" -> {
@@ -302,7 +318,7 @@ fun HeroAppearanceDialog(
                             )
                         }
                     }
-                    if (draft.background == "custom") {
+                    if (draft.style == "custom") {
                         Text("自定义图片", style = MiuixTheme.textStyles.body2)
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -353,19 +369,19 @@ fun HeroAppearanceDialog(
                             }
                         }
                     }
-                    if (draft.background == "liquid" || draft.background == "solid") {
+                    if (draft.style == "liquid" || draft.style == "solid") {
                         Text(
                             if (dark) "颜色 · 深色模式" else "颜色 · 浅色模式",
                             style = MiuixTheme.textStyles.body2,
                         )
                     }
-                    if (draft.background == "liquid") {
+                    if (draft.style == "liquid") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             HeroAppearance.palettes.forEach { (key, label) -> AppFilterChip(selected = draft.palette == key, onClick = { draft = draft.copy(palette = key) }, label = label) }
                         }
                     }
                     // 纯色：默认就是主题色，「跟随主题色」可随时清回去；要别的色就拖取色器或直接填 Hex
-                    if (draft.background == "solid") {
+                    if (draft.style == "solid") {
                         AppFilterChip(
                             selected = draft.colorHex.isEmpty(),
                             onClick = { draft = draft.copy(colorHex = "") },
@@ -381,13 +397,13 @@ fun HeroAppearanceDialog(
                             onHex = { draft = draft.copy(colorHex = it) },
                         )
                     }
-                    if (draft.background == "liquid" && draft.palette == "custom") {
+                    if (draft.style == "liquid" && draft.palette == "custom") {
                         AppColorPicker(
                             color = CourseColors.parseHex(draft.colorHex) ?: Color(0xFF2F7CFF),
                             onColorChanged = { draft = draft.copy(colorHex = CourseColors.toHex(it)) },
                         )
                     }
-                    if (draft.background == "liquid") {
+                    if (draft.style == "liquid") {
                         Text("流动方式", style = MiuixTheme.textStyles.body2)
                         val motions = HeroAppearance.motions
                         AppSegmentedTabs(
@@ -416,7 +432,7 @@ fun HeroAppearanceDialog(
                     TextButton(
                         // 「跟随主题色」时 colorHex 是空串，那不是非法输入，不该把确定按钮卡住
                         text = "确定",
-                        enabled = (draft.background != "custom" || draft.imageData.isNotEmpty()) &&
+                        enabled = (draft.style != "custom" || draft.imageData.isNotEmpty()) &&
                             (draft.colorHex.isEmpty() || CourseColors.parseHex(draft.colorHex) != null),
                         onClick = { onApply(draft) },
                         modifier = Modifier.weight(1f),

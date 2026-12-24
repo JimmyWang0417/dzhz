@@ -29,7 +29,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import com.xjtu.toolbox.main.PidaiHideOrb
+import com.xjtu.toolbox.agent.PidaiHideOrb
 
 @Composable
 fun DirectVideoPlayerScreen(request: VideoPlayRequest, onBack: () -> Unit) {

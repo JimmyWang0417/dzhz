@@ -17,13 +17,19 @@ object BulletinApi {
     )
 
     suspend fun fetch(uaVersion: String): FetchResult? = withContext(Dispatchers.IO) {
-        val json = fetchFileNow(BulletinFileRequest.BULLETIN_FILE, uaVersion)
+        val json = fetchUrlNow(BulletinFileRequest.PRIMARY_BULLETIN_URL, uaVersion)
+            ?: fetchFileNow(BulletinFileRequest.BULLETIN_FILE, uaVersion)
         json?.let { raw -> BulletinRules.parseFeedOrNull(raw)?.let { FetchResult(it, raw) } }
     }
 
     /** announce 分支上的一个 JSON 文件；拿不到返回 null。 */
     suspend fun fetchFile(name: String, uaVersion: String): String? = withContext(Dispatchers.IO) {
         fetchFileNow(name, uaVersion)
+    }
+
+    private suspend fun fetchUrlNow(url: String, uaVersion: String): String? {
+        val file = BulletinFileRequest.forUrl(url, uaVersion) { message, error -> Log.w(TAG, message, error) }
+        return file.fetch { readBulletin(it) }?.json
     }
 
     private suspend fun fetchFileNow(name: String, uaVersion: String): String? {

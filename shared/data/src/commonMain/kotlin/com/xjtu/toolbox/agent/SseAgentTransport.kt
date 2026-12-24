@@ -2,6 +2,11 @@ package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.arr
+import com.xjtu.toolbox.util.intValue
+import com.xjtu.toolbox.util.isNull
+import com.xjtu.toolbox.util.isObject
+import com.xjtu.toolbox.util.longValue
 import com.xjtu.toolbox.util.obj
 import com.xjtu.toolbox.util.stringValue
 import java.util.concurrent.TimeUnit
@@ -15,6 +20,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -27,6 +36,12 @@ class SseAgentTransport : AgentTransport {
     /** 增量回调派发器：优先 `Dispatchers.Main.immediate`；没有 Main 时取属性就抛，所以包住并退回 [Dispatchers.Default]。 */
     private val callbackDispatcher: CoroutineDispatcher =
         runCatching { Dispatchers.Main.immediate }.getOrElse { Dispatchers.Default }
+
+    /** 流式累积一个 tool_call（OpenAI 把 id/name/arguments 分片下发，按 index 聚合）。 */
+    private class ToolCallAcc(var id: String = "", var name: String = "") {
+        val args = StringBuilder()
+        val arguments: String get() = args.toString()
+    }
 
     /**
      * 请求带了推理参数却被 400：非推理模型不认、组织没验证不给推理摘要，
@@ -44,12 +59,28 @@ class SseAgentTransport : AgentTransport {
         var body = reqBody
         var attempt = 0
         var downgrades = 0
+        val outerServerTools = currentCoroutineContext()[AgentServerToolListener]
+        val guardedServerTools = outerServerTools?.let { listener ->
+            AgentServerToolListener(
+                onCall = { name ->
+                    emitted = true
+                    listener.onCall(name)
+                },
+                onResult = { name, success, errMsg ->
+                    emitted = true
+                    listener.onResult(name, success, errMsg)
+                },
+            )
+        }
         while (true) {
             try {
-                return streamOnce(config, body,
-                    onDelta = { if (it.isNotEmpty()) emitted = true; onDelta(it) },
-                    onReasoningDelta = { if (it.isNotEmpty()) emitted = true; onReasoningDelta(it) },
-                )
+                val invoke: suspend () -> AgentStreamResult = {
+                    streamOnce(config, body,
+                        onDelta = { if (it.isNotEmpty()) emitted = true; onDelta(it) },
+                        onReasoningDelta = { if (it.isNotEmpty()) emitted = true; onReasoningDelta(it) },
+                    )
+                }
+                return if (guardedServerTools != null) withContext(guardedServerTools) { invoke() } else invoke()
             } catch (e: ReasoningRejected) {
                 // Responses：先只去掉 summary（组织未验证），还不行再整个去掉 reasoning；
                 // Chat：去掉 reasoning_effort 重试一次。推理参数去光了还 400 就是别的错，原样抛。
@@ -94,7 +125,11 @@ class SseAgentTransport : AgentTransport {
     ): AgentStreamResult = withContext(Dispatchers.IO) {
         val responses = config.effectiveApiFormat == AgentConfig.API_RESPONSES
         val anthropic = config.effectiveApiFormat == AgentConfig.API_ANTHROPIC
-        val path = config.streamPath()
+        val path = when {
+            anthropic -> "/anthropic/v1/messages"
+            responses -> "/responses"
+            else -> "/chat/completions"
+        }
         val call = httpClient.newCall(
             Request.Builder()
                 .url("${config.effectiveBaseUrl}$path")
@@ -139,23 +174,229 @@ class SseAgentTransport : AgentTransport {
                     throw RuntimeException(agentHttpErrorText(resp.code, errMsg))
                 }
                 val source = resp.body?.source() ?: throw RuntimeException("LLM 响应为空")
-                val reader = AgentStreamReader(
-                    readLine = { source.readUtf8Line() },
-                    onDelta = { withContext(callbackDispatcher) { onDelta(it) } },
-                    onReasoningDelta = { withContext(callbackDispatcher) { onReasoningDelta(it) } },
-                )
-                try {
-                    reader.read(config.effectiveApiFormat)
-                } catch (e: AgentStreamReader.Interrupted) {
-                    throw java.io.IOException(e.message, e)
-                } catch (e: java.io.IOException) {
+                if (responses) return@withContext readResponses(source, onDelta, onReasoningDelta)
+                if (anthropic) return@withContext readAnthropic(source, onDelta, onReasoningDelta)
+                val contentSb = StringBuilder()
+                val reasoningSb = StringBuilder()
+                val toolMap = sortedMapOf<Int, ToolCallAcc>()
+                var finishReason = "stop"
+                var completed = false
+                var totalTokens: Long? = null
+
+                while (true) {
                     currentCoroutineContext().ensureActive()
-                    throw e
+                    val line = try {
+                        source.readUtf8Line()
+                    } catch (e: java.io.IOException) {
+                        currentCoroutineContext().ensureActive()
+                        throw e
+                    } ?: break
+                    if (!line.startsWith("data:")) continue
+                    val data = line.substring(5).trim()
+                    if (data == "[DONE]") { completed = true; break }
+                    val chunk = runCatching { AppJson.parseToJsonElement(data).jsonObject }.getOrNull() ?: continue
+                    // 中转站在 200 里下发的错误帧（限流、余额不足、模型不存在）：照原因报，不当成断流去静默重试
+                    providerError(chunk)?.let { throw RuntimeException("LLM 请求失败：$it") }
+                    chunk.get("usage")?.takeIf { !it.isNull && it.isObject }?.jsonObject
+                        ?.get("total_tokens")
+                        ?.takeIf { !it.isNull }?.longValue?.let { totalTokens = it }
+                    val choices = chunk.arr("choices") ?: continue
+                    if (choices.size == 0) continue
+                    val choice = choices[0].jsonObject
+                    choice.get("finish_reason")?.takeIf { !it.isNull }?.stringValue?.let { finishReason = it; completed = true }
+                    val delta = choice.obj("delta") ?: continue
+
+                    // DeepSeek 系放在 reasoning_content；部分中转站和新版 vLLM 放在 reasoning（#427）
+                    sequenceOf("reasoning_content", "reasoning")
+                        .mapNotNull { (delta.get(it) as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+                        .firstOrNull { it.isNotEmpty() }
+                        ?.let {
+                            reasoningSb.append(it)
+                            withContext(callbackDispatcher) { onReasoningDelta(it) }
+                        }
+                    delta.get("content")?.takeIf { !it.isNull }?.stringValue?.let { frag ->
+                        if (frag.isNotEmpty()) {
+                            contentSb.append(frag)
+                            withContext(callbackDispatcher) { onDelta(frag) }
+                        }
+                    }
+                    delta.get("tool_calls")?.takeIf { !it.isNull }?.jsonArray?.forEach { el ->
+                        val o = el.jsonObject
+                        val idx = o.get("index")?.takeIf { !it.isNull }?.intValue ?: 0
+                        val acc = toolMap.getOrPut(idx) { ToolCallAcc() }
+                        o.get("id")?.takeIf { !it.isNull }?.stringValue?.let { acc.id = it }
+                        o.obj("function")?.let { f ->
+                            f.get("name")?.takeIf { !it.isNull }?.stringValue?.let { acc.name = it }
+                            f.get("arguments")?.takeIf { !it.isNull }?.stringValue?.let { acc.args.append(it) }
+                        }
+                    }
                 }
+                if (!completed) throw java.io.IOException("连接中断，回复尚未完成，请重试")
+                return@withContext AgentStreamResult(
+                    contentSb.toString(),
+                    reasoningSb.toString(),
+                    toolMap.values.filter { it.name.isNotBlank() }
+                        .map { AgentToolCall(it.id, it.name, it.arguments) },
+                    finishReason,
+                    totalTokens
+                )
             }
         } finally {
             cancellationWatcher.cancel()
         }
+    }
+
+    /**
+     * Responses API 的流式事件（#427）。每行 `data:` 是一个带 `type` 的事件：
+     * - `response.output_text.delta`：正文增量；
+     * - `response.reasoning_summary_text.delta`：推理摘要增量（兼容端点的 `response.reasoning_text.delta` 也认），
+     *   换了一段摘要时补一个空行；
+     * - `response.output_item.added` / `.done`：`function_call` 条目的 call_id、name（done 里带完整 arguments）；
+     * - `response.function_call_arguments.delta` / `.done`：参数分片，按 output_index 聚合；
+     * - `response.completed` / `response.incomplete`：结束，带 usage 与终止原因；
+     * - `response.failed` / `error`：直接抛。
+     * 没等到结束事件就断了，和 Chat 路径一样抛 IOException，交给外层决定要不要重连。
+     */
+    private suspend fun readResponses(
+        source: okio.BufferedSource,
+        onDelta: suspend (String) -> Unit,
+        onReasoningDelta: suspend (String) -> Unit,
+    ): AgentStreamResult {
+        val contentSb = StringBuilder()
+        val reasoningSb = StringBuilder()
+        val calls = sortedMapOf<Int, ToolCallAcc>()
+        val indexOfItem = mutableMapOf<String, Int>()
+        var lastSummaryPart: String? = null
+        var finishReason = "stop"
+        var completed = false
+        var totalTokens: Long? = null
+
+        fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
+        fun indexOf(ev: JsonObject): Int? = ev.int("output_index") ?: indexOfItem[ev.stringField("item_id")]
+
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val line = try {
+                source.readUtf8Line()
+            } catch (e: java.io.IOException) {
+                currentCoroutineContext().ensureActive()
+                throw e
+            } ?: break
+            if (!line.startsWith("data:")) continue
+            val data = line.substring(5).trim()
+            if (data == "[DONE]") break
+            val ev = runCatching { AppJson.parseToJsonElement(data).jsonObject }.getOrNull() ?: continue
+            when (val type = ev.stringField("type")) {
+                "response.output_text.delta" -> {
+                    val frag = ev.stringField("delta")
+                    if (frag.isNotEmpty()) {
+                        contentSb.append(frag)
+                        withContext(callbackDispatcher) { onDelta(frag) }
+                    }
+                }
+                "response.reasoning_summary_text.delta", "response.reasoning_text.delta" -> {
+                    val frag = ev.stringField("delta")
+                    if (frag.isNotEmpty()) {
+                        val part = ev.stringField("item_id") + ":" + (ev.int("summary_index") ?: ev.int("content_index") ?: 0)
+                        val text = if (lastSummaryPart != null && part != lastSummaryPart && reasoningSb.isNotEmpty()) "\n\n$frag" else frag
+                        lastSummaryPart = part
+                        reasoningSb.append(text)
+                        withContext(callbackDispatcher) { onReasoningDelta(text) }
+                    }
+                }
+                "response.output_item.added", "response.output_item.done" -> {
+                    val item = ev.obj("item")
+                    if (item != null && item.stringField("type") == "function_call") {
+                        val idx = ev.int("output_index") ?: calls.size
+                        val acc = calls.getOrPut(idx) { ToolCallAcc() }
+                        item.stringField("call_id").takeIf { it.isNotBlank() }?.let { acc.id = it }
+                        item.stringField("name").takeIf { it.isNotBlank() }?.let { acc.name = it }
+                        item.stringField("id").takeIf { it.isNotBlank() }?.let { indexOfItem[it] = idx }
+                        if (type == "response.output_item.done") {
+                            item.stringField("arguments").takeIf { it.isNotEmpty() }?.let { acc.args.setLength(0); acc.args.append(it) }
+                        }
+                    }
+                }
+                "response.function_call_arguments.delta" -> {
+                    indexOf(ev)?.let { calls.getOrPut(it) { ToolCallAcc() }.args.append(ev.stringField("delta")) }
+                }
+                "response.function_call_arguments.done" -> {
+                    val idx = indexOf(ev)
+                    val args = ev.stringField("arguments")
+                    if (idx != null && args.isNotEmpty()) calls.getOrPut(idx) { ToolCallAcc() }.args.apply { setLength(0); append(args) }
+                }
+                "response.completed", "response.incomplete" -> {
+                    val r = ev.obj("response")
+                    (r?.obj("usage")?.get("total_tokens") as? JsonPrimitive)?.longOrNull?.let { totalTokens = it }
+                    finishReason = when {
+                        type == "response.incomplete" -> when (r?.obj("incomplete_details")?.stringField("reason")) {
+                            "content_filter" -> "content_filter"
+                            else -> "length"
+                        }
+                        calls.values.any { it.name.isNotBlank() } -> "tool_calls"
+                        else -> "stop"
+                    }
+                    completed = true
+                    break
+                }
+                "response.failed", "error" -> {
+                    val msg = ev.obj("response")?.obj("error")?.stringField("message")?.takeIf { it.isNotBlank() }
+                        ?: ev.stringField("message").takeIf { it.isNotBlank() }
+                        ?: ev.obj("error")?.stringField("message")?.takeIf { it.isNotBlank() }
+                        ?: "未知错误"
+                    throw RuntimeException("LLM 请求失败：$msg")
+                }
+            }
+        }
+        if (!completed) throw java.io.IOException("连接中断，回复尚未完成，请重试")
+        return AgentStreamResult(
+            contentSb.toString(),
+            reasoningSb.toString(),
+            calls.values.filter { it.name.isNotBlank() }
+                .map { AgentToolCall(it.id, it.name, it.arguments.ifBlank { "{}" }) },
+            finishReason,
+            totalTokens,
+        )
+    }
+
+    /** Anthropic Messages 的流式事件（#790），聚合见 [AnthropicStreamParser]。 */
+    private suspend fun readAnthropic(
+        source: okio.BufferedSource,
+        onDelta: suspend (String) -> Unit,
+        onReasoningDelta: suspend (String) -> Unit,
+    ): AgentStreamResult {
+        val parser = AnthropicStreamParser()
+        val serverTools = currentCoroutineContext()[AgentServerToolListener]
+        while (!parser.completed) {
+            currentCoroutineContext().ensureActive()
+            val line = try {
+                source.readUtf8Line()
+            } catch (e: java.io.IOException) {
+                currentCoroutineContext().ensureActive()
+                throw e
+            } ?: break
+            val delta = parser.feed(line) ?: continue
+            if (delta.text.isNotEmpty()) withContext(callbackDispatcher) { onDelta(delta.text) }
+            if (delta.reasoning.isNotEmpty()) withContext(callbackDispatcher) { onReasoningDelta(delta.reasoning) }
+            delta.serverToolStart?.let { name ->
+                serverTools?.let { listener -> withContext(callbackDispatcher) { listener.onCall(name) } }
+            }
+            delta.serverToolResult?.let { result ->
+                serverTools?.let { listener -> withContext(callbackDispatcher) { listener.onResult(result.name, result.success, result.errorMessage) } }
+            }
+        }
+        if (!parser.completed) throw java.io.IOException("连接中断，回复尚未完成，请重试")
+        return parser.result()
+    }
+
+    /** Chat 线流里的错误帧：`{"error":{"message":…,"code":…}}` 或 `{"error":"…"}`；不是错误帧返回 null。 */
+    private fun providerError(chunk: JsonObject): String? {
+        val error = chunk["error"]?.takeIf { !it.isNull } ?: return null
+        (error as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }?.let { return it }
+        val obj = error as? JsonObject ?: return "未知错误"
+        val message = obj["message"]?.takeIf { !it.isNull }?.stringValue?.takeIf { it.isNotBlank() }
+        val code = obj["code"]?.takeIf { !it.isNull }?.let { (it as? JsonPrimitive)?.content }?.takeIf { it.isNotBlank() }
+        return listOfNotNull(message, code?.let { "（$it）" }).joinToString("").ifBlank { "未知错误" }
     }
 
     companion object {

@@ -116,8 +116,12 @@ class OverlayHostState internal constructor(
     val size: IntSize
         get() = coordinates?.takeIf { it.isAttached }?.size ?: IntSize.Zero
 
-    /** 有交互中的层：挡住下面的页面。都不交互时触摸穿透到页面。 */
-    internal val blocking: Boolean
+    /**
+     * 有交互中的层：挡住下面的页面、页面退出无障碍树。都不交互时触摸穿透到页面。
+     * 画在根部覆盖层里的浮层（MorphSheet、MorphDialog、菜单）在交互期间为 true；
+     * 根部之外的其他浮条/miuiX 页面内抽屉不算在内。
+     */
+    val blocking: Boolean
         get() = entries.any { it.interactive }
 }
 

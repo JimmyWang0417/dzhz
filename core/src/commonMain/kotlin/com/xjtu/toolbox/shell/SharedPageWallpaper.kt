@@ -10,13 +10,15 @@ import com.xjtu.toolbox.ui.components.LocalLegacyWallpaperTouch
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.components.PageWallpaper
+import com.xjtu.toolbox.ui.skin.AppSkins
 
 @Composable
 fun rememberSharedPageWallpaper(): PageWallpaper? {
     val settings = remember { SettingsStore() }
     val systemAvailable = LocalSystemWallpaperAvailable.current
     val layout = remember { HomeLayoutStore() }
-    return remember(HomeLayoutRevision.current, CardLayoutRevision.current, systemAvailable) {
+    val skin = AppSkins.current?.wallpaper
+    val own = remember(HomeLayoutRevision.current, CardLayoutRevision.current, systemAvailable) {
         if (!settings.shareHomeWallpaper) return@remember null
         when (settings.homeBackground) {
             "image" -> settings.homeWallpaperImage.takeIf { it.isNotEmpty() }?.let {
@@ -26,6 +28,8 @@ fun rememberSharedPageWallpaper(): PageWallpaper? {
             else -> null
         }
     }
+    // 用户自己的壁纸没铺到这一页时，底下是主题的那张
+    return own ?: remember(skin) { skin?.let { PageWallpaper(image = "", blur = 0, skin = it) } }
 }
 
 /** [onBar]：这一页是底栏上的一格，和首页同在 0 层，不按 [wallpaperDepth] 退后。 */

@@ -30,7 +30,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import com.xjtu.toolbox.ui.components.TextLink
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 多选先保存在面板内，确认后只重新加载一次。搜索不受分类限制。来源入口在通知页顶栏右上角，当前来源写在副标题里。 */

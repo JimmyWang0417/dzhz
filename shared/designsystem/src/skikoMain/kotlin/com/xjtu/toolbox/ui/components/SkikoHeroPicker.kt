@@ -7,3 +7,5 @@ import com.xjtu.toolbox.platform.showBriefMessage
 @Composable
 actual fun rememberHeroImagePicker(onPicked: (ByteArray) -> Unit): () -> Unit =
     rememberFileRequest(::pickImageBytes, onPicked) { showBriefMessage(it.message ?: "无法读取所选图片") }
+
+internal expect suspend fun pickImageBytes(): ByteArray?

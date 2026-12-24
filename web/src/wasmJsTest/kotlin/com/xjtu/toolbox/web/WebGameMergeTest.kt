@@ -7,6 +7,7 @@ import kotlinx.browser.localStorage
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** 「合成西交大」在浏览器上真能跑的那两块本端自己的逻辑（屏见 `WebGameMerge.kt`）。 */
@@ -52,14 +53,17 @@ class WebGameMergeTest {
     private fun withCleanScoreKeys(body: () -> Unit) {
         val savedApp = localStorage.getItem(appBestKey)
         val savedPage = localStorage.getItem(MERGE_GAME_HIGHSCORE_KEY)
+        val savedReset = localStorage.getItem(MERGE_GAME_RESET_KEY)
         localStorage.removeItem(appBestKey)
         localStorage.removeItem(MERGE_GAME_HIGHSCORE_KEY)
+        localStorage.removeItem(MERGE_GAME_RESET_KEY)
         try {
             body()
         } finally {
             listOfNotNull(
                 appBestKey to savedApp,
                 MERGE_GAME_HIGHSCORE_KEY to savedPage,
+                MERGE_GAME_RESET_KEY to savedReset,
             ).forEach { (key, value) ->
                 if (value == null) localStorage.removeItem(key) else localStorage.setItem(key, value)
             }
@@ -96,6 +100,30 @@ class WebGameMergeTest {
         localStorage.setItem(MERGE_GAME_HIGHSCORE_KEY, "100")
         MergeGameScoreBridge.collectPageBestIntoApp()
         assertEquals(1200, GameStore.bestScore(GameIds.MERGE))
+    }
+
+    @Test
+    fun resetDoesNotRestoreTheOldScoreWhenReopeningTheGame() = withCleanScoreKeys {
+        GameStore.submitScore(GameIds.MERGE, 500)
+        localStorage.setItem(MERGE_GAME_RESET_KEY, "1")
+
+        MergeGameScoreBridge.mirrorAppBestToPage()
+
+        assertEquals(0, GameStore.bestScore(GameIds.MERGE))
+        assertEquals(0, MergeGameScoreBridge.pageBest())
+        assertNull(localStorage.getItem(MERGE_GAME_RESET_KEY))
+    }
+
+    @Test
+    fun collectsANewLowerScoreAfterReset() = withCleanScoreKeys {
+        GameStore.submitScore(GameIds.MERGE, 500)
+        localStorage.setItem(MERGE_GAME_RESET_KEY, "1")
+        localStorage.setItem(MERGE_GAME_HIGHSCORE_KEY, "100")
+
+        MergeGameScoreBridge.collectPageBestIntoApp()
+
+        assertEquals(100, GameStore.bestScore(GameIds.MERGE))
+        assertEquals(MERGE_GAME_RESET_KEY, Regex("""const RESET_KEY = '([^']+)'""").find(WebSourceSnapshot.INDEX)?.groupValues?.get(1))
     }
 
     // ── 3. 那个键必须与游戏页的 STORAGE_KEY 相同 ──

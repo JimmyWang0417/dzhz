@@ -24,8 +24,8 @@ class GlassHostGuardTest {
 
     /** 玻璃件：画在边界外的投影由 COUI 浮层渲染器画。 */
     private val glassCall = Regex(
-        """\b(CouiToolbarActionButton|CouiToolbarTextButton|CouiTopAppBarButton|TopAppBarSearchButton|CouiGlassOrb|HomeRoundAction|""" +
-            """CouiGlassPanel|CountBadge|CouiGlassBottomBar|GlassBottomBar|PidaiOrb)\s*\(""" +
+        """\b(CouiToolbarActionButton|CouiToolbarTextButton|CouiTopAppBarButton|TopAppBarSearchButton|HomeRoundAction|""" +
+            """CouiGlassPanel|CountBadge|CouiGlassBottomBar|GlassBottomBar)\s*\(""" +
             """|\.(couiFloatingSurface|couiFloatingSurfaces|couiFloatingPair)\s*\(""",
     )
 
@@ -60,7 +60,7 @@ class GlassHostGuardTest {
     private val reviewed = mapOf(
         ("core/src/commonMain/kotlin/com/xjtu/toolbox/shell/AppShell.kt" to "clipToBounds") to
             "宽屏时整个 Scaffold 的裁切，整页大小，投影本来就在里面",
-        ("app/src/main/java/com/xjtu/toolbox/agent/ProactiveBubble.kt" to "fadeIn") to
+        ("feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/ProactiveBubble.kt" to "fadeIn") to
             "待修：气泡从尖角弹出的淡入、缩放还套在 AnimatedVisibility / AnimatedContent 上，要改成宿主变换并保住尖角支点",
     )
 

@@ -18,6 +18,8 @@ class MobileLibrary(
     val scanWindow: @Composable (() -> Unit, @Composable () -> Unit) -> Unit = { dismiss, content ->
         Dialog(dismiss, properties = DialogProperties(usePlatformDefaultWidth = false), content = content)
     },
+    val initialTimer: LibraryBookingTimer? = null,
+    val onTimerChanged: ((LibraryBookingTimer?) -> Unit)? = null,
 )
 
 /** The in-library scanner returns its seat to the already-open map. */
@@ -31,6 +33,8 @@ fun MobileLibrary.MobileLibraryPage(onBack: () -> Unit) {
         onBack = onBack,
         onBookingChanged = onBookingChanged,
         onDeskBookingConfirmed = onDeskBookingConfirmed,
+        initialTimer = initialTimer,
+        onTimerChanged = onTimerChanged,
         reAuthenticate = reAuthenticate,
         showFirstUseHint = hints.showLibraryHint(),
         onFirstUseHintRead = hints::acknowledgeLibrary,

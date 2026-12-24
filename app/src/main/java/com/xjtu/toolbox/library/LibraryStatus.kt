@@ -5,8 +5,11 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.home.HomeSignals
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.notification.AutoDndScheduler
+import com.xjtu.toolbox.notification.DynamicScheduleScheduler
 import com.xjtu.toolbox.notification.LibraryArrivalWatch
+import com.xjtu.toolbox.notification.LibraryCountdownNotifier
 import com.xjtu.toolbox.notification.LibraryReminderScheduler
+import kotlinx.coroutines.Job
 
 /**
  * 拿到一份新的「我的预约」后统一往外发：后台提醒、首页和屁岱的待办信号、收纳待办、自动勿扰。
@@ -36,6 +39,7 @@ object LibraryStatus {
         booking: MyBookingInfo?,
         account: String? = AccountContext.activeAccountId,
         bookedAtDesk: Boolean = false,
+        fetchedAtMs: Long = System.currentTimeMillis(),
     ) {
         LibraryReminderScheduler.sync(context, booking, account)
         publishPresence(context, booking, account, bookedAtDesk)
@@ -49,7 +53,14 @@ object LibraryStatus {
         // 卡片那一屏要「坐哪个座、还能点哪几个按钮」：**当场落盘**，小组件进程冷启动时才有得读
         // （见 LibrarySeatStore 的注释）。只存动作名，不存 URL。
         if (isCurrent) {
-            LibrarySeatStore.save(context, booking)
+            val prevFact = LibrarySeatStore.load(context)
+            val prevTimer = LibrarySeatStore.loadTimer(context)
+            LibrarySeatStore.save(context, booking, fetchedAtMs = fetchedAtMs)
+            val nextTimer = LibrarySeatStore.loadTimer(context)
+            LibraryCountdownNotifier.sync(context, nextTimer, account = account)
+            if (prevTimer != nextTimer || prevFact?.seat != booking?.seatId || prevFact?.status != booking?.statusText) {
+                HomeSignals.bumpStatsVersion()
+            }
             // 预约变了就重画一次桌面卡片：不重画的话，桌面上还挂着已经取消的座位
             runCatching { com.xjtu.toolbox.widget.SmartWidgetUpdater.requestUpdate(context) }
         }
@@ -66,9 +77,10 @@ object LibraryStatus {
         booking: MyBookingInfo?,
         account: String? = AccountContext.activeAccountId,
         bookedAtDesk: Boolean = false,
-    ) {
+        requestRefresh: (Context) -> Job = DynamicScheduleScheduler::requestRefresh,
+    ): Job? {
         // 只认当前账号的预约：别的账号那一轮不能改这个账号的勿扰
-        if (account != AccountContext.activeAccountId) return
+        if (account != AccountContext.activeAccountId) return null
         val p = prefs(context)
         val seat = booking?.seatId?.takeIf { it.isNotBlank() }
         val remembered = p.getString(KEY_DESK_SEAT, null)
@@ -83,6 +95,8 @@ object LibraryStatus {
         val keep = if (seatedAtDesk) current else null
         if (keep == null) p.edit().remove(KEY_DESK_SEAT).apply()
         else if (keep != remembered) p.edit().putString(KEY_DESK_SEAT, keep).apply()
-        AutoDndScheduler.setLibraryInside(context, isSeatedInside(booking?.statusText, seatedAtDesk))
+        if (!AutoDndScheduler.recordLibraryPresence(context, isSeatedInside(booking?.statusText, seatedAtDesk))) return null
+        // 记录与提交刷新之间不能挂起。任务交给应用作用域，Worker 只等待它，取消时不连带取消刷新。
+        return requestRefresh(context)
     }
 }

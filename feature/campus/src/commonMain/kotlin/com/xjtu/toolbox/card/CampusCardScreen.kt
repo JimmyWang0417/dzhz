@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.card
 
 
+import com.xjtu.toolbox.ui.input.cardShowsIndication
+import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.glass.tabContentPadding
@@ -70,7 +72,7 @@ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
@@ -535,7 +537,8 @@ private fun OverviewCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? =
             modifier = modifier.fillMaxWidth(),
             cornerRadius = 20.dp,
             colors = colors,
-            pressFeedbackType = top.yukonga.miuix.kmp.utils.PressFeedbackType.Sink,
+            pressFeedbackType = appPressFeedbackType(),
+            showIndication = cardShowsIndication(),
             onClick = onClick,
         ) { content() }
     }

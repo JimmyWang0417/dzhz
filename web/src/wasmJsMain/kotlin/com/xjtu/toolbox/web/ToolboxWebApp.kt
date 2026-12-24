@@ -7,6 +7,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import com.xjtu.toolbox.platform.BriefMessages
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.shell.ProvideBottomPadding
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.SnackbarHost
@@ -95,11 +96,19 @@ import com.xjtu.toolbox.schedule.ScheduleScreen
 import com.xjtu.toolbox.schedule.SchoolCourseScreen
 import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.agent.feedPidaiTouch
 import com.xjtu.toolbox.shell.AppShell
 import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellPageHost
 import com.xjtu.toolbox.shell.ShellPageInsets
+import com.xjtu.toolbox.shell.ShellPidaiAccessory
+import com.xjtu.toolbox.shell.ShellPidaiBarBubble
+import com.xjtu.toolbox.shell.ShellPidaiHost
+import com.xjtu.toolbox.shell.ShellPidaiRailBubble
+import com.xjtu.toolbox.shell.ShellProactiveLoop
+import com.xjtu.toolbox.shell.ShellProactiveSource
 import com.xjtu.toolbox.shell.ShellTarget
+import com.xjtu.toolbox.shell.rememberShellPidaiStage
 import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.calculateIsWideLayout
 import com.xjtu.toolbox.ui.glass.glassNavStyle
@@ -150,6 +159,8 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     val navigate = WebRouteHistory(target, demo, ::canNavigate) { target = it }
     val archiveActions = remember { WebArchiveActions() }
     val snackbar = remember { SnackbarHostState() }
+    // 提示要落在浮着的底栏上方
+    var messageClearance by remember { mutableStateOf(0.dp) }
     val scope = rememberCoroutineScope()
     var afterLogin by remember(demo) { mutableStateOf<WebTarget>(WebTarget.App(AppRoute.Schedule)) }
     // 界面风格（`nav_bar_style`）：与深色模式同一条路——外壳自己读一次，设置页改完回调捅一下重读。
@@ -270,6 +281,8 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     val wideLayout = calculateIsWideLayout()
     CompositionLocalProvider(
         LocalIsWideLayout provides wideLayout,
+        // 发给 serve 的只有用户那句话，带不上页面内容：不登记，就不会冒「要我帮你看看这页」
+        com.xjtu.toolbox.ui.components.LocalReportToPidaiEnabled provides false,
         com.xjtu.toolbox.nav.LocalOpenAgentSettings provides {
             // 小岱卡未配置提示的跳转（#728）：先挂上「进设置页」的请求，再切到小岱格
             if (pageMode == ApiMode.SERVE) com.xjtu.toolbox.nav.AgentSettingsRequest.request()
@@ -279,8 +292,25 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
       Box(Modifier.fillMaxSize()) {
         val sessionKey = demo ?: accountsState.real?.activeAccountId
         AccountPageScope(sessionKey, demo != null) {
+        // 换了人就换一份会话：上一个人的对话不能留在屏上
+        val agent = rememberWebAgent(client, demo != null, serveIdentityGeneration)
+        val source = remember(client, pageMode, serveIdentityGeneration) { ShellProactiveSource(WebScheduleHost(client, pageMode), null) }
+        val pidai = rememberShellPidaiStage(navState, source)
+        // 小岱的对话在 serve 上：没接 serve、还没登录、登录和自检那几页都不放它
+        val hasPidai = pageMode == ApiMode.SERVE && (demo != null || serveAuthorized) &&
+            (target is WebTarget.App || target == WebTarget.Services || target == WebTarget.Profile)
+        val openRoute: (AppRoute) -> Unit = { navigate(WebTarget.App(it)) }
+        if (hasPidai && demo == null) ShellProactiveLoop(pidai, navState, source, serveIdentityGeneration)
+        // 喂光标位置给小岱的眼睛，全窗口都算
+        Box(Modifier.fillMaxSize().feedPidaiTouch(followMouse = true)) {
         AppShell(
             nav = navState,
+            barAccessory = if (!hasPidai) null else ({ form ->
+                ShellPidaiAccessory(pidai, navState, form, demo != null) { openRoute(AppRoute.Agent) }
+            }),
+            barBubble = { if (hasPidai) ShellPidaiBarBubble(pidai, navState, it, openRoute) },
+            railOverlay = { if (hasPidai) ShellPidaiRailBubble(pidai, navState, it, openRoute) },
+            barAnchor = pidai.dockAnchor,
             // 这一端的导航模型是**路由表**（`:core` 的路由里多数不属于底栏任何一格）⇒ 只画当前这一页，
             // 不做「进过的 tab 常驻」（那是 `:app` 五格的形态，见 ShellPageHost）。
             pageHost = ShellPageHost.CURRENT_ONLY,
@@ -289,14 +319,19 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
             bottomInset = 0.dp,
             contentWindowInsets = WindowInsets(0),
             page = { opened, insets ->
+                DisposableEffect(insets.messageClearance) {
+                    messageClearance = insets.messageClearance
+                    onDispose { messageClearance = 0.dp }
+                }
                 when (val t = opened.target) {
-                    is ShellTarget.App -> AppPage(
+                    is ShellTarget.App -> insets.ProvideBottomPadding(t.route) { AppPage(
                         route = t.route,
                         client = client,
                         mode = pageMode,
                         demo = demo,
                         visibleRouteIds = visibleRouteIds,
                         session = session,
+                        agent = agent,
                         insets = insets,
                         accountsPage = { accountsState.Content(
                             onBack = { navigate(WebTarget.Profile) },
@@ -305,16 +340,17 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                         ) },
                         settingsPage = { SettingsScreen(shellSettings, settingsHost, onBack = { navigate(WebTarget.Profile) }) },
                         onNavigate = navigate,
-                    )
+                    ) }
 
                     // 这一端没有「全部页面」那一档（底栏里也不会长出那一格）—— 落到本端能力页，不白屏。
-                    ShellTarget.AllPages -> WebServicesScreen(
+                    ShellTarget.AllPages -> insets.ProvideBottomPadding(null) { WebServicesScreen(
                         serveMode = pageMode == ApiMode.SERVE,
                         visibleRouteIds = visibleRouteIds,
                         onNavigate = navigate,
-                    )
+                    ) }
 
-                    is ShellTarget.Custom -> WebCustomPage(
+                    // 「我的」这一格就是设置页，会自己让
+                    is ShellTarget.Custom -> insets.ProvideBottomPadding(AppRoute.Settings.takeIf { t.id == WebRoutes.PROFILE }) { WebCustomPage(
                         id = t.id,
                         settings = shellSettings,
                         settingsHost = settingsHost,
@@ -333,12 +369,16 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                                 },
                             )
                         },
-                    )
+                    ) }
                 }
             },
         )
+        if (hasPidai) ShellPidaiHost(pidai, navState, demo != null, openRoute) { open ->
+            WebAgentScreen(agent, onNavigate = { (it as? WebTarget.App)?.let { to -> open(to.route) } }, demo = demo != null)
         }
-        SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
+        }
+        }
+        SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = messageClearance))
       }
     }
 }
@@ -563,6 +603,7 @@ private fun AppPage(
     demo: DemoScheduleHost?,
     visibleRouteIds: Set<String>,
     session: WebGithubSession,
+    agent: WebAgent,
     /** 壳算给当前页的留白（经典 / 侧栏形态下都是 0，见 `ShellPageInsets`）。 */
     insets: ShellPageInsets,
     accountsPage: @Composable () -> Unit,
@@ -607,9 +648,9 @@ private fun AppPage(
             WebServeOnlyScreen(title = "小岱")
         } else {
             WebAgentScreen(
-                client = client,
+                agent = agent,
                 demo = demo != null,
-                insets = insets,
+                bottomPadding = insets.bottomBarReserve,
                 onNavigate = onNavigate,
             )
         }
@@ -856,7 +897,7 @@ private fun WebAcademicPage(
 
 
         // ── 第二批只读域：非 serve 形态画 `WebServeOnlyScreen` ── ⚠️ 必须写 `is AppRoute.Lms`。
-        is AppRoute.Lms -> WebLmsPage(route.courseId, route.activityId, client, mode, demo, back)
+        is AppRoute.Lms -> WebLmsPage(route, client, mode, demo, back)
 
         AppRoute.Jiaocai -> if (demo != null) {
             val textbooks = remember(demo) { DemoTextbooks(demo) }
@@ -1082,15 +1123,17 @@ private fun WebMiscPage(
 /** 思源学堂：serve 契约 `/api/lms*`。 */
 @Composable
 private fun WebLmsPage(
-    courseId: Int?,
-    activityId: Int?,
+    route: AppRoute.Lms,
     client: HttpClient,
     mode: ApiMode,
     demo: DemoScheduleHost?,
     back: () -> Unit,
 ) {
     if (demo != null) {
-        LmsScreen(source = demo.lms, initialCourseId = courseId, initialActivityId = activityId, onBack = back)
+        LmsScreen(
+            source = demo.lms, initialCourseId = route.courseId, initialActivityId = route.activityId,
+            initialBulletinId = route.bulletinId, initialMessages = route.messages, onBack = back,
+        )
     } else if (mode != ApiMode.SERVE) {
         WebServeOnlyScreen(title = "思源学堂")
     } else {
@@ -1102,8 +1145,10 @@ private fun WebLmsPage(
                     source = remember(client, mode) { CampusLmsApi(client, API_BASE, mode) },
                     onBack = back,
                     // 深链 `?route=lms?courseId=` 带的课程：一到课程列表就直接翻到那门课的活动页
-                    initialCourseId = courseId,
-                    initialActivityId = activityId,
+                    initialCourseId = route.courseId,
+                    initialActivityId = route.activityId,
+                    initialBulletinId = route.bulletinId,
+                    initialMessages = route.messages,
                     // 课表缓存那一格不传（null = 不缓存，取数照常）：浏览器里的 localStorage 与
                     // `LmsCacheStore` 的语义对不上，本端不假装有一份首屏秒开。
                     cacheStore = null,

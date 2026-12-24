@@ -27,22 +27,32 @@ class ShellChecks(unittest.TestCase):
         for folder in [design, ROOT / "client/src/ohosMain/kotlin"]:
             for source in folder.rglob("CouiGlassBarSeam.*.kt"):
                 self.assertNotIn("actual fun CouiGlassBottomBar", source.read_text())
-        host = (ROOT / "client/src/ohosMain/kotlin/CouiGlassBarSeam.ohos.kt").read_text()
-        for token in ("GlassTab", "selectedIndex", "AccessoryPull", "MobileGlassNavigation("):
-            self.assertNotIn(token, host)
+        host = (ROOT / "client/src/ohosMain/kotlin/CouiEffectSupport.ohos.kt").read_text()
+        skiko = (design / "skikoMain/kotlin/com/xjtu/toolbox/ui/glass/CouiGlassBarSeam.skiko.kt").read_text()
+        for source in (host, skiko):
+            for token in ("GlassTab", "selectedIndex", "AccessoryPull", "MobileGlassNavigation("):
+                self.assertNotIn(token, source)
 
     def test_skiko_pages_use_one_renderer_and_only_a_platform_flag(self):
         design = ROOT.parent / 'shared/designsystem/src'
-        host = (ROOT / 'client/src/ohosMain/kotlin/CouiGlassBarSeam.ohos.kt').read_text()
+        host = (ROOT / 'client/src/ohosMain/kotlin/CouiEffectSupport.ohos.kt').read_text()
         self.assertEqual(host.strip().splitlines(), [
-            'package com.xjtu.toolbox.ui.glass', '',
-            'actual fun couiGlassBarPlatformSupported(): Boolean = true',
+            'package com.xjtu.toolbox.ui.glass.coui', '',
+            'actual val couiEffectsSupported: Boolean = true',
         ])
-        for platform in ('jvmMain', 'wasmJsMain'):
-            flags = next((design / platform).rglob('CouiGlassBarSeam.*.kt')).read_text()
-            self.assertIn('couiGlassBarPlatformSupported(): Boolean = false', flags)
-        backends = [path for path in design.rglob('*.kt') if 'actual fun rememberCouiPageBackdrop(' in path.read_text()]
-        self.assertCountEqual([path.relative_to(design).parts[0] for path in backends], ['androidMain', 'skikoMain'])
+        skiko = (design / 'skikoMain/kotlin/com/xjtu/toolbox/ui/glass/CouiGlassBarSeam.skiko.kt').read_text()
+        self.assertIn('actual fun couiGlassBarPlatformSupported(): Boolean = couiEffectsSupported', skiko)
+        for platform, expected in (
+            ('jvmMain', 'actual val couiEffectsSupported: Boolean get() = DesktopGraphics.accelerated'),
+            ('wasmJsMain', 'actual val couiEffectsSupported: Boolean by lazy { hasHardwareWebGl() }'),
+        ):
+            flags = next((design / platform).rglob('CouiEffectSupport.*.kt')).read_text()
+            self.assertIn(expected, flags)
+        seam_backends = [path for path in design.rglob('*.kt') if 'actual fun couiGlassBarPlatformSupported(' in path.read_text()]
+        self.assertCountEqual([path.relative_to(design).parts[0] for path in seam_backends], ['androidMain', 'skikoMain'])
+        page_backends = [path for path in design.rglob('*.kt') if 'actual fun rememberCouiPageBackdrop(' in path.read_text()]
+        self.assertEqual(page_backends, [])
+        self.assertIn('fun rememberCouiPageBackdrop(', (design / 'commonMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageBackdrop.kt').read_text())
 
     def test_mobile_reader_keeps_local_books_outside_the_online_session(self):
         phone = (ROOT / 'client/src/ohosMain/kotlin/PhoneApp.kt').read_text()
@@ -128,10 +138,12 @@ class ShellChecks(unittest.TestCase):
         definitions = re.findall(r'@Serializable\s+data (?:object|class) (\w+)', routes)
         catalog = (main / 'MobilePageCatalog.kt').read_text()
         entries = re.findall(r'(?:page<|game\()AppRoute\.(\w+)', catalog)
-        self.assertCountEqual(definitions, entries + ['Main', 'PaymentCode'])
+        # SchoolLinks is Android-only (registered in AppNavHost.kt) to avoid an unused HarmonyOS route slot.
+        self.assertCountEqual(definitions, entries + ['Main', 'PaymentCode', 'SchoolLinks'])
         self.assertEqual(len(entries), len(set(entries)))
         android = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt').read_text()
         self.assertIn('MobilePageCatalog.install(', android)
+        self.assertIn('entry<AppRoute.SchoolLinks>', android)
         self.assertNotIn('page<AppRoute.', android)
         for route in ('Browser', 'Jiaocai1Reader', 'TermReport'):
             self.assertIn(f'page<AppRoute.{route}>(disableSwipe = true)', catalog)
@@ -149,8 +161,12 @@ class ShellChecks(unittest.TestCase):
         self.assertRegex(tree, r'else \{\s*Text\(this.error\)\s*\}')
         self.assertIn('ForEach(this.webRequests,', tree)
         self.assertIn('Web({ src: command.value, controller: this.web, incognitoMode: true })', tree)
-        self.assertIn('.fileAccess(false)', tree)
-        self.assertIn(".blockNetwork(command.op === 'gameSurface')", tree)
+        self.assertIn(".domStorageAccess(command.op !== 'gameSurface').fileAccess(false)", tree)
+        self.assertIn('.blockNetwork(false)', tree)
+        self.assertIn(".onlineImageAccess(command.op !== 'gameSurface')", tree)
+        self.assertIn('localAsset(command.value, requestUrl, event.request.isMainFrame())', tree)
+        self.assertIn('denied.setResponseCode(403)', tree)
+        self.assertIn('!localAsset(command.value, url, event.data.isMainFrame())', tree)
         self.assertIn('.mixedMode(MixedMode.None)', tree)
         self.assertIn('event.handler.handleCancel()', tree)
         web = source.split("case 'web': {", 1)[1].split("case 'webBounds':", 1)[0]

@@ -29,17 +29,22 @@ import com.xjtu.toolbox.ui.glass.*
 @Composable
 fun MobileStandalonePage(
     topBar: @Composable (glass: LayerBackdrop?) -> Unit,
+    insets: WindowInsets? = null,
     content: @Composable (topPadding: Dp, bottomPadding: Dp) -> Unit,
 ) {
     val glass = rememberPageGlass()
-    AppPageScaffold(topBar = { topBar(glass) }) { padding ->
+    AppPageScaffold(
+        topBar = { topBar(glass) },
+        containerColor = if (insets != null) androidx.compose.ui.graphics.Color.Transparent else com.xjtu.toolbox.ui.components.pageBackgroundColor,
+        contentWindowInsets = insets ?: WindowInsets.systemBars.union(WindowInsets.displayCutout),
+    ) { padding ->
         val glassTop = padding.glassTop(glass)
         Box(
             Modifier
                 .fillMaxSize()
                 .padding(padding.withoutTop(glass))
                 .consumeWindowInsets(padding)
-                .glassSource(glass),
+                .then(if (com.xjtu.toolbox.agent.LocalAgentPanel.current?.collapsed == true) Modifier else Modifier.glassSource(glass)),
         ) {
             CompositionLocalProvider(LocalTabBottomPadding provides 0.dp) {
                 content(glassTop, padding.calculateBottomPadding())
@@ -77,10 +82,12 @@ fun MobileAgentPage(
         return
     }
     val header = remember { AgentPageHeader() }
+    val panel = com.xjtu.toolbox.agent.LocalAgentPanel.current
     Box(Modifier.fillMaxSize()) {
         MobileStandalonePage(
+            insets = if (panel != null) WindowInsets(0) else null,
             topBar = { glass ->
-                CouiPageTopAppBar(
+                if (panel?.collapsed != true) CouiPageTopAppBar(
                     title = header.title,
                     pinned = header.title.isBlank(),
                     color = glassBarColor(glass),

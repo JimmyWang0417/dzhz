@@ -170,6 +170,95 @@ object DegreeBuilder {
         val children = ArrayList<Draft>()
     }
 
+    /**
+     * 每门课的学分只能向上汇总一次，但可以走它所属的任一课组。
+     * 用最大流同时满足课程学分和各级课组上限。反向边允许把已分配的学分挪给另一组，
+     * 给只能走原课组的课程腾出额度。
+     */
+    private fun earnedCredits(groups: List<Draft>, uncapped: Draft? = null): Double {
+        val flow = CreditFlow()
+        val source = flow.addNode()
+        val sink = flow.addNode()
+        val courses = mutableMapOf<String, Pair<Int, Double>>()
+
+        fun addGroup(group: Draft, parent: Int) {
+            val node = flow.addNode()
+            val limit = group.required.takeIf { group !== uncapped && it > 0 } ?: Double.POSITIVE_INFINITY
+            flow.connect(node, parent, limit)
+            for ((key, course) in group.courses) {
+                val credit = course.credit
+                if (course.status != DegreeCourseStatus.PASSED || !credit.isFinite() || credit <= 0) continue
+                val (courseNode, maxCredit) = courses.getOrPut(key) { flow.addNode() to credit }
+                if (credit > maxCredit) courses[key] = courseNode to credit
+                flow.connect(courseNode, node, credit)
+            }
+            group.children.forEach { addGroup(it, node) }
+        }
+
+        groups.forEach { addGroup(it, sink) }
+        for ((node, credit) in courses.values) flow.connect(source, node, credit)
+        return flow.maxFlow(source, sink)
+    }
+
+    private class CreditFlow {
+        private class Edge(val to: Int, val reverse: Int, var remaining: Double)
+
+        private val edges = mutableListOf<MutableList<Edge>>()
+
+        fun addNode(): Int {
+            edges.add(mutableListOf())
+            return edges.lastIndex
+        }
+
+        fun connect(from: Int, to: Int, capacity: Double) {
+            val forward = Edge(to, edges[to].size, capacity)
+            val reverse = Edge(from, edges[from].size, 0.0)
+            edges[from].add(forward)
+            edges[to].add(reverse)
+        }
+
+        fun maxFlow(source: Int, sink: Int): Double {
+            val previousNode = IntArray(edges.size)
+            val previousEdge = IntArray(edges.size)
+            val queue = ArrayDeque<Int>()
+            var total = 0.0
+            while (true) {
+                previousNode.fill(-1)
+                previousNode[source] = source
+                queue.clear()
+                queue.addLast(source)
+                while (queue.isNotEmpty() && previousNode[sink] == -1) {
+                    val from = queue.removeFirst()
+                    edges[from].forEachIndexed { index, edge ->
+                        if (edge.remaining > 1e-9 && previousNode[edge.to] == -1) {
+                            previousNode[edge.to] = from
+                            previousEdge[edge.to] = index
+                            queue.addLast(edge.to)
+                        }
+                    }
+                }
+                if (previousNode[sink] == -1) return total
+
+                var credit = Double.POSITIVE_INFINITY
+                var node = sink
+                while (node != source) {
+                    val from = previousNode[node]
+                    credit = minOf(credit, edges[from][previousEdge[node]].remaining)
+                    node = from
+                }
+                node = sink
+                while (node != source) {
+                    val from = previousNode[node]
+                    val edge = edges[from][previousEdge[node]]
+                    edge.remaining -= credit
+                    edges[node][edge.reverse].remaining += credit
+                    node = from
+                }
+                total += credit
+            }
+        }
+    }
+
     private fun JsonObject.text(key: String) = this[key].safeStringOrNull()?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
     private fun JsonObject.number(key: String) = this[key].safeDoubleOrNull()
     private fun keyOf(code: String, name: String) = code.trim().uppercase().ifEmpty { "NAME:${name.trim()}" }
@@ -299,7 +388,6 @@ object DegreeBuilder {
             .groupBy { keyOf(it.code, it.name) }
             .mapValues { (_, attempts) -> attempts.firstOrNull { it.passed } ?: attempts.maxBy { it.term } }
 
-        val allDrafts = { drafts.values.toList() }
         fun applyGrade(draft: Draft, key: String, g: DegreeGrade, byName: Boolean) {
             val known = draft.courses.getValue(key)
             if (known.status == DegreeCourseStatus.PASSED) return
@@ -314,13 +402,13 @@ object DegreeBuilder {
         }
         val placedGrades = HashSet<String>()
         bestGrades.forEach { (key, g) ->
-            val byCode = allDrafts().filter { key in it.courses }
+            val byCode = drafts.values.filter { key in it.courses }
             if (byCode.isNotEmpty()) {
                 byCode.forEach { applyGrade(it, key, g, byName = false) }
                 placedGrades += key
                 return@forEach
             }
-            allDrafts().forEach { d ->
+            drafts.values.forEach { d ->
                 val hit = d.courses.entries.firstOrNull { it.value.name == g.name.trim() && it.value.name.isNotEmpty() }
                 if (hit != null && key !in placedGrades) {
                     applyGrade(d, hit.key, g, byName = true)
@@ -410,25 +498,13 @@ object DegreeBuilder {
             }
         }
 
-        // ── 重算。教务的问题是子组学分先截断到自身要求，要求为 0 的模块就全归零（专业选修 0/11）──
-        // 每个课组独立达标。只在向同一上级汇总时去重，保留各层学分上限。
-        fun aggregate(groups: List<Draft>, seen: MutableSet<String>): Double =
-            groups.sortedBy { it.id }.sumOf { group ->
-                val own = group.courses.entries.sumOf { (key, course) ->
-                    if (course.status == DegreeCourseStatus.PASSED && seen.add(key)) course.credit else 0.0
-                }
-                val total = own + aggregate(group.children, seen)
-                if (group.required > 0) minOf(total, group.required) else total
-            }
-
+        // 每组独立汇总，保留本组的超额学分；下级课组仍遵守各自上限。
         fun finish(d: Draft): DegreeNode {
             val children = d.children.map(::finish)
-            val passed = d.courses.filterValues { it.status == DegreeCourseStatus.PASSED }
-            val own = passed.values.sumOf { it.credit }
-            val earned = own + aggregate(d.children, passed.keys.toMutableSet())
+            val earned = earnedCredits(listOf(d), uncapped = d)
             val counted = if (d.required > 0) minOf(earned, d.required) else earned
             val enoughCredits = d.required <= 0 || earned + 0.001 >= d.required
-            val enoughCourses = d.minCourses?.let { passed.size >= it } ?: true
+            val enoughCourses = d.minCourses?.let { min -> d.courses.values.count { it.status == DegreeCourseStatus.PASSED } >= min } ?: true
             return DegreeNode(
                 id = d.id,
                 name = d.name,
@@ -446,7 +522,7 @@ object DegreeBuilder {
             )
         }
         val nodes = roots.map(::finish)
-        val earned = aggregate(roots, mutableSetOf())
+        val earned = earnedCredits(roots)
         val required = raw.required ?: top?.number("creditsRequired") ?: nodes.sumOf { it.required }
 
         val graded = bestGrades.values.filter { it.gpa != null && it.credit > 0 }

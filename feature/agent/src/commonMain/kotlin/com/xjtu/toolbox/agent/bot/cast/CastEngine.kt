@@ -24,6 +24,15 @@ enum class Act(val persistent: Boolean) {
 
     /** 松手后语音转文字中。 */
     TRANSCRIBE(true),
+
+    /** 踱步。平移由外面做，这里只管迈步；往哪边走看 [CastPose.lookX]。 */
+    WALK(true),
+
+    /** 被拎起来拖着走：手脚乱蹬。摇晃由外面做。 */
+    STRUGGLE(true),
+
+    /** 扒在屏幕边上探头。会一直挂着，要动得慢，多数时候静止。 */
+    PEEK(true),
 }
 
 /** 交给角色作画的一帧输入。对象复用，角色只读。 */
@@ -50,7 +59,7 @@ class CastPose {
     /** 倾听时的音量 0..1（已平滑）；不在听为 0。 */
     var voice = 0.0
 
-    /** 最近几下戳距今多少秒，0 是最近一下；没戳过是一个很大的数。木鱼连敲时每下各飘一个「+1」。 */
+    /** 最近几下戳距今多少秒，0 是最近一下；没戳过是一个很大的数。连戳时每下各有各的反应。 */
     val pokeAgo = DoubleArray(POKE_MEMORY)
 
     /** 彩蛋播放中又被戳的那几下距今多少秒，0 是最近一下。整只压扁回弹由引擎统一做，角色只管加自己的小反应。 */
@@ -63,6 +72,9 @@ class CastPose {
         return m
     }
 
+    /** 踱步走了几步，整数时着地。迈步按它算，别自己按时间算，不然脚会打滑。 */
+    var gait = 0.0
+
     internal val level = DoubleArray(Act.entries.size)
     internal val time = DoubleArray(Act.entries.size)
 
@@ -73,15 +85,15 @@ class CastPose {
     fun t(a: Act): Double = time[a.ordinal]
 }
 
-/** 一个屁岱角色：给定一帧输入，在 [Sketch] 上画出自己。必须是 [CastPose] 的纯函数。 */
+/** 一个小岱角色：给定一帧输入，在 [Sketch] 上画出自己。必须是 [CastPose] 的纯函数。 */
 abstract class CastCharacter(val id: String, val label: String) {
     /** 各一次性动作的时长（秒），决定底栏多久落回待命。 */
     open val microSec = 1.6
     open val pokeSec = 0.8
     open val comboSec = 2.6
 
-    /** 戳 / 彩蛋会不会跑出画布（鸽子飞走）。只影响单测的越界检查。 */
-    open val leavesCanvas = false
+    /** 脚底的 y：压扁、落地以它为支点，站在底栏上时也按它对齐。 */
+    open val floor = 100.0
 
     abstract fun draw(s: Sketch, p: CastPose)
 
@@ -117,6 +129,9 @@ class CastEngine(private val cast: CastCharacter) {
     private var winkAt = -10.0
 
     val pose = CastPose()
+
+    /** 见 [CastPose.gait]；null = 按时间原地踏步。 */
+    var gait: Double? = null
 
     /** 切到 [act]（null = 待命）。[replay] 为真时同一个一次性动作从头再播。 */
     fun play(act: Act?, now: Double, replay: Boolean = false) {
@@ -227,14 +242,15 @@ class CastEngine(private val cast: CastCharacter) {
             p.level[i] = level(i, now)
             p.time[i] = (now - start[i]).coerceAtLeast(0.0)
         }
+        p.gait = gait ?: (p.time[Act.WALK.ordinal] * com.xjtu.toolbox.agent.bot.BotEngine.STEPS_PER_SECOND)
         s.reset()
         s.group {
             if (squash != 0.0) {
                 // 以脚底为支点整只压扁回弹
                 squash = squash.coerceIn(-0.1, 0.2)
-                translate(0.0, FLOOR)
+                translate(0.0, cast.floor)
                 scale(1 + 0.5 * squash, 1 - squash)
-                translate(0.0, -FLOOR)
+                translate(0.0, -cast.floor)
             }
             cast.draw(this, p)
         }
@@ -244,7 +260,6 @@ class CastEngine(private val cast: CastCharacter) {
         const val FADE_IN = 0.4
         const val FADE_OUT = 0.3
         const val NEVER = -1e6
-        const val FLOOR = 105.0
     }
 }
 

@@ -31,6 +31,7 @@ fun MobileAgentScreen(
     appearanceSection: (@Composable () -> Unit)? = { AgentAppearancePreferences(host) },
     pushPreferences: (@Composable () -> Unit)? = null,
 ) {
+    val inPanel = LocalAgentPanel.current != null
     AgentScreen(
         host = host, session = session, imagePicker = imagePicker, voiceInput = voiceInput,
         contentModifier = contentModifier, onNavigate = onNavigate, onToolNavigate = onToolNavigate,
@@ -38,8 +39,11 @@ fun MobileAgentScreen(
         scrollBehavior = scrollBehavior, localPromptInbox = localPromptInbox,
         onTitleChange = header.onTitleChange, onActionsChange = header.onActionsChange,
         onNavIconChange = header.onNavIconChange, overlays = header.overlays,
-        hero = { title, facts, now -> PidaiHero(title, facts, now, heroLine, heroPokes) },
-        pokeWhisper = { PokeWhisper(heroLine, heroPokes, it) },
+        hero = { title, facts, now ->
+            if (inPanel) agentWelcomePlainHero(title, facts, now)
+            else PidaiHero(title, facts, now, heroLine, heroPokes)
+        },
+        pokeWhisper = { if (!inPanel) PokeWhisper(heroLine, heroPokes, it) },
         appearanceSection = appearanceSection, pushPreferences = pushPreferences,
     )
 }

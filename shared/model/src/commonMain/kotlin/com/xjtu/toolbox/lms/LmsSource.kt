@@ -42,6 +42,8 @@ interface LmsSource {
 
     /** 本端能不能看学校公告与学堂消息（下面这组方法）；不能时屏上那一块不出现。 */
     val supportsMessages: Boolean get() = false
+
+    /** 点开尚未翻到的公告通知才查详情。全校公告的 courseId 为 0。查询不标已读。 */
     suspend fun bulletinDetail(id: Int, courseId: Int): LmsBulletin? =
         if (id > 0 && courseId > 0) courseBulletins(courseId).firstOrNull { it.id == id && it.courseId == courseId }
         else null

@@ -7,11 +7,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
  * 全 App 手指最近按在哪（根坐标），屁岱拿来看。不是 State：只在它自己的帧循环里读，
@@ -22,7 +26,7 @@ object PidaiTouch {
     private var x = 0f
     private var y = 0f
     private var down = false
-    private var upAt: kotlin.time.TimeMark? = null
+    private var upAt: TimeMark? = null
     private var downY = 0f
 
     /**
@@ -34,7 +38,7 @@ object PidaiTouch {
     var orbHeld = false
 
     fun point(): Offset? =
-        if (down || (upAt?.elapsedNow()?.inWholeMilliseconds ?: LINGER_MS) < LINGER_MS) Offset(x, y) else null
+        if (down || upAt?.let { it.elapsedNow().inWholeMilliseconds < LINGER_MS } == true) Offset(x, y) else null
 
     fun record(p: Offset, pressed: Boolean, slopPx: Float) {
         x = p.x
@@ -45,19 +49,30 @@ object PidaiTouch {
             if (!scrolling && !orbHeld && kotlin.math.abs(p.y - downY) > slopPx) scrolling = true
         } else if (down) {
             down = false
-            upAt = kotlin.time.TimeSource.Monotonic.markNow()
+            upAt = TimeSource.Monotonic.markNow()
             scrolling = false
         }
+    }
+
+    /** 鼠标没按，只是移到了 [p]。 */
+    internal fun hover(p: Offset) {
+        x = p.x
+        y = p.y
+        upAt = TimeSource.Monotonic.markNow()
     }
 }
 
 /** 挂在 App 最外层，只看不拦：Initial 阶段读位置，不消费事件。 */
-fun Modifier.feedPidaiTouch(): Modifier = pointerInput(Unit) {
+fun Modifier.feedPidaiTouch(
+    /** 鼠标不按也算：眼睛跟着光标转。 */
+    followMouse: Boolean = false,
+): Modifier = pointerInput(followMouse) {
     val slop = 24.dp.toPx()
     awaitPointerEventScope {
         while (true) {
             val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull() ?: continue
             PidaiTouch.record(change.position, change.pressed, slop)
+            if (followMouse && !change.pressed && change.type == PointerType.Mouse && change.positionChanged()) PidaiTouch.hover(change.position)
         }
     }
 }

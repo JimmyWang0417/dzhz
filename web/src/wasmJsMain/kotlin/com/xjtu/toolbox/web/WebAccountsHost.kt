@@ -23,6 +23,7 @@ import com.xjtu.toolbox.error.UserFacingFailure
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.schedule.scheduleDiffStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -189,11 +190,12 @@ internal var serveIdentityGeneration by mutableIntStateOf(0)
     private set
 
 /**
- * 网页端的课表缓存与收纳都不分账号（浏览器里只有一份），换人时整份丢掉，免得下一个人先看到上一个人的。
+ * 网页端的课表缓存、调课比对和收纳都不分账号（浏览器里只有一份），换人时整份丢掉，免得下一个人先看到上一个人的。
  * 自建日程用独立存储，不在此列。
  */
 internal fun clearServeAccountCaches() {
     runCatching { keyValueStore(WebScheduleHost.SCHEDULE_CACHE_STORE).clear() }
+    runCatching { scheduleDiffStore().clear() }
     runCatching { InboxStore.clearAccount(AccountContext.activeAccountId) }
     serveIdentityGeneration++
 }

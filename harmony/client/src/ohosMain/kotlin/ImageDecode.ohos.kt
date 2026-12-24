@@ -12,7 +12,7 @@ import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Surface
 import org.jetbrains.skia.impl.use
 
-internal const val SKIA_PIXEL_LIMIT = 64_000_000L
+internal actual val skiaPixelLimit: Long = 64_000_000L
 
 // Keep only the requested region and resolution in the Compose bitmap cache.
 private inline fun <T> Image.render(

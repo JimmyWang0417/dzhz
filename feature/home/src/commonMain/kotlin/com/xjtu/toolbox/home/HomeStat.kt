@@ -12,6 +12,8 @@ data class HomeStat(
     val detail: String? = null,
     val lines: List<HomeLine> = emptyList(),
     val count: Int? = null,
+    /** 考试格专用：开考时刻（ISO，如 `2026-01-08T09:00`）；教务只给了日期时只有日期部分。 */
+    val startAt: String? = null,
 )
 
 /**

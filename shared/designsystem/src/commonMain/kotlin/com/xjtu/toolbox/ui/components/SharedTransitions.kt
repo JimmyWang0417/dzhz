@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ui.components
 
+import com.xjtu.toolbox.ui.input.platformInputProfile
+import com.xjtu.toolbox.ui.input.InputProfile
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -61,9 +63,12 @@ val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope?> { nu
 val LocalSharedVisibilityScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
 private val LocalSharedViewportSize = compositionLocalOf { IntSize.Zero }
 
-/** 共享过渡时两页之间默认的淡入淡出：飞的是那块共享的元素，整页再横滑就乱了。 */
-fun sharedFade(durationMillis: Int = 320): ContentTransform =
-    fadeIn(tween(durationMillis)) togetherWith fadeOut(tween(durationMillis))
+/**
+ * 共享过渡时两页之间默认的淡入淡出：飞的是那块共享的元素，整页再横滑就乱了。
+ * [durationMillis] 是触屏的时长，按 [profile]（默认按平台）换算。
+ */
+fun sharedFade(durationMillis: Int = 320, profile: InputProfile = platformInputProfile): ContentTransform =
+    fadeIn(tween(profile.motionMs(durationMillis))) togetherWith fadeOut(tween(profile.motionMs(durationMillis)))
 
 /** 带共享过渡作用域的 AnimatedContent；参数与 AnimatedContent 相同。 */
 @OptIn(ExperimentalSharedTransitionApi::class)

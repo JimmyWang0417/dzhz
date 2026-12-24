@@ -1,8 +1,13 @@
 package com.xjtu.toolbox.ui.components
 
+import androidx.compose.foundation.layout.width
+import com.xjtu.toolbox.ui.skin.SkinPicture
+import com.xjtu.toolbox.ui.skin.SkinLoading
+import com.xjtu.toolbox.ui.skin.AppSkins
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
 
@@ -62,7 +67,8 @@ fun LoadingState(
     ) {
         val ink = MiuixTheme.colorScheme.onSurfaceVariantSummary
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            MorphingLoader()
+            val loader = AppSkins.current?.loader
+            if (loader != null) SkinLoading(loader) else MorphingLoader()
             if (message != null) {
                 Spacer(Modifier.height(16.dp))
                 Text(
@@ -77,6 +83,10 @@ fun LoadingState(
 
 /**
  * 统一错误状态组件（带重试按钮）
+ *
+ * @param retrying 为 true 时重试按钮换成加载圈且不可再点（重试已发出、结果还没回来），
+ *   让调用方可以直接用 [retrying] 当「错误页仍然盖着」的依据——错误页在重试期间不撤，
+ *   后面的 WebView 就不会在重载开始时先露出它自己的空白/原生错误页再被盖回去（#1056 审查）。
  */
 @Composable
 fun ErrorState(
@@ -84,6 +94,7 @@ fun ErrorState(
     onRetry: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     icon: ImageVector = Icons.Outlined.ErrorOutline,
+    retrying: Boolean = false,
     secondaryAction: (@Composable () -> Unit)? = null,
 ) {
     Box(
@@ -110,8 +121,12 @@ fun ErrorState(
             )
             if (onRetry != null) {
                 Spacer(Modifier.height(16.dp))
-                Button(onClick = onRetry, colors = ButtonDefaults.buttonColorsPrimary()) {
-                    Text("重试", color = MiuixTheme.colorScheme.onPrimary)
+                if (retrying) {
+                    CircularProgressIndicator(size = 24.dp, strokeWidth = 2.dp)
+                } else {
+                    Button(onClick = onRetry, colors = ButtonDefaults.buttonColorsPrimary()) {
+                        Text("重试", color = MiuixTheme.colorScheme.onPrimary)
+                    }
                 }
             }
             if (secondaryAction != null) {
@@ -140,7 +155,8 @@ fun EmptyState(
     ) {
         val ink = MiuixTheme.colorScheme.onSurfaceVariantSummary
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
+            val art = AppSkins.current?.empty
+            if (art != null) SkinPicture(art, Modifier.width(118.dp)) else Icon(
                 icon,
                 contentDescription = null,
                 modifier = Modifier.size(48.dp),

@@ -209,6 +209,22 @@ object HomeStats {
         }
     }
 
+    internal val PUSHED_KEYS = listOf(
+        AppRoute.Attendance,    // 本周出勤率
+        AppRoute.Iclassface,    // 最新一条刷卡记录
+        AppRoute.Lms(),         // 最新作业/资料
+        AppRoute.Library,       // 常去区域空座
+        AppRoute.Judge,         // 待评教门数
+        AppRoute.Coupon,        // 待领取 / 待使用
+        AppRoute.Fitness,       // 最近学年体测总分
+        AppRoute.JwappScore,    // 成绩门数 / 新增门数
+        AppRoute.Notification,  // 教务处最新通知
+        AppRoute.EmptyRoom,     // 此刻各楼空教室
+        AppRoute.Community,
+        AppRoute.SchoolCalendar,
+        AppRoute.DegreeProgress, // 已修 / 要求学分
+    ).map { it.id }
+
     suspend fun collect(context: Context, termCode: String?): Map<String, HomeStat> =
         withContext(Dispatchers.IO) {
             val cache = DataCache(context)
@@ -219,7 +235,7 @@ object HomeStats {
             } catch (_: Exception) {
                 emptyList()
             }
-            MobileHomeSummaries.dashboard(
+            val out = MobileHomeSummaries.dashboard(
                 cache = cache,
                 termCode = termCode,
                 snapshot = runCatching { com.xjtu.toolbox.card.CampusCardCache.load(context) }.getOrNull(),
@@ -228,6 +244,28 @@ object HomeStats {
                 agenda = com.xjtu.toolbox.schedule.LocalAgenda.load(context),
                 holidays = runCatching { com.xjtu.toolbox.schedule.HolidayApi.peekCached(cache) }.getOrDefault(emptyMap()),
                 now = com.xjtu.toolbox.util.nowOnCampus(),
-            )
+            ).toMutableMap()
+            // ── 图书馆：用本机真实锚点实时计算待签到 / 暂离倒计时，外部操作仅显示「上次查到 HH:mm」 ──
+            runCatching {
+                val fact = com.xjtu.toolbox.library.LibrarySeatStore.load(context)?.takeIf { it.active }
+                    ?: return@runCatching
+                val timer = com.xjtu.toolbox.library.LibrarySeatStore.loadTimer(context)
+                    ?.takeIf { it.seatId == fact.seat }
+                val detail = when {
+                    timer != null -> {
+                        val countdown = com.xjtu.toolbox.library.LibraryCountdownRules.summaryText(
+                            timer,
+                            System.currentTimeMillis(),
+                        )
+                        listOfNotNull(fact.area.takeIf { it.isNotBlank() }, countdown).joinToString(" · ")
+                    }
+                    else -> listOfNotNull(
+                        fact.area.takeIf { it.isNotBlank() },
+                        fact.status.takeIf { it.isNotBlank() },
+                    ).joinToString(" · ").ifBlank { null }
+                }
+                out[AppRoute.Library.id] = HomeStat(fact.seat, detail)
+            }
+            out
         }
 }

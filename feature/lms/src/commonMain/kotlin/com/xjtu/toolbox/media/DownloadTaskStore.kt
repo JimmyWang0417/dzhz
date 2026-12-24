@@ -15,6 +15,8 @@ interface DownloadTaskStore {
     suspend fun hasOtherTaskAtPath(path: String, exceptId: Long): Boolean =
         getAll().any { it.id != exceptId && it.filePath == path }
 
+    suspend fun existsByFilePath(path: String): Boolean = getAll().any { it.filePath == path }
+
     /** 活跃任务：`downloading` / `paused` / `pending`（创建时间倒序）。 */
     suspend fun getActiveTasks(): List<DownloadTask>
 

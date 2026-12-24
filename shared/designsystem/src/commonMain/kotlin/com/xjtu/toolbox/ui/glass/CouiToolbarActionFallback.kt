@@ -38,7 +38,7 @@ private const val FallbackDisabledContentAlpha = 0.38f
 /**
  * 没有顶栏采样源时的顶栏动作按钮：半透明圆钮。
  *
- * 用于经典风格页面、还没换成 COUI 顶栏的 MIUIX 旧顶栏，以及非 Android 平台：
+ * 用于经典风格页面、还没换成 COUI 顶栏的 MIUIX 旧顶栏：
  * 这些地方拿不到 `LocalCouiToolbarBackdrop`，画不出 AGSL 材质，但按钮的尺寸、
  * 按压反馈和禁用态要和 COUI 版保持一致——
  * - 视觉 40dp 圆、交互区 48dp（外圈接点击，内圈跟手缩放）；
@@ -93,7 +93,7 @@ private val FallbackTextMinWidth = 60.dp
  * 没有顶栏采样源时的胶囊文字按钮：半透明胶囊 + 文字。
  *
  * 尺寸、禁用态与 COUI 玻璃版对齐——高 40dp、最少 60dp 宽、内容水平留 12dp，
- * 触摸区撑到 48dp 高。用于经典风格和非 Android 平台。
+ * 触摸区撑到 48dp 高。同样只在不处于顶栏表面里时用。
  */
 @Composable
 internal fun CouiToolbarTextButtonFallback(

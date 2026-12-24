@@ -58,7 +58,7 @@ internal fun HomeBackgroundPreference(store: SettingsStore, startAction: @Compos
     val modes = if (systemAvailable) listOf("solid", "image", "system") else listOf("solid", "image")
     AppDropdownPreference(
         title = "主页背景",
-        items = listOf("默认", "自定义图片") + if (systemAvailable) listOf("跟随系统桌面壁纸") else emptyList(),
+        items = listOf(if (com.xjtu.toolbox.ui.skin.AppSkins.current?.wallpaper != null) "主题自带" else "默认", "自定义图片") + if (systemAvailable) listOf("跟随系统桌面壁纸") else emptyList(),
         selectedIndex = modes.indexOf(mode).coerceAtLeast(0),
         summary = if (LocalLegacyWallpaperTouch.current) {
             "Android 12–13 上，显示系统壁纸的页面可能将触摸传给动态壁纸"

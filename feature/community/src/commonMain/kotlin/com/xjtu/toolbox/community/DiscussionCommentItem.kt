@@ -1,10 +1,10 @@
 package com.xjtu.toolbox.community
 
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,7 +70,7 @@ fun CommentItem(
             Modifier
                 .fillMaxWidth()
                 .background(pressed)
-                .combinedClickable(
+                .appCombinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {},

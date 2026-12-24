@@ -19,10 +19,12 @@ import kotlinx.coroutines.launch
 internal class AppForeground(private val app: Context, private val scope: CoroutineScope) : DefaultLifecycleObserver {
 
     override fun onStart(owner: LifecycleOwner) {
+        // 匿名遥测：仅用户明确同意后、且非 debug 构建才上报每天一条活跃记录；失败静默入队重试。
+        com.xjtu.toolbox.telemetry.TelemetryRecorder.onAppForeground()
         SessionKeepAlive.start()
         scope.launch(Dispatchers.IO) { com.xjtu.toolbox.termreport.recordAppLaunch() }
         // 小岱「上次见还是十天前」：今天第一次回到前台时记下隔了几天
-        scope.launch(Dispatchers.IO) { com.xjtu.toolbox.agent.ChatterFactsLoader.recordOpen(app) }
+        scope.launch(Dispatchers.IO) { com.xjtu.toolbox.agent.ChatterFactsLoader.recordOpen() }
         scope.launch(Dispatchers.IO) {
             // 系统限频时会抛 IllegalStateException：这次不同步，下次进前台再来
             runCatching { com.xjtu.toolbox.shortcuts.LauncherShortcuts.sync(app) }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.shell
 
+import com.xjtu.toolbox.ui.skin.LocalSkinTone
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -66,8 +67,10 @@ fun AppShell(
     snackbarHost: @Composable () -> Unit = {},
     topBar: (@Composable (ShellTab?, ShellHandles) -> Unit)? = null,
     barBubble: (@Composable (ShellHandles) -> Unit)? = null,
-    /** 底栏 / 侧栏旁的常驻附件（Android：小岱球），见 [ShellBarAccessoryForm]。 */
+    /** 站在底栏上沿 / 侧栏底下的常驻附件（Android：小岱），见 [ShellBarAccessoryForm]。 */
     barAccessory: (@Composable (ShellBarAccessoryForm) -> Unit)? = null,
+    /** 底栏本体的位置：底栏要变成别的东西（小岱的输入框）时，接手的一方从这里取。侧栏不报。 */
+    barAnchor: com.xjtu.toolbox.ui.overlay.ElementAnchor? = null,
     railOverlay: (@Composable (ShellHandles) -> Unit)? = null,
     overlays: (@Composable (ShellHandles) -> Unit)? = null,
     sheets: (@Composable () -> Unit)? = null,
@@ -88,8 +91,7 @@ fun AppShell(
     // 手机按 Compact 算：窗口宽度会在横屏应用切回、强制旋转、小窗时短暂超过 600dp，
     // 只看窗口宽度会让玻璃底栏一会儿变成不透明的悬浮胶囊、一会儿又变回来
     val windowSize = if (smallestScreenWidthDp() < 600) WindowSize.Compact else currentWindowSize()
-    // 没有 AGSL 的手机仍可使用共享的 MIUIX 悬浮底栏。
-    val form = shellForm(isWide, windowSize, glassStyle, com.xjtu.toolbox.ui.glass.couiGlassBarSupported)
+    val form = shellForm(isWide, windowSize, glassStyle)
     val layout = ShellLayout(form, glassStyle, bottomInset)
     val effectiveBottomBarReserve = if (hideBottomBar) 0.dp else layout.bottomBarReserve
 
@@ -110,7 +112,7 @@ fun AppShell(
     // 底栏与页面容器在窗口里的位置：只在绘制阶段读，不用 state
     val barGeometry = remember { BarGeometry() }
 
-    // 隐藏导航的独立页面使用自己的顶栏采样源，避免再录一层整页。
+    // COUI 材质的页面采样源（画不出玻璃时为 null，走经典底栏）
     val couiGlassBackdrop = if (showNavigation && layout.glassBarPresent) rememberCouiGlassBarBackdrop() else null
     // 和 ShellTabHost 的 solidBackdrop 底色一致
     couiGlassBackdrop?.setBase(if (systemHome) androidx.compose.ui.graphics.Color.Transparent else MiuixTheme.colorScheme.surface)
@@ -163,7 +165,7 @@ fun AppShell(
                 contentWindowInsets = contentWindowInsets,
                 snackbarHost = snackbarHost,
                 bottomBar = {
-                    if (!isWide && !glassStyle && !hideBottomBar) ClassicBottomBar(nav, navItemColors, bubble, tabArt, barAccessory)
+                    if (!isWide && !glassStyle && !hideBottomBar) ClassicBottomBar(nav, navItemColors, bubble, tabArt, barAccessory, barAnchor)
                 },
                 floatingToolbar = {
                     if (!hideBottomBar) when (form) {
@@ -171,12 +173,14 @@ fun AppShell(
                         ShellForm.GLASS_BAR -> Box(Modifier.onGloballyPositioned { barGeometry.barBottom = it.boundsInWindow().bottom }) {
                             GlassBottomBar(
                                 nav = nav,
-                                selectedColor = navSelectedContent,
+                                // 主题把选中块铺成实色，上面的字跟着换
+                                selectedColor = LocalSkinTone.current?.onAccent ?: navSelectedContent,
                                 unselectedColor = navUnselectedContent,
                                 bottomPadding = layout.glassBarSlotBottomPadding,
                                 bubble = bubble,
                                 tabArt = tabArt,
                                 accessory = barAccessory,
+                                anchor = barAnchor,
                             )
                         }
 
@@ -187,6 +191,7 @@ fun AppShell(
                             bubble = bubble,
                             tabArt = tabArt,
                             accessory = barAccessory,
+                            anchor = barAnchor,
                         )
 
                         ShellForm.CLASSIC_BAR, ShellForm.RAIL -> Unit

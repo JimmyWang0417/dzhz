@@ -66,7 +66,7 @@ class MergeGamePageJvmTest {
             val root = page.url(dark = false)
             fun post(name: String, body: String) = call(root + "_bridge/$name", "POST", body)
 
-            assertEquals(200, post("score", "321").first)
+            assertEquals(200 to "321", post("score", "321"))
             assertEquals(321, GameStore.bestScore(GameIds.MERGE))
             assertTrue("var best = 321;" in call(root + "bridge.js").second, "新开的页面拿到的最高分初值是最新的")
 
@@ -82,6 +82,21 @@ class MergeGamePageJvmTest {
             // 垃圾输入不会炸，也不会记分
             assertEquals(200, post("score", "abc").first)
             assertEquals(321, GameStore.bestScore(GameIds.MERGE))
+        }
+    }
+
+    @Test
+    fun `撤销用已落盘的最高分确认结果`() {
+        MergeGamePage(MergeGameSession()).use { page ->
+            val root = page.url(dark = false)
+            fun post(name: String, body: String) = call(root + "_bridge/$name", "POST", body)
+
+            assertEquals(200 to "321", post("score", "321"))
+            assertEquals(200, post("clear-score", "").first)
+            assertEquals(0, GameStore.bestScore(GameIds.MERGE))
+            assertEquals(200 to "456", post("score", "456"))
+            assertEquals(200 to "456", post("score", "321"))
+            assertEquals(456, GameStore.bestScore(GameIds.MERGE))
         }
     }
 

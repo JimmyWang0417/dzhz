@@ -48,14 +48,9 @@ fun rememberPageGlass(): LayerBackdrop? {
     return bindPageGlass(page).takeIf { glassStyle }
 }
 
-/** A renderer recording into a LayerBackdrop can reuse that layer as the page lookup key. */
-internal interface LayerPageSource : CouiPageBackdrop {
-    val layer: LayerBackdrop
-}
-
 @Composable
 internal fun bindPageGlass(couiBackdrop: CouiPageBackdrop?): LayerBackdrop {
-    val backdrop = (couiBackdrop as? LayerPageSource)?.layer ?: rememberLayerBackdrop(cache = true)
+    val backdrop = rememberLayerBackdrop(cache = true)
     couiPageBackdrops[backdrop] = couiBackdrop
     // 清理只跟随 backdrop 键：父源（共享壁纸）更换会重建 couiBackdrop，但键不变；
     // 若把 couiBackdrop 也放进 effect 键，旧 effect 的清理会删掉刚登记的新值。
@@ -69,7 +64,7 @@ internal fun bindPageGlass(couiBackdrop: CouiPageBackdrop?): LayerBackdrop {
 private val couiPageBackdrops = mutableMapOf<LayerBackdrop, CouiPageBackdrop?>()
 
 /**
- * 取 [glass] 这一页的 COUI 采样源：null = 经典风格 / 非 Android / 页面没有建。
+ * 取 [glass] 这一页的 COUI 采样源：null = 经典风格 / 没有显卡加速 / 页面没有建。
  * 顶栏拿它决定是铺 COUI 渐变模糊还是画实色底。
  */
 fun couiPageBackdropFor(glass: LayerBackdrop?): CouiPageBackdrop? =
@@ -121,7 +116,7 @@ private class TopBarFollow(initial: Dp) {
 private val topBarFollows = mutableMapOf<LayerBackdrop, TopBarFollow>()
 
 /**
- * 页面骨架之外的玻璃顶栏：COUI 大标题折叠顶栏（非 Android 回退 MIUIX 顶栏）、左上角返回。
+ * 页面骨架之外的玻璃顶栏：COUI 大标题折叠顶栏、左上角返回。
  * 页面请用 [PageScaffold]；这里只剩插件浮层（`PluginOverlay`）在用，它跨模块所以仍是 public。
  * [scrollBehavior] 必须接到正文的滚动上（`Modifier.nestedScroll` 或交给 `AppPullToRefresh`），
  * 否则大标题收不起来。

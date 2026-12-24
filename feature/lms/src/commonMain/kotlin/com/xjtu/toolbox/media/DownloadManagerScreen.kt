@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.media
 
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import com.xjtu.toolbox.util.formatByteSize
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
@@ -92,7 +92,7 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -499,7 +499,8 @@ fun DownloadManagerScreen(
                                     }
                                 })
                             }
-                            DownloadSwipeRow(enabled = !isCleanupMode && !isDeleting, onDelete = askDelete, modifier = Modifier.animateItem()) {
+                            DownloadSwipeRow(enabled = !isCleanupMode && !isDeleting, onDelete = askDelete, modifier = Modifier.animateItem(), hoverActions = false) {
+                                // 卡片右侧是暂停 / 继续 / 播放按钮，删除走右键
                                 DownloadTaskCard(
                                     task = task,
                                     isCleanupMode = isCleanupMode,
@@ -694,6 +695,7 @@ private fun DownloadSwipeRow(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
     actionLabel: String = "删除",
+    hoverActions: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     SwipeActionRow(
@@ -701,6 +703,7 @@ private fun DownloadSwipeRow(
             removesRow = false, run = onDelete) else null,
         swipeRight = null,
         modifier = modifier.clip(RoundedCornerShape(16.dp)),
+        hoverActions = hoverActions,
         content = content,
     )
 }
@@ -819,7 +822,7 @@ private fun Modifier.downloadCardClicks(onClick: () -> Unit, onLongPress: (() ->
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     return fillMaxWidth()
         .clip(RoundedCornerShape(16.dp))
-        .combinedClickable(
+        .appCombinedClickable(
             onClick = onClick,
             onLongClick = onLongPress?.let {
                 {

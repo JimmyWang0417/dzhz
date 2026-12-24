@@ -16,9 +16,14 @@ fun androidPlatformContext(): Context? = appContext
 private fun requireContext(): Context = appContext
     ?: error("initAndroidPlatform(context) 还没被调用 —— 见 :core 的 platform/KeyValueStore.kt")
 
+/** 仅 Android 宿主安装。测试及未安装的宿主沿用原来的偏好存储。 */
+@Volatile
+var androidPreferenceProvider: ((Context, String) -> SharedPreferences)? = null
+
 private class AndroidKeyValueStore(private val name: String) : KeyValueStore {
     private val prefs: SharedPreferences
-        get() = requireContext().getSharedPreferences(name, Context.MODE_PRIVATE)
+        get() = androidPreferenceProvider?.invoke(requireContext(), name)
+            ?: requireContext().getSharedPreferences(name, Context.MODE_PRIVATE)
 
     // 迁移前有些键是 putInt/putLong 存的，按字符串读会抛 ClassCastException，转成文本交回去
     override fun getString(key: String): String? =
@@ -46,6 +51,19 @@ private class AndroidKeyValueStore(private val name: String) : KeyValueStore {
     override fun getInt(key: String, default: Int): Int = prefs.getInt(key, default)
     override fun putInt(key: String, value: Int) {
         prefs.edit().putInt(key, value).apply()
+    }
+
+    // 从桌面导入的存档里这两种是文本，按原类型读不出来就转一次
+    override fun getLong(key: String, default: Long): Long =
+        try { prefs.getLong(key, default) } catch (_: ClassCastException) { super.getLong(key, default) }
+    override fun putLong(key: String, value: Long) {
+        prefs.edit().putLong(key, value).apply()
+    }
+
+    override fun getFloat(key: String, default: Float): Float =
+        try { prefs.getFloat(key, default) } catch (_: ClassCastException) { super.getFloat(key, default) }
+    override fun putFloat(key: String, value: Float) {
+        prefs.edit().putFloat(key, value).apply()
     }
 
     /** 集合那一档直接用 `SharedPreferences.getStringSet`。 */

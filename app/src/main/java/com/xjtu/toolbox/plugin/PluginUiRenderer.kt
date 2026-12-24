@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.plugin
 
+import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
@@ -241,7 +242,7 @@ internal fun PluginUiTree(
             modifier = modifier.fillMaxWidth(),
             cornerRadius = 16.dp,
             colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
-            pressFeedbackType = if (node.actionId.isEmpty()) PressFeedbackType.None else PressFeedbackType.Sink,
+            pressFeedbackType = if (node.actionId.isEmpty()) PressFeedbackType.None else appPressFeedbackType(),
             showIndication = node.actionId.isNotEmpty(),
             onClick = if (node.actionId.isEmpty()) null else ({ onAction(node.actionId, null) }),
         ) {

@@ -70,27 +70,15 @@ fun discussionSearchText(owner: String, name: String, query: DiscussionQuery): S
     append(' ').append(query.sort.searchTerm)
 }
 
-/** 只有这个分类限制发帖（「通知公告」，App 公告的来源，见 .github/workflows/announce.yml）。GitHub 没有公告格式字段；slug 会随改名变，按 ID 认。 */
+/** 历史「通知公告」分类 ID（只读留档；App 公告已改由 dzhz-server 管理后台维护）。slug 会随改名变，按 ID 认。 */
 const val ANNOUNCEMENT_CATEGORY_ID = "DIC_kwDORTKuMs4DGBYS"
 
-/** 公告分类是 GitHub 的公告格式：只有仓库 ADMIN / MAINTAIN 能发；WRITE（协作者）和普通用户都不行。 */
+/** 「通知公告」已不再是公告发布入口，任何角色都不能在 App 内往该分类发帖或切换过去；其他分类保持不变。 */
 fun canPostIn(category: GithubDiscussionCategory, viewerPermission: String?): Boolean =
-    category.id != ANNOUNCEMENT_CATEGORY_ID || viewerPermission == "ADMIN" || viewerPermission == "MAINTAIN"
+    category.id != ANNOUNCEMENT_CATEGORY_ID
 
 fun postableCategories(categories: List<GithubDiscussionCategory>, viewerPermission: String?) =
     categories.filter { canPostIn(it, viewerPermission) }
-
-/** 公告表单的「### 小标题」骨架：App 发帖不走 GitHub 表单，没有这些小节 announce.py 不认。与 announce.py 的 SKELETON 同一份。 */
-const val ANNOUNCE_SKELETON = "### 等级\n\n普通\n\n### 正文\n\n\n\n### 链接\n\n\n\n### 开始时间\n\n\n\n### 截止时间\n\n\n\n" +
-    "### 最低版本\n\n\n\n### 最高版本\n\n\n\n### 投票选项\n\n\n\n### 设置\n\n- [ ] 投票可多选\n" +
-    "- [ ] 必须点确认才能关掉\n- [ ] 启动时拦住不让用（慎用）"
-
-/** 换到公告分类且正文空着就填骨架；从公告换走时骨架没动过就清掉。 */
-fun bodyForCategory(category: GithubDiscussionCategory?, body: String): String = when {
-    category?.id == ANNOUNCEMENT_CATEGORY_ID -> body.ifBlank { ANNOUNCE_SKELETON }
-    body == ANNOUNCE_SKELETON -> ""
-    else -> body
-}
 
 data class GithubDiscussionComment(
     val id: String, val body: String, val author: String?, val isAnswer: Boolean,

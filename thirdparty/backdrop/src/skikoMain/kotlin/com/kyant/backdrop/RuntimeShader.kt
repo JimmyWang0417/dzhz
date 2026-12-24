@@ -77,7 +77,7 @@ internal class SkikoRuntimeShader(val shader: RuntimeShaderBuilder) : RuntimeSha
 
     override fun setColorUniform(name: String, color: Color) {
         val srgb = color.convert(ColorSpaces.Srgb)
-        val a = srgb.alpha
-        shader.uniform(name, srgb.red * a, srgb.green * a, srgb.blue * a, a)
+        // [vendor] `layout(color)` 的 uniform 要的是没预乘的 sRGB（安卓传的就是），上游这里先预乘了，半透明色会偏暗
+        shader.uniform(name, srgb.red, srgb.green, srgb.blue, srgb.alpha)
     }
 }

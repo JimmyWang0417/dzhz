@@ -22,3 +22,25 @@ kotlin {
         }
     }
 }
+
+// 将同一份 UTF-8 词典嵌入所有端。同步搜索无需文件 I/O，也无需等 Web 资源下载。
+val embedQaDictionary = tasks.register("embedQaDictionary") {
+    val sources = fileTree("dictionary") { include("*.json") }
+    val output = layout.buildDirectory.dir("generated/qaDictionary/kotlin").get().asFile
+    inputs.files(sources).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(output)
+    doLast {
+        val data = sources.files.sortedBy { it.name }.joinToString(",\n", prefix = "{", postfix = "}") { file ->
+            require(file.nameWithoutExtension.matches(Regex("[a-zA-Z]+")))
+            "\"${file.nameWithoutExtension}\":${file.readText()}"
+        }
+        val text = data.replace("\\", "\\\\").replace("\"", "\\\"")
+            .replace("$", "\\$").replace("\r", "\\r").replace("\n", "\\n")
+        output.mkdirs()
+        output.resolve("QaDictionaryData.kt").writeText(
+            "package com.xjtu.toolbox.feedback\n\ninternal const val QA_DICTIONARY_JSON = \"$text\"\n"
+        )
+    }
+}
+
+kotlin.sourceSets.commonMain { kotlin.srcDir(embedQaDictionary) }

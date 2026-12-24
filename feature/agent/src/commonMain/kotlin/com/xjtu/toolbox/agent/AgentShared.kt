@@ -42,6 +42,7 @@ fun agentToolLabel(name: String): String = when (name) {
     "get_todos"             -> "查看待办…"
     "complete_todo"         -> "标记完成…"
     "get_library"           -> "查询图书馆…"
+    "get_venue_slots"       -> "查询场馆空位…"
     "get_textbooks"         -> "查询日程教材…"
     "get_coupons"           -> "查询加餐券…"
     "activity"              -> "查询智慧社区活动…"
@@ -115,6 +116,7 @@ fun agentNavSuggestions(shownTools: List<String>): List<Pair<String, String>> =
             "activity"                          -> "第二课堂"   to AppRoute.SsActivity
             "get_degree_progress"               -> "学业进度"   to AppRoute.DegreeProgress
             "get_library"                       -> "图书馆"     to AppRoute.Library
+            "get_venue_slots"                   -> "场馆预订"   to AppRoute.Venue
             "get_textbooks"                     -> "日程教材"   to AppRoute.Schedule
             "get_coupons"                       -> "加餐券"     to AppRoute.Coupon
             "get_lms", "get_lms_activity"       -> "思源学堂"   to AppRoute.Lms()

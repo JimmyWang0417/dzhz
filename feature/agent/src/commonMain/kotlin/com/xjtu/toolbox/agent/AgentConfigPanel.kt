@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.launch
+import com.xjtu.toolbox.ui.components.Switch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.preference.OverlaySpinnerPreference
@@ -39,7 +40,7 @@ internal fun ConfigPanel(
     config: AgentConfig,
     /** 端装配（拉模型列表是 `:data` 的一次真取数，见 [AgentHost.fetchModels]）。 */
     host: AgentHost,
-    /** 「形象选择」那一块（形状 + 颜色）：`:app` 交 `PidaiAppearancePanel`。 */
+    /** 「形象选择」那一块（形状 + 颜色）：[PidaiAppearancePanel]。 */
     appearanceSection: (@Composable () -> Unit)? = null,
     /** API Key 那一行。 */
     apiKeySection: (@Composable () -> Unit)? = null,
@@ -546,7 +547,7 @@ internal fun ConfigPanel(
             }
         }
         // 形象选择：形状 + 颜色。即时生效、设备级持久化，不参与 AgentConfig 的存取
-        //（见 `PidaiAppearanceHost`）。**只有有形象的端才画**：`:app` 交 `PidaiAppearancePanel`，
+        //（见 `PidaiAppearanceHost`）。**只有有形象的端才画**：[PidaiAppearancePanel]，
         // 桌面没有形象设置那一档 ⇒ 这里什么都不出（见 [AgentScreen] 的 `appearanceSection`）。
         appearanceSection?.let { section -> item { section() } }
         // 记住的偏好必须**可见可删**：模型往本机写了东西，用户有权知道写了什么。

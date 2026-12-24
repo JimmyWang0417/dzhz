@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.components
 
+import com.xjtu.toolbox.ui.input.HorizontalArrowKeys
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
@@ -24,6 +25,8 @@ import kotlinx.coroutines.flow.filterNotNull
  * 双向同步照搬日程页切周翻页器的写法（`ScheduleScreen` 的 `ScheduleTabContent`）：
  * - 选中项变了就动画翻过去，翻到一半再变也跟着改道；
  * - 手指滑动定下目标页就回调；按标签翻页引起的变化不回调。
+ *
+ * 指针档下 ← / → 切到相邻栏，条件和横滑一致；到头了不拦，按键继续往外传。
  *
  * 顶栏采样（`glassSource`）要挂在翻页器外面：一个采样源只能挂一个节点，不能每页各挂一次。
  *
@@ -94,11 +97,17 @@ fun AppTabPager(
             }
     }
 
+    val canSwipe = swipeEnabled && pagerState.settledPage != swipeDisabledPage
+    HorizontalArrowKeys(enabled = canSwipe) { step ->
+        val target = selected + step
+        (target in 0..lastPage).also { if (it) onSelected(target) }
+    }
+
     HorizontalPager(
         state = pagerState,
         modifier = modifier,
         beyondViewportPageCount = if (keepNeighbors) 1 else 0,
-        userScrollEnabled = swipeEnabled && pagerState.settledPage != swipeDisabledPage,
+        userScrollEnabled = canSwipe,
         // 按下标做 key：各栏的 rememberSaveable（列表滚动位置等）跟着页走，切走再切回来还在。
         key = { it },
     ) { page ->

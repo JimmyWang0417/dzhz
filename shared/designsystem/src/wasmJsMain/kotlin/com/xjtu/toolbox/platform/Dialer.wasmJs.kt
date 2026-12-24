@@ -2,7 +2,7 @@
 
 package com.xjtu.toolbox.platform
 
-internal suspend fun openSkikoDialer(number: String): DialResult? {
+internal actual suspend fun openSkikoDialer(number: String): DialResult? {
     if (!webIsTouchDevice()) return null
     webOpenTel(number)
     return DialResult.OPENED

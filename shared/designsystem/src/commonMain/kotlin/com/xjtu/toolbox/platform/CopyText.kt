@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.platform
 
+import com.xjtu.toolbox.ui.input.onSecondaryClick
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -27,7 +28,7 @@ fun rememberCopyText(): (String) -> Unit {
     }
 }
 
-/** 仅长按复制 [text]（带触感反馈）：单击无涟漪、无点击语义，子节点合并为一个无障碍节点。 */
+/** 仅长按复制 [text]（带触感反馈，指针档下右键也行）：单击无涟漪、无点击语义，子节点合并为一个无障碍节点。 */
 @Composable
 fun Modifier.copyOnLongPress(text: String, copy: (String) -> Unit, onTap: (() -> Unit)? = null): Modifier {
     val haptic = LocalHapticFeedback.current
@@ -42,4 +43,5 @@ fun Modifier.copyOnLongPress(text: String, copy: (String) -> Unit, onTap: (() ->
                 copy(text)
             })
         }
+        .onSecondaryClick { copy(text) }
 }

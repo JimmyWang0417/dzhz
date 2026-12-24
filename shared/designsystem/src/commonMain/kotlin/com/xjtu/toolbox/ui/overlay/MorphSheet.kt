@@ -103,7 +103,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet as MiuixOverlayBottomSheet
 import top.yukonga.miuix.kmp.squircle.SquircleDefaults
 import top.yukonga.miuix.kmp.squircle.addSquircleRect
 import top.yukonga.miuix.kmp.squircle.isSquircleEnabled
@@ -206,6 +206,9 @@ fun MorphSheet(
     val currentOnDismissed by rememberUpdatedState(onDismissed)
     val host = rememberOverlayHost()
     if (host == null) {
+        // 没有同窗口宿主时也还是一条底部抽屉；和宿主路径一样登记，剪贴板提醒照样让路。
+        // fallbackToWindow 时退回的是自带独立窗口的 WindowBottomSheet，按「另开窗口」登记
+        TrackOpenDrawer(visible, separateWindow = fallbackToWindow)
         FallbackSheet(
             visible, onDismissRequest, onDismissed, title, allowDismiss, backgroundColor, fallbackToWindow,
             headerBackground, header, content,
@@ -217,6 +220,8 @@ fun MorphSheet(
         LaunchedEffect(Unit) { currentOnDismissed() }
         return
     }
+    // 抽屉开着时剪贴板校园链接改走底部消息条（小岱气泡会被抽屉盖住），见 `OpenDrawers`
+    TrackOpenDrawer(visible)
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val motion = remember { MorphSheetMotion() }
@@ -325,7 +330,7 @@ private fun FallbackSheet(
             content = body,
         )
     } else {
-        OverlayBottomSheet(
+        MiuixOverlayBottomSheet(
             show = visible,
             title = title,
             backgroundColor = backgroundColor,

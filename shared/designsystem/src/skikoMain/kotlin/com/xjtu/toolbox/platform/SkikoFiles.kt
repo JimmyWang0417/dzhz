@@ -67,3 +67,6 @@ actual fun rememberSaveTextFile(): (fileName: String, text: String) -> Unit {
         }
     }
 }
+
+internal expect suspend fun saveSkikoText(name: String, text: String): TextSave?
+internal expect suspend fun pickSkikoText(): String?

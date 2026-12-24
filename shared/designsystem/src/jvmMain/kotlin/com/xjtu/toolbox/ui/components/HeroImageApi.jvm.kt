@@ -5,7 +5,7 @@ import javax.swing.filechooser.FileNameExtensionFilter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal suspend fun pickImageBytes(): ByteArray? {
+internal actual suspend fun pickImageBytes(): ByteArray? {
     val chooser = JFileChooser().apply {
         fileFilter = FileNameExtensionFilter("图片", "png", "jpg", "jpeg", "webp", "bmp", "gif")
         isAcceptAllFileFilterUsed = true

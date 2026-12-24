@@ -14,6 +14,12 @@ import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+/** 「戳一下底栏小岱」的回应气泡，由宿主交给 [AgentScreen] 的 `pokeWhisper`。 */
+@Composable
+fun PokeWhisper(modifier: Modifier = Modifier) {
+    PokeWhisper(ProactiveBubbleHost.heroLine, ProactiveBubbleHost.heroPokes, modifier)
+}
+
 /** 已在对话里时，点底栏小岱只显示一条临时回应。 */
 @Composable
 fun PokeWhisper(heroLine: String?, heroPokes: Int, modifier: Modifier = Modifier) {

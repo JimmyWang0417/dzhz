@@ -89,6 +89,7 @@ internal class AndroidAgentHost(
                     accountId, captureSession(),
                     locate = { AgentLocation.current(context) },
                 ).toTypedArray(),
+                loginState.sessionManager?.let { com.xjtu.toolbox.venue.venueAgentTools(it, interactiveLogin) },
                 config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it, localFetch = wechat::readArticle) },
                 wechat,
                 // 已启用且允许小岱调用的插件工具；定义来自 plugin.json，不加载 dex
@@ -100,23 +101,29 @@ internal class AndroidAgentHost(
     }
 
     override val supportsMcp get() = demo == null
-    override fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools =
-        if (mcpConfigIsCurrent(config)) {
-            com.xjtu.toolbox.agent.McpAgentTools(config, confirm, active = { mcpConfigIsCurrent(config) })
+    override fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools {
+        val sessionCurrent = captureSession()
+        return if (mcpConfigIsCurrent(config, sessionCurrent)) {
+            com.xjtu.toolbox.agent.McpAgentTools(config, confirm, active = { mcpConfigIsCurrent(config, sessionCurrent) })
         } else AgentTools.None
+    }
     override suspend fun testMcp(config: AgentConfig): String =
         com.xjtu.toolbox.dev.DemoOptions.normalOperation {
+            com.xjtu.toolbox.auth.checkSessionGuard()
+            val sessionCurrent = captureSession()
             com.xjtu.toolbox.agent.McpAgentTools(
                 config,
                 confirm = { _, _, _ -> false },
-                active = { mcpConfigIsCurrent() },
+                active = { mcpConfigIsCurrent(sessionCurrent = sessionCurrent) },
             ).testConnection()
                 .also { com.xjtu.toolbox.auth.checkSessionGuard() }
         }
 
-    private fun mcpConfigIsCurrent(expected: AgentConfig? = null): Boolean = runCatching {
-        if (demo != null) return false
-        com.xjtu.toolbox.auth.checkSessionGuard()
+    private fun mcpConfigIsCurrent(
+        expected: AgentConfig? = null,
+        sessionCurrent: () -> Boolean = captureSession(),
+    ): Boolean = runCatching {
+        if (demo != null || !sessionCurrent()) return false
         val saved = configStore.load()
         expected == null || (saved.mcpEnabled == expected.mcpEnabled &&
             saved.mcpEndpoint.trim() == expected.mcpEndpoint.trim() &&
@@ -278,7 +285,7 @@ internal class AndroidAgentHost(
             AgentTitleGen.generate(config, userMsg, assistantMsg).also { com.xjtu.toolbox.auth.checkSessionGuard() }
         }
 
-    override fun personaPrompt(): String = if (demo == null) PidaiAppearanceHost.persona(context) else ""
+    override fun personaPrompt(): String = if (demo == null) PidaiAppearanceHost.persona() else ""
 
     // ── 首屏快照 ──────────────────────────────────────────────────────────────
 
@@ -528,7 +535,7 @@ private object AndroidWelcomeFactsLoader {
         localWelcomeFacts(
             now = now.toKx(),
             agenda = agenda,
-            chatter = ChatterFactsLoader.load(ctx, today, agenda),
+            chatter = AndroidChatterFacts.load(ctx, today.toKx(), agenda),
             exam = com.xjtu.toolbox.schedule.cachedNextExam(DataCache(ctx)),
             balance = prefs.getFloat("card_balance_cache", -1f),
             todaySpend = prefs.todayCardFloat("card_today_spend_cache"),

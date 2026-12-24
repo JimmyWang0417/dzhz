@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -26,7 +27,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -34,21 +37,27 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick as semanticsClick
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import com.xjtu.toolbox.agent.bot.cast.CastCharacter
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlin.time.TimeSource
 
 /**
  * 底栏正中的小岱按钮。
@@ -75,9 +84,15 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * ~30fps），主动全速播动画的只有微动、提醒、被点击三种情况。
  */
 @Composable
-fun MobilePidaiNavButton(
+fun PidaiNavButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 戳在身上哪儿（-1..1，右、下为正）；站在栏上、扒在边上的那种才报，底栏格子为空。 */
+    onPokeAt: ((Offset) -> Unit)? = null,
+    /** 连戳三下放彩蛋的那一刻。 */
+    onCombo: () -> Unit = {},
+    /** 每加一次就当被戳了一下（没有真的点它）：从别处接手过来时把反应接着演完。 */
+    nudge: Int = 0,
     diameter: Dp = 40.dp,
     excited: Boolean = false,
     selected: Boolean = false,
@@ -106,19 +121,24 @@ fun MobilePidaiNavButton(
     /** 眼神：一直盯着的方向与一次性的瞟眼，见 [BloubBotIcon]。 */
     gaze: () -> Offset? = { null },
     glance: PidaiGlance? = null,
+    /** 身体给的姿势（见 [PidaiMotion.stance]）：被拎起时压过点击和思考，踱步、探头只在闲着时摆。 */
+    stance: PidaiBeat? = null,
+    /** 姿势自己看的方向，见 [PidaiMotion.aim]。 */
+    aim: () -> Offset? = { null },
+    /** 踱步走了几步，见 [PidaiMotion.gait]。 */
+    gait: (() -> Float)? = null,
+    /** 经典小岱的描边色，见 [BloubBotIcon]；null = 不描边。 */
+    outline: Color? = null,
     /** 语音输入此刻在哪一步：录音中画倾听、转写中画转写，压过其余一切节拍。 */
     voicePhase: VoicePhase = VoicePhase.IDLE,
     voiceLevel: () -> Float = { 0f },
     /**
      * 非空 = 支持按住说话（小岱球）：按住超过长按时长开始录，松手结束；按住时往上滑过一段距离
-     * 就进入「松手取消」，[onHoldMove] 每次变化报一次。为空时只有点击。
+     * 就进入「松手取消」，[onHoldMove] 每次变化报一次。为空（这一端没有语音）时只有点击。
      */
     onHoldStart: (() -> Unit)? = null,
     onHoldMove: (cancelArmed: Boolean) -> Unit = {},
     onHoldEnd: (cancel: Boolean) -> Unit = {},
-    /** 朴素图标和呼吸动画的系统帧率偏好由宿主提供。 */
-    plain: Boolean = false,
-    plainBreathModifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
     val bounce = remember { Animatable(1f) }
@@ -190,8 +210,12 @@ fun MobilePidaiNavButton(
     )
     val accent = MiuixTheme.colorScheme.primary
 
+    LaunchedEffect(nudge) { if (nudge > 0) beat = pokes.poke(beat) }
+    val currentPokeAt by rememberUpdatedState(onPokeAt)
     val tap: () -> Unit = {
+        val wild = beat == PidaiBeat.COMET
         beat = pokes.poke(beat)
+        if (beat == PidaiBeat.COMET && !wild) onCombo()
         scope.launch {
             // 身体自己会被按扁，外层只轻轻一缩，免得两层缩放叠成一大下
             bounce.snapTo(0.9f)
@@ -203,11 +227,13 @@ fun MobilePidaiNavButton(
     val holdMove by rememberUpdatedState(onHoldMove)
     val holdEnd by rememberUpdatedState(onHoldEnd)
     val currentTap by rememberUpdatedState(tap)
-    // 语音压过一切：录音中画倾听、转写中画转写
-    val shownBeat = when (voicePhase) {
-        VoicePhase.RECORDING -> PidaiBeat.LISTEN
-        VoicePhase.TRANSCRIBING -> PidaiBeat.TRANSCRIBE
-        VoicePhase.IDLE -> beat
+    // 语音压过一切：录音中画倾听、转写中画转写；其次是被拎着；别的姿势只在闲着时摆
+    val shownBeat = when {
+        voicePhase == VoicePhase.RECORDING -> PidaiBeat.LISTEN
+        voicePhase == VoicePhase.TRANSCRIBING -> PidaiBeat.TRANSCRIBE
+        stance == PidaiBeat.STRUGGLE || stance == PidaiBeat.DANGLE -> stance
+        stance != null && (beat == PidaiBeat.REST || beat == PidaiBeat.IDLE) -> stance
+        else -> beat
     }
     // 开始录时整只「凑过来」一下：放大再落回，告诉你它在听了
     LaunchedEffect(voicePhase) {
@@ -221,15 +247,9 @@ fun MobilePidaiNavButton(
 
     Box(
         modifier = modifier
-            .semantics {
-                contentDescription = if (onHoldStart != null) "小岱助手，长按说话" else "小岱助手"
-                if (onHoldStart != null) {
-                    role = Role.Button
-                    semanticsClick { currentTap(); true }
-                }
-            }
+            .semantics { contentDescription = if (onHoldStart != null) "小岱助手，长按说话" else "小岱助手" }
             .then(
-                if (onHoldStart == null) {
+                if (onHoldStart == null && onPokeAt == null) {
                     Modifier.selectable(
                         selected = false,
                         onClick = tap,
@@ -238,7 +258,19 @@ fun MobilePidaiNavButton(
                         indication = null,
                     )
                 } else {
-                    Modifier.pointerInput(Unit) {
+                    // 没有语音的端有键盘和读屏软件要照顾：能聚焦，回车、空格当作点
+                    val keys = if (onHoldStart != null) Modifier else Modifier
+                        .semantics {
+                            role = Role.Button
+                            onClick { currentTap(); true }
+                        }
+                        .onKeyEvent {
+                            val hit = it.type == KeyEventType.KeyUp && (it.key == Key.Enter || it.key == Key.Spacebar)
+                            if (hit) currentTap()
+                            hit
+                        }
+                        .focusable()
+                    keys.pointerInput(Unit) {
                         val cancelPx = 64.dp.toPx()
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
@@ -246,13 +278,18 @@ fun MobilePidaiNavButton(
                             scope.launch { interactionSource.emit(press) }
                             var finished = false
                             var up: androidx.compose.ui.input.pointer.PointerInputChange? = null
-                            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            // 不支持按住说话时一直等到松手，按多久都是点
+                            withTimeoutOrNull(if (holdStart == null) Long.MAX_VALUE / 2 else viewConfiguration.longPressTimeoutMillis) {
                                 up = waitForUpOrCancellation()
                                 finished = true
                             }
                             if (finished) {
                                 scope.launch { interactionSource.emit(androidx.compose.foundation.interaction.PressInteraction.Release(press)) }
-                                up?.let { it.consume(); currentTap() }
+                                up?.let {
+                                    it.consume()
+                                    currentPokeAt?.invoke(Offset(2f * down.position.x / size.width - 1f, 2f * down.position.y / size.height - 1f))
+                                    currentTap()
+                                }
                                 return@awaitEachGesture
                             }
                             // 长按：开始听。按下变淡只管点击，听的时候要看得清，先收掉
@@ -260,27 +297,21 @@ fun MobilePidaiNavButton(
                             // 之后一直跟着这根手指，松手结束；往上滑过 64dp 进入「松手取消」
                             holdStart?.invoke()
                             var armed = false
-                            var cancelled = true
-                            try {
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (change.isConsumed) break
-                                    val nowArmed = down.position.y - change.position.y > cancelPx
-                                    if (!change.pressed) {
-                                        cancelled = nowArmed
-                                        change.consume()
-                                        break
-                                    }
-                                    if (nowArmed != armed) {
-                                        armed = nowArmed
-                                        holdMove(armed)
-                                    }
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
                                     change.consume()
+                                    break
                                 }
-                            } finally {
-                                holdEnd(cancelled)
+                                val nowArmed = down.position.y - change.position.y > cancelPx
+                                if (nowArmed != armed) {
+                                    armed = nowArmed
+                                    holdMove(armed)
+                                }
+                                change.consume()
                             }
+                            holdEnd(armed)
                         }
                     }
                 },
@@ -289,7 +320,8 @@ fun MobilePidaiNavButton(
     ) {
         Box(
             Modifier
-                .size(diameter)
+                // 画布可以比能点的范围大
+                .requiredSize(diameter)
                 .graphicsLayer {
                     scaleX = bounce.value
                     scaleY = bounce.value
@@ -312,18 +344,17 @@ fun MobilePidaiNavButton(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            if (plain) {
+            if (PidaiAppearanceHost.plain) {
                 // 朴素图标：不播动画、没有装饰，颜色选择仍然决定圆的底色。
                 PlainPidaiIcon(
                     ink = ink,
                     paper = paper,
                     thinking = thinking,
                     diameter = diameter,
-                    modifier = Modifier.size(diameter).then(if (thinking) plainBreathModifier else Modifier),
+                    modifier = Modifier.size(diameter),
                 )
             } else {
-                // 画布比触摸区大一圈：球和通知点/彩带需要更多作画空间，触摸目标保持 diameter。
-                // 1.5 倍时球径约 1.23 倍触摸区（经典栏 ~46dp），是底栏高度约束下的舒适上限。
+                // 画布就是 diameter 这么大，四周的余量（通知点、彩带）由引擎自己留
                 BloubBotIcon(
                     beat = shownBeat,
                     ink = ink,
@@ -335,7 +366,10 @@ fun MobilePidaiNavButton(
                     pokeSerial = pokes.serial,
                     kickSerial = pokes.kicks,
                     voiceLevel = voiceLevel,
-                    modifier = Modifier.size(diameter * 1.5f),
+                    aim = aim,
+                    gait = gait,
+                    outline = outline,
+                    modifier = Modifier.size(diameter),
                 )
             }
         }
@@ -373,6 +407,7 @@ private fun PlainPidaiIcon(
     }
     Box(
         modifier = modifier
+            .then(if (breathAlpha != null) Modifier.preferredFrameRate(FrameRateCategory.Normal) else Modifier)
             .graphicsLayer { alpha = breathAlpha?.value ?: 1f }
             .background(ink, CircleShape),
         contentAlignment = Alignment.Center,
@@ -421,3 +456,42 @@ class PidaiPokes {
 
 private const val COMBO_TAPS = 3
 private const val COMBO_WINDOW_MS = 1_200L
+
+/** Mobile shell compatibility wrapper around [PidaiNavButton]. */
+@Composable
+fun MobilePidaiNavButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    diameter: Dp = 40.dp,
+    selected: Boolean = false,
+    plain: Boolean = PidaiAppearanceHost.plain,
+    cast: CastCharacter? = null,
+    shape: DoubleArray? = null,
+    ink: Color = MiuixTheme.colorScheme.onSurface,
+    gaze: () -> Offset? = { null },
+    thinking: Boolean = false,
+    voicePhase: VoicePhase = VoicePhase.IDLE,
+    voiceLevel: () -> Float = { 0f },
+    onHoldStart: (() -> Unit)? = null,
+    onHoldMove: (cancelArmed: Boolean) -> Unit = {},
+    onHoldEnd: (cancel: Boolean) -> Unit = {},
+) {
+    @Suppress("UNUSED_VARIABLE")
+    val ignoredPlain = plain
+    PidaiNavButton(
+        onClick = onClick,
+        modifier = modifier,
+        diameter = diameter,
+        selected = selected,
+        thinking = thinking,
+        ink = ink,
+        cast = cast,
+        shape = shape,
+        gaze = gaze,
+        voicePhase = voicePhase,
+        voiceLevel = voiceLevel,
+        onHoldStart = onHoldStart,
+        onHoldMove = onHoldMove,
+        onHoldEnd = onHoldEnd,
+    )
+}

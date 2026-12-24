@@ -34,6 +34,7 @@ import com.xjtu.toolbox.ui.components.SuccessGreen
 import com.xjtu.toolbox.ui.components.breath
 import com.xjtu.toolbox.ui.components.rememberLoopPhase
 import com.xjtu.toolbox.ui.glass.*
+import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.nav.AppRoute

@@ -1,69 +1,39 @@
 package com.xjtu.toolbox.agent
 
-import com.xjtu.toolbox.agent.bot.DEFAULT_COLOR_ID
-import com.xjtu.toolbox.agent.bot.DEFAULT_SHAPE_ID
-import com.xjtu.toolbox.agent.bot.cast.CAST
-import com.xjtu.toolbox.agent.bot.cast.defaultPersona
-import com.xjtu.toolbox.platform.jvmFileKeyValueStore
-import org.junit.Rule
+import com.xjtu.toolbox.platform.keyValueStore
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import kotlin.test.*
 
 class PidaiAppearanceTest {
-    @get:Rule val folder = TemporaryFolder()
+    private val prefs = keyValueStore("pidai_appearance").apply { clear() }
+    private val store = PidaiAppearanceStore(prefs)
 
-    private val prefs by lazy { jvmFileKeyValueStore(folder.root.resolve("fixture.properties")) }
-    private fun state() = PidaiAppearanceState(KvPidaiAppearance { prefs }).apply { load() }
-
-    @Test fun missingPlainAndUnknownLegacyIdsFallBackIndependently() {
-        prefs.putString("character", "removed")
-        prefs.putString("shape", "removed")
-        prefs.putString("color", "bleu")
-        val host = state()
-        assertEquals(CLASSIC_ID, host.characterId)
-        assertNull(host.cast)
-        assertEquals(DEFAULT_SHAPE_ID, host.shapeId)
-        assertEquals("bleu", host.colorId)
-        assertFalse(host.plain)
-        prefs.putString("color", "removed")
-        host.load()
-        assertEquals(DEFAULT_COLOR_ID, host.colorId)
+    @Test
+    fun `存什么读什么，没存过是默认`() {
+        assertEquals(PidaiAppearanceStore.Saved(CLASSIC_ID, com.xjtu.toolbox.agent.bot.DEFAULT_SHAPE_ID, com.xjtu.toolbox.agent.bot.DEFAULT_COLOR_ID), store.load())
+        store.save("clawd", com.xjtu.toolbox.agent.bot.DEFAULT_SHAPE_ID, com.xjtu.toolbox.agent.bot.DEFAULT_COLOR_ID, plain = true, keptIn = "cat")
+        val saved = store.load()
+        assertEquals("clawd", saved.character)
+        assertEquals("cat", saved.keptIn)
+        assertEquals(true, saved.plain)
     }
 
-    @Test fun boundBackendReceivesPartialSelectionsAndPlainDoesNotEraseThem() {
-        val host = PidaiAppearanceState(KvPidaiAppearance { error("unbound backend") })
-        host.load(KvPidaiAppearance { prefs })
-        val character = CAST.first()
-        host.set(shape = "cercle", color = "rouge")
-        host.set(character = character.id)
-        host.setPlain(true)
-        val restored = state()
-        assertTrue(restored.plain)
-        assertSame(character, restored.cast)
-        restored.setPlain(false)
-        restored.set(character = CLASSIC_ID)
-        val classic = state()
-        assertFalse(classic.plain)
-        assertNull(classic.cast)
-        assertEquals("cercle", classic.shapeId)
-        assertEquals("rouge", classic.colorId)
+    @Test
+    fun `下线的角色回到经典小岱，皮肤包的残留清掉`() {
+        prefs.putString("character", "ghost")
+        prefs.putString("skin", "old")
+        assertEquals(CLASSIC_ID, store.load().character)
+        assertFalse(prefs.contains("skin"))
     }
 
-    @Test fun emptyPersonaOverridesOnlyOneCharacterUntilReset() {
-        val host = state()
-        val character = CAST.first()
-        assertEquals("", host.persona())
-        host.setPersona(CLASSIC_ID, "  test  ")
-        host.set(character = character.id)
-        assertEquals(character.defaultPersona, host.persona())
-        assertTrue(host.persona().isNotEmpty())
-        host.setPersona(character.id, "  ")
-        val restored = state()
-        assertEquals("", restored.persona())
-        assertEquals("test", restored.persona(CLASSIC_ID))
-        restored.resetPersona(character.id)
-        assertFalse(prefs.contains("persona_${character.id}"))
-        assertEquals(character.defaultPersona, state().persona())
+    @Test
+    fun `口吻存成空串是不要口吻，删掉才回默认`() {
+        assertNull(store.persona("clawd"))
+        store.savePersona("clawd", "")
+        assertEquals("", store.persona("clawd"))
+        store.savePersona("clawd", null)
+        assertNull(store.persona("clawd"))
     }
 }

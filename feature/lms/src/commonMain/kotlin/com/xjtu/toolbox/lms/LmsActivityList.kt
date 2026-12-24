@@ -1,11 +1,11 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import com.xjtu.toolbox.ui.components.sharedText
 import androidx.compose.ui.graphics.Shape
 
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
 
-import androidx.compose.foundation.combinedClickable
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 
@@ -42,8 +42,11 @@ import com.xjtu.toolbox.ui.adaptive.fullLineItem
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.launch
+import com.xjtu.toolbox.ui.components.LinearProgressIndicator
+import com.xjtu.toolbox.ui.components.Switch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
@@ -97,6 +100,7 @@ internal fun ActivityListPage(
     var selecting by remember { mutableStateOf(false) }
     val picked = remember { mutableStateListOf<Int>() }
     var showBatchDialog by remember { mutableStateOf(false) }
+    var openExtra by remember { mutableStateOf<LmsExtra?>(null) }
     val batchState by LmsBatchDownload.state.collectAsStateWithLifecycle()
     BackHandler(enabled = selecting) { selecting = false; picked.clear() }
 
@@ -117,13 +121,16 @@ internal fun ActivityListPage(
             isLoading = true
             errorMsg = null
             try {
-                coroutineScope {
-                    launch { cache.syncActivities(source, course.id) }
+                supervisorScope {
+                    val load = async { cache.syncActivities(source, course.id) }
                     launch {
                         runCatching { cache.syncBulletins(source, course.id) }
                             .onFailure { Log.w(TAG, "syncBulletins error", it) }
-                    }
+                    }.join()
+                    load.await()
                 }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
             } catch (e: Exception) {
                 if (e is com.xjtu.toolbox.error.SessionExpiredFailure) {
                     authExpiry.onAuthExpired(lmsRoute, onBack)
@@ -227,6 +234,8 @@ internal fun ActivityListPage(
                         }
                     }
                 }
+                // 批量选择时不给打开：去了网页再回来，勾选就没了
+                LmsExtrasMenu(courseExtras(source, course.id), enabled = !selecting) { openExtra = it }
             }
         },
         bottomContent = {
@@ -250,6 +259,19 @@ internal fun ActivityListPage(
             )
         },
     ) { page ->
+        // 去网页前先收起，半屏页不盖在网页上
+        val openUrl: ((String) -> Unit)? = onOpenUrl?.let { open -> { url -> openExtra = null; open(url) } }
+        LmsExtraSheet(openExtra, onDismiss = { openExtra = null }) { extra ->
+            when (extra) {
+                LmsExtra.ATTENDANCE -> LmsClassroomSection(source, course.id, attendance = true, openUrl)
+                LmsExtra.INTERACTION -> LmsClassroomSection(source, course.id, attendance = false, openUrl)
+                LmsExtra.STUDY_STATS -> LmsStudyStatsSection(source, course.id)
+                LmsExtra.AI_ASSISTANT -> LmsAiAssistantSection(source, course.id, openUrl)
+                LmsExtra.KNOWLEDGE -> LmsKnowledgeSection(source, course.id, openUrl)
+                LmsExtra.CORRECTIONS -> LmsCorrectionsSection(source, course.id, openUrl)
+                else -> Unit
+            }
+        }
         if (showBatchDialog) {
             BatchDownloadDialog(
                 count = picked.size,
@@ -287,13 +309,12 @@ internal fun ActivityListPage(
         ) {
         Box(Modifier.fillMaxSize()) {
             val hasContent = activities.isNotEmpty() || bulletins.isNotEmpty()
-            val hasCourseSections = source.classroom != null || source.studyStats != null || source.courseTools != null
             when {
                 // 两边都到了才出列表：先回来的一边单独露面，另一边再插进来，整页会跳
                 isLoading && (cache.activities[course.id] == null || cache.bulletins[course.id] == null) ->
                     LoadingIndicator("加载课程内容…")
-                errorMsg != null && !hasContent && !hasCourseSections -> ErrorRetry(errorMsg!!) { loadActivities() }
-                !hasContent && !hasCourseSections -> EmptyState(Icons.Default.Inbox, "暂无活动或公告", "")
+                errorMsg != null && !hasContent -> ErrorRetry(errorMsg!!) { loadActivities() }
+                !hasContent -> EmptyState(Icons.Default.Inbox, "暂无活动或公告", "")
                 else -> {
                     // 宽屏卡片分两三列（见 AdaptiveCardGrid）；卡片自带外边距，间距给 0
                     AdaptiveCardGrid(
@@ -305,17 +326,10 @@ internal fun ActivityListPage(
                     ) {
                         // 课程色带：从课程卡飞过来的那一块（一镜到底）
                         fullLineItem(key = "hero") { CourseHero(course) }
-                        if (!selecting && source.classroom != null) fullLineItem(key = "classroom") {
-                            LmsClassroomSection(source, course.id, onOpenUrl)
-                        }
-                        if (!selecting && source.studyStats != null) fullLineItem(key = "study_stats") {
-                            LmsStudyStatsSection(source, course.id)
-                        }
-                        if (!selecting && source.courseTools != null) fullLineItem(key = "course_tools") {
-                            LmsCourseToolsSection(source, course.id, onOpenUrl)
-                        }
-                        if (!hasContent && errorMsg != null) fullLineItem(key = "course_content_retry") {
-                            TextButton(text = "课程内容暂时不可用，点击重试", onClick = { loadActivities() })
+                        errorMsg?.let { message ->
+                            fullLineItem(key = "activity_retry") {
+                                TextButton(text = "$message · 重试", onClick = { loadActivities() }, modifier = Modifier.fillMaxWidth())
+                            }
                         }
                         val batch = batchState
                         if (batch !is LmsBatchDownload.State.Idle) fullLineItem(key = "batch") {
@@ -741,7 +755,7 @@ private fun LmsActivityCardBody(
             .clip(shape)
             // 和课程卡、其他页面的卡片同一个不透明底色：贴在页面底色上看得出边界
             .background(com.xjtu.toolbox.ui.components.AppCardColor)
-            .combinedClickable(onClick = onClick, onLongClick = onLongPress),
+            .appCombinedClickable(onClick = onClick, onLongClick = onLongPress),
     ) {
         if (divider) Box(Modifier.padding(start = 68.dp).fillMaxWidth().height(0.5.dp).background(cs.onSurface.copy(alpha = 0.08f)))
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -5,12 +5,17 @@ import kotlin.coroutines.cancellation.CancellationException
 /** A successful body may have no JSON. Callers distinguish that from a failed fetch. */
 internal class BulletinFileBody(val json: String?)
 
-internal class BulletinFileRequest(
-    name: String,
+internal class BulletinFileRequest private constructor(
+    val url: String,
     uaVersion: String,
     private val warn: (String, Exception?) -> Unit,
+    @Suppress("UNUSED_PARAMETER") direct: Boolean,
 ) {
-    val url = GITHUB_BASE + name
+    constructor(
+        name: String,
+        uaVersion: String,
+        warn: (String, Exception?) -> Unit,
+    ) : this(GITHUB_BASE + name, uaVersion, warn, direct = true)
     val headers = mapOf(
         "Accept" to "application/json",
         "User-Agent" to "XJTUToolBox/$uaVersion",
@@ -38,6 +43,13 @@ internal class BulletinFileRequest(
 
     companion object {
         const val BULLETIN_FILE = "bulletin.json"
+        const val PRIMARY_BULLETIN_URL = "https://api.dzhz.top/announcements/bulletin.json"
         private const val GITHUB_BASE = "https://raw.githubusercontent.com/xjtu-dzhz/dzhz/announce/"
+
+        fun forUrl(
+            url: String,
+            uaVersion: String,
+            warn: (String, Exception?) -> Unit,
+        ): BulletinFileRequest = BulletinFileRequest(url, uaVersion, warn, direct = true)
     }
 }

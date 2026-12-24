@@ -29,6 +29,7 @@ fun MobileMainShell(
     overlays: (@Composable (ShellHandles) -> Unit)? = null,
     restoring: Boolean = false,
     restoreStep: String = "",
+    barAnchor: com.xjtu.toolbox.ui.overlay.ElementAnchor? = null,
 ) {
     val insets = mobileShellWindowInsets()
     val showBar = nav.selected != null
@@ -44,7 +45,7 @@ fun MobileMainShell(
                 toolsSearchBar = toolsSearchBar, onScan = onScan, onSettings = onSettings,
             )
         },
-        barAccessory = barAccessory, barBubble = barBubble, railOverlay = railOverlay,
+        barAccessory = barAccessory, barAnchor = barAnchor, barBubble = barBubble, railOverlay = railOverlay,
         overlays = { handles ->
             if (BottomTab.of(nav.selected?.id) == BottomTab.PIDAI) agent.overlays.Content()
             overlays?.invoke(handles)

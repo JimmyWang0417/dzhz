@@ -1,0 +1,139 @@
+package com.xjtu.toolbox.home
+
+import com.xjtu.toolbox.bulletin.Bulletin
+import com.xjtu.toolbox.bulletin.BulletinLevel
+import com.xjtu.toolbox.inbox.InboxItem
+import com.xjtu.toolbox.schedule.ExamItem
+import com.xjtu.toolbox.util.CampusTimeZone
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.toInstant
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+class HomeHeadlineTest {
+    private val now = LocalDateTime(2026, 10, 12, 10, 0)
+    private val course = HomeNextUp(
+        icon = HomeHero.EMPTY_ICON, title = "大学物理", timeLabel = "14:00",
+        startAt = LocalDateTime(2026, 10, 12, 14, 0), detail = "主楼 A-201",
+    )
+    private val nothing = HomeNextUp(icon = HomeHero.EMPTY_ICON, title = HomeHero.NOTHING_TITLE)
+
+    private fun todo(id: String, at: LocalDateTime? = null) = InboxItem(
+        id = id, category = "todo.lms", source = "思源学堂", title = id,
+        expiresAt = at?.toInstant(CampusTimeZone)?.toEpochMilliseconds() ?: 0L,
+    )
+
+    private fun exam(at: LocalDateTime, clock: Boolean = true) =
+        HomeExam("线性代数", at, clock, "还有几天", "主楼B-205 · 座 37")
+
+    private fun notice(id: String, level: BulletinLevel = BulletinLevel.INFO) =
+        Bulletin(id = id, level = level, title = id, body = "", mustAck = false, block = false)
+
+    private fun of(
+        scheduled: HomeNextUp? = course,
+        todos: List<InboxItem> = emptyList(),
+        exam: HomeExam? = null,
+        notices: List<Bulletin> = emptyList(),
+        hint: String? = null,
+        tip: Boolean = true,
+    ) = HomeHeadlines.of(scheduled, todos, exam, notices, hint, tip, now)
+
+    @Test
+    fun `大卡给最先到的那一件`() {
+        assertEquals("大学物理", of(todos = listOf(todo("晚上交", LocalDateTime(2026, 10, 12, 23, 59)))).lead?.title)
+        assertEquals("中午交", of(todos = listOf(todo("中午交", LocalDateTime(2026, 10, 12, 12, 0)))).lead?.title)
+        val byExam = of(todos = listOf(todo("中午交", LocalDateTime(2026, 10, 12, 12, 0))), exam = exam(LocalDateTime(2026, 10, 12, 11, 0)))
+        assertEquals("线性代数", byExam.lead?.title)
+        assertEquals("主楼B-205 · 座 37", byExam.lead?.detail)
+        assertEquals("开考", byExam.lead?.timeCaption)
+    }
+
+    @Test
+    fun `登录和同步提示不让，只有日期的考试不顶大卡`() {
+        val missing = HomeNextUp(icon = HomeHero.MISSING_ICON, title = "课表还没同步")
+        assertEquals("课表还没同步", of(missing, exam = exam(LocalDateTime(2026, 10, 12, 11, 0))).lead?.title)
+        val dayOnly = of(nothing, exam = exam(LocalDateTime(2026, 10, 13, 0, 0), clock = false))
+        assertNull(dayOnly.lead)
+        assertIs<HeadItem.Exam>(dayOnly.line)
+        assertEquals("线性代数", of(nothing, exam = exam(LocalDateTime(2026, 10, 20, 9, 0))).lead?.title)
+    }
+
+    @Test
+    fun `上了大卡的不再出现在小行和件数里`() {
+        val head = of(todos = listOf(todo("中午交", LocalDateTime(2026, 10, 12, 12, 0)), todo("晚上交", LocalDateTime(2026, 10, 12, 23, 59))))
+        assertEquals("晚上交", assertIs<HeadItem.Todo>(head.line).item.id)
+        assertEquals(0, head.more)
+        assertEquals(1, head.rest.size)
+    }
+
+    @Test
+    fun `小行按轻重挑一条，其余计入件数`() {
+        val later = todo("周五交", LocalDateTime(2026, 10, 16, 12, 0))
+        val tonight = todo("晚上交", LocalDateTime(2026, 10, 12, 23, 59))
+        val critical = notice("重要", BulletinLevel.CRITICAL)
+        val info = notice("普通")
+        val all = of(todos = listOf(tonight, later), notices = listOf(info, critical), hint = "去食堂")
+        assertEquals("重要", assertIs<HeadItem.Notice>(all.line).bulletin.id)
+        assertEquals(3, all.more, "提示和小贴士不算件数")
+
+        assertEquals("晚上交", assertIs<HeadItem.Todo>(of(todos = listOf(tonight, later), notices = listOf(info), hint = "去食堂").line).item.id)
+        assertIs<HeadItem.Hint>(of(todos = listOf(later), notices = listOf(info), hint = "去食堂").line)
+        assertEquals("周五交", assertIs<HeadItem.Todo>(of(todos = listOf(later), notices = listOf(info)).line).item.id)
+        assertIs<HeadItem.Notice>(of(notices = listOf(info)).line)
+        assertIs<HeadItem.Tip>(of().line)
+        assertNull(of(tip = false).line)
+    }
+
+    @Test
+    fun `没有安排时不占大卡，最要紧的那件自己当主角`() {
+        val notice = of(nothing, todos = listOf(todo("没定时间")), notices = listOf(notice("重要", BulletinLevel.CRITICAL)))
+        assertNull(notice.lead)
+        assertEquals("重要", assertIs<HeadItem.Notice>(notice.line).bulletin.id)
+        assertEquals(1, notice.more)
+        assertIs<HeadItem.Todo>(of(nothing, todos = listOf(todo("没定时间"))).line)
+        assertIs<HeadItem.Tip>(of(nothing).line)
+        assertIs<HeadItem.Empty>(of(nothing, tip = false).line)
+        assertNull(of(null, tip = false).line, "这一端不画下一项")
+    }
+
+    @Test
+    fun `明天的考试排在顺带提示前面，更远的不排`() {
+        assertIs<HeadItem.Exam>(of(exam = exam(LocalDateTime(2026, 10, 13, 9, 0)), hint = "去食堂").line)
+        assertIs<HeadItem.Hint>(of(exam = exam(LocalDateTime(2026, 10, 14, 9, 0)), hint = "去食堂").line)
+    }
+
+    @Test
+    fun `没有截止时间的待办排在最后，逾期的排最前`() {
+        val head = of(todos = listOf(todo("随便", null), todo("逾期", LocalDateTime(2026, 10, 11, 9, 0)), todo("周五交", LocalDateTime(2026, 10, 16, 12, 0))))
+        assertEquals(listOf("逾期", "周五交", "随便"), head.rest.map { assertIs<HeadItem.Todo>(it).item.id })
+    }
+
+    @Test
+    fun `右侧时间的说法`() {
+        assertEquals("今天 23:59", HomeHeadlines.whenText(LocalDateTime(2026, 10, 12, 23, 59), now))
+        assertEquals("明天 08:05", HomeHeadlines.whenText(LocalDateTime(2026, 10, 13, 8, 5), now))
+        assertEquals("周五", HomeHeadlines.whenText(LocalDateTime(2026, 10, 16, 12, 0), now))
+        assertEquals("已逾期", HomeHeadlines.whenText(LocalDateTime(2026, 10, 12, 9, 0), now))
+        assertNull(HomeHeadlines.whenText(null, now))
+    }
+
+    @Test
+    fun `考试格落盘再读回来还是同一场`() {
+        val exams = listOf(
+            ExamItem("大学物理", examDate = "2026-10-15", examTime = "14:30-16:30", location = "东2-301", seatNumber = "7"),
+            ExamItem("线性代数", examDate = "2026-10-17"),
+        )
+        val back = assertNotNull(assertNotNull(examStat(exams, now)).toExam())
+        assertEquals("大学物理", back.title)
+        assertEquals(LocalDateTime(2026, 10, 15, 14, 30), back.startAt)
+        assertEquals("近 7 天 2 场", back.label)
+        assertEquals("东2-301 · 座 7", back.place)
+
+        val dayOnly = assertNotNull(assertNotNull(examStat(listOf(ExamItem("线性代数", examDate = "2026-10-17", location = "主楼")), now)).toExam())
+        assertEquals(false, dayOnly.hasClock)
+        assertEquals("主楼", dayOnly.place)
+    }
+}

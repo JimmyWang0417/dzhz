@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.feedback
 
-import io.github.xjtudzhz.pinyin.matchesSearch
+import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -108,10 +108,9 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 private const val FEEDBACK_GITHUB_ISSUE_URL = "https://github.com/xjtu-dzhz/dzhz/issues/new"
@@ -362,9 +361,35 @@ fun FeedbackScreen(
 // ───────────────────────────────────────────── 提反馈
 
 /** 一次提交的状态，由页面持有：发送中、刚发出去的工单号（回执条显示它）、发送失败的提示。 */
-private class AskSubmission(val store: FeedbackStore) {
+internal class AskSubmission(val store: FeedbackStore) {
     /** 正在写的正文。放在页面级：切走再切回时表单重建，读到的仍是这一份，发出后清掉的也是这一份。 */
     var content by mutableStateOf(store.draft)
+    // 开关和预览跟随本次提交，不能随列表项回收而重置。仅从磁盘找回草稿时不推断用户已同意。
+    var category by mutableStateOf(CATEGORIES.first())
+        private set
+    var attachDiagnostics by mutableStateOf(content.isEmpty())
+        private set
+    private var snapshot: String? = null
+
+    fun chooseCategory(value: String, defaultDiagnostics: Boolean = true) {
+        if (category == value) return
+        category = value
+        chooseDiagnostics(defaultDiagnostics && value == CATEGORIES.first())
+    }
+
+    fun chooseDiagnostics(enabled: Boolean) {
+        attachDiagnostics = enabled
+        snapshot = null
+    }
+
+    fun discardSnapshot() { snapshot = null }
+
+    fun details(read: (() -> String)?): String? {
+        if (!attachDiagnostics || read == null) return null
+        val value = snapshot ?: runCatching(read).getOrDefault("").also { snapshot = it }
+        return value.takeIf { it.isNotBlank() }
+    }
+
     var submitting by mutableStateOf(false)
     /** 刚发出去的那条；开始写下一条时清掉，回执条跟着收起。 */
     var sentTicket by mutableStateOf<String?>(null)
@@ -373,9 +398,16 @@ private class AskSubmission(val store: FeedbackStore) {
     var error by mutableStateOf<String?>(null)
 
     companion object {
-        fun saver(store: FeedbackStore) = androidx.compose.runtime.saveable.Saver<AskSubmission, String>(
-            save = { it.sentTicket },
-            restore = { AskSubmission(store).apply { sentTicket = it } },
+        // 不保存诊断正文。重建后关闭附加开关，避免发送和之前预览不同的诊断。
+        fun saver(store: FeedbackStore) = androidx.compose.runtime.saveable.listSaver<AskSubmission, Any>(
+            save = { listOf(it.sentTicket.orEmpty(), it.category) },
+            restore = { saved ->
+                AskSubmission(store).apply {
+                    sentTicket = (saved[0] as String).ifEmpty { null }
+                    category = saved[1] as String
+                    attachDiagnostics = false
+                }
+            },
         )
     }
 }
@@ -418,16 +450,9 @@ private fun AskForm(
     val store = submission.store
     val diagnostics = LocalCommunityDiagnostics.current
     val deviceDiagnostics = LocalFeedbackDeviceDiagnostics.current
-    var category by rememberSaveable { mutableStateOf(CATEGORIES.first()) }
-    // 报 bug 时默认附诊断信息，换了类别按新类别重置
-    var attachDiagnostics by remember(category, deviceDiagnostics) {
-        mutableStateOf(deviceDiagnostics == null && category == CATEGORIES.first())
+    LaunchedEffect(deviceDiagnostics) {
+        if (deviceDiagnostics != null) submission.chooseDiagnostics(false)
     }
-    // 预览与正文复用同一份快照。关闭后丢弃，重新勾选再读取。
-    var snapshot by remember(category, attachDiagnostics) { mutableStateOf<String?>(null) }
-    fun details(): String? = if (!attachDiagnostics) null else snapshot ?: diagnostics?.let {
-        runCatching(it).getOrDefault("").also { value -> snapshot = value }
-    }?.takeIf { it.isNotBlank() }
     val submitting = submission.submitting
     // 填写时的提示（太短）；发送失败记在 [submission] 上，切走再回来还看得到
     var hint by remember { mutableStateOf<String?>(null) }
@@ -465,9 +490,9 @@ private fun AskForm(
         hint = null
         submission.error = null
         // 诊断信息只进提交内容，不进本地「我的反馈」
-        val payload = deviceDiagnostics?.prepare(text, attachDiagnostics)
-            ?: FeedbackFormPayload(text, details()?.takeIf { it.isNotBlank() })
-        val sentCategory = category
+        val payload = deviceDiagnostics?.prepare(text, submission.attachDiagnostics)
+            ?: FeedbackFormPayload(text, submission.details(diagnostics)?.takeIf { it.isNotBlank() })
+        val sentCategory = submission.category
         submitScope.launch {
             val ticket = store.newTicket()
             val result = runCatching {
@@ -483,6 +508,7 @@ private fun AskForm(
                 if (store.draft.trim() == text) {
                     store.draft = ""
                     submission.content = ""
+                    submission.discardSnapshot()
                     submission.sentTicket = ticket
                     submission.justSent = true
                 }
@@ -499,20 +525,23 @@ private fun AskForm(
     // 发完不换页：写作卡原地清空，发送键亮一下「已发送」，卡下面滑出一条回执
     Column(verticalArrangement = Arrangement.spacedBy(ITEM_GAP)) {
         if (diagnostics != null && deviceDiagnostics == null) {
-            Text("每次都会发送应用版本、厂商、机型和系统版本。开启详细诊断还会附上系统构建号、可用的冷启动统计和近期崩溃日志。", style = MiuixTheme.textStyles.footnote1)
+            Text(
+                "每次都会发送应用版本、厂商、机型和系统版本。详细诊断还包括系统构建号、可用的冷启动统计和近期崩溃日志。",
+                style = MiuixTheme.textStyles.footnote1,
+            )
         }
         ComposerCard(
-            category = category,
-            onCategory = { category = it },
+            category = submission.category,
+            onCategory = { submission.chooseCategory(it, defaultDiagnostics = deviceDiagnostics == null) },
             content = submission.content,
             onEdit = ::edit,
-            attachDiagnostics = attachDiagnostics.takeIf { diagnostics != null || deviceDiagnostics != null },
-            onAttachDiagnostics = { attachDiagnostics = it },
+            attachDiagnostics = submission.attachDiagnostics.takeIf { diagnostics != null || deviceDiagnostics != null },
+            onAttachDiagnostics = submission::chooseDiagnostics,
             onPreviewDiagnostics = {
-                if (deviceDiagnostics == null || attachDiagnostics) {
+                if (deviceDiagnostics == null || submission.attachDiagnostics) {
                     previewDiagnostics = (if (deviceDiagnostics != null) {
-                        deviceDiagnostics.preview(attachDiagnostics)
-                    } else details()?.takeIf { it.isNotBlank() }) ?: "（这次没取到诊断信息）"
+                        deviceDiagnostics.preview(submission.attachDiagnostics)
+                    } else submission.details(diagnostics)?.takeIf { it.isNotBlank() }) ?: "（这次没取到诊断信息）"
                 }
             },
             submitting = submitting,
@@ -527,17 +556,17 @@ private fun AskForm(
         }
         error?.let { Text(it, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 4.dp)) }
         // 边写边查重：已经有回答的，提交前就看到；还没开始写就给几条常问的。两处用的都是「大家在问」的那张卡
-        val similar = remember(submission.content, publicQa) { similarQa(submission.content, publicQa) }
+        val similar = remember(submission.content, publicQa) { searchQa(submission.content, publicQa, drafting = true) }
         val (title, shown) = when {
-            similar.isNotEmpty() -> "这些可能已经回答过" to similar
-            submission.content.isBlank() -> "先看看有没有人问过" to publicQa.take(3)
+            similar.isNotEmpty() -> lexicon.labels.draftMatches to similar
+            submission.content.isBlank() -> lexicon.labels.emptyDraft to publicQa.take(lexicon.ranking.suggestionLimit).map { QaMatch(it) }
             else -> null to emptyList()
         }
         AnimatedVisibility(shown.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                SectionHeader(title.orEmpty(), action = "全部 ${publicQa.size}".takeIf { publicQa.isNotEmpty() }, onAction = onOpenAllQa)
-                shown.forEach { qa ->
-                    QuestionRow(qa.category, qa.question, qa.answer, answerLines = 1) { onOpenDetail(FeedbackDetail.Qa(qa)) }
+                SectionHeader(title.orEmpty(), action = "${lexicon.labels.showAll} ${publicQa.size}".takeIf { publicQa.isNotEmpty() }, onAction = onOpenAllQa)
+                shown.forEach { (qa, terms) ->
+                    QuestionRow(qa.category, qa.question, qa.answer, terms = terms, answerLines = 1) { onOpenDetail(FeedbackDetail.Qa(qa)) }
                 }
             }
         }
@@ -847,25 +876,22 @@ private fun LazyListScope.qaTab(
         item(key = "state") {
             when {
                 loading -> SkeletonList(rows = 4, rowHeight = 88.dp)
-                failed -> ErrorState(message = "没拉到问答，检查下网络", onRetry = onRetry, modifier = Modifier.fillMaxWidth().height(280.dp))
-                else -> EmptyState(title = "还没有公开的问答", subtitle = "精选的反馈和回复会出现在这里", modifier = Modifier.fillMaxWidth().height(280.dp))
+                failed -> ErrorState(message = lexicon.labels.loadError, onRetry = onRetry, modifier = Modifier.fillMaxWidth().height(280.dp))
+                else -> EmptyState(title = lexicon.labels.emptyListTitle, subtitle = lexicon.labels.emptyListHint, modifier = Modifier.fillMaxWidth().height(280.dp))
             }
         }
         return
     }
     item(key = "filters") { QaFilters(items, picked, onPick, query, onQuery) }
-    val terms = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    val shown = items.filter { qa ->
-        (picked == null || FeedbackStore.normalizeCategory(qa.category) == picked) &&
-            terms.all { t -> qa.question.matchesSearch(t) || qa.answer.contains(t, ignoreCase = true) }
-    }
+    val candidates = if (picked == null) items else items.filter { FeedbackStore.normalizeCategory(it.category) == picked }
+    val shown = searchQa(query, candidates)
     if (shown.isEmpty()) {
         item(key = "none") {
-            EmptyState(title = "没有对得上的", subtitle = "换个说法，或者直接去提一条", icon = Icons.Outlined.Search, modifier = Modifier.fillMaxWidth().height(240.dp))
+            EmptyState(title = lexicon.labels.noResults, subtitle = lexicon.labels.noResultsHint, icon = Icons.Outlined.Search, modifier = Modifier.fillMaxWidth().height(240.dp))
         }
         return
     }
-    items(shown) { qa -> QuestionRow(qa.category, qa.question, qa.answer, terms = terms) { onOpen(qa) } }
+    items(shown) { (qa, terms) -> QuestionRow(qa.category, qa.question, qa.answer, terms = terms) { onOpen(qa) } }
 }
 
 /** 四块统计块就是分类筛选：点一块只看这一类，再点一次回到全部。下面是搜索。 */
@@ -883,12 +909,12 @@ private fun QaFilters(items: List<FeedbackPublicQa>, picked: String?, onPick: (S
             com.xjtu.toolbox.ui.components.AppSearchBar(
                 query = query,
                 onQueryChange = onQuery,
-                label = picked?.let { "在「$it」里搜" } ?: "搜问题和回答",
+                label = picked?.let { lexicon.labels.searchCategory.replace("{category}", it) } ?: lexicon.labels.search,
                 modifier = Modifier.weight(1f),
             )
             if (picked != null) {
                 Text(
-                    "看全部",
+                    lexicon.labels.clearCategory,
                     style = MiuixTheme.textStyles.footnote1,
                     fontWeight = FontWeight.Medium,
                     color = styleOf(picked).color,
@@ -911,7 +937,7 @@ private fun StatTile(category: String, count: Int, selected: Boolean, modifier: 
             .clip(shape)
             .background(if (selected) tint.copy(alpha = 0.16f) else AppCardColor)
             .then(if (selected) Modifier.border(1.5.dp, tint, shape) else Modifier)
-            .clickable(role = Role.Tab, onClickLabel = if (selected) "看全部" else "只看$category", onClick = onClick)
+            .clickable(role = Role.Tab, onClickLabel = if (selected) lexicon.labels.clearCategory else lexicon.labels.onlyCategory.replace("{category}", category), onClick = onClick)
             .alpha(if (count == 0 && !selected) 0.5f else 1f)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1141,7 +1167,7 @@ private fun QuestionRow(
         cornerRadius = CARD_RADIUS,
         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         colors = CardDefaults.defaultColors(color = AppCardColor),
-        pressFeedbackType = PressFeedbackType.Sink,
+        pressFeedbackType = appPressFeedbackType(),
         showIndication = true,
         onClick = onClick,
     ) {
@@ -1150,7 +1176,7 @@ private fun QuestionRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 header?.invoke()
                 Text(
-                    highlight(question.lineSequence().joinToString(" ").trim(), terms),
+                    highlight(question.lineSequence().joinToString(" ").trim(), terms, pinyin = true),
                     style = MiuixTheme.textStyles.body1,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
@@ -1220,19 +1246,13 @@ private fun SectionHeader(title: String, action: String? = null, onAction: () ->
 
 /** 搜索词标主色。 */
 @Composable
-private fun highlight(text: String, terms: List<String>): AnnotatedString {
+private fun highlight(text: String, terms: List<String>, pinyin: Boolean = false): AnnotatedString {
     val color = MiuixTheme.colorScheme.primary
-    return remember(text, terms, color) {
+    return remember(text, terms, color, pinyin) {
         buildAnnotatedString {
             append(text)
-            terms.forEach { t ->
-                var from = 0
-                while (true) {
-                    val at = text.indexOf(t, from, ignoreCase = true)
-                    if (at < 0) break
-                    addStyle(SpanStyle(color = color, fontWeight = FontWeight.Bold), at, at + t.length)
-                    from = at + t.length
-                }
+            for (range in qaHighlights(text, terms, pinyin)) {
+                addStyle(SpanStyle(color = color, fontWeight = FontWeight.Bold), range.first, range.last + 1)
             }
         }
     }
@@ -1265,21 +1285,6 @@ private fun UnconfiguredPage(onOpenCommunity: () -> Unit, onOpenUrl: (String) ->
             "GitHub Issue" to { onOpenUrl(FEEDBACK_GITHUB_ISSUE_URL) },
         )
     }
-}
-
-/**
- * 正在写的内容和已有问答撞上的几条：把内容切成 2~4 字的片段，看问题里命中多少，命中够多才算。
- * 纯本地，不调接口；写得太短不查。
- */
-internal fun similarQa(content: String, qa: List<FeedbackPublicQa>, max: Int = 3): List<FeedbackPublicQa> {
-    val text = content.replace(Regex("[\\s\\p{Punct}，。！？、；：（）「」]+"), "")
-    if (text.length < 4 || qa.isEmpty()) return emptyList()
-    val grams = buildSet { for (n in 2..3) for (i in 0..text.length - n) add(text.substring(i, i + n)) }
-    return qa.map { it to grams.count { g -> it.question.contains(g, ignoreCase = true) } }
-        .filter { (_, hits) -> hits >= 3 }
-        .sortedByDescending { it.second }
-        .take(max)
-        .map { it.first }
 }
 
 private fun dateCn(epochMs: Long): String {

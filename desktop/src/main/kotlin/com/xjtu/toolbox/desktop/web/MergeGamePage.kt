@@ -2,6 +2,7 @@ package com.xjtu.toolbox.desktop.web
 
 import com.xjtu.toolbox.game.merge.MergeAssets
 import com.xjtu.toolbox.game.merge.MergeGameSession
+import com.xjtu.toolbox.game.merge.clearMergeGameBestScore
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -27,7 +28,16 @@ internal class MergeGamePage(private val session: MergeGameSession) : AutoClosea
             }
         },
         bridge = mapOf(
-            "score" to { body: String -> body.trim().toIntOrNull()?.let(session::submitScore); "" },
+            "score" to { body: String ->
+                synchronized(session) {
+                    body.trim().toIntOrNull()?.let(session::submitScore)
+                    session.bestScore().toString()
+                }
+            },
+            "clear-score" to { _: String ->
+                synchronized(session) { clearMergeGameBestScore() }
+                ""
+            },
             "finish" to { body: String -> body.trim().toIntOrNull()?.let(session::finishRun); "" },
             "progress" to { body: String ->
                 val (score, over) = body.split(',').let { (it.getOrNull(0)?.trim()?.toIntOrNull() ?: 0) to (it.getOrNull(1)?.trim() == "true") }
@@ -97,12 +107,38 @@ internal class MergeGamePage(private val session: MergeGameSession) : AutoClosea
         internal fun bridgeScript(best: Int): String = """
             (function () {
               var best = $best;
+              var scoreWrites = new Set();
               function post(name, body) {
                 try { fetch('_bridge/' + name, { method: 'POST', body: String(body), keepalive: true }).catch(function () {}); } catch (e) {}
               }
+              function writeScore(name, body) {
+                return fetch('_bridge/' + name, { method: 'POST', body: String(body), keepalive: true })
+                  .then(function (response) {
+                    if (!response.ok) throw new Error('Score write failed');
+                    return response;
+                  });
+              }
               window.AndroidGameBridge = {
                 playSound: function (name, rate) { post('sound', name + '\n' + (rate || 1)); },
-                submitScore: function (score) { if (score > best) best = score; post('score', score); },
+                submitScore: function (score) {
+                  if (score > best) best = score;
+                  var request = writeScore('score', score).catch(function () {});
+                  scoreWrites.add(request);
+                  request.then(function () { scoreWrites.delete(request); });
+                },
+                clearBestScore: function () {
+                  return Promise.all(scoreWrites).then(function () { return writeScore('clear-score', ''); })
+                    .then(function () { best = 0; });
+                },
+                restoreBestScore: function (score) {
+                  return writeScore('score', score).then(function (response) { return response.text(); })
+                    .then(function (saved) {
+                      var persisted = Number(saved);
+                      if (!Number.isSafeInteger(persisted) || persisted < score) throw new Error('Score restore failed');
+                      best = Math.max(best, persisted);
+                      return persisted;
+                    });
+                },
                 finishRun: function (score) { post('finish', score); },
                 progress: function (score, over) { post('progress', score + ',' + over); },
                 bestScore: function () { return best; }

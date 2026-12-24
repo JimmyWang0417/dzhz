@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.components.RefreshActionButton
+import com.xjtu.toolbox.ui.input.LocalInputProfile
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.animateFloat
@@ -33,6 +35,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -89,10 +92,14 @@ internal fun HomeTopBar(
     editing: Boolean = false,
     onHomeSettings: () -> Unit = {},
     onSaveEdit: () -> Unit = {},
-    alignWithGreeting: Boolean = false,
+    /** 停在顶部时左侧的问好（见 [HomeGreeting]），上滑淡出、换成头像；null = 不画。 */
+    greeting: (@Composable () -> Unit)? = null,
     /** 首页下拉刷新还在后台拉：头像露出来、外圈转一道细环（#1055）。 */
     refreshing: Boolean = false,
+    /** 指针档代替下拉的刷新按钮；null = 这一端不能刷新。触屏档不显示。 */
+    onRefresh: (() -> Unit)? = null,
 ) {
+    val refreshButton = onRefresh?.takeIf { LocalInputProfile.current.isPointer }
     // 经 rememberUpdatedState 读最新的 progress：刊头量完高度后折叠区间会变，只记第一份会判早。
     // 折叠判据放 derivedStateOf：滚动时每帧都在变，直接读会让整条顶栏跟着重组。
     val latestProgress by rememberUpdatedState(progress)
@@ -110,7 +117,6 @@ internal fun HomeTopBar(
     // 首页圆钮常驻玻璃底（不像各页那样停在顶部时只剩图标）：搜索钮自带底，铃铛等也得一样；首页叠在壁纸上，有底更好认
     CouiHomeTopBarSurface(
         pageBackdrop = pageBackdrop,
-        gradientColor = MiuixTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth(),
         // 停在顶部不画背景，随折叠淡入；搜索页是一张实底的新页面，顶上不留首页的雾
         backgroundAlpha = barFog,
@@ -161,7 +167,7 @@ internal fun HomeTopBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val lift = Modifier.graphicsLayer {
-                    translationY = if (alignWithGreeting) 0f else -BUTTON_LIFT.toPx() * (1f - progress())
+                    translationY = if (greeting != null) 0f else -BUTTON_LIFT.toPx() * (1f - progress())
                 }
                 // 搜索展开时头像当帧让出宽度、只做淡出：搜索组件在展开第一帧记下终点，
                 // 头像若边收窄边让位，终点会偏右一个头像宽，取消胶囊先溢出、动画结束再跳回
@@ -179,7 +185,11 @@ internal fun HomeTopBar(
                         .graphicsLayer { alpha = avatarAlpha },
                 ) {
                     AnimatedContent(editing, transitionSpec = { BarSwap }, label = "barLeading") { edit ->
-                        if (!edit) HomeBarAvatar(progress, refreshing)
+                        if (!edit) HomeBarAvatar(
+                            // 停在顶部时这里是问好：头像等它淡完（折叠过半）才出来，刷新的转圈也交给网络状态那个点
+                            progress = if (greeting == null) progress else { { ((progress() - 0.5f) * 2f).coerceIn(0f, 1f) } },
+                            refreshing = refreshing && (greeting == null || collapsed),
+                        )
                     }
                 }
                 if (!editing && searchContent != null) {
@@ -231,15 +241,37 @@ internal fun HomeTopBar(
                                 }
                             }
                         } else {
-                            actions?.invoke()
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (!searching) refreshButton?.let { RefreshActionButton(it) }
+                                actions?.invoke()
+                            }
                         }
                         }
                     }
                 }
             }
+
+            // 只画不接触摸：触摸归滚动内容里同一位置那份透明的（见 HomeGreeting）
+            if (greeting != null && !editing && !searching && !collapsed) {
+                Box(
+                    Modifier
+                        .padding(top = topInset, start = 20.dp, end = 20.dp)
+                        // 比一栏高：往下长到头图上
+                        .wrapContentHeight(Alignment.Top, unbounded = true)
+                        .graphicsLayer {
+                            val f = (progress() * 2f).coerceIn(0f, 1f)
+                            alpha = 1f - f
+                            translationY = -BAR_HEIGHT.toPx() * progress()
+                        },
+                    contentAlignment = Alignment.CenterStart,
+                ) { greeting() }
+            }
         }
     }
 }
+
+/** 小字那一排右边给搜索、消息两颗圆钮让出的宽度（从屏幕边算）。 */
+internal val GREETING_END = 118.dp
 
 /**
  * 顶栏左侧的「交小西」头像：随上滑淡入、由 0.78 放大到 1，停在顶部时看不见。

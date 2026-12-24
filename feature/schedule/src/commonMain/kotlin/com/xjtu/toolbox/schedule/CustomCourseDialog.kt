@@ -3,6 +3,7 @@ package com.xjtu.toolbox.schedule
 import com.xjtu.toolbox.util.WEEKDAY_CHARS_ZH
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.platform.BackHandler
+import com.xjtu.toolbox.ui.overlay.TrackOpenDrawer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -273,6 +274,9 @@ fun CustomCourseDialog(
         show.value = false
         onDismiss()
     }
+    // 这条抽屉开着时剪贴板校园链接要让路（小岱气泡会被抽屉盖住），见 `OpenDrawers`。
+    // 它是 WindowBottomSheet，自带独立窗口，主窗口里的消息条也被它挡住 → 登记成 separateWindow，提醒留到关了再出。
+    TrackOpenDrawer(show.value, separateWindow = true)
     WindowBottomSheet(
         show = show.value,
         title = if (isEdit) "编辑日程" else "添加日程",

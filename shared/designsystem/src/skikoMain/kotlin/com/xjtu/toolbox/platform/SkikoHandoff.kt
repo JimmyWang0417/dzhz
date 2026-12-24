@@ -46,3 +46,6 @@ actual fun rememberPhoneDialer(): (String) -> Unit {
         }
     }
 }
+
+internal expect suspend fun shareSkikoLink(title: String, url: String): ShareResult
+internal expect suspend fun openSkikoDialer(number: String): DialResult?

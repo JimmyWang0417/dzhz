@@ -6,8 +6,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import com.xjtu.toolbox.ui.components.reportBottomDock
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -41,9 +45,15 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -96,10 +106,24 @@ internal fun AgentComposer(
     val canSend = (input.isNotBlank() || attachments.isNotEmpty() || placeholderSends) && !contextExhausted
     val actionEnabled = isLoading || canSend
     var focused by remember { mutableStateOf(false) }
+    val panel = LocalAgentPanel.current
+    // 卡片里只剩输入栏：卡片自己就是胶囊，这里不再套一层边框和底色
+    val bare = panel?.collapsed == true
+    val focusRequester = remember { FocusRequester() }
+    if (panel != null) {
+        val keyboard = LocalSoftwareKeyboardController.current
+        LaunchedEffect(panel.focusRequested) {
+            if (!panel.focusRequested) return@LaunchedEffect
+            focusRequester.requestFocus()
+            keyboard?.show()
+            panel.focusRequested = false
+        }
+    }
 
     // 聚焦时描边亮起来。这是唯一的状态反馈，所以别做得太隐晦，也别做成整框变色。
     val borderColor by animateColorAsState(
         targetValue = when {
+            bare -> androidx.compose.ui.graphics.Color.Transparent
             contextExhausted -> MiuixTheme.colorScheme.outline.copy(alpha = 0.5f)
             focused -> MiuixTheme.colorScheme.primary.copy(alpha = 0.55f)
             else -> MiuixTheme.colorScheme.outline.copy(alpha = 0.35f)
@@ -131,13 +155,21 @@ internal fun AgentComposer(
         WindowInsets.navigationBars
     }
     val bottomInsets = WindowInsets.ime.union(restingInsets)
+    val bareness by animateFloatAsState(if (bare) 1f else 0f, tween(180), label = "composerBare")
 
     Column(
         Modifier
             .fillMaxWidth()
+            // 输入栏的顶边报给 BottomDock：剪贴板消息条按它往上抬，不压住输入框与发送键（审核 #1131）
+            .reportBottomDock()
             .windowInsetsPadding(bottomInsets)
             // 悬浮底栏的 reserve 本来就按上限留了空隙，下边再加 8dp 输入框就悬得偏高
-            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (bottomReserve > 0.dp) 0.dp else 8.dp),
+            .padding(
+                start = if (panel != null) 8.dp * (1f - bareness) + 4.dp else 12.dp,
+                end = if (panel != null) 8.dp * (1f - bareness) + 4.dp else 12.dp,
+                top = if (panel != null) 4.dp else 8.dp,
+                bottom = if (panel != null) 8.dp * (1f - bareness) + 4.dp * bareness else if (bottomReserve > 0.dp) 0.dp else 8.dp,
+            ),
     ) {
         // 待发送的图片：贴在输入框上方，每张右上角一个叉。
         if (attachments.isNotEmpty()) {
@@ -145,7 +177,7 @@ internal fun AgentComposer(
                 Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
+                    .padding(start = 4.dp + 8.dp * bareness, end = 4.dp + 8.dp * bareness, top = 8.dp * bareness, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 attachments.forEach { path ->
@@ -175,13 +207,11 @@ internal fun AgentComposer(
         }
         val pillTint = MiuixTheme.colorScheme.surfaceVariant
         // 玻璃底交给 COUI 面板：采样源是聊天列表那层（不含输入框自己），拿不到就纯白/黑。
-        CouiGlassPanel(
+        ComposerSurface(
+            card = panel != null,
+            fill = pillTint.copy(alpha = 1f - bareness),
             pageBackdrop = pageBackdrop,
-            modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 24.dp,
             tint = pillTint.copy(alpha = 0.55f),
-            // 默认 10 太浅，压在聊天气泡上字都透出来；输入框要能看清自己的字
-            blurRadius = 32f,
         ) {
         Row(
             Modifier
@@ -191,7 +221,7 @@ internal fun AgentComposer(
                 .padding(2.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            onOpenShared?.let { open ->
+            onOpenShared?.takeIf { !bare }?.let { open ->
                 IconButton(onClick = open, modifier = Modifier.size(ComposerTouchTarget)) {
                     Icon(Icons.Default.Inbox, "分享材料", modifier = Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
@@ -243,6 +273,7 @@ internal fun AgentComposer(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 8.dp)
+                        .focusRequester(focusRequester)
                         .onFocusChanged { focused = it.isFocused },
                 )
                 if (input.isEmpty()) {
@@ -264,12 +295,18 @@ internal fun AgentComposer(
                     )
                 }
             }
-            if (voicePhase != null) {
+            if (isLoading && canSend) IconButton(onClick = onStop, modifier = Modifier.size(ComposerTouchTarget)) {
+                Icon(Icons.Default.Stop, contentDescription = "停止生成", modifier = Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            }
+            // 没打字时发送键就是麦克风，一打字变回发送：不多占一个按钮，也不会误触
+            if (voicePhase != null && (voicePhase != VoicePhase.IDLE || input.isBlank() && attachments.isEmpty() && !isLoading && !contextExhausted)) {
                 HoldToTalkMic(
                     phase = voicePhase,
                     armed = voiceArmed,
-                    enabled = !contextExhausted && voicePhase != VoicePhase.TRANSCRIBING,
-                    onTap = { holdHint = true },
+                    enabled = voicePhase != VoicePhase.TRANSCRIBING,
+                    // 有推荐问法时点一下就发它，按住才是说话
+                    sends = placeholderSends,
+                    onTap = { if (placeholderSends) onSend() else holdHint = true },
                     onStart = {
                         voiceArmed = false
                         onVoiceStart()
@@ -280,11 +317,7 @@ internal fun AgentComposer(
                         voiceArmed = false
                     },
                 )
-            }
-            if (isLoading && canSend) IconButton(onClick = onStop, modifier = Modifier.size(ComposerTouchTarget)) {
-                Icon(Icons.Default.Stop, contentDescription = "停止生成", modifier = Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            }
-            Box(
+            } else Box(
                 Modifier
                     .size(ComposerTouchTarget)
                     .clip(CircleShape)
@@ -308,6 +341,28 @@ internal fun AgentComposer(
         }
     }
 }
+
+/** 输入栏的底：页面上是玻璃；卡片（[card]）里压着的是卡片自己的实底，用 [fill] 就够，收到最小时它是透明的。 */
+@Composable
+private fun ComposerSurface(
+    card: Boolean,
+    fill: androidx.compose.ui.graphics.Color,
+    pageBackdrop: com.xjtu.toolbox.ui.glass.CouiPageBackdrop?,
+    tint: androidx.compose.ui.graphics.Color,
+    content: @Composable () -> Unit,
+) {
+    if (card) {
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(fill)) { content() }
+    } else CouiGlassPanel(
+        pageBackdrop = pageBackdrop,
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 24.dp,
+        tint = tint,
+        // 默认 10 太浅，压在聊天气泡上字都透出来；输入框要能看清自己的字
+        blurRadius = 32f,
+    ) { content() }
+}
+
 /**
  * 本地图片缩略图。
  *
@@ -358,6 +413,7 @@ internal fun PushLogFooter(bottomReserve: Dp, onNewChat: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
+            .reportBottomDock()
             .windowInsetsPadding(resting)
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (bottomReserve > 0.dp) 0.dp else 8.dp)
             .clip(RoundedCornerShape(24.dp))
@@ -384,7 +440,8 @@ internal fun PushLogFooter(bottomReserve: Dp, onNewChat: () -> Unit) {
 }
 
 /**
- * 按住说话的麦克风：长按开始录，松手结束，按着往上滑过 60dp 进入「松手取消」。点一下只提示要按住。
+ * 发送键位置上的麦克风：长按开始录，松手结束，按着往上滑过 60dp 进入「松手取消」。点一下只提示要按住；
+ * [sends] 时输入框里有一句推荐问法，图标是发送，点一下发它，按住照样能说话。
  * 录音时圆钮放大、主色底，滑进取消区变红。
  */
 @Composable
@@ -392,6 +449,7 @@ private fun HoldToTalkMic(
     phase: VoicePhase,
     armed: Boolean,
     enabled: Boolean,
+    sends: Boolean,
     onTap: () -> Unit,
     onStart: () -> Unit,
     onMove: (armed: Boolean) -> Unit,
@@ -400,7 +458,10 @@ private fun HoldToTalkMic(
     val recording = phase == VoicePhase.RECORDING
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val accent = if (armed) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
-    val bg by animateColorAsState(if (recording) accent else androidx.compose.ui.graphics.Color.Transparent, tween(160), label = "micBg")
+    val bg by animateColorAsState(
+        if (recording) accent else if (sends && phase == VoicePhase.IDLE) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.primary.copy(alpha = 0.14f),
+        tween(160), label = "micBg",
+    )
     val scale by androidx.compose.animation.core.animateFloatAsState(
         if (recording) 1.22f else 1f,
         androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 500f),
@@ -413,6 +474,14 @@ private fun HoldToTalkMic(
     Box(
         Modifier
             .size(ComposerTouchTarget)
+            // 手势是自己认的，给读屏补上点按
+            .semantics(mergeDescendants = true) {
+                role = androidx.compose.ui.semantics.Role.Button
+                if (enabled) onClick { tap(); true } else {
+                    contentDescription = "正在识别"
+                    disabled()
+                }
+            }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 val cancelPx = 60.dp.toPx()
@@ -473,10 +542,10 @@ private fun HoldToTalkMic(
             CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
         } else {
             Icon(
-                Icons.Default.Mic,
-                contentDescription = "按住说话",
-                tint = if (recording) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.size(20.dp),
+                if (sends && !recording) Icons.AutoMirrored.Filled.Send else Icons.Default.Mic,
+                contentDescription = if (sends) "发送，按住说话" else "按住说话",
+                tint = if (recording || sends) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.primary,
+                modifier = Modifier.size(if (sends && !recording) 18.dp else 20.dp),
             )
         }
     }

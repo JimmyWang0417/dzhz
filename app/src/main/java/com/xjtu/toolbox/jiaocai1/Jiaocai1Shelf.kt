@@ -20,8 +20,25 @@ data class Jiaocai1ShelfEntity(
     val addedAt: Long,
 )
 
+data class ShelfPreviewRow(
+    val title: String,
+    val totalPages: Int,
+    val lastReadIndex: Int,
+    val bookCount: Int,
+)
+
 @Dao
 interface Jiaocai1ShelfDao {
+    // 旧逻辑先按阅读时间倒序，再按阅读/添加时间的较大者稳定排序。
+    // 总数和明细取自同一快照，空书架与原先一样不生成卡片。
+    @Query("""
+        SELECT title, totalPages, lastReadIndex, (SELECT COUNT(*) FROM jiaocai1_shelf) AS bookCount
+        FROM jiaocai1_shelf
+        ORDER BY MAX(lastReadAt, addedAt) DESC, lastReadAt DESC, rowid ASC
+        LIMIT 4
+    """)
+    suspend fun homePreview(): List<ShelfPreviewRow>
+
     @Query("SELECT * FROM jiaocai1_shelf ORDER BY lastReadAt DESC")
     fun observeAll(): Flow<List<Jiaocai1ShelfEntity>>
 

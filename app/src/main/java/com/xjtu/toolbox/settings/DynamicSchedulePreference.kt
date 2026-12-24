@@ -6,73 +6,133 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.EventNote
+import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.Saver
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.xjtu.toolbox.notification.DynamicScheduleScheduler
 import com.xjtu.toolbox.notification.DynamicScheduleNotifier
+import com.xjtu.toolbox.notification.LibraryCountdownNotifier
 import com.xjtu.toolbox.notification.AutoDndScheduler
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import com.xjtu.toolbox.ui.components.SmallTitle
 import com.xjtu.toolbox.ui.components.ArrowPreference
 import com.xjtu.toolbox.ui.components.CouiSettingsCard
 import com.xjtu.toolbox.ui.components.SwitchPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun DynamicSchedulePreference() {
     val context = LocalContext.current
-    fun newControls() = DynamicScheduleControls(
-        enabled = DynamicScheduleScheduler.isEnabled(context),
-        walkHint = DynamicScheduleScheduler.isWalkHintOn(context),
-        saveEnabled = { DynamicScheduleScheduler.setEnabled(context, it) },
-        saveWalkHint = { DynamicScheduleScheduler.setWalkHintOn(context, it) },
-    )
-    // ActivityResultRegistry 会恢复系统回执。仅保存是否在等待，开关仍以当前偏好为准。
-    val controls = rememberSaveable(context, saver = Saver<DynamicScheduleControls, Boolean>(
-        save = { it.waitingForPermission },
-        restore = { waiting -> newControls().also { if (waiting) it.restorePermissionRequest() } },
-    )) { newControls() }
+    var enabled by remember { mutableStateOf(DynamicScheduleScheduler.isEnabled(context)) }
     var exact by remember { mutableStateOf(DynamicScheduleScheduler.canScheduleExactly(context)) }
     var canPost by remember { mutableStateOf(DynamicScheduleNotifier.canPost(context)) }
+    var libraryCountdownOn by remember { mutableStateOf(LibraryCountdownNotifier.isEnabled(context)) }
+    var libraryCanPost by remember { mutableStateOf(LibraryCountdownNotifier.canPost(context)) }
     var dndOn by remember { mutableStateOf(AutoDndScheduler.isEnabled(context)) }
     var dndGranted by remember { mutableStateOf(AutoDndScheduler.hasAccess(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         exact = DynamicScheduleScheduler.canScheduleExactly(context)
         canPost = DynamicScheduleNotifier.canPost(context)
+        libraryCountdownOn = LibraryCountdownNotifier.isEnabled(context)
+        libraryCanPost = LibraryCountdownNotifier.canPost(context)
         dndOn = AutoDndScheduler.isEnabled(context)
         dndGranted = AutoDndScheduler.hasAccess(context)
         DynamicScheduleScheduler.requestRefresh(context)
+        LibraryCountdownNotifier.syncFromStore(context)
     }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+    fun commit(value: Boolean) {
+        enabled = value
+        DynamicScheduleScheduler.setEnabled(context, value)
+    }
+    fun commitLibraryCountdown(value: Boolean) {
+        libraryCountdownOn = value
+        LibraryCountdownNotifier.setEnabled(context, value)
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         canPost = DynamicScheduleNotifier.canPost(context)
-        controls.finishPermission(result[Manifest.permission.POST_NOTIFICATIONS])
+        if (granted) commit(true)
+        else com.xjtu.toolbox.platform.showBriefMessage("未授予通知权限，动态通知未开启")
+    }
+    val libraryPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        libraryCanPost = LibraryCountdownNotifier.canPost(context)
+        if (granted) commitLibraryCountdown(true)
+        else com.xjtu.toolbox.platform.showBriefMessage("未授予通知权限，图书馆倒计时通知未开启")
     }
     fun openSettings(intent: Intent) {
         if (runCatching { context.startActivity(intent) }.isFailure) {
             com.xjtu.toolbox.platform.showBriefMessage("无法打开系统设置，请在应用信息中调整")
         }
     }
-    DynamicSchedulePreferenceContent(
-        controls = controls,
-        canPost = canPost,
-        requestPermission = { permission.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS)) },
-        timing = if (exact) ScheduleTiming.EXACT else ScheduleTiming.APPROXIMATE,
-        openTimingSettings = {
-            openSettings(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
-        },
-        openNotificationSettings = {
-            openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-        },
-    )
+    SmallTitle("动态通知")
+    CouiSettingsCard {
+            SwitchPreference(
+                title = "动态课程与日程通知",
+                summary = "在通知栏显示当前或下节日程倒计时",
+                checked = enabled,
+                startAction = { SettingsIcon(Icons.Default.EventNote, SettingsColors.Blue) },
+                onCheckedChange = { on ->
+                    if (on && !canPost) {
+                        permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else commit(on)
+                },
+            )
+            SwitchPreference(
+                title = "图书馆座位倒计时通知",
+                summary = "待签到或暂离期间，在通知栏常驻显示静默倒计时",
+                checked = libraryCountdownOn,
+                startAction = { SettingsIcon(Icons.Default.EventSeat, SettingsColors.Orange) },
+                onCheckedChange = { on ->
+                    if (on && !libraryCanPost) {
+                        libraryPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else commitLibraryCountdown(on)
+                },
+            )
+            if (enabled) {
+                var walkOn by remember { mutableStateOf(DynamicScheduleScheduler.isWalkHintOn(context)) }
+                SwitchPreference(
+                    title = "跨楼时提醒出发",
+                    summary = "上一节和下一节不在一栋楼时，按步行时间提醒你该出发了",
+                    checked = walkOn,
+                    startAction = { SettingsIcon(Icons.Default.EventNote, SettingsColors.Green) },
+                    onCheckedChange = { on ->
+                        walkOn = on
+                        DynamicScheduleScheduler.setWalkHintOn(context, on)
+                    },
+                )
+                ArrowPreference(
+                    title = "准时切换通知",
+                    summary = if (exact) "已经允许在课程和日程开始时切换" else "还没允许精确闹钟，后台切换可能晚一点，倒计时照常更新",
+                    startAction = { SettingsIcon(Icons.Default.Alarm, SettingsColors.Orange) },
+                    onClick = {
+                        openSettings(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
+                    },
+                )
+                ArrowPreference(
+                    title = "系统通知设置",
+                    summary = if (canPost) "可以单独关掉动态课程和日程的通知" else "系统通知还没允许，现在没法展示",
+                    startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Teal) },
+                    onClick = {
+                        openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                    },
+                )
+            }
+    }
     SmallTitle("自动勿扰")
     CouiSettingsCard {
             SwitchPreference(

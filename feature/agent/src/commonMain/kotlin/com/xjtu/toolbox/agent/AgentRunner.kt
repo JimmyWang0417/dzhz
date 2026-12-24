@@ -381,6 +381,22 @@ class AgentRunner(
         val assembled = StringBuilder()
         var lengthContinues = 0
         var pauseContinues = 0
+        // 跨 pause_turn 续轮保留未收到结果块的服务端工具，不提前标成功
+        val pendingServerTools = mutableListOf<String>()
+        fun settlePendingServerTools(errMsg: String) {
+            pendingServerTools.forEach { name -> onToolResult(name, false, errMsg) }
+            pendingServerTools.clear()
+        }
+        val serverToolListener = com.xjtu.toolbox.agent.AgentServerToolListener(
+            onCall = { name ->
+                pendingServerTools += name
+                onToolCall(name)
+            },
+            onResult = { name, success, errMsg ->
+                pendingServerTools.remove(name)
+                onToolResult(name, success, errMsg)
+            },
+        )
 
         while (true) {
             com.xjtu.toolbox.auth.checkSessionGuard()
@@ -396,7 +412,9 @@ class AgentRunner(
             com.xjtu.toolbox.auth.checkSessionGuard()
             val partialContent = StringBuilder()
             val response = try {
-                transport.stream(config, reqBody, { fragment -> partialContent.append(fragment); onDelta(fragment) }, onReasoningDelta)
+                kotlinx.coroutines.withContext(serverToolListener) {
+                    transport.stream(config, reqBody, { fragment -> partialContent.append(fragment); onDelta(fragment) }, onReasoningDelta)
+                }
             } catch (failure: Exception) {
                 val marker = if (failure is kotlinx.coroutines.CancellationException) "[用户打断]" else "[网络中断]"
                 // 当前这一段思考尚未完成，不伪造 reasoning_content；已提交的完整轮次原样保留。
@@ -410,16 +428,23 @@ class AgentRunner(
             sr.totalTokens?.let(onUsage)
 
             // 思考模式下更常见的是思维链先用完了输出上限（默认 64K），不一定是上下文满了
-            if (sr.finishReason == "length" && sr.content.isBlank() && sr.toolCalls.isEmpty())
+            if (sr.finishReason == "length" && sr.content.isBlank() && sr.toolCalls.isEmpty()) {
+                settlePendingServerTools("未完成")
                 return "回复被截断：输出长度达到上限（思考过长或上下文已满）。可以把问题拆小、调低思考强度，或新开对话。"
+            }
             if (sr.finishReason == "aborted" && sr.content.isBlank() && sr.toolCalls.isEmpty()) {
+                settlePendingServerTools("网络中断")
                 messages.add(buildJsonObject { put("role", "assistant"); put("content", "[网络中断]") })
                 return "[网络中断]"
             }
-            if (sr.finishReason == "content_filter" && sr.content.isBlank())
+            if (sr.finishReason == "content_filter" && sr.content.isBlank()) {
+                settlePendingServerTools("未完成")
                 return "回复被内容过滤拦截。"
-            if (sr.finishReason == "insufficient_system_resource" && sr.content.isBlank())
+            }
+            if (sr.finishReason == "insufficient_system_resource" && sr.content.isBlank()) {
+                settlePendingServerTools("未完成")
                 return "模型推理资源暂时不足，请稍后重试。"
+            }
 
             // 组装 assistant 消息写回历史（保持 OpenAI 结构，供续聊）
             val assistantMsg = buildJsonObject {
@@ -464,8 +489,12 @@ class AgentRunner(
                 }
                 // 续了三次仍没跑完：照常收尾，但告诉用户搜索没做完（只提示，不进历史）
                 if (sr.finishReason == "pause_turn") {
+                    settlePendingServerTools("未完成")
                     messages.add(assistantMsg)
                     return assembled.append("\n\n[联网搜索未完成]").toString()
+                }
+                if (sr.finishReason != "length" && pendingServerTools.isNotEmpty()) {
+                    settlePendingServerTools("结果未知")
                 }
                 // 有正文却被 length 截断时，把已写部分入历史并续写，尽量拿到完整结尾。
                 if (sr.finishReason == "length" && sr.content.isNotBlank() && lengthContinues < 2) {

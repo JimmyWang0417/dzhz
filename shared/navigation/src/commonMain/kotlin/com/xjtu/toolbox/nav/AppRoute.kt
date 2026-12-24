@@ -2,7 +2,6 @@ package com.xjtu.toolbox.nav
 
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.bulletin.Bulletin
-import com.xjtu.toolbox.home.EnrollmentCertificate
 import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
 import com.xjtu.toolbox.util.decodeUrlComponentOrNull
 import com.xjtu.toolbox.util.encodeUrlComponent
@@ -125,6 +124,7 @@ sealed interface AppRoute : NavKey {
     @Serializable data class Lms(
         val courseId: Int? = null,
         val activityId: Int? = null,
+        /** 公告详情：全校公告不带课程号，课程公告必须带。 */
         val bulletinId: Int? = null,
         val messages: Boolean = false,
     ) : AppRoute {
@@ -176,10 +176,21 @@ sealed interface AppRoute : NavKey {
         override val id get() = "iclassface"
         override val loginType get() = LoginType.ICLASSFACE
     }
-    /** [then] 非空时，[url] 先加载完并走完登录，再自动跳到 [then]（支付页要先过一遍登录）。 */
-    @Serializable data class Browser(val url: String = "", val then: String = "") : AppRoute {
-        override val id get() = "browser?url=${encode(url)}" + (if (then.isEmpty()) "" else "&then=${encode(then)}")
-        override val loginType get() = LoginType.DZPZ.takeIf { url.startsWith(EnrollmentCertificate.HOME) }
+    /**
+     * [then] 非空时，[url] 先加载完并走完登录，再自动跳到 [then]（支付页要先过一遍登录）。
+     *
+     * [external]：由系统「默认打开」、「校园链接」页粘贴或剪贴板气泡交进来的校园网址（#1056）。这类入口只做一件事——
+     * 直接交给 WebView 加载，不先等电子凭证平台的登录门禁（dzpz 的网页自己会走统一认证）；登录态照常按
+     * 学校域名白名单注入。应用内自己的入口（证明材料里的 dzpz 项等）保持 `false`，行为不变。
+     */
+    @Serializable data class Browser(
+        val url: String = "",
+        val then: String = "",
+        val external: Boolean = false,
+    ) : AppRoute {
+        override val id get() = "browser?url=${encode(url)}" + (if (then.isEmpty()) "" else "&then=${encode(then)}") +
+            (if (external) "&external=1" else "")
+        override val loginType get() = LoginType.DZPZ.takeIf { !external && url.startsWith("https://dzpz.xjtu.edu.cn/") }
     }
     /**
      * 插件自己的一级公开页（`page` 空串 = 清单里的第一页）。
@@ -277,6 +288,17 @@ sealed interface AppRoute : NavKey {
         override val loginType get() = LoginType.YWTB
     }
 
+    /**
+     * 校园链接（#1056，`:app` 安卓专属）：把 xjtu.edu.cn 的网址交给内置浏览器打开。不是设置页里的一行，
+     * 是一个独立功能页：最上面是输入框（粘贴链接直接开），下面两张并列的卡：「默认打开校园链接」引导用户把本应用设为
+     * 校园链接的默认打开方式（讲清系统「打开支持的链接」怎么开、各厂商入口差异和域名被其他应用占用时怎么办）；
+     * 「自动识别剪贴板」让进入或切回盒子时看一眼剪贴板，有校园链接就在主页让小岱冒泡、不在主页时底部弹消息条
+     * （都只显示域名，点了直接进内置浏览器；默认关闭、不阻塞启动）。
+     *
+     * 路由 id 仍是 `school_links`：它已写进用户的服务表与首页统计，改显示名不能改 id。
+     */
+    @Serializable data object SchoolLinks : AppRoute { override val id get() = "school_links" }
+
     // ── 小游戏：各游戏单独一条路由，全局搜索能直达 ──
     @Serializable data object Games : AppRoute { override val id get() = "games" }
     @Serializable data object Game2048 : AppRoute { override val id get() = "game_2048" }
@@ -300,7 +322,7 @@ private val simpleRoutes: Map<String, AppRoute> = listOf(
     AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar,
     AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress, AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
     AppRoute.Feedback, AppRoute.Community, AppRoute.Faculty, AppRoute.Accounts,
-    AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge,
+    AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.SchoolLinks, AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge,
     AppRoute.GameBlocks, AppRoute.GameHop, AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi, AppRoute.Match,
     AppRoute.Tips,
 ).associateBy { it.id }
@@ -327,10 +349,12 @@ fun appRouteOf(id: String): AppRoute? {
                 param("messages") == "1" -> AppRoute.Lms(messages = true)
                 bulletin != null -> {
                     val id = bulletin.toIntOrNull()?.takeIf { it > 0 }
+                    // 非法课程号不能降级成同编号的全校公告。
                     if (id == null || (rawCourse != null && courseId == null)) AppRoute.Lms(messages = true)
                     else AppRoute.Lms(courseId, bulletinId = id)
                 }
                 else -> {
+                    // 学堂把测试映射成负活动号，保留符号才能命中课程的测试条目。
                     val activityId = param("activityId")?.toIntOrNull()?.takeIf {
                         it > 0 || (courseId != null && it in -Int.MAX_VALUE..-1)
                     }
@@ -338,7 +362,7 @@ fun appRouteOf(id: String): AppRoute? {
                 }
             }
         }
-        path == "browser" -> AppRoute.Browser(param("url").orEmpty(), param("then").orEmpty())
+        path == "browser" -> AppRoute.Browser(param("url").orEmpty(), param("then").orEmpty(), external = param("external") == "1")
         path == "plugins" -> AppRoute.Plugins
         path.startsWith("plugin-web/") -> path.removePrefix("plugin-web/")
             .takeIf { it.isNotBlank() }

@@ -112,6 +112,7 @@ internal fun extractBulletin(obj: JsonObject, courseId: Int, baseUrl: String = L
         endTime = obj.get("end_time").safeStringOrNull(),
         targets = obj.get("targets").safeArray().mapNotNull { it.safeStringOrNull() },
         targetsName = obj.get("targets_name").safeArray().mapNotNull { it.safeStringOrNull() },
+        classificationId = if (courseId == 0) obj.get("classification_id").safeInt().takeIf { it > 0 } else null,
         uploads = uploads
     )
 }
@@ -248,24 +249,29 @@ internal fun extractSubmissionList(data: JsonObject, baseUrl: String = LMS_SITE_
 internal fun extractNotification(o: JsonObject): LmsNotification {
     val p = o.get("payload").safeObject()
     val type = o.get("type").safeStringOrNull().orEmpty()
-    val (activityId, activityType) = when {
-        p?.get("homework_id")?.safeInt()?.takeIf { it > 0 } != null -> p.get("homework_id").safeInt() to LmsActivityType.HOMEWORK
-        p?.get("exam_id")?.safeInt()?.takeIf { it > 0 } != null -> lmsExamActivityId(p.get("exam_id").safeInt()) to LmsActivityType.EXAM
-        else -> p?.get("activity_id")?.safeInt()?.takeIf { it > 0 } to
-            LmsActivityType.fromString(p?.get("activity_type").safeStringOrNull().orEmpty())
+    val group = LmsNotificationGroups.of(type)
+    fun positiveId(key: String) = p?.get(key)?.safeInt()?.takeIf { it > 0 }
+    val courseName = p?.get("course_name").safeStringOrNull().orEmpty()
+    // #826 的公告路由以是否有课程名为准，不能仅凭附带的 course_id 改变公告已读接口。
+    val courseId = if (group == LmsNotificationGroups.BULLETIN && courseName.isBlank()) 0 else positiveId("course_id") ?: 0
+    // payload 可能同时含多种 id。按新站分组决定目标，缺少对应 id 则只打开课程。
+    val (activityId, activityType, titleKey) = when (group) {
+        LmsNotificationGroups.HOMEWORK -> Triple(positiveId("homework_id"), LmsActivityType.HOMEWORK, "homework_title")
+        LmsNotificationGroups.EXAM -> Triple(positiveId("exam_id")?.let(::lmsExamActivityId), LmsActivityType.EXAM, "exam_title")
+        LmsNotificationGroups.BULLETIN -> Triple(null, LmsActivityType.UNKNOWN, "bulletin_title")
+        else -> Triple(positiveId("activity_id"), LmsActivityType.fromString(p?.get("activity_type").safeStringOrNull().orEmpty()), "activity_title")
     }
     return LmsNotification(
         id = o.get("id").safeStringOrNull().orEmpty(),
         type = type,
         unread = o.get("unread").safeBoolean(),
         timestamp = o.get("timestamp")?.let { runCatching { it.longValue }.getOrNull() } ?: 0,
-        courseId = p?.get("course_id").safeInt(),
-        courseName = p?.get("course_name").safeStringOrNull().orEmpty(),
+        courseId = courseId,
+        courseName = courseName,
         activityId = activityId,
         activityType = activityType,
-        bulletinId = p?.get("bulletin_id")?.safeInt()?.takeIf { it > 0 },
-        title = (p?.get("homework_title").safeStringOrNull() ?: p?.get("exam_title").safeStringOrNull()
-            ?: p?.get("activity_title").safeStringOrNull() ?: p?.get("bulletin_title").safeStringOrNull()).orEmpty(),
+        bulletinId = if (group == LmsNotificationGroups.BULLETIN && (courseName.isBlank() || courseId > 0)) positiveId("bulletin_id") else null,
+        title = (p?.get(titleKey).safeStringOrNull() ?: p?.get("activity_title").safeStringOrNull()).orEmpty(),
         deadline = p?.get("submit_closed_time").safeStringOrNull() ?: p?.get("deadline").safeStringOrNull() ?: p?.get("end_time").safeStringOrNull(),
         score = p?.get("score")?.takeUnless { it.isNull }?.let { it.safeStringOrNull() },
     )

@@ -70,6 +70,11 @@ interface AgentChatSession {
     /** 要填进输入框的话（外部深链带来的，只填不发），输入框取走后置回 `null`。 */
     var draft: String?
 
+    /** 没发出去、要还给输入框的话：接在用户已经在打的字前面，不顶掉。输入框取走后置回 `null`。 */
+    var unsent: String?
+        get() = null
+        set(_) = Unit
+
     /** 由页面交给对话草稿的本地附件，发送前可以移除。 */
     var draftImages: List<String>
         get() = emptyList()

@@ -3,21 +3,16 @@ package com.xjtu.toolbox.main
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -26,10 +21,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -40,7 +31,6 @@ import com.xjtu.toolbox.agent.AgentThinkingHost
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.agent.PidaiGlance
 import com.xjtu.toolbox.agent.PidaiNavButton
-import com.xjtu.toolbox.agent.ProactiveMessage
 import com.xjtu.toolbox.agent.pidaiNavAppearance
 import com.xjtu.toolbox.agent.rememberPidaiGaze
 import com.xjtu.toolbox.shell.ShellTab
@@ -50,7 +40,6 @@ import com.xjtu.toolbox.shell.ShellTabs
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /*
  * Android 这一端**只剩下来**的那几件：屁岱那一格（会动的机器人 + 它认的那几样宿主面）、
@@ -217,83 +206,3 @@ internal class AndroidShellTabArt(
         )
     }
 }
-
-/**
- * 底栏上方气泡的落点：零高度 layout 往上溢出绘制，出现时不撑高底栏、页面不跳。
- * [anchorX] 是屁岱那一格中心的根坐标：气泡尽量居中于它（夹在栏宽内）。
- * null（屁岱不在底栏上）时气泡居中。
- */
-@Composable
-internal fun BarBubbleSlot(anchorX: Float?, content: @Composable (pivot: TransformOrigin) -> Unit) {
-    var hostLeft by remember { mutableFloatStateOf(0f) }
-    var hostWidth by remember { mutableIntStateOf(0) }
-    var bubbleWidth by remember { mutableIntStateOf(0) }
-    fun leftOf(width: Int): Int? = anchorX?.let {
-        (it - hostLeft - width / 2f).roundToInt().coerceIn(0, (hostWidth - width).coerceAtLeast(0))
-    }
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .onGloballyPositioned {
-                hostLeft = it.positionInRoot().x
-                hostWidth = it.size.width
-            }
-            .layout { measurable, constraints ->
-                val placeable = measurable.measure(constraints)
-                layout(placeable.width, 0) { placeable.place(0, -placeable.height) }
-            },
-    ) {
-        Box(
-            Modifier
-                .layout { measurable, constraints ->
-                    val placeable = measurable.measure(constraints.copy(minWidth = 0))
-                    val x = leftOf(placeable.width) ?: ((constraints.maxWidth - placeable.width) / 2)
-                    layout(constraints.maxWidth, placeable.height) { placeable.place(x, 0) }
-                }
-                .onSizeChanged { bubbleWidth = it.width },
-        ) {
-            // 弹出的原点落在锚点（小岱球）上：横向是球在气泡里的位置，纵向在气泡底边再往下一截
-            val left = leftOf(bubbleWidth)
-            val pivotX = if (anchorX != null && left != null && bubbleWidth > 0) {
-                ((anchorX - hostLeft - left) / bubbleWidth).coerceIn(0f, 1f)
-            } else {
-                0.5f
-            }
-            content(TransformOrigin(pivotX, 1.5f))
-        }
-    }
-}
-
-/**
- * 宽屏侧栏屁岱旁的气泡。侧栏内部会裁掉溢出内容，所以做成并列的覆盖层；
- * 锚点用函数传入只在这里读，免得侧栏动画时整个 MainScreen 每帧重组。
- */
-@Composable
-internal fun RailProactiveBubble(
-    anchor: () -> Rect?,
-    overlayOrigin: () -> Offset,
-    bubbleView: @Composable (ProactiveMessage, Dp) -> Unit,
-) {
-    val bubbleMsg = ProactiveBubbleHost.message ?: return
-    val rect = anchor() ?: return
-    val density = LocalDensity.current
-    val windowWidthPx = LocalWindowInfo.current.containerSize.width
-    val bubbleMax = with(density) { (windowWidthPx - rect.right).toDp() - 24.dp }.coerceIn(180.dp, 360.dp)
-    val gapPx = with(density) { 8.dp.roundToPx() }
-    Box(
-        Modifier.layout { measurable, constraints ->
-            val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-            layout(constraints.maxWidth, constraints.maxHeight) {
-                val origin = overlayOrigin()
-                val x = ((rect.right - origin.x).toInt() + gapPx)
-                    .coerceAtMost((constraints.maxWidth - placeable.width).coerceAtLeast(0))
-                val y = (rect.center.y - origin.y - placeable.height / 2f).toInt()
-                    .coerceIn(0, (constraints.maxHeight - placeable.height).coerceAtLeast(0))
-                placeable.place(x, y)
-            }
-        },
-    ) {
-        bubbleView(bubbleMsg, bubbleMax)
-    }
-}
-
