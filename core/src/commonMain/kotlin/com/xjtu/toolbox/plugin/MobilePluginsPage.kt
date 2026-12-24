@@ -383,7 +383,7 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PluginInstallReview) ->
             when {
                 flow.error != null -> Callout(flow.error.orEmpty(), cs.error)
                 flow.committing || manifest == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    InfiniteProgressIndicator()
+                    com.xjtu.toolbox.ui.components.ThemedLoader(Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
                     Text(
                         text = when {
@@ -820,7 +820,7 @@ fun MobilePluginDetailScreen(
                 if (loaded && marketLoaded) {
                     EmptyState(title = "找不到这个插件", subtitle = "可能已经卸载，或已从在线市场下架")
                 } else {
-                    InfiniteProgressIndicator()
+                    com.xjtu.toolbox.ui.components.LoadingState()
                 }
             }
         }

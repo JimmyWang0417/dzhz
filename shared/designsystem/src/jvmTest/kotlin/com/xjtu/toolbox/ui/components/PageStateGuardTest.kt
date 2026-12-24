@@ -31,7 +31,6 @@ class PageStateGuardTest {
             mapOf(
                 "ui/components/StateComponents.kt" to "默认加载动画",
                 "ui/components/MorphingLoader.kt" to "定义",
-                "plugin/PluginsPage.kt" to "安装弹窗里和一行进度文字并排的小圈",
             ),
         ),
         Rule(

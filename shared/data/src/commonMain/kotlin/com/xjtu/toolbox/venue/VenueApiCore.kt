@@ -23,12 +23,16 @@ import com.xjtu.toolbox.auth.VenueLogin
 import com.xjtu.toolbox.auth.VenueEndpoint
 import com.xjtu.toolbox.auth.VenueBrowserLinks
 import com.xjtu.toolbox.auth.XJTULogin
+import com.xjtu.toolbox.error.UserFacingFailure
+import com.xjtu.toolbox.error.isClosedNotice
 import com.xjtu.toolbox.html.dom.HtmlDom
 import com.xjtu.toolbox.util.encodeUrlComponent
 import kotlinx.coroutines.CancellationException
 import kotlin.time.Clock
 
 internal data class VenueResponse(val code: Int, val body: String, val contentType: String = "")
+
+internal class VenueClosedNoticeException(message: String) : RuntimeException(message), UserFacingFailure
 
 
 /**
@@ -51,6 +55,7 @@ internal class VenueApiCore(
     private val loginEpoch: () -> Long,
     private val decodeGbk: (ByteArray) -> String,
     private val noticeError: (String) -> RuntimeException = ::RuntimeException,
+    private val closedError: (String) -> RuntimeException = ::VenueClosedNoticeException,
 ) {
 
     companion object {
@@ -163,9 +168,12 @@ internal class VenueApiCore(
         val url = "${endpoint.url}?s_date=$date&serviceid=$serviceid"
         val body = fetchJson(ajaxRequest(url, "$BASE/product/show.html?id=$serviceid"))
         val root = runCatching { AppJson.parseToJsonElement(body) }.getOrNull() ?: return emptyList()
-        val items = root.takeIf { it.isObject }?.jsonObject
-            ?.get("object")?.takeIf { it.isArray }?.jsonArray
-            ?: return emptyList()
+        val reply = root.takeIf { it.isObject }?.jsonObject ?: return emptyList()
+        val items = reply["object"]?.takeIf { it.isArray }?.jsonArray?.takeIf { it.isNotEmpty() }
+        if (items == null) {
+            readString(reply, "message", "msg")?.fixGbk()?.takeIf(::isClosedNotice)?.let { throw closedError(it) }
+            return emptyList()
+        }
 
         return items.mapNotNull { element ->
             val item = element.takeIf { it.isObject }?.jsonObject ?: return@mapNotNull null

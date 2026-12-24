@@ -111,7 +111,7 @@ private fun <Selection : Any> rememberProfileAvatarEditor(
             val bitmap = source
             when {
                 failed -> Text("这张图片读不出来，换一张试试")
-                bitmap == null -> CircularProgressIndicator()
+                bitmap == null -> com.xjtu.toolbox.ui.components.LoadingState(compact = true)
                 else -> ImageCropContent(
                     image = bitmap,
                     busy = false,

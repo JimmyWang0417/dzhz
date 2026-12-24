@@ -85,11 +85,7 @@ object WebVpnUtil : WebVpnCodec {
         return false
     }
 
-    fun getOriginalUrl(vpnUrl: String): String? =
-        codec.fromVpnUrl(vpnUrl)?.let { original ->
-            val pathStart = original.indexOf('/', original.indexOf("://") + 3)
-            if (pathStart == original.lastIndex) original.dropLast(1) else original
-        }
+    fun getOriginalUrl(vpnUrl: String): String? = codec.fromVpnUrl(vpnUrl)
 }
 
 /**

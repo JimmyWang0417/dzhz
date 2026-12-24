@@ -50,8 +50,7 @@ fun SiteLoginGate(
             Text(title, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface)
             val message = failure
             if (message == null) {
-                MorphingLoader(size = 40.dp)
-                Text("正在连接${service}…", color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                com.xjtu.toolbox.ui.components.LoadingState(message = "正在连接${service}…", compact = true)
             } else {
                 Text(message, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, textAlign = TextAlign.Center)
                 if (onRetry != null) {

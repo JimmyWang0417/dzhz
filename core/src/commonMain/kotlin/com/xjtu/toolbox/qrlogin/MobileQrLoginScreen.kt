@@ -233,9 +233,7 @@ private fun QrLoginContent(
                     is UiState.Scanning -> Unit   // 已在底层铺好
 
                     is UiState.Notifying -> CenterCard {
-                        InfiniteProgressIndicator()
-                        Spacer(Modifier.height(16.dp))
-                        Text("已扫到，正在通知电脑…", color = MiuixTheme.colorScheme.onSurface)
+                        com.xjtu.toolbox.ui.components.LoadingState(message = "已扫到，正在通知电脑…", compact = true)
                     }
 
                     is UiState.Confirm -> CenterCard {
@@ -288,9 +286,7 @@ private fun QrLoginContent(
                     }
 
                     is UiState.Authorizing -> CenterCard {
-                        InfiniteProgressIndicator()
-                        Spacer(Modifier.height(16.dp))
-                        Text("正在授权登录…", color = MiuixTheme.colorScheme.onSurface)
+                        com.xjtu.toolbox.ui.components.LoadingState(message = "正在授权登录…", compact = true)
                     }
 
                     is UiState.Success -> CenterCard {
