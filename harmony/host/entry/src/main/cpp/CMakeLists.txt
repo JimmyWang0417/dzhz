@@ -12,6 +12,8 @@ endif()
 list(APPEND CMAKE_PREFIX_PATH "${ENTRY}/oh_modules/@cpf-kmp-cmp/compose")
 find_package(compose REQUIRED CONFIG)
 add_library(entry SHARED bridge.cpp)
+target_compile_options(entry PRIVATE -Os -ffunction-sections -fdata-sections)
+target_link_options(entry PRIVATE -Wl,--gc-sections)
 target_include_directories(entry PRIVATE include/${ABI})
 target_link_libraries(entry PRIVATE libace_napi.z.so librawfile.z.so libhilog_ndk.z.so
     "${ENTRY}/libs/${ABI}/libkn.so" compose::skikobridge libc++_shared.so)

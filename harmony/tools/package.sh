@@ -13,6 +13,19 @@ case "$abi" in
         ;;
     *) exit 2 ;;
 esac
+build_type=${DZHZ_BUILD_TYPE:-debug}
+case "$build_type" in
+    debug) link_task="linkDebugShared${target^}"; native_dir="debugShared" ;;
+    release) link_task="linkReleaseShared${target^}"; native_dir="releaseShared" ;;
+    *) echo "Unsupported DZHZ_BUILD_TYPE: $build_type" >&2; exit 2 ;;
+esac
+default_hvigor_mode=debug
+if [[ $abi == arm64-v8a ]]; then default_hvigor_mode=release; fi
+hvigor_mode=${DZHZ_HVIGOR_MODE:-$default_hvigor_mode}
+case "$hvigor_mode" in
+    debug|release) ;;
+    *) echo "Unsupported DZHZ_HVIGOR_MODE: $hvigor_mode" >&2; exit 2 ;;
+esac
 publish="$PWD/build/artifacts/$abi"
 mkdir -p "$PWD/build/artifacts"
 rm -rf -- "$publish"
@@ -20,7 +33,7 @@ out="$(mktemp -d "$PWD/build/artifacts/.$abi.XXXXXX")"
 trap 'rm -rf -- "$out"' EXIT
 # Always ask Gradle to resolve the link task. Reusing an arbitrary libkn.so on disk
 # can silently put yesterday's UI inside today's ArkTS package.
-tools/gradle.sh ":client:linkDebugShared${target^}" | sed -u '/^\[CAdapterGenerator\] No module filtering configured/d'
+tools/gradle.sh ":client:$link_task" | sed -u '/^\[CAdapterGenerator\] No module filtering configured/d'
 # The static manifest is rendered from the same compiled catalog as the mobile settings row.
 ../gradlew -p tests launcherProfile
 # Hvigor writes unquoted absolute paths in summary.cmake. Keep the host build
@@ -31,10 +44,10 @@ if [[ "$stageRoot" =~ [[:space:]] ]]; then stageRoot=/tmp; fi
 stage="$(mktemp -d "$stageRoot/host-$abi.XXXXXXXX")"
 trap 'rm -rf -- "$stage" "$out"' EXIT
 entry="$stage/entry"
-native="$PWD/client/build/bin/$target/debugShared"
-python3 - "$abi" "$stage" <<'PY'
+native="$PWD/client/build/bin/$target/$native_dir"
+python3 - "$abi" "$stage" "$hvigor_mode" <<'PY'
 import json, pathlib, shutil, sys
-abi, stage = sys.argv[1], pathlib.Path(sys.argv[2])
+abi, stage, hvigor_mode = sys.argv[1], pathlib.Path(sys.argv[2]), sys.argv[3]
 shutil.copytree('host', stage, dirs_exist_ok=True,
     ignore=shutil.ignore_patterns('build', '.hvigor', 'oh_modules', '.cxx', 'local.properties', 'libs', 'include'))
 app = stage / 'AppScope/app.json5'
@@ -47,7 +60,13 @@ profile = stage / 'entry/build-profile.json5'
 config = json.loads(profile.read_text())
 config['buildOption']['externalNativeOptions']['abiFilters'] = [abi]
 other = "arm64-v8a" if abi == "x86_64" else "x86_64"
-config["buildOption"]["nativeLib"] = {"filter":{"excludes":[f"**/{other}/*.so",f"{other}/*.so"]}}
+config["buildOption"]["nativeLib"] = {
+    "debugSymbol": {"strip": True},
+    "filter": {"excludes": [f"**/{other}/*.so", f"{other}/*.so"]},
+}
+if hvigor_mode == "release":
+    # Keep NAPI and exported bridge symbols unmangled in release ArkTS builds.
+    config["buildOption"]["arkOptions"] = {"obfuscation": {"ruleOptions": {"enable": False}}}
 profile.write_text(json.dumps(config))
 PY
 cp tests/build/profiles/shortcuts_config.json "$entry/src/main/resources/base/profile/"
@@ -84,7 +103,7 @@ cp ../thirdparty/pinyin/LICENSE "$notice/kmp-pinyin-LICENSE.txt"
 cp ../thirdparty/pinyin/NOTICE "$notice/kmp-pinyin-NOTICE.txt"
 cd "$stage"
 ohpm install --all
-hvigorw --mode module -p product=default -p module=entry@default -p buildMode=debug clean assembleHap --no-daemon
+hvigorw --mode module -p product=default -p module=entry@default -p buildMode="$hvigor_mode" clean assembleHap --no-daemon
 hap="$out/dzhz-$abi-unsigned.hap"
 cp entry/build/default/outputs/default/entry-default-unsigned.hap "$hap"
 python3 "$project/tools/verify.py" "$hap" "$abi" "$native/libkn.so" --metadata "$project/client/build/phoneVersion/version.properties" > "$out/verified.txt"

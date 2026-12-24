@@ -166,9 +166,13 @@ kotlin {
         target.compilations.getByName("main").cinterops.create("textbookCharset")
         target.compilations.getByName("main").cinterops.create("snapshotLock") { includeDirs("src/nativeInterop/cinterop") }
         target.compilations.getByName("main").cinterops.create("replayRdb") { includeDirs("src/nativeInterop/cinterop") }
-        target.binaries.sharedLib(listOf(org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.DEBUG)) {
+        target.binaries.sharedLib(listOf(
+            org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.DEBUG,
+            org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE,
+        )) {
             baseName = "kn"
             export("org.jetbrains.compose.export:export:$cmp")
+            linkerOpts("--icf=safe", "--build-id")
         }
     }
     sourceSets {
