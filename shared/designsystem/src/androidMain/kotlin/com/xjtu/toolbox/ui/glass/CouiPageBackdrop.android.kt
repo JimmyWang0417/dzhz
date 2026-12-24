@@ -11,6 +11,7 @@ import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
  * （`CouiTopAppBarSurface` / 渐变模糊只认 raw 类型）。
  */
 class AndroidCouiPageBackdrop(internal val backdrop: CouiBackdrop) : CouiPageBackdrop {
+    override fun createBarBackdrop(): CouiGlassBarBackdrop = AndroidCouiBackdrop(backdrop)
     override fun recordInto(modifier: Modifier): Modifier = modifier.couiBackdrop(backdrop)
     override fun setStaticSnapshot(enabled: Boolean) = backdrop.setSharedSnapshot(enabled)
     override fun setBase(color: androidx.compose.ui.graphics.Color) {

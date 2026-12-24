@@ -25,7 +25,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
  * 背景本身是深色的，白色文字直接放上去即可；如果要在亮部放小号字，调用方应再压一层暗色 scrim
  * （首页的液体卡就是这么做的）。
  *
- * Android 走 RuntimeShader（AGSL），桌面 / Web 退化为站点 canvas 加载前的 135° 线性渐变。
+ * 手机端共用 RuntimeShader，桌面 / Web 退化为站点 canvas 加载前的 135° 线性渐变。
  */
 @Composable
 fun LiquidBackground(
@@ -42,19 +42,18 @@ fun LiquidBackground(
     // 和站点的 IntersectionObserver 一样：滚出视口就停掉，别让看不见的卡继续跑噪声。
     val window = LocalWindowInfo.current
     var inView by remember { mutableStateOf(true) }
-    PlatformLiquidBackground(
-        modifier = modifier.onGloballyPositioned { coords ->
-            val bounds = coords.boundsInWindow()
-            val visible = bounds.bottom > 0f && bounds.top < window.containerSize.height &&
-                bounds.right > 0f && bounds.left < window.containerSize.width
-            if (inView != visible) inView = visible
-        },
-        colors = colors,
-        seed = seed,
-        speed = speed,
-        crease = crease,
-        animated = animated && inView,
-    )
+    val positioned = modifier.onGloballyPositioned { coords ->
+        val bounds = coords.boundsInWindow()
+        val visible = bounds.bottom > 0f && bounds.top < window.containerSize.height &&
+            bounds.right > 0f && bounds.left < window.containerSize.width
+        if (inView != visible) inView = visible
+    }
+    val frameRate = liquidShaderFrameRate
+    if (frameRate == null) {
+        FallbackLiquidBackground(positioned, colors)
+    } else {
+        MobileLiquidBackground(positioned, colors, seed, speed, crease, animated && inView, frameRate)
+    }
 }
 
 /** 液体背景的三层颜色，顺序对应站点上的 dark / mid / light。 */
@@ -73,16 +72,8 @@ object LiquidPalettes {
     val ClassicMidnight = LiquidColors(Color(0xFF070D33), Color(0xFF1F5FD6), Color(0xFF7DA4E0))
 }
 
-/** 平台切口本体：Android 走着色器，其余端走 [FallbackLiquidBackground]。 */
-@Composable
-internal expect fun PlatformLiquidBackground(
-    modifier: Modifier,
-    colors: LiquidColors,
-    seed: Float,
-    speed: Float,
-    crease: Float,
-    animated: Boolean,
-)
+/** null 表示不支持液体着色器，Modifier 表示无需额外的系统帧率提示。 */
+internal expect val liquidShaderFrameRate: Modifier?
 
 /** 没有 RuntimeShader 时的降级：和站点 canvas 出来之前的 CSS 背景一致。 */
 @Composable

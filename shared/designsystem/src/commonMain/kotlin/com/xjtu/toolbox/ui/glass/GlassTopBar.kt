@@ -44,17 +44,25 @@ val LocalTabRoot = compositionLocalOf { false }
 @Composable
 fun rememberPageGlass(): LayerBackdrop? {
     val glassStyle = LocalGlassStyle.current
-    val backdrop = rememberLayerBackdrop(cache = true)
-    // COUI 顶栏的模糊采的是这一页正文，和 kyant 的采样层一起建；经典风格顶栏是实色，
-    // 不必白录一层（非 Android 平台这里也返回 null）。
-    val couiBackdrop = if (glassStyle) rememberCouiPageBackdrop(com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop.current) else null
+    val page = if (glassStyle) rememberCouiPageBackdrop(com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop.current) else null
+    return bindPageGlass(page).takeIf { glassStyle }
+}
+
+/** A renderer recording into a LayerBackdrop can reuse that layer as the page lookup key. */
+internal interface LayerPageSource : CouiPageBackdrop {
+    val layer: LayerBackdrop
+}
+
+@Composable
+internal fun bindPageGlass(couiBackdrop: CouiPageBackdrop?): LayerBackdrop {
+    val backdrop = (couiBackdrop as? LayerPageSource)?.layer ?: rememberLayerBackdrop(cache = true)
     couiPageBackdrops[backdrop] = couiBackdrop
     // 清理只跟随 backdrop 键：父源（共享壁纸）更换会重建 couiBackdrop，但键不变；
     // 若把 couiBackdrop 也放进 effect 键，旧 effect 的清理会删掉刚登记的新值。
     DisposableEffect(backdrop) {
         onDispose { couiPageBackdrops.remove(backdrop) }
     }
-    return if (glassStyle) backdrop else null
+    return backdrop
 }
 
 /** 页面的 COUI 采样源，键是这一页的 kyant 采样层；见 [rememberPageGlass]。 */

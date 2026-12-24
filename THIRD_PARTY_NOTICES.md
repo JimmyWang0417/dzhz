@@ -28,7 +28,7 @@
 | 用在哪 | 第三方来源 | 许可证 |
 | --- | --- | --- |
 | 玻璃底栏及各处玻璃 | Kyant0/AndroidLiquidGlass（backdrop 库 + 示例 App） | Apache-2.0 |
-| COUI 底栏材质、浮层材质与跟手形变 | ItosEO/COUI-Kit 0.0.1-alpha10（源码并入 `androidMain/.../ui/glass/coui/`） | MPL-2.0 |
+| COUI 底栏材质、浮层材质与跟手形变 | ItosEO/COUI-Kit 0.0.1-alpha10（源码并入 `androidMain/.../ui/glass/coui/`，底栏的一部分在 `commonMain` 的同名包） | MPL-2.0 |
 
 社区（GitHub Discussions）：
 
@@ -347,7 +347,9 @@ SOFTWARE.
 `shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/coui/`：浮层材质、
 RuntimeShader（AGSL）、边缘光/内发光/轮廓光、网格投影与焦散、融球、`CouiBackdrop` 采样层、
 `CouiSpring` / `CouiTouchMotion` / `CouiPressMotion` / 跟手光、胶囊形状、主题与 FAB 预设，
-以及 `navigation/NavigationBar.kt` 的移植版 `CouiNavigationBar.kt`。MPL 2.0 全文附在本文末尾。
+以及 `navigation/NavigationBar.kt` 的移植版 `CouiNavigationBar.kt`。底栏的布局、手势和材质参数为了多端共用，
+拆到了 `commonMain/.../ui/glass/coui/` 的 `MobileGlassNavigation.kt` 和 `NavigationItems.kt`，仍按 MPL 2.0 提供。
+MPL 2.0 全文附在本文末尾。
 
 改动：
 
@@ -366,7 +368,7 @@ RuntimeShader（AGSL）、边缘光/内发光/轮廓光、网格投影与焦散�
   原版行为）：学辅页需要一直展开的输入态，不要右侧分裂取消，也不要在进页面时自动弹键盘。
 - `CouiFloatingSurfaces.kt` 的就绪判断允许不可见主体尺寸为 0：搜索栏收起取消胶囊时那一面
   可以是 0 宽，输入胶囊仍要正常绘制。原版所有主体都可见时行为不变。
-- `CouiNavigationBar.kt`：允许 `selectedIndex = -1`（当前页不属于任何一格时不高亮）；
+- `CouiNavigationBar.kt`（及拆出的 `MobileGlassNavigation.kt`、`NavigationItems.kt`）：允许 `selectedIndex = -1`（当前页不属于任何一格时不高亮）；
   新增 `itemContent` 槽，用于把本机每格内容（屁岱头像、徽标）整格替换原厂「图标 + 文字」；
   底栏只用得到单主体，接入 `CouiFloatingRenderer.standalone()` + `couiFloatingSurface()`；
   胶囊宽度铺满并保留本机左右各 20dp 侧距（原厂为 16dp 侧距 + 附件预留）。
