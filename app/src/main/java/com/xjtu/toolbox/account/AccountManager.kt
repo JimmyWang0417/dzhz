@@ -40,6 +40,9 @@ class AccountManager(
         com.xjtu.toolbox.util.WebViewAccountStorage.clear(it)
     },
     private val refreshNotifications: (Context) -> Unit = ::refreshAccountReminders,
+    private val markAccountSwitched: (Context) -> Unit = {
+        com.xjtu.toolbox.util.WebViewAccountStorage.markAccountTransition(it)
+    },
 ) : AccountsController {
 
     lateinit var sessionManager: SessionManager
@@ -165,9 +168,12 @@ class AccountManager(
 
         override fun clearInMemorySessionState() = holder.clearInMemorySessionState()
 
-        override fun clearWebStorage() {
+        override fun clearWebStorage() = clearWebStorage(crossAccount = true)
+
+        override fun clearWebStorage(crossAccount: Boolean) {
             // CAS 的 TGC 和校内网页的本地令牌都不能跨账号复用。清理标记失败由 WebView 屏障保留。
             com.xjtu.toolbox.auth.CampusProbe.ywtbToken = null
+            if (crossAccount) markAccountSwitched(context)
             webStorageCleanup(context)
         }
 

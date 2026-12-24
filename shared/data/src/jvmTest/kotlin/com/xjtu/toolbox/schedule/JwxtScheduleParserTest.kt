@@ -70,7 +70,7 @@ class JwxtScheduleParserTest {
             """{"SKZC":"01","SKXQ":2,"KSJC":3}""",
             """{"SKZC":"1","SKXQ":2,"JSJC":3}""",
         )) {
-            assertFailsWith<IllegalStateException> { parser.scheduleRows(response("xskcb", "[$row]")) }
+            assertEquals(emptyList(), parser.scheduleRows(response("xskcb", "[$row]")))
         }
     }
 

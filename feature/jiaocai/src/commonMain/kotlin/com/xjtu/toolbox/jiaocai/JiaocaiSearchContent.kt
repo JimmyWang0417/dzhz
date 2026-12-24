@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.jiaocai
 
+import com.xjtu.toolbox.ui.components.ErrorState
+import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.jiaocai1.Jiaocai1Source
 import com.xjtu.toolbox.platform.BackHandler
@@ -124,26 +126,9 @@ internal fun JiaocaiSearchContent(
             ) { (isLoading, errorMsg, books) ->
                 when {
                     isLoading -> com.xjtu.toolbox.ui.components.LoadingState(message = null)
-                    errorMsg != null -> Text(
-                        errorMsg!!,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp)
-                    )
-                    hasSearched && books.isEmpty() -> {
-                        Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(
-                                    Icons.Default.MenuBook, null, Modifier.size(40.dp),
-                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Text("教材目录里没搜到，试试「全文库」。",
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp))
-                            }
-                        }
-                    }
+                    errorMsg != null -> ErrorState(errorMsg, onRetry = { vm.search() })
+                    hasSearched && books.isEmpty() ->
+                        EmptyState("教材目录里没搜到", "试试「全文库」", Icons.Default.MenuBook)
                     // 宽屏教材卡分两三列（见 AdaptiveCardGrid）
                     else -> AdaptiveCardGrid(
                         state = listState,

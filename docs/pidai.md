@@ -88,7 +88,7 @@
 
 ## 语音输入
 
-`AgentVoiceInput`（`AgentHost.kt`）是各端接口，目前只有 Android 实现（`AndroidAgentVoice`）：`AudioRecord` 录 16 kHz 单声道 PCM，松手后套 WAV 头整段交给 `DeepSeekAsr`（`POST /v1/tools/asr`）。
+`AgentVoiceInput`（`AgentHost.kt`）是各端接口，目前只有 Android 实现（`AndroidAgentVoice`）：`AudioRecord` 录 16 kHz 单声道 PCM，松手后套 WAV 头整段交给 `requestSpeechTranscript`（`POST /v1/tools/asr`）。
 
 - Key 取 `AgentConfig.voiceKey`：语音开关打开时，主模型是 DeepSeek 用主 Key，否则用另填的 DeepSeek Key；为空就不给语音入口。
 - 都是按住说、松手识别后直接发送，按住上滑进入「松手取消」：

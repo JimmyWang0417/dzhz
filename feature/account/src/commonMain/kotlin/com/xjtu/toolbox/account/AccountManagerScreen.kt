@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.ui.components.TextLinkDefaults
+import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
 
@@ -761,7 +763,7 @@ internal fun StatusNotice(text: String, onRetry: (() -> Unit)? = null) {
             color = MiuixTheme.colorScheme.primary,
             fontWeight = FontWeight.Bold
         )
-        onRetry?.let { TextButton(text = "重试", onClick = it, modifier = Modifier.padding(horizontal = 16.dp)) }
+        onRetry?.let { TextLink(text = "重试", onClick = it, modifier = Modifier.align(Alignment.End), contentPadding = TextLinkDefaults.TouchPadding) }
     }
 }
 

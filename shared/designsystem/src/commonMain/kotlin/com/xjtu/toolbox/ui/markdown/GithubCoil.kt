@@ -12,6 +12,7 @@ import coil3.size.Dimension
 import coil3.size.Size as CoilSize
 import com.mikepenz.markdown.coil3.Coil3ImageTransformerImpl
 
+/** 基于 Coil3 的默认 Markdown 图片渲染实现。 */
 internal val githubPictures: MarkdownPictures = object : MarkdownPictures {
     override val inlineImages = Coil3ImageTransformerImpl
 

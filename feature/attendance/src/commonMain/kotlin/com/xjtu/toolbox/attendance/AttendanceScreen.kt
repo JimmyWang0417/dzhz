@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.attendance
 
+import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.tabContentPadding
@@ -63,8 +64,6 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.components.AppSnackbarHost
-import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -108,7 +107,6 @@ fun AttendanceScreen(
         AttendanceViewModel(source, savedState())
     }
     val state by vm.state.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
@@ -117,7 +115,7 @@ fun AttendanceScreen(
         vm.events.collect { event ->
             when (event) {
                 AttendanceEvent.AuthExpired -> expired()
-                is AttendanceEvent.Message -> snackbarHostState.showSnackbar(event.text)
+                is AttendanceEvent.Message -> showBriefMessage(event.text)
             }
         }
     }
@@ -168,7 +166,6 @@ fun AttendanceScreen(
         },
         scrollBehavior = scrollBehavior,
         // 底部让位骨架统一加过了，这里再加一次会让提示条在底栏之上再多抬一段
-        snackbarHost = { AppSnackbarHost(snackbarHostState) },
     ) { page ->
         // 内容铺到顶栏下面；各列表自己把 page.top 放进 contentPadding
         when {

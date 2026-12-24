@@ -15,6 +15,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
@@ -27,7 +28,7 @@ data class DirectRoomRow(
     val type: String?,
     val capacity: Int,
     val examCapacity: Int,
-    val campusName: String
+    val campusName: String,
 )
 
 /** 只读教务查询。会话、角色和缓存由宿主负责，查询本身只访问三个固定表单。 */
@@ -70,9 +71,7 @@ internal class DirectRoomQuery(private val send: suspend (CasRequest) -> String)
         val urls: Set<String> = setOf(CAMPUS_CODE_API, BUILDING_CODE_API, QUERY_API)
 
         /** 只判断是否需要选学生角色，不调用账号或切换接口。 */
-        fun studentRoleToSelect(body: String): String? {
-            return studentRoleToSelect(body) { return null }
-        }
+        fun studentRoleToSelect(body: String): String? = studentRoleToSelect(body) { return null }
 
         // Android 对缺少角色列表的响应不记为已检查，下一次仍可重试。
         inline fun studentRoleToSelect(body: String, missingGroups: () -> Nothing): String? {
@@ -152,25 +151,23 @@ internal class DirectRoomQuery(private val send: suspend (CasRequest) -> String)
             val rows = datas.obj("cxkxjs")
                 ?.arr("rows")
                 ?: throw RuntimeException("空闲教室查询响应缺少 rows")
-            val out = ArrayList<DirectRoomRow>()
-            for (el in rows) {
-                val o = el.jsonObject
-                // 上游过滤：JASLXDM null（接口幻觉教室）/ JASMC 含「测试专用」
-                if (o.get("JASLXDM")?.isNull == true) continue
-                val name = o.get("JASMC")?.stringValue ?: continue
-                if ("测试专用" in name) continue
-                out.add(
-                    DirectRoomRow(
-                        name = name,
-                        buildingName = o.get("JXLDM_DISPLAY")?.stringValue ?: "",
-                        type = o.get("JASLXDM_DISPLAY")?.stringValue,
-                        capacity = o.get("SKZWS")?.takeIf { !it.isNull }?.intValue ?: 0,
-                        examCapacity = o.get("KSZWS")?.takeIf { !it.isNull }?.intValue ?: 0,
-                        campusName = o.get("XXXQDM_DISPLAY")?.stringValue ?: ""
-                    )
-                )
-            }
-            return out
+            return rows.mapNotNull(::parseRoomRow)
+        }
+
+        private fun parseRoomRow(element: JsonElement): DirectRoomRow? {
+            val o = element.jsonObject
+            // 上游过滤：JASLXDM null（接口幻觉教室）/ JASMC 含「测试专用」
+            if (o.get("JASLXDM")?.isNull == true) return null
+            val name = o.get("JASMC")?.stringValue ?: return null
+            if ("测试专用" in name) return null
+            return DirectRoomRow(
+                name = name,
+                buildingName = o.get("JXLDM_DISPLAY")?.stringValue ?: "",
+                type = o.get("JASLXDM_DISPLAY")?.stringValue,
+                capacity = o.get("SKZWS")?.takeIf { !it.isNull }?.intValue ?: 0,
+                examCapacity = o.get("KSZWS")?.takeIf { !it.isNull }?.intValue ?: 0,
+                campusName = o.get("XXXQDM_DISPLAY")?.stringValue ?: "",
+            )
         }
 
         /** 同一套查询顺序，允许 Android 同步查缓存、Ktor 在各次请求之间挂起。 */
@@ -191,7 +188,7 @@ internal class DirectRoomQuery(private val send: suspend (CasRequest) -> String)
                 result[row.name] = RoomInfo(
                     name = row.name,
                     size = row.capacity,
-                    status = MutableList(11) { 1 } // 默认全部占用
+                    status = MutableList(11) { 1 }, // 默认全部占用
                 )
             }
             for (period in 1..11) {

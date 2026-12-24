@@ -167,9 +167,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.SnackbarHost
-import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import com.xjtu.toolbox.legal.EulaScreen
 import com.xjtu.toolbox.platform.BriefMessages
 import top.yukonga.miuix.kmp.basic.Text
@@ -255,11 +252,11 @@ internal fun ToolboxDesktopApp(
     GlassWindow(glass = glassNavStyle(navBarStyle, isWide = false)) {
 
     // 共享屏的 showBriefMessage 在桌面落到这里（没挂时只打到标准输出，用户看不到）
-    val snackbar = remember { SnackbarHostState() }
+    val toast = remember { com.xjtu.toolbox.ui.components.AppToastState() }
     // 提示要落在浮着的底栏上方；登录页没有底栏，页面离开时清零
     val messageClearance = remember { mutableStateOf(0.dp) }
-    DisposableEffect(snackbar) {
-        BriefMessages.sink = { message -> scope.launch { snackbar.showSnackbar(message) } }
+    DisposableEffect(toast) {
+        BriefMessages.sink = { message -> scope.launch { toast.show(message) } }
         onDispose { BriefMessages.sink = null }
     }
     var eulaAccepted by remember { mutableStateOf(desktopSettings.eulaAccepted) }
@@ -279,7 +276,7 @@ internal fun ToolboxDesktopApp(
             eulaAccepted = true
         })
     } else if (demo == null && auth.addingAccount) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { com.xjtu.toolbox.ui.components.ThemedLoader() }
     } else if (demo == null && !auth.loggedIn) {
         DesktopGuestContent(auth, options, accounts, guestRoute) { appearanceTick++ }
     } else AccountPageScope(account, demo != null) {
@@ -289,7 +286,7 @@ internal fun ToolboxDesktopApp(
 
     if (demo == null) DesktopSessionDialogs(auth, bulletins)
     }
-    SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = messageClearance.value))
+    com.xjtu.toolbox.ui.components.AppToastHost(toast, bottomPadding = messageClearance.value + 24.dp)
     }
 }
 }
@@ -594,33 +591,10 @@ private fun DesktopSiteGate(
 
     when {
         ready && site != null -> content(site)
-        failure != null -> Column(
-            modifier = Modifier.fillMaxSize().padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                "${siteName}登录失败",
-                color = MiuixTheme.colorScheme.onSurface,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(failure.orEmpty(), color = MiuixTheme.colorScheme.error, fontSize = 13.sp)
-            Button(onClick = { attempt++ }, colors = ButtonDefaults.buttonColorsPrimary()) {
-                Text("重试", color = MiuixTheme.colorScheme.onPrimary)
-            }
-        }
-        else -> Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            CircularProgressIndicator()
-            Text(
-                "正在登录$siteName…",
-                color = MiuixTheme.colorScheme.onBackgroundVariant,
-                fontSize = 13.sp,
-            )
-        }
+        failure != null -> com.xjtu.toolbox.ui.components.ErrorState(
+            title = "${siteName}登录失败", message = failure.orEmpty(), onRetry = { attempt++ }, modifier = Modifier.fillMaxSize(),
+        )
+        else -> com.xjtu.toolbox.ui.components.LoadingState("正在登录$siteName…", Modifier.fillMaxSize())
     }
 }
 

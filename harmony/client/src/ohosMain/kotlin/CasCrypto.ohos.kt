@@ -158,8 +158,14 @@ internal fun checkCrypto(operation: String, status: OH_Crypto_ErrCode) {
 }
 
 /** AES-CFB is provided by CryptoArchitectureKit. No key material goes through ArkTS. */
+internal actual fun webVpnAesCfb128(key: ByteArray, input: ByteArray, decrypt: Boolean): ByteArray {
+    require(key.size == 16)
+    if (input.isEmpty()) return ByteArray(0)
+    return aes128("AES128|CFB|NoPadding", key, key, input, decrypt).also { check(it.size == input.size) }
+}
+
 internal fun aesCfb128(key: ByteArray, input: ByteArray, decrypt: Boolean): ByteArray =
-    aes128("AES128|CFB|NoPadding", key, key, input, decrypt).also { check(it.size == input.size) }
+    webVpnAesCfb128(key, input, decrypt)
 
 internal actual fun casAesCbc128(key: ByteArray, iv: ByteArray, input: ByteArray, decrypt: Boolean): ByteArray =
     aes128("AES128|CBC|PKCS7", key, iv, input, decrypt)

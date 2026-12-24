@@ -18,12 +18,23 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.xjtu.toolbox.core.net.createToolboxClient
 import com.xjtu.toolbox.platform.showBriefMessage
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeout
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+
+/** 识别只发一次：不跟重定向，免得把 Key 带去别处。 */
+private val speechClient: HttpClient by lazy {
+    createToolboxClient().config {
+        followRedirects = false
+        install(HttpTimeout)
+    }
+}
 
 @Composable
 internal fun rememberAndroidAgentVoiceInput(): AgentVoiceInput {
@@ -35,7 +46,7 @@ internal fun rememberAndroidAgentVoiceInput(): AgentVoiceInput {
     permission.request = { launcher.launch(Manifest.permission.RECORD_AUDIO) }
     val voice = remember(permission, lifecycle) {
         MobileAgentVoice(scope, permission::ensure, SpeechCapture(::recordSpeech),
-            { apiKey, wav -> DeepSeekAsr(apiKey).transcribe(wav) },
+            { apiKey, wav -> speechClient.requestSpeechTranscript(apiKey, wav) },
             available = { lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) },
             notify = ::showBriefMessage,
         )

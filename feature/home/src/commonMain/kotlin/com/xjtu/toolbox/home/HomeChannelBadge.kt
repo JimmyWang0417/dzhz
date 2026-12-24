@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -26,9 +27,10 @@ fun homeChannel(versionName: String, debug: Boolean = false): String? = when {
 }
 
 /**
- * 首页副标题「第 N 周」后面那颗版本 Badge（#723）：Beta 琥珀、Dev 紫，浅底同色字，不抢头卡。
+ * 首页副标题「第 N 周」后面那颗版本 Badge（#723）：Beta 琥珀、Dev 紫、PR 测试包蓝，浅底同色字，不抢头卡。
  * 文案拆成「渠道 版本 · 序号」：`6.6.6-dev.19` 写成「Dev 6.6.6 · 19」，本地包（`-dev.local`）写「本地」，
- * 没有渠道后缀的（本地 debug）只写「渠道 版本」。点击由宿主弹短提示。
+ * 没有渠道后缀的（本地 debug）只写「渠道 版本」；
+ * 给了 [HomeChannelBadge.label] 就原样显示。点击由宿主处理（弹短提示，PR 测试包打开 PR 页面）。
  * 高度和 12sp 的日期文字一样（16dp），放进同一行时由调用方垂直居中。
  */
 @Composable
@@ -42,7 +44,10 @@ fun HomeChannelBadgePill(
     dark: Boolean = LocalIsDarkTheme.current,
 ) {
     val beta = badge.channel == "Beta"
+    val pr = badge.channel == "PR"
     val tint = when {
+        pr && dark -> Color(0xFF93C5FD)
+        pr -> Color(0xFF1D4ED8)
         beta && dark -> Color(0xFFFACC15)
         beta -> Color(0xFFA16207)
         dark -> Color(0xFFC4B5FD)
@@ -52,12 +57,12 @@ fun HomeChannelBadgePill(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(50))
-            .background(tint.copy(alpha = if (dark) 0.20f else 0.13f))
+            .background(if (pr && !dark) Color(0xFFDBEAFE) else tint.copy(alpha = if (dark) 0.20f else 0.13f))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 7.dp, vertical = 1.dp),
     ) {
         Text(
-            buildAnnotatedString {
+            if (badge.label != null) AnnotatedString(badge.label) else buildAnnotatedString {
                 withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(badge.channel) }
                 if (!compact) {
                     append(" ")

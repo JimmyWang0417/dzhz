@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.input.onSecondaryClick
 import com.xjtu.toolbox.ui.input.cardShowsIndication
 import com.xjtu.toolbox.ui.input.appPressFeedbackType
@@ -244,7 +245,7 @@ private fun NoticeBlockWordHost(
             val addition = vm.blockWords(notice.source, words)
             scope.launch {
                 if (addition == null) {
-                    snackbar.showReplacing("这些词已在屏蔽列表中", duration = SnackbarDuration.Short)
+                    showBriefMessage("这些词已在屏蔽列表中")
                 } else {
                     val result = snackbar.showReplacing(
                         "已为${notice.source.displayName}添加 ${addition.added.size} 个屏蔽词",

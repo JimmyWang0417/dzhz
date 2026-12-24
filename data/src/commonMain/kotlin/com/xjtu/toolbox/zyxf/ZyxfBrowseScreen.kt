@@ -19,7 +19,6 @@ import com.xjtu.toolbox.platform.showBriefMessage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -35,7 +34,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.runtime.Composable
@@ -54,21 +52,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.main.ZYXF_TITLE
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import com.xjtu.toolbox.ui.components.BackButton
 import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
 import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.LocalTabBottomPadding
 import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
 import com.xjtu.toolbox.ui.glass.glassBarColor
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
-import com.xjtu.toolbox.ui.glass.withoutTop
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -256,6 +248,7 @@ fun ZyxfBrowseScreen(
                     ZyxfLocalOpenResult.OPENED, ZyxfLocalOpenResult.IGNORED -> Unit
                     // 同名同大小的旧文件认不准是不是这一份：交给用户在下载管理里确认后打开
                     ZyxfLocalOpenResult.NO_VERIFIED_COPY -> locateDownload(entry)?.invoke() ?: vm.download(entry)
+                    // 记录还在、文件已经没了（被删、被挪走）：重新下一份
                     ZyxfLocalOpenResult.FAILED -> {
                         showBriefMessage("本机那份打不开了，重新下载")
                         vm.download(entry)
@@ -359,7 +352,8 @@ fun ZyxfBrowseScreen(
                 val current = pageId == stack.lastOrNull()?.id
                 val entries = if (current) entries else vm.listingOf(pageId).orEmpty()
                 val searching = current && searching
-                val loading = current && vm.loading
+                // 拉到过的目录再进来是后台刷新：空目录照样显示「是空的」，不先闪一下加载
+                val loading = current && vm.loading && (searching || vm.listingOf(pageId) == null)
                 val error = if (current) vm.error else null
                 val saved = remember { folderScroll[pageId] }
                 val listState = rememberLazyListState(saved?.first ?: 0, saved?.second ?: 0)
@@ -396,13 +390,8 @@ fun ZyxfBrowseScreen(
                             item(key = "hero", contentType = "hero") { FolderHero(path.last(), entries) }
                         }
                         // 加载、出错、空目录也是列表里的一项：头部照样在，能改搜索词、能点面包屑回上一级
-                        val stateText = when {
-                            loading && entries.isEmpty() -> null
-                            error != null -> error
-                            entries.isEmpty() -> if (searching) "没有匹配的资料" else "这个目录是空的"
-                            else -> ""
-                        }
-                        if (stateText != "") {
+                        val blocked = error != null || entries.isEmpty()
+                        if (blocked) {
                             item(key = "state", contentType = "state") {
                                 Box(
                                     Modifier
@@ -410,27 +399,11 @@ fun ZyxfBrowseScreen(
                                         .fillParentMaxHeight(0.6f),
                                     Alignment.Center,
                                 ) {
-                                    if (stateText == null) {
-                                        com.xjtu.toolbox.ui.components.LoadingState(message = null)
-                                    } else {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Icon(
-                                                when {
-                                                    error != null -> Icons.Default.CloudOff
-                                                    searching -> Icons.Default.SearchOff
-                                                    else -> Icons.Default.FolderOpen
-                                                },
-                                                contentDescription = null,
-                                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f),
-                                                modifier = Modifier.size(40.dp),
-                                            )
-                                            Spacer(Modifier.height(10.dp))
-                                            Text(
-                                                stateText,
-                                                style = MiuixTheme.textStyles.body2,
-                                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                            )
-                                        }
+                                    when {
+                                        loading && entries.isEmpty() -> com.xjtu.toolbox.ui.components.LoadingState(message = null)
+                                        error != null -> com.xjtu.toolbox.ui.components.ErrorState(error, onRetry = vm::reload)
+                                        searching -> com.xjtu.toolbox.ui.components.EmptyState("没有匹配的资料", "换个关键词试试", Icons.Default.SearchOff)
+                                        else -> com.xjtu.toolbox.ui.components.EmptyState("这个目录是空的", icon = Icons.Default.FolderOpen)
                                     }
                                 }
                             }
@@ -570,8 +543,8 @@ private fun Breadcrumb(stack: List<Crumb>, onJump: (Int) -> Unit) {
 }
 
 /**
- * 默认的搜索框（鸿蒙、桌面、Web 用）：页面级搜索统一用 [com.xjtu.toolbox.ui.components.AppSearchBar]，自带胶囊底色；
- * Android 的 COUI 搜索胶囊从宿主传进来，见 [ZyxfBrowseScreen] 的 `searchField`。
+ * 默认的搜索框（桌面、Web 用）：页面级搜索统一用 [com.xjtu.toolbox.ui.components.AppSearchBar]，自带胶囊底色；
+ * 手机的 COUI 搜索胶囊从宿主传进来，见 [ZyxfBrowseScreen] 的 `searchField`。
  */
 @Composable
 fun ZyxfSearchField(query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) {

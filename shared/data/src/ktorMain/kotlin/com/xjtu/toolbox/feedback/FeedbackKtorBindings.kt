@@ -16,10 +16,13 @@ import kotlinx.io.readByteArray
 @Volatile
 internal var publicFeedbackClient: HttpClient? = null
 
+internal actual suspend fun feedbackRequest(url: String, body: String?): Pair<Int, String> =
+    feedbackRequest(url, body, emptyMap())
+
 internal suspend fun feedbackRequest(
     url: String,
     body: String?,
-    headers: Map<String, String> = emptyMap(),
+    headers: Map<String, String>,
 ): Pair<Int, String> {
     require(url.startsWith("https://"))
     return checkNotNull(publicFeedbackClient).prepareRequest(url) {

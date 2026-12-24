@@ -116,7 +116,7 @@ internal class JwxtScheduleCore(
         require(JwxtScheduleParser.isTermCode(code))
         val root = post(JwxtEndpoint.EXAMS,
             mapOf("XNXQDM" to code, "*order" to "-KSRQ,-KSSJMS"))
-        root.requireObj("datas").requireObj("wdksap").requireArr("rows")
+        root.requireObj("datas")
         return JwxtScheduleParser.exams(root)
     }
 

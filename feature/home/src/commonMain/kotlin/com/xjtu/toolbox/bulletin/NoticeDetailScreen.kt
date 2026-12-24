@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.bulletin
 
+import com.xjtu.toolbox.ui.components.LoadingState
+import com.xjtu.toolbox.ui.components.EmptyState
+import com.xjtu.toolbox.ui.components.ErrorState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -130,32 +133,25 @@ fun NoticeDetailScreen(
             Spacer(Modifier.height(page.top))
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
                 if (current == null) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 18.dp,
-                        colors = CardDefaults.defaultColors(color = AppCardColor),
-                    ) {
-                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                            Text(
-                                when {
-                                    loading -> "正在加载公告…"
-                                    failure == NoticeFailure.UPDATE -> "暂时无法确认更新，请重试。"
-                                    failure != null -> "公告加载失败，请检查网络后重试。"
-                                    else -> "未找到该公告，可能已过期或链接无效。"
-                                },
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
-                            if (failure != null && !loading) {
-                                Spacer(Modifier.height(12.dp))
-                                Button(onClick = {
-                                    loading = true
-                                    retry++
-                                }) {
-                                    Text(if (failure == NoticeFailure.UPDATE) "重新检查更新" else "重新加载")
-                                }
-                            }
-                        }
+                    when {
+                        loading -> LoadingState("正在加载公告…")
+                        failure == NoticeFailure.UPDATE -> ErrorState(
+                            title = "暂时无法确认更新",
+                            message = "请检查网络后重试",
+                            onRetry = {
+                                loading = true
+                                retry++
+                            },
+                        )
+                        failure != null -> ErrorState(
+                            title = "公告加载失败",
+                            message = "请检查网络后重试",
+                            onRetry = {
+                                loading = true
+                                retry++
+                            },
+                        )
+                        else -> EmptyState("未找到该公告", "可能已过期，或链接无效")
                     }
                     return@Column
                 }

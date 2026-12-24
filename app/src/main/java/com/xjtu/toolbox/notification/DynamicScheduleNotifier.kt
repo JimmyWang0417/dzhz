@@ -62,7 +62,7 @@ internal object DynamicScheduleNotifier {
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             // 后台切换被系统推迟时先移除旧卡，避免继续倒数已经开始/结束的安排。
-            .setTimeoutAfter(notice.expiresAt - nowMs)
+            .setTimeoutAfter(plan.nextRefreshAt - nowMs)
             .build()
     }
 }

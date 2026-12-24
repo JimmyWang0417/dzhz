@@ -1,12 +1,18 @@
 package com.xjtu.toolbox.platform
 
-import androidx.compose.runtime.*
+import androidx.compose.runtime.AbstractApplier
+import androidx.compose.runtime.Composition
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Recomposer
 import androidx.compose.ui.unit.IntSize
+import com.xjtu.toolbox.ui.HapticFeel
 import com.xjtu.toolbox.ui.theme.PlatformSystemBars
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
-import kotlinx.coroutines.CompletableDeferred
-import kotlin.test.*
 
 class SkikoWindowTest {
     @Test fun rotationOnlyChangesTheWidthOfResizableWindows() {
@@ -20,7 +26,7 @@ class SkikoWindowTest {
 
     private class Window : SkikoWindow {
         override val useShortEdge = true
-        override fun haptic(feel: com.xjtu.toolbox.ui.HapticFeel) = Unit
+        override fun haptic(feel: HapticFeel) = Unit
         val themes = mutableListOf<Boolean>()
         val leases = mutableSetOf<Int>()
         var count = 0

@@ -11,10 +11,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.components.TextLink
+import com.xjtu.toolbox.ui.components.TextLinkDefaults
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.MobileSearchInput
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 首页搜索：顶栏是 COUI 搜索组件这一层，下面是搜索结果内容层，两者分开。 */
@@ -52,7 +53,7 @@ fun MobileSearchField(search: MobileHomeSearch) {
                 placeholder = "搜索功能", fullWidth = constraints.maxWidth.toFloat(),
             )
         }
-        TextButton(text = "取消", onClick = { search.expanded = false })
+        TextLink(text = "取消", onClick = { search.expanded = false }, contentPadding = TextLinkDefaults.TouchPadding)
     }
 }
 

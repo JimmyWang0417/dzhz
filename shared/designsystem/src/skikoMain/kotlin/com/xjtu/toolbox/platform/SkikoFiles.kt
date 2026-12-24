@@ -1,12 +1,16 @@
 package com.xjtu.toolbox.platform
 
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
-/** Start within the user gesture (required by browser pickers). Never deliver after disposal. */
+/** 在用户手势内启动（浏览器选择器要求）；组合销毁后不再回调结果。 */
 @Composable
 internal fun <T : Any> rememberFileRequest(
     pick: suspend () -> T?,

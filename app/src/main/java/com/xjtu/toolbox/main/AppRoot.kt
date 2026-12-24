@@ -70,7 +70,10 @@ import com.xjtu.toolbox.onboarding.FirstRunOnboarding
 import com.xjtu.toolbox.pay.PaymentCodeDialog
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import com.xjtu.toolbox.shell.forRoute
-import com.xjtu.toolbox.ui.components.MorphingLoader
+import com.xjtu.toolbox.ui.LocalIsWideLayout
+import com.xjtu.toolbox.ui.calculateIsWideLayout
+import com.xjtu.toolbox.ui.components.ThemedLoader
+import com.xjtu.toolbox.ui.glass.LocalGlassStyle
 import com.xjtu.toolbox.widget.CampusCardWidgetUpdater
 import com.xjtu.toolbox.widget.NoticeWidgetUpdater
 import com.xjtu.toolbox.widget.ScheduleWidgetUpdater
@@ -119,7 +122,7 @@ internal fun AppRoot(
     // 留在根上的 MFA 能覆盖账号验证，临时身份期间不组合校园业务页。
     if (demo == null || viewModel.accountManager.identityChanging) MfaDialogHost(loginState.sessionManager?.mfaCoordinator)
     if (demo == null && viewModel.accountManager.identityChanging) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { MorphingLoader(size = 44.dp) }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ThemedLoader() }
         return
     }
     val session = demo ?: loginState.accountId

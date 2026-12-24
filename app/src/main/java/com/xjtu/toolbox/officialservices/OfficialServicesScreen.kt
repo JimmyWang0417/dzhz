@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.officialservices
 
 import android.util.Log
-import android.widget.Toast
+import com.xjtu.toolbox.platform.showBriefMessage
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -48,7 +48,7 @@ fun OfficialServicesScreen(
         offCampus = accessMode == AccessMode.WEBVPN,
         toVpnUrl = WebVpnUtil::toVpnUrl,
         cleartextAllowed = ::platformCleartextAllowed,
-        showMessage = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() },
+        showMessage = ::showBriefMessage,
         renderIcon = { url, colorFilter, modifier, onLoaded ->
             AsyncImage(
                 model = url,

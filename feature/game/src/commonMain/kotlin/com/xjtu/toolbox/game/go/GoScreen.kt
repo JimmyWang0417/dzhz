@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.go
 
+import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -636,11 +637,12 @@ private fun GoOnlineSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("对方提议按现有盘面数子", style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
-                TextButton(text = "拒绝", onClick = {
+                TextButton(text = "拒绝", colors = appTonalTextButtonColors(), onClick = {
                     match.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(false) }
                 })
-                TextButton(text = "同意", onClick = {
+                Spacer(Modifier.width(8.dp))
+                TextButton(text = "同意", colors = ButtonDefaults.textButtonColorsPrimary(), onClick = {
                     match.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(true) }
                     match.result = GoScoring.score(board, emptySet())

@@ -44,29 +44,44 @@ class MobileRoutePolicy(
             navigate(route)
             return
         }
-        if (intercept(route)) return
-
-        maintenance[route]?.let { label ->
-            notify("$label 学校系统维护中，暂不可用")
-            return
-        }
+        if (intercept(route) || isUnderMaintenance(route, notify)) return
         if (route.id.none { it == '?' || it == '/' }) recordOpenUsage(route)
 
         val type = route.loginType
         // 站点使用记录供会话预热参考，写入失败时仍继续打开流程。
         if (type != null) runCatching { recordSiteUse(type) }
-        val offline = (type != null || route.needsNetwork) && isOnline() == false
-        if (offline && (type == null || !route.offlineCapable)) {
-            notify("该功能需要联网使用，请检查网络连接")
-            return
-        }
-        if (!offline && type != null && !route.usableWithoutAccount && !hasCredentials()) {
-            notify("请先登录后使用${type.label}")
-            return
-        }
+        val offline = isRouteOffline(route, type, isOnline)
+        if (!canProceedForConnectivity(route, type, offline, hasCredentials, notify)) return
 
         recordLanded?.invoke(route)
         navigate(route)
         if (offline) notify("无网络连接，展示已缓存数据")
+    }
+
+    private fun isUnderMaintenance(route: AppRoute, notify: (String) -> Unit): Boolean {
+        val label = maintenance[route] ?: return false
+        notify("$label 学校系统维护中，暂不可用")
+        return true
+    }
+
+    private fun isRouteOffline(route: AppRoute, type: LoginType?, isOnline: () -> Boolean?): Boolean =
+        (type != null || route.needsNetwork) && isOnline() == false
+
+    private fun canProceedForConnectivity(
+        route: AppRoute,
+        type: LoginType?,
+        offline: Boolean,
+        hasCredentials: () -> Boolean,
+        notify: (String) -> Unit,
+    ): Boolean {
+        if (offline && (type == null || !route.offlineCapable)) {
+            notify("该功能需要联网使用，请检查网络连接")
+            return false
+        }
+        if (!offline && type != null && !route.usableWithoutAccount && !hasCredentials()) {
+            notify("请先登录后使用${type.label}")
+            return false
+        }
+        return true
     }
 }

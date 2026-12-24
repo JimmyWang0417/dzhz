@@ -6,7 +6,7 @@ plugins {
 // Compile the production parsers and original model against JVM actuals, without the SDK or AGP.
 val campusSources = tasks.register<Sync>("campusSources") {
     from("../../feature/webvpn/src/commonMain/kotlin") { include("**/browser/BrowserDownload.kt", "**/browser/BrowserPreferences.kt", "**/browser/ShareableUrl.kt", "**/browser/BrowserBack.kt", "**/browser/BrowserDestination.kt") }
-    from("../client/src/commonMain/kotlin") { include("RowDocuments.kt", "ReplayTaskStore.kt", "IdentityMonitors.kt", "LauncherRegistry.kt", "StackForm.kt", "SnapshotTransaction.kt", "PluginArchive.kt", "BoundedZip.kt", "SelectedZip.kt", "AssetChunks.kt", "AssetPartition.kt", "Campus.kt", "PhoneSession.kt") }
+    from("../client/src/commonMain/kotlin") { include("RowDocuments.kt", "ReplayTaskStore.kt", "LauncherRegistry.kt", "StackForm.kt", "SnapshotTransaction.kt", "PluginArchive.kt", "AssetChunks.kt", "AssetPartition.kt", "Campus.kt", "PhoneSession.kt") }
     from("../../feature/lms/src/commonMain/kotlin") {
         include(
             "**/media/DownloadModels.kt", "**/media/DownloadedFilesHost.kt", "**/media/ExportedFileHistory.kt",
@@ -14,23 +14,28 @@ val campusSources = tasks.register<Sync>("campusSources") {
             "**/media/JsonDownloadTaskStore.kt",
         )
     }
-    from("../../feature/campus/src/commonMain/kotlin") { include("**/officialservices/OfficialServicesQuery.kt") }
     from("../../feature/settings/src/commonMain/kotlin") { include("**/archive/ArchivePaths.kt", "**/archive/StoredArchiveZip.kt") }
     from("../../data/src/commonMain/kotlin") { include("**/archive/ArchiveIo.kt") }
     from("../../feature/schedule/src/commonMain/kotlin") { include("**/ScheduleExport.kt", "**/ScheduleDiff.kt") }
     from("../../shared/data/src/commonMain/kotlin") {
         include(file("../cas-sources.txt").readLines())
-        include("**/auth/CasJvmCrypto.kt", "**/plugin/PluginJvmCrypto.kt")
     }
     from("../../shared/navigation/src/commonMain/kotlin") { include("**/home/AppServices.kt", "**/home/EnrollmentCertificate.kt", "**/nav/AppRoute.kt", "**/nav/NoticeCardRoute.kt", "**/nav/TodoCardRoute.kt", "**/widget/StackWidgetCard.kt", "**/widget/smart/*.kt") }
     from("../../shared/network/src/commonMain/kotlin") {
-        include("**/plugin/*.kt", "**/qrlogin/CasQrLogin.kt", "**/library/SeatQrLink.kt", "**/media/KtorDownloadChunks.kt")
+        include("**/plugin/*.kt", "**/qrlogin/CasQrLogin.kt", "**/library/SeatQrLink.kt", "**/media/KtorDownloadChunks.kt", "**/officialservices/OfficialServicesQuery.kt")
     }
-    from("../../shared/data/src/ktorMain/kotlin")
     from("../../data/src/commonMain/kotlin") {
         include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt")
     }
     into(layout.buildDirectory.dir("campusSources"))
+}
+
+val jvmActualSources = tasks.register<Sync>("jvmActualSources") {
+    from("../../shared/data/src/ktorMain/kotlin")
+    from("../../shared/data/src/jvmAndAndroidMain/kotlin") {
+        include("**/auth/CasJvmCrypto.kt", "**/plugin/PluginJvmCrypto.kt")
+    }
+    into(layout.buildDirectory.dir("jvmActualSources"))
 }
 
 val sharedTests = tasks.register<Sync>("sharedTests") {
@@ -38,7 +43,7 @@ val sharedTests = tasks.register<Sync>("sharedTests") {
     from("../../feature/lms/src/commonTest/kotlin") {
         include("**/media/ExportedFileHistoryTest.kt", "**/media/DownloadManagerTest.kt")
     }
-    from("../../app/src/test/java") { include("**/plugin/MarketIndexParserTest.kt") }
+    from("../../shared/network/src/commonTest/kotlin") { include("**/plugin/MarketIndexParserTest.kt") }
     from("../../shared/model/src/jvmTest/kotlin") { include("**/media/DownloadByteRangeTest.kt") }
     from("../../shared/model/src/commonTest/kotlin") { include("**/schedule/SystemCalendarSyncTest.kt", "**/bulletin/MobileUpdatesTest.kt") }
     from("../../shared/data/src/jvmTest/kotlin") {
@@ -63,6 +68,8 @@ kotlin {
             kotlin.srcDir(campusSources)
             kotlin.srcDir("../../shared/model/src/commonMain/kotlin")
             kotlin.srcDir("../../thirdparty/pinyin/src/commonMain/kotlin")
+            resources.srcDir("../../shared/model/src/commonMain/resources")
+            resources.srcDir("../../data/src/commonMain/resources")
             kotlin.exclude("**/demo/**")
             dependencies {
                 implementation("org.jetbrains.compose.runtime:runtime:${libs.versions.composeMultiplatform.get()}")
@@ -75,6 +82,7 @@ kotlin {
             }
         }
         jvmMain {
+            kotlin.srcDir(jvmActualSources)
             kotlin.srcDir("../tools/profile")
             kotlin.srcDir("../../shared/model/src/jvmMain/kotlin")
             dependencies { implementation(libs.zxing.core) }

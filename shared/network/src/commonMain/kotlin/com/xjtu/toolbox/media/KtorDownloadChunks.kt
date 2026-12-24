@@ -22,7 +22,7 @@ suspend fun ByteReadChannel.readDownloadBlock(limit: Long): ByteArray =
     withTimeoutOrNull(DOWNLOAD_IDLE_MS) { readRemaining(limit).readByteArray() }
         ?: throw IOException("下载连接超时")
 
-/** The response stays attached to its Ktor statement until all bytes are verified and consumed. */
+/** 分块读完整个响应并核对长度。要在 Ktor 的 `execute { }` 里调用：出了那个块，响应就关了。 */
 suspend fun ByteReadChannel.copyDownloadChunks(
     expectedBytes: Long?,
     write: suspend (bytes: ByteArray, offset: Long) -> Unit,

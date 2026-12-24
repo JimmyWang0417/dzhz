@@ -50,7 +50,7 @@ class YwtbLogin(
     }
 
     companion object {
-        /** Only the service embedded in the login request may return the portal ticket. */
+        /** 仅允许登录请求中指定的服务地址返回门户 ticket。 */
         internal fun landingTicket(url: CasUrl): String? {
             val target = Url(casPlainUrl(url).toString())
             if (target.protocol != URLProtocol.HTTPS || target.port != 443 ||

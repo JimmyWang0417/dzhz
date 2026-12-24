@@ -47,7 +47,7 @@ object TodoCard {
     fun countText(size: Int) = if (size == 0) "" else "$size 项"
 }
 
-/** A private, per-account summary. Never store a card number, name or transaction list here. */
+/** 按账号隔离的私密摘要，绝不在此存储卡号、姓名或交易明细。 */
 @Serializable
 data class BalanceCard(
     val balance: Float = -1f,

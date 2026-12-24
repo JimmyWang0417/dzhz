@@ -35,6 +35,11 @@ data class LibrarySeatFact(
 fun MyBookingInfo?.seatFact(at: Long): LibrarySeatFact? {
     val booking = this ?: return null
     val seat = booking.seatId?.takeIf { it.isNotBlank() } ?: return null
-    return LibrarySeatFact(seat, booking.area.orEmpty(), booking.statusText.orEmpty(),
-        booking.actionUrls.keys.toList(), at)
+    return LibrarySeatFact(
+        seat,
+        booking.area.orEmpty(),
+        booking.statusText.orEmpty(),
+        booking.actionUrls.keys.toList(),
+        at,
+    )
 }

@@ -6,6 +6,7 @@ import com.xjtu.toolbox.lms.LmsLogin
 import com.xjtu.toolbox.media.downloadTimeout
 import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.network.APP_UA
+import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.webvpn.WebVpnDenied
 import com.xjtu.toolbox.webvpn.WebVpnDeniedException
 import com.xjtu.toolbox.webvpn.WebVpnUrl
@@ -39,8 +40,8 @@ import kotlinx.io.readByteArray
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
-typealias CasUrl = Url
-typealias CasCookieJar = CookiesStorage
+actual typealias CasUrl = Url
+actual typealias CasCookieJar = CookiesStorage
 
 internal class CasOriginRejected : IOException("认证跳转地址无效")
 
@@ -52,28 +53,28 @@ internal fun CasUrl.isCasOrigin(): Boolean =
     isHttps && port == 443 && user == null && password == null &&
         host.length <= 253 && host.all { it.code < 128 } && universityHost.matches(host)
 
-internal val CasUrl.isHttps get() = protocol == URLProtocol.HTTPS
-internal val CasUrl.casEncodedPath: String get() = encodedPath
-internal fun CasUrl.casParameter(key: String): String? = parameters[key]
-internal fun CasUrl.casLastParameter(key: String): String? = parameters.getAll(key)?.lastOrNull()
-internal fun casService(url: String) = Url(url).parameters["service"].orEmpty()
-internal fun casUrlEncoded(value: String) = value.encodeURLParameter(spaceToPlus = true)
-internal fun casUrlOrNull(url: String) = runCatching { Url(url) }.getOrNull()
-internal fun casPlainUrl(url: CasUrl): CasUrl = url
-internal fun casAtSite(url: String, host: String): Boolean =
+internal actual val CasUrl.isHttps: Boolean get() = protocol == URLProtocol.HTTPS
+internal actual val CasUrl.casEncodedPath: String get() = encodedPath
+internal actual fun CasUrl.casParameter(key: String): String? = parameters[key]
+internal actual fun CasUrl.casLastParameter(key: String): String? = parameters.getAll(key)?.lastOrNull()
+internal actual fun casService(url: String): String = Url(url).parameters["service"].orEmpty()
+internal actual fun casUrlEncoded(value: String): String = value.encodeURLParameter(spaceToPlus = true)
+internal actual fun casUrlOrNull(url: String): CasUrl? = runCatching { Url(url) }.getOrNull()
+internal actual fun casPlainUrl(url: CasUrl): CasUrl = url
+internal actual fun casAtSite(url: String, host: String): Boolean =
     casUrlOrNull(url)?.let { it.isCasOrigin() && it.host.equals(host, ignoreCase = true) } == true
 
-class CasAuthRequest internal constructor(internal val request: CasRequest)
+actual class CasAuthRequest internal constructor(internal val request: CasRequest)
 
-internal fun casAuthRequest(request: CasRequest, host: String): CasAuthRequest {
+internal actual fun casAuthRequest(request: CasRequest, host: String): CasAuthRequest {
     require(casAtSite(request.url, host)) { "鉴权请求地址无效" }
     return CasAuthRequest(request)
 }
 
 /** CAS calls are synchronous in the shared site clients. Call only from an I/O worker. */
-internal class CasLock(@Suppress("UNUSED_PARAMETER") fair: Boolean) {
+internal actual class CasLock actual constructor(@Suppress("UNUSED_PARAMETER") fair: Boolean) {
     private val gate = Mutex()
-    fun lock(client: CasClient? = null) {
+    internal fun lockWith(client: CasClient? = null) {
         // A cancelled runBlocking may throw after lock() has already returned.
         var acquired = false
         try {
@@ -86,30 +87,33 @@ internal class CasLock(@Suppress("UNUSED_PARAMETER") fair: Boolean) {
             throw failure
         }
     }
-    fun unlock() = gate.unlock()
+    actual fun unlock() = gate.unlock()
 }
 
-internal fun casPause(millis: Long, client: CasClient?) =
-    runBlocking(client?.callContext ?: kotlin.coroutines.EmptyCoroutineContext) { delay(millis) }
-internal fun casArchitecture() = ""
+internal actual fun CasLock.lock(client: CasClient?) = lockWith(client)
 
-class CasResponse internal constructor(
-    val casUrl: CasUrl,
-    val code: Int,
+internal actual fun casPause(millis: Long, client: CasClient?) =
+    runBlocking(client?.callContext ?: kotlin.coroutines.EmptyCoroutineContext) { delay(millis) }
+internal actual fun casArchitecture(): String = ""
+
+actual class CasResponse internal constructor(
+    internal val finalUrl: CasUrl,
+    actual val code: Int,
     internal val content: ByteArray,
     val headers: Headers,
-    internal val route: List<CasUrl> = listOf(casUrl),
-    internal val requestUrl: CasUrl = casUrl,
+    internal val route: List<CasUrl> = listOf(finalUrl),
+    internal val requestUrl: CasUrl = finalUrl,
 ) {
     internal val text by lazy { content.decodeToString() }
-    internal fun casHeader(name: String): String? = headers[name]
-    internal fun casHeaders(name: String): List<String> = headers.getAll(name).orEmpty()
 }
 
-internal fun CasResponse.casResponseUrl(): CasUrl = casUrl
-internal fun CasResponse.casText(): String = text
-internal fun CasResponse.casBytes(): ByteArray = content
-internal inline fun <T> CasResponse.casUse(block: (CasResponse) -> T): T = block(this)
+internal actual val CasResponse.casUrl: CasUrl get() = finalUrl
+internal actual fun CasResponse.casResponseUrl(): CasUrl = finalUrl
+internal actual fun CasResponse.casText(): String = text
+internal actual fun CasResponse.casHeader(name: String): String? = headers[name]
+internal actual fun CasResponse.casHeaders(name: String): List<String> = headers.getAll(name).orEmpty()
+internal actual fun CasResponse.casBytes(): ByteArray = content
+internal actual fun CasResponse.casClose() = Unit
 
 /** Preserve host-only cookies in Ktor stores that match their default domain against subdomains. */
 private class CasCookies(private val storage: CookiesStorage) : CookiesStorage {
@@ -216,7 +220,7 @@ private fun String.isBrowserCookieValue(): Boolean =
     length in 1..3072 && all { it in '!'..'~' && it !in ";,\\\"" } && !escapedCookieControl.containsMatchIn(this)
 
 /** An account owns one engine, cookie store and lifetime. Never share it across an identity switch. */
-class CasClient internal constructor(
+actual class CasClient internal constructor(
     private val http: HttpClient,
     private val lifetime: Job,
     private val cookies: CookiesStorage,
@@ -256,11 +260,10 @@ class CasClient internal constructor(
         http.close()
     }
 
-    internal fun casSingleHop(request: CasRequest): CasResponse = runBlocking(callContext) { exchange(request, followRedirects = false) }
-    internal fun casCall(request: CasRequest): CasResponse = runBlocking(callContext) { exchange(request) }
-    fun casCall(request: CasAuthRequest): CasResponse = casCall(request.request)
+    internal fun singleHopSync(request: CasRequest): CasResponse = runBlocking(callContext) { exchange(request, followRedirects = false) }
+    internal fun callSync(request: CasRequest): CasResponse = runBlocking(callContext) { exchange(request) }
 
-    internal fun casSaveSessionCookie(baseUrl: String, value: String) = runBlocking(callContext) {
+    internal fun saveSessionCookieSync(baseUrl: String, value: String) = runBlocking(callContext) {
         val url = casUrlOrNull(baseUrl)?.takeIf { it.isCasOrigin() } ?: throw IOException("认证会话地址无效")
         val target = cookieTarget(url)
         // A gateway origin contains several logical sites. Scope the LMS session to its own prefix.
@@ -276,7 +279,7 @@ class CasClient internal constructor(
         return policy.wire(url) ?: throw CasOriginRejected()
     }
 
-    internal fun casCookieValue(url: String, name: String): String? = runBlocking(callContext) {
+    internal fun cookieValueSync(url: String, name: String): String? = runBlocking(callContext) {
         cookies.get(cookieTarget(Url(url))).firstOrNull { it.name == name }?.value
     }
 
@@ -447,38 +450,78 @@ class CasClient internal constructor(
     }
 }
 
-internal fun casClient(
+internal actual fun CasClient.casCookieValue(url: String, name: String): String? = cookieValueSync(url, name)
+internal actual fun CasClient.casSaveSessionCookie(baseUrl: String, value: String) = saveSessionCookieSync(baseUrl, value)
+internal actual fun CasClient.casCall(request: CasRequest): CasResponse = callSync(request)
+internal actual fun CasClient.casCall(request: CasAuthRequest): CasResponse = callSync(request.request)
+internal actual fun CasClient.casSingleHop(request: CasRequest): CasResponse = singleHopSync(request)
+
+internal actual fun casClient(
     existingClient: CasClient?,
     cookieJar: CasCookieJar?,
     @Suppress("UNUSED_PARAMETER") requireHttpsCredentials: Boolean,
     isLanding: (CasUrl) -> Boolean,
 ): CasClient = (existingClient ?: CasClient.create(cookieJar ?: AcceptAllCookiesStorage())).forSite(isLanding)
 
-class IclassfaceSite internal constructor(internal val checkinCall: suspend (CasRequest) -> CasResponse)
+actual abstract class IclassfaceSite internal constructor() {
+    internal abstract suspend fun checkinCallImpl(request: CasRequest): CasResponse
+}
 
-typealias SsProfileSite = CasClient
+internal fun IclassfaceSite(checkinCallImpl: suspend (CasRequest) -> CasResponse): IclassfaceSite =
+    object : IclassfaceSite() {
+        override suspend fun checkinCallImpl(request: CasRequest): CasResponse = checkinCallImpl(request)
+    }
 
-internal suspend fun SsProfileSite.profileCall(request: CasRequest): CasResponse =
-    exchange(request, followRedirects = request.form == null)
+internal actual suspend fun IclassfaceSite.checkinCall(request: CasRequest): CasResponse =
+    checkinCallImpl(request)
 
-internal fun CasResponse.casLandingUrls(): Sequence<CasUrl> =
+actual abstract class SsProfileSite internal constructor() {
+    internal abstract suspend fun profileCallImpl(request: CasRequest): CasResponse
+}
+
+internal fun SsProfileSite(client: CasClient): SsProfileSite =
+    object : SsProfileSite() {
+        override suspend fun profileCallImpl(request: CasRequest): CasResponse =
+            client.exchange(request, followRedirects = request.form == null)
+    }
+
+internal actual suspend fun SsProfileSite.profileCall(request: CasRequest): CasResponse =
+    profileCallImpl(request)
+
+internal actual fun CasResponse.casLandingUrls(): Sequence<CasUrl> =
     sequence {
         yield(casUrl)
         casHeader("Location")?.let(::casUrlOrNull)?.let { yield(it) }
         yieldAll(casRoute().asReversed().drop(1))
     }
 
-internal fun CasResponse.casRoute(): List<CasUrl> = route
-internal fun CasUrl.casResolve(location: String): CasUrl? = runCatching {
+internal actual fun CasResponse.casRoute(): List<CasUrl> = route
+
+private fun String.redactTicket(): String = replace(Regex("""(ticket=)[^&#\s]+"""), "$1…")
+
+internal actual fun CasResponse.logErrorChain(tag: String, loginUrl: String) {
+    Log.w(tag, "init: HTTP $code for loginUrl=$loginUrl")
+    route.forEachIndexed { i, url ->
+        Log.w(tag, "  hop$i ${url.toString().redactTicket()}")
+    }
+    casHeader(HttpHeaders.Location)?.let {
+        Log.w(tag, "  final Location: ${it.redactTicket()}")
+    }
+    casHeaders(HttpHeaders.SetCookie).takeIf { it.isNotEmpty() }?.let { list ->
+        Log.w(tag, "  final Set-Cookie names: ${list.joinToString { it.substringBefore('=') }}")
+    }
+}
+
+internal actual fun CasUrl.casResolve(location: String): CasUrl? = runCatching {
     URLBuilder(this).apply {
         if (!location.startsWith("#")) parameters.clear()
         fragment = ""
     }.takeFrom(location).build()
 }.getOrNull()
-internal fun CasUrl.casHttpsHost(host: String): CasUrl = URLBuilder(this).apply {
+internal actual fun CasUrl.casHttpsHost(host: String): CasUrl = URLBuilder(this).apply {
     protocol = URLProtocol.HTTPS
     this.host = host
     port = 443
 }.build()
-internal fun CasUrl.casSetParameter(key: String, value: String): CasUrl =
+internal actual fun CasUrl.casSetParameter(key: String, value: String): CasUrl =
     URLBuilder(this).apply { parameters[key] = value }.build()

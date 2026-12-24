@@ -23,6 +23,15 @@ private val HTML_ENTITY = Regex("""&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([a-zA
 private val EMOJI_CODE = Regex("""(?<![\w:]):([a-z0-9_+-]{1,40}):(?![\w:])""")
 private val LINE_QUOTE_PREFIX = Regex("""^\s*(?:>\s?)*""")
 
+private val HTML_NAMED_ENTITIES = mapOf(
+    "lt" to "<",
+    "gt" to ">",
+    "amp" to "&",
+    "quot" to "\"",
+    "apos" to "'",
+    "nbsp" to "\u00A0",
+)
+
 /**
  * 渲染库不认 HTML：行内标签被吞掉，块级 HTML（如 `<details>`）连同同一行的文字整块不显示。
  * 这里把 GitHub 帖子常见的写法换成等价 Markdown：`<b>`/`<i>`/`<code>`/`<kbd>`/`<del>` 换成对应记号，
@@ -32,37 +41,44 @@ private val LINE_QUOTE_PREFIX = Regex("""^\s*(?:>\s?)*""")
  */
 fun githubHtmlToMarkdown(markdown: String): String {
     if ('<' !in markdown && '&' !in markdown && ':' !in markdown) return markdown
-    return mapOutsideCodeIn(markdown) { text, line ->
-        var s = HTML_COMMENT.replace(text, "")
-        s = HTML_HR_LINE.replace(s) { "${it.groupValues[1]}***" }
-        s = HTML_HEADING_START.replace(s) { "${it.groupValues[1]}${"#".repeat(it.groupValues[2].toInt())} " }
-        s = HTML_IMG.replace(s) { m ->
-            val src = htmlAttr(m.groupValues[1], "src")?.takeIf { it.startsWith("https://") }
-            if (src == null) "" else "![${escapeMarkdown(htmlAttr(m.groupValues[1], "alt").orEmpty())}]($src)"
-        }
-        s = HTML_LINK.replace(s) { m ->
-            val href = htmlAttr(m.groupValues[1], "href")?.takeIf { it.isNotBlank() && ' ' !in it }
-            val label = m.groupValues[2].trim().ifEmpty { href.orEmpty() }
-            if (href == null) label else "[$label]($href)"
-        }
-        s = HTML_LIST_ITEM.replace(s, "• ")
-        s = HTML_CELL.replace(s, " ")
-        s = HTML_SUMMARY.replace(s, "▸ ")
-        val table = line.replace(LINE_QUOTE_PREFIX, "").trimStart().startsWith("|")
-        s = HTML_INLINE.replace(s) { m ->
-            when (m.groupValues[1].lowercase()) {
-                "b", "strong" -> "**"
-                "i", "em" -> "*"
-                "code", "kbd", "tt" -> "`"
-                "s", "del", "strike" -> "~~"
-                // 表格一行不能断开；别处换成真换行，续上这一行的引用前缀
-                else -> if (table) " " else "\n" + (LINE_QUOTE_PREFIX.find(line)?.value ?: "")
-            }
-        }
-        s = HTML_DROP_TAG.replace(s, "")
-        s = EMOJI_CODE.replace(s) { m -> EMOJI[m.groupValues[1]] ?: m.value }
-        HTML_ENTITY.replace(s) { m -> decodeEntity(m) ?: m.value }
-    }
+    return mapOutsideCodeIn(markdown) { text, line -> convertHtmlFragment(text, line) }
+}
+
+private fun convertHtmlFragment(text: String, line: String): String {
+    var s = HTML_COMMENT.replace(text, "")
+    s = HTML_HR_LINE.replace(s) { "${it.groupValues[1]}***" }
+    s = HTML_HEADING_START.replace(s) { "${it.groupValues[1]}${"#".repeat(it.groupValues[2].toInt())} " }
+    s = HTML_IMG.replace(s, ::replaceHtmlImg)
+    s = HTML_LINK.replace(s, ::replaceHtmlLink)
+    s = HTML_LIST_ITEM.replace(s, "• ")
+    s = HTML_CELL.replace(s, " ")
+    s = HTML_SUMMARY.replace(s, "▸ ")
+    val isTable = line.replace(LINE_QUOTE_PREFIX, "").trimStart().startsWith("|")
+    val quotePrefix = LINE_QUOTE_PREFIX.find(line)?.value.orEmpty()
+    s = HTML_INLINE.replace(s) { inlineTagMarker(it.groupValues[1], isTable, quotePrefix) }
+    s = HTML_DROP_TAG.replace(s, "")
+    s = EMOJI_CODE.replace(s) { m -> EMOJI[m.groupValues[1]] ?: m.value }
+    return HTML_ENTITY.replace(s) { m -> decodeEntity(m) ?: m.value }
+}
+
+private fun replaceHtmlImg(m: MatchResult): String {
+    val src = htmlAttr(m.groupValues[1], "src")?.takeIf { it.startsWith("https://") } ?: return ""
+    return "![${escapeMarkdown(htmlAttr(m.groupValues[1], "alt").orEmpty())}]($src)"
+}
+
+private fun replaceHtmlLink(m: MatchResult): String {
+    val href = htmlAttr(m.groupValues[1], "href")?.takeIf { it.isNotBlank() && ' ' !in it }
+    val label = m.groupValues[2].trim().ifEmpty { href.orEmpty() }
+    return if (href == null) label else "[$label]($href)"
+}
+
+private fun inlineTagMarker(tag: String, isTable: Boolean, quotePrefix: String): String = when (tag.lowercase()) {
+    "b", "strong" -> "**"
+    "i", "em" -> "*"
+    "code", "kbd", "tt" -> "`"
+    "s", "del", "strike" -> "~~"
+    // 表格一行不能断开；别处换成真换行，续上这一行的引用前缀
+    else -> if (isTable) " " else "\n$quotePrefix"
 }
 
 /** GitHub 常用的 emoji 短码；不认识的照原样留着（`:core:` 这类模块名也不会被误换）。 */
@@ -88,23 +104,19 @@ private val EMOJI = mapOf(
 private fun decodeEntity(m: MatchResult): String? {
     val (dec, hex, name) = m.destructured
     val code = dec.toIntOrNull() ?: hex.toIntOrNull(16)
-    val text = if (code != null) {
-        when (code) {
-            in 1..0xFFFF -> code.toChar().toString()
-            in 0x10000..0x10FFFF -> (code - 0x10000).let { charArrayOf((0xD800 + (it shr 10)).toChar(), (0xDC00 + (it and 0x3FF)).toChar()).concatToString() }
-            else -> return null
-        }
-    } else when (name.lowercase()) {
-        "lt" -> "<"
-        "gt" -> ">"
-        "amp" -> "&"
-        "quot" -> "\""
-        "apos" -> "'"
-        "nbsp" -> " "
-        else -> return null
-    }
+    val text = if (code != null) decodeCodePoint(code) else HTML_NAMED_ENTITIES[name.lowercase()]
+    text ?: return null
     // 解出来的是 Markdown / HTML 记号就转义，免得 `&lt;b&gt;` 又变回标签
     return if (text.length == 1 && text[0] in "<>&\\`*_[]") "\\$text" else text
+}
+
+private fun decodeCodePoint(code: Int): String? = when (code) {
+    in 1..0xFFFF -> code.toChar().toString()
+    in 0x10000..0x10FFFF -> {
+        val offset = code - 0x10000
+        charArrayOf((0xD800 + (offset shr 10)).toChar(), (0xDC00 + (offset and 0x3FF)).toChar()).concatToString()
+    }
+    else -> null
 }
 
 internal fun escapeMarkdown(text: String): String =

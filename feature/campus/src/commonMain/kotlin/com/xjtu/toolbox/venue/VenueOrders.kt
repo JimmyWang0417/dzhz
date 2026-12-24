@@ -61,7 +61,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  */
 @Composable
 fun VenueOrdersContent(
-    orders: List<OrderInfo>,
+    /** null = 还没拉到过。 */
+    orders: List<OrderInfo>?,
     isLoading: Boolean,
     isLoadingMore: Boolean,
     error: String?,
@@ -82,18 +83,18 @@ fun VenueOrdersContent(
     topPadding: Dp = 0.dp,
 ) {
     AppPullToRefresh(
-        isRefreshing = isLoading && orders.isNotEmpty(),
+        isRefreshing = isLoading && orders != null,
         onRefresh = onRefresh,
         scrollBehavior = scrollBehavior,
         topPadding = topPadding,
         modifier = modifier.fillMaxSize(),
     ) {
     when {
-        isLoading && orders.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { SkeletonList(Modifier.fillMaxSize(), rowHeight = 88.dp) }
+        orders == null && error == null -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { SkeletonList(Modifier.fillMaxSize(), rowHeight = 88.dp) }
 
-        error != null && orders.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { ErrorState(message = error, onRetry = onRetry, modifier = Modifier.fillMaxSize()) }
+        error != null && orders.isNullOrEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { ErrorState(message = error, onRetry = onRetry, modifier = Modifier.fillMaxSize()) }
 
-        orders.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { EmptyState(title = "还没订过场馆", modifier = Modifier.fillMaxSize()) }
+        orders.isNullOrEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { EmptyState(title = "还没订过场馆", modifier = Modifier.fillMaxSize()) }
 
         else -> {
             val gridState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()

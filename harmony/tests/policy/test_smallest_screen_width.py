@@ -12,5 +12,6 @@ class SmallestScreenWidthChecks(unittest.TestCase):
         self.assertIn('if (useShortEdge) minOf(width, height) else width', source)
         self.assertIn('actual fun smallestScreenWidthDp(): Int', source)
         self.assertIn('val size = LocalWindowInfo.current.containerSize', source)
-        self.assertIn('val width = size.layoutWidth(LocalSkikoWindow.current?.useShortEdge == true)', source)
+        self.assertIn('val window = LocalSkikoWindow.current ?: defaultSkikoWindow()', source)
+        self.assertIn('val width = size.layoutWidth(window?.useShortEdge == true)', source)
         self.assertIn('return with(LocalDensity.current) { width.toDp().value.toInt() }', source)

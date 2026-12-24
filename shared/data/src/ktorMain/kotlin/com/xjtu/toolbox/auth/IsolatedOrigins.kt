@@ -8,7 +8,7 @@ import io.ktor.http.URLProtocol
 import io.ktor.http.Url
 import io.ktor.http.encodedPath
 
-/** Check the logical destination even when two different sites share a single gateway origin. */
+/** 即使多个逻辑站点共享同一个 WebVPN 网关域名，也必须按原始目标逐跳核验。 */
 internal abstract class IsolatedOrigins(private val vpn: WebVpnCodec?) {
     protected abstract fun accepts(url: Url): Boolean
     abstract fun canPost(url: Url): Boolean
@@ -37,7 +37,7 @@ internal abstract class IsolatedOrigins(private val vpn: WebVpnCodec?) {
         return Url(vpn.toVpnUrl(target.toString()))
     }
 
-    /** Optional normalization before either the transport or a single-hop login consumes Location. */
+    /** 在传输层或单跳登录消费 Location 之前执行的跳转头归一化钩子。 */
     open fun redirectHeaders(source: Url, wireSource: Url, headers: Headers): Headers = headers
 
     open fun header(name: String, value: String): String? {
@@ -53,33 +53,42 @@ internal abstract class IsolatedOrigins(private val vpn: WebVpnCodec?) {
     }
 
     protected fun resolveRedirect(source: Url, wireSource: Url, headers: Headers): Headers {
-        val locations = headers.getAll(HttpHeaders.Location) ?: return headers
-        val raw = locations.singleOrNull() ?: throw CasOriginRejected()
-        if (raw.isBlank() || raw.startsWith('#') || raw.any { it == '\\' || it.isWhitespace() || it.isISOControl() }) {
-            throw CasOriginRejected()
-        }
-        // A wrapped root path belongs to the gateway. A business path such as /face/detect
-        // belongs to the logical host, even though both were returned by the gateway.
+        val raw = extractLocation(headers) ?: return headers
         val path = raw.substringBefore('?').substringBefore('#')
-        val base = when {
-            WebVpnUrl.isLoginPath(path) || gatewayPath.containsMatchIn(path) -> wireSource
-            path.startsWith("/cas/") -> Url("https://${XJTULogin.CAS_HOST}/")
-            else -> source
-        }
-        // Ktor may turn a root-only relative path with a new ticket into an empty path.
-        // Build it against the validated authority, with no old query or fragment.
+        val base = redirectBase(path, source, wireSource)
+        val next = resolveRedirectTarget(base, path, raw) ?: throw CasOriginRejected()
+        return replaceLocation(headers, next.toString())
+    }
+
+    private fun extractLocation(headers: Headers): String? {
+        val locations = headers.getAll(HttpHeaders.Location) ?: return null
+        val raw = locations.singleOrNull() ?: throw CasOriginRejected()
+        if (raw.isBlank() || raw.startsWith('#') || hasUnsafeChars(raw)) throw CasOriginRejected()
+        return raw
+    }
+
+    private fun hasUnsafeChars(value: String): Boolean =
+        value.any { it == '\\' || it.isWhitespace() || it.isISOControl() }
+
+    // 网关根路径归属网关自身；业务路径即使由网关返回也归属逻辑主机。
+    private fun redirectBase(path: String, source: Url, wireSource: Url): Url = when {
+        WebVpnUrl.isLoginPath(path) || gatewayPath.containsMatchIn(path) -> wireSource
+        path.startsWith("/cas/") -> Url("https://${XJTULogin.CAS_HOST}/")
+        else -> source
+    }
+
+    private fun resolveRedirectTarget(base: Url, path: String, raw: String): Url? {
+        // Ktor 解析带新票据的根相对路径时可能得到空路径，因此直接基于已校验域名拼接。
         val resolved = if (path == "/") casUrlOrNull("${base.protocol.name}://${base.host}$raw") else base.casResolve(raw)
-        val next = when {
-            resolved == null -> null
-            resolved.protocol == URLProtocol.HTTP -> wire(resolved)?.let(::logical)
-            else -> logical(resolved)
-        } ?: throw CasOriginRejected()
-        return Headers.build {
-            headers.forEach { name, values ->
-                if (!name.equals(HttpHeaders.Location, true)) appendAll(name, values)
-            }
-            append(HttpHeaders.Location, next.toString())
+        if (resolved == null) return null
+        return if (resolved.protocol == URLProtocol.HTTP) wire(resolved)?.let(::logical) else logical(resolved)
+    }
+
+    protected fun replaceLocation(headers: Headers, target: String): Headers = Headers.build {
+        headers.forEach { name, values ->
+            if (!name.equals(HttpHeaders.Location, true)) appendAll(name, values)
         }
+        append(HttpHeaders.Location, target)
     }
 
     protected fun safePath(path: String): Boolean =
@@ -87,7 +96,6 @@ internal abstract class IsolatedOrigins(private val vpn: WebVpnCodec?) {
             path.none { it == '\\' || it.isISOControl() } &&
             !unsafePathEscape.containsMatchIn(path)
 
-    // Venue also uses CAS and phone verification, but has different business and redirect rules.
     protected fun acceptsCasPath(path: String) = CasEndpoint.accepts(path, post = false)
     protected fun canPostCasPath(path: String) = CasEndpoint.accepts(path, post = true)
 
@@ -97,7 +105,7 @@ internal abstract class IsolatedOrigins(private val vpn: WebVpnCodec?) {
     }
 }
 
-/** Apply the common CAS rules before delegating business destinations to each service. */
+/** 先执行统一的 CAS 白名单与安全校验，再委托子类判定业务站点目标。 */
 internal abstract class RestrictedCasOrigins(vpn: WebVpnCodec?) : IsolatedOrigins(vpn) {
     protected open fun acceptsExtraCas(url: Url, post: Boolean): Boolean = false
     protected abstract fun acceptsSite(url: Url): Boolean
@@ -120,15 +128,16 @@ internal abstract class RestrictedCasOrigins(vpn: WebVpnCodec?) : IsolatedOrigin
         resolveRedirect(source, wireSource, headers)
 
     fun requiresLogin(response: CasResponse): Boolean {
-        // A business request redirected to the authentication entry needs renewal even
-        // with cas_login=true. During the gateway handshake the same entry is expected.
-        fun login(url: Url): Boolean = XJTULogin.isCasLoginUrl(url) ||
-            (url.host == WebVpnUrl.INSTITUTION && WebVpnUrl.isLoginPath(url.encodedPath) &&
-                url.parameters["ticket"] == null)
-        if (response.code == 401 || login(response.casUrl)) return true
+        // 业务请求被跳转到认证入口时需续登；网关握手阶段出现同一入口属正常流程。
+        if (response.code == 401 || isLoginUrl(response.casUrl)) return true
         if (response.code !in 300..399) return false
         val next = response.casHeader(HttpHeaders.Location)?.let(::casUrlOrNull)?.let(::logical)
-        return next != null && login(next)
+        return next != null && isLoginUrl(next)
     }
 
+    private fun isLoginUrl(url: Url): Boolean =
+        XJTULogin.isCasLoginUrl(url) ||
+            url.host == WebVpnUrl.INSTITUTION &&
+            WebVpnUrl.isLoginPath(url.encodedPath) &&
+            url.parameters["ticket"] == null
 }

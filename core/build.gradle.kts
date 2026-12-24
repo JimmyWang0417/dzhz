@@ -24,6 +24,12 @@ kotlin {
 
     jvm()
 
+    // iOS 壳（:ios）要消费 :core；开关见 build-logic 的 `iosEnabled`（`-Ptoolbox.ios=false` 关闭，CI 必须开着）
+    if ((findProperty("toolbox.ios") as? String)?.trim()?.lowercase() != "false") {
+        iosArm64()
+        iosSimulatorArm64()
+    }
+
     // 不声明 wasm 测试环境：依赖 Compose ui-graphics 后 nodejs 测试会因 skiko.mjs 报 ERR_MODULE_NOT_FOUND。
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs {

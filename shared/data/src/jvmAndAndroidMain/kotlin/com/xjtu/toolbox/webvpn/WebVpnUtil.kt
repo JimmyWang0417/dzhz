@@ -1,0 +1,139 @@
+package com.xjtu.toolbox.webvpn
+
+import com.xjtu.toolbox.auth.webVpnAesCfb128
+import okhttp3.Interceptor
+import okhttp3.Response
+import java.net.URI
+
+/**
+ * WebVPN URL 加密工具
+ * 使用 AES-128-CFB 加密域名，将普通 URL 转换为 WebVPN 代理 URL
+ * 算法与 XJTUToolBox Python 版本完全一致
+ *
+ * 两个方向 (`getVpnUrl` / `getOriginalUrl`) 也实现了 `:shared:model` 的 [WebVpnCodec] —— `:core` 的
+ * `WebVpnConverterScreen`（本屏）只认那条缝，本对象就是 Android 与桌面两端注入的那一份。
+ */
+object WebVpnUtil : WebVpnCodec {
+
+    // —— `:shared:model` 的 WebVpnCodec 缝：两个方向各一行委托，本体就在下面 ——
+    override fun toVpnUrl(url: String): String = getVpnUrl(url)
+    override fun fromVpnUrl(vpnUrl: String): String? = getOriginalUrl(vpnUrl)
+
+    private const val INSTITUTION = WebVpnUrl.INSTITUTION
+
+    /** 网关自身的 origin。WEBVPN 模式下所有请求在网关看来都来自这里。 */
+    const val GATEWAY_ORIGIN = WebVpnUrl.GATEWAY_ORIGIN
+    private val codec = CampusWebVpnCodec { key, input, decrypt ->
+        webVpnAesCfb128(key, input, decrypt)
+    }
+
+    const val WEBVPN_LOGIN_URL = WebVpnUrl.LOGIN_URL
+
+    fun getVpnUrl(url: String): String = codec.toVpnUrl(url)
+
+    /**
+     * 判断 URL 是否已是 WebVPN URL。
+     *
+     * 判据本体搬到了 `:data` 的 `WebVpnUrl.isWebVpnUrl`（图书馆那份数据层要拿它区分
+     * 「这次请求走的直连还是网关」，而它不认识 `:app`）；常量 [INSTITUTION] 与本对象其余部分共用，
+     * 两处必须指向同一个域名 —— 改域名只需要改这一个常量。
+     */
+    fun isWebVpnUrl(url: String): Boolean = WebVpnUrl.isWebVpnUrl(url)
+
+    /** 网关的登录前页 `/login`（不带 cas_login、ticket）：没有网关会话时访问任何代理地址都会被 302 到这里。 */
+    fun isLoginLanding(url: okhttp3.HttpUrl): Boolean =
+        WebVpnUrl.isLoginLanding(url.host, url.encodedPath, url.queryParameter("cas_login"), url.queryParameter("ticket"))
+
+    /** 上面那条的字符串/Ktor 版本——给 Ktor 形状的出口（`SiteSession.sendWithReAuth`）用。 */
+    fun isLoginLanding(url: String): Boolean {
+        val parsed = runCatching { io.ktor.http.Url(url) }.getOrNull() ?: return false
+        return WebVpnUrl.isLoginLanding(parsed)
+    }
+
+    /**
+     * 请求实际落在哪个原站：经网关时解出代理地址里的原主机，直连时就是 [url] 自己的主机。
+     * 拿 `response.request.url.host` 和站点域名比的地方都要过这一层，否则站点经网关时永远对不上。
+     */
+    fun originalHost(url: okhttp3.HttpUrl): String =
+        getOriginalUrl(url.toString())?.let { runCatching { URI(it).host }.getOrNull() } ?: url.host
+
+    /**
+     * 请求实际落在原站的哪个路径：经网关时解出代理地址里的原路径，直连时就是 [url] 自己的路径。
+     * 拿 `response.request.url.encodedPath` 做前缀判断的地方都要过这一层，否则经网关时路径带着代理前缀。
+     */
+    fun originalPath(url: okhttp3.HttpUrl): String =
+        getOriginalUrl(url.toString())?.let { runCatching { URI(it).rawPath }.getOrNull() } ?: url.encodedPath
+
+    /**
+     * 判断 [finalUrl] 是否表示已成功登录目标站点（[targetHost] 不带 scheme，如 "lms.xjtu.edu.cn"），
+     * 兼容直连 / WebVPN 两种模式。
+     *
+     * 规则：
+     * 1. 必须不在 CAS 登录页（`login.xjtu.edu.cn/cas/login`）
+     * 2. 直连模式：finalUrl 包含 targetHost
+     * 3. WebVPN 模式：解出原始 URL 后包含 targetHost
+     */
+    fun isAtTargetSite(finalUrl: String, targetHost: String): Boolean {
+        if (finalUrl.contains("login.xjtu.edu.cn/cas/login", ignoreCase = true)) return false
+        if (finalUrl.contains(targetHost, ignoreCase = true) &&
+            !finalUrl.contains("login.xjtu.edu.cn", ignoreCase = true)) return true
+        if (isWebVpnUrl(finalUrl)) {
+            val original = getOriginalUrl(finalUrl) ?: return false
+            return original.contains(targetHost, ignoreCase = true) &&
+                !original.contains("login.xjtu.edu.cn", ignoreCase = true)
+        }
+        return false
+    }
+
+    fun getOriginalUrl(vpnUrl: String): String? =
+        codec.fromVpnUrl(vpnUrl)?.let { original ->
+            val pathStart = original.indexOf('/', original.indexOf("://") + 3)
+            if (pathStart == original.lastIndex) original.dropLast(1) else original
+        }
+}
+
+/**
+ * OkHttp 拦截器：把原域名 URL 改写成 WebVPN 代理形式，业务层无感知。
+ *
+ * 只挂在 WEBVPN backend 的 client 上（见 SessionManager.createBackends），
+ * 直连 backend 没有它，所以这里的改写不必再判断当前模式。
+ *
+ * 除 URL 外还要改写 `Referer` / `Origin`：网关会拿这两个头判断请求来源，留着原域名
+ * 等于告诉它「我来自一个你不认识的主机」。教材全文库的取图接口就是这么被拒的——
+ * 返回 200 但只有一个 `Server` 头、body 为空，状态码完全看不出问题。
+ */
+class WebVpnInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val builder = request.newBuilder()
+
+        // 注意：login.xjtu.edu.cn 也必须走 webvpn 代理。校外环境下它 DNS 解析到
+        // 内网 IP（202.117.x.x）不可达，经网关反代是校外访问 CAS 的唯一通路。
+        val url = request.url.toString()
+        if (!WebVpnUtil.isWebVpnUrl(url)) {
+            builder.url(WebVpnUtil.getVpnUrl(url))
+        }
+
+        request.header("Referer")?.let { referer ->
+            if (!WebVpnUtil.isWebVpnUrl(referer)) {
+                builder.header("Referer", WebVpnUtil.getVpnUrl(referer))
+            }
+        }
+        // Origin 只有协议和主机，没有路径；网关形式下浏览器发的就是网关自身的 origin
+        request.header("Origin")?.let { origin ->
+            if (!WebVpnUtil.isWebVpnUrl(origin)) {
+                builder.header("Origin", WebVpnUtil.GATEWAY_ORIGIN)
+            }
+        }
+
+        val response = chain.proceed(builder.build())
+        // 拒绝页是 200 的 HTML：只对网关自己的 HTML 响应偷看页首，认出来就别让业务层当数据去解析
+        if (response.header("Content-Type")?.contains("html", ignoreCase = true) == true &&
+            WebVpnDenied.isDeniedPage(response.peekBody(WebVpnDenied.PEEK_BYTES).string())
+        ) {
+            response.close()
+            throw WebVpnDeniedException()
+        }
+        return response
+    }
+}

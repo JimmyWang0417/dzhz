@@ -112,6 +112,32 @@ def verify_phone_libraries(hap, module, abi):
             raise ValueError(f"wrong ELF architecture in {path}")
 
 
+CONTENT_ASSETS = ("campus-guide.md",)
+TERMREPORT_ASSETS = (
+    "report.css", "report.js", "farewell.css", "scenes.css",
+    "star-chart.css", "star-lot.css", "year-moments.css", "year.css",
+)
+
+
+def verify_bundled_assets(hap, check_source):
+    repo = Path(__file__).resolve().parents[2]
+    groups = [
+        ("content", CONTENT_ASSETS, repo / "shared/model/src/commonMain/resources/content"),
+        ("termreport", TERMREPORT_ASSETS, repo / "data/src/commonMain/resources/termreport"),
+    ]
+    names = set(hap.namelist())
+    for folder, files, source_dir in groups:
+        for filename in files:
+            entry = f"resources/rawfile/{folder}/{filename}"
+            if entry not in names:
+                raise ValueError(f"missing bundled asset {entry}")
+            data = hap.read(entry)
+            if not data:
+                raise ValueError(f"empty bundled asset {entry}")
+            if check_source and data != (source_dir / filename).read_bytes():
+                raise ValueError(f"bundled asset differs from source: {entry}")
+
+
 def verify(path, abi, native=None, metadata=None):
     if abi not in ("arm64-v8a", "x86_64"):
         raise ValueError("Expected arm64-v8a or x86_64")
@@ -130,6 +156,7 @@ def verify(path, abi, native=None, metadata=None):
         verify_artwork(hap, info, native is not None, values.get("project_artwork"))
         verify_assets(hap, native is not None)
         verify_math_fonts(hap)
+        verify_bundled_assets(hap, native is not None)
         if native is not None:
             expected = json.loads((Path(__file__).resolve().parents[1] / "tests/build/profiles/shortcuts_config.json").read_text())
             packaged = json.loads(hap.read("resources/base/profile/shortcuts_config.json"))

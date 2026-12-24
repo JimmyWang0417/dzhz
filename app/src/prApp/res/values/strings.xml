@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    PR 测试包「岱宗盒子 PR」（#1092、#1128）：只在 -PprNumber 构建时并入 debug 的资源（见 app/build.gradle.kts）。
+-->
+<resources>
+    <string name="app_name">岱宗盒子 PR</string>
+    <string name="pidai_reader_name">小岱 PR</string>
+    <string name="pidai_share_name">小岱收纳 PR</string>
+</resources>

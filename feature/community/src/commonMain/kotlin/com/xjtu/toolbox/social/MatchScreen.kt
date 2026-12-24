@@ -209,12 +209,7 @@ fun MatchScreen(
         ) { page ->
             Box(Modifier.fillMaxSize()) {
                 if (loading) {
-                    Box(
-                        Modifier.fillMaxSize(),
-                        Alignment.Center,
-                    ) {
-                        LinearProgressIndicator(Modifier.width(120.dp))
-                    }
+                    com.xjtu.toolbox.ui.components.LoadingState(message = null, modifier = Modifier.fillMaxSize())
                 } else {
                     val listPadding = PaddingValues(
                         start = 16.dp, end = 16.dp,

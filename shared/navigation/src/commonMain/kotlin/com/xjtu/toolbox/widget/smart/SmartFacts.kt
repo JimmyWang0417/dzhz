@@ -83,11 +83,20 @@ fun SmartFacts.withCachedStatus(
     return copy(
         lastCheckAtMs = checked,
         checkedAgoMin = checked?.let { ((nowMs - it) / 60_000L).toInt() },
-        checkedAtClock = checked?.let(clock),
-        balance = card?.balance?.takeIf { it >= 0f }?.let(money),
-        balanceClock = card?.cacheTime?.takeIf { it > 0L }?.let(clock),
-        todaySpend = card?.todaySpend?.takeIf { it > 0f }?.let(money),
+        checkedAtClock = positiveClock(checked, clock),
+        balance = nonNegativeMoney(card?.balance, money),
+        balanceClock = positiveClock(card?.cacheTime, clock),
+        todaySpend = positiveMoney(card?.todaySpend, money),
         library = seat?.takeIf { it.active },
         notice = if (hasNotices) "教务 · 新通知" else null,
     )
 }
+
+private fun positiveClock(ms: Long?, clock: (Long) -> String): String? =
+    ms?.takeIf { it > 0L }?.let(clock)
+
+private fun nonNegativeMoney(value: Float?, money: (Float) -> String): String? =
+    value?.takeIf { it >= 0f }?.let(money)
+
+private fun positiveMoney(value: Float?, money: (Float) -> String): String? =
+    value?.takeIf { it > 0f }?.let(money)

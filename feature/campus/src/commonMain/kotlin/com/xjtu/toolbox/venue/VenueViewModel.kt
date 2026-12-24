@@ -66,7 +66,8 @@ internal class VenueViewModel(
     // 每次加载 / 关闭验证码都递增，丢弃旧协程的结果，免得换图后旧请求的结果顶掉新图
     private var captchaToken = 0
 
-    var orders by mutableStateOf<List<OrderInfo>>(emptyList()); private set
+    /** null = 还没拉到过；空列表 = 拉到了，确实没订过。 */
+    var orders by mutableStateOf<List<OrderInfo>?>(null); private set
     var ordersLoading by mutableStateOf(false); private set
     var ordersLoadingMore by mutableStateOf(false); private set
     var ordersError by mutableStateOf<String?>(null); private set
@@ -303,7 +304,7 @@ internal class VenueViewModel(
         val payable = if (result != null) {
             result.success && result.price > 0 && result.orderId == orderId
         } else {
-            orders.any { it.orderId == orderId && it.canPay }
+            orders.orEmpty().any { it.orderId == orderId && it.canPay }
         }
         if (!payable || !payment.mark(orderId)) return false
         // 网页打开期间可能已有一次后台刷新在途，以点击时已加载的范围为准。
@@ -348,7 +349,7 @@ internal class VenueViewModel(
                     if (!isActive || !payment.isCurrent() || ordersStale) return@launch
                     rows.addAll(result.orders)
                 }
-                orders = (if (reset) rows else orders + rows).distinctBy { it.orderId }
+                orders = (if (reset) rows else orders.orEmpty() + rows).distinctBy { it.orderId }
                 nextOrderPage = result.page + 1
                 ordersHasMore = result.hasMore
                 if (reset) returningOrderId = null
@@ -370,24 +371,24 @@ internal class VenueViewModel(
     private var ordersStale = false
 
     fun loadOrdersOnce() {
-        if (orders.isEmpty() && !ordersLoading) loadOrders(reset = true)
+        if (orders == null && !ordersLoading) loadOrders(reset = true)
     }
 
     fun cancelOrder(order: OrderInfo) {
         // 只读端屏上不画「取消订单」（[VenueSource.canCancel] = false），这里再兜一层
-        if (!source.canCancel || !payment.isCurrent() || !order.canCancel || order !in orders) return
+        if (!source.canCancel || !payment.isCurrent() || !order.canCancel || order !in orders.orEmpty()) return
         // 订单已到起效时间不再允许取消（屏上也不画入口）
         if (order.hasStarted(com.xjtu.toolbox.util.nowOnCampus())) return
         if (orderActionLoading) return
         orderActionLoading = true
         viewModelScope.launch {
             try {
-                if (!payment.isCurrent() || order !in orders) return@launch
+                if (!payment.isCurrent() || order !in orders.orEmpty()) return@launch
                 val result = source.cancelOrder(order.orderId)
                 if (!isActive || !payment.isCurrent()) return@launch
                 send(VenueEvent.Message(result.message))
                 if (result.success) {
-                    orders = orders.filterNot { it.orderId == order.orderId }
+                    orders = orders?.filterNot { it.orderId == order.orderId }
                     loadOrders(reset = true)
                 }
             } catch (e: CancellationException) {

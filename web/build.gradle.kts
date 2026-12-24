@@ -190,3 +190,12 @@ val pidaiRigResources = tasks.register<Sync>("pidaiRigResources") {
 }
 
 kotlin.sourceSets.getByName("wasmJsMain").resources.srcDir(pidaiRigResources)
+
+val bundledContentResources = tasks.register<Sync>("bundledContentResources") {
+    group = "build"
+    description = "把 :shared:model 随包带的文本拷进站点的 content/（docs/bundled-content.md）"
+    from(rootProject.file("shared/model/src/commonMain/resources"))
+    into(layout.buildDirectory.dir("generated/bundledContentResources"))
+}
+
+kotlin.sourceSets.getByName("wasmJsMain").resources.srcDir(bundledContentResources)

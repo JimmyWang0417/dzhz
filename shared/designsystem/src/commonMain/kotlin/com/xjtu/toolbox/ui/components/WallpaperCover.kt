@@ -54,8 +54,31 @@ fun rememberWallpaperCover(image: String, opacity: Int): () -> Float {
     return remember { { 1f - minOf(shown, limit) / 100f } }
 }
 
+/**
+ * 主题自带的背景图要盖多浓：底色和字色都是主题自己的，按最淡的那档字（[ink] 传说明文字的颜色）算。
+ * 没有滑条可调，所以不留下限，图太花就盖得很厚。
+ */
+@Composable
+internal fun rememberSkinWallpaperCover(image: String, surface: Color, ink: Color): () -> Float {
+    val frost = rememberFrostedImage(image)
+    val window = LocalWindowInfo.current.containerSize
+    val aspect = if (window.height > 0) window.width.toFloat() / window.height else 0.5f
+    var limit by remember(image, surface, ink) { mutableIntStateOf(SKIN_LIMIT_DEFAULT) }
+    LaunchedEffect(frost, aspect, surface, ink) {
+        val source = frost ?: return@LaunchedEffect
+        limit = withContext(Dispatchers.Default) { measureOpacityLimit(source, aspect, listOf(surface to ink), floor = 8) }
+    }
+    val shown = animateIntAsState(limit, tween(240), label = "skinWallpaperLimit")
+    return remember { { 1f - shown.value / 100f } }
+}
+
 /** 屏幕上露出的那块壁纸，九成的位置上深浅两套正文都够 [TEXT_CONTRAST]，壁纸最多能留几成。 */
-internal fun measureOpacityLimit(frost: ImageBitmap, viewAspect: Float): Int {
+internal fun measureOpacityLimit(
+    frost: ImageBitmap,
+    viewAspect: Float,
+    themes: List<Pair<Color, Color>> = THEMES,
+    floor: Int = LIMIT_FLOOR,
+): Int {
     val pixels = runCatching { frost.toPixelMap() }.getOrNull() ?: return LIMIT_DEFAULT
     // 壁纸按 Crop 铺满屏幕：只看露出来的中间那块
     val imageAspect = pixels.width.toFloat() / pixels.height
@@ -66,12 +89,12 @@ internal fun measureOpacityLimit(frost: ImageBitmap, viewAspect: Float): Int {
     }
     val x0 = (pixels.width - w) / 2
     val y0 = (pixels.height - h) / 2
-    val cover = THEMES.maxOf { (surface, ink) ->
+    val cover = themes.maxOf { (surface, ink) ->
         val needs = FloatArray(w * h) { i -> coverNeeded(pixels[x0 + i % w, y0 + i / w], surface, ink) }
         needs.sort()
         needs[((needs.size - 1) * 0.9f).roundToInt()]
     }
-    return ((1f - cover) * 100f).toInt().coerceIn(LIMIT_FLOOR, 100)
+    return ((1f - cover) * 100f).toInt().coerceIn(floor, 100)
 }
 
 /** 这一格要盖多浓的 [surface]，[ink] 压在上面才够 [TEXT_CONTRAST]。 */
@@ -96,6 +119,9 @@ private const val TEXT_CONTRAST = 4.5f
 
 /** 照片壁纸量出来多在这附近：没量完时先按它盖，量完再过渡过去，不会猛地一跳。 */
 private const val LIMIT_DEFAULT = 50
+
+/** 主题背景图量完之前按盖得较厚算：先看得清字，再慢慢露出图。 */
+private const val SKIN_LIMIT_DEFAULT = 25
 
 /** 上限的下限：滑条总得留出可调的一段。 */
 private const val LIMIT_FLOOR = 30

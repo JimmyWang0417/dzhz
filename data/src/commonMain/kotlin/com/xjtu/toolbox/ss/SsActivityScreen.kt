@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ss
 
+import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.input.cardShowsIndication
 import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import androidx.compose.animation.core.animateFloatAsState
@@ -225,7 +226,7 @@ private fun ActivityList(vm: SsActivityViewModel, padding: PaddingValues, glassT
                     if (a.id == vm.activities.last().id) LaunchedEffect(a.id) { vm.loadMore() }
                 }
                 if (!vm.endReached) item(key = "more") {
-                    Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(size = 24.dp) }
                 }
             }
         }
@@ -453,8 +454,8 @@ private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend (maxErrorMet
     OverlayBottomSheet(show = vm.detailId != null, title = d?.base?.title ?: "活动详情", onDismissRequest = { vm.close() }) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
             when {
-                vm.detailError != null -> Text(vm.detailError.orEmpty(), color = MiuixTheme.colorScheme.error)
-                d == null -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                vm.detailError != null -> ErrorState(vm.detailError.orEmpty(), onRetry = { vm.detailId?.let(vm::open) }, compact = true)
+                d == null -> LoadingState(message = null, compact = true)
                 else -> DetailBody(
                     d, vm, enabled = visible && available(d),
                     onOpenWeb = { mode -> if (available(d)) onOpenWeb(d, mode) },

@@ -22,7 +22,10 @@ on:
       - dev
     # 纯文档 / CI 模板 / 非构建类机器人 workflow 的 dev 推送不必跑门禁。
     paths-ignore:
-      - '**.md'
+      # 不写 '**.md'：shared/model 的 resources/content/ 里的 .md 会打进包，改了要照常构建
+      - '*.md'
+      - '.github/*.md'
+      - '**/README.md'
       - 'docs/**'
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/DISCUSSION_TEMPLATE/**'
@@ -34,6 +37,7 @@ on:
       - '.github/workflows/main-guard.yml'
       - '.github/workflows/issue-lifecycle.yml'
       - '.github/workflows/codeql.yml'
+      - '.github/workflows/pr-preview.yml'
   pull_request:
   workflow_dispatch:
     inputs:
@@ -79,6 +83,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 .github/scripts/pr_gate_changes.py --self-test
+          python3 .github/scripts/pr_preview_test.py
           python3 .github/scripts/pr_gate_changes.py
 
   app:
@@ -122,21 +127,40 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends fonts-noto-cjk
           fc-list :lang=zh | grep -q . || { echo "::error::装完 fonts-noto-cjk 仍查不到中文字体"; exit 1; }
 
+      # PR 打出来的是独立应用「岱宗盒子 PR」，写进 PR 编号、分支上的提交（不是检出的临时合并提交）和运行序号。
+      # 本 job 会执行 PR 的代码，不给密钥和写权限，签名用仓库里公开的测试签名（app/build.gradle.kts 的 prTest）。
       - name: 编译、单测（必要时连 Debug APK）
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           TASKS=":app:compileDebugKotlin :app:testDebugUnitTest"
+          if [ -n "$PR_NUMBER" ]; then
+            TASKS="-PprNumber=$PR_NUMBER -PprHeadSha=$PR_HEAD_SHA -PprRunNumber=$GITHUB_RUN_NUMBER $TASKS"
+          fi
           if [ "$WITH_APK" = "true" ]; then TASKS="$TASKS :app:assembleDebug"; fi
           echo "gradle $TASKS"
           ./gradlew --continue -PdebugSuffix -PtestForks=2 $TASKS
 
-      - name: 上传 Debug APK
+      # 不压缩直接传 APK：手机浏览器下完就能装。这时产物名就是文件名，App 和 pr_preview.py 按它找包，三处要一致。
+      - name: 给安装包起名
+        id: apk
         if: ${{ !cancelled() && env.WITH_APK == 'true' }}
-        uses: actions/upload-artifact@v4
+        env:
+          APK_NAME: ${{ github.event.pull_request.number && format('dzhz-pr-{0}', github.event.pull_request.number) || format('dzhz-debug-{0}', github.run_number) }}
+        run: |
+          apk=$(ls app/build/outputs/apk/debug/*.apk 2>/dev/null | head -1 || true)
+          if [ -z "$apk" ]; then echo "::warning::没有编出安装包"; exit 0; fi
+          cp "$apk" "$RUNNER_TEMP/$APK_NAME.apk"
+          echo "path=$RUNNER_TEMP/$APK_NAME.apk" >> "$GITHUB_OUTPUT"
+
+      - name: 上传安装包
+        if: ${{ !cancelled() && steps.apk.outputs.path }}
+        uses: actions/upload-artifact@v7
         with:
-          name: pr-${{ github.event.pull_request.number || github.run_number }}-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.apk.outputs.path }}
+          archive: false
           retention-days: 7
-          if-no-files-found: warn
 
       - name: 失败时保留测试报告
         if: failure()

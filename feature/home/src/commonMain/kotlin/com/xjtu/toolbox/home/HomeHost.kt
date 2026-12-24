@@ -62,12 +62,14 @@ data class HomeStatusLine(
     val subsystems: List<HomeSubsystem> = emptyList(),
 )
 
-/** 首页副标题「第 N 周」后面那颗预览频道 Badge（beta/dev，#723）；stable / 关了开关 / 未接入的端为 null，不画。 */
+/** 首页副标题「第 N 周」后面那颗预览频道 Badge（beta/dev/PR 测试包，#723）；stable / 关了开关 / 非 app 端为 null，不画。 */
 data class HomeChannelBadge(
-    /** 频道名，"Beta" / "Dev"，同时决定 Badge 底色。 */
+    /** 频道名，"Beta" / "Dev" / "PR"，同时决定 Badge 底色。 */
     val channel: String,
     /** 完整版本名，如 "6.3.1-dev.1"。 */
     val version: String,
+    /** 直接显示的整段文字（PR 测试包的 `PR #1128-1a2b3c4`）；null = 按频道和版本名拼。 */
+    val label: String? = null,
 )
 
 data class HomeSubsystem(val label: String, val ready: Boolean)
@@ -131,7 +133,7 @@ interface HomeHost {
     /** 预览包（beta/dev）的版本 Badge（副标题「第 N 周」后面那颗）；null = 不画。 */
     val channelBadge: HomeChannelBadge? get() = null
 
-    /** 点版本 Badge 的提示回调（手机端弹短提示）；默认空实现，Badge 照画但点了没反应。 */
+    /** 点版本 Badge 的提示回调（`:app` 弹短提示）；默认空实现，Badge 照画但点了没反应。 */
     val onChannelBadgeTap: () -> Unit get() = {}
 
     /** 能不能下拉刷新首页（#950）；不能的端（默认）下拉只有回弹。 */

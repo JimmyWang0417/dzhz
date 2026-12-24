@@ -15,6 +15,6 @@ enum class AccessMode(val key: String) {
     WEBVPN("webvpn"),
 }
 
-/** A direct-only site participates in network selection only after the global opt-in. */
+/** 仅直连站点须在全局开关启用后才参与网络模式选择。 */
 fun followsCampusNetwork(mustUseWebVpn: Boolean, allSitesViaWebVpn: Boolean): Boolean =
     mustUseWebVpn || allSitesViaWebVpn

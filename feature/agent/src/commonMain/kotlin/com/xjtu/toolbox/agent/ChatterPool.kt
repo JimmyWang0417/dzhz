@@ -325,6 +325,12 @@ object ChatterPool {
         require(emptyMonth.isEmpty()) { "月份区间为空: ${emptyMonth.map { it.id }}" }
     }
 
+    /** 当前主题自己带的闲话，交给 [pick] 和平时的句子混着说。 */
+    fun themed(): List<ChatterLine> {
+        val skin = com.xjtu.toolbox.ui.skin.AppSkins.current ?: return emptyList()
+        return skin.copy.chatter.mapIndexed { i, text -> ChatterLine("skin_${skin.id}_$i", text) }
+    }
+
     fun eligible(now: LocalDateTime): List<ChatterLine> {
         val hour = now.hour
         val month = now.month.ordinal + 1
@@ -730,9 +736,11 @@ object ChatterPool {
         facts: ChatterFacts? = null,
         /** 说不说介绍手机 App 功能的句子。 */
         promos: Boolean = true,
+        /** 另外掺进来的句子，见 [themed]。由外面给：这里只管挑，不读设置。 */
+        extra: List<ChatterLine> = emptyList(),
     ): ChatterLine? {
         val recent = recentIds.toSet()
-        val pool = (eligible(now) + situational(now, nextCourseName, minutesToClass, facts))
+        val pool = (eligible(now) + extra + situational(now, nextCourseName, minutesToClass, facts))
             .filter { promos || !it.id.startsWith(PROMO_PREFIX) }
         // 还没祝过的生日优先：不参加分组抽签，免得被宣传组或普通闲话抽走，当天只开一次就错过。
         // 祝没祝过按 ChatterFacts.birthdayWished 判断，不看 recentIds

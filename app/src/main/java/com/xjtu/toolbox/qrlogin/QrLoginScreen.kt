@@ -12,6 +12,9 @@ import androidx.compose.ui.Modifier
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.library.LibrarySeatQr
 
+private fun SessionManager.qrTransport(epoch: Long): CasQrLogin.Transport =
+    AppCasQrTransport(this, epoch)
+
 @Composable
 fun QrLoginScreen(
     sessionManager: SessionManager?,

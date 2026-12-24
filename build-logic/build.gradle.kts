@@ -29,6 +29,10 @@ gradlePlugin {
             id = "toolbox.kmp.jvm-android"
             implementationClass = "KmpJvmAndroidConventionPlugin"
         }
+        register("kmpMobileJvm") {
+            id = "toolbox.kmp.mobile-jvm"
+            implementationClass = "KmpMobileJvmConventionPlugin"
+        }
         register("kmpCompose") {
             id = "toolbox.kmp.compose"
             implementationClass = "KmpComposeConventionPlugin"

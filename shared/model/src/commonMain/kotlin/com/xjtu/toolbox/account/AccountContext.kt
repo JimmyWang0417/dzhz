@@ -8,7 +8,6 @@ import kotlin.concurrent.Volatile
 
 const val DEMO_ACCOUNT_ID = "local:demo-student"
 const val DEMO_STUDENT_ID = "8073686573"
-
 /** A local row handle. It is never written to the campus account store or sent to a server. */
 val Account.isDemoAccount: Boolean get() = accountId == DEMO_ACCOUNT_ID
 
@@ -43,7 +42,7 @@ object AccountContext {
     /** 用于文件名/SharedPreferences 名的安全化账号后缀（当前激活账号）。 */
     fun safeSuffix(): String = suffixFor(activeAccountId)
 
-    /** Keep existing alphanumeric keys. Never reuse a lossy legacy key shared by e.g. a-b and a_b. */
+    /** 保留既有的字母数字键；避免复用旧的有损键（如 a-b 与 a_b 会冲突）。 */
     fun scheduleSuffix(accountId: String?): String = when {
         accountId.isNullOrEmpty() -> "default"
         accountId.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' } -> "_$accountId"

@@ -180,7 +180,8 @@ fun FeedbackScreen(
     var replies by remember { mutableStateOf(store.cachedReplies()) }
     var publicQa by remember { mutableStateOf(store.cachedPublicQa()) }
     var unread by remember { mutableStateOf(store.unread(replies)) }
-    var qaLoading by remember { mutableStateOf(false) }
+    /** 问答拉到过一次了，一条都没有也算。 */
+    var qaLoaded by remember { mutableStateOf(false) }
     var qaFailed by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     /** 下拉一次加一，投票区据此重新拉公告。 */
@@ -232,11 +233,11 @@ fun FeedbackScreen(
                 }
             }
             launch {
-                qaLoading = true
+                if (!qaLoaded) qaFailed = false
                 val got = runCatching { source.publicQa() }.getOrNull()
-                qaLoading = false
                 qaFailed = got == null
                 got?.let {
+                    qaLoaded = true
                     store.cachePublicQa(it)
                     publicQa = store.cachedPublicQa()
                 }
@@ -326,7 +327,7 @@ fun FeedbackScreen(
                                 FeedbackTab.POLLS -> polls?.let { item(key = "polls") { PollSection(it, pollTick) } }
                                 FeedbackTab.QA -> qaTab(
                                     items = publicQa,
-                                    loading = qaLoading,
+                                    loading = !qaLoaded && !qaFailed,
                                     failed = qaFailed,
                                     query = qaQuery,
                                     onQuery = { qaQuery = it },

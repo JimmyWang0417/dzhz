@@ -7,7 +7,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
-/** Copy is an explicit desktop/browser capability fallback, never a response to a cancelled panel. */
+/** 复制仅作为桌面/浏览器明确的能力回退，绝不作为取消系统面板后的响应。 */
 internal enum class ShareResult { HANDED_OFF, COPY_LINK, FAILED, CANCELLED }
 
 @Composable
@@ -38,7 +38,7 @@ actual fun rememberPhoneDialer(): (String) -> Unit {
         { number ->
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 ensureActive()
-                // null means copy-only. A failed native dialer must never copy automatically.
+                // 返回 null 表示仅支持复制；原生拨号盘打开失败时绝不自动复制。
                 val result: DialResult? = openSkikoDialer(number)
                 ensureActive()
                 if (result == null) copy(number) else result.report()

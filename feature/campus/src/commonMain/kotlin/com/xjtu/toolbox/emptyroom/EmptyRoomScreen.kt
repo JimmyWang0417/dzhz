@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.emptyroom
 
+import com.xjtu.toolbox.ui.components.TextLink
+import com.xjtu.toolbox.ui.components.ErrorState
+import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.input.appCombinedClickable
 import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
@@ -12,7 +15,6 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
@@ -864,15 +866,11 @@ fun EmptyRoomScreen(
                     }
 
                     vm.errorMessage != null -> stateBox {
-                        RoomStateBlock(
-                            icon = Icons.Outlined.CloudOff,
+                        ErrorState(
                             title = "实时状态加载失败",
-                            detail = vm.errorMessage,
-                            isError = true,
-                            primaryLabel = "重试",
-                            onPrimary = { vm.refresh() },
-                            secondaryLabel = "改用 CDN 课表",
-                            onSecondary = switchToCdn,
+                            message = vm.errorMessage.orEmpty(),
+                            onRetry = { vm.refresh() },
+                            secondaryAction = { TextLink("改用 CDN 课表", onClick = switchToCdn) },
                         )
                     }
 
@@ -884,15 +882,14 @@ fun EmptyRoomScreen(
                             else -> combinedNow.map { it to null } + combinedLater.map { it.room to it }
                         }
                         if (shown.isEmpty()) stateBox {
-                            RoomStateBlock(
+                            EmptyState(
                                 icon = Icons.Outlined.MeetingRoom,
                                 title = when (combinedFilter) {
                                     COMBINED_NOW -> "此刻没有空着的教室"
                                     COMBINED_LATER -> "所选节次里没有稍后空出来的教室"
                                     else -> "所选节次里没有空教室"
                                 },
-                                secondaryLabel = if (combinedFilter != COMBINED_ALL) "查看全部" else null,
-                                onSecondary = { combinedFilter = COMBINED_ALL },
+                                action = showAll(combinedFilter != COMBINED_ALL) { combinedFilter = COMBINED_ALL },
                             )
                         } else {
                             // 楼的顺序跟楼栋胶囊里一致
@@ -918,11 +915,10 @@ fun EmptyRoomScreen(
                     }
 
                     liveGrouped.isEmpty() -> stateBox {
-                        RoomStateBlock(
+                        EmptyState(
                             icon = Icons.Outlined.MeetingRoom,
                             title = if (liveFilter == "空闲") "此刻没有空闲的教室" else "此刻没有符合条件的教室",
-                            secondaryLabel = if (liveFilter != "全部") "查看全部" else null,
-                            onSecondary = { liveFilter = "全部" },
+                            action = showAll(liveFilter != "全部") { liveFilter = "全部" },
                         )
                     }
 
@@ -976,38 +972,43 @@ fun EmptyRoomScreen(
                         } else {
                             null
                         }
-                        RoomStateBlock(
-                            icon = Icons.Outlined.CloudOff,
+                        ErrorState(
                             title = if (sourceKind == RoomSource.DIRECT) "直查教务失败" else "课表数据加载失败",
-                            detail = vm.errorMessage,
-                            isError = true,
-                            primaryLabel = "重试",
-                            onPrimary = { vm.refresh() },
-                            secondaryLabel = when (fallback) {
-                                RoomSource.DIRECT -> "改用直查教务"
-                                RoomSource.LIVE -> "改看实时状态"
-                                else -> if (sourceKind == RoomSource.CDN && onOpenSchoolQuery != null) "打开教务查询" else null
+                            message = vm.errorMessage.orEmpty(),
+                            onRetry = { vm.refresh() },
+                            secondaryAction = when {
+                                fallback != null -> {
+                                    { TextLink(if (fallback == RoomSource.DIRECT) "改用直查教务" else "改看实时状态", onClick = { vm.selectSource(fallback) }) }
+                                }
+                                sourceKind == RoomSource.CDN && onOpenSchoolQuery != null -> {
+                                    { TextLink("打开教务查询", onClick = onOpenSchoolQuery) }
+                                }
+                                else -> null
                             },
-                            onSecondary = { if (fallback != null) vm.selectSource(fallback) else onOpenSchoolQuery?.invoke() },
                         )
                     }
 
                     rooms.isEmpty() && vm.selectedBuildings.all { it.isEmpty() } -> stateBox {
-                        RoomStateBlock(
+                        EmptyState(
                             icon = Icons.Default.Apartment,
                             title = "选择教学楼后自动查询",
-                            primaryLabel = "选择教学楼",
-                            onPrimary = { showFilterSheet.value = true },
+                            action = {
+                                TextButton(
+                                    text = "选择教学楼",
+                                    onClick = { showFilterSheet.value = true },
+                                    colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColorsPrimary(),
+                                    modifier = Modifier.widthIn(min = 160.dp),
+                                )
+                            },
                         )
                     }
 
                     displayRooms.isEmpty() -> stateBox {
-                        RoomStateBlock(
+                        EmptyState(
                             icon = Icons.Outlined.MeetingRoom,
                             title = "暂无符合条件的教室",
-                            detail = "可以放宽节次范围，或换一个筛选",
-                            secondaryLabel = if (smartFilter != "全部") "查看全部" else null,
-                            onSecondary = { smartFilter = "全部" },
+                            subtitle = "可以放宽节次范围，或换一个筛选",
+                            action = showAll(smartFilter != "全部") { smartFilter = "全部" },
                         )
                     }
 
@@ -1416,67 +1417,6 @@ private fun UpcomingRoomCard(upcoming: UpcomingRoom, schedule: RoomInfo?, curren
 /** 空教室页里所有报错的文案。 */
 internal fun rawError(e: Throwable): String = com.xjtu.toolbox.error.FriendlyError.of(e, "查询")
 
-/**
- * 页面里所有「没东西可显示」的状态共用一个样子：浅底圆形图标 + 标题 + 说明 +
- * 一个主按钮 + 一个文字链接。
- *
- * 以前是手写的：整句报错染成红色、没有图标，「重试」是 miuix Button，下面的次要操作
- * 用的是 miuix TextButton——它不是文字链接，而是另一块灰底胶囊，两块宽度颜色都不一样，
- * 叠在一起像两块砖。「查看全部」同样是一块灰胶囊紧贴在提示字下面。
- * 现在只有主操作是按钮，次要操作一律是主色文字链接。
- */
-@Composable
-private fun RoomStateBlock(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    title: String,
-    detail: String? = null,
-    isError: Boolean = false,
-    primaryLabel: String? = null,
-    onPrimary: () -> Unit = {},
-    secondaryLabel: String? = null,
-    onSecondary: () -> Unit = {},
-) {
-    val accent = if (isError) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 36.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            Modifier.size(64.dp).clip(RoundedCornerShape(50)).background(accent.copy(alpha = 0.10f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(30.dp))
-        }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            title,
-            style = MiuixTheme.textStyles.body1,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-        )
-        if (!detail.isNullOrBlank()) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                detail,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                textAlign = TextAlign.Center,
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (primaryLabel != null) {
-            Spacer(Modifier.height(20.dp))
-            TextButton(
-                text = primaryLabel,
-                onClick = onPrimary,
-                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColorsPrimary(),
-                modifier = Modifier.widthIn(min = 160.dp),
-            )
-        }
-        if (secondaryLabel != null) {
-            Spacer(Modifier.height(if (primaryLabel != null) 6.dp else 14.dp))
-            com.xjtu.toolbox.ui.components.TextLink(text = secondaryLabel, onClick = onSecondary)
-        }
-    }
-}
+/** 筛选把结果筛没了时的「查看全部」；没在筛选就不画。 */
+private fun showAll(filtering: Boolean, reset: () -> Unit): (@Composable () -> Unit)? =
+    if (filtering) { { TextLink(text = "查看全部", onClick = reset) } } else null

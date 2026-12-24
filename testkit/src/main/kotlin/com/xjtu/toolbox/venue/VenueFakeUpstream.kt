@@ -186,6 +186,10 @@ class VenueFakeUpstream {
     @Volatile
     var lockFails: Boolean = false
 
+    /** 非空时 `findOkArea` 不给时段，只回这一句 —— 没到预约时间、当天不开放时的样子（字段名照下单接口，没抓到过真包）。 */
+    @Volatile
+    var closedNotice: String? = null
+
     /** 默认关的下单剧本开关（见类 KDoc 的「写路径」一节） */
     @Volatile
     var captchaScript: Boolean = false
@@ -273,8 +277,11 @@ class VenueFakeUpstream {
                 }
             }
 
-            path == "/web/product/findOkArea.html" && exchange.requestMethod == "GET" ->
-                handleSlots(exchange, query, path = path, ok = true)
+            path == "/web/product/findOkArea.html" && exchange.requestMethod == "GET" -> {
+                val notice = closedNotice
+                if (notice != null) respondJson(exchange, """{"object":null,"message":"$notice"}""")
+                else handleSlots(exchange, query, path = path, ok = true)
+            }
 
             path == "/web/product/findLockArea.html" && exchange.requestMethod == "GET" ->
                 handleSlots(exchange, query, path = path, ok = false)

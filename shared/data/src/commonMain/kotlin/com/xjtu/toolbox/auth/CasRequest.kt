@@ -3,7 +3,7 @@ package com.xjtu.toolbox.auth
 import kotlin.io.encoding.Base64
 import kotlinx.coroutines.CancellationException
 
-/** The same request is encoded by OkHttp on JVM or Ktor on Native. A null body means GET. */
+/** 同一请求体描述在 JVM 上由 OkHttp、在 Native 上由 Ktor 编码；body 为空表示 GET。 */
 internal class CasRequest(
     val url: String,
     val headers: Map<String, String> = emptyMap(),
@@ -23,14 +23,14 @@ internal class CasRequest(
     }
 }
 
-// The shared screen retains the complete PDF in memory until the user exports it.
+// 公共界面在用户导出前于内存中保留完整 PDF。
 internal const val TRANSCRIPT_PDF_LIMIT = 32L * 1024 * 1024
 
 internal fun ByteArray.hasPdfHeader() = size >= 5 && decodeToString(endIndex = 5) == "%PDF-"
 
 internal class CasKeyException : IllegalArgumentException("统一认证公钥无效")
 
-/** Convert an RSA public key from PKCS#1 to SubjectPublicKeyInfo. No private keys are accepted. */
+/** 将 PKCS#1 格式的 RSA 公钥转换为 SubjectPublicKeyInfo；拒绝私钥输入。 */
 private fun spki(der: ByteArray): ByteArray {
     if (der.size !in 16..8192 || der[0] != 0x30.toByte()) throw CasKeyException()
     val length = der[1].toInt() and 255

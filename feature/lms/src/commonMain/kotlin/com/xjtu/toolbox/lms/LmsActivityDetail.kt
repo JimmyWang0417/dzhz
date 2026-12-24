@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.LoadingState
+import com.xjtu.toolbox.ui.components.ErrorState
+import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.input.cardShowsIndication
 import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import com.xjtu.toolbox.ui.components.sharedText
@@ -308,9 +311,9 @@ internal fun ActivityDetailPage(
                     Modifier.fillMaxSize().readableWidth().padding(start = 16.dp, end = 16.dp, top = page.top + 12.dp),
                 ) {
                     ActivityInfoCard(activity, course.name)
-                    Box(Modifier.fillMaxWidth().weight(1f)) { LoadingIndicator("加载活动详情…") }
+                    Box(Modifier.fillMaxWidth().weight(1f)) { LoadingState("加载活动详情…", Modifier.align(Alignment.Center)) }
                 }
-                errorMsg != null -> ErrorRetry(errorMsg!!) { loadDetail() }
+                errorMsg != null -> ErrorState(errorMsg!!, onRetry = { loadDetail() }, modifier = Modifier.align(Alignment.Center))
                 detail != null -> {
                     val d = detail
 
@@ -409,9 +412,7 @@ internal fun ActivityDetailPage(
                                 if (d.submissionList == null) {
                                     // null = 这次没拉到（空列表才是真没交），不能说成「还没有提交记录」（#1008）
                                     item(key = "sub_failed") {
-                                        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                                            ErrorRetry("提交记录没拉到") { loadDetail(quiet = true) }
-                                        }
+                                        ErrorState("提交记录没拉到", onRetry = { loadDetail(quiet = true) }, compact = true)
                                     }
                                 } else if (submissions.isNotEmpty()) {
                                     item(key = "sub_header") { SectionHeader("提交记录 (${submissions.size})") }
@@ -479,27 +480,17 @@ internal fun ActivityDetailPage(
                             when {
                                 isForumLoading && topics == null -> {
                                     item(key = "forum_loading") {
-                                        Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                                            LoadingIndicator("加载帖子列表中…")
-                                        }
+                                        LoadingState("加载帖子列表中…", compact = true)
                                     }
                                 }
                                 forumErrorMsg != null && topics == null -> {
                                     item(key = "forum_error") {
-                                        Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                                            ErrorRetry(forumErrorMsg!!) { loadForumTopics() }
-                                        }
+                                        ErrorState(forumErrorMsg!!, onRetry = { loadForumTopics() }, compact = true)
                                     }
                                 }
                                 topics != null && topics.isEmpty() -> {
                                     item(key = "forum_empty") {
-                                        Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                                            EmptyState(
-                                                Icons.Default.Forum,
-                                                "暂无帖子",
-                                                "该分区还没有发布任何帖子"
-                                            )
-                                        }
+                                        EmptyState("暂无帖子", "该分区还没有发布任何帖子", Icons.Default.Forum, compact = true)
                                     }
                                 }
                                 topics != null -> {

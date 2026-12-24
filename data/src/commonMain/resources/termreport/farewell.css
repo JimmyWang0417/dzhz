@@ -1,0 +1,9 @@
+.fw-list{list-style:none;margin:8px 0 4px;padding:0}
+.fw-list li{display:flex;gap:14px;padding:11px 0;border-bottom:1px dashed rgba(255,255,255,.14);opacity:0;transform:translateY(10px)}
+section.on .fw-list li{transition:opacity .5s ease calc(.5s + var(--i,0) * .25s),transform .5s ease calc(.5s + var(--i,0) * .25s);opacity:1;transform:none}
+.fw-list .d{flex:none;width:92px;display:flex;flex-direction:column;gap:2px}
+.fw-list .d b{font-size:21px;font-weight:900;color:var(--a);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.fw-list .d span{font-size:11.5px;color:rgba(255,255,255,.6)}
+.fw-list .t{font-size:16px;font-weight:600;line-height:1.5;color:#fff}
+.fw-list .t em{display:block;margin-top:3px;font-size:15px;font-style:normal;color:var(--a)}
+@media (prefers-reduced-motion:reduce){.fw-list li{opacity:1!important;transform:none!important}}

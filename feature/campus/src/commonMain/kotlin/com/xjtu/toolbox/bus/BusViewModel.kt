@@ -32,21 +32,22 @@ internal class BusViewModel(
         dates = datesFrom(today)
         if (wasToday || date !in dates) {
             date = today
-            runs = emptyList()
+            runs = null
             load()
         }
     }
 
     var date by mutableStateOf(today); private set
-    var runs by mutableStateOf<List<BusRun>>(emptyList()); private set
+    /** 所选那天的班次。null = 还没拉到；空列表 = 那天没有校车。 */
+    var runs by mutableStateOf<List<BusRun>?>(null); private set
     var isLoading by mutableStateOf(true); private set
     var error by mutableStateOf<Throwable?>(null); private set
     var query by mutableStateOf("")
     var category by mutableStateOf<String?>(null)
 
-    val categories: List<String> get() = runs.map { it.category }.filter { it.isNotEmpty() }.distinct()
+    val categories: List<String> get() = runs.orEmpty().map { it.category }.filter { it.isNotEmpty() }.distinct()
     val shown: List<BusRun>
-        get() = BusRules.search(runs, query).filter { run -> category.let { it == null || run.category == it } }
+        get() = BusRules.search(runs.orEmpty(), query).filter { run -> category.let { it == null || run.category == it } }
 
     private var job: Job? = null
 
@@ -60,7 +61,7 @@ internal class BusViewModel(
     fun selectDate(value: LocalDate) {
         if (value == date) return
         date = value
-        runs = emptyList()
+        runs = null
         load()
     }
 

@@ -110,21 +110,21 @@ class CourseLinkCacheTest {
     @Test fun concurrentBadgeAndDetailUseOneMatchedTermAndSealedCache() = runTest {
         val api = Source()
         api.rows = listOf(row.copy(termString = ""), row.copy(termString = "other", status = WaterType.LATE))
-        val indexes = List(3) { async { cache.attendance(false, term, true, true) { api } } }.awaitAll()
+        val indexes = List(3) { async { cache.attendance(false, term, true, { true }) { api } } }.awaitAll()
         assertEquals(1, api.calls.size)
         assertEquals(Triple("646", "start", "end"), api.calls.single())
         for (index in indexes) assertEquals(WaterType.NORMAL, index?.recordOn(course, 1)?.status)
         assertTrue(AttendanceRecordStore.load(false, term, owner)!!.sealed)
         val next = CourseLinkCache(owner, { true })
-        assertNotNull(next.attendance(false, term, true, true) { fail("sealed cache must not log in") })
-        assertNull(next.attendance(true, term, true, true) { null })
+        assertNotNull(next.attendance(false, term, true, { true }) { fail("sealed cache must not log in") })
+        assertNull(next.attendance(true, term, true, { true }) { null })
     }
 
     @Test fun unmappedTermOnlyUsesExplicitMatchesAndNeverPersists() = runTest {
         val api = Source()
         api.terms = { error("unavailable") }
         api.rows = listOf(row, row.copy(termString = "", status = WaterType.LATE))
-        val result = cache.attendance(false, term, false, true) { api }
+        val result = cache.attendance(false, term, false, { true }) { api }
         assertEquals(WaterType.NORMAL, result?.recordOn(course, 1)?.status)
         assertNull(api.calls.single().first)
         assertNull(AttendanceRecordStore.load(false, term, owner))
@@ -138,7 +138,7 @@ class CourseLinkCacheTest {
         ), owner)
         val api = Source()
         api.rows = listOf(row.copy(status = WaterType.LATE))
-        val result = cache.attendance(false, term, false, true) { api }
+        val result = cache.attendance(false, term, false, { true }) { api }
         val today = todayOnCampus()
         assertEquals(today.minus(3, DateTimeUnit.DAY).toString(), api.calls.single().second)
         assertEquals(today.toString(), api.calls.single().third)
@@ -152,10 +152,10 @@ class CourseLinkCacheTest {
         val links = CourseLinkCache(owner, { active })
         val api = Source()
         api.terms = { throw CancellationException("gone") }
-        assertFailsWith<CancellationException> { links.attendance(false, term, false, true) { api } }
+        assertFailsWith<CancellationException> { links.attendance(false, term, false, { true }) { api } }
         assertTrue(api.calls.isEmpty())
         val late = Source().apply { after = { active = false } }
-        assertNull(links.attendance(false, term, false, true) { late })
+        assertNull(links.attendance(false, term, false, { true }) { late })
         assertNull(AttendanceRecordStore.load(false, term, owner))
         assertNull(links.lms(course) { fail("retired owner") })
     }

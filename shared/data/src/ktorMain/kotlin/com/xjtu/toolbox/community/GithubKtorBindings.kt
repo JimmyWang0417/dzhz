@@ -15,7 +15,7 @@ import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 
 /** No campus cookies, default auth, automatic redirects or replay of mutations. */
-class GithubAuthClient(engine: HttpClientEngine) : GithubHttpTransport {
+actual class GithubAuthClient(engine: HttpClientEngine) : GithubHttpTransport {
     private val http = HttpClient(engine) {
         followRedirects = false
         install(HttpTimeout) {
@@ -30,6 +30,24 @@ class GithubAuthClient(engine: HttpClientEngine) : GithubHttpTransport {
     override suspend fun post(url: String, headers: Map<String, String>, jsonBody: String): GithubHttpResponse {
         require(url == CommunityRepo.GRAPHQL_URL)
         return send(url, headers, ContentType.Application.Json, jsonBody)
+    }
+
+    internal suspend fun get(url: String, headers: Map<String, String>): GithubHttpResponse {
+        require(url.startsWith("$GITHUB_API_BASE/"))
+        require(url.none { it.isWhitespace() || it.isISOControl() || it == '\\' })
+        val parsed = Url(url)
+        require(parsed.protocol == URLProtocol.HTTPS && parsed.host == "api.github.com" &&
+            parsed.port == 443 && parsed.user == null && parsed.password == null)
+        require(headers.keys.none { it.equals(HttpHeaders.Cookie, true) })
+        return http.prepareGet(parsed) {
+            headers.forEach { (name, value) -> header(name, value) }
+        }.execute { response ->
+            val limit = 8L * 1024 * 1024
+            val bytes = response.bodyAsChannel().readRemaining(limit + 1).readByteArray()
+            if (bytes.size > limit) throw IOException("响应过大")
+            GithubHttpResponse(response.status.value, bytes.decodeToString(),
+                response.headers[HttpHeaders.RetryAfter], response.headers["X-RateLimit-Remaining"])
+        }
     }
 
     internal suspend fun githubForm(
@@ -104,11 +122,21 @@ class GithubAuthClient(engine: HttpClientEngine) : GithubHttpTransport {
     }
 }
 
+internal actual suspend fun GithubAuthClient.githubForm(
+    url: String,
+    headers: Map<String, String>,
+    form: Map<String, String>,
+): GithubHttpResponse = githubForm(url, headers, form)
+
 @Volatile internal var communityClient: GithubAuthClient? = null
 
-internal val githubTransport = GithubHttpTransport { url, headers, body ->
+internal actual val githubTransport = GithubHttpTransport { url, headers, body ->
     checkNotNull(communityClient).post(url, headers, body)
 }
 
+internal actual val githubRestTransport = GithubRestTransport { url, headers ->
+    checkNotNull(communityClient).get(url, headers)
+}
+
 // No legacy image storage was ever created on this platform.
-internal val clearLegacyGithubImages: ((String) -> Unit)? = null
+internal actual val clearLegacyGithubImages: ((String) -> Unit)? = null

@@ -6,7 +6,7 @@ import com.xjtu.toolbox.util.safeStringOrNull
 import com.xjtu.toolbox.util.stringValue
 import kotlinx.serialization.json.jsonObject
 
-/** Wire contract of the existing DeepSeek speech endpoint. */
+/** DeepSeek 语音识别（`/v1/tools/asr`）的接口约定：整段 16-bit PCM WAV 进、整段文字出，不支持流式。 */
 object DeepSeekSpeech {
     const val PATH = "/v1/tools/asr"
     const val FIELD = "file"

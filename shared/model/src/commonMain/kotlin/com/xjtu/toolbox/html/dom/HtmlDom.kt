@@ -33,7 +33,7 @@ class HtmlElement internal constructor(
     fun normalName(): String = tag
     fun hasAttr(name: String): Boolean = name.lowercase() in attributes
 
-    /** Raw script text is opt-in. Never evaluate it or include it in visible text. */
+    /** 仅在显式开启时读取原始脚本文本；绝不执行脚本，也不计入可见文本。 */
     var scriptData: String? = null
         internal set
 
@@ -151,14 +151,152 @@ object HtmlDom {
 
     fun parseWithScriptData(html: String): HtmlElement = parse(html, bodyOnly = false, keepScripts = true)
 
-    private fun parse(html: String, bodyOnly: Boolean, keepScripts: Boolean = false): HtmlElement {
-        val root = HtmlElement(if (bodyOnly) "body" else "#root")
-        val stack = ArrayList<HtmlElement>().apply { add(root) }
-        var i = 0
-        val n = html.length
-        val text = StringBuilder()
+    private fun parse(html: String, bodyOnly: Boolean, keepScripts: Boolean = false): HtmlElement =
+        HtmlDomParser(html, bodyOnly, keepScripts).parse()
 
-        fun openImplicitBody() {
+    private class HtmlDomParser(
+        private val html: String,
+        private val bodyOnly: Boolean,
+        private val keepScripts: Boolean,
+    ) {
+        private val root = HtmlElement(if (bodyOnly) "body" else "#root")
+        private val stack = ArrayList<HtmlElement>().apply { add(root) }
+        private val n = html.length
+        private val text = StringBuilder()
+        private var i = 0
+
+        fun parse(): HtmlElement {
+            while (i < n) step()
+            flushText()
+            return root
+        }
+
+        private fun step() {
+            val c = html[i]
+            if (c != '<') {
+                text.append(c)
+                i++
+                return
+            }
+            if (skipMarkup()) return
+            handleTag(c)
+        }
+
+        // 注释 / doctype / CDATA / 处理指令
+        private fun skipMarkup(): Boolean {
+            if (html.startsWith("<!--", i)) {
+                flushText()
+                val end = html.indexOf("-->", i + 4)
+                i = if (end < 0) n else end + 3
+                return true
+            }
+            if (i + 1 < n && (html[i + 1] == '!' || html[i + 1] == '?')) {
+                flushText()
+                i = skipPastAngle(i)
+                return true
+            }
+            return false
+        }
+
+        private fun handleTag(openChar: Char) {
+            val closing = i + 1 < n && html[i + 1] == '/'
+            val nameStart = if (closing) i + 2 else i + 1
+            if (nameStart >= n || !isAsciiLetter(html[nameStart])) {
+                // 不是标签（比如 "a < b"），当普通文字
+                text.append(openChar)
+                i++
+                return
+            }
+            val nameEnd = readTagNameEnd(nameStart)
+            val tag = html.substring(nameStart, nameEnd).lowercase()
+            val tagEnd = findTagEnd(html, nameEnd)
+            if (!bodyOnly && tagEnd == n) {
+                i = n
+                return
+            }
+            val attrText = html.substring(nameEnd, tagEnd.coerceAtMost(n))
+            i = if (tagEnd >= n) n else tagEnd + 1
+            flushText()
+            if (closing) handleClosingTag(tag) else handleOpeningTag(tag, attrText)
+        }
+
+        private fun readTagNameEnd(from: Int): Int {
+            var j = from
+            while (j < n && (html[j].isLetterOrDigit() || html[j] == '-' || html[j] == ':')) j++
+            return j
+        }
+
+        private fun handleClosingTag(tag: String) {
+            when {
+                bodyOnly && (tag in SHELL_TAGS || tag in SKIP_TAGS) -> Unit
+                tag == "br" -> stack.last().nodes += HtmlElement("br", parent = stack.last())
+                tag == "p" && !closeTo("p") -> stack.last().nodes += HtmlElement("p", parent = stack.last())
+                else -> closeTo(tag)
+            }
+        }
+
+        private fun handleOpeningTag(tag: String, attrText: String) {
+            if (!bodyOnly && tag !in SHELL_TAGS && tag !in HEAD_TAGS) openImplicitBody()
+            if (!bodyOnly && tag in RAW_TAGS) {
+                handleRawTag(tag, attrText)
+                return
+            }
+            if (bodyOnly && tag in SKIP_TAGS) {
+                i = skipPastAngle(html.indexOf("</$tag", i, ignoreCase = true))
+                return
+            }
+            if (bodyOnly && tag in SHELL_TAGS) return
+            closeImplicitParents(tag)
+            appendElement(tag, attrText)
+        }
+
+        private fun handleRawTag(tag: String, attrText: String) {
+            val parent = stack.last()
+            val element = HtmlElement(tag, parseAttributes(attrText), parent)
+            parent.nodes += element
+            val end = findRawTextEnd(html, tag, i)
+            if (keepScripts && tag == "script") element.scriptData = html.substring(i, end)
+            if (tag in TEXT_TAGS && end > i) {
+                val contents = if (tag == "textarea" && html.getOrNull(i) == '\n') i + 1 else i
+                element.nodes += HtmlText(decodeEntities(html.substring(contents, end)))
+            }
+            i = skipPastAngle(end)
+        }
+
+        private fun closeImplicitParents(tag: String) {
+            if (tag in CLOSES_P && stack.any { it.tag == "p" }) closeTo("p")
+            if (tag == "li") {
+                val li = stack.indexOfLast { it.tag == "li" }
+                val list = stack.indexOfLast { it.tag == "ul" || it.tag == "ol" }
+                if (li > 0 && li > list) closeTo("li")
+            }
+            closeTableImplicit(tag)
+        }
+
+        private fun closeTableImplicit(tag: String) {
+            val tableIdx = stack.indexOfLast { it.tag == "table" }
+            if (tableIdx < 0) return
+            when (tag) {
+                "td", "th" -> {
+                    val cellIdx = stack.indexOfLast { it.tag == "td" || it.tag == "th" }
+                    if (cellIdx > tableIdx) while (stack.size > cellIdx) stack.removeAt(stack.size - 1)
+                }
+                "tr" -> {
+                    val rowIdx = stack.indexOfLast { it.tag == "tr" }
+                    if (rowIdx > tableIdx) while (stack.size > rowIdx) stack.removeAt(stack.size - 1)
+                }
+            }
+        }
+
+        private fun appendElement(tag: String, attrText: String) {
+            val parent = stack.last()
+            val el = HtmlElement(tag, parseAttributes(attrText), parent)
+            parent.nodes += el
+            val selfClosing = attrText.trimEnd().endsWith("/")
+            if (tag !in VOID_TAGS && !selfClosing) stack += el
+        }
+
+        private fun openImplicitBody() {
             val parent = stack.last()
             if (parent.tag == "#root" || parent.tag == "html") {
                 val body = HtmlElement("body", parent = parent)
@@ -167,7 +305,7 @@ object HtmlDom {
             }
         }
 
-        fun flushText() {
+        private fun flushText() {
             if (text.isEmpty()) return
             var raw = decodeEntities(text.toString())
             text.clear()
@@ -177,93 +315,21 @@ object HtmlDom {
             if (raw.isNotEmpty()) parent.nodes += HtmlText(raw)
         }
 
-        fun closeTo(tag: String): Boolean {
+        private fun closeTo(tag: String): Boolean {
             val idx = stack.indexOfLast { it.tag == tag }
             if (idx <= 0) return false
             while (stack.size > idx) stack.removeAt(stack.size - 1)
             return true
         }
 
-        while (i < n) {
-            val c = html[i]
-            if (c != '<') { text.append(c); i++; continue }
-
-            // 注释 / doctype / CDATA / 处理指令
-            if (html.startsWith("<!--", i)) {
-                flushText()
-                val end = html.indexOf("-->", i + 4)
-                i = if (end < 0) n else end + 3
-                continue
-            }
-            if (i + 1 < n && (html[i + 1] == '!' || html[i + 1] == '?')) {
-                flushText()
-                val end = html.indexOf('>', i)
-                i = if (end < 0) n else end + 1
-                continue
-            }
-
-            val closing = i + 1 < n && html[i + 1] == '/'
-            val nameStart = if (closing) i + 2 else i + 1
-            if (nameStart >= n || !(html[nameStart] in 'a'..'z' || html[nameStart] in 'A'..'Z')) {
-                // 不是标签（比如 "a < b"），当普通文字
-                text.append(c); i++; continue
-            }
-            var j = nameStart
-            while (j < n && (html[j].isLetterOrDigit() || html[j] == '-' || html[j] == ':')) j++
-            val tag = html.substring(nameStart, j).lowercase()
-            val tagEnd = findTagEnd(html, j)
-            if (!bodyOnly && tagEnd == n) break
-            val attrText = html.substring(j, (tagEnd).coerceAtMost(n))
-            i = if (tagEnd >= n) n else tagEnd + 1
-            flushText()
-
-            if (closing) {
-                when {
-                    bodyOnly && (tag in SHELL_TAGS || tag in SKIP_TAGS) -> Unit
-                    tag == "br" -> stack.last().nodes += HtmlElement("br", parent = stack.last())
-                    tag == "p" && !closeTo("p") -> stack.last().nodes += HtmlElement("p", parent = stack.last())
-                    else -> closeTo(tag)
-                }
-                continue
-            }
-
-            if (!bodyOnly && tag !in SHELL_TAGS && tag !in HEAD_TAGS) openImplicitBody()
-            if (!bodyOnly && tag in RAW_TAGS) {
-                val parent = stack.last()
-                val element = HtmlElement(tag, parseAttributes(attrText), parent)
-                parent.nodes += element
-                val end = findRawTextEnd(html, tag, i)
-                if (keepScripts && tag == "script") element.scriptData = html.substring(i, end)
-                if (tag in TEXT_TAGS && end > i) {
-                    val contents = if (tag == "textarea" && html.getOrNull(i) == '\n') i + 1 else i
-                    element.nodes += HtmlText(decodeEntities(html.substring(contents, end)))
-                }
-                i = if (end == n) n else html.indexOf('>', end).let { if (it < 0) n else it + 1 }
-                continue
-            }
-            if (bodyOnly && tag in SKIP_TAGS) {
-                val endIdx = html.indexOf("</$tag", i, ignoreCase = true)
-                i = if (endIdx < 0) n else (html.indexOf('>', endIdx).let { if (it < 0) n else it + 1 })
-                continue
-            }
-            if (bodyOnly && tag in SHELL_TAGS) continue
-
-            if (tag in CLOSES_P && stack.any { it.tag == "p" }) closeTo("p")
-            if (tag == "li") {
-                val li = stack.indexOfLast { it.tag == "li" }
-                val list = stack.indexOfLast { it.tag == "ul" || it.tag == "ol" }
-                if (li > 0 && li > list) closeTo("li")
-            }
-
-            val parent = stack.last()
-            val el = HtmlElement(tag, parseAttributes(attrText), parent)
-            parent.nodes += el
-            val selfClosing = attrText.trimEnd().endsWith("/")
-            if (tag !in VOID_TAGS && !selfClosing) stack += el
+        private fun skipPastAngle(pos: Int): Int {
+            if (pos < 0 || pos >= n) return n
+            val gt = html.indexOf('>', pos)
+            return if (gt < 0) n else gt + 1
         }
-        flushText()
-        return root
     }
+
+    private fun isAsciiLetter(ch: Char): Boolean = ch in 'a'..'z' || ch in 'A'..'Z'
 
     private fun findRawTextEnd(html: String, tag: String, from: Int): Int {
         val endTag = "</$tag"
@@ -299,31 +365,63 @@ object HtmlDom {
         var k = 0
         val n = src.length
         while (k < n) {
-            while (k < n && (src[k].isWhitespace() || src[k] == '/')) k++
-            if (k >= n) break
-            val start = k
-            while (k < n && !src[k].isWhitespace() && src[k] != '=' && src[k] != '/' && src[k] != '>') k++
-            val name = src.substring(start, k).lowercase()
-            while (k < n && src[k].isWhitespace()) k++
-            var value = ""
-            if (k < n && src[k] == '=') {
-                k++
-                while (k < n && src[k].isWhitespace()) k++
-                if (k < n && (src[k] == '"' || src[k] == '\'')) {
-                    val q = src[k]
-                    val end = src.indexOf(q, k + 1).let { if (it < 0) n else it }
-                    value = src.substring(k + 1, end)
-                    k = (end + 1).coerceAtMost(n)
-                } else {
-                    val vs = k
-                    while (k < n && !src[k].isWhitespace()) k++
-                    value = src.substring(vs, k)
-                }
+            val start = skipAttrSeparators(src, k)
+            if (start >= n) break
+            val nameEnd = readAttrNameEnd(src, start)
+            val name = src.substring(start, nameEnd).lowercase()
+            var next = skipWhitespace(src, nameEnd)
+            val value = if (next < n && src[next] == '=') {
+                val (parsed, after) = readAttrValue(src, next + 1)
+                next = after
+                parsed
+            } else {
+                ""
             }
             if (name.isNotEmpty() && name !in out) out[name] = decodeEntities(value)
-            if (k == start) k++ // 防御：没有前进就跳过一个字符
+            k = if (next == start) start + 1 else next // 防御：没有前进就跳过一个字符
         }
         return out
+    }
+
+    private fun skipAttrSeparators(src: String, start: Int): Int {
+        var k = start
+        while (k < src.length && (src[k].isWhitespace() || src[k] == '/')) k++
+        return k
+    }
+
+    private fun skipWhitespace(src: String, start: Int): Int {
+        var k = start
+        while (k < src.length && src[k].isWhitespace()) k++
+        return k
+    }
+
+    private fun readAttrNameEnd(src: String, start: Int): Int {
+        var k = start
+        while (k < src.length && isAttrNameChar(src[k])) k++
+        return k
+    }
+
+    private fun isAttrNameChar(ch: Char): Boolean =
+        !ch.isWhitespace() && ch != '=' && ch != '/' && ch != '>'
+
+    private fun readAttrValue(src: String, start: Int): Pair<String, Int> {
+        val k = skipWhitespace(src, start)
+        if (k >= src.length) return "" to src.length
+        val first = src[k]
+        return if (first == '"' || first == '\'') {
+            val rawEnd = src.indexOf(first, k + 1)
+            val end = if (rawEnd < 0) src.length else rawEnd
+            src.substring(k + 1, end) to (end + 1).coerceAtMost(src.length)
+        } else {
+            val end = readUnquotedValueEnd(src, k)
+            src.substring(k, end) to end
+        }
+    }
+
+    private fun readUnquotedValueEnd(src: String, start: Int): Int {
+        var k = start
+        while (k < src.length && !src[k].isWhitespace()) k++
+        return k
     }
 
     private val NAMED_ENTITIES = mapOf(
@@ -332,7 +430,39 @@ object HtmlDom {
         "lsquo" to "\u2018", "rsquo" to "\u2019", "hellip" to "\u2026", "mdash" to "\u2014", "ndash" to "\u2013",
         "middot" to "\u00B7", "bull" to "\u2022", "copy" to "\u00A9", "reg" to "\u00AE", "trade" to "\u2122",
         "times" to "\u00D7", "divide" to "\u00F7", "deg" to "\u00B0", "plusmn" to "\u00B1", "laquo" to "\u00AB",
-        "raquo" to "\u00BB", "yen" to "\u00A5", "rarr" to "\u2192", "larr" to "\u2190", "le" to "\u2264", "ge" to "\u2265",
+        "raquo" to "\u00BB", "yen" to "\u00A5", "euro" to "\u20AC", "pound" to "\u00A3", "cent" to "\u00A2",
+        "sect" to "\u00A7", "para" to "\u00B6", "micro" to "\u00B5", "permil" to "\u2030", "prime" to "\u2032",
+        "Prime" to "\u2033", "lsaquo" to "\u2039", "rsaquo" to "\u203A", "minus" to "\u2212", "infin" to "\u221E",
+        "ne" to "\u2260", "approx" to "\u2248", "equiv" to "\u2261", "le" to "\u2264", "ge" to "\u2265",
+        "rarr" to "\u2192", "larr" to "\u2190", "uarr" to "\u2191", "darr" to "\u2193",
+        "frac14" to "\u00BC", "frac12" to "\u00BD", "frac34" to "\u00BE",
+        "sup1" to "\u00B9", "sup2" to "\u00B2", "sup3" to "\u00B3",
+        // 拉丁扩展字母（常见作者名如 Poincaré 等）
+        "Agrave" to "\u00C0", "Aacute" to "\u00C1", "Acirc" to "\u00C2", "Atilde" to "\u00C3", "Auml" to "\u00C4",
+        "Aring" to "\u00C5", "AElig" to "\u00C6", "Ccedil" to "\u00C7", "Egrave" to "\u00C8", "Eacute" to "\u00C9",
+        "Ecirc" to "\u00CA", "Euml" to "\u00CB", "Igrave" to "\u00CC", "Iacute" to "\u00CD", "Icirc" to "\u00CE",
+        "Iuml" to "\u00CF", "ETH" to "\u00D0", "Ntilde" to "\u00D1", "Ograve" to "\u00D2", "Oacute" to "\u00D3",
+        "Ocirc" to "\u00D4", "Otilde" to "\u00D5", "Ouml" to "\u00D6", "Oslash" to "\u00D8", "Ugrave" to "\u00D9",
+        "Uacute" to "\u00DA", "Ucirc" to "\u00DB", "Uuml" to "\u00DC", "Yacute" to "\u00DD", "THORN" to "\u00DE",
+        "szlig" to "\u00DF",
+        "agrave" to "\u00E0", "aacute" to "\u00E1", "acirc" to "\u00E2", "atilde" to "\u00E3", "auml" to "\u00E4",
+        "aring" to "\u00E5", "aelig" to "\u00E6", "ccedil" to "\u00E7", "egrave" to "\u00E8", "eacute" to "\u00E9",
+        "ecirc" to "\u00EA", "euml" to "\u00EB", "igrave" to "\u00EC", "iacute" to "\u00ED", "icirc" to "\u00EE",
+        "iuml" to "\u00EF", "eth" to "\u00F0", "ntilde" to "\u00F1", "ograve" to "\u00F2", "oacute" to "\u00F3",
+        "ocirc" to "\u00F4", "otilde" to "\u00F5", "ouml" to "\u00F6", "oslash" to "\u00F8", "ugrave" to "\u00F9",
+        "uacute" to "\u00FA", "ucirc" to "\u00FB", "uuml" to "\u00FC", "yacute" to "\u00FD", "thorn" to "\u00FE",
+        "yuml" to "\u00FF",
+        // 希腊字母（常见理工教材标题）
+        "Alpha" to "\u0391", "Beta" to "\u0392", "Gamma" to "\u0393", "Delta" to "\u0394", "Epsilon" to "\u0395",
+        "Zeta" to "\u0396", "Eta" to "\u0397", "Theta" to "\u0398", "Iota" to "\u0399", "Kappa" to "\u039A",
+        "Lambda" to "\u039B", "Mu" to "\u039C", "Nu" to "\u039D", "Xi" to "\u039E", "Omicron" to "\u039F",
+        "Pi" to "\u03A0", "Rho" to "\u03A1", "Sigma" to "\u03A3", "Tau" to "\u03A4", "Upsilon" to "\u03A5",
+        "Phi" to "\u03A6", "Chi" to "\u03A7", "Psi" to "\u03A8", "Omega" to "\u03A9",
+        "alpha" to "\u03B1", "beta" to "\u03B2", "gamma" to "\u03B3", "delta" to "\u03B4", "epsilon" to "\u03B5",
+        "zeta" to "\u03B6", "eta" to "\u03B7", "theta" to "\u03B8", "iota" to "\u03B9", "kappa" to "\u03BA",
+        "lambda" to "\u03BB", "mu" to "\u03BC", "nu" to "\u03BD", "xi" to "\u03BE", "omicron" to "\u03BF",
+        "pi" to "\u03C0", "rho" to "\u03C1", "sigmaf" to "\u03C2", "sigma" to "\u03C3", "tau" to "\u03C4",
+        "upsilon" to "\u03C5", "phi" to "\u03C6", "chi" to "\u03C7", "psi" to "\u03C8", "omega" to "\u03C9",
     )
 
     private val ENTITY = Regex("&(#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z][a-zA-Z0-9]{1,31});?")

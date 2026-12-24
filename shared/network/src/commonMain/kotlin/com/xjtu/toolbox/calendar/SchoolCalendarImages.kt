@@ -16,6 +16,10 @@ data class SchoolCalendarImage(val year: String?, val url: String) {
     val mimeType: String get() = if (url.substringBefore('?').endsWith(".png", ignoreCase = true)) "image/png" else "image/jpeg"
 }
 
+/**
+ * 教务处「校历」页上各学年的原图。解析规则参照 XJTUToolBox 的 jwxt/calendar.py：
+ * 每张校历是 `<a href="原图"><img …></a>`，按学年倒序排列；页面里混着 http 的旧链接，统一升到 https。
+ */
 object SchoolCalendarImages {
     const val PAGE_URL = "https://dean.xjtu.edu.cn/xxfw/xl.htm"
     private const val LIST_KEY = "image_list"
@@ -62,7 +66,7 @@ object SchoolCalendarImages {
             port = 443
             host = host.lowercase()
             fragment = ""
-            // VSB also links to originals relative to the parent of /xxfw.
+            // 网站群有时按 /xxfw 的上一级写相对地址，多出来的 `..` 要消掉
             val segments = ArrayDeque<String>()
             for (part in encodedPath.split('/').drop(1)) when (part) {
                 "." -> Unit
@@ -77,7 +81,7 @@ object SchoolCalendarImages {
         host.lowercase() in hosts && user == null && password == null &&
             (protocol == URLProtocol.HTTP && port == 80 || protocol == URLProtocol.HTTPS && port == 443)
 
-    /** Preserve the original preview sampling, and keep the original bytes for saving. */
+    /** 预览图的采样倍数：原图约 4600×2000，全尺寸解码要 30 多 MB。保存用的仍是原图。 */
     fun previewSample(longestSide: Int): Int {
         var sample = 1
         while (longestSide / (sample * 2) >= 2400) sample *= 2

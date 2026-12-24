@@ -100,49 +100,77 @@ object SmartArbiter {
         val now = facts.nowMinute
         val current = facts.courses.firstOrNull { now >= it.startMinute - CLASS_LEAD_MIN && now < it.endMinute }
         val next = facts.courses.firstOrNull { it.startMinute > now }
-        val todo = facts.todos.minByOrNull { it.expiresAt.takeIf { e -> e > 0 } ?: Long.MAX_VALUE }
+        val todo = earliestTodo(facts)
         val todoLeft = todo?.let { minutesLeft(facts, it) } ?: Int.MAX_VALUE
         val outcome = current?.let { attendanceOf(facts, it) }
         val out = mutableListOf<SmartBlock>()
 
+        addUrgentBlocks(out, facts, current, outcome, todo, todoLeft)
+        addScheduledBlocks(out, facts, current, outcome, todo, todoLeft, next)
+        addContextBlocks(out, facts, now)
+        if (out.isEmpty()) out += balanceBlock(facts)
+
+        // 一个模块只占一个块（保留最先出现、也就是更重要的那个）；顺手挂上它自己的快捷键。
+        return out.distinctBy { it.module }.map { it.copy(keys = keysOf(it, facts)) }
+    }
+
+    private fun earliestTodo(facts: SmartFacts): InboxItem? =
+        facts.todos.minByOrNull { it.expiresAt.takeIf { e -> e > 0 } ?: Long.MAX_VALUE }
+
+    private fun addUrgentBlocks(
+        out: MutableList<SmartBlock>,
+        facts: SmartFacts,
+        current: WidgetCourse?,
+        outcome: AttendanceOutcome?,
+        todo: InboxItem?,
+        todoLeft: Int,
+    ) {
         // 1 打卡窗口已关而且本机没记录：唯一一个 P0 的「此刻不做就出事」。
         if (current != null && outcome != null && outcome.closed && !outcome.recorded && !outcome.swiped) {
             out += classBlock(facts, current, outcome).copy(rank = SmartRank.P0)
         }
-
         // 2 两小时内截止的待办：过期即作废。
         if (todo != null && todoLeft in 0..TODO_P0_MIN) {
             out += todoBlock(facts, todo).copy(rank = SmartRank.P0)
         }
-
         // 3 座位「待入馆签到」：硬窗口，丢了就是丢了 —— 排在课前面。
         facts.library?.takeIf { it.active && it.has("入馆签到") }?.let { out += libraryBlock(facts, it) }
+    }
 
+    private fun addScheduledBlocks(
+        out: MutableList<SmartBlock>,
+        facts: SmartFacts,
+        current: WidgetCourse?,
+        outcome: AttendanceOutcome?,
+        todo: InboxItem?,
+        todoLeft: Int,
+        next: WidgetCourse?,
+    ) {
         // 4 当前课进行中（含课前二十分钟）。
         if (current != null && outcome != null) out += classBlock(facts, current, outcome)
-
         // 5 六小时内截止的待办。
         if (todo != null && todoLeft in 0..TODO_P1_MIN) out += todoBlock(facts, todo)
-
-        // 6 其它座位状态（在馆 / 暂离 / 已约未签到之外的）。
+        // 6 其它座位状态。
         facts.library?.takeIf { it.active }?.let { out += libraryBlock(facts, it) }
-
         // 7 / 8 下一节课：到了该出发的时刻就染黄，两小时内就占一块。
-        if (next != null) {
-            val lead = next.startMinute - now
-            val walk = facts.walkMinutesTo(next)
-            if (walk != null && lead <= walk) {
-                out += nextClassBlock(facts, next, walk, leaving = true)
-            } else if (lead in 0..NEXT_CLASS_HORIZON_MIN) {
-                out += nextClassBlock(facts, next, walk, leaving = false)
-            }
-        }
+        if (next != null) addNextClassBlock(out, facts, next)
+    }
 
+    private fun addNextClassBlock(out: MutableList<SmartBlock>, facts: SmartFacts, next: WidgetCourse) {
+        val lead = next.startMinute - facts.nowMinute
+        val walk = facts.walkMinutesTo(next)
+        if (walk != null && lead <= walk) {
+            out += nextClassBlock(facts, next, walk, leaving = true)
+        } else if (lead in 0..NEXT_CLASS_HORIZON_MIN) {
+            out += nextClassBlock(facts, next, walk, leaving = false)
+        }
+    }
+
+    private fun addContextBlocks(out: MutableList<SmartBlock>, facts: SmartFacts, now: Int) {
         // 9 饭点：有课时它只配当底部那条提示，所以按 P2 排（文档的「课 > 饭点」）。
         MEALS.firstOrNull { (_, start, end) -> now in start until end }?.let { (label, _, _) ->
             out += mealBlock(facts, label).copy(rank = SmartRank.P2)
         }
-
         // 10 课表变动：学校改课不通知，白跑一趟。
         facts.scheduleDiff?.takeIf { it.isNotBlank() }?.let { diff ->
             out += SmartBlock(
@@ -154,34 +182,24 @@ object SmartArbiter {
                 route = AppRoute.Schedule,
             )
         }
-
         // 11 三天内有考试。
-        facts.exam?.let { e ->
-            if (e.daysLeft <= 3) {
-                out += SmartBlock(
-                    module = SmartModule.EXAM,
-                    label = "考试",
-                    title = e.exam.courseName.ifBlank { "考试" },
-                    detail = examDetail(e),
-                    status = e.label,
-                    rank = SmartRank.P2,
-                    anchor = e.daysLeft,
-                    route = AppRoute.Schedule,
-                )
-            }
+        facts.exam?.takeIf { it.daysLeft <= 3 }?.let { e ->
+            out += SmartBlock(
+                module = SmartModule.EXAM,
+                label = "考试",
+                title = e.exam.courseName.ifBlank { "考试" },
+                detail = examDetail(e),
+                status = e.label,
+                rank = SmartRank.P2,
+                anchor = e.daysLeft,
+                route = AppRoute.Schedule,
+            )
         }
-
         // 12 放假 / 今天没课 / 今天的课上完了。
         val holiday = facts.holiday
         if (holiday != null || facts.courses.isEmpty() || facts.courses.all { it.endMinute <= now }) {
             out += holidayBlock(facts, holiday, balanceShown = out.any { it.module == SmartModule.CAMPUS_CARD })
         }
-
-        // 13 兜底：余额。
-        if (out.isEmpty()) out += balanceBlock(facts)
-
-        // 一个模块只占一个块（保留最先出现、也就是更重要的那个）；顺手挂上它自己的快捷键。
-        return out.distinctBy { it.module }.map { it.copy(keys = keysOf(it, facts)) }
     }
 
     // ══════ 各模块的块 ══════
@@ -361,29 +379,43 @@ object SmartArbiter {
     fun hints(facts: SmartFacts, blocks: List<SmartBlock>): List<SmartHint> {
         val used = blocks.map { it.module }.toSet()
         val out = mutableListOf<SmartHint>()
-        val now = facts.nowMinute
-
-        if (SmartModule.TODO !in used) {
-            facts.todos.minByOrNull { it.expiresAt.takeIf { e -> e > 0 } ?: Long.MAX_VALUE }?.let {
-                out += SmartHint(SmartModule.TODO, deadlineText(facts, it))
-            }
-        }
-        if (SmartModule.LIBRARY !in used) {
-            facts.library?.takeIf { it.active }?.let { out += SmartHint(SmartModule.LIBRARY, "座位 ${it.seat}") }
-        }
-        if (SmartModule.EXAM !in used) {
-            facts.exam?.takeIf { it.daysLeft <= 7 }?.let {
-                out += SmartHint(SmartModule.EXAM, if (it.daysLeft == 0) "今天考试" else "考试 ${it.daysLeft} 天")
-            }
-        }
-        // 「今天没事」那块兜底报了余额时，提示行不再报一遍
-        if (SmartModule.CAMPUS_CARD !in used && blocks.none { it.title == facts.balance }) {
-            facts.balance?.let { out += SmartHint(SmartModule.CAMPUS_CARD, "余额 $it") }
-        }
+        addTodoHint(out, facts, used)
+        addLibraryHint(out, facts, used)
+        addExamHint(out, facts, used)
+        addBalanceHint(out, facts, blocks, used)
         facts.notice?.takeIf { SmartModule.NOTICE !in used }?.let {
             out += SmartHint(SmartModule.NOTICE, it)
         }
         return out.sortedBy { it.module.ordinal }.take(3)
+    }
+
+    private fun addTodoHint(out: MutableList<SmartHint>, facts: SmartFacts, used: Set<SmartModule>) {
+        if (SmartModule.TODO in used) return
+        earliestTodo(facts)?.let { out += SmartHint(SmartModule.TODO, deadlineText(facts, it)) }
+    }
+
+    private fun addLibraryHint(out: MutableList<SmartHint>, facts: SmartFacts, used: Set<SmartModule>) {
+        if (SmartModule.LIBRARY in used) return
+        facts.library?.takeIf { it.active }?.let { out += SmartHint(SmartModule.LIBRARY, "座位 ${it.seat}") }
+    }
+
+    private fun addExamHint(out: MutableList<SmartHint>, facts: SmartFacts, used: Set<SmartModule>) {
+        if (SmartModule.EXAM in used) return
+        facts.exam?.takeIf { it.daysLeft <= 7 }?.let {
+            val text = if (it.daysLeft == 0) "今天考试" else "考试 ${it.daysLeft} 天"
+            out += SmartHint(SmartModule.EXAM, text)
+        }
+    }
+
+    private fun addBalanceHint(
+        out: MutableList<SmartHint>,
+        facts: SmartFacts,
+        blocks: List<SmartBlock>,
+        used: Set<SmartModule>,
+    ) {
+        // 「今天没事」那块兜底报了余额时，提示行不再报一遍
+        if (SmartModule.CAMPUS_CARD in used || blocks.any { it.title == facts.balance }) return
+        facts.balance?.let { out += SmartHint(SmartModule.CAMPUS_CARD, "余额 $it") }
     }
 
     // ══════ 块里的快捷键 ══════
@@ -397,26 +429,26 @@ object SmartArbiter {
      * 最多两个（块内那一行只排得下两个 18dp 图标 + 间距）。刷新不在这里 —— 它在底部条右侧。
      */
     fun keysOf(block: SmartBlock, facts: SmartFacts): List<SmartKey> =
-        when (block.module) {
-            // 点块进考勤页；扫码是它到不了的地方
-            SmartModule.ATTENDANCE -> listOf(NavKey(SmartKeyKind.QR, "扫码", AppRoute.QrScan))
-            // 点块进日程；查考勤是另一件事
-            SmartModule.NEXT_CLASS -> listOf(NavKey(SmartKeyKind.ATTENDANCE, "考勤", AppRoute.Attendance))
-            // 点块进那条待办自己；收纳是另一件事（块本身就落在收纳时就不用补了）
-            SmartModule.TODO -> if (block.route == AppRoute.Inbox) emptyList()
-            else listOf(NavKey(SmartKeyKind.INBOX, "收纳", AppRoute.Inbox))
-            // 点块进图书馆页；座位动作要靠落盘的 actionUrls
-            SmartModule.LIBRARY -> libraryKeys(facts.library)
-            // 点块进校园卡页 ⇒ 唯一的动作键是「付款码」
-            SmartModule.CAMPUS_CARD -> listOf(NavKey(SmartKeyKind.PAYMENT, "付款码", AppRoute.PaymentCode))
-            // 放假点块进校历 ⇒ 补日程；报下一节时点块进日程，不补键；兜底报余额时点块进校园卡 ⇒ 补付款码
-            SmartModule.HOLIDAY -> when (block.route) {
-                AppRoute.SchoolCalendar -> listOf(NavKey(SmartKeyKind.CALENDAR, "日程", AppRoute.Schedule))
-                AppRoute.CampusCard -> listOf(NavKey(SmartKeyKind.PAYMENT, "付款码", AppRoute.PaymentCode))
-                else -> emptyList()
-            }
-            SmartModule.EXAM, SmartModule.SCHEDULE_DIFF, SmartModule.NOTICE -> emptyList()
-        }.filterNot { it is NavKey && it.route == block.route }
+        rawKeysOf(block, facts).filterNot { it is NavKey && it.route == block.route }
+
+    private fun rawKeysOf(block: SmartBlock, facts: SmartFacts): List<SmartKey> = when (block.module) {
+        SmartModule.ATTENDANCE -> listOf(NavKey(SmartKeyKind.QR, "扫码", AppRoute.QrScan))
+        SmartModule.NEXT_CLASS -> listOf(NavKey(SmartKeyKind.ATTENDANCE, "考勤", AppRoute.Attendance))
+        SmartModule.TODO -> todoKeys(block.route)
+        SmartModule.LIBRARY -> libraryKeys(facts.library)
+        SmartModule.CAMPUS_CARD -> listOf(NavKey(SmartKeyKind.PAYMENT, "付款码", AppRoute.PaymentCode))
+        SmartModule.HOLIDAY -> holidayKeys(block.route)
+        SmartModule.EXAM, SmartModule.SCHEDULE_DIFF, SmartModule.NOTICE -> emptyList()
+    }
+
+    private fun todoKeys(route: AppRoute): List<SmartKey> =
+        if (route == AppRoute.Inbox) emptyList() else listOf(NavKey(SmartKeyKind.INBOX, "收纳", AppRoute.Inbox))
+
+    private fun holidayKeys(route: AppRoute): List<SmartKey> = when (route) {
+        AppRoute.SchoolCalendar -> listOf(NavKey(SmartKeyKind.CALENDAR, "日程", AppRoute.Schedule))
+        AppRoute.CampusCard -> listOf(NavKey(SmartKeyKind.PAYMENT, "付款码", AppRoute.PaymentCode))
+        else -> emptyList()
+    }
 
     /**
      * 图书馆那个块的键：**动作键只能执行「预约当前真的有这个按钮」的那个动作**。
@@ -474,33 +506,8 @@ object SmartArbiter {
      * 差一天就整体错一周（见 `SlotAttendanceMarks.recordAt`）。
      */
     fun attendanceOf(facts: SmartFacts, course: WidgetCourse): AttendanceOutcome {
-        val record = facts.attendance
-            ?.takeIf { course.startSection > 0 && facts.date.isNotBlank() }
-            ?.recordAt(facts.date, course.startSection, course.endSection, course.name, course.courseCode)
-        if (record != null) {
-            val (text, color) = when (record.status) {
-                WaterType.NORMAL -> "已打卡 · 正常" to COLOR_NORMAL
-                WaterType.LATE -> "已打卡 · 迟到" to COLOR_LATE
-                WaterType.ABSENCE -> "已打卡 · 缺勤" to COLOR_ABSENT
-                WaterType.LEAVE -> "已请假" to COLOR_LEAVE
-                WaterType.UNKNOWN -> "已打卡 · 状态未知" to COLOR_LEAVE
-            }
-            return AttendanceOutcome(text, color, SmartEvidence.RECORDED, meta = null, recorded = true)
-        }
-
-        val swipe = facts.swipe?.takeIf {
-            it.minuteOfDay >= course.startMinute - SWIPE_WINDOW_BEFORE_MIN && it.minuteOfDay <= course.endMinute
-        }
-        if (swipe != null) {
-            return AttendanceOutcome(
-                status = "已刷卡 · 待结算",
-                color = COLOR_NORMAL,
-                evidence = SmartEvidence.OBSERVED,
-                meta = "刷卡 ${swipe.clock}",
-                swiped = true,
-            )
-        }
-
+        recordedOutcome(facts, course)?.let { return it }
+        swipedOutcome(facts, course)?.let { return it }
         val closed = facts.nowMinute >= attendanceEndMinute(course)
         if (!closed) {
             return AttendanceOutcome(
@@ -511,6 +518,38 @@ object SmartArbiter {
                 closed = false,
             )
         }
+        return closedUnrecordedOutcome(facts)
+    }
+
+    private fun recordedOutcome(facts: SmartFacts, course: WidgetCourse): AttendanceOutcome? {
+        val record = facts.attendance
+            ?.takeIf { course.startSection > 0 && facts.date.isNotBlank() }
+            ?.recordAt(facts.date, course.startSection, course.endSection, course.name, course.courseCode)
+            ?: return null
+        val (text, color) = when (record.status) {
+            WaterType.NORMAL -> "已打卡 · 正常" to COLOR_NORMAL
+            WaterType.LATE -> "已打卡 · 迟到" to COLOR_LATE
+            WaterType.ABSENCE -> "已打卡 · 缺勤" to COLOR_ABSENT
+            WaterType.LEAVE -> "已请假" to COLOR_LEAVE
+            WaterType.UNKNOWN -> "已打卡 · 状态未知" to COLOR_LEAVE
+        }
+        return AttendanceOutcome(text, color, SmartEvidence.RECORDED, meta = null, recorded = true)
+    }
+
+    private fun swipedOutcome(facts: SmartFacts, course: WidgetCourse): AttendanceOutcome? {
+        val swipe = facts.swipe?.takeIf {
+            it.minuteOfDay >= course.startMinute - SWIPE_WINDOW_BEFORE_MIN && it.minuteOfDay <= course.endMinute
+        } ?: return null
+        return AttendanceOutcome(
+            status = "已刷卡 · 待结算",
+            color = COLOR_NORMAL,
+            evidence = SmartEvidence.OBSERVED,
+            meta = "刷卡 ${swipe.clock}",
+            swiped = true,
+        )
+    }
+
+    private fun closedUnrecordedOutcome(facts: SmartFacts): AttendanceOutcome {
         val ago = facts.checkedAgoMin
         val at = facts.checkedAtClock ?: clockAgo(facts, ago ?: 0)
         return when {

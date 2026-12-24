@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.ui
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -11,9 +12,8 @@ class HapticsTest {
             override fun play(feel: HapticFeel) { events += feel }
         }
         with(controller) { tick(); click(); lowTick(); success(); error() }
-        kotlin.test.assertEquals(HapticFeel.entries.toList(), events)
+        assertEquals(HapticFeel.entries.toList(), events)
     }
-
 
     private companion object {
         const val RINGER_MODE_SILENT = 0

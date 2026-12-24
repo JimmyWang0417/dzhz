@@ -7,7 +7,7 @@ import kotlinx.coroutines.CancellationException
 /** 「登录态失效」这一类失败。 */
 interface SessionExpiredFailure
 
-/** The operation belongs to a campus account that is no longer active. */
+/** 当前操作归属于已失效的校园账号。 */
 interface AccountSwitchedFailure
 
 /** 统一认证拒绝本轮请求，其他站点也不能继续尝试。 */
@@ -67,3 +67,13 @@ object FriendlyError {
         else "${defaultAction}失败，请稍后重试"
     }
 }
+
+private val CLOSED_NOTICE = Regex(
+    "(未|没|没有|尚未|暂不)开放|(未|尚未|还没|没有)(到[^，。；]{0,8}时间|开始)|不在[^，。；]{0,8}时间|非[^，。；]{0,6}时间|暂停(服务|开放|预约|办理)|维护中|系统维护",
+)
+
+/**
+ * 学校说的是「没开放、还没到时间、在维护」，不是哪里坏了。学校的接口不给这类情况单独的状态码，只有一句话，所以按话来认；
+ * 只认短句，免得长正文里碰巧带了这几个字。
+ */
+fun isClosedNotice(message: String): Boolean = message.length <= 120 && CLOSED_NOTICE.containsMatchIn(message)

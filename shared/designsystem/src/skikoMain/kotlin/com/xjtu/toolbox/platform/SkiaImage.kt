@@ -10,7 +10,7 @@ internal expect val skiaPixelLimit: Long
 
 internal inline fun <T> decodeSkia(bytes: ByteArray, read: (Image) -> T): T? = runCatching {
     Image.makeFromEncoded(bytes).use { source ->
-        // Refuse extreme dimensions before Skia materializes a full raster.
+        // 在 Skia 展开整张光栅图之前先拒绝超大尺寸。
         require(source.width.toLong() * source.height in 1L..skiaPixelLimit)
         read(source)
     }

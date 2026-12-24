@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -64,13 +63,6 @@ fun HeroPixelBackground(modifier: Modifier = Modifier, animated: Boolean = true)
     }
     RuntimePixel(shader, modifier) { seconds.floatValue }
 }
-
-/** 像素背景上承托白字的暗色罩。 */
-val HeroPixelScrim: Brush = Brush.verticalGradient(
-    0f to Color.Black.copy(alpha = 0.22f),
-    0.5f to Color.Black.copy(alpha = 0.12f),
-    1f to Color.Black.copy(alpha = 0.40f),
-)
 
 private const val PIXEL_FRAME_MS = 33L
 

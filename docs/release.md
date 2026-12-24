@@ -64,3 +64,21 @@ R2 是默认渠道：正式版（`main`）或预览版的 R2 发布失败时，`
 | `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | 仅授桶 `dzhz-releases` Object Read & Write 的 R2 API Token（S3 凭据） |
 | `R2_BUCKET` | 桶名，当前为 `dzhz-releases` |
 | `R2_PUBLIC_BASE` | 可选，自定义下载基址，默认 `https://dl.dzhz.top` |
+
+## PR 测试包
+
+`PR Gate` 给每个 PR 打一个独立应用「岱宗盒子 PR」，和正式版、测试版、Dev 应用同时装着，数据和登录各自独立。草稿 PR 要贴 `ci/apk` 标签、再推送一次才出包。
+
+| 应用 | 包名 | 签名 | 更新来源 |
+|---|---|---|---|
+| 正式版、测试版 | `com.xjtu.toolbox` | 正式签名 | R2、GitHub Releases |
+| 岱宗盒子 Dev | `com.xjtu.toolbox.dev` | 正式签名 | GitHub Releases |
+| 岱宗盒子 PR | `com.xjtu.toolbox.pr` | 仓库里公开的测试签名 `app/pr-test.keystore` | 该 PR 的 Actions 产物 |
+
+- 产物名是 `dzhz-pr-<编号>.apk`，不套压缩包，保留 7 天，过期要重跑 CI。所有 PR 共用这一个应用，换着测直接覆盖安装；内部版本号固定为 100000，免得从新的换到旧的被当成降级。
+- 版本名形如 `6.7.0-pr.1134.5678.1a2b3c4`（PR 编号、运行序号、提交号）。打包时三样缺一样就失败；本地打包不传这些参数，不冒用这个应用（想和正式版并存就加 `-PdebugSuffix`，包名是 `.debug`）。
+- 怎么装：在 Dev 应用的 设置 → 开发者选项 → PR 与 CI 里选一个 PR。登录 GitHub 账号后直接下载安装，没登录就跳到浏览器（浏览器里也要登录过 GitHub）。追踪某个 PR 后，每次启动查一次，有新包就提示。PR 包自己也会查，只收本 PR 的新包。
+- 直接下载要求 GitHub 应用 `dzhz-community` 有 Actions 只读权限；查询不用登录，但每个网络地址每小时只有 60 次。
+- 正文徽标：[`pr-preview.yml`](../.github/workflows/pr-preview.yml) 在 `PR Gate` 跑完后更新 PR 正文末尾 `<!-- dzhz-pr-build:start -->` 与 `<!-- dzhz-pr-build:end -->` 之间的内容，不要手改。它由 `workflow_run` 触发，只认 `main` 上的版本。
+- 安全：测试签名是公开的，PR 也能改自己的打包流程，所以包里写的编号不能证明来源。Dev 应用下载前按 GitHub 的运行记录核对它来自本仓库的 `pr-gate.yml` 和这个 PR 的分支，下载后核对 SHA-256、包名、编号和提交号。这只说明来自哪个 PR，不说明代码没问题：外部贡献者的 PR 先看代码再装。
+- 不得把正式签名给 PR 构建用，也不得用测试签名签其他应用。

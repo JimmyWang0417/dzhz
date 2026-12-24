@@ -5,13 +5,24 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.LoginType
 import kotlinx.coroutines.CancellationException
 
-class AttendanceSite internal constructor(
-    private val accounts: KtorAccounts, private val epoch: Long, private val interactive: Boolean = true,
-) {
-    internal val siteName get() = LoginType.ATTENDANCE.label
-    internal suspend fun readAttendance(endpoint: AttendanceRead, body: String?) =
+actual abstract class AttendanceSite internal constructor() {
+    actual open val siteName: String get() = LoginType.ATTENDANCE.label
+    internal abstract suspend fun readAttendanceImpl(endpoint: AttendanceRead, body: String?): Pair<Int, String>
+}
+
+internal fun AttendanceSite(
+    accounts: KtorAccounts,
+    epoch: Long,
+    interactive: Boolean = true,
+): AttendanceSite = object : AttendanceSite() {
+    override suspend fun readAttendanceImpl(endpoint: AttendanceRead, body: String?) =
         accounts.withAccount(epoch) { it.attendanceRead(endpoint, body, interactive) }
 }
+
+internal actual suspend fun AttendanceSite.readAttendance(
+    endpoint: AttendanceRead,
+    jsonBody: String?,
+): Pair<Int, String> = readAttendanceImpl(endpoint, jsonBody)
 
 internal fun KtorAccounts.attendance(epoch: Long, accountId: String, onChanged: () -> Unit = {}): AttendanceSource =
     RecordingAttendanceSource(

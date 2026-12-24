@@ -4,7 +4,7 @@ import com.xjtu.toolbox.error.UserFacingFailure
 import com.xjtu.toolbox.error.AccountSwitchedFailure
 import kotlinx.io.IOException
 
-/** Shared CAS transition loop. The caller owns the site lock and identity generation. */
+/** 共享的 CAS 状态转移循环；调用方负责持有站点锁与身份代际。 */
 internal suspend fun XJTULogin.authenticateSite(
     username: String,
     password: String,

@@ -3,19 +3,21 @@ package com.xjtu.toolbox.sports
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Campaign
-import androidx.compose.material.icons.outlined.AttachFile
-import com.xjtu.toolbox.fitness.*
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.platform.qrCodeModules
-import com.xjtu.toolbox.ui.components.CodeMatrixView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.fitness.*
+import com.xjtu.toolbox.platform.qrCodeModules
+import com.xjtu.toolbox.ui.components.CodeMatrixView
+import com.xjtu.toolbox.ui.components.EmptyState
+import com.xjtu.toolbox.ui.components.TextLink
+import com.xjtu.toolbox.ui.components.TextLinkDefaults
 import io.ktor.http.URLProtocol
 import io.ktor.http.Url
 import top.yukonga.miuix.kmp.basic.*
@@ -25,8 +27,24 @@ internal fun LazyListScope.sportsFitnessNotices(rows: List<SportsFitnessRecord>,
     if (rows.isEmpty()) item { EmptyState("暂无体测公告") }
     else item { SportsSectionTitle("学校公告") }
     itemsIndexed(rows) { _, row -> SportsChoice(row.title, row.summary, { vm.open(SportsDestination.Notice(row.id)) }, icon = Icons.Outlined.Campaign) }
-    if (target.page > 1) item { TextButton("上一页", { vm.open(target.copy(page = target.page - 1), replace = true) }) }
-    if (rows.size >= 10) item { TextButton("下一页", { vm.open(target.copy(page = target.page + 1), replace = true) }) }
+    val hasPrevious = target.page > 1
+    val hasNext = rows.size >= 10
+    if (hasPrevious || hasNext) item {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (hasPrevious) TextLink(
+                "上一页",
+                { vm.open(target.copy(page = target.page - 1), replace = true) },
+                modifier = Modifier.weight(1f),
+                contentPadding = TextLinkDefaults.TouchPadding,
+            )
+            if (hasNext) TextLink(
+                "下一页",
+                { vm.open(target.copy(page = target.page + 1), replace = true) },
+                modifier = Modifier.weight(1f),
+                contentPadding = TextLinkDefaults.TouchPadding,
+            )
+        }
+    }
 }
 
 @Composable
@@ -48,9 +66,13 @@ internal fun SportsQrCode(value: String) {
     val matrix = remember(value) { qrCodeModules(value) }
     SportsCard {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (matrix != null) CodeMatrixView(matrix, quietZoneModules = 1, modifier = Modifier
-                .sizeIn(maxWidth = 280.dp, maxHeight = 280.dp).fillMaxWidth().aspectRatio(1f)
-                .semantics { contentDescription = "体测二维码" })
+            if (matrix != null) CodeMatrixView(
+                matrix,
+                quietZoneModules = 1,
+                modifier = Modifier
+                    .sizeIn(maxWidth = 280.dp, maxHeight = 280.dp).fillMaxWidth().aspectRatio(1f)
+                    .semantics { contentDescription = "体测二维码" },
+            )
             else Text("二维码生成失败，请刷新后重试。")
             Text("学号：$value", style = MiuixTheme.textStyles.body2)
         }

@@ -1146,7 +1146,7 @@ internal class CampusSession(
 
     suspend fun studentInfo() = inSession {
         val site = ensure(LoginType.SS, interactive = false)
-        val api = com.xjtu.toolbox.ss.SsProfileApi(site.client)
+        val api = com.xjtu.toolbox.ss.SsProfileApi(com.xjtu.toolbox.auth.SsProfileSite(site.client))
         studentInfoDoc(api.load(com.xjtu.toolbox.ss.SsProfileApi.Part.entries))
     }
 

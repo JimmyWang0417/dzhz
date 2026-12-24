@@ -31,6 +31,8 @@ class SettingsStoreTest {
         assertEquals("forest", SettingsStore(raw).heroBackground, "森林背景也要能落盘")
         settings.heroBackground = "pixel"
         assertEquals("pixel", SettingsStore(raw).heroBackground, "像素背景也要能落盘")
+        settings.heroBackground = "none"
+        assertEquals("none", SettingsStore(raw).heroBackground, "不要头图也要能落盘")
         settings.heroBackground = "custom"
         settings.heroImageData = "aGVsbG8="
         assertEquals("custom", SettingsStore(raw).heroBackground, "自定义背景也要能落盘")

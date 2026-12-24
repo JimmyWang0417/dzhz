@@ -27,7 +27,8 @@ internal class EmptyRoomViewModel(
 ) : ViewModel() {
 
     var rooms by mutableStateOf<List<RoomInfo>>(emptyList()); private set
-    var isLoading by mutableStateOf(false); private set
+    /** 建好就查，所以从 true 起。按楼查有防抖，等它自己置位的话，会先闪一下「暂无符合条件的教室」。 */
+    var isLoading by mutableStateOf(true); private set
     var errorMessage by mutableStateOf<String?>(null); private set
     /** 联网失败改显示磁盘缓存时的说明；null 表示显示的是实时数据。 */
     var staleNote by mutableStateOf<String?>(null); private set

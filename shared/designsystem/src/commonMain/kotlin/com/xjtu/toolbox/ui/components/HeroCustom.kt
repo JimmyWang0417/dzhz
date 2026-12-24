@@ -71,9 +71,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 自定义背景裁出来固定按头牌的宽高比，卡片再用 Crop 吃掉不同屏幕的细微差异。 */
-internal const val HERO_CROP_ASPECT = 2.5f
-
 /** 只缓存最近一张图，以原始数据区分不同图片。 */
 private object HeroImageCache {
     private class Entry(val data: String, val bitmap: ImageBitmap, val shown: ImageBitmap)
@@ -133,13 +130,6 @@ fun heroBrightnessFilter(brightness: Int): ColorFilter? =
     if (brightness >= 100) null
     else (brightness / 100f).let { ColorFilter.colorMatrix(ColorMatrix().apply { setToScale(it, it, it, 1f) }) }
 
-/** 自定义背景上承托白字的暗色罩。 */
-val HeroCustomScrim: Brush = Brush.verticalGradient(
-    0f to Color.Black.copy(alpha = 0.30f),
-    0.5f to Color.Black.copy(alpha = 0.16f),
-    1f to Color.Black.copy(alpha = 0.44f),
-)
-
 @OptIn(ExperimentalEncodingApi::class)
 @Composable
 fun HeroCustomBackground(
@@ -147,6 +137,8 @@ fun HeroCustomBackground(
     modifier: Modifier = Modifier,
     blur: Int = 0,
     brightness: Int = 100,
+    /** 图和这块地方比例不一样时留哪一截。 */
+    alignment: Alignment = Alignment.Center,
 ) {
     // 解码放到后台：base64 解开 + 整图解码有几十毫秒，以前是在组合期同步做的，
     // 于是「进首页 / 开抽屉看到头卡」那一帧直接被它拖住（壁纸越大越明显）。
@@ -178,6 +170,7 @@ fun HeroCustomBackground(
             bitmap = soft ?: image,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            alignment = alignment,
             colorFilter = colorFilter,
             modifier = modifier
                 .fillMaxSize()
@@ -250,9 +243,12 @@ private fun rememberBlurredWallpaper(image: ImageBitmap, blur: Int): ImageBitmap
 fun ImageCropContent(
     image: ImageBitmap,
     busy: Boolean,
-    aspect: Float = HERO_CROP_ASPECT,
+    aspect: Float,
     circular: Boolean = false,
     maxOutput: Int = 1440,
+    /** 盖在图上的示意，只给裁的人看，不进成图。 */
+    guide: (DrawScope.() -> Unit)? = null,
+    hint: String = "拖动调整位置，双指或滑块缩放",
     onCancel: () -> Unit,
     onCrop: (ImageBitmap) -> Unit,
 ) {
@@ -303,6 +299,7 @@ fun ImageCropContent(
                         },
                 ) {
                     drawCropCover(image, zoom, offset)
+                    guide?.invoke(this)
                     if (circular) {
                         val inset = 1.dp.toPx()
                         val bounds = Rect(inset, inset, size.width - inset, size.height - inset)
@@ -318,7 +315,7 @@ fun ImageCropContent(
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            "拖动调整位置，双指或滑块缩放",
+            hint,
             style = MiuixTheme.textStyles.footnote2,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )

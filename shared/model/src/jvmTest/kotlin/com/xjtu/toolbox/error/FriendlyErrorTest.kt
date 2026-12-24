@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.error
 
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import com.xjtu.toolbox.platform.NetworkFailure
 import com.xjtu.toolbox.platform.classifyNetworkFailure
 import kotlinx.coroutines.CancellationException
@@ -91,5 +93,19 @@ class FriendlyErrorTest {
         assertEquals(NetworkFailure.IO, classifyNetworkFailure(IOException("Connection reset")))
         assertNull(classifyNetworkFailure(IllegalStateException("business failure")))
         assertNull(classifyNetworkFailure(RuntimeException("解析失败")))
+    }
+
+    /** 学校说「没开放」不算故障，界面不能给红色感叹号；网络、登录、空结果这些不能被误认。 */
+    @Test
+    fun `没开放和出错分得开`() {
+        for (closed in listOf(
+            "系统未开放", "当前暂未开放", "该功能尚未开放！", "未到预约时间", "还没到选课开放时间", "当前不在预约开放时间",
+            "非工作时间，暂不受理", "学期尚未开始", "暂停预约", "系统维护中，请稍后再试",
+        )) assertTrue(isClosedNotice(closed), closed)
+        for (other in listOf(
+            "无法连接到服务器，请检查网络", "请求超时，请稍后重试", "登录已过期，请在「我的」中重新登录", "服务暂不可用，请稍后再试",
+            "服务器开小差了，请稍后再试", "查询时间过长", "提交记录没拉到", "没有访问权限，可能需要重新登录",
+            "通知正文".repeat(40) + "未开放",
+        )) assertFalse(isClosedNotice(other), other)
     }
 }

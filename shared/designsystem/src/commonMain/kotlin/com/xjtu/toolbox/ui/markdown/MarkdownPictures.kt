@@ -1,7 +1,12 @@
 package com.xjtu.toolbox.ui.markdown
 
 import androidx.compose.foundation.Image
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
@@ -16,16 +21,16 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-/** Only reserve list thumbnails for sources the post viewer can load in-app. */
+/** 仅在应用内查看器支持该图片来源时为列表预留缩略图。 */
 fun supportsMarkdownImage(url: String): Boolean = githubPictures.supports(url)
 
 internal interface MarkdownPictures {
-    /** Permanent source restrictions only. Transient transport failures remain retryable. */
+    /** 仅过滤永久性的来源限制；临时传输失败仍允许重试。 */
     fun supports(url: String): Boolean = true
 
     val inlineImages: ImageTransformer
 
-    /** null width requests the original for the zoom viewer. */
+    /** [width] 为 null 时请求原图供缩放查看器使用。 */
     @Composable
     fun Render(
         url: String, description: String?, modifier: Modifier, width: Int?,
@@ -33,7 +38,7 @@ internal interface MarkdownPictures {
     )
 }
 
-/** Reuse the anonymous thumbnail source on targets without Coil. Never cache full-size viewer images. */
+/** 在未接入 Coil 的平台上复用匿名缩略图取图逻辑；不缓存查看器请求的全尺寸原图。 */
 internal class ByteMarkdownPictures(
     private val cache: BitmapLruCache,
     private val accepts: (String) -> Boolean = { true },

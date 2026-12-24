@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.LoadingState
+import com.xjtu.toolbox.ui.components.ErrorState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -351,8 +353,8 @@ internal fun LmsMessagesPage(
     PageScaffold(title = "学堂消息", onBack = onBack, scrollBehavior = scrollBehavior) { page ->
         Box(Modifier.fillMaxSize()) {
             when {
-                loading && state.notifications == null -> LoadingIndicator("加载学堂消息…")
-                error != null && state.notifications == null -> ErrorRetry(error!!) { load() }
+                loading && state.notifications == null -> LoadingState("加载学堂消息…", modifier = Modifier.align(Alignment.Center))
+                error != null && state.notifications == null -> ErrorState(error!!, onRetry = { load() }, modifier = Modifier.align(Alignment.Center))
                 // 位置按栏分别记：从公告详情返回落回原处（见 ScrollMemory）
                 else -> LazyColumn(
                     Modifier.fillMaxSize(),

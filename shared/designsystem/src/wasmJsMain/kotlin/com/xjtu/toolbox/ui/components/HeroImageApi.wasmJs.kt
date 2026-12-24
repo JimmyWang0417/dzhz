@@ -1,12 +1,12 @@
 package com.xjtu.toolbox.ui.components
 
+import kotlin.coroutines.resume
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.browser.document
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.w3c.dom.HTMLInputElement
 import org.w3c.files.FileReader
-import kotlin.coroutines.resume
 
 @OptIn(ExperimentalEncodingApi::class)
 internal actual suspend fun pickImageBytes(): ByteArray? = suspendCancellableCoroutine { cont ->

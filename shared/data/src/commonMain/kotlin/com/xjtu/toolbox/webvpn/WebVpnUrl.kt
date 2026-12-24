@@ -17,9 +17,10 @@ object WebVpnUrl {
     internal fun isLoginLanding(url: io.ktor.http.Url): Boolean =
         isLoginLanding(url.host, url.encodedPath, url.parameters["cas_login"], url.parameters["ticket"])
 
-    /** 这个地址是不是 `webvpn.xjtu.edu.cn` 上的（即经网关转发过的）。 */
+    /** 这个地址是不是 `webvpn.xjtu.edu.cn` 上的（兼容显式默认端口，拒绝域名后缀与非默认端口）。 */
     private val gateway = Regex(
-        """^https?://${Regex.escape(INSTITUTION)}(?=[/?#]|$)""", RegexOption.IGNORE_CASE,
+        """^(?:https://${Regex.escape(INSTITUTION)}(?::443)?|http://${Regex.escape(INSTITUTION)}(?::80)?)(?=[/?#]|$)""",
+        RegexOption.IGNORE_CASE,
     )
 
     fun isWebVpnUrl(url: String): Boolean = gateway.containsMatchIn(url.trim())

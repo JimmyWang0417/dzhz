@@ -1123,7 +1123,7 @@ class CampusSessionTest {
             }
         })
         try {
-            val loaded = SsProfileApi(client).load(SsProfileApi.Part.entries)
+            val loaded = SsProfileApi(SsProfileSite(client)).load(SsProfileApi.Part.entries)
             assertEquals("synthetic", loaded.values.single().single().single().value)
         } finally { client.close() }
     }

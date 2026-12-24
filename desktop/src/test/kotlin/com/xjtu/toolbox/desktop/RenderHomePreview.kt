@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.desktop
 
 import com.xjtu.toolbox.ui.skin.AppSkins
+import com.xjtu.toolbox.ui.skin.readTheme
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.BulletinLevel
 import com.xjtu.toolbox.inbox.InboxCategories
@@ -176,21 +177,49 @@ fun main(args: Array<String>) {
         Triple(AppRoute.CampusBus, 3f to 2f, 0f to 4f), Triple(AppRoute.Lms(), 2f to 2f, 0f to 6f), Triple(AppRoute.JwappScore, 2f to 2f, 2f to 6f),
         Triple(AppRoute.Attendance, 2f to 3f, 0f to 8f), Triple(AppRoute.Notification, 2f to 1f, 2f to 8f),
     ).map { (route, size, at) -> HomeTile("big-${route.id}", route.id, at.first, at.second, size.first, size.second) })))
-    val only = args.getOrNull(1)?.split(',')?.toSet()
-    for (spec in listOf(
+    val only = args.getOrNull(1)?.takeIf { it.isNotEmpty() }?.split(',')?.toSet()
+    // 写主题时看效果用：指一个放着 theme.json 的文件夹，只渲染这套主题
+    val draft = args.getOrNull(2)?.let(::File)?.let { dir ->
+        readTheme(File(dir, "theme.json").readText()) { path -> File(dir, path).takeIf { it.isFile && it.canonicalPath.startsWith(dir.canonicalPath) }?.readBytes() }
+    }
+    val themed = draft?.let {
+        listOf(false, true).flatMap { dark ->
+            val tail = if (dark) "-dark.png" else ".png"
+            listOf(
+                Preview("home-head-theme$tail", 780, 1740, density = 2f, dark = dark, skin = it.id),
+                Preview("skin-controls-theme$tail", 780, 2700, density = 2f, dark = dark, skin = it.id),
+            ) + if (it.scenes.isEmpty()) emptyList() else listOf(Preview("skin-controls-scenes-theme$tail", 1560, 2360, density = 2f, dark = dark, skin = it.id))
+        }
+    }
+    for (spec in themed ?: listOf(
         Preview("home-head-busy.png", 780, 1740, density = 2f),
         Preview("home-head-quiet-dark.png", 780, 1740, density = 2f, dark = true),
         Preview("home-head-busy-dark.png", 780, 1740, density = 2f, dark = true),
         Preview("home-head-busy-forest.png", 780, 1740, density = 2f, hero = "forest"),
+        Preview("home-head-custom.png", 780, 1740, density = 2f, hero = "custom"),
+        Preview("home-head-custom-dialog.png", 780, 1740, density = 2f, hero = "custom"),
+        // 不要头图：整页背景铺到顶
+        Preview("home-head-none.png", 780, 1740, density = 2f, hero = "none"),
+        Preview("home-head-none-wallpaper.png", 780, 1740, density = 2f, hero = "none", wallpaper = true),
+        Preview("home-head-none-wallpaper-dark.png", 780, 1740, density = 2f, dark = true, hero = "none", wallpaper = true),
+        Preview("home-head-none-dialog.png", 780, 1740, density = 2f, hero = "none"),
+        // 编辑态：正文收拢，头图照样铺满屏宽，四周不露底色
+        Preview("home-head-custom-edit-dark.png", 780, 1740, density = 2f, dark = true, hero = "custom"),
+        Preview("home-head-cat-edit-dark.png", 780, 1740, density = 2f, dark = true, skin = "cat"),
+        Preview("home-head-cat-dialog.png", 780, 1740, density = 2f, skin = "cat"),
+        Preview("home-head-wide-cat-dialog.png", 2600, 1500, density = 2f, skin = "cat"),
+        Preview("home-head-big-cat-edit.png", 780, 2300, density = 2f, skin = "cat"),
         Preview("home-head-wallpaper.png", 780, 1740, density = 2f, wallpaper = true),
         Preview("home-head-wallpaper-dark.png", 780, 1740, density = 2f, dark = true, wallpaper = true),
         Preview("home-head-cat.png", 780, 1740, density = 2f, skin = "cat"),
         Preview("home-head-cat-dark.png", 780, 1740, density = 2f, dark = true, skin = "cat"),
         Preview("home-head-cat-quiet.png", 780, 1740, density = 2f, skin = "cat"),
         Preview("home-head-cat-wallpaper.png", 780, 1740, density = 2f, skin = "cat", wallpaper = true),
-        Preview("skin-controls-default.png", 780, 1900, density = 2f),
-        Preview("skin-controls-cat.png", 780, 1900, density = 2f, skin = "cat"),
-        Preview("skin-controls-cat-dark.png", 780, 1900, density = 2f, dark = true, skin = "cat"),
+        Preview("skin-controls-default.png", 780, 2700, density = 2f),
+        Preview("skin-controls-default-dark.png", 780, 2700, density = 2f, dark = true),
+        Preview("skin-controls-default-font.png", 780, 3300, density = 2f, fontScale = 1.5f),
+        Preview("skin-controls-cat.png", 780, 2700, density = 2f, skin = "cat"),
+        Preview("skin-controls-cat-dark.png", 780, 2700, density = 2f, dark = true, skin = "cat"),
         Preview("skin-controls-wallpaper.png", 780, 1740, density = 2f, skin = "cat"),
         Preview("skin-controls-wallpaper-dark.png", 780, 1740, density = 2f, dark = true, skin = "cat"),
         Preview("skin-controls-samples.png", 2340, 2900, density = 2f, skin = "cat"),
@@ -222,9 +251,10 @@ fun main(args: Array<String>) {
         Preview("home-compact-status.png", 360, 915),
     ).filter { only == null || it.name in only }) {
         SettingsStore().heroBackground = spec.hero
+        SettingsStore().heroImageData = if (spec.hero == "custom") previewWallpaper else ""
         SettingsStore().homeWallpaperImage = if (spec.wallpaper) previewWallpaper else ""
         SettingsStore().homeBackground = if (spec.wallpaper) "image" else "solid"
-        AppSkins.select(AppSkins.find(spec.skin))
+        AppSkins.select(draft ?: AppSkins.find(spec.skin))
         HomeLayoutStore().run { if ("-big-" in spec.name) importLayout(bigCards) else reset() }
         val gallery = spec.name.startsWith("skin-controls-")
         val head = spec.name.startsWith("home-head-") || gallery
@@ -276,6 +306,22 @@ fun main(args: Array<String>) {
             Thread.sleep(100)
             SwingUtilities.invokeAndWait { scene.render((frame + 1) * 200_000_000L) }
         }
+        // 长按空白处进编辑态；长按大卡打开外观弹窗
+        val longPress = when {
+            "-edit" in spec.name -> { node: SemanticsNode -> node.config.getOrNull(SemanticsActions.OnLongClick) != null }
+            "-dialog" in spec.name -> { node: SemanticsNode -> node.config.getOrNull(SemanticsActions.OnLongClick)?.label == "设置首页头图" }
+            else -> null
+        }
+        if (longPress != null) {
+            SwingUtilities.invokeAndWait {
+                val target = requireNotNull(find(scene.semanticsOwners.first().rootSemanticsNode, longPress)) { "Long press target missing in ${spec.name}" }
+                target.config[SemanticsActions.OnLongClick].action!!.invoke()
+            }
+            repeat(20) { frame ->
+                Thread.sleep(50)
+                SwingUtilities.invokeAndWait { scene.render(1_600_000_000L + (frame + 1) * 19_000_000L) }
+            }
+        }
         SwingUtilities.invokeAndWait {
             val png = requireNotNull(scene.render(2_000_000_000L).encodeToData()).bytes
             File(output, spec.name).writeBytes(png)
@@ -317,7 +363,7 @@ fun main(args: Array<String>) {
             SwingUtilities.invokeAndWait {
                 val root = scene.semanticsOwners.first().rootSemanticsNode
                 val hero = requireNotNull(find(root) {
-                    it.config.getOrNull(SemanticsActions.OnLongClick)?.label == "设置卡片外观"
+                    it.config.getOrNull(SemanticsActions.OnLongClick)?.label == "设置首页头图"
                 }) { "Hero appearance long press missing" }
                 hero.config.getOrNull(SemanticsActions.OnLongClick)!!.action!!.invoke()
                 check(opened == AppRoute.CampusCard) { "Long press must not navigate" }
@@ -328,7 +374,7 @@ fun main(args: Array<String>) {
             }
             SwingUtilities.invokeAndWait {
                 check(scene.semanticsOwners.any { owner -> find(owner.rootSemanticsNode) { node ->
-                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "首页卡片外观" }
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "首页头图" }
                 } != null }) { "Appearance dialog did not open" }
                 File(output, spec.name.replace("home-", "hero-settings-")).writeBytes(
                     requireNotNull(scene.render(4_000_000_000L).encodeToData()).bytes,

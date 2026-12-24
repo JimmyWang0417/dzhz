@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.bulletin
 
+import com.xjtu.toolbox.ui.components.LoadingState
+import com.xjtu.toolbox.ui.components.ErrorState
+import com.xjtu.toolbox.ui.components.EmptyState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -135,15 +138,17 @@ internal fun BulletinHistoryScreen(source: BulletinHistorySource, onBack: () -> 
         Column(Modifier.fillMaxSize().verticalScroll(rememberReportedScrollState(scroll))) {
             Spacer(Modifier.height(page.top))
             when {
+                notices.isEmpty() && loading -> LoadingState("正在更新通知…")
+                notices.isEmpty() && failed -> ErrorState("通知没更新成功，检查网络后重试", onRetry = { attempt++ })
+                notices.isEmpty() -> EmptyState("暂无可回看的通知")
                 loading -> SmallTitle("正在更新通知…")
                 failed -> CouiSettingsCard {
                     ArrowPreference(
                         title = "更新失败，点击重试",
-                        summary = if (notices.isEmpty()) "暂无本地通知" else "当前显示本地缓存",
+                        summary = "当前显示本地缓存",
                         onClick = { attempt++ },
                     )
                 }
-                notices.isEmpty() -> SmallTitle("暂无可回看的通知")
                 else -> SmallTitle("本机收到的站内公告，含历史版本和已关闭的通知")
             }
             if (notices.isNotEmpty()) CouiSettingsCard {

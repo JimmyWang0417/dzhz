@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit
  */
 class GatewayRecoveryJvmTest {
 
-    // SessionManager and XJTULogin can initialize the process-wide client before site fixtures run.
+    // SessionManager 与 XJTULogin 可能在夹具启动前初始化进程级客户端。
     init { com.xjtu.toolbox.FakeCampusProxy.installFakeUpstreams() }
 
     private class AlwaysFailSite : SiteSession("gateway-test", "网关测试站") {

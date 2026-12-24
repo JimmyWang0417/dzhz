@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 图标下方的色带，颜色与首页角标一致；可见区是中间 72dp，色带从 71 铺到底 -->
+    <path
+        android:fillColor="#7C3AED"
+        android:pathData="M0,71H108V108H0Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M43.1,73.5H45.7A4,4.5 0 0 1 45.7,82.5H43.1ZM45.1,75.4V80.6H45.5A2.2,2.6 0 0 0 45.5,75.4ZM50.9,73.5H56.3V75.4H52.9V77.1H55.9V78.9H52.9V80.6H56.3V82.5H50.9ZM57.5,73.5H59.7L61.2,79.7L62.7,73.5H64.9L62.3,82.5H60.1Z" />
+</vector>

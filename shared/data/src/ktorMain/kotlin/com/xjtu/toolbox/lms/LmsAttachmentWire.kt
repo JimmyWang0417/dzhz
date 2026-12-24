@@ -6,6 +6,8 @@ import com.xjtu.toolbox.auth.CasResponse
 import com.xjtu.toolbox.auth.CasLoginPages
 import com.xjtu.toolbox.auth.casAtSite
 import com.xjtu.toolbox.auth.casBytes
+import com.xjtu.toolbox.auth.casHeader
+import com.xjtu.toolbox.auth.casUrl
 import com.xjtu.toolbox.media.copyDownloadChunks
 import com.xjtu.toolbox.media.downloadTimeout
 import com.xjtu.toolbox.media.readDownloadBlock

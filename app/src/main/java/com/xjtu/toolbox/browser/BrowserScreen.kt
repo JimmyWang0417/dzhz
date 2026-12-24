@@ -329,16 +329,13 @@ fun BrowserScreen(
         var preparationStarted = false
         try {
             // Native sessions and campus entries must not mix credentials with an unconfirmed profile.
+            var needsUnconfirmedWarning = false
             if (demoProfile) {
                 check(androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)) {
                     "当前系统 WebView 不支持独立网页会话，请更新后重试。"
                 }
             } else if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = requireConfirmedStorage)) {
-                storageWarning = if (requireConfirmedStorage) {
-                    "当前系统 WebView 无法确认本地存储已清空，如遇登录状态异常请重新进入。（点击关闭）"
-                } else {
-                    "网页存储清理未确认，当前网页可能保留旧登录状态。（点击关闭）"
-                }
+                needsUnconfirmedWarning = true
             }
             check(epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch) { "账号已切换，请重新打开网页。" }
             if (policy != null) {
@@ -346,6 +343,16 @@ fun BrowserScreen(
                 policy.prepare()
             }
             check(policy?.active?.invoke() != false) { "账号已切换，请重新打开网页。" }
+            if (needsUnconfirmedWarning) {
+                val hasMultipleAccounts = runCatching {
+                    com.xjtu.toolbox.account.AccountStore().list().size > 1
+                }.getOrDefault(false)
+                storageWarning = WebViewAccountStorage.unconfirmedWarning(
+                    context = context,
+                    requireConfirmed = requireConfirmedStorage,
+                    hasMultipleAccounts = hasMultipleAccounts,
+                )
+            }
             storageReady = true
             // Hold the lease even if the WebView has not entered composition yet.
             if (policy != null) kotlinx.coroutines.awaitCancellation()
@@ -940,7 +947,14 @@ fun BrowserScreen(
                                 return false
                             }
                             // 自定义 scheme 交给系统；真要把回退页加载进主页面时才作废等补新的那次导航
-                            openExternalScheme(context, url, view) { cancelPendingCampusOpen() }
+                            openExternalScheme(
+                                context, url, view,
+                                userGesture = request.hasGesture(),
+                                allowedOrigins = allowedOrigins,
+                                allowSubdomains = allowSubdomains,
+                            ) {
+                                cancelPendingCampusOpen()
+                            }
                             return true
                         }
                     }
@@ -1002,7 +1016,12 @@ fun BrowserScreen(
                                                 parent.loadUrl(u)
                                             }
                                         // loadUrl 不经过 shouldOverrideUrlLoading，自定义 scheme 在这里直接交给系统
-                                        else -> openExternalScheme(context, u, parent) { cancelPendingCampusOpen() }
+                                        else -> openExternalScheme(
+                                            context, u, parent,
+                                            userGesture = isUserGesture || req.hasGesture(),
+                                            allowedOrigins = allowedOrigins,
+                                            allowSubdomains = allowSubdomains,
+                                        ) { cancelPendingCampusOpen() }
                                     }
                                     tmp.destroy()
                                     return true
@@ -1097,24 +1116,6 @@ fun BrowserScreen(
                 .consumeWindowInsets(padding)
                 .imePadding()
             )
-            storageWarning?.let { message ->
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(padding)
-                        .padding(12.dp)
-                        .clickable { storageWarning = null },
-                    shape = RoundedCornerShape(14.dp),
-                    color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
-                ) {
-                    Text(
-                        text = message,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
-                }
-            }
             // 主框架加载失败的错误页（#1056）：盖在 WebView 上，WebView 本身保留着。
             // 「重试」后错误页先不撤（retrying = true，按钮转成加载圈），等新页面真的开始加载（onPageStarted）或再次失败
             // 才由回调收尾——不让 WebView 在重载期间露出自己的空白页 / 原生错误页再被中文错误页盖回去（#1056 审查）。
@@ -1153,12 +1154,32 @@ fun BrowserScreen(
                     )
                 }
             }
+            // 渲染在 loadError 之上，避免首载失败时遮住单次跨账号存储清理提示
+            storageWarning?.let { message ->
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(padding)
+                        .padding(12.dp)
+                        .clickable { storageWarning = null },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
+                ) {
+                    Text(
+                        text = message,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+            }
         }
         top.yukonga.miuix.kmp.overlay.OverlayDialog(show = confirmLeave != null, title = "确认离开？", summary = policy?.leaveMessage,
             onDismissRequest = { confirmLeave = null }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 top.yukonga.miuix.kmp.basic.TextButton("留在页面", { confirmLeave = null }, modifier = Modifier.fillMaxWidth())
-                top.yukonga.miuix.kmp.basic.TextButton("仍要离开", { val leave = confirmLeave; confirmLeave = null; leave?.invoke() }, modifier = Modifier.fillMaxWidth())
+                top.yukonga.miuix.kmp.basic.TextButton("仍要离开", { val leave = confirmLeave; confirmLeave = null; leave?.invoke() }, modifier = Modifier.fillMaxWidth(),
+                    colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors())
             }
         }
     }
@@ -1331,26 +1352,57 @@ private fun openExternalScheme(
     context: android.content.Context,
     url: String,
     web: WebView?,
+    userGesture: Boolean,
+    allowedOrigins: List<String> = emptyList(),
+    allowSubdomains: Boolean = false,
     /** 真要把回退地址加载进主页面之前调（用于作废等补新的那次导航）：拉起外部 App 成功时不调。 */
     onLoadFallback: () -> Unit = {},
 ) {
+    dispatchExternalScheme(
+        url = url,
+        userGesture = userGesture,
+        startActivity = { context.startActivity(it) },
+        loadFallback = web?.let { target ->
+            { fallback ->
+                // 回退页要占用主页面：先作废等补新的那次校内导航，否则它跑完会把回退页盖掉
+                onLoadFallback()
+                target.loadUrl(fallback)
+            }
+        },
+        isFallbackAllowed = { isOriginAllowed(it, allowedOrigins, allowSubdomains) },
+        onNoApp = { com.xjtu.toolbox.platform.showBriefMessage("没有可以打开这个链接的应用") },
+    )
+}
+
+internal fun dispatchExternalScheme(
+    url: String,
+    userGesture: Boolean,
+    startActivity: (Intent) -> Unit,
+    loadFallback: ((String) -> Unit)? = null,
+    isFallbackAllowed: (String) -> Boolean = { true },
+    onNoApp: () -> Unit = {},
+) {
     val intent = runCatching {
-        if (url.startsWith("intent:", ignoreCase = true)) android.content.Intent.parseUri(url, android.content.Intent.URI_INTENT_SCHEME)
-        else android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))
+        if (url.startsWith("intent:", ignoreCase = true)) {
+            Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+        } else {
+            Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        }
     }.getOrNull() ?: return
-    intent.addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+    intent.addCategory(Intent.CATEGORY_BROWSABLE)
     intent.component = null
     intent.selector = null
     try {
-        context.startActivity(intent)
+        startActivity(intent)
     } catch (_: android.content.ActivityNotFoundException) {
         val fallback = intent.getStringExtra("browser_fallback_url")
-        if (web != null && fallback != null && (fallback.startsWith("https://") || fallback.startsWith("http://"))) {
-            // 回退页要占用主页面：先作废等补新的那次校内导航，否则它跑完会把回退页盖掉
-            onLoadFallback()
-            web.loadUrl(fallback)
-        } else {
-            com.xjtu.toolbox.platform.showBriefMessage("没有可以打开这个链接的应用")
+        if (loadFallback != null && fallback != null &&
+            (fallback.startsWith("https://", ignoreCase = true) || fallback.startsWith("http://", ignoreCase = true)) &&
+            isFallbackAllowed(fallback)
+        ) {
+            loadFallback(fallback)
+        } else if (userGesture) {
+            onNoApp()
         }
     } catch (_: Exception) {
     }
@@ -1465,15 +1517,6 @@ internal fun browserRequiresConfirmedStorage(
         }
     }
 
-/**
- * 打开的是「网站导航」（xjtu-links.com，第三方整理的西交常用网站目录）这一页（#1020）。
- * 页里点开的多是校内服务，进页前要先把统一认证的登录态补新，点开时注进 WebView 的 TGC 才是活的。
- */
-internal fun isXjtuLinksNavigation(url: String): Boolean {
-    val host = hostOf(url) ?: return false
-    return host == "xjtu-links.com" || host == "www.xjtu-links.com"
-}
-
 /** 点开后可能要靠统一认证的 TGC 免密进入的校内地址：`xjtu.edu.cn` 及其子域（含 WebVPN 网关地址）。 */
 internal fun isCampusWebTarget(url: String): Boolean {
     val host = hostOf(url) ?: return false
@@ -1516,9 +1559,13 @@ internal fun browserActionUrl(url: String): String {
         (!parsed.encodedPath.startsWith("/bdlp_h5_fitness_test/") && !parsed.encodedPath.startsWith("/v3/index.php/"))) {
         return shareable
     }
+    val secrets = setOf("timestamp", "nonce", "uid", "card_id", "login_type", "school_id", "student_num", "user_type", "token", "sign")
     val builder = parsed.newBuilder()
-    listOf("timestamp", "nonce", "uid", "card_id", "login_type", "school_id", "student_num", "user_type", "token", "sign")
-        .forEach { key -> builder.removeAllQueryParameters(key) }
+    secrets.forEach { key -> builder.removeAllQueryParameters(key) }
+    val fragment = parsed.encodedFragment
+    if (fragment != null && '?' in fragment) {
+        builder.encodedFragment(fragment.substringBefore('?'))
+    }
     return builder.build().toString()
 }
 

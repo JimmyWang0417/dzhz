@@ -168,7 +168,7 @@ object AppServices {
         AppService(AppRoute.Tips, "小贴士", "冷门功能与常见问题", ServiceCategory.TOOL, listOf("tips", "技巧", "常见问题", "帮助", "新手", "彩蛋"), showOnHome = false),
     )
 
-    /** Default long-press order. Dynamic launchers may override this with the user's selection. */
+    /** 默认长按快捷方式顺序；动态启动器可按用户选择覆盖。 */
     val launcherDefaults: List<AppService> by lazy {
         listOf(AppRoute.PaymentCode, AppRoute.Agent, AppRoute.Schedule, AppRoute.CampusCard)
             .map { route -> all.single { it.route == route } }

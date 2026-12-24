@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.core.net.TermStartData
+import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.arr
 import com.xjtu.toolbox.util.obj
 import com.xjtu.toolbox.util.requireArr
@@ -84,13 +85,17 @@ object JwxtScheduleParser {
         return TermStartData(term = term, startDate = date, totalWeeks = totalWeeks)
     }
 
-    // 仅有课程名的未排课行没有上课周，保留 APK 的默认值。有上课周时不能虚构第 1 节。
-    fun scheduleRows(root: JsonObject): List<JwxtRow> = rows(root, "xskcb").map { row ->
+    // 仅有课程名的未排课行没有上课周，保留默认值 1。有上课周但缺星期或节次时跳过该行并告警，避免拖垮整张课表。
+    fun scheduleRows(root: JsonObject): List<JwxtRow> = rows(root, "xskcb").mapNotNull { row ->
         val weekBits = row["SKZC"].safeString()
-        fun sectionField(key: String): Int {
-            val n = row[key].safeInt(if ('1' in weekBits) 0 else 1)
-            check('1' !in weekBits || n > 0) { "课表缺少有效的 $key" }
-            return n
+        val hasWeeks = '1' in weekBits
+        val fallback = if (hasWeeks) 0 else 1
+        val dayOfWeek = row["SKXQ"].safeInt(fallback)
+        val startSection = row["KSJC"].safeInt(fallback)
+        val endSection = row["JSJC"].safeInt(fallback)
+        if (hasWeeks && (dayOfWeek <= 0 || startSection <= 0 || endSection <= 0)) {
+            Log.w("JwxtScheduleParser", "跳过缺少有效星期或节次的课表行：${row["KCH"].safeString()}")
+            return@mapNotNull null
         }
         val courseType = row["KCXZMC"].safeString().ifEmpty {
             row["KCXZDM_DISPLAY"].safeString().ifEmpty { row["KCFLMC"].safeString() }
@@ -102,9 +107,9 @@ object JwxtScheduleParser {
                 teacher = row["SKJS"].safeString(),
                 location = row["JASMC"].safeString(),
                 weekBits = weekBits,
-                dayOfWeek = sectionField("SKXQ"),
-                startSection = sectionField("KSJC"),
-                endSection = sectionField("JSJC"),
+                dayOfWeek = dayOfWeek,
+                startSection = startSection,
+                endSection = endSection,
                 courseCode = row["KCH"].safeString(),
                 courseType = courseType,
             ),

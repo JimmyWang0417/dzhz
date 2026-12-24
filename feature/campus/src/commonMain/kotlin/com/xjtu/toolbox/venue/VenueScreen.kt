@@ -118,7 +118,7 @@ fun VenueScreen(
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
             if (selectedTab == 1) {
                 filter("页面", "我的订单")
-                section("订单", vm.orders, max = 20) {
+                section("订单", vm.orders.orEmpty(), max = 20) {
                     val first = it.details.firstOrNull()
                     "${it.venueName.ifBlank { "场馆订单" }}｜${first?.date.orEmpty()} ${first?.timeSlot.orEmpty()}｜${it.statusText}｜${it.price} 元"
                 }
@@ -193,7 +193,7 @@ fun VenueScreen(
                             DateSelector(
                                 selectedDate = vm.selectedDate,
                                 onDateChange = vm::selectDate,
-                                advanceDay = venue.advanceDay,
+                                bookableDays = venue.bookableDays,
                             )
                         }
                     }
@@ -347,11 +347,7 @@ fun VenueScreen(
                         vm.bookingInProgress || vm.bookingSubmitted -> LoadingState("正在预订…")
                         vm.captchaLoading -> LoadingState("加载验证码…")
                         vm.captchaError != null -> {
-                            Text(vm.captchaError!!, color = MiuixTheme.colorScheme.error)
-                            Spacer(Modifier.height(12.dp))
-                            Button(onClick = vm::startBooking, colors = ButtonDefaults.buttonColorsPrimary()) {
-                                Text("重试", color = MiuixTheme.colorScheme.onPrimary)
-                            }
+                            ErrorState(vm.captchaError.orEmpty(), onRetry = vm::startBooking, compact = true)
                         }
                         vm.captchaData != null -> {
                             val captcha = vm.captchaData!!
@@ -813,7 +809,7 @@ private fun SlotSelectionContent(
         when {
             isLoading -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { LoadingState(message = "加载可用时段…", modifier = Modifier.fillMaxSize()) }
             error != null && availableSlots.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { ErrorState(message = error, onRetry = onRetry, modifier = Modifier.fillMaxSize()) }
-            availableSlots.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { EmptyState(title = "该日期暂无可预订时段", subtitle = "换个日期看看", modifier = Modifier.fillMaxSize()) }
+            availableSlots.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { EmptyState(title = "这天没有可预订的时段", subtitle = "没到开放时间、当天不开放时也会这样，可以换个日期，或晚点再看", modifier = Modifier.fillMaxSize()) }
             else -> {
                 // 按时段分组（同一时段可能有多个场地）
                 val slotsByTime = remember(availableSlots) {
@@ -888,14 +884,13 @@ private fun SlotSelectionContent(
 private fun DateSelector(
     selectedDate: LocalDate,
     onDateChange: (LocalDate) -> Unit,
-    // 可提前几天由场馆自己给（productData 的 advanceday），不同场馆并不一样
-    advanceDay: Int = 7,
+    // 含今天的总天数，不同场馆并不一样
+    bookableDays: Int,
 ) {
     val today = remember { todayOnCampus() }
-    val span = advanceDay.coerceIn(1, 14)
-    val dates = remember(span) { (0 until span).map { today.plus(it, DateTimeUnit.DAY) } }
-    val dayNames = remember(span) {
-        (0 until span).map { offset ->
+    val dates = remember(bookableDays) { (0 until bookableDays).map { today.plus(it, DateTimeUnit.DAY) } }
+    val dayNames = remember(bookableDays) {
+        (0 until bookableDays).map { offset ->
             when (offset) {
                 0 -> "今天"
                 1 -> "明天"

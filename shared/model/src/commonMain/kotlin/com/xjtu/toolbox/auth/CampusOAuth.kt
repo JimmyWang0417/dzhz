@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.auth
 
-/** 校方开放平台有两种入口，调用方只能使用自己的登录链允许的路径。 */
+/** 校方开放平台有两种授权入口，各登录链仅允许访问自身白名单对应的路径。 */
 object CampusOAuth {
     const val HOST = "org.xjtu.edu.cn"
     const val ROOT = "/openplatform/"

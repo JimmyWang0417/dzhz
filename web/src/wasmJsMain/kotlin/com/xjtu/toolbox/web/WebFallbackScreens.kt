@@ -34,7 +34,6 @@ import com.xjtu.toolbox.ui.components.TextLink
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -53,7 +52,7 @@ internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit, onOpenSet
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (!failed) CircularProgressIndicator(size = 32.dp)
+            if (!failed) com.xjtu.toolbox.ui.components.ThemedLoader()
             Text(
                 if (failed) "连不上服务器" else "正在连接服务器…",
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },

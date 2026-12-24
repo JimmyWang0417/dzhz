@@ -1,16 +1,35 @@
-// :shared:data —— 取数与会话（okhttp + jsoup，含 WebVPN 与各站登录态），只有 JVM / Android 变体，不含 Compose。
+// :shared:data —— 取数与会话（JVM / Android 保持 OkHttp + jsoup；iOS 走 Ktor + 原生加密/钥匙串占位）。
 plugins {
-    // ⚠️ 只能有 jvm + android 两个目标：OkHttp / jsoup 没有 wasm 变体。
-    id("toolbox.kmp.jvm-android")
+    id("toolbox.kmp.mobile-jvm")
 }
 
 kotlin {
     sourceSets {
+        // 手动声明 dependsOn 后默认层级模板不再套用，因此各源集父子关系需显式连接（与 :shared:designsystem 一致）。
+        val jvmAndAndroidMain = create("jvmAndAndroidMain") { dependsOn(commonMain.get()) }
+        androidMain.get().dependsOn(jvmAndAndroidMain)
+        jvmMain.get().dependsOn(jvmAndAndroidMain)
+        if ((findProperty("toolbox.ios") as? String)?.trim()?.lowercase() != "false") {
+            val ktorMain = create("ktorMain") { dependsOn(commonMain.get()) }
+            val iosMain = create("iosMain") { dependsOn(ktorMain) }
+            getByName("iosArm64Main").dependsOn(iosMain)
+            getByName("iosSimulatorArm64Main").dependsOn(iosMain)
+            ktorMain.dependencies {
+                implementation(libs.ktor.client.core)
+                implementation(libs.ktor.client.content.negotiation)
+                implementation(libs.ktor.serialization.kotlinx.json)
+            }
+            iosMain.dependencies {
+                implementation(libs.ktor.client.darwin)
+            }
+        }
         commonMain.dependencies {
             api(project(":shared:model"))
             api(project(":shared:navigation"))
             api(project(":shared:network"))
-            // api：okhttp 与 jsoup 的类型出现在公开签名里。
+        }
+        jvmAndAndroidMain.dependencies {
+            // api：okhttp 与 jsoup 的类型出现在 JVM/Android 公开签名里。
             api(libs.okhttp)
             api(libs.jsoup)
             // BrotliInterceptor（校园网某些接口只发 br）。

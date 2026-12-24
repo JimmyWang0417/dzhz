@@ -79,92 +79,104 @@ internal class HolidayCalendar(private val get: suspend (String) -> String?) : H
             // 缓存过期或缺下一年才联网；联网失败下面会退回这份缓存
             if (cached.isNotEmpty() && isFresh(cached, ageMs(cache))) return@withContext cached
         }
+        val holidays = fetchRemoteHolidays()
+        com.xjtu.toolbox.auth.checkSessionGuard()
+        if (holidays.isNotEmpty()) {
+            storeHolidays(cache, holidays)
+            return@withContext holidays
+        }
+        fallbackCachedHolidays(cache)
+    }
+
+    private suspend fun fetchRemoteHolidays(): Map<LocalDate, String> {
         val holidays = mutableMapOf<LocalDate, String>()
-
         try {
-            com.xjtu.toolbox.auth.checkSessionGuard()
-            // 尝试主接口：china-holiday-calender
-            val jsonStr = checkNotNull(get("https://www.shuyz.com/githubfiles/china-holiday-calender/master/holidayAPI.json"))
-            val root = jsonStr.safeParseJsonObject()
-            val years = root.requireObj("Years")
-
-            years.keys.forEach { yearStr ->
-                val yearArray = years.requireArr(yearStr)
-                yearArray.forEach { ev ->
-                    val obj = ev.jsonObject
-                    val name = obj.get("Name").stringValue
-                    val startStr = obj.get("StartDate").stringValue
-                    val endStr = obj.get("EndDate").stringValue
-                    val startDate = LocalDate.parse(startStr)
-                    val endDate = LocalDate.parse(endStr)
-
-                    var curr = startDate
-                    while (curr <= endDate) {
-                        holidays[curr] = name
-                        curr = curr.plus(1, DateTimeUnit.DAY)
-                    }
-                }
-            }
+            fetchPrimaryHolidays(holidays)
             Log.d(TAG, "Fetched holidays from primary API: ${holidays.size} days")
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             Log.w(TAG, "Primary holiday API failed, trying fallback...", e)
-            try {
-                // 后备接口：holiday-cn
-                val currentYear = todayOnCampus().year
-                val yearsToFetch = listOf(currentYear, currentYear + 1)
-
-                for (y in yearsToFetch) {
-                    try {
-                        com.xjtu.toolbox.auth.checkSessionGuard()
-                        val jsonStr = get("https://cdn.jsdelivr.net/gh/NateScarlet/holiday-cn@master/$y.json") ?: continue
-                        val root = jsonStr.safeParseJsonObject()
-                        val days = root.requireArr("days")
-                        days.forEach { dayItem ->
-                            val dObj = dayItem.jsonObject
-                            if (dObj.get("isOffDay").booleanValue) {
-                                val dateStr = dObj.get("date").stringValue
-                                val nameObj = dObj.get("name")
-                                val name = if (nameObj != null && !nameObj.isNull) nameObj.stringValue else "节假日"
-                                holidays[LocalDate.parse(dateStr)] = name
-                            }
-                        }
-                    } catch (innerE: Exception) {
-                        if (innerE is kotlinx.coroutines.CancellationException) throw innerE
-                        Log.e(TAG, "Fallback API failed for year $y", innerE)
-                    }
-                }
-                Log.d(TAG, "Fetched holidays from fallback API: ${holidays.size} days")
-            } catch (e2: Exception) {
-                if (e2 is kotlinx.coroutines.CancellationException) throw e2
-                Log.e(TAG, "Both holiday APIs failed", e2)
-            }
+            fetchFallbackHolidays(holidays)
         }
+        return holidays
+    }
 
+    private suspend fun fetchPrimaryHolidays(holidays: MutableMap<LocalDate, String>) {
         com.xjtu.toolbox.auth.checkSessionGuard()
-        if (holidays.isNotEmpty()) {
-            cachedHolidays = holidays
-            cachedAtMs = Clock.System.now().toEpochMilliseconds()
-            cache?.writeJson(CACHE_KEY, serializeHolidays(holidays))
-            return@withContext holidays
+        // 尝试主接口：china-holiday-calender
+        val jsonStr = checkNotNull(get("https://www.shuyz.com/githubfiles/china-holiday-calender/master/holidayAPI.json"))
+        val years = jsonStr.safeParseJsonObject().requireObj("Years")
+        years.keys.forEach { yearStr ->
+            years.requireArr(yearStr).forEach { ev -> recordHolidayRange(ev.jsonObject, holidays) }
         }
+    }
 
+    private fun recordHolidayRange(obj: JsonObject, holidays: MutableMap<LocalDate, String>) {
+        val name = obj.get("Name").stringValue
+        var curr = LocalDate.parse(obj.get("StartDate").stringValue)
+        val endDate = LocalDate.parse(obj.get("EndDate").stringValue)
+        while (curr <= endDate) {
+            holidays[curr] = name
+            curr = curr.plus(1, DateTimeUnit.DAY)
+        }
+    }
+
+    private suspend fun fetchFallbackHolidays(holidays: MutableMap<LocalDate, String>) {
+        try {
+            // 后备接口：holiday-cn
+            val currentYear = todayOnCampus().year
+            for (y in listOf(currentYear, currentYear + 1)) {
+                fetchFallbackYear(y, holidays)
+            }
+            Log.d(TAG, "Fetched holidays from fallback API: ${holidays.size} days")
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.e(TAG, "Both holiday APIs failed", e)
+        }
+    }
+
+    private suspend fun fetchFallbackYear(year: Int, holidays: MutableMap<LocalDate, String>) {
+        try {
+            com.xjtu.toolbox.auth.checkSessionGuard()
+            val jsonStr = get("https://cdn.jsdelivr.net/gh/NateScarlet/holiday-cn@master/$year.json") ?: return
+            val days = jsonStr.safeParseJsonObject().requireArr("days")
+            days.forEach { dayItem -> recordFallbackDay(dayItem.jsonObject, holidays) }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.e(TAG, "Fallback API failed for year $year", e)
+        }
+    }
+
+    private fun recordFallbackDay(dObj: JsonObject, holidays: MutableMap<LocalDate, String>) {
+        if (!dObj.get("isOffDay").booleanValue) return
+        val nameObj = dObj.get("name")
+        val name = if (nameObj != null && !nameObj.isNull) nameObj.stringValue else "节假日"
+        holidays[LocalDate.parse(dObj.get("date").stringValue)] = name
+    }
+
+    private fun storeHolidays(cache: ScheduleCacheStore?, holidays: Map<LocalDate, String>) {
+        cachedHolidays = holidays
+        cachedAtMs = Clock.System.now().toEpochMilliseconds()
+        cache?.writeJson(CACHE_KEY, serializeHolidays(holidays))
+    }
+
+    private fun fallbackCachedHolidays(cache: ScheduleCacheStore?): Map<LocalDate, String> {
         // 取不到（断网、两个源都挂）：退回旧缓存，一小时内不再重试，免得每次进页都卡一下网络
         val retryLater = Clock.System.now().toEpochMilliseconds() - FRESH_MS + RETRY_AFTER_FAILURE_MS
         cachedHolidays?.let {
             cachedAtMs = retryLater
             Log.d(TAG, "Using in-memory holiday cache after refresh failure: ${it.size} days")
-            return@withContext it
+            return it
         }
         cache?.readJson(CACHE_KEY, Long.MAX_VALUE)?.let { cachedJson ->
             parseCachedHolidays(cachedJson)?.let { cached ->
                 cachedHolidays = cached
                 cachedAtMs = retryLater
                 Log.d(TAG, "Using disk holiday cache after refresh failure: ${cached.size} days")
-                return@withContext cached
+                return cached
             }
         }
-        return@withContext emptyMap()
+        return emptyMap()
     }
 
     private fun parseCachedHolidays(json: String): Map<LocalDate, String>? {

@@ -72,6 +72,9 @@ include(":desktop")
 
 include(":server")
 
+// iOS 壳：导出给 Xcode 的 framework（Xcode 工程在 iosApp/）。
+include(":ios")
+
 // ── 模块拆分：共享层（:shared:*）与功能模块（:feature:*）。:core / :data 只剩壳与残留（依赖方向见 CONTRIBUTING.md §4）──
 include(":shared:model")
 include(":shared:navigation")

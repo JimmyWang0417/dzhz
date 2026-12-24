@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.jwapp
 
+import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.input.cardShowsIndication
 import com.xjtu.toolbox.ui.input.appSinkFeedback
 import com.xjtu.toolbox.ui.input.appPressFeedbackType
@@ -58,9 +59,6 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.SelectAll
-import top.yukonga.miuix.kmp.basic.SnackbarDuration
-import com.xjtu.toolbox.ui.components.AppSnackbarHost
-import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -114,11 +112,8 @@ fun JwappScoreScreen(
     // serve 形态没有那一条端点 ⇒ 卡片点了不展开 —— 展开的是一个拿不到数据的格子，只会画出
     // 「无法加载详细成绩」那句假话（缺口写在各端自己的页顶说明里）。
     val canExpandDetail = source?.canFetchScoreDetail == true
-    val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(vm) {
-        vm.messages.collect {
-            snackbarHostState.showSnackbar(it.text, duration = if (it.long) SnackbarDuration.Long else SnackbarDuration.Short)
-        }
+        vm.messages.collect { showBriefMessage(it.text) }
     }
     val allTermScores = vm.allTermScores
     val termList = vm.termList
@@ -256,7 +251,6 @@ fun JwappScoreScreen(
             },
         scrollBehavior = scrollBehavior,
         // 算 GPA / 复制的提示都靠它弹出来
-        snackbarHost = { AppSnackbarHost(snackbarHostState) },
         actions = {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -444,9 +438,7 @@ fun JwappScoreScreen(
 
                     if (filteredScores.isEmpty()) {
                         fullLineItem {
-                            Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
-                                Text("暂无成绩数据", style = MiuixTheme.textStyles.body1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                            }
+                            com.xjtu.toolbox.ui.components.EmptyState("暂无成绩数据")
                         }
                     } else {
                         // 一个学期一块面板：学期名、门数、学分、学期 GPA 在面板上沿，一门门课在面板里用细线分开。

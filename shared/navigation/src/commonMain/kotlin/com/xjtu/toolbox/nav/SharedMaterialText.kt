@@ -2,12 +2,12 @@ package com.xjtu.toolbox.nav
 
 import kotlinx.serialization.json.Json
 
-/** System share records are draft content, even when one happens to be a deep link. */
+/** 系统分享记录一律视作草稿内容，即使某条恰为深链。 */
 object SharedMaterialText {
     const val MAX_CHARS = 30_000
     private val bareUrl = Regex("""https?://\S+""")
 
-    /** A subject is useful for a bare link, but usually repeats the first line of shared messages. */
+    /** 主题对纯链接有帮助，但在分享文本中通常与首行重复。 */
     fun normalize(texts: List<String>, uris: List<String> = emptyList(), subject: String? = null): String {
         val body = (texts + uris.filter { it.startsWith("https://") || it.startsWith("http://") })
             .map { it.trim() }.filter { it.isNotBlank() }.distinct()
@@ -21,9 +21,9 @@ object SharedMaterialText {
         return text.substring(0, end)
     }
 
-    /** Preserve record boundaries across the string bridge. A single record may itself span lines. */
+    /** 在字符串桥接时保留记录边界；单条记录本身可跨多行。 */
     fun fromRecordsJson(value: String): String? {
-        // The transport budget includes JSON escaping, unlike the final text limit.
+        // 与最终文本长度上限不同，传输预算包含 JSON 转义字符。
         if (value.length !in 2..262_144) return null
         val records = try {
             Json.decodeFromString<List<String>>(value)

@@ -3,10 +3,10 @@ package com.xjtu.toolbox.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 
 /**
  * 「交小西」形象头像（设置 → 致谢页那一栏），调用方给尺寸，内部裁成圆形。
@@ -17,7 +17,7 @@ import androidx.compose.ui.Modifier
 @Composable
 expect fun JiaoxiaoxiAvatar(modifier: Modifier = Modifier)
 
-/** Use the original missing-artwork treatment when the build omits licensed resources. */
+/** 当构建未包含授权资源时，保持与原实现一致的圆底占位样式。 */
 @Composable
 internal fun MissingAvatar(modifier: Modifier) {
     Box(modifier.clip(CircleShape).background(Color(0xFFE7D8DC)))

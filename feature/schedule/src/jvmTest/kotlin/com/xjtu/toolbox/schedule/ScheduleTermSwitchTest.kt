@@ -233,6 +233,33 @@ class ScheduleTermSwitchTest {
     }
 
     @Test
+    fun reloadingAnEmptyTermKeepsTheEmptyPageInsteadOfTheSkeleton() {
+        val response = CompletableDeferred<SourceSchedule>()
+        val source = object : TermSwitchSource() {
+            override suspend fun schedule(term: String?) = response.await()
+        }
+        withSchedule(source) { vm, cache ->
+            ScheduleCache.writeLastTerm(cache, "new")
+            ScheduleCache.writeOptimizedCourses(cache, "new", emptyList())
+            vm.bind()
+            assertTrue(vm.isLoading)
+            runCurrent()
+            assertFalse(vm.isLoading)
+
+            // 冷启动时教务登录晚一步完成，会再加载一遍
+            vm.loadInitialData()
+            assertFalse(vm.isLoading)
+            runCurrent()
+            assertFalse(vm.isLoading)
+
+            response.complete(SourceSchedule(emptyList()))
+            runCurrent()
+            assertFalse(vm.isLoading)
+            assertNull(vm.errorMessage)
+        }
+    }
+
+    @Test
     fun offlineSwitchReadsOnlyTheSelectedTermsCoursesAndStartDate() = withSchedule { vm, cache ->
         val course = CourseItem(courseName = "数学", weekBits = "1")
         val start = LocalDate(2025, 9, 1)

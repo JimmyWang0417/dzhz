@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.sports
 
 import com.xjtu.toolbox.platform.BackHandler
+import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
 import androidx.compose.animation.AnimatedContent
 import com.xjtu.toolbox.ui.components.drillTransform
 import androidx.compose.animation.EnterTransition
@@ -236,6 +237,7 @@ fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestination, onB
                         if (vm.writeReleaseCandidate != null) TextButton(
                             if (vm.unknownWrite) "恢复损坏日志" else "手动解除本地限制",
                             { releaseCandidate = vm.writeReleaseCandidate },
+                            colors = appTonalTextButtonColors(),
                             modifier = Modifier.morphSource(releaseAnchor, cornerRadius = ButtonDefaults.CornerRadius),
                         )
                     }

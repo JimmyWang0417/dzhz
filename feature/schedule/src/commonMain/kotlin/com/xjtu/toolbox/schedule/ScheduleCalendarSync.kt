@@ -236,6 +236,7 @@ internal fun ScheduleCalendarSyncDialog(sync: ScheduleCalendarSync) {
             if (renaming) TextButton(
                 text = "确认改名", enabled = !sync.busy, onClick = { sync.rename(review, alias) },
                 modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.textButtonColorsPrimary(),
             ) else if (changes.isNotEmpty()) TextButton(
                 text = if (sync.busy) "处理中…" else "确认同步",
                 enabled = !sync.busy,

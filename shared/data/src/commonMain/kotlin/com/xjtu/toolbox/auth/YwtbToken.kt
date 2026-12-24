@@ -6,7 +6,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.contentOrNull
 
-/** An optional portal header, never a substitute for authenticating the token. */
+/** 可选的门户请求头，不能替代令牌本身的鉴权校验。 */
 object YwtbToken {
     internal const val HEADER = YwtbHeaders.ID_TOKEN
     internal const val SUBJECT_HEADER = YwtbHeaders.SUBJECT

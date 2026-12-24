@@ -1,14 +1,20 @@
 package com.xjtu.toolbox.auth
 
 import io.ktor.client.HttpClient
-import io.ktor.client.request.*
+import io.ktor.client.request.prepareGet
+import io.ktor.client.request.prepareRequest
+import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsChannel
-import io.ktor.http.*
+import io.ktor.http.ContentType
+import io.ktor.http.HttpMethod
+import io.ktor.http.URLProtocol
+import io.ktor.http.Url
+import io.ktor.http.contentType
 import io.ktor.utils.io.readRemaining
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 
-/** Public requests never have access to a campus session's cookie jar. */
+/** 匿名公开请求不得访问任何校园会话的 Cookie 存储。 */
 internal suspend fun HttpClient.publicText(url: String, form: String?): String {
     require(Url(url).protocol == URLProtocol.HTTPS)
     return prepareRequest(url) {
@@ -25,7 +31,7 @@ internal suspend fun HttpClient.publicText(url: String, form: String?): String {
     }
 }
 
-/** Icons are fetched only by the anonymous, no-redirect client. */
+/** 仅通过匿名且不跟随重定向的客户端拉取校内域名图标。 */
 internal suspend fun HttpClient.campusIcon(raw: String): ByteArray? {
     val target = Url(raw)
     if (!target.isCasOrigin()) return null

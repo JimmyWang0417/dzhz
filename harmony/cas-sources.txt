@@ -3,6 +3,8 @@
 **/auth/CasGate.kt
 **/auth/CasAuthentication.kt
 **/auth/CasRequest.kt
+**/auth/CasCrypto.kt
+**/auth/CasPlatformBindings.kt
 **/auth/CasLoginPages.kt
 **/auth/JwxtLogin.kt
 **/auth/YwtbLogin.kt
@@ -134,3 +136,10 @@
 **/agent/AgentConfigStore.kt
 **/agent/SecureAgentConfig.kt
 **/agent/McpAgentTools.kt
+**/plugin/PluginCrypto.kt
+**/community/GithubPlatformBindings.kt
+**/attendance/AttendancePlatformBindings.kt
+**/bulletin/BulletinPlatformBindings.kt
+**/feedback/FeedbackPlatformBindings.kt
+**/ss/SsActivityPlatformBindings.kt
+**/judge/QmsPlatformBindings.kt

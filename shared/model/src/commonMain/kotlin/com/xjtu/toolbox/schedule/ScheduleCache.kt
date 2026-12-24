@@ -29,6 +29,7 @@ object ScheduleCache {
     private const val CURRENT_TERM_KEY = "schedule_current_term"
     private const val LAST_TERM_KEY = "schedule_last_term"
     private const val TERM_LIST_KEY = "schedule_term_list"
+    const val HOLIDAY_KEY = "holiday_dates"
 
     fun optimizedScheduleKey(termCode: String): String = "schedule_optimized_$termCode"
     fun textbookKey(termCode: String): String = "schedule_textbooks_$termCode"
@@ -40,7 +41,6 @@ object ScheduleCache {
     private fun startKey(termCode: String) = "start_date_$termCode"
     private fun weeksKey(termCode: String) = "term_weeks_$termCode"
 
-    const val HOLIDAY_KEY = "holiday_dates"
     private val fixedTimetableKeys = setOf(HOLIDAY_KEY, CURRENT_TERM_KEY, LAST_TERM_KEY, TERM_LIST_KEY, ScheduleTermStore.CACHE_KEY)
     private val termSuffix = Regex("""[0-9]{4}-[0-9]{4}-[0-9]{1,2}$""")
 

@@ -176,6 +176,16 @@ class VenueApiJvmTest {
         assertEquals("data:image/png;base64,ZmFrZS1zbGlkZXI=", captcha.sliderImage)
     }
 
+    @Test
+    fun `没到预约时间时带出学校的原因，别的话仍当没有时段`() = withSiteLogin(VenueSession()) { site, fake ->
+        val api = VenueApi(site)
+        fake.venue.closedNotice = "未到预约时间"
+        val e = assertFailsWith<VenueApi.VenueClosedException> { runBlocking { api.fetchAvailableSlots(SERVICE_ID, DATE) } }
+        assertEquals("未到预约时间", e.message)
+        fake.venue.closedNotice = "查询成功"
+        assertEquals(emptyList(), runBlocking { api.fetchAvailableSlots(EMPTY_SERVICE_ID, DATE) })
+    }
+
     /** 已占用那一路挂了（500）不该把可订那一半也带走 —— `fetchAvailableSlots` 里那句 `runCatching`。 */
     @Test
     fun `真登录之后：已占用那一路挂了，可订那一半照给`() = withSiteLogin(VenueSession()) { site, fake ->

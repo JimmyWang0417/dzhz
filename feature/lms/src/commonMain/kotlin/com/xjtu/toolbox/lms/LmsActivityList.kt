@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.TextLinkDefaults
+import com.xjtu.toolbox.ui.components.TextLink
+import com.xjtu.toolbox.ui.components.LoadingState
+import com.xjtu.toolbox.ui.components.ErrorState
+import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.input.appCombinedClickable
 import com.xjtu.toolbox.ui.components.sharedText
 import androidx.compose.ui.graphics.Shape
@@ -312,9 +317,9 @@ internal fun ActivityListPage(
             when {
                 // 两边都到了才出列表：先回来的一边单独露面，另一边再插进来，整页会跳
                 isLoading && (cache.activities[course.id] == null || cache.bulletins[course.id] == null) ->
-                    LoadingIndicator("加载课程内容…")
-                errorMsg != null && !hasContent -> ErrorRetry(errorMsg!!) { loadActivities() }
-                !hasContent -> EmptyState(Icons.Default.Inbox, "暂无活动或公告", "")
+                    LoadingState("加载课程内容…", modifier = Modifier.align(Alignment.Center))
+                errorMsg != null && !hasContent -> ErrorState(errorMsg!!, onRetry = { loadActivities() }, modifier = Modifier.align(Alignment.Center))
+                !hasContent -> EmptyState("暂无活动或公告", modifier = Modifier.align(Alignment.Center))
                 else -> {
                     // 宽屏卡片分两三列（见 AdaptiveCardGrid）；卡片自带外边距，间距给 0
                     AdaptiveCardGrid(
@@ -328,7 +333,12 @@ internal fun ActivityListPage(
                         fullLineItem(key = "hero") { CourseHero(course) }
                         errorMsg?.let { message ->
                             fullLineItem(key = "activity_retry") {
-                                TextButton(text = "$message · 重试", onClick = { loadActivities() }, modifier = Modifier.fillMaxWidth())
+                                TextLink(
+                                    text = "$message · 重试",
+                                    onClick = { loadActivities() },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentPadding = TextLinkDefaults.TouchPadding,
+                                )
                             }
                         }
                         val batch = batchState

@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
  */
 class AccountEpochAndRegisterRaceTest {
 
-    // SessionManager and XJTULogin can initialize the process-wide client before site fixtures run.
+    // SessionManager 与 XJTULogin 可能在夹具启动前初始化进程级客户端。
     init { com.xjtu.toolbox.FakeCampusProxy.installFakeUpstreams() }
 
     private class EmptySite(key: String) : SiteSession(key, "并发测试站") {

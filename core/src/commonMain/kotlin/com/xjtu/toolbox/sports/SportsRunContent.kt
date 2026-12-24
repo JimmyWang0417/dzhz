@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.sports
 
+import com.xjtu.toolbox.ui.components.TextLinkDefaults
+import com.xjtu.toolbox.ui.components.TextLink
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.*
@@ -81,15 +83,16 @@ private fun LazyListScope.sportsRunRecords(
         }
         if (groups.isEmpty()) item("run-record-empty") {
             EmptyState(if (records.items.isEmpty()) "该学期暂无乐跑记录" else "没有符合筛选的记录")
-            if (kind != null || month.isNotBlank()) TextButton("清除筛选", { onKind(null); onMonth("") },
-                modifier = Modifier.fillMaxWidth())
+            if (kind != null || month.isNotBlank()) TextLink("清除筛选", { onKind(null); onMonth("") },
+                modifier = Modifier.fillMaxWidth(), contentPadding = TextLinkDefaults.TouchPadding)
         }
         groups.forEach { (label, rows) ->
             item("run-month-$label") { RunMonthCard(label, rows) { vm.open(SportsDestination.RunRecord(it)) } }
         }
         if (records.hasMore) item("run-record-more") {
-            TextButton(if (vm.state.loadingMore) "正在加载更多…" else "加载更多记录", vm::moreRecords,
-                enabled = !vm.state.loading, modifier = Modifier.fillMaxWidth())
+            TextLink(if (vm.state.loadingMore) "正在加载更多…" else "加载更多记录", vm::moreRecords,
+                enabled = !vm.state.loading, modifier = Modifier.fillMaxWidth(),
+                contentPadding = TextLinkDefaults.TouchPadding)
         }
     }
     if (page.records == null && page.recordsError == null) item { EmptyState("暂无可用记录") }

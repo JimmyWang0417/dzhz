@@ -20,6 +20,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.bulletin.BulletinRules
+import com.xjtu.toolbox.community.authorize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
@@ -98,6 +99,11 @@ data class AppUpdateInfo(
     val versionCode: Int = 0,
     /** 清单里的备用下载地址，主地址失败时依次尝试。 */
     val mirrors: List<String> = emptyList(),
+    /**
+     * 来自哪个 PR 的测试包；0 = 不是。测试包是 GitHub Actions 的产物：[downloadUrl] 要带 GitHub 登录，
+     * 没登录时去浏览器打开 [releaseUrl]。
+     */
+    val prNumber: Int = 0,
 )
 
 /** Cloudflare R2 上的 stable.json / preview.json 结构。 */
@@ -315,11 +321,12 @@ object AppUpdater {
             response.body?.string() ?: error("服务器没有返回内容")
         }
 
-    /** 仅当远端版本比本机新时返回，给设置里「检查更新」用。 */
+    /** 仅当远端版本比本机新时返回，给设置里「检查更新」用。PR 测试包只看本 PR 的构建，不看两个参数。 */
     suspend fun check(
         channel: String,
         track: UpdateTrack = UpdateTrack.STABLE,
     ): AppUpdateInfo? {
+        PrBuild.current?.let { return PrBuild.lookup(it.number, it).update }
         val latest = fetchLatest(channel, track)
         return latest.takeIf {
             isNewerUpdate(BuildConfig.VERSION_NAME, it, track)
@@ -518,13 +525,14 @@ object AppUpdater {
             try {
                 for (url in urls) {
                     try {
-                        downloadTo(url, partial, onProgress)
+                        downloadTo(url, partial, onProgress, github = info.prNumber > 0)
                         if (partial.length() < 100_000L || partial.inputStream().use {
                                 it.read() != 0x50 || it.read() != 0x4B
                             }) {
                             error("下载内容不是有效安装包")
                         }
                         if (sha256Hex(partial) != expected) error("安装包 SHA-256 校验失败")
+                        if (info.prNumber > 0) checkPrPackage(context, partial, info)
                         lastError = null
                         break
                     } catch (e: kotlinx.coroutines.CancellationException) {
@@ -546,17 +554,32 @@ object AppUpdater {
         }
     }
 
+    /**
+     * PR 测试包只能是「岱宗盒子 PR」这个应用，写着的编号和提交也要对得上：
+     * 打包流程本身在 PR 里就能改，不能让它借这条路换掉别的应用。
+     */
+    private fun checkPrPackage(context: Context, apk: File, info: AppUpdateInfo) {
+        val archive = context.packageManager.getPackageArchiveInfo(apk.path, 0) ?: error("下载内容不是有效安装包")
+        val inside = com.xjtu.toolbox.prwatch.InstalledPr.fromVersionName(archive.versionName)
+        if (archive.packageName != PrBuild.PACKAGE || inside == null || PrBuild.label(inside.number, inside.sha) != info.version) {
+            error("这个包和 ${info.version} 对不上，没有安装")
+        }
+    }
+
     /** 边下边看协程还在不在：取消时断开连接，不在后台把整个安装包下完。 */
     private suspend fun downloadTo(
         url: String,
         partial: File,
         onProgress: (Float) -> Unit,
+        github: Boolean = false,
     ) {
-        val call = client.newCall(Request.Builder().url(url).build())
+        val request = Request.Builder().url(url).build()
+        val call = client.newCall(if (github) com.xjtu.toolbox.community.SecureGithubSession.get().authorize(request) else request)
         val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
         val cancelHook = job?.invokeOnCompletion { if (job.isCancelled) call.cancel() }
         try {
             call.execute().use { response ->
+                if (github && response.code in listOf(401, 403)) error("GitHub 没让这个账号下载，可以改去浏览器下载")
                 if (!response.isSuccessful) error("下载失败（${response.code}）")
                 val body = response.body ?: error("下载内容为空")
                 val total = body.contentLength()

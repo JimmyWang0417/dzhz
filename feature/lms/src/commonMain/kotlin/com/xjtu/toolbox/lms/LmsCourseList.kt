@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.LoadingState
+import com.xjtu.toolbox.ui.components.ErrorState
+import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.input.cardShowsIndication
 import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import com.xjtu.toolbox.ui.components.sharedText
@@ -69,7 +72,7 @@ internal fun CourseListPage(
     val authExpiry = LocalAuthExpiry.current
     val lmsRoute = LocalLmsRoute.current
     val courses = cache.courses
-    var isLoading by remember { mutableStateOf(cache.courses.isEmpty()) }
+    var isLoading by remember { mutableStateOf(!cache.coursesSynced) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     // null = 还没选过：有本学期的课就看本学期，否则看全部
     var selectedSemester by remember { mutableStateOf(cache.selectedSemester) }
@@ -157,9 +160,9 @@ internal fun CourseListPage(
                     messagesEntry?.invoke(Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         when {
-                            isLoading -> LoadingIndicator("加载课程列表…")
-                            errorMsg != null -> ErrorRetry(errorMsg!!) { loadCourses() }
-                            else -> EmptyState(Icons.Default.School, "暂无课程", "")
+                            isLoading -> LoadingState("加载课程列表…", modifier = Modifier.align(Alignment.Center))
+                            errorMsg != null -> ErrorState(errorMsg!!, onRetry = { loadCourses() }, modifier = Modifier.align(Alignment.Center))
+                            else -> EmptyState("暂无课程", icon = Icons.Default.School, modifier = Modifier.align(Alignment.Center))
                         }
                     }
                 }

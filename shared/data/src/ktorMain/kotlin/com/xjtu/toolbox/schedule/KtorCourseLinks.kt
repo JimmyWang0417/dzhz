@@ -21,7 +21,7 @@ internal fun KtorAccounts.courseLinks(
         override suspend fun attendanceMarks(
             termCode: String, finishedTerms: Collection<String>, userInitiated: Boolean,
         ) = withContext(Dispatchers.IO) {
-            cache.attendance(accountType == AccountType.POSTGRADUATE, termCode, termCode in finishedTerms, true) {
+            cache.attendance(accountType == AccountType.POSTGRADUATE, termCode, termCode in finishedTerms, { true }) {
                 if (!canRefreshSilently(epoch, id)) null
                 else AppAttendanceSource(AttendanceSite(this@courseLinks, epoch, interactive = false))
             }

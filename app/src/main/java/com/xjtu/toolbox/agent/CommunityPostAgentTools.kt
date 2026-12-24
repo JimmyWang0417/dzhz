@@ -20,7 +20,7 @@ object CommunityPostAgentTools : AgentTools {
         if (name != AgentPostCard.TOOL) return ToolReply.notFound("tool", name)
         val post = AgentPostCard.parse(argsJson)
         val session = SecureGithubSession.get()
-        if (session.login.value == null) return "error: 还没登录社区账号，请先到「社区」用 GitHub 登录后再发"
+        if (session.login.value == null) return "error: 还没登录 GitHub 账号，请先到「社区」用 GitHub 登录后再发"
         val repo = session.repository
         val page = repo.list(CommunityRepo.OWNER, CommunityRepo.NAME, null)
             .getOrElse { return "error: 连不上社区：${it.message.orEmpty()}" }

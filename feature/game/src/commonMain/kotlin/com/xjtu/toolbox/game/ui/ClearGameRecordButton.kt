@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.ui
 
+import com.xjtu.toolbox.ui.components.appDangerTextButtonColors
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,7 +52,7 @@ internal fun ConfirmGameRecordClear(title: String, summary: String, onDismiss: (
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             TextButton(text = "取消", modifier = Modifier.weight(1f), onClick = onDismiss)
-            TextButton(text = "清除", modifier = Modifier.weight(1f), onClick = onClear)
+            TextButton(text = "清除", modifier = Modifier.weight(1f), colors = appDangerTextButtonColors(), onClick = onClear)
         }
     }
 }

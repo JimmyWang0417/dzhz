@@ -167,30 +167,14 @@ object ScheduleCards {
         val weekText = term.weekLabel(today)
         val todayCourses = term.coursesOn(today)
         val tomorrowCourses = term.coursesOn(tomorrow)
-        // 今天没课：明天有安排就报明天几节（或几场考试）、几点开始，否则往后找最近一项
         val todayEmpty = EmptyState(
             title = term.holidays[today] ?: "今天没课",
-            detail = tomorrowCourses.firstOrNull()
-                ?.let { first ->
-                    val countLabel = if (tomorrowCourses.all { it.isExam }) {
-                        "${tomorrowCourses.size} 场考试"
-                    } else {
-                        "${tomorrowCourses.size} ${if (tomorrowCourses.any { it.isCalendar }) "项" else "节"}"
-                    }
-                    val startHint = first.takeIf { it.startMinute < CourseItem.MINUTES_PER_DAY && it.timeText != ALL_DAY }
-                        ?.let { "，${minuteOfDayText(it.startMinute)} 开始" }
-                        .orEmpty()
-                    "明天 $countLabel$startHint"
-                }
-                ?: term.nextClassText(from = today.plusDays(2), today),
+            detail = todayEmptyDetail(term, today, tomorrowCourses),
         )
         // 明天没课：今天那栏已经报过下一节就不重复
         val tomorrowEmpty = EmptyState(
             title = term.holidays[tomorrow] ?: "明天没课",
-            detail = when {
-                todayCourses.isEmpty() -> if (tomorrow in term.holidays) "放假" else ""
-                else -> term.nextClassText(from = tomorrow.plusDays(1), today)
-            },
+            detail = tomorrowEmptyDetail(term, tomorrow, todayCourses.isEmpty()),
         )
 
         return WidgetTwoDayData(
@@ -203,6 +187,33 @@ object ScheduleCards {
             todayEmpty = todayEmpty,
             tomorrowEmpty = tomorrowEmpty,
         )
+    }
+
+    private fun todayEmptyDetail(
+        term: TermSchedule,
+        today: LocalDate,
+        tomorrowCourses: List<WidgetCourse>,
+    ): String {
+        val first = tomorrowCourses.firstOrNull()
+            ?: return term.nextClassText(from = today.plusDays(2), today)
+        val countLabel = tomorrowCountLabel(tomorrowCourses)
+        val startHint = first.takeIf { it.startMinute < CourseItem.MINUTES_PER_DAY && it.timeText != ALL_DAY }
+            ?.let { "，${minuteOfDayText(it.startMinute)} 开始" }
+            .orEmpty()
+        return "明天 $countLabel$startHint"
+    }
+
+    private fun tomorrowCountLabel(courses: List<WidgetCourse>): String =
+        if (courses.all { it.isExam }) "${courses.size} 场考试"
+        else "${courses.size} ${if (courses.any { it.isCalendar }) "项" else "节"}"
+
+    private fun tomorrowEmptyDetail(
+        term: TermSchedule,
+        tomorrow: LocalDate,
+        todayEmpty: Boolean,
+    ): String = when {
+        todayEmpty -> if (tomorrow in term.holidays) "放假" else ""
+        else -> term.nextClassText(from = tomorrow.plusDays(1), tomorrow.plusDays(-1))
     }
 
     /** 往后最多找几天的下一节课。 */
@@ -249,7 +260,7 @@ object ScheduleCards {
                 startMinute = slice.startMinute,
                 endMinute = if (slice.allDay) CourseItem.MINUTES_PER_DAY else slice.drawnEndMinute,
                 color = SYSTEM_CALENDAR_COLOR.toInt(),
-                done = date < now.date || (date == now.date && !slice.allDay && slice.drawnEndMinute <= nowMinute),
+                done = date < now.date || date == now.date && !slice.allDay && slice.drawnEndMinute <= nowMinute,
                 timeText = if (slice.allDay) ALL_DAY else "",
                 isCalendar = true,
             )
@@ -308,7 +319,6 @@ object ScheduleCards {
             )
         }
 
-        /** 从 [from]（含）起两周内最近一项还没结束的课或考试。 */
         /** 从 [from]（含）起两周内最近一项还没结束的课或考试：「今天 / 明天 / 12/9 周三」与那一项。 */
         fun nextClass(from: LocalDate, today: LocalDate): Pair<String, WidgetCourse>? {
             val (date, course) = (0 until LOOKAHEAD_DAYS)
@@ -357,7 +367,7 @@ object ScheduleCards {
                 startMinute = start,
                 endMinute = end,
                 color = colors(c.courseName),
-                done = date < today || (date == today && end <= nowMinute),
+                done = date < today || date == today && end <= nowMinute,
                 startSection = c.startSection,
                 endSection = c.endSection,
                 courseCode = c.courseCode,
@@ -373,91 +383,123 @@ object ScheduleCards {
         val nowDate = nowAt.date
         val todayDow = nowDate.dayOfWeek.isoDayNumber
         if (term == null) return WidgetScheduleData("", "周${weekdayLabel(todayDow)}", emptyList(), NO_CACHE)
-        val allCourses = term.all
-        val exams = term.exams
-        val colors = term.colors
-        val startDate = term.startDate
-        val baseWeek = startDate?.let {
-            com.xjtu.toolbox.schedule.TermWeeks.weekOf(it, nowDate)
-        }
 
-        // 考试周常排在最后一个教学周之后：上限要算上考试周，不然当天会被截到前面某一周、考试看不到
-        val maxWeek = maxOf(
-            term.demoWeeks ?: term.totalWeeks,
-            ExamSchedule.maxWeekOf(exams, startDate),
-        ).takeIf { it > 0 } ?: com.xjtu.toolbox.schedule.TermWeeks.DEFAULT_TOTAL_WEEKS
-        val firstTeachWeek = allCourses
-            .asSequence()
-            .flatMap { course ->
-                course.weekBits.asSequence().mapIndexedNotNull { index, bit ->
-                    if (bit == '1') index + 1 else null
-                }
-            }
-            .minOrNull()
-        val displayBaseWeek = when {
-            baseWeek == null -> null
-            baseWeek <= 0 -> 1
-            // 开学头几周没课时默认跳到第一个教学周；但本周有考试就留在本周，不然今天的考试看不到
-            firstTeachWeek != null && baseWeek in 1..maxWeek && baseWeek < firstTeachWeek &&
-                !ExamSchedule.hasExamInWeek(exams, startDate, baseWeek) -> firstTeachWeek
-            else -> baseWeek.coerceIn(1, maxWeek)
-        }
-        val effectiveWeek = when {
-            displayBaseWeek != null -> (displayBaseWeek + weekOffset).coerceIn(1, maxWeek)
-            else -> (1 + weekOffset).coerceIn(1, maxWeek)
-        }
-        val shouldFilterByWeek = baseWeek != null || weekOffset != 0
-
-        val selectedDate = if (startDate != null) {
-            com.xjtu.toolbox.schedule.TermWeeks.dateOf(startDate, effectiveWeek, selectedDayOfWeek)
-        } else {
-            val relativeWeekDelta = effectiveWeek - (displayBaseWeek ?: 1)
-            nowDate.plusDays(relativeWeekDelta * 7L + (selectedDayOfWeek - todayDow).toLong())
-        }
+        val window = resolveWeekWindow(term, nowDate, weekOffset)
+        val selectedDate = resolveSelectedDate(term.startDate, nowDate, todayDow, window, selectedDayOfWeek)
         val dayText = "周${weekdayLabel(selectedDayOfWeek)}"
-
-        val holidayDates = term.holidays
-        val isHoliday = holidayDates.containsKey(selectedDate)
-
-        val classCourses = allCourses
-            .filter { !isHoliday || it.isUserCreated }
-            .filter { it.dayOfWeek == selectedDayOfWeek }
-            .filter { if (shouldFilterByWeek) it.isInWeek(effectiveWeek) else true }
-            .toWidgetCourses(selectedDate, colors, nowAt)
-        // 从所看的那天读到往后找下一项的尽头，两处共用
-        val calendar = calendarForRange(minOf(selectedDate, nowDate),
-            (minOf(selectedDate, nowDate).daysUntil(maxOf(selectedDate, nowDate)) + LOOKAHEAD_DAYS + 2).toInt())
-        val todayCourses = if (exams.isEmpty() && calendar.isEmpty()) {
-            classCourses
-        } else {
-            mergeDayItems(
-                classCourses + calendarToWidgetCourses(calendar, selectedDate, nowAt),
-                examsToWidgetCourses(exams, selectedDate, nowAt, term.showExamPlace),
-            )
-        }
+        val calendar = readSelectedCalendar(selectedDate, nowDate, calendarForRange)
+        val todayCourses = selectedDayItems(term, selectedDate, nowAt, window, selectedDayOfWeek, calendar)
 
         // 学期过完了还停在本周：不硬拿最后一周的课充数，顶栏和列表都说「假期中」
-        val afterTerm = baseWeek != null && weekOffset == 0 && baseWeek > maxWeek
-        val weekText = if (baseWeek != null) {
-            when {
-                baseWeek <= 0 -> "未开学"
-                afterTerm -> "假期中"
-                else -> "第${effectiveWeek}周"
-            }
-        } else {
-            if (weekOffset == 0) "周次未同步" else "第${effectiveWeek}周"
-        }
-
-        // 没课：放假就写节日名；下一节从所看那天的次日找，看的是过去的日子就从今天找
+        val afterTerm = window.baseWeek != null && weekOffset == 0 && window.baseWeek > window.maxWeek
+        val weekText = formatWeekText(window.baseWeek, window.effectiveWeek, weekOffset, afterTerm)
         val range = term.copy(calendar = calendar)
         return WidgetScheduleData(
             weekText = weekText,
             dayText = dayText,
             courses = if (afterTerm) emptyList() else todayCourses,
             empty = EmptyState(
-                title = if (afterTerm) "假期中" else holidayDates[selectedDate] ?: "${dayText}没课",
+                title = if (afterTerm) "假期中" else term.holidays[selectedDate] ?: "${dayText}没课",
                 detail = range.nextClassText(from = maxOf(selectedDate.plusDays(1), nowDate), nowDate),
             ),
         )
+    }
+
+    private data class WeekWindow(
+        val baseWeek: Int?,
+        val displayBaseWeek: Int?,
+        val effectiveWeek: Int,
+        val maxWeek: Int,
+        val shouldFilterByWeek: Boolean,
+    )
+
+    private fun resolveWeekWindow(term: TermSchedule, nowDate: LocalDate, weekOffset: Int): WeekWindow {
+        val startDate = term.startDate
+        val baseWeek = startDate?.let { com.xjtu.toolbox.schedule.TermWeeks.weekOf(it, nowDate) }
+        // 考试周常排在最后一个教学周之后：上限要算上考试周，不然当天会被截到前面某一周、考试看不到
+        val maxWeek = maxOf(
+            term.demoWeeks ?: term.totalWeeks,
+            ExamSchedule.maxWeekOf(term.exams, startDate),
+        ).takeIf { it > 0 } ?: com.xjtu.toolbox.schedule.TermWeeks.DEFAULT_TOTAL_WEEKS
+        val firstTeachWeek = firstTeachingWeek(term.all)
+        val displayBaseWeek = computeDisplayBaseWeek(baseWeek, maxWeek, firstTeachWeek, term.exams, startDate)
+        val effectiveWeek = ((displayBaseWeek ?: 1) + weekOffset).coerceIn(1, maxWeek)
+        return WeekWindow(baseWeek, displayBaseWeek, effectiveWeek, maxWeek, baseWeek != null || weekOffset != 0)
+    }
+
+    private fun firstTeachingWeek(courses: List<CourseItem>): Int? = courses
+        .asSequence()
+        .flatMap { course ->
+            course.weekBits.asSequence().mapIndexedNotNull { index, bit ->
+                if (bit == '1') index + 1 else null
+            }
+        }
+        .minOrNull()
+
+    private fun computeDisplayBaseWeek(
+        baseWeek: Int?,
+        maxWeek: Int,
+        firstTeachWeek: Int?,
+        exams: List<ExamItem>,
+        startDate: LocalDate?,
+    ): Int? {
+        if (baseWeek == null) return null
+        if (baseWeek <= 0) return 1
+        // 开学头几周没课时默认跳到第一个教学周；但本周有考试就留在本周，不然今天的考试看不到
+        val skipToFirst = firstTeachWeek != null && baseWeek in 1..maxWeek &&
+            baseWeek < firstTeachWeek && !ExamSchedule.hasExamInWeek(exams, startDate, baseWeek)
+        return if (skipToFirst) firstTeachWeek else baseWeek.coerceIn(1, maxWeek)
+    }
+
+    private fun resolveSelectedDate(
+        startDate: LocalDate?,
+        nowDate: LocalDate,
+        todayDow: Int,
+        window: WeekWindow,
+        selectedDayOfWeek: Int,
+    ): LocalDate {
+        if (startDate != null) {
+            return com.xjtu.toolbox.schedule.TermWeeks.dateOf(startDate, window.effectiveWeek, selectedDayOfWeek)
+        }
+        val relativeWeekDelta = window.effectiveWeek - (window.displayBaseWeek ?: 1)
+        return nowDate.plusDays(relativeWeekDelta * 7L + (selectedDayOfWeek - todayDow).toLong())
+    }
+
+    private fun readSelectedCalendar(
+        selectedDate: LocalDate,
+        nowDate: LocalDate,
+        calendarForRange: (LocalDate, Int) -> List<SystemCalendarEvent>,
+    ): List<SystemCalendarEvent> {
+        val from = minOf(selectedDate, nowDate)
+        val spanDays = (from.daysUntil(maxOf(selectedDate, nowDate)) + LOOKAHEAD_DAYS + 2).toInt()
+        return calendarForRange(from, spanDays)
+    }
+
+    private fun selectedDayItems(
+        term: TermSchedule,
+        selectedDate: LocalDate,
+        nowAt: LocalDateTime,
+        window: WeekWindow,
+        selectedDayOfWeek: Int,
+        calendar: List<SystemCalendarEvent>,
+    ): List<WidgetCourse> {
+        val isHoliday = term.holidays.containsKey(selectedDate)
+        val classCourses = term.all
+            .filter { !isHoliday || it.isUserCreated }
+            .filter { it.dayOfWeek == selectedDayOfWeek }
+            .filter { !window.shouldFilterByWeek || it.isInWeek(window.effectiveWeek) }
+            .toWidgetCourses(selectedDate, term.colors, nowAt)
+        if (term.exams.isEmpty() && calendar.isEmpty()) return classCourses
+        return mergeDayItems(
+            classCourses + calendarToWidgetCourses(calendar, selectedDate, nowAt),
+            examsToWidgetCourses(term.exams, selectedDate, nowAt, term.showExamPlace),
+        )
+    }
+
+    private fun formatWeekText(baseWeek: Int?, effectiveWeek: Int, weekOffset: Int, afterTerm: Boolean): String = when {
+        baseWeek == null -> if (weekOffset == 0) "周次未同步" else "第${effectiveWeek}周"
+        baseWeek <= 0 -> "未开学"
+        afterTerm -> "假期中"
+        else -> "第${effectiveWeek}周"
     }
 }

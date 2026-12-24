@@ -1,4 +1,6 @@
 import { ArkUIViewController } from '@cpf-kmp-cmp/compose/src/main/cpp/types/libcompose_arkui_utils'
+import { resourceManager } from '@kit.LocalizationKit'
+export const initRawFile: (resources: resourceManager.ResourceManager) => void
 export const create: (directory: string, databaseDir: string) => ArkUIViewController
 export const back: () => boolean
 export const webLocation: (id: number, url: string, sample: string, visible: boolean) => boolean

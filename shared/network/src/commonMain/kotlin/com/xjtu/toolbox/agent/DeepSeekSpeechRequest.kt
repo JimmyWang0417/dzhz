@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.agent
 
 import io.ktor.client.HttpClient
+import io.ktor.client.network.sockets.ConnectTimeoutException
+import io.ktor.client.network.sockets.SocketTimeoutException
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.bearerAuth
@@ -15,7 +17,7 @@ import io.ktor.utils.io.readRemaining
 import kotlinx.coroutines.CancellationException
 import kotlinx.io.readByteArray
 
-/** ASR uses the original service. Supply a client without automatic redirects or retries. */
+/** 语音转文字，失败给一句能直接提示用户的原因。传进来的客户端不要跟重定向、不要自动重试。 */
 suspend fun HttpClient.requestSpeechTranscript(apiKey: String, wav: ByteArray): Result<String> =
     try {
         if (apiKey.isBlank() || apiKey.any(Char::isISOControl)) error("请核对 DeepSeek Key")
@@ -42,6 +44,10 @@ suspend fun HttpClient.requestSpeechTranscript(apiKey: String, wav: ByteArray): 
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: HttpRequestTimeoutException) {
+        Result.failure(IllegalStateException("识别超时"))
+    } catch (_: ConnectTimeoutException) {
+        Result.failure(IllegalStateException("识别超时"))
+    } catch (_: SocketTimeoutException) {
         Result.failure(IllegalStateException("识别超时"))
     } catch (failure: Exception) {
         val message = (failure as? IllegalStateException)?.message

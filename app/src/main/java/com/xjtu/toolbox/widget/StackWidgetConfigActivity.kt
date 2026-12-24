@@ -1,5 +1,16 @@
 package com.xjtu.toolbox.widget
 
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.Icons
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import com.xjtu.toolbox.ui.components.TextLinkDefaults
+import com.xjtu.toolbox.ui.components.TextLink
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
@@ -65,22 +76,24 @@ class StackWidgetConfigActivity : AppWindowActivity() {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text("${index + 1}. ${stringResource(card.label)}", modifier = Modifier.weight(1f))
-                        TextButton(text = "上移", enabled = !saving && index > 0, onClick = {
+                        CardAction(Icons.Default.KeyboardArrowUp, "上移", enabled = !saving && index > 0) {
                             selection = StackWidgetCard.encode(StackWidgetCard.edit(cards, "up", card))
-                        })
-                        TextButton(text = "下移", enabled = !saving && index < cards.lastIndex, onClick = {
+                        }
+                        CardAction(Icons.Default.KeyboardArrowDown, "下移", enabled = !saving && index < cards.lastIndex) {
                             selection = StackWidgetCard.encode(StackWidgetCard.edit(cards, "down", card))
-                        })
-                        TextButton(text = "移除", enabled = !saving && cards.size > 1, onClick = {
+                        }
+                        CardAction(Icons.Default.Close, "移除", enabled = !saving && cards.size > 1) {
                             selection = StackWidgetCard.encode(StackWidgetCard.edit(cards, "remove", card))
-                        })
+                        }
                     }
                 }
                 (StackWidgetCard.entries - cards.toSet()).forEach { card ->
-                    TextButton(
+                    TextLink(
                         text = "添加 ${stringResource(card.label)}",
                         enabled = !saving,
                         onClick = { selection = StackWidgetCard.encode(StackWidgetCard.edit(cards, "add", card)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = TextLinkDefaults.TouchPadding,
                     )
                 }
                 if (saveFailed) Text("保存失败，请重试", color = MiuixTheme.colorScheme.error)
@@ -90,6 +103,7 @@ class StackWidgetConfigActivity : AppWindowActivity() {
                     )
                     TextButton(
                         text = "保存", enabled = !saving, modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
                         onClick = {
                             saving = true
                             saveFailed = false
@@ -122,5 +136,14 @@ class StackWidgetConfigActivity : AppWindowActivity() {
                 }
             }
         }
+    }
+}
+
+/** 卡片行尾的图标按钮。点按范围和原来的文字胶囊一样大，三个挨着也不容易点错。 */
+@Composable
+private fun CardAction(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled, minWidth = 66.dp, minHeight = 48.dp) {
+        val tint = MiuixTheme.colorScheme.onSurfaceVariantSummary
+        Icon(icon, contentDescription = label, tint = if (enabled) tint else tint.copy(alpha = 0.38f))
     }
 }

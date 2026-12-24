@@ -6,11 +6,11 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 
-/** An explicit network change invalidates the observation before this check. */
+/** 显式切换网络会使本轮之前的探测结果失效。 */
 fun campusVerdictFresh(checkedAtMs: Long, nowMs: Long): Boolean =
     checkedAtMs > 0L && nowMs >= checkedAtMs && nowMs - checkedAtMs < 10 * 60_000L
 
-/** The server verdict alone. An inconclusive response must not force either access mode. */
+/** 仅保留服务端判定结果；无明确结论时不得强制切换访问模式。 */
 internal object CampusNetworkCheck {
     const val URL = "https://ywtb.xjtu.edu.cn/portal-api/v2/service/networkCheck"
     const val TIMEOUT_MS = 4_000L

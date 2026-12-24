@@ -28,6 +28,8 @@ data class DiscussionsUiState(
     val repositoryId: String? = null,
     val nextCursor: String? = null,
     val loading: Boolean = false,
+    /** 当前筛选条件下拉到过一次了，没有帖子也算。 */
+    val loaded: Boolean = false,
     val loadError: Boolean = false,
     val categoriesError: Boolean = false,
     val submitting: Boolean = false,
@@ -200,7 +202,7 @@ class DiscussionsViewModel(
                     if (item.id !in duringLoad) item
                     else duringLoad[item.id]?.copy(pinned = item.pinned)
                 }
-                mutable.update { it.copy(loading = false, repositoryId = page.repositoryId,
+                mutable.update { it.copy(loading = false, loaded = true, repositoryId = page.repositoryId,
                     viewerPermission = page.viewerPermission ?: it.viewerPermission,
                     items = (if (more) it.items + incoming else incoming).distinctBy(GithubDiscussion::id),
                     nextCursor = page.nextCursor?.takeUnless { next -> next == cursor }) }
@@ -212,7 +214,7 @@ class DiscussionsViewModel(
     /** 改了任一筛选条件：丢掉旧结果，从头加载。 */
     private fun refilter(change: (DiscussionsUiState) -> DiscussionsUiState) {
         loadJob?.cancel()
-        mutable.update { change(it).copy(items = emptyList(), nextCursor = null, loading = false) }
+        mutable.update { change(it).copy(items = emptyList(), nextCursor = null, loading = false, loaded = false) }
         load()
     }
 

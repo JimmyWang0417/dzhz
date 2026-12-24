@@ -657,7 +657,7 @@ private fun SearchTab(
                             Box(
                                 Modifier.fillMaxWidth().padding(vertical = 16.dp),
                                 contentAlignment = Alignment.Center
-                            ) { CircularProgressIndicator() }
+                            ) { CircularProgressIndicator(size = 24.dp) }
                         }
                     }
                 }

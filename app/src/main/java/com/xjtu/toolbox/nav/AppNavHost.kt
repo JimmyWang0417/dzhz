@@ -92,6 +92,7 @@ import com.xjtu.toolbox.plugin.hostVersionError
 import com.xjtu.toolbox.judge.rememberAppJudge
 import com.xjtu.toolbox.jwapp.AppJwappScoreSource
 import com.xjtu.toolbox.jwapp.appJwappScoreCache
+import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.library.AppLibrarySource
 import com.xjtu.toolbox.library.MobileLibrary
 import com.xjtu.toolbox.library.LibraryStatus
@@ -776,7 +777,13 @@ private class PageEnv(
             MobileSettingsPage(
                 versionName = com.xjtu.toolbox.BuildConfig.VERSION_NAME,
                 hasCredentials = loginState.hasCredentials, demo = demo != null,
-                guestOptions = { it.withDeveloperOptions(options) },
+                guestOptions = {
+                    it.withDeveloperOptions(
+                        options,
+                        forced = if (com.xjtu.toolbox.dev.DemoOptions.ALWAYS_ON) true else null,
+                        page = if (com.xjtu.toolbox.dev.DemoOptions.ALWAYS_ON) ({ com.xjtu.toolbox.dev.DeveloperOptionsScreen(it) }) else null,
+                    )
+                },
                 onBack = back,
                 openDeveloperPage = com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage,
                 onDeveloperPageOpened = { com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false },

@@ -9,6 +9,7 @@ import com.xjtu.toolbox.util.intValue
 import com.xjtu.toolbox.util.booleanValue
 import com.xjtu.toolbox.util.obj
 import com.xjtu.toolbox.util.safeParseJsonObject
+import com.xjtu.toolbox.util.redactUrl
 import com.xjtu.toolbox.auth.CasForm.extractAccountChoices
 import com.xjtu.toolbox.auth.CasForm.extractAlertMessage
 import com.xjtu.toolbox.auth.CasForm.extractExecutionValue
@@ -248,7 +249,7 @@ class MFAContext(
                 "submit" to safetySubmitValue,
             )
 
-            if (casUrlOrNull(triggerUrl)?.let(XJTULogin::casPath) == null) {
+            if (!isCampusTriggerUrl(triggerUrl)) {
                 throw IOException("二次认证地址无效")
             }
             val secRequest = CasRequest(triggerUrl, headers = mapOf("Referer" to triggerUrl), form = formBody)
@@ -257,6 +258,13 @@ class MFAContext(
             // 缓存最终响应，供 XJTULogin.consumeSafetyVerifyFinalResponse() 读取
             login.lastSafetyVerifyResponse = secResponse
         }
+    }
+
+    private fun isCampusTriggerUrl(raw: String): Boolean {
+        val target = casUrlOrNull(raw)?.let(::casPlainUrl) ?: return false
+        if (!target.isHttps) return false
+        return target.host.equals("xjtu.edu.cn", ignoreCase = true) ||
+            target.host.endsWith(".xjtu.edu.cn", ignoreCase = true)
     }
 }
 
@@ -370,6 +378,9 @@ open class XJTULogin(
         serviceUrl = runCatching { casService(loginUrl) }.getOrDefault("")
 
         Log.d(TAG, "init: responseBodyLen=${responseBody.length}")
+        if (response.code >= 400) {
+            response.logErrorChain(TAG, loginUrl.redactUrl())
+        }
 
         // 提取 execution value（如果页面是登录表单）
         executionInput = extractExecutionValue(responseBody)
@@ -894,7 +905,7 @@ open class XJTULogin(
         @JvmStatic
         fun casPath(url: CasUrl): String? {
             val plain = casPlainUrl(url)
-            return plain.encodedPath.takeIf { plain.host == CAS_HOST }
+            return plain.casEncodedPath.takeIf { plain.host == CAS_HOST }
         }
 
         const val JWXT_URL = "${JwxtSite.BASE}/sys/homeapp/index.do"

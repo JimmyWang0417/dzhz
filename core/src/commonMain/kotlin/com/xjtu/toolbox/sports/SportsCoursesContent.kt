@@ -62,7 +62,8 @@ internal fun LazyListScope.sportsCourse(page: SportsCourseDetail, vm: CampusSpor
                 enabled = !vm.busy && !vm.writeUncertain, modifier = Modifier.fillMaxWidth(),
                 colors = appTonalTextButtonColors(),
             )
-            TextButton("课程成绩", { vm.open(SportsDestination.CourseScore(page.course.id, page.termId)) }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth())
+            TextButton("课程成绩", { vm.open(SportsDestination.CourseScore(page.course.id, page.termId)) }, enabled = !vm.busy,
+                modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
         }
     }
 }

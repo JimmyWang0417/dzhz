@@ -90,10 +90,21 @@ class VenueAgentToolsTest {
 
     @Test fun dateBeyondAVenuesOwnWindowIsNotQueried() = runTest {
         val source = fake { emptyList() }
-        val reply = ask(source, """{"venue":"兴庆","date":"后天"}""")
-        assertEquals(listOf(1 to "2026-11-06"), source.asked, "网球场只放两天，后天还没开放")
-        assertTrue("not_open_yet; bookable_days_including_today: 2" in reply, reply)
+        val reply = ask(source, """{"venue":"兴庆","date":"2026-11-07"}""")
+        assertEquals(listOf(1 to "2026-11-07"), source.asked, "网球场只放到后天，大后天还没开放")
+        assertTrue("not_open_yet; bookable_days_including_today: 3" in reply, reply)
         assertTrue("slots: none" in reply, reply)
+    }
+
+    @Test fun advanceDayDoesNotCountToday() = runTest {
+        // 11-04 是星期三，advanceDay = 4 能订到星期天
+        val source = Fake(listOf(Venue(41, "文体中心一楼羽毛球", advanceDay = 4))) { evening }
+        assertFalse("not_open_yet" in ask(source, """{"venue":"羽毛球","date":"2026-11-08"}"""))
+        assertEquals(listOf(41 to "2026-11-08"), source.asked)
+        val beyond = ask(source, """{"venue":"羽毛球","date":"2026-11-09"}""")
+        assertTrue("not_open_yet; bookable_days_including_today: 5" in beyond, beyond)
+        assertEquals(1, source.asked.size)
+        assertTrue("可提前 5 天（含今天）" in ask(source, "{}"))
     }
 
     @Test fun allEndedIsNotReportedAsFull() = runTest {

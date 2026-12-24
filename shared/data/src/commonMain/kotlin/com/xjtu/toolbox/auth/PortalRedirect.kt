@@ -1,8 +1,9 @@
 package com.xjtu.toolbox.auth
 
-import kotlinx.coroutines.CancellationException
-import io.ktor.http.Url
+import com.xjtu.toolbox.platform.Log
 import io.ktor.http.URLProtocol
+import io.ktor.http.Url
+import kotlinx.coroutines.CancellationException
 
 /**
  * 教材中心（jiaocai.lib）与教材全文库（jiaocai1.lib）共用的 JS 跳转登录链。
@@ -16,6 +17,8 @@ import io.ktor.http.URLProtocol
  * OkHttp 不跑 JS，只能照着跟。末跳是 CAS，客户端已持有 TGC，跟到即可换票回来。
  */
 object PortalRedirect {
+
+    private const val TAG = "PortalRedirect"
 
     const val MAX_HOPS = 5
 
@@ -41,11 +44,17 @@ object PortalRedirect {
         val url = LOGOUT_URL_RE.find(body)?.groupValues?.get(1)?.let(::unescapeJs) ?: return null
         if (!url.startsWith("https://", ignoreCase = true) ||
             url.any { it == '\\' || it.isWhitespace() || it.isISOControl() }
-        ) return null
+        ) {
+            Log.w(TAG, "登录链包含非 HTTPS 或非法字符，已停止")
+            return null
+        }
         val target = runCatching { Url(url) }.getOrNull() ?: return null
         if (target.protocol != URLProtocol.HTTPS || target.port != 443 ||
             target.user != null || target.password != null || target.host.lowercase() !in ALLOWED_HOSTS
-        ) return null
+        ) {
+            Log.w(TAG, "登录链指向意料外的域名，已停止: ${target.host}")
+            return null
+        }
         return url
     }
 
@@ -61,23 +70,31 @@ object PortalRedirect {
      */
     suspend fun follow(
         startPage: String,
-        @Suppress("UNUSED_PARAMETER") tag: String,
+        tag: String,
         fetchPage: suspend (String) -> String,
     ): Boolean {
         var page = startPage
         val seen = mutableSetOf<String>()
-        repeat(MAX_HOPS) {
+        repeat(MAX_HOPS) { i ->
             if (!needsLogin(page)) return true
             val next = nextHop(page) ?: return false
-            if (!seen.add(next)) return false
+            if (!seen.add(next)) {
+                Log.w(TAG, "[$tag] 登录链打转，停在 $next")
+                return false
+            }
             page = try {
                 fetchPage(next)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w(TAG, "[$tag] 登录链第 ${i + 1} 跳失败: ${e.message}")
                 return false
             }
         }
-        return !needsLogin(page)
+        if (needsLogin(page)) {
+            Log.w(TAG, "[$tag] 登录链超过 $MAX_HOPS 跳仍未走完")
+            return false
+        }
+        return true
     }
 }

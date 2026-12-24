@@ -89,7 +89,23 @@ class WebVpnUtilJvmTest {
             assertNull(codec.fromVpnUrl(vpn.replace("/https/", "/$kind/")))
         }
         for (bad in listOf("file://host/a", "http://a b/", "https://name@server/", "https://server:0/")) {
-            kotlin.test.assertFailsWith<IllegalArgumentException> { codec.toVpnUrl(bad) }
+            assertEquals(bad, codec.toVpnUrl(bad))
         }
+    }
+
+    @Test
+    fun `带显式默认端口的网关地址原样返回，非默认端口与后缀域名仍拒绝`() {
+        val defaultHttps = "https://webvpn.xjtu.edu.cn:443/login"
+        assertTrue(WebVpnUrl.isWebVpnUrl(defaultHttps))
+        assertEquals(defaultHttps, codec.toVpnUrl(defaultHttps))
+        assertTrue(WebVpnUrl.isWebVpnUrl("http://webvpn.xjtu.edu.cn:80/login"))
+        assertTrue(!WebVpnUrl.isWebVpnUrl("https://webvpn.xjtu.edu.cn:8443/login"))
+        assertTrue(!WebVpnUrl.isWebVpnUrl("https://webvpn.xjtu.edu.cn.evil.com/login"))
+    }
+
+    @Test
+    fun `畸形网址不抛异常，原样返回`() {
+        assertEquals("http://a@b.com", codec.toVpnUrl("http://a@b.com"))
+        assertEquals("not a url", codec.toVpnUrl("not a url"))
     }
 }

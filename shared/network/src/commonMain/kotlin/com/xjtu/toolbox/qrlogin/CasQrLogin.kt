@@ -3,6 +3,7 @@ package com.xjtu.toolbox.qrlogin
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.network.APP_UA
 import com.xjtu.toolbox.network.SUPERAPP_UA_SUFFIX
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,7 +26,7 @@ import kotlinx.serialization.json.*
  * 第 1 步必须在识别到码时立刻发，不能等到用户点确认——否则电脑一直停在「请扫码」。
  */
 object CasQrLogin {
-    internal const val ORIGIN = "https://login.xjtu.edu.cn"
+    const val ORIGIN = "https://login.xjtu.edu.cn"
     private const val BASE = "$ORIGIN/cas/qr"
     private const val USER_AGENT = APP_UA + SUPERAPP_UA_SUFFIX
     private const val SCAN_CLIENT = "com.supwisdom.xjtu"
@@ -34,7 +35,7 @@ object CasQrLogin {
     private const val CLIENT_HEADER = "x-requested-with"
     private const val AGENT_HEADER = "User-Agent"
 
-    internal fun isClientHeader(name: String, value: String) =
+    fun isClientHeader(name: String, value: String) =
         name.equals(AGENT_HEADER, true) && value == USER_AGENT ||
             name.equals(CLIENT_HEADER, true) && (value == SCAN_CLIENT || value == CONFIRM_CLIENT)
 
@@ -42,8 +43,8 @@ object CasQrLogin {
     private fun authorizeUrl(ticket: String) = "$BASE/authorize/$ticket?locale=zh_CN"
     private fun confirmUrl(ticket: String) = "$BASE/auth/$ticket"
 
-    /** Validate the exact generated URL, including locale. Only confirmation takes a body. */
-    internal fun acceptsRequest(url: String, post: Boolean): Boolean {
+    /** 是不是这里生成的请求地址（连 locale 一起比）。只有确认那一步是 POST。 */
+    fun acceptsRequest(url: String, post: Boolean): Boolean {
         if (!url.startsWith("$BASE/")) return false
         val ticket = url.substringBefore('?').substringAfterLast('/')
         if (parseTicket(scanUrl(ticket)) != ticket) return false
@@ -59,7 +60,7 @@ object CasQrLogin {
 
     fun isXjtuQrLogin(scanned: String): Boolean = parseTicket(scanned) != null
 
-    // Only the shared workflow constructs these requests. Raw scanned URLs never reach a client.
+    // 请求只在这里拼，扫到的原始地址不会交给客户端
     class Request internal constructor(val url: String, val headers: Map<String, String>, val confirm: Boolean)
     class Response(val code: Int, val body: String = "", val loginRequired: Boolean = false)
     fun interface Transport {
@@ -92,11 +93,11 @@ object CasQrLogin {
             "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         )
         return guarded {
-            for (url in listOf(scanUrl(ticket), authorize)) {
-                currentCoroutineContext().ensureActive()
-                val response = transport.execute(Request(url, headers, false))
-                failure(response)?.let { return@guarded it }
-            }
+            currentCoroutineContext().ensureActive()
+            failure(transport.execute(Request(scanUrl(ticket), headers, false)))?.let { return@guarded it }
+            // 这一步只是照官方 App 走一遍确认页，结果不影响第 3 步：不成也继续，真有问题确认时会报
+            currentCoroutineContext().ensureActive()
+            transport.execute(Request(authorize, headers, false))
             currentCoroutineContext().ensureActive()
             Result.Scanned {
                 guarded {
@@ -116,6 +117,8 @@ object CasQrLogin {
 
     private suspend fun guarded(call: suspend () -> Result): Result = try {
         call()
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         Result.Failed(FriendlyError.of(e, "扫码登录"))
     }

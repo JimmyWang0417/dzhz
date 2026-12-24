@@ -76,7 +76,6 @@ val portableSources = tasks.register<Sync>("portableSources") {
         exclude("**/community/CommunityCoil.kt")
     }
     from(repo.resolve("data/src/commonMain/kotlin")) { include("**/sports/MobileFitnessPage.kt", "**/notification/CommunityWatch.kt", "**/notification/ReminderState.kt", "**/notification/ReminderRules.kt", "**/notification/LmsNoticeHandoff.kt", "**/notification/LmsNoticeAckState.kt", "**/notification/CampusCardReminder.kt", "**/notification/GradeReminder.kt", "**/notification/CampusReminderWork.kt", "**/notification/ScheduleReminder.kt", "**/notification/ExamChangeTracker.kt", "**/notification/LmsReminder.kt", "**/notification/SelfTodoReminderPlan.kt", "**/notification/SelfTodoReminderBatch.kt", "**/nav/MobileCampusPage.kt", "**/lms/LmsDueInbox.kt", "**/lms/LmsHome.kt", "**/ss/SsActivityScreen.kt", "**/ss/SsActivityViewModel.kt", "**/feedback/MobileFeedbackPolls.kt", "**/bulletin/MobileBulletins.kt", "**/community/MobileCommunityScreen.kt") }
-    from(repo.resolve("shared/data/src/ktorMain/kotlin"))
     into(layout.buildDirectory.dir("portable"))
     from(zipTree(rootProject.file(".deps/shapes.jar"))) { include("commonMain/**/*.kt") }
 }
@@ -214,6 +213,7 @@ kotlin {
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("appleMain") })
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("jvmMain") })
             kotlin.srcDir(skikoActuals)
+            kotlin.srcDir(repo.resolve("shared/data/src/ktorMain/kotlin"))
             kotlin.srcDir(tasks.named("miuixOhos"))
             dependencies {
                 implementation("org.jetbrains.kotlinx:atomicfu:0.33.0-0.1.0")

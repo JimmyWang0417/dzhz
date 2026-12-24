@@ -28,6 +28,7 @@ class CommunityHomeTest {
             override val repository: GithubDiscussionsRepository get() = error("unexpected request")
             override fun signOut() = error("unexpected logout")
             override suspend fun signIn(accessToken: GithubDeviceAccessToken) = error("unexpected login")
+            override suspend fun get(path: String): GithubHttpResponse = error("unexpected request")
         }
         assertNull(CommunityHome.load(session))
     }
@@ -39,6 +40,7 @@ class CommunityHomeTest {
             override val login = account
             override fun signOut() { account.value = null }
             override suspend fun signIn(accessToken: GithubDeviceAccessToken) = error("unexpected login")
+            override suspend fun get(path: String): GithubHttpResponse = error("unexpected request")
             override val repository = object : GithubDiscussionsRepository by GraphQlGithubDiscussionsRepository(
                 token = { null }, transport = GithubHttpTransport { _, _, _ -> error("unexpected transport") },
             ) {

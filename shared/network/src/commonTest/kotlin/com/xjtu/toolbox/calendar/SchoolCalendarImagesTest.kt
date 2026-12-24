@@ -29,6 +29,16 @@ class SchoolCalendarImagesTest {
     }
 
     @Test
+    fun infersLeadingUnknownYearsFromTheFirstKnownOne() {
+        val images = SchoolCalendarImages.inferYears(
+            listOf(SchoolCalendarImage(null, "a"), SchoolCalendarImage("2025-2026", "b")),
+        )
+        assertEquals("2026-2027", images[0].year)
+        assertEquals("image/png", SchoolCalendarImage("2025-2026", "https://x/y.PNG").mimeType)
+        assertEquals("西安交通大学校历 2026-2027.jpg", SchoolCalendarImage("2026-2027", "https://x/2026-2027.jpg").fileName)
+    }
+
+    @Test
     fun usesTheOriginalPowerOfTwoSamplingForPreviews() {
         assertEquals(1, SchoolCalendarImages.previewSample(4600))
         assertEquals(2, SchoolCalendarImages.previewSample(4800))

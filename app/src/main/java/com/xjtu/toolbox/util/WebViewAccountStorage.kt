@@ -92,22 +92,58 @@ internal class WebViewStorageGuard(
     @Volatile private var markerFailure: Exception? = null
     @Volatile private var requiredInMemory = false
     @Volatile private var confirmedInProcess = false
+    @Volatile private var accountSwitchedInMemory = false
+    @Volatile private var cleanupGeneration = 0
+    @Volatile private var warnedUnsupportedGeneration = -1
+
+    @Synchronized fun markAccountTransition() {
+        accountSwitchedInMemory = true
+        runCatching { intent.edit().putBoolean(KEY_ACCOUNT_SWITCHED, true).commit() }
+    }
 
     @Synchronized fun clear() {
+        cleanupGeneration++
         barrier.clear(beforePublish = {
             requiredInMemory = true
             confirmedInProcess = false
             // Identity changes must complete even if persistence fails. Admission retains the failure.
             markerFailure = try {
-                check(intent.edit().putBoolean("required", true).commit()) { "无法保存网页会话清理状态" }
+                val editor = intent.edit().putBoolean("required", true)
+                if (accountSwitchedInMemory) editor.putBoolean(KEY_ACCOUNT_SWITCHED, true)
+                check(editor.commit()) { "无法保存网页会话清理状态" }
                 null
             } catch (error: Exception) { error }
         }) {
-            check(intent.edit().putBoolean("required", false).commit()) { "无法确认网页会话清理状态" }
+            check(
+                intent.edit()
+                    .putBoolean("required", false)
+                    .putBoolean(KEY_ACCOUNT_SWITCHED, false)
+                    .commit(),
+            ) { "无法确认网页会话清理状态" }
             markerFailure = null
             requiredInMemory = false
+            accountSwitchedInMemory = false
             confirmedInProcess = true
         }
+    }
+
+    /**
+     * 对不支持 DELETE_BROWSING_DATA 的旧版 WebView 降噪：
+     * - 单账号且从未切换/退出/删号时，已执行 removeAllCookies + deleteAllData，不再弹横幅；
+     * - 发生过跨账号流转或存在多账号时，同一进程同一清理轮次仅提示一次。
+     */
+    @Synchronized fun unconfirmedWarning(
+        requireConfirmed: Boolean,
+        hasMultipleAccounts: Boolean = false,
+    ): String? {
+        val warningText = defaultUnconfirmedWarning(requireConfirmed)
+        if (barrier.failure !is WebViewCleanupUnsupportedException) return warningText
+        val switched = accountSwitchedInMemory ||
+            runCatching { intent.getBoolean(KEY_ACCOUNT_SWITCHED, false) }.getOrDefault(true)
+        if (!switched && !hasMultipleAccounts) return null
+        if (warnedUnsupportedGeneration == cleanupGeneration) return null
+        warnedUnsupportedGeneration = cleanupGeneration
+        return warningText
     }
 
     /**
@@ -139,6 +175,17 @@ internal class WebViewStorageGuard(
             if (!requireConfirmed && !barrier.isClearing) return false
             throw error
         }
+    }
+
+    companion object {
+        internal const val KEY_ACCOUNT_SWITCHED = "account_switched"
+
+        internal fun defaultUnconfirmedWarning(requireConfirmed: Boolean): String =
+            if (requireConfirmed) {
+                "当前系统 WebView 无法确认本地存储已清空，如遇登录状态异常请重新进入。（点击关闭）"
+            } else {
+                "网页存储清理未确认，当前网页可能保留旧登录状态。（点击关闭）"
+            }
     }
 }
 
@@ -185,6 +232,9 @@ internal object WebViewAccountStorage {
         guard ?: WebViewStorageGuard(
             context.applicationContext.getSharedPreferences("webview_cleanup", Context.MODE_PRIVATE), barrier,
         ).also { guard = it }
+    fun markAccountTransition(context: Context) {
+        runCatching { guard(context).markAccountTransition() }
+    }
     fun clear(context: Context) {
         try {
             guard(context).clear()
@@ -192,6 +242,15 @@ internal object WebViewAccountStorage {
         } catch (error: Exception) {
             initializationFailure = error
         }
+    }
+    fun unconfirmedWarning(
+        context: Context,
+        requireConfirmed: Boolean,
+        hasMultipleAccounts: Boolean = false,
+    ): String? = runCatching {
+        guard(context).unconfirmedWarning(requireConfirmed, hasMultipleAccounts)
+    }.getOrElse {
+        WebViewStorageGuard.defaultUnconfirmedWarning(requireConfirmed)
     }
     suspend fun awaitReady(context: Context, requireConfirmed: Boolean = true): Boolean {
         try {

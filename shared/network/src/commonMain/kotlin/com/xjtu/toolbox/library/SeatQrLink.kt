@@ -22,7 +22,7 @@ private const val LIBRARY_HOST = "rg.lib.xjtu.edu.cn"
 /** 只放行字母数字，座位号和区域码会原样拼进预约地址。 */
 private val SAFE_SEAT_VALUE = Regex("[A-Za-z0-9_-]{1,32}")
 
-/** Never follow the scanned URL, even if a caller constructed the identifiers directly. */
+/** 查这个座位的页面路径。只用解析出来的座位号和区域码拼，不直接打开扫到的地址。 */
 fun LibrarySeatQr.availabilityPath(): String {
     require(SAFE_SEAT_VALUE.matches(seat) && SAFE_SEAT_VALUE.matches(areaCode))
     return "/qavail/?seat=$seat&sp=$areaCode"

@@ -1,6 +1,8 @@
 // Parse Kotlin enum names before the SDK headers define EOF and HUGE as macros.
 #include "libkn_api.h"
 #include <napi/native_api.h>
+#include <rawfile/raw_file.h>
+#include <rawfile/raw_file_manager.h>
 #include <cstdint>
 #include <mutex>
 #include <algorithm>
@@ -418,13 +420,102 @@ napi_value cancelDeferred(napi_env env, napi_callback_info info) {
         napi_get_value_int32(env, arg, &token) == napi_ok && token > 0) DzhzCancelDeferred(token);
     return nullptr;
 }
+constexpr int32_t maxRawFileBytes = 4 * 1024 * 1024;
+constexpr size_t maxRawFilePathBytes = 256;
+std::mutex rawFileMutex;
+NativeResourceManager* rawFileManager = nullptr;
+napi_env rawFileEnv = nullptr;
+
+bool isSafeRawFilePath(const char* path) {
+    if (!path || path[0] == '\0' || path[0] == '/') return false;
+    size_t len = 0;
+    while (len <= maxRawFilePathBytes && path[len] != '\0') {
+        const unsigned char ch = static_cast<unsigned char>(path[len]);
+        if (ch < 0x20 || ch == '\\') return false;
+        if (ch == '.' && path[len + 1] == '.') return false;
+        ++len;
+    }
+    return len > 0 && len <= maxRawFilePathBytes;
+}
+
+int32_t readRawFileLocked(const char* path, int8_t* out, int32_t capacity) {
+    if (!rawFileManager) return -1;
+    RawFile* file = OH_ResourceManager_OpenRawFile(rawFileManager, path);
+    if (!file) return -1;
+    int32_t result = -1;
+    const long size = OH_ResourceManager_GetRawFileSize(file);
+    if (size >= 0 && size <= maxRawFileBytes) {
+        if (!out) {
+            result = static_cast<int32_t>(size);
+        } else if (capacity >= size) {
+            if (size == 0) {
+                result = 0;
+            } else {
+                const int read = OH_ResourceManager_ReadRawFile(file, out, static_cast<size_t>(size));
+                if (read == static_cast<int>(size)) result = static_cast<int32_t>(size);
+            }
+        }
+    }
+    OH_ResourceManager_CloseRawFile(file);
+    return result;
+}
+
+int32_t readRawFile(const char* path, int8_t* out, int32_t capacity) {
+    if (!isSafeRawFilePath(path)) return -1;
+    std::lock_guard lock(rawFileMutex);
+    return readRawFileLocked(path, out, capacity);
+}
+
+void releaseRawFile(napi_env env) {
+    std::lock_guard lock(rawFileMutex);
+    if (rawFileEnv != env || !rawFileManager) return;
+    DzhzSetRawFileReader(nullptr);
+    OH_ResourceManager_ReleaseNativeResourceManager(rawFileManager);
+    rawFileManager = nullptr;
+    rawFileEnv = nullptr;
+}
+
+void cleanupRawFile(void* data) {
+    releaseRawFile(static_cast<napi_env>(data));
+}
+
+napi_value initRawFile(napi_env env, napi_callback_info info) {
+    napi_value arg;
+    size_t count = 1;
+    napi_valuetype type;
+    if (napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr) != napi_ok ||
+        count != 1 || napi_typeof(env, arg, &type) != napi_ok || type != napi_object) {
+        napi_throw_type_error(env, nullptr, "Expected a ResourceManager");
+        return nullptr;
+    }
+    auto manager = OH_ResourceManager_InitNativeResourceManager(env, arg);
+    if (!manager) {
+        napi_throw_error(env, nullptr, "Unable to initialize native ResourceManager");
+        return nullptr;
+    }
+    {
+        std::lock_guard lock(rawFileMutex);
+        auto previous = rawFileManager;
+        rawFileManager = manager;
+        rawFileEnv = env;
+        DzhzSetRawFileReader(reinterpret_cast<void*>(readRawFile));
+        if (previous) OH_ResourceManager_ReleaseNativeResourceManager(previous);
+    }
+    return nullptr;
+}
+
 napi_value init(napi_env env, napi_value exports) {
     if (napi_add_env_cleanup_hook(env, cleanupWakeup, env) != napi_ok) {
         napi_throw_error(env, nullptr, "Unable to register host wakeup cleanup");
         return nullptr;
     }
+    if (napi_add_env_cleanup_hook(env, cleanupRawFile, env) != napi_ok) {
+        napi_throw_error(env, nullptr, "Unable to register rawfile cleanup");
+        return nullptr;
+    }
     androidx_compose_ui_arkui_init(env, exports);
     napi_property_descriptor methods[] = {
+        {"initRawFile", nullptr, initRawFile, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"launcherForm", nullptr, launcherForm, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"runDeferred", nullptr, runDeferred, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"deferredResult", nullptr, deferredResult, nullptr, nullptr, nullptr, napi_default, nullptr},
@@ -449,5 +540,8 @@ napi_value init(napi_env env, napi_value exports) {
     return exports;
 }
 napi_module entry = {1, 0, nullptr, init, "entry", nullptr, {nullptr}};
+}
+extern "C" int32_t DzhzReadRawFile(const char* path, int8_t* out, int32_t capacity) {
+    return readRawFile(path, out, capacity);
 }
 extern "C" __attribute__((constructor)) void registerModule() { napi_module_register(&entry); }

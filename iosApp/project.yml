@@ -1,0 +1,50 @@
+name: iosApp
+options:
+  bundleIdPrefix: com.xjtu
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    # 静态 framework 由 Gradle 产出，embedAndSign 脚本把它放进 FRAMEWORK_SEARCH_PATHS 指向的目录
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+targets:
+  iosApp:
+    type: application
+    platform: iOS
+    # 生成同名 scheme：xcodebuild -scheme iosApp（CI）要用
+    scheme: {}
+    sources:
+      - path: iosApp
+        excludes:
+          - Info.plist
+      # 随包带的文本，进 .app 的 content/（docs/bundled-content.md）
+      - path: ../shared/model/src/commonMain/resources/content
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        # 直接用入库的 Info.plist；不要写 XcodeGen 的 `info:`，它每次生成都会按默认值重写这个文件，手写的键会丢
+        INFOPLIST_FILE: iosApp/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: com.xjtu.toolbox
+        # 产品名决定可执行文件、.app 目录与 Swift 模块名，保持 ASCII；桌面上显示的「岱宗盒子」来自 Info.plist 的 CFBundleDisplayName
+        PRODUCT_NAME: DaizongBox
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        FRAMEWORK_SEARCH_PATHS:
+          - "$(inherited)"
+          - "$(SRCROOT)/../ios/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-framework"
+          - "ToolboxKit"
+        # Kotlin/Native 静态库里带 Compose 等依赖，链接时需要这几个系统库
+        # （若链接报缺符号，在这里补）
+    preBuildScripts:
+      - name: Build ToolboxKit (Gradle)
+        basedOnDependencyAnalysis: false
+        script: |
+          # 从 Xcode 图形界面启动时没有 shell 的环境变量，JAVA_HOME 为空就找系统里的 JDK 21
+          if [ -z "$JAVA_HOME" ]; then export JAVA_HOME="$(/usr/libexec/java_home -v 21 2>/dev/null)"; fi
+          cd "$SRCROOT/.." && ./gradlew :ios:embedAndSignAppleFrameworkForXcode

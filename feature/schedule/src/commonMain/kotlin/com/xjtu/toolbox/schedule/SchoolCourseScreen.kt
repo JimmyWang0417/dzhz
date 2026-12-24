@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.input.appSinkFeedback
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
@@ -484,32 +485,7 @@ fun SchoolCourseScreen(
             vm.result?.let { r ->
                 if (r.courses.isEmpty() && !vm.isSearching) {
                     fullLineItem(key = "empty") {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 48.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(
-                                    Icons.Default.SearchOff,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(48.dp),
-                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                Text(
-                                    "没有找到匹配的课程",
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                )
-                                Text(
-                                    "试试放宽搜索条件？",
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                )
-                            }
-                        }
+                        EmptyState("没有找到匹配的课程", "试试放宽搜索条件", Icons.Default.SearchOff)
                     }
                 }
 

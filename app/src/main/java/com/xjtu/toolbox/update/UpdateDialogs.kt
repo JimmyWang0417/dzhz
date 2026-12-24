@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -279,7 +280,11 @@ fun AutoUpdateDialog(
         onDismissRequest = { show.value = false },
         onDismissed = onDismiss,
         anchor = null,
-        title = title ?: if (isPreview) "发现预览版 $version" else "发现新版本 v$version",
+        title = title ?: when {
+            updateInfo.prNumber > 0 -> "发现新构建 $version"
+            isPreview -> "发现预览版 $version"
+            else -> "发现新版本 v$version"
+        },
     ) {
         Column(Modifier.fillMaxWidth()) {
             val published = updateInfo.publishedAtMillis.takeIf { it > 0 }?.let {
@@ -304,8 +309,28 @@ fun AutoUpdateDialog(
 
             Spacer(Modifier.height(16.dp))
 
-            // 下载按钮
-            if (downloadUrl.isNotEmpty()) {
+            // PR 测试包要登录 GitHub 才能直接下；没登录就交给浏览器
+            val isPr = updateInfo.prNumber > 0
+            // 只有 PR 包才去读 GitHub 登录：普通更新不碰那份加密存储
+            val github = if (isPr) com.xjtu.toolbox.community.SecureGithubSession.get().login.collectAsState().value else null
+            if (isPr && github == null) {
+                Button(
+                    onClick = {
+                        com.xjtu.toolbox.update.PrBuild.open(context, releaseUrl)
+                        show.value = false
+                    },
+                    colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("去浏览器下载", color = MiuixTheme.colorScheme.onPrimary)
+                }
+                Text(
+                    "浏览器里要登录过 GitHub。也可以在「岱宗盒子 Dev」的开发者选项里登录，直接下载安装。",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            } else if (downloadUrl.isNotEmpty()) {
                 if (isDownloading) {
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -372,6 +397,20 @@ fun AutoUpdateDialog(
                         Text(if (downloadedApk != null) "继续安装" else "下载并安装", color = MiuixTheme.colorScheme.onPrimary)
                     }
                 }
+            }
+
+            // 直接下载被 GitHub 拒掉时还有一条路
+            if (isPr && github != null && !isDownloading) {
+                Spacer(Modifier.height(8.dp))
+                TextButton(
+                    text = "去浏览器下载",
+                    onClick = {
+                        com.xjtu.toolbox.update.PrBuild.open(context, releaseUrl)
+                        show.value = false
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
+                )
             }
 
             Spacer(Modifier.height(8.dp))

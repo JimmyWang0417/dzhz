@@ -66,6 +66,7 @@ import com.xjtu.toolbox.ui.components.SwitchPreference
 import com.xjtu.toolbox.update.AppUpdateInfo
 import com.xjtu.toolbox.update.AppUpdater
 import com.xjtu.toolbox.update.AutoUpdateDialog
+import com.xjtu.toolbox.update.PrBuild
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -139,10 +140,10 @@ private class AppSettingsHost(
         com.xjtu.toolbox.dev.DeveloperOptionsScreen(onBack)
     }
 
-    override val onDevOptionsUnlocked: () -> Unit = {
+    override val onDevOptionsUnlocked: (() -> Unit)? = if (com.xjtu.toolbox.dev.DemoOptions.ALWAYS_ON) null else ({
         val message = if (com.xjtu.toolbox.dev.DemoOptions.unlock(context)) "开发者选项已打开" else "保存失败，请重试"
         com.xjtu.toolbox.platform.showBriefMessage(message)
-    }
+    })
 
     override val versionText: String =
         mobileVersionText(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, BuildConfig.IS_PREVIEW)
@@ -426,6 +427,7 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
     var pendingUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     // 开发版是独立应用（#926）：Dev 应用固定开发版、只走 GitHub；主应用在正式版 / 测试版之间选，另给「安装开发版」入口
     val isDevApp = BuildConfig.IS_DEV_APP
+    val prBuild = PrBuild.current
     var confirmInstallDevApp by remember { mutableStateOf(false) }
     var devAppUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var fetchingDevApp by remember { mutableStateOf(false) }
@@ -433,7 +435,14 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
     val tracks = com.xjtu.toolbox.update.UpdateTrack.selectable(isDevApp)
     SmallTitle("更新")
     SettingsCard {
-        if (!isDevApp) {
+        if (prBuild != null) {
+            ArrowPreference(
+                title = "更新来源",
+                summary = "当前是 ${PrBuild.label(prBuild.number, prBuild.sha)}，只接收 PR #${prBuild.number} 的新包；点按打开这个 PR",
+                startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
+                onClick = { PrBuild.open(context, com.xjtu.toolbox.prwatch.PullRequest.pageUrl(prBuild.number)) }
+            )
+        } else if (!isDevApp) {
             com.xjtu.toolbox.ui.components.AppDropdownPreference(
                 title = "下载线路",
                 items = AppUpdater.channelLabels,
@@ -522,7 +531,10 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                             if (update != null) {
                                 pendingUpdate = update
                             } else {
-                                com.xjtu.toolbox.platform.showBriefMessage("已是最新版本 v${BuildConfig.VERSION_NAME}")
+                                com.xjtu.toolbox.platform.showBriefMessage(
+                                    if (prBuild != null) "PR #${prBuild.number} 没有更新的包可装"
+                                    else "已是最新版本 v${BuildConfig.VERSION_NAME}"
+                                )
                             }
                         },
                         onFailure = {

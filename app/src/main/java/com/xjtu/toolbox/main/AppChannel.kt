@@ -2,9 +2,10 @@ package com.xjtu.toolbox.main
 
 import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.home.homeChannel
+import com.xjtu.toolbox.update.PrBuild
 
 /**
  * 当前包的发布频道（#723）：Beta（CI 的 `-beta.N` 后缀）/ Dev（debug 包，或 `-dev.N` / `-dev.local` 后缀）；
- * 正式 stable 包为 null。
+ * PR 测试包为 PR（#1128）；正式 stable 包为 null。
  */
-val appChannel: String? = homeChannel(BuildConfig.VERSION_NAME, BuildConfig.DEBUG)
+val appChannel: String? = if (PrBuild.current != null) "PR" else homeChannel(BuildConfig.VERSION_NAME, BuildConfig.DEBUG)

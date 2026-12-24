@@ -110,6 +110,7 @@ function setup({
   }
   const native = {
     launchGeneration: () => 0,
+    initRawFile: () => {},
     launch: (generation, shared, value) => {
       assert.equal(generation, native.launchGeneration())
       replies.push([0, shared ? 2 : 1, value])
@@ -222,7 +223,7 @@ function setup({
   Object.assign(context, launchModule)
   const page = index.runInContext(context)
   page.getUIContext = () => ({
-    getHostContext: () => ({ windowStage: screen.stage, filesDir: '/fixture', openLink, startAbility, applicationInfo: { accessTokenId: 99 } }),
+    getHostContext: () => ({ windowStage: screen.stage, filesDir: '/fixture', resourceManager: {}, openLink, startAbility, applicationInfo: { accessTokenId: 99 } }),
     getPromptAction: () => ({ showToast: ({ message }) => toasts.push([clock.now, message]) }),
   })
   return {

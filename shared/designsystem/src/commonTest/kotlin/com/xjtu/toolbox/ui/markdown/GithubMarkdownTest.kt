@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.ui.markdown
 
 import com.xjtu.toolbox.community.GithubRefKind
-import com.xjtu.toolbox.community.communityImageMarkdown
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -67,7 +66,7 @@ class GithubMarkdownTest {
     @Test
     fun editorImagesWithParenthesesKeepTheFullUrlForViewerAndBrowserFallback() {
         for (url in listOf("https://raw.githubusercontent.com/a/b/main/p(1).png", "https://example.org/p(2).png")) {
-            val markdown = communityImageMarkdown(url).trim()
+            val markdown = com.xjtu.toolbox.community.communityImageMarkdown(url).trim()
             val image = PostPart.Image(url, "图片", null, null)
             assertEquals(listOf(image), splitPostParts(markdown))
             assertEquals(listOf(image), splitPostParts("[$markdown](https://example.org)"))

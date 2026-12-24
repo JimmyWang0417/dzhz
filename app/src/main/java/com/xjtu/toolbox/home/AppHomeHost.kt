@@ -154,7 +154,13 @@ internal fun rememberAppHome(
             card = card,
             bulletins = bulletinItems,
             channelBadge = com.xjtu.toolbox.main.appChannel?.takeIf { showChannelBadge }
-                ?.let { HomeChannelBadge(it, com.xjtu.toolbox.BuildConfig.VERSION_NAME) },
+                ?.let {
+                    HomeChannelBadge(
+                        it,
+                        com.xjtu.toolbox.BuildConfig.VERSION_NAME,
+                        com.xjtu.toolbox.update.PrBuild.current?.let { pr -> "PR #${pr.number}" },
+                    )
+                },
             navigate = onNavigate,
             courses = onNavigateToCourses,
             profile = onNavigateToProfile,
@@ -184,6 +190,14 @@ internal fun rememberAppHome(
     val onBarNow = rememberUpdatedState(onBar)
 
     val host = remember(mobile, context, demo) { object : HomeHost by mobile {
+        override val onChannelBadgeTap: () -> Unit
+            get() = {
+                when (val pr = com.xjtu.toolbox.update.PrBuild.current) {
+                    null -> com.xjtu.toolbox.platform.showBriefMessage("可在「设置 › 外观」中关闭版本角标")
+                    else -> com.xjtu.toolbox.update.PrBuild.open(context, com.xjtu.toolbox.prwatch.PullRequest.pageUrl(pr.number))
+                }
+            }
+
         override val nextUp: HomeNextUp?
             get() {
                 val schedule = scheduleNow.value

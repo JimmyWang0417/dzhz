@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.ui.skin
 
+import kotlinx.datetime.LocalTime
+import com.xjtu.toolbox.home.GreetingPeriod
+import com.xjtu.toolbox.home.Greeting
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,13 +37,21 @@ class AppSkin(
     val card: SkinCard = SkinCard(),
     /** 长在选中的底栏格子、正在输入的搜索框上沿的小东西（猫耳朵）。底边贴着上沿。 */
     val perch: SkinArt? = null,
+    /** 一块地方没有内容时的四种画面，画在哪、多大归 App（见 `StateComponents.kt`）。加载。 */
     val loader: SkinLoader? = null,
+    /** 是空的。 */
     val empty: SkinArt? = null,
+    /** 出错了；没画就用红色感叹号。 */
+    val error: SkinArt? = null,
+    /** 还没开放；没画就用 [empty] 那张。 */
+    val closed: SkinArt? = null,
     /** 进度条走到哪儿，它就站在哪儿。 */
     val progressTip: SkinArt? = null,
     val switchThumb: SkinThumb? = null,
     /** 主题自带的小岱是哪个角色（`CastCharacter.id`）；null = 用户选的那个。 */
     val pidai: String? = null,
+    val copy: SkinCopy = SkinCopy(),
+    val fonts: SkinFonts = SkinFonts(),
 ) {
     fun tone(dark: Boolean, accent: Color? = null): SkinTone {
         val seed = if (dark) this.dark else light
@@ -52,37 +63,65 @@ class AppSkin(
 @Immutable
 class SkinSeed(val accent: Color, val background: Color)
 
+/** 主题里的一张位图，存成 Base64：和用户自选的头图、壁纸走同一套解码、缓存和压暗。 */
+@Immutable
+class SkinImage(val data: String)
+
 /**
- * 头图：从上到下的渐变底，可选一层平铺小图案，再加一个主体。
- * 主体站在大卡上沿、问好右边那块空位里（那里没有字），[sink] 是它埋进大卡后面多深。
+ * 头图：渐变底加平铺小图案，或者一张铺满的图（[image]，有它就不看渐变和图案）；再加一个主体。
+ * 主体站在大卡上沿、问好右边那块空位里（那里没有字），[sink] 是它埋进大卡后面多深；不想要主体就不写。
  */
 @Immutable
 class SkinHero(
     val sky: List<Color>,
-    val skyDark: List<Color>,
-    val subject: SkinArt,
-    val subjectDark: SkinArt = subject,
-    val subjectWidth: Dp,
-    /** 主体中线离屏幕右边多远。 */
-    val subjectEnd: Dp,
-    val sink: Dp,
+    val skyDark: List<Color> = sky,
+    val subject: SkinArt? = null,
+    val subjectDark: SkinArt? = subject,
+    val subjectWidth: Dp = 78.dp,
+    /** 主体中线离大卡右边多远。 */
+    val subjectEnd: Dp = 76.dp,
+    val sink: Dp = 0.dp,
     val pattern: SkinPattern? = null,
     val patternDark: SkinPattern? = pattern,
+    val image: SkinImage? = null,
+    val imageDark: SkinImage? = image,
+    /** 图偏暗、上面配白字：另外盖一层承字的暗色罩。不写就用主题的正文色，图要画得淡。 */
+    val lightText: Boolean = false,
 )
 
 /**
- * 整屏背景：从上到下的渐变，一层散开的小图案，再加贴着屏幕上下沿的景。钉在屏幕上，不跟着内容滚。
- * 正文直接压在它上面，所以要画得淡；[layers] 里 [LayerEdge.FLOOR] 贴屏幕底、[LayerEdge.TOP] 贴屏幕顶，
- * 白天的云、夜里的月亮用 [SkinLayer.night] 分。深色档由 App 往底色里收，不用另画。
+ * 整屏背景：从上到下的渐变，一层散开的小图案，再加贴着屏幕上下沿的景；或者一张铺满的图（[image]，有它就只画图）。
+ * 钉在屏幕上，不跟着内容滚。正文直接压在它上面：自己画的要画得淡，图片由 App 盖主题底色，盖到正文看得清为止。
+ * [layers] 里 [LayerEdge.FLOOR] 贴屏幕底、[LayerEdge.TOP] 贴屏幕顶，白天的云、夜里的月亮用 [SkinLayer.night] 分。
+ * 深色档由 App 往底色里收，不用另画。
  */
 @Immutable
 class SkinWallpaper(
     val sky: List<Color>,
-    val skyDark: List<Color>,
+    val skyDark: List<Color> = sky,
     val pattern: SkinPattern? = null,
     val patternDark: SkinPattern? = pattern,
     val layers: List<SkinLayer> = emptyList(),
+    val image: SkinImage? = null,
+    val imageDark: SkinImage? = image,
 )
+
+/**
+ * 主题能换的几句话，都是闲话性质的；报错、考试、缴费这些要准确，不给换。没写的用 App 原来的。
+ * [greeting] 的键见 [GreetingPeriod.key]，[chatter] 混进小岱平时冒的闲话里。
+ */
+@Immutable
+class SkinCopy(
+    val loading: String? = null,
+    /** 日程里没课的那天，标题下面的一行。 */
+    val freeDay: String? = null,
+    val greeting: Map<String, String> = emptyMap(),
+    val chatter: List<String> = emptyList(),
+)
+
+/** 主题自带的字体（包内路径）。**还没接上**：先把格式定下来，没有地方会用它。 */
+@Immutable
+class SkinFonts(val text: String? = null, val title: String? = null, val number: String? = null)
 
 /** 错开排列的小图案。 */
 @Immutable
@@ -105,13 +144,16 @@ class SkinThumb(val on: SkinArt, val off: SkinArt)
 
 /** 内置主题与当前选中的那一套。 */
 object AppSkins {
-    val all: List<AppSkin> by lazy { listOf(CatSkin) }
+    val all: List<AppSkin> by lazy { listOf(readTheme(CatThemeJson, thorough = false)) }
 
     var current: AppSkin? by singletonState { mutableStateOf(find(SettingsStore().skinId)) }
         private set
 
     /** [route] 是 `AppRoute.id`，带的参数不算；主题没画到就是 null，用原来的图标。 */
     fun icon(route: String): ImageVector? = current?.icons?.get(keyOf(route))
+
+    /** 按时刻打招呼，主题改了这一句就用主题的。 */
+    fun greeting(time: LocalTime = Greeting.now()): String = Greeting.period(time).let { current?.copy?.greeting?.get(it.key) ?: it.text }
 
     fun scene(route: String): SkinScene? = current?.scenes?.get(keyOf(route))
 

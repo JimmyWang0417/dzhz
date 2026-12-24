@@ -2,7 +2,7 @@ package com.xjtu.toolbox.webvpn
 
 import com.xjtu.toolbox.util.toHex
 
-/** The gateway format is shared. Only AES-128-CFB (IV = protocol key) depends on the platform. */
+/** 网关地址格式在公共层共享；仅 AES-128-CFB（IV 等于协议密钥）依赖平台实现。 */
 class CampusWebVpnCodec(
     private val cfb: (key: ByteArray, input: ByteArray, decrypt: Boolean) -> ByteArray,
 ) : WebVpnCodec {
@@ -25,11 +25,14 @@ class CampusWebVpnCodec(
 
     override fun toVpnUrl(url: String): String {
         val trimmed = url.trim()
-        val (rawScheme, rawHost, port, tail) = requireNotNull(address.matchEntire(trimmed)) { "网址格式无效" }.destructured
+        if (WebVpnUrl.isWebVpnUrl(trimmed)) return trimmed
+        val match = address.matchEntire(trimmed) ?: return trimmed
+        val (rawScheme, rawHost, port, tail) = match.destructured
         val host = rawHost.lowercase()
         val scheme = rawScheme.lowercase()
-        require(validHost(host) && validPort(port) && trimmed.none { it.isISOControl() || it == '\\' }) { "网址格式无效" }
-        if (WebVpnUrl.isWebVpnUrl(trimmed)) return "$scheme://$gateway$tail"
+        if (!validHost(host) || !validPort(port) || trimmed.any { it.isISOControl() || it == '\\' }) {
+            return trimmed
+        }
         val encrypted = cfb(protocolKey(), host.encodeToByteArray(), false).toHex()
         val kind = if (port.isEmpty()) scheme else "$scheme-$port"
         return "https://$gateway/$kind/$prefix$encrypted/" + tail.removePrefix("/")
@@ -39,8 +42,9 @@ class CampusWebVpnCodec(
         val trimmed = vpnUrl.trim()
         if (!WebVpnUrl.isWebVpnUrl(trimmed) || trimmed.any { it.isISOControl() || it == '\\' }) return null
         val authority = trimmed.substringAfter("://")
-        if (!authority.startsWith("$gateway/", ignoreCase = true)) return null
-        val parts = authority.substringAfter('/').split('/', limit = 3)
+        val pathStart = authority.indexOf('/')
+        if (pathStart < 0) return null
+        val parts = authority.substring(pathStart + 1).split('/', limit = 3)
         val (kind, port) = gatewayKind.matchEntire(parts.first())?.destructured ?: return null
         if (!validPort(port)) return null
         val protocol = kind.lowercase()
@@ -50,10 +54,11 @@ class CampusWebVpnCodec(
             val bytes = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
             val domain = cfb(protocolKey(), bytes, true).decodeToString(throwOnInvalidSequence = true)
             if (!validHost(domain.lowercase())) return null
-            // An explicit root slash is significant for exact destination allowlists.
+            // 显式根斜杠对精确目标白名单有语义区别，需要原样保留。
             val suffix = parts.getOrNull(2)
-            "$protocol://$domain" + (if (port.isEmpty()) "" else ":$port") +
-                (if (suffix == null) "" else "/$suffix")
+            val portPart = if (port.isEmpty()) "" else ":$port"
+            val suffixPart = if (suffix == null) "" else "/$suffix"
+            "$protocol://$domain$portPart$suffixPart"
         } catch (_: Exception) {
             null
         }

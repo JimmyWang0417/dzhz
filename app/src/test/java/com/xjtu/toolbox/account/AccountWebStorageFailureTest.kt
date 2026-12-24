@@ -157,9 +157,10 @@ class AccountWebStorageFailureTest {
         try {
             val id = "issue804-original"
             val suffix = AccountContext.suffixFor(id)
+            val friendSuffix = AccountContext.scheduleSuffix(id)
             val friends = recordPreferences(context, "friend_timetables")
             assertTrue(friends.edit()
-                .putString("list$suffix", "[]").putString("overlay$suffix", "first")
+                .putString("list$friendSuffix", "[]").putString("overlay$friendSuffix", "first")
                 .putString("list_other", "[]").putString("overlay_other", "second").commit())
             val history = recordPreferences(context, "major_history$suffix")
             assertTrue(history.edit().putString("records", "[]").commit())

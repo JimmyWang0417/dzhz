@@ -71,18 +71,20 @@ internal class RoomCdn(
         return buildings.flatMap { building ->
             val buildingData = campusData.obj(building)
             if (buildingData == null && requireBuilding) throw NoDataException("暂无 $campus - $building 的数据")
-            buildingData.orEmpty().mapNotNull { (name, json) ->
-                if (name == "null" || name.isBlank() || json !is JsonObject) return@mapNotNull null
-                try {
-                    // 一节损坏时舍弃整行，不能把后续时段向前挪。
-                    val status = json.requireArr("status").map { it.intValue }
-                    if (status.isEmpty()) return@mapNotNull null
-                    RoomInfo(name, json["size"]?.takeUnless { it.isNull }?.intValue ?: 0, status)
-                } catch (_: Exception) {
-                    null
-                }
-            }
+            buildingData.orEmpty().mapNotNull { (name, json) -> parseRoomEntry(name, json) }
         }.sortedBy { it.name }
+    }
+
+    private fun parseRoomEntry(name: String, json: JsonElement): RoomInfo? {
+        if (name == "null" || name.isBlank() || json !is JsonObject) return null
+        return try {
+            // 一节损坏时舍弃整行，不能把后续时段向前挪。
+            val status = json.requireArr("status").map { it.intValue }
+            if (status.isEmpty()) return null
+            RoomInfo(name, json["size"]?.takeUnless { it.isNull }?.intValue ?: 0, status)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     inline fun seatCount(location: String, get: (String) -> RoomResponse): Int? {

@@ -28,7 +28,6 @@ import com.xjtu.toolbox.media.VideoPlayerHost
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.formatTwoDigits
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -789,34 +788,6 @@ fun LmsScreen(
 //  通用组件
 // ════════════════════════════════════════
 
-@Composable
-internal fun BoxScope.LoadingIndicator(text: String) {
-    Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-        CircularProgressIndicator()
-        Spacer(Modifier.height(8.dp))
-        Text(text, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-    }
-}
-@Composable
-internal fun BoxScope.ErrorRetry(message: String, onRetry: () -> Unit) {
-    Column(Modifier.align(Alignment.Center).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(message, color = MiuixTheme.colorScheme.error)
-        Spacer(Modifier.height(12.dp))
-        Button(onClick = onRetry, colors = ButtonDefaults.buttonColorsPrimary()) {
-            Text("重试", color = MiuixTheme.colorScheme.onPrimary)
-        }
-    }
-}
-@Composable
-internal fun BoxScope.EmptyState(icon: ImageVector, title: String, subtitle: String) {
-    Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, Modifier.size(48.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        Spacer(Modifier.height(12.dp))
-        Text(title, fontSize = 15.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        Spacer(Modifier.height(4.dp))
-        Text(subtitle, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-    }
-}
 /** 当前思源页的入口路由（带课程、活动深链参数）：会话过期重新登录后回到同一处，而不是课程列表。 */
 val LocalLmsRoute = androidx.compose.runtime.staticCompositionLocalOf { AppRoute.Lms() }
 

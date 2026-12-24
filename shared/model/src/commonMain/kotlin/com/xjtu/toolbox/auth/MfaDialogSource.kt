@@ -2,7 +2,7 @@ package com.xjtu.toolbox.auth
 
 import kotlinx.coroutines.flow.StateFlow
 
-/** UI observes the existing session challenge. The session owns verification and retries. */
+/** 界面仅观察既有会话的二次验证请求；校验与重试由会话层负责。 */
 interface MfaDialogSource {
     val activeMfaRequest: StateFlow<MfaDialogRequest?>
     fun attachMfaHost(): () -> Unit

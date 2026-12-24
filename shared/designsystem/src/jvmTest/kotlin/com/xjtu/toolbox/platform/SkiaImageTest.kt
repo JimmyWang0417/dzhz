@@ -5,7 +5,10 @@ import com.xjtu.toolbox.ui.components.encodeHeroImage
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
-import kotlin.test.*
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class SkiaImageTest {
     private fun fixture(width: Int, height: Int): ByteArray {

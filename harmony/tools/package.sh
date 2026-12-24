@@ -61,6 +61,9 @@ fonts=.deps/latex-fonts-katex-jvm.jar
 printf '%s  %s\n' 03283ea17e4d52fc4b78750c2afe8f4ed102965fcb6214736117de338a343e4c "$fonts" | sha256sum -c --status
 unzip -q "$fonts" 'composeResources/com.hrm.latex.fonts.katex.resources/font/*.ttf' -d "$entry/src/main/resources/rawfile"
 python3 -B tools/game_assets.py "$entry/src/main/resources/rawfile"
+mkdir -p "$entry/src/main/resources/rawfile/content" "$entry/src/main/resources/rawfile/termreport"
+cp -R ../shared/model/src/commonMain/resources/content/. "$entry/src/main/resources/rawfile/content/"
+cp -R ../data/src/commonMain/resources/termreport/. "$entry/src/main/resources/rawfile/termreport/"
 cp ../shared/designsystem/src/jvmMain/composeResources/drawable/hero_forest.webp "$resources/drawable/"
 media="$stage/AppScope/resources/base/media"
 app_icon="$media/icon.svg"

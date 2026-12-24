@@ -7,6 +7,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
@@ -43,7 +44,7 @@ class AgentLocalToolsJvmTest {
     @Test
     fun `功能引导与校园指南能查到内容`() {
         assertTrue(APP_GUIDE.contains("App 功能与入口"))
-        val canteen = campusGuideText("兴庆食堂", null, null)
+        val canteen = runBlocking { campusGuideText("兴庆食堂", null, null) }
         assertTrue(canteen.contains("梧桐苑"), "校园指南没查到兴庆食堂：$canteen")
     }
 

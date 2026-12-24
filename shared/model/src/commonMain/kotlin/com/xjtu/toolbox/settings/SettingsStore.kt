@@ -279,7 +279,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         set(value) = store.putString(KEY_SCHEDULE_SOURCE, value)
 
     companion object {
-        private val HERO_BACKGROUNDS = setOf("liquid", "solid", "forest", "pixel", "custom")
+        private val HERO_BACKGROUNDS = setOf("liquid", "solid", "forest", "pixel", "custom", "none")
         private val HERO_PALETTES = setOf("auto", "midnight", "orchid", "blossom", "lagoon", "honey", "custom")
         private val HERO_MOTIONS = setOf("auto", "gentle", "flowing", "lively", "still")
         fun normalizeThemeColor(value: String): String {

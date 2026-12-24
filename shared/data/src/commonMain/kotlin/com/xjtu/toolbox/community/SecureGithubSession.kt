@@ -53,6 +53,13 @@ class SecureGithubSession internal constructor(private val store: KeyValueStore)
 
     fun token(): String? = tokenFor(_viewer.value)
 
+    override suspend fun get(path: String): GithubHttpResponse {
+        val owner = synchronizedBlock(lock) { _viewer.value }
+        return githubRestTransport.getAs(tokenFor(owner), path) {
+            if (owner != null) signOutIfCurrent(owner)
+        }
+    }
+
     private fun tokenFor(viewer: GithubViewer?): String? = synchronizedBlock(lock) {
         val active = _viewer.value
         if (active == null || viewer != active) null

@@ -215,7 +215,7 @@ class TeachingTest {
             assertEquals("$TIMETABLE/xskcb.do", url)
             response("xskcb", """{"SKZC":"1","KCM":"未提供节次"}""")
         }
-        assertFailsWith<IllegalStateException> { source.schedule(TERM) }
+        assertTrue(source.schedule(TERM).courses.isEmpty())
         val errorPage = CjcxApiCore { _, _, _ -> """{"code":"-1"}""" }
         assertFailsWith<RuntimeException> { errorPage.getAllScores() }
     }

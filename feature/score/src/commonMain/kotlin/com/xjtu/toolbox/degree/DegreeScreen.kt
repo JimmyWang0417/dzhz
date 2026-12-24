@@ -926,9 +926,9 @@ private fun PlanPicker(vm: DegreeViewModel, onDismiss: () -> Unit) {
                     }
                 }
                 when {
-                    vm.planLoading && vm.planResults.isEmpty() -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(size = 22.dp) }
-                    vm.planError != null -> Text(vm.planError.orEmpty(), style = MiuixTheme.textStyles.footnote1, color = cs.error, modifier = Modifier.padding(8.dp))
-                    vm.planResults.isEmpty() -> Text("没有找到方案", style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary, modifier = Modifier.padding(8.dp))
+                    vm.planLoading && vm.planResults.isEmpty() -> com.xjtu.toolbox.ui.components.LoadingState(message = null, compact = true)
+                    vm.planError != null -> com.xjtu.toolbox.ui.components.ErrorState(vm.planError.orEmpty(), onRetry = { vm.searchPlans(query, grade) }, compact = true)
+                    vm.planResults.isEmpty() -> com.xjtu.toolbox.ui.components.EmptyState("没有找到方案", compact = true)
                     else -> vm.planResults.forEach { plan ->
                         PlanRow(plan.name, plan.college) {
                             vm.browse(plan)

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.ui.components.EmptyState
 import androidx.compose.ui.layout.layout
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.ui.components.GapNote
@@ -296,18 +297,7 @@ fun TodayTimeline(
         Column(Modifier.fillMaxSize().padding(top = topPadding, bottom = bottomPadding)) {
           header?.invoke()
           Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    Icons.Outlined.EventAvailable, null, Modifier.size(56.dp),
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.5f),
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "今天一节课都没有",
-                    style = MiuixTheme.textStyles.body1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
+            EmptyState("今天一节课都没有", com.xjtu.toolbox.ui.skin.AppSkins.current?.copy?.freeDay.orEmpty(), icon = Icons.Outlined.EventAvailable)
           }
         }
         return
@@ -985,11 +975,7 @@ fun SemesterCourseList(
         Column(Modifier.fillMaxSize().padding(top = topPadding, bottom = bottomPadding)) {
           header?.invoke()
           Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
-            Text(
-                "本学期没有课程数据",
-                style = MiuixTheme.textStyles.body1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
+            EmptyState("本学期没有课程数据")
           }
         }
         return

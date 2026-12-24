@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.sports
 
+import com.xjtu.toolbox.ui.components.TextLinkDefaults
+import com.xjtu.toolbox.ui.components.TextLink
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -134,7 +136,8 @@ internal fun RunQueryNotice(title: String, message: String, onRetry: () -> Unit)
             Text(title, style = MiuixTheme.textStyles.body2, color = tone.foreground, fontWeight = FontWeight.SemiBold)
         }
         Text(message, style = MiuixTheme.textStyles.footnote1, color = tone.foreground)
-        TextButton("重试", onRetry, modifier = Modifier.align(Alignment.End))
+        TextLink("重试", onRetry, modifier = Modifier.align(Alignment.End), color = tone.foreground,
+            contentPadding = TextLinkDefaults.TouchPadding)
     }
 }
 

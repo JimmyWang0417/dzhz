@@ -54,7 +54,7 @@ class CampusSportsUiTest {
                 }, "live-run-return", {}, { _, _ -> }, {})
             }
         }
-        compose.onNodeWithText("锁屏或切到后台可能中断定位", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("开跑后，看到「后台定位已开启」再锁屏或切换应用", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("开始实时乐跑").performScrollTo().performClick()
         compose.onNodeWithTag("sports-run-web").assertExists()
         compose.onNodeWithContentDescription("返回").performClick()

@@ -740,7 +740,9 @@ struct Index {
       registerReportSurface()
       // The previous window can have a different display. Reset before Compose reads its first frame.
       native.receive(0, 51, '0')
-      this.controller = native.create(this.context().filesDir, this.context().databaseDir)
+      const context = this.context()
+      if (context.resourceManager) native.initRawFile(context.resourceManager)
+      this.controller = native.create(context.filesDir, context.databaseDir)
     } catch (_) {
       this.error = '无法启动界面，请检查应用安装是否完整'
       return

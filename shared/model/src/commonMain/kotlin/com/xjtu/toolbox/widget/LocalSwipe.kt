@@ -24,7 +24,7 @@ data class LocalSwipe(
 
         fun latest(streams: List<AttendanceStream>, day: String, singleDay: Boolean): LocalSwipe? =
             streams.asSequence().filter { row ->
-                row.effective && (row.collectTime.startsWith("$day ") || (singleDay && ' ' !in row.collectTime))
+                row.effective && (row.collectTime.startsWith("$day ") || singleDay && ' ' !in row.collectTime)
             }.mapNotNull { row ->
                 minuteOfDay(row.collectTime)?.let { LocalSwipe(it, row.location) to row.collectTime }
             }.maxWithOrNull(compareBy({ it.first.minuteOfDay }, { it.second }))?.first

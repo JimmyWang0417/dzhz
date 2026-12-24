@@ -20,7 +20,10 @@ internal object DemoOptions {
         private set
     var openDeveloperPage by mutableStateOf(false)
 
-    val enabled get() = state.enabled
+    /** Dev 应用和 PR 测试包本来就是给开发用的：开发者选项一直在，不用连点版本号，也没有总开关。 */
+    val ALWAYS_ON = com.xjtu.toolbox.BuildConfig.IS_DEV_APP || com.xjtu.toolbox.update.PrBuild.current != null
+
+    val enabled get() = ALWAYS_ON || state.enabled
     val demo get() = state.demo
     val added get() = state.added
     fun isActive() = schedule != null
