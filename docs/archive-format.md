@@ -68,12 +68,16 @@
 | `files/jiaocai/jiaocai1_shelf.json` | 教材书架 |
 | `files/schedule/<key>.json` | 课表族缓存（课表、考试、教材、学期、开学日等），课表族只走这里，不走 `stores/` |
 | `files/schedule/score_report.json` | 成绩报表缓存，文件名不带学号（账号已由路径区分）；导入时也认旧名 `score_report_<学号>.json` |
+| `accounts/<suffix>/files/profile/avatar_custom.jpg` | 用户自定义头像（二进制原始字节，不经 UTF-8 编解码） |
+| `global/files/themes/<themeId>/`（预留） | 自定义/混搭主题包预留（`theme.json` 及旁侧图片/字体资源） |
+
+二进制文件（后缀不区分大小写匹配 `.jpg`、`.jpeg`、`.png`、`.webp`、`.gif`、`.ttf`、`.otf`、`.woff2`）按原始字节进出 zip 与目录，不经 UTF-8 编解码；档案格式版本仍保持 `1`（`ARCHIVE_VERSION = 1`）。`manifest.files[]` 同时列出文本与二进制相对路径，按码点升序。
 
 数组按固定键排序输出，不依赖数据库返回顺序。
 
 ## 不进存档的内容
 
-凭据与会话（`xjtu_credentials`、`xjtu_accounts`、`xjtu_cookies`、`cookies_*`、`sites_*`、`agent_config_secure*`、`github_community`、`community_images_*`）、serve 访问令牌（`serve`）、`*_fallback` 迁移残留、`data_cache_meta`（换包判据），以及 Android `data_cache*` 目录本身（换包即清空，不是用户数据）。
+凭据与会话（`xjtu_credentials`、`xjtu_accounts`、`xjtu_cookies`、`cookies_*`、`sites_*`、`agent_config_secure*`、`github_community`、`community_images_*`）、serve 访问令牌（`serve`）、WebDAV 同步凭据与状态（`webdav_credentials`、`webdav_sync`，永不进档案也不进 `redacted`，镜像档红线永不清空）、`*_fallback` 迁移残留、`data_cache_meta`（换包判据），以及 Android `data_cache*` 目录本身（换包即清空，不是用户数据）。
 
 ## 导入
 

@@ -66,6 +66,14 @@ class AppArchiveImportTarget(
         files?.write(suffix, relPath, content)
     }
 
+    override fun binaryFileRelPath(relPath: String): String? = files?.binaryFileRelPath(relPath)
+
+    override fun readBinaryFile(suffix: String, relPath: String): ByteArray? = files?.readBinary(suffix, relPath)
+
+    override fun putBinaryFile(suffix: String, relPath: String, bytes: ByteArray) {
+        files?.writeBinary(suffix, relPath, bytes)
+    }
+
     /**
      * 键名归一：档案里那一族的名字**不含学号**，端内原名（`score_report_<学号>.json`）在这里拼回去。
      *
@@ -93,7 +101,7 @@ class AppArchiveImportTarget(
     override fun removeKey(rawName: String, key: String): Boolean =
         runCatching { prefsOf(rawName).edit().remove(key).commit() }.getOrDefault(false)
 
-    /** 镜像档：只枚举真文件的那两族（`agent_sessions/` / `schedule/`），Room 三族保守不枚举。 */
+    /** 镜像档：枚举真文件族（`agent_sessions/`、`schedule/`、`profile/`），Room 三族保守不枚举。 */
     override fun listFiles(suffix: String, family: String): List<String> =
         files?.list(suffix, family) ?: emptyList()
 
@@ -141,6 +149,15 @@ interface AppArchiveFileWriter {
 
     /** 把一个 `files/` 条目写回端内（先写临时文件再换名）。 */
     fun write(suffix: String, relPath: String, content: String)
+
+    /** 校验二进制相对路径映射；不支持的条目返回 null。 */
+    fun binaryFileRelPath(relPath: String): String? = null
+
+    /** 读取本端二进制条目（如自定义头像）；不存在或越界返回 null。 */
+    fun readBinary(suffix: String, relPath: String): ByteArray? = null
+
+    /** 原子写入本端二进制条目（如自定义头像）。 */
+    fun writeBinary(suffix: String, relPath: String, bytes: ByteArray) {}
 }
 
 /** Room 三张表（`files/courses` / `files/media` / `files/jiaocai` 三条相对路径）的读与事务写。 */
@@ -156,13 +173,47 @@ interface RoomRowWriter {
     fun undoRows(relPath: String, undo: RowsUndo): Boolean
 }
 
-/** Android 的 `files/` 写侧：三条 Room 行数组相对路径走 [room]，两族真文件走文件系统。 */
+/** Android 的 `files/` 写侧：三条 Room 行数组相对路径走 [room]，真文件（含自定义头像）走文件系统。 */
 class AndroidArchiveFileWriter(
     private val filesRoot: File,
     private val cacheRoot: File?,
     private val room: RoomRowWriter,
     private val roomIndex: Boolean = false,
 ) : AppArchiveFileWriter {
+
+    override fun binaryFileRelPath(relPath: String): String? =
+        relPath.takeIf { it == ArchiveBinaryPaths.CUSTOM_AVATAR_REL }
+
+    override fun readBinary(suffix: String, relPath: String): ByteArray? {
+        if (relPath != ArchiveBinaryPaths.CUSTOM_AVATAR_REL) return null
+        val file = customAvatarFile(suffix) ?: return null
+        if (!file.isFile || file.length() <= 0L || file.length() > AppArchiveHost.MAX_CUSTOM_AVATAR_BYTES) return null
+        return runCatching {
+            file.inputStream().use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0L
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    if (total > AppArchiveHost.MAX_CUSTOM_AVATAR_BYTES) return@runCatching null
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray().takeIf { it.isNotEmpty() }
+            }
+        }.getOrNull()
+    }
+
+    override fun writeBinary(suffix: String, relPath: String, bytes: ByteArray) {
+        require(relPath == ArchiveBinaryPaths.CUSTOM_AVATAR_REL) { "不支持的二进制档案路径：$relPath" }
+        require(bytes.isNotEmpty() && bytes.size.toLong() <= AppArchiveHost.MAX_CUSTOM_AVATAR_BYTES) {
+            "自定义头像大小不合法：${bytes.size}"
+        }
+        val target = customAvatarFile(suffix)
+            ?: throw IllegalArgumentException("非法的自定义头像后缀：$suffix")
+        writeBytesAtomically(target, bytes)
+    }
 
     override fun read(suffix: String, relPath: String): String? = when {
         relPath in ROOM_ROW_FAMILIES -> room.read(relPath)
@@ -204,7 +255,7 @@ class AndroidArchiveFileWriter(
     }
 
     /**
-     * 镜像档只能枚举**真文件**的两族：`agent_sessions/` 与课表缓存 `schedule/`。
+     * 镜像档只枚举**真文件**族：`agent_sessions/`、`schedule/` 与自定义头像 `profile/`。
      *
      * Room 三族的「多余条目」等价于删库里的行（还要区分别人的账号），口径没定死前一律不枚举 ⇒ 那三族不删。
      * 子目录一律不返回：少列一条只是少删一条，拿不准就不删。
@@ -216,6 +267,7 @@ class AndroidArchiveFileWriter(
             else (paths + INDEX).distinct().sorted()
         }.orEmpty()
         SCHEDULE_FAMILY -> scheduleDir(suffix)?.let { entriesOf(it, SCHEDULE_PREFIX) } ?: emptyList()
+        PROFILE_FAMILY -> customAvatarFile(suffix)?.takeIf { it.isFile }?.let { listOf(ArchiveBinaryPaths.CUSTOM_AVATAR_REL) } ?: emptyList()
         else -> emptyList()
     }
 
@@ -232,6 +284,10 @@ class AndroidArchiveFileWriter(
             relPath.startsWith(SCHEDULE_PREFIX) -> {
                 val dir = scheduleDir(suffix) ?: return@runCatching false
                 val target = resolveWithin(dir, relPath.removePrefix(SCHEDULE_PREFIX)) ?: return@runCatching false
+                target.delete()
+            }
+            relPath == ArchiveBinaryPaths.CUSTOM_AVATAR_REL -> {
+                val target = customAvatarFile(suffix) ?: return@runCatching false
                 target.delete()
             }
             else -> false
@@ -255,6 +311,11 @@ class AndroidArchiveFileWriter(
         return cacheRoot?.let { resolveWithin(it, "data_cache$suffix") }
     }
 
+    private fun customAvatarFile(suffix: String): File? {
+        if (!ArchivePaths.isSafeSuffix(suffix)) return null
+        return resolveWithin(filesRoot, "avatar_custom$suffix.jpg")
+    }
+
     /** 校验目标文件经 canonicalFile 归一化后仍严格位于 [root] 目录之内，防止路径穿越与符号链接逃逸。 */
     private fun resolveWithin(root: File, relative: String): File? {
         if (!ArchivePaths.isSafeRelativePath(relative)) return null
@@ -268,10 +329,14 @@ class AndroidArchiveFileWriter(
 
     /** 先写 `<name>.tmp` 再原子换名：任一步失败都不留下半个文件。 */
     private fun writeAtomically(target: File, content: String) {
+        writeBytesAtomically(target, content.toByteArray(Charsets.UTF_8))
+    }
+
+    private fun writeBytesAtomically(target: File, bytes: ByteArray) {
         target.parentFile?.mkdirs()
         val tmp = File(target.parentFile, target.name + ".tmp")
         try {
-            tmp.writeText(content)
+            tmp.writeBytes(bytes)
             Files.move(
                 tmp.toPath(),
                 target.toPath(),
@@ -297,6 +362,7 @@ class AndroidArchiveFileWriter(
         /** 镜像档枚举用的族名（= 相对路径里的第一段）。 */
         const val AGENT_SESSIONS_FAMILY = "agent_sessions"
         const val SCHEDULE_FAMILY = "schedule"
+        const val PROFILE_FAMILY = "profile"
     }
 }
 

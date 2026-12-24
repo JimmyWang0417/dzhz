@@ -59,4 +59,47 @@ class ArchiveRegistryTest {
             .keys
         assertTrue(plain.intersect(secure).isEmpty(), "同名不得同时 plain 与 secure：${plain.intersect(secure)}")
     }
+
+    @Test
+    fun `WebDAV 凭据与同步状态永不进档案，头像与主题已登记为 FILES`() {
+        val credEntry = assertNotNull(ArchiveRegistry.allEntries()[ArchiveRegistry.WEBDAV_CREDENTIALS_STORE])
+        assertEquals(ArchiveRegistry.Scope.GLOBAL, credEntry.scope)
+        assertEquals(ArchiveRegistry.Carrier.SECURE_KV, credEntry.carrier)
+        assertTrue(credEntry.credential)
+        assertTrue(credEntry.excluded)
+        assertTrue(ArchiveRegistry.isCredential(ArchiveRegistry.WEBDAV_CREDENTIALS_STORE))
+        assertTrue(ArchiveRegistry.isExcluded(ArchiveRegistry.WEBDAV_CREDENTIALS_STORE))
+
+        val syncEntry = assertNotNull(ArchiveRegistry.allEntries()[ArchiveRegistry.WEBDAV_SYNC_STORE])
+        assertEquals(ArchiveRegistry.Scope.GLOBAL, syncEntry.scope)
+        assertEquals(ArchiveRegistry.Carrier.PLAIN_KV, syncEntry.carrier)
+        assertFalse(syncEntry.credential)
+        assertTrue(syncEntry.excluded)
+        assertFalse(ArchiveRegistry.isCredential(ArchiveRegistry.WEBDAV_SYNC_STORE))
+        assertTrue(ArchiveRegistry.isExcluded(ArchiveRegistry.WEBDAV_SYNC_STORE))
+
+        val avatar = assertNotNull(ArchiveRegistry.allEntries()["profile_avatar"])
+        assertEquals(ArchiveRegistry.Scope.ACCOUNT, avatar.scope)
+        assertEquals(ArchiveRegistry.Carrier.FILES, avatar.carrier)
+
+        val themes = assertNotNull(ArchiveRegistry.allEntries()["themes"])
+        assertEquals(ArchiveRegistry.Scope.GLOBAL, themes.scope)
+        assertEquals(ArchiveRegistry.Carrier.FILES, themes.carrier)
+
+        val stores = listOf(
+            StoreSnapshot(ArchiveRegistry.WEBDAV_CREDENTIALS_STORE, mapOf("pass" to StoreValue.S("secret"))),
+            StoreSnapshot(ArchiveRegistry.WEBDAV_SYNC_STORE, mapOf("etag" to StoreValue.S("v1"))),
+            ArchiveFixture.appSettings,
+        )
+        listOf(false, true).forEach { includeCred ->
+            val exported = StoreArchive.export(
+                ArchiveFixture.accounts, "desktop-linux", "1.0", stores, emptyList(),
+                ExportOptions(includeCredentials = includeCred, now = { ArchiveFixture.FIXED_NOW }),
+            )
+            assertTrue(exported.keys.none { it.contains("webdav_") }, "导出不得含 webdav_*（includeCredentials=$includeCred）")
+            val manifest = ArchiveCodec.decodeManifest(exported.getValue("manifest.json"))
+            assertTrue(manifest.redacted.none { it.contains("webdav_") }, "excluded 不应进 redacted")
+            assertTrue(exported.containsKey("global/stores/app_settings.json"))
+        }
+    }
 }

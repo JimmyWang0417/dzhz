@@ -60,3 +60,40 @@ data class ArchiveFile(
     val relPath: String,
     val content: String,
 )
+
+/** `files/` 的二进制文件条目（头像、主题资源等，按原始字节承载）。 */
+data class ArchiveBinaryFile(
+    val suffix: String,
+    val relPath: String,
+    val bytes: ByteArray,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ArchiveBinaryFile) return false
+        return suffix == other.suffix && relPath == other.relPath && bytes.contentEquals(other.bytes)
+    }
+
+    override fun hashCode(): Int {
+        var result = suffix.hashCode()
+        result = 31 * result + relPath.hashCode()
+        result = 31 * result + bytes.contentHashCode()
+        return result
+    }
+}
+
+/** 二进制文件相对路径常量与后缀判定。 */
+object ArchiveBinaryPaths {
+    const val CUSTOM_AVATAR_REL = "profile/avatar_custom.jpg"
+    const val THEMES_PREFIX = "themes/"
+
+    private val binaryExtensions = listOf(
+        ".jpg", ".jpeg", ".png", ".webp", ".gif",
+        ".ttf", ".otf", ".woff2",
+    )
+
+    /** 后缀不区分大小写判断是否按原始字节承载。 */
+    fun isBinaryRelPath(relPath: String): Boolean {
+        val lower = relPath.lowercase()
+        return binaryExtensions.any { lower.endsWith(it) }
+    }
+}

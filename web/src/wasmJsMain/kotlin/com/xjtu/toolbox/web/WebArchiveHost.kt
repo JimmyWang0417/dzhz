@@ -3,8 +3,12 @@ package com.xjtu.toolbox.web
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.xjtu.toolbox.archive.ArchiveBinaryPaths
 import com.xjtu.toolbox.archive.ArchiveFile
+import com.xjtu.toolbox.archive.ArchivePaths
+import com.xjtu.toolbox.archive.ArchiveRegistry
 import com.xjtu.toolbox.archive.ArchiveScoreReport
+import com.xjtu.toolbox.archive.ArchiveSource
 import com.xjtu.toolbox.archive.ArchiveImportTarget
 import com.xjtu.toolbox.archive.ArchiveInspection
 import com.xjtu.toolbox.archive.ArchiveStoreBackend
@@ -18,7 +22,15 @@ import com.xjtu.toolbox.archive.StoreArchive
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
 import com.xjtu.toolbox.archive.archiveSourceOf
+import com.xjtu.toolbox.archive.archiveSourceOfBytes
 import com.xjtu.toolbox.archive.archiveStoreBackend
+import com.xjtu.toolbox.archive.remote.RemoteBackupChannel
+import com.xjtu.toolbox.archive.remote.RemoteBackupHost
+import com.xjtu.toolbox.archive.remote.WebDavBackupChannel
+import com.xjtu.toolbox.archive.remote.WebDavSyncStore
+import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.keyValueStore
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
 /** Web 这一端的档案宿主装配；没有文件系统，`files/` 里只有自建日程（[WebArchiveRows]）与成绩缓存那一族（[ArchiveScoreReport]）。 */
@@ -59,6 +71,92 @@ internal object WebArchiveHost {
             files = WebArchiveRows.filesOf() + listOfNotNull(scoreFileOf(stores)),
             now = now,
         )
+    }
+
+    /** 端内 → 二进制档案映射（复用 [StoreArchive.exportBinary]，默认 `includeCredentials = false`）。 */
+    fun exportArchiveBinary(
+        now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    ): Map<String, ByteArray> {
+        val stores = readStores()
+        return StoreArchive.exportBinary(
+            accounts = emptyList(),
+            createdBy = CREATED_BY,
+            appVersion = APP_VERSION,
+            stores = stores.filterNot { it.rawName == ArchiveScoreReport.WEB_STORE },
+            files = WebArchiveRows.filesOf() + listOfNotNull(scoreFileOf(stores, now)),
+            binaryFiles = emptyList(),
+            options = ExportOptions(includeCredentials = false, now = now),
+        )
+    }
+
+    /** 端内 → STORE ZIP32 字节（纯 Kotlin 编码，确定性）。 */
+    fun exportArchiveZipBytes(
+        now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    ): ByteArray = WebArchiveIo.zipBytes(exportArchiveBinary(now))
+
+    /** 远端 ZIP 预览：异步有界解压 + 安全路径校验 + 跳过网页端无法落地的条目并如实计数。 */
+    suspend fun planZipBytes(
+        zipBytes: ByteArray,
+        mode: ArchiveImportMode = ArchiveImportMode.MERGE,
+        target: ArchiveImportTarget = WebArchiveImportTarget(),
+    ): ArchivePlanOutcome {
+        val entries = WebArchiveIo.unzipBytes(zipBytes).getOrElse {
+            return ArchivePlanOutcome.Failed("压缩包读不出来：${it.message ?: it::class.simpleName}")
+        }
+        val source = UnlandedSkippingSource(archiveSourceOfBytes(entries))
+        val validated = StoreArchive.inspect(source)
+        if (validated is ArchiveInspection.Failed) return ArchivePlanOutcome.Failed(validated.reason)
+        return StoreArchive.plan(source, NoBinaryTarget(target), mode)
+    }
+
+    /** 远端计划落地：复用 [StoreArchive.apply]。 */
+    fun applyPlan(
+        plan: ArchiveImportPlan,
+        target: ArchiveImportTarget = WebArchiveImportTarget(),
+    ): ImportResult = StoreArchive.apply(plan, target)
+
+    /** 构建网页端 WebDAV 远端备份宿主（凭据仅存内存，绝不落 `localStorage`）。 */
+    fun createWebRemoteBackupHost(
+        configStore: KeyValueStore = keyValueStore(ArchiveRegistry.WEBDAV_SYNC_STORE),
+        credentialStore: KeyValueStore = InMemoryKeyValueStore(),
+    ): RemoteBackupHost {
+        val syncStore = WebDavSyncStore(configStore = configStore, credentialStore = credentialStore)
+        val backupChannel = WebDavBackupChannel(syncStore)
+        return object : RemoteBackupHost {
+            override val store: WebDavSyncStore = syncStore
+            override val channel: RemoteBackupChannel = backupChannel
+            override val platformNotice: String =
+                "网页版直连 WebDAV 受浏览器 CORS、HTTPS/localhost 与 Mixed Content 限制（需服务端放行跨域头），密码仅本次会话有效；小岱对话记录保存在 serve 后端，不随网页版本地存档导出。"
+            override val persistCredentialsSupported: Boolean = false
+
+            override suspend fun exportArchiveZip(): Result<ByteArray> = try {
+                Result.success(exportArchiveZipBytes())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Result.failure(e)
+            }
+
+            override suspend fun planRemoteZip(zipBytes: ByteArray, mode: ArchiveImportMode): ArchivePlanOutcome =
+                planZipBytes(zipBytes, mode)
+
+            override suspend fun applyRemotePlan(plan: ArchiveImportPlan): ImportResult = applyPlan(plan)
+        }
+    }
+
+    private fun isLandedFilePath(path: String): Boolean {
+        val parsed = ArchivePaths.parseFilePath(path) ?: return true
+        return !ArchiveBinaryPaths.isBinaryRelPath(parsed.first) &&
+            (ArchiveScoreReport.isFamily(parsed.first) || parsed.second.isEmpty() && WebArchiveRows.of(parsed.first) != null)
+    }
+
+    private class UnlandedSkippingSource(private val delegate: ArchiveSource) : ArchiveSource by delegate {
+        override fun isBinaryFile(rel: String): Boolean =
+            delegate.isBinaryFile(rel) || !isLandedFilePath(rel)
+    }
+
+    private class NoBinaryTarget(delegate: ArchiveImportTarget) : ArchiveImportTarget by delegate {
+        override fun binaryFileRelPath(relPath: String): String? = null
     }
 
     /**
@@ -141,6 +239,24 @@ internal object WebArchiveHost {
                 if (unlandedFiles > 0) "；$unlandedFiles 项网页版用不上" else ""
         }
     }
+}
+
+/** 仅限当前浏览器标签页会话的内存键值存储（WebDAV 密码不落 `localStorage`）。 */
+internal class InMemoryKeyValueStore : KeyValueStore {
+    private val data = linkedMapOf<String, Any>()
+    override fun getString(key: String): String? = data[key] as? String
+    override fun putString(key: String, value: String?) { if (value == null) data.remove(key) else data[key] = value }
+    override fun getBoolean(key: String, default: Boolean): Boolean = data[key] as? Boolean ?: default
+    override fun putBoolean(key: String, value: Boolean) { data[key] = value }
+    override fun getInt(key: String, default: Int): Int = data[key] as? Int ?: default
+    override fun putInt(key: String, value: Int) { data[key] = value }
+    @Suppress("UNCHECKED_CAST")
+    override fun getStringSet(key: String): Set<String>? = (data[key] as? Set<String>)?.toSet()
+    override fun putStringSet(key: String, value: Set<String>) { data[key] = value.toSet() }
+    override fun remove(key: String) { data.remove(key) }
+    override fun contains(key: String): Boolean = key in data
+    override fun keys(): Set<String> = data.keys.toSet()
+    override fun clear() { data.clear() }
 }
 
 /** 一份档案自校验的结果。 */

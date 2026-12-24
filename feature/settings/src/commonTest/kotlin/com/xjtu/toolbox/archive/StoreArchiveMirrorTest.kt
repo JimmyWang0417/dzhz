@@ -225,7 +225,16 @@ class StoreArchiveMirrorTest {
     fun `红线清单守卫：逐字名单与前后缀一个不少`() {
         // 集合比较（不比较顺序）：`allNames()` 的迭代顺序不是契约，逐字名单才是。
         assertEquals(
-            setOf("data_cache_meta", "github_community", "serve", "xjtu_accounts", "xjtu_credentials", "xjtu_cookies"),
+            setOf(
+                "data_cache_meta",
+                "github_community",
+                "serve",
+                "webdav_credentials",
+                "webdav_sync",
+                "xjtu_accounts",
+                "xjtu_credentials",
+                "xjtu_cookies",
+            ),
             ArchiveRedLines.allNames().toSet(),
         )
         assertEquals(setOf("_fallback", "agent_config_secure", "cookies_", "sites_"), ArchiveRedLines.allPatterns().toSet())
@@ -239,6 +248,8 @@ class StoreArchiveMirrorTest {
             "agent_config_secure_v2",
             "github_community",
             "serve",
+            "webdav_credentials",
+            "webdav_sync",
             "agent_config_fallback",
             "data_cache_meta",
         ).forEach { name -> assertTrue(ArchiveRedLines.isProtected(name), "红线清单漏了：$name") }

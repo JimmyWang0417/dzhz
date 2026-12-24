@@ -86,6 +86,52 @@ class ArchiveIoJvmTest {
         }
     }
 
+    @Test
+    fun `zipBytes 与目录字节 API 保留任意非 UTF-8 字节并执行安全校验`() {
+        val rawJpeg = byteArrayOf(
+            0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(),
+            0x00, 0x80.toByte(), 0x81.toByte(), 0xFE.toByte(), 0xFF.toByte(), 0xD9.toByte(),
+        )
+        val archive = linkedMapOf(
+            "manifest.json" to "{}".toByteArray(Charsets.UTF_8),
+            "accounts/_2253415556/files/profile/avatar_custom.jpg" to rawJpeg,
+        )
+        val zip1 = ArchiveIo.zipBytes(archive)
+        val zip2 = ArchiveIo.zipBytes(archive)
+        assertEquals(zip1.toList(), zip2.toList(), "zipBytes 输出应字节稳定")
+        val unzipped = ArchiveIo.unzipBytes(zip1)
+        assertEquals(archive.keys, unzipped.keys)
+        assertEquals(rawJpeg.toList(), unzipped.getValue("accounts/_2253415556/files/profile/avatar_custom.jpg").toList())
+
+        val sandbox = Files.createTempDirectory("archive-io-bytes").toFile()
+        try {
+            ArchiveIo.writeDirectoryBytes(sandbox, archive)
+            val fromDir = ArchiveIo.readDirectoryBytes(sandbox)
+            assertEquals(archive.keys, fromDir.keys)
+            assertEquals(rawJpeg.toList(), fromDir.getValue("accounts/_2253415556/files/profile/avatar_custom.jpg").toList())
+            assertFailsWith<IllegalArgumentException> {
+                ArchiveIo.writeDirectoryBytes(sandbox, mapOf("../escape.jpg" to rawJpeg))
+            }
+        } finally {
+            sandbox.deleteRecursively()
+        }
+
+        assertFailsWith<IllegalArgumentException> {
+            ArchiveIo.zipBytes(mapOf("../escape.jpg" to rawJpeg))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ArchiveIo.unzipBytes(zip1, maxEntries = 1)
+        }
+        val bombZip = buildCompressedZip("global/files/themes/t1/font.woff2", ByteArray(256 * 1024))
+        assertFailsWith<IllegalArgumentException> {
+            ArchiveIo.unzipBytes(bombZip, maxTotalBytes = 32 * 1024)
+        }
+        val traversalZip = buildCompressedZip("../evil.jpg", rawJpeg)
+        assertFailsWith<IllegalArgumentException> {
+            ArchiveIo.unzipBytes(traversalZip)
+        }
+    }
+
     private fun buildCompressedZip(entryName: String, payload: ByteArray): ByteArray =
         buildMultiEntryZip(listOf(entryName to payload))
 

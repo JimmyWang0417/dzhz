@@ -7,10 +7,15 @@ interface ArchiveSource {
     fun readStore(name: String): String?
     fun filePaths(): List<String>
     fun readFile(rel: String): String?
+    fun isBinaryFile(rel: String): Boolean = false
+    fun readBinaryFile(rel: String): ByteArray? = null
 }
 
 /** 把「档案内相对路径 → 字节」的内存映射当成 [ArchiveSource]。 */
 fun archiveSourceOf(entries: Map<String, String>): ArchiveSource = InMemoryArchiveSource(entries)
+
+/** 把「档案内相对路径 → 原始字节」的内存映射当成 [ArchiveSource]（文本按 UTF-8 解码，二进制保持原字节）。 */
+fun archiveSourceOfBytes(entries: Map<String, ByteArray>): ArchiveSource = InMemoryBytesArchiveSource(entries)
 
 private class InMemoryArchiveSource(private val entries: Map<String, String>) : ArchiveSource {
 
@@ -26,4 +31,25 @@ private class InMemoryArchiveSource(private val entries: Map<String, String>) : 
     override fun filePaths(): List<String> = filePaths
 
     override fun readFile(rel: String): String? = entries[rel]
+}
+
+private class InMemoryBytesArchiveSource(private val entries: Map<String, ByteArray>) : ArchiveSource {
+
+    private val storeNames = entries.keys.filter { ArchivePaths.parseStorePath(it) != null }.sorted()
+    private val filePaths = entries.keys.filter { ArchivePaths.parseFilePath(it) != null }.sorted()
+
+    override fun readManifest(): String? = entries["manifest.json"]?.decodeToString()
+
+    override fun storeNames(): List<String> = storeNames
+
+    override fun readStore(name: String): String? = entries[name]?.decodeToString()
+
+    override fun filePaths(): List<String> = filePaths
+
+    override fun readFile(rel: String): String? =
+        if (isBinaryFile(rel)) null else entries[rel]?.decodeToString()
+
+    override fun isBinaryFile(rel: String): Boolean = ArchiveBinaryPaths.isBinaryRelPath(rel)
+
+    override fun readBinaryFile(rel: String): ByteArray? = entries[rel]
 }

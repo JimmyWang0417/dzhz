@@ -16,6 +16,8 @@ object ArchiveRedLines {
         "github_community",
         "serve",
         "data_cache_meta",
+        ArchiveRegistry.WEBDAV_CREDENTIALS_STORE,
+        ArchiveRegistry.WEBDAV_SYNC_STORE,
     )
 
     /** 前缀匹配：`cookies_*` / `sites_*` / `agent_config_secure*`。 */

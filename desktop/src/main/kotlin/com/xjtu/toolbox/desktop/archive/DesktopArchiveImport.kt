@@ -22,6 +22,7 @@ import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
 import com.xjtu.toolbox.archive.archiveFileBackend
 import com.xjtu.toolbox.archive.archiveSourceOf
+import com.xjtu.toolbox.archive.archiveSourceOfBytes
 import com.xjtu.toolbox.archive.archiveStoreBackend
 import com.xjtu.toolbox.desktop.DesktopScheduleHost
 import com.xjtu.toolbox.platform.KeyValueStore
@@ -321,6 +322,28 @@ object DesktopArchiveImport {
             is ArchivePlanOutcome.Ok -> DesktopArchivePlanOutcome.Planned(archive, identity, planned.plan, target)
         }
     }
+
+    /** 远端 ZIP 预览：走 [ArchiveIo.unzipBytes] 有界解压与路径校验，端内零改动。 */
+    fun planZipBytes(
+        zipBytes: ByteArray,
+        mode: ArchiveImportMode = ArchiveImportMode.MERGE,
+        target: ArchiveImportTarget = DesktopArchiveImportTarget(),
+    ): ArchivePlanOutcome {
+        if (zipBytes.isEmpty()) return ArchivePlanOutcome.Failed("压缩包是空的")
+        val entries = runCatching { ArchiveIo.unzipBytes(zipBytes) }.getOrElse {
+            return ArchivePlanOutcome.Failed("压缩包读不出来：${it.message ?: it::class.simpleName}")
+        }
+        val source = archiveSourceOfBytes(entries)
+        val validated = StoreArchive.inspect(source)
+        if (validated is ArchiveInspection.Failed) return ArchivePlanOutcome.Failed(validated.reason)
+        return StoreArchive.plan(source, target, mode)
+    }
+
+    /** 远端计划落地：复用 [StoreArchive.apply]。 */
+    fun applyPlan(
+        plan: ArchiveImportPlan,
+        target: ArchiveImportTarget = DesktopArchiveImportTarget(),
+    ): ImportResult = StoreArchive.apply(plan, target)
 
     /** 第二步：一次性落地 + 落标记（镜像档失败已整体回滚，这里只要把原因抬上去、不写标记）。 */
     fun apply(planned: DesktopArchivePlanOutcome.Planned): DesktopImportOutcome =

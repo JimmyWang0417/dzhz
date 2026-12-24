@@ -13,12 +13,20 @@ import com.xjtu.toolbox.archive.ArchiveScoreReport
 import com.xjtu.toolbox.archive.ArchiveStoreBackend
 import com.xjtu.toolbox.archive.ArchiveFileBackend
 import com.xjtu.toolbox.archive.ArchiveImportMode
+import com.xjtu.toolbox.archive.ArchiveImportPlan
+import com.xjtu.toolbox.archive.ArchivePlanOutcome
+import com.xjtu.toolbox.archive.ArchiveRegistry
 import com.xjtu.toolbox.archive.ExportOptions
+import com.xjtu.toolbox.archive.ImportResult
 import com.xjtu.toolbox.archive.StoreArchive
 import com.xjtu.toolbox.archive.archiveSourceOf
 import com.xjtu.toolbox.archive.archiveDataRoot
 import com.xjtu.toolbox.archive.archiveFileBackend
 import com.xjtu.toolbox.archive.archiveStoreBackend
+import com.xjtu.toolbox.archive.remote.RemoteBackupChannel
+import com.xjtu.toolbox.archive.remote.RemoteBackupHost
+import com.xjtu.toolbox.archive.remote.WebDavBackupChannel
+import com.xjtu.toolbox.archive.remote.WebDavSyncStore
 import com.xjtu.toolbox.desktop.DesktopBuildConfig
 import com.xjtu.toolbox.desktop.DesktopScheduleHost
 import com.xjtu.toolbox.desktop.accountScopedStoreName
@@ -31,6 +39,9 @@ import com.xjtu.toolbox.platform.keyValueStoreRoot
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import java.io.File
 import kotlin.time.Clock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** 桌面端的档案宿主装配：数据根扫描 + 一次性导入的闸门 + 导出到目录/zip。 */
 object DesktopArchiveHost {
@@ -138,6 +149,90 @@ object DesktopArchiveHost {
         storeOf: (String) -> KeyValueStore = { secureKeyValueStore(it) },
         accountId: String? = AccountContext.activeAccountId,
     ): Map<String, String> {
+        val snapshot = collectExportSnapshot(now, storeOf, accountId)
+        return buildArchive(
+            accounts = snapshot.accounts,
+            stores = snapshot.stores,
+            files = snapshot.files,
+            now = now,
+        )
+    }
+
+    /** 端内 → 二进制档案映射（复用 [StoreArchive.exportBinary]，默认 `includeCredentials = false`）。 */
+    fun exportArchiveBinary(
+        now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+        storeOf: (String) -> KeyValueStore = { secureKeyValueStore(it) },
+        accountId: String? = AccountContext.activeAccountId,
+        options: ExportOptions = ExportOptions(includeCredentials = false, now = now),
+    ): Map<String, ByteArray> {
+        val snapshot = collectExportSnapshot(options.now, storeOf, accountId)
+        return StoreArchive.exportBinary(
+            accounts = snapshot.accounts,
+            createdBy = createdBy,
+            appVersion = appVersion,
+            stores = snapshot.stores,
+            files = snapshot.files,
+            binaryFiles = emptyList(),
+            options = options,
+        )
+    }
+
+    /** 端内 → zip 压缩字节（默认不含凭据、`webdav_credentials` 与 `webdav_sync`）。 */
+    fun exportArchiveZipBytes(
+        now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+        storeOf: (String) -> KeyValueStore = { secureKeyValueStore(it) },
+        accountId: String? = AccountContext.activeAccountId,
+    ): ByteArray = ArchiveIo.zipBytes(
+        exportArchiveBinary(now = now, storeOf = storeOf, accountId = accountId),
+    )
+
+    /** 构建桌面端 WebDAV 远端备份宿主。 */
+    fun createDesktopRemoteBackupHost(): RemoteBackupHost {
+        val syncStore = WebDavSyncStore(
+            configStore = keyValueStore(ArchiveRegistry.WEBDAV_SYNC_STORE),
+            credentialStore = secureKeyValueStore(ArchiveRegistry.WEBDAV_CREDENTIALS_STORE),
+        )
+        val backupChannel = WebDavBackupChannel(syncStore)
+        return object : RemoteBackupHost {
+            override val store: WebDavSyncStore = syncStore
+            override val channel: RemoteBackupChannel = backupChannel
+            override val platformNotice: String =
+                "桌面端默认要求公网地址使用 HTTPS；仅局域网/本机可信内网允许明文 HTTP。"
+            override val persistCredentialsSupported: Boolean = true
+
+            override suspend fun exportArchiveZip(): Result<ByteArray> = withContext(Dispatchers.IO) {
+                try {
+                    Result.success(exportArchiveZipBytes())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    Result.failure(e)
+                }
+            }
+
+            override suspend fun planRemoteZip(zipBytes: ByteArray, mode: ArchiveImportMode): ArchivePlanOutcome =
+                withContext(Dispatchers.IO) {
+                    DesktopArchiveImport.planZipBytes(zipBytes, mode)
+                }
+
+            override suspend fun applyRemotePlan(plan: ArchiveImportPlan): ImportResult =
+                withContext(Dispatchers.IO) {
+                    DesktopArchiveImport.applyPlan(plan)
+                }
+        }
+    }
+
+    private data class ExportSnapshot(
+        val accounts: List<ArchiveAccount>,
+        val stores: List<StoreSnapshot>,
+        val files: List<ArchiveFile>,
+    )
+
+    private fun collectExportSnapshot(
+        now: () -> Long,
+        storeOf: (String) -> KeyValueStore,
+        accountId: String?,
+    ): ExportSnapshot {
         val accounts = accountsFrom(AccountStore().list())
         val suffixes = (accounts.map { it.suffix } + ANONYMOUS_SUFFIXES).distinct()
         // 无账号后缀的旧书架、下载记录没有可靠的归属；保留本地文件，但不随普通 store 导出。
@@ -153,12 +248,11 @@ object DesktopArchiveHost {
             .filter { it.base in fileFamilyBases }
             .map { it.raw }
             .toSet()
-        return buildArchive(
+        return ExportSnapshot(
             accounts = accounts,
             stores = stores.filterNot { it.rawName in fileFamilyStores },
             files = readFiles(archiveFileBackend(), suffixes) + readRowFiles(storeOf, accountId) +
                 readScoreFiles(accounts.map { it.accountId }, now = now),
-            now = now,
         )
     }
 

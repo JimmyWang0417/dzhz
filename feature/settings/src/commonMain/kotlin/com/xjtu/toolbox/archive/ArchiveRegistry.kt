@@ -22,8 +22,17 @@ object ArchiveRegistry {
     /** 凭据族前缀：`cookies_*` / `sites_*` / `agent_config_secure*`。 */
     private val credentialPrefixes = listOf("cookies_", "sites_", "agent_config_secure", "community_images_")
 
+    const val WEBDAV_CREDENTIALS_STORE = "webdav_credentials"
+    const val WEBDAV_SYNC_STORE = "webdav_sync"
+
     /** 端内私有、永不进档案。 */
-    private val excludedNames = setOf("data_cache_meta", "serve", "agent_config_fallback")
+    private val excludedNames = setOf(
+        "data_cache_meta",
+        "serve",
+        "agent_config_fallback",
+        WEBDAV_CREDENTIALS_STORE,
+        WEBDAV_SYNC_STORE,
+    )
 
     /**
      * 值语义是「字符串集合」的键：`store 名（base） → 键名`，键名以 `*` 结尾 = 前缀匹配。
@@ -60,6 +69,10 @@ object ArchiveRegistry {
         put("xjtu_cookies", Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true))
         put("github_community", Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true))
         put("serve", Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true, excluded = true))
+        put(WEBDAV_CREDENTIALS_STORE, Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true, excluded = true))
+        put(WEBDAV_SYNC_STORE, Entry(Scope.GLOBAL, Carrier.PLAIN_KV, excluded = true))
+        // 后续自定义/混搭主题包预留，路径 `global/files/themes/<themeId>/theme.json` 及旁侧图片/字体。
+        put("themes", Entry(Scope.GLOBAL, Carrier.FILES))
 
         put("library_favorites", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
         put("venue_favorites", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
@@ -126,6 +139,8 @@ object ArchiveRegistry {
         put("degree", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         // 分享给小岱的材料：只存文字和图片路径，图片文件不随档案走。
         put("agent_shares", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
+        // 自定义头像，文件相对路径 `profile/avatar_custom.jpg`。
+        put("profile_avatar", Entry(Scope.ACCOUNT, Carrier.FILES))
     }
 
     /** 查分类；没登记的名字默认按全局 plain KV 对待（不猜、不拦）。 */

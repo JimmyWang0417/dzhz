@@ -41,12 +41,17 @@ internal class ProtectedKeyValueStore(
     override fun keys(): Set<String> = delegate.keys()
 
     override fun putString(key: String, value: String?) = synchronized(delegate) {
-        if (value != null && protects(key)) {
-            refuseDowngrade(key)
-            delegate.putString(key, seal(value))
-        } else {
-            delegate.putString(key, value)
-        }
+        delegate.putString(key, encodeForWrite(key, value))
+    }
+
+    override fun putStringDurably(key: String, value: String?) = synchronized(delegate) {
+        delegate.putStringDurably(key, encodeForWrite(key, value))
+    }
+
+    private fun encodeForWrite(key: String, value: String?): String? {
+        if (value == null || !protects(key)) return value
+        refuseDowngrade(key)
+        return seal(value)
     }
 
     /** 取不到钥匙环里的密钥只是暂时的，不能拿明文盖掉之后还解得开的密文。 */

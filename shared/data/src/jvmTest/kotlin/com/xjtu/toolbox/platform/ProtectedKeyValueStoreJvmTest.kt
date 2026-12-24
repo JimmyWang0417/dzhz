@@ -169,6 +169,55 @@ class ProtectedKeyValueStoreJvmTest {
         assertTrue(protected.getString("accounts")!!.contains("new-test-password"))
     }
 
+    @Test
+    fun `putStringDurably 加密后委托给底层 durable 写入，null 与失败语义保持一致`() {
+        val raw = RecordingKeyValueStore(secureKeyValueStore(name))
+        val protected = ProtectedKeyValueStore(raw, XorSecretProtector(), setOf("password"))
+
+        protected.putStringDurably("password", "hunter2")
+        assertTrue(raw.putCalls.isEmpty(), "putStringDurably 不得降级走 putString")
+        assertEquals(1, raw.durableCalls.size)
+        val written = raw.durableCalls.single().second
+        assertTrue(written != null && written.startsWith(ENVELOPE) && !written.contains("hunter2"))
+        assertEquals("hunter2", protected.getString("password"))
+
+        protected.putStringDurably("active_account", "test")
+        assertTrue(raw.putCalls.isEmpty())
+        assertEquals("active_account" to "test", raw.durableCalls.last())
+        assertEquals("test", raw.getString("active_account"))
+
+        protected.putStringDurably("password", null)
+        assertTrue(raw.putCalls.isEmpty())
+        assertEquals("password" to null, raw.durableCalls.last())
+        assertNull(protected.getString("password"))
+
+        protected.putStringDurably("password", "keep-me")
+        val failingRaw = RecordingKeyValueStore(secureKeyValueStore(name), failDurable = true)
+        val failingStore = ProtectedKeyValueStore(failingRaw, XorSecretProtector(), setOf("password"))
+        assertFailsWith<IllegalStateException> { failingStore.putStringDurably("password", "new-secret") }
+        assertTrue(failingRaw.putCalls.isEmpty())
+        assertEquals("keep-me", protected.getString("password"))
+    }
+
+    private class RecordingKeyValueStore(
+        private val base: KeyValueStore,
+        private val failDurable: Boolean = false,
+    ) : KeyValueStore by base {
+        val putCalls = mutableListOf<Pair<String, String?>>()
+        val durableCalls = mutableListOf<Pair<String, String?>>()
+
+        override fun putString(key: String, value: String?) {
+            putCalls += key to value
+            base.putString(key, value)
+        }
+
+        override fun putStringDurably(key: String, value: String?) {
+            durableCalls += key to value
+            if (failDurable) error("模拟持久化失败")
+            base.putStringDurably(key, value)
+        }
+    }
+
     private companion object {
         /** 与 `ProtectedKeyValueStore` 里的信封前缀同一个形状（那里是 `private`，测试自己拼一份）。 */
         const val ENVELOPE = "xjtu-sealed:1:"

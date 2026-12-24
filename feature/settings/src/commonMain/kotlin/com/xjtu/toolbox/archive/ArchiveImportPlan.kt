@@ -106,6 +106,22 @@ internal sealed interface ArchiveImportStep {
     /** 写一条 `files/`（[content] 已经是本端形状）。 */
     data class PutFile(val suffix: String, val relPath: String, val content: String) : ArchiveImportStep
 
+    /** 写一条二进制 `files/`（原始字节）。 */
+    data class PutBinaryFile(val suffix: String, val relPath: String, val bytes: ByteArray) : ArchiveImportStep {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is PutBinaryFile) return false
+            return suffix == other.suffix && relPath == other.relPath && bytes.contentEquals(other.bytes)
+        }
+
+        override fun hashCode(): Int {
+            var result = suffix.hashCode()
+            result = 31 * result + relPath.hashCode()
+            result = 31 * result + bytes.contentHashCode()
+            return result
+        }
+    }
+
     /** 删掉端内一条 `files/`（只有镜像档会产生这一笔）。 */
     data class RemoveFile(val suffix: String, val relPath: String) : ArchiveImportStep
 
@@ -133,6 +149,22 @@ internal sealed interface ArchiveUndo {
 
     /** 把一条 `files/` 恢复成原来的字节。 */
     data class RestoreFile(val suffix: String, val relPath: String, val content: String) : ArchiveUndo
+
+    /** 把一条二进制 `files/` 恢复成原来的字节。 */
+    data class RestoreBinaryFile(val suffix: String, val relPath: String, val bytes: ByteArray) : ArchiveUndo {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is RestoreBinaryFile) return false
+            return suffix == other.suffix && relPath == other.relPath && bytes.contentEquals(other.bytes)
+        }
+
+        override fun hashCode(): Int {
+            var result = suffix.hashCode()
+            result = 31 * result + relPath.hashCode()
+            result = 31 * result + bytes.contentHashCode()
+            return result
+        }
+    }
 
     /** 这条 `files/` 本来是**没有**的 ⇒ 回滚就是删掉它。 */
     data class RemoveFile(val suffix: String, val relPath: String) : ArchiveUndo

@@ -15,6 +15,15 @@ interface ArchiveImportTarget {
     /** 写一个 `files/` 条目（相对路径 = `files/` 之下的路径，目录名不带 suffix）。 */
     fun putFile(suffix: String, relPath: String, content: String)
 
+    /** 二进制 `files/` 条目在本端的相对路径；返回 null 表示本端不接收该条目（跳过并计数）。 */
+    fun binaryFileRelPath(relPath: String): String? = null
+
+    /** 本端 `files/` 里这个二进制相对路径的现状；不存在 ⇒ null。 */
+    fun readBinaryFile(suffix: String, relPath: String): ByteArray? = null
+
+    /** 写一个二进制 `files/` 条目（原始字节，不经 UTF-8 编解码）。 */
+    fun putBinaryFile(suffix: String, relPath: String, bytes: ByteArray) {}
+
     /**
      * **键名归一**：档案里这条 `files/` 相对路径在本端要落成的端内相对路径；默认原样。
      *

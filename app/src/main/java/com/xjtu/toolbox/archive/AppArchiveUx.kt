@@ -4,23 +4,37 @@ import android.content.Context
 import android.net.Uri
 import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.account.AccountStore
+import com.xjtu.toolbox.archive.remote.RemoteBackupChannel
+import com.xjtu.toolbox.archive.remote.RemoteBackupHost
+import com.xjtu.toolbox.archive.remote.WebDavBackupChannel
+import com.xjtu.toolbox.archive.remote.WebDavSyncStore
 import com.xjtu.toolbox.data.AppDatabase
 import com.xjtu.toolbox.data.readSessionIndex
 import com.xjtu.toolbox.data.recordPreferenceNames
 import com.xjtu.toolbox.data.recordPreferences
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.secureKeyValueStore
 import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-/** `:app` 侧的导入/导出入口与通道：SAF 通道 + 导出动作 + 一次性导入触发点。 */
+/** `:app` 侧的导入/导出入口与通道：SAF 通道 + 导出动作 + 一次性导入触发点 + WebDAV 远端宿主。 */
 object AppArchiveUx {
     private const val TAG = "AppArchive"
 
     /** SAF 导出/导入的 MIME：zip 是档案的运输形态。 */
     const val ARCHIVE_MIME = "application/zip"
 
-    /** 一份待导入档案 → 档案字节映射。 */
+    /** 一份待导入档案 → 档案文本映射（保留给既有调用/单测）。 */
     fun readArchive(path: File): Map<String, String>? = runCatching {
         if (path.isDirectory) ArchiveIo.readDirectory(path) else ArchiveIo.unzip(path.readBytes())
+    }.getOrNull()
+
+    /** 一份待导入档案 → 二进制档案映射（支持自定义头像等二进制条目）。 */
+    fun readArchiveBytes(path: File): Map<String, ByteArray>? = runCatching {
+        if (path.isDirectory) ArchiveIo.readDirectoryBytes(path) else ArchiveIo.unzipBytes(path.readBytes())
     }.getOrNull()
 
     /** 已迁移的数据可能没有对应的 XML。导入预览与导出共用同一份旧格式投影。 */
@@ -42,36 +56,94 @@ object AppArchiveUx {
         )
     }
 
-    /**
-     * 导出时同时落的那一份**目录副本**（B-15）：固定落 `<filesDir>/archive_export/`。
-     *
-     * SAF 的 `CreateDocument` 一次只能选一个**文件**（选整棵目录要另一套 `OpenDocumentTree` 与
-     * 树形 Uri 权限，本仓库没有那套依赖），所以“也能给出一棵目录”这件事只能落在端内自己的目录里：
-     * 用户用数据线 / 文件管理器把整个 `archive_export/` 拷走，它就是一份合法的目录形态档案
-     * （[ArchiveIo.readDirectory] 能读、桌面端也认）。
-     *
-     * 每次导出**先清空**：否则上一份导出里才有的条目（比如那时还有的课程）会混进这一份里，
-     * 而拿到它的人无从分辨哪一条是新的。
-     */
-    fun exportToDirectory(context: Context, archive: Map<String, String>): File {
+    /** 端内 → 二进制档案映射（含自定义头像，默认 `includeCredentials = false`）。 */
+    suspend fun exportArchiveBinary(context: Context): Map<String, ByteArray> {
+        val db = AppDatabase.getInstance(context)
+        val accounts = AppArchiveHost.accountsFrom(AccountStore().list())
+        return AppArchiveHost.buildArchiveBinary(
+            context = context,
+            db = db,
+            backend = stores(context),
+            filesBackend = AndroidFileBackend(context.filesDir, context.cacheDir, ::readSessionIndex),
+            accounts = accounts,
+            appVersion = appVersionText(),
+            options = ExportOptions(includeCredentials = false),
+        )
+    }
+
+    /** 端内 → zip 压缩字节（走 [AppArchiveHost.exportBinary]，默认不含凭据）。 */
+    suspend fun exportArchiveZipBytes(context: Context): ByteArray =
+        ArchiveIo.zipBytes(exportArchiveBinary(context))
+
+    /** 导出时同时落 `<filesDir>/archive_export/` 目录副本（B-15），每次先清空再写。 */
+    fun exportToDirectory(context: Context, archive: Map<String, String>): File =
+        exportToDirectoryBytes(context, archive.mapValues { it.value.toByteArray(Charsets.UTF_8) })
+
+    /** 二进制目录副本导出：调用 [ArchiveIo.writeDirectoryBytes]。 */
+    fun exportToDirectoryBytes(context: Context, archive: Map<String, ByteArray>): File {
         val root = AppArchiveHost.exportRoot(context)
         runCatching { root.deleteRecursively() }
-        ArchiveIo.writeDirectory(archive, root)
+        ArchiveIo.writeDirectoryBytes(root, archive)
         return root
     }
 
-    /**
-     * 把 zip 字节写进 SAF 选中的目标文档，并**同时**落一份目录副本（B-15）。
-     *
-     * 顺序有意如此：先落目录、再写 SAF。zip 那一步失败（用户选的 Uri 写不了、U 盘掉了）时，
-     * 目录副本已经在了 —— “导出了但没落地”这种空手而归少一种。返回目录副本的根（给提示文案用）。
-     */
-    fun writeExportToUri(context: Context, uri: Uri, archive: Map<String, String>): File {
-        val dir = exportToDirectory(context, archive)
-        val bytes = ArchiveIo.zip(archive)
+    /** 先落目录副本再写 SAF 目标文档（兼容文本调用）。 */
+    fun writeExportToUri(context: Context, uri: Uri, archive: Map<String, String>): File =
+        writeExportBytesToUri(context, uri, archive.mapValues { it.value.toByteArray(Charsets.UTF_8) })
+
+    /** 先落目录副本（[ArchiveIo.writeDirectoryBytes]），再以 [ArchiveIo.zipBytes] 写入 SAF 目标文档。 */
+    fun writeExportBytesToUri(context: Context, uri: Uri, archive: Map<String, ByteArray>): File {
+        val dir = exportToDirectoryBytes(context, archive)
+        val bytes = ArchiveIo.zipBytes(archive)
         context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
             ?: throw IllegalStateException("无法打开导出目标：$uri")
         return dir
+    }
+
+    /** 构建 Android 端 WebDAV 远端备份宿主。 */
+    fun createAndroidRemoteBackupHost(context: Context): RemoteBackupHost {
+        val appContext = context.applicationContext
+        val syncStore = WebDavSyncStore(
+            configStore = keyValueStore(ArchiveRegistry.WEBDAV_SYNC_STORE),
+            credentialStore = secureKeyValueStore(ArchiveRegistry.WEBDAV_CREDENTIALS_STORE),
+        )
+        val backupChannel = WebDavBackupChannel(syncStore)
+        return object : RemoteBackupHost {
+            @Volatile
+            private var lastAccountIds: List<String> = emptyList()
+
+            override val store: WebDavSyncStore = syncStore
+            override val channel: RemoteBackupChannel = backupChannel
+            override val platformNotice: String =
+                "Android 默认仅允许 HTTPS 连接（系统网络安全配置会拦截非白名单明文 HTTP）。"
+            override val persistCredentialsSupported: Boolean = true
+
+            override suspend fun exportArchiveZip(): Result<ByteArray> = withContext(Dispatchers.IO) {
+                try {
+                    Result.success(exportArchiveZipBytes(appContext))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    Result.failure(e)
+                }
+            }
+
+            override suspend fun planRemoteZip(zipBytes: ByteArray, mode: ArchiveImportMode): ArchivePlanOutcome =
+                withContext(Dispatchers.IO) {
+                    val (outcome, accountIds) = AppArchiveImport.planZipBytesWithAccounts(appContext, zipBytes, mode)
+                    lastAccountIds = if (outcome is ArchivePlanOutcome.Ok) accountIds else emptyList()
+                    outcome
+                }
+
+            override suspend fun applyRemotePlan(plan: ArchiveImportPlan): ImportResult =
+                withContext(Dispatchers.IO) {
+                    AppArchiveImport.applyPlan(appContext, plan, lastAccountIds)
+                }
+
+            override fun discardRemotePreview() {
+                lastAccountIds = emptyList()
+            }
+        }
     }
 
     /**
@@ -113,8 +185,8 @@ object AppArchiveUx {
         val queue = AppArchiveHost.archiveRoot(context)
         val ledger = AppArchiveHost.importedLedger(context)
         return pendingArchiveCandidates(listOf(queue)).map { archive ->
-            val outcome = readArchive(archive)?.let { entries ->
-                AppArchiveImport.run(archive, entries, ledger) { manifest ->
+            val outcome = readArchiveBytes(archive)?.let { entries ->
+                AppArchiveImport.runBytes(archive, entries, ledger) { manifest ->
                     AppArchiveImportTarget.of(context, archiveAccountIds = manifest.accounts.map { it.accountId })
                 }
             } ?: ArchiveImportOutcome.Failed("读不出来：${archive.name}")
@@ -140,11 +212,11 @@ object AppArchiveUx {
         }.onFailure { Log.w(TAG, "没能把 ${archive.name} 挪出导入队列：${it.message}") }
     }
 
-    /** 设置页那份导入的第一步：读出预览副本算差异，**端内一个字节不动**。 */
+    /** 设置页导入第一步：读出预览副本算差异，**端内一个字节不动**。 */
     fun planImport(context: Context, archive: File, mode: ArchiveImportMode): AppArchivePlanOutcome {
-        val entries = readArchive(archive)
+        val entries = readArchiveBytes(archive)
             ?: return AppArchivePlanOutcome.Failed("读不出来：${archive.name}")
-        return AppArchiveImport.plan(archive, entries, mode, AppArchiveHost.importedLedger(context)) { manifest ->
+        return AppArchiveImport.planBytes(archive, entries, mode, AppArchiveHost.importedLedger(context)) { manifest ->
             AppArchiveImportTarget.of(context, archiveAccountIds = manifest.accounts.map { it.accountId })
         }
     }

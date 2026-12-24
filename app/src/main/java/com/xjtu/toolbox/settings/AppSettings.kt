@@ -437,7 +437,8 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
         }
     }
 
-    var pendingExportArchive by remember { mutableStateOf<Map<String, String>?>(null) }
+    var pendingExportArchive by remember { mutableStateOf<Map<String, ByteArray>?>(null) }
+    val remoteHost = remember(context) { AppArchiveUx.createAndroidRemoteBackupHost(context) }
 
     // 导入两步：选完文件先算合并的差异弹窗说结果；「用备份替换本机」要用户自己点进去才算镜像那一份
     var pendingImportFile by remember { mutableStateOf<File?>(null) }
@@ -453,7 +454,7 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
         pendingExportArchive = null
         if (uri != null && archive != null) {
             scope.launch(Dispatchers.IO) {
-                val dir = runCatching { AppArchiveUx.writeExportToUri(context, uri, archive) }.getOrNull()
+                val dir = runCatching { AppArchiveUx.writeExportBytesToUri(context, uri, archive) }.getOrNull()
                 withContext(Dispatchers.Main) {
                     val message = if (dir == null) {
                         "导出失败"
@@ -532,7 +533,7 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
             startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
             onClick = {
                 scope.launch {
-                    val archive = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.exportArchive(context) }.getOrNull() }
+                    val archive = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.exportArchiveBinary(context) }.getOrNull() }
                     if (archive == null) {
                         com.xjtu.toolbox.platform.showBriefMessage("导出失败")
                     } else {
@@ -549,6 +550,7 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
             startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
             onClick = { importLauncher.launch(arrayOf("*/*")) },
         )
+        com.xjtu.toolbox.archive.remote.WebDavBackupPreference(remoteHost, scope)
     }
 
     val importFile = pendingImportFile

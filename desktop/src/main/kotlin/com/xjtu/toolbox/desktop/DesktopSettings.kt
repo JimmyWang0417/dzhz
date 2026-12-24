@@ -294,6 +294,7 @@ private fun DesktopUpdateSection() {
 @Composable
 private fun DesktopDataPrivacySection() {
     val scope = rememberCoroutineScope()
+    val remoteHost = remember { DesktopArchiveHost.createDesktopRemoteBackupHost() }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
@@ -361,6 +362,7 @@ private fun DesktopDataPrivacySection() {
             startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
             onClick = startImport,
         )
+        com.xjtu.toolbox.archive.remote.WebDavBackupPreference(remoteHost, scope)
         status?.let {
             Text(
                 it,
