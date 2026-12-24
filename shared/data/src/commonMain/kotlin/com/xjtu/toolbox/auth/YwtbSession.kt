@@ -11,7 +11,7 @@ import okhttp3.Response
 import java.io.IOException
 
 /** 一网通办（ywtb.xjtu.edu.cn）：消息收纳那四路（消息 / 事务中心 / 预约 / 校车）共用的站点，它们只认这里换来的 `x-id-token`。 */
-class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = false) {
+class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = LoginType.YWTB.followsNetworkByDefault) {
     override fun createLogin(client: OkHttpClient, visitorId: String?, cachedRsaKey: String?): XJTULogin =
         YwtbLogin(session = client, visitorId = visitorId, cachedRsaKey = cachedRsaKey)
 
@@ -30,7 +30,7 @@ class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = fal
 
     private fun webSsoFresh(epoch: Long, owner: SessionBackend): Boolean {
         val mark = webSsoMark ?: return false
-        return mark.epoch == epoch && mark.backend === owner && elapsedRealtimeMs() - mark.at in 0 until WEB_SSO_TTL_MS
+        return mark.epoch == epoch && mark.backend === owner && YwtbLogin.webSsoFresh(mark.at, elapsedRealtimeMs())
     }
 
     /**
@@ -40,7 +40,7 @@ class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = fal
      * （与 [LmsSession.ensureWebSso] 同一个坑，#454）。所以探一次 [YwtbLogin.YWTB_LOGIN_URL]：
      * 带票回到一网通办 = TGC 有效（顺带续期）；停在统一认证页 = 过期，用存下的密码前台登一次（可能弹短信）。
      *
-     * - 同一账号、同一 backend 上 [WEB_SSO_TTL_MS] 内确认过就不再探；网络出错不硬登、也不记成确认，下次进页再探。
+     * - 同一账号、同一 backend 上 [YwtbLogin.webSsoFresh] 内确认过就不再探；网络出错不硬登、也不记成确认，下次进页再探。
      * - 探活排在本 backend 的登录闸门后面：同一份统一认证会话上并发走免密跳转会互相串线（实测）。
      */
     @Throws(IOException::class)
@@ -63,7 +63,7 @@ class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = fal
     /** true = TGC 有效；false = 停在统一认证页（过期）；null = 网络出错，结论不明。 */
     private fun webSsoAlive(owner: SessionBackend): Boolean? = try {
         owner.client.newCall(Request.Builder().url(YwtbLogin.YWTB_LOGIN_URL).get().build()).execute().use { resp ->
-            XJTULogin.casPath(resp.request.url) == null
+            YwtbLogin.webSsoAlive(resp.request.url)
         }
     } catch (e: IOException) {
         Log.w(TAG, "web SSO probe failed: ${e.message}")
@@ -72,34 +72,23 @@ class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = fal
 
     override fun decorateRequest(builder: Request.Builder): Request.Builder {
         val token = localToken["id_token"] ?: return builder
-        builder.header("x-id-token", token)
+        builder.header(YwtbToken.HEADER, token)
         // 调用方带了学号头（目录接口等）时，用**同一个**令牌里的学号覆盖：重放时令牌可能已换成重登后的，
         // 两个身份头必须出自同一份令牌，不能一个是发起时的、一个是装饰时的
-        if (builder.build().header("x-user-name") != null) {
-            idTokenSub(token)?.let { builder.header("x-user-name", it) } ?: builder.removeHeader("x-user-name")
+        if (builder.build().header(YwtbToken.SUBJECT_HEADER) != null) {
+            YwtbToken.subject(token)?.let { builder.header(YwtbToken.SUBJECT_HEADER, it) } ?: builder.removeHeader(YwtbToken.SUBJECT_HEADER)
         }
         return builder
     }
 
-    /** id_token（JWT）的 sub，即学号；解不出来返回 null。 */
-    private fun idTokenSub(token: String): String? = runCatching {
-        val payload = token.split(".").getOrNull(1) ?: return@runCatching null
-        val json = String(java.util.Base64.getUrlDecoder().decode(payload.padEnd((payload.length + 3) / 4 * 4, '=')))
-        Regex(""""sub"\s*:\s*"([^"]*)"""").find(json)?.groupValues?.get(1)
-    }.getOrNull()
-
     override fun isAuthFailureResponse(response: Response, bodyPreview: String?): Boolean {
         if (super.isAuthFailureResponse(response, bodyPreview)) return true
         val body = bodyPreview ?: return false
-        // portal-api 的 token 失效回 `"code":-1001,"message":"无效 token"`
-        return """"code"\s*:\s*(401|-1001)\b""".toRegex().containsMatchIn(body) ||
-            body.contains("未登录") || body.contains("登录过期")
+        return YwtbToken.expired(body)
     }
 
     companion object {
         const val SITE_KEY = "ywtb"
         private const val TAG = "YwtbSession"
-        /** 确认过 TGC 有效后多久内不再探（与站点会话的探活窗口同为 5 分钟）。 */
-        private const val WEB_SSO_TTL_MS = 5 * 60_000L
     }
 }

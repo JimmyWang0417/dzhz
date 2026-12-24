@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.auth
 
 import okhttp3.OkHttpClient
-import java.io.IOException
 
 /**
  * 通过 [XJTULogin] 状态机完成 CAS 认证的站点会话基类。
@@ -51,51 +50,11 @@ abstract class CasSiteSession(
             cachedRsaKey = manager?.cachedRsaKey,
         )
 
-        var result = xl.login(username, password)
-        loop@ while (true) {
-            checkSessionGuard()
-            when (result.state) {
-                LoginState.SUCCESS -> {
-                    manager?.adoptFromLogin(xl)
-                    onLoginSuccess(xl)
-                    break@loop
-                }
-                LoginState.FAIL -> {
-                    val msg = result.message
-                    // 只有统一认证明确拒了账号密码才熔断（见 LoginResult.credentialRejected）
-                    if (result.credentialRejected) {
-                        throw PasswordInvalidatedException(siteName, msg)
-                    }
-                    throw IOException("$siteName 登录失败：${msg.ifBlank { "未知错误" }}")
-                }
-                LoginState.REQUIRE_MFA -> {
-                    val ctx = result.mfaContext
-                        ?: throw IOException("$siteName 没有返回可用的验证信息，请稍后重试")
-                    // 静默流程（后台预热/保活）到此为止：不弹窗、不发短信，交回给用户下次主动进入时处理。
-                    if (silentLogin) {
-                        throw MfaRequiredException(siteName)
-                    }
-                    // SAFETY_VERIFY：落到 Safety Verify 页时 CAS 已经下发过短信，
-                    // 再调 sendVerifyCode 会重复发。MFA_DETECT 才需要主动 POST /send。
-                    if (ctx.flow == MFAFlow.MFA_DETECT) {
-                        try {
-                            ctx.sendVerifyCode()
-                        } catch (e: Exception) {
-                            throw IOException("$siteName 发送验证码失败：${e.message}", e)
-                        }
-                    }
-                    val mgr = manager ?: throw IOException("$siteName SessionManager unavailable")
-                    if (!mgr.verifyMfaWithUser(siteKey, siteName, ctx)) throw MfaCancelledException(siteName)
-                    checkSessionGuard()
-                    result = xl.login()
-                }
-                LoginState.REQUIRE_CAPTCHA -> {
-                    throw IOException("$siteName 需要图形验证码")
-                }
-                LoginState.REQUIRE_ACCOUNT_CHOICE -> {
-                    result = xl.login(accountType = accountType)
-                }
-            }
-        }
+        xl.authenticateSite(
+            username, password, siteKey, siteName, accountType, silentLogin, manager?.mfaCoordinator,
+            checkSession = { checkSessionGuard() },
+        )
+        manager?.adoptFromLogin(xl)
+        onLoginSuccess(xl)
     }
 }

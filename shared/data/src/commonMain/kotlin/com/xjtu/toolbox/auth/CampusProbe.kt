@@ -2,8 +2,6 @@ package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.platform.Log
-import com.xjtu.toolbox.settings.SettingsStore
-import com.xjtu.toolbox.util.safeParseJsonObject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -12,9 +10,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.intOrNull
 import okhttp3.Call
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -42,7 +37,6 @@ object CampusProbe {
         "https://iclassface.xjtu.edu.cn/",
         "https://kq.xjtu.edu.cn/",
     )
-    private const val CHECK_URL = "https://ywtb.xjtu.edu.cn/portal-api/v2/service/networkCheck"
 
     /** 令牌落盘的地方（安卓加密存盘）；不设就只留在内存。 */
     interface TokenStore {
@@ -108,7 +102,7 @@ object CampusProbe {
         HttpClients.base.newBuilder()
             .connectTimeout(2, TimeUnit.SECONDS)
             .readTimeout(3, TimeUnit.SECONDS)
-            .callTimeout(4, TimeUnit.SECONDS)
+            .callTimeout(CampusNetworkCheck.TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .followRedirects(false)
             .build()
     }
@@ -137,10 +131,10 @@ object CampusProbe {
     }
 
     /** 设置里的连接模式 → 强制的访问模式；自动检测（或认不出的值）返回 null。 */
-    fun forcedAccessMode(networkMode: String): AccessMode? = when (networkMode) {
-        SettingsStore.NETWORK_DIRECT -> AccessMode.NORMAL
-        SettingsStore.NETWORK_VPN -> AccessMode.WEBVPN
-        else -> null
+    fun forcedAccessMode(networkMode: String): AccessMode? = when (CampusNetworkCheck.forcedOnCampus(networkMode)) {
+        true -> AccessMode.NORMAL
+        false -> AccessMode.WEBVPN
+        null -> null
     }
 
     /**
@@ -151,7 +145,7 @@ object CampusProbe {
         val signals = Channel<Signal>(Channel.UNLIMITED)
         val calls = PROBE_URLS.map { client.newCall(Request.Builder().url(it).head().build()) }
         val check = client.newCall(
-            Request.Builder().url(CHECK_URL).get().apply { if (ywtbToken != null) header("x-id-token", ywtbToken) }.build(),
+            Request.Builder().url(CampusNetworkCheck.URL).get().apply { if (ywtbToken != null) header("x-id-token", ywtbToken) }.build(),
         )
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         calls.forEach { call -> scope.launch { signals.trySend(Signal.Probe(reach(call))) } }
@@ -233,11 +227,9 @@ object CampusProbe {
     }
 
     /** 成功时 `{"code":0,"data":true}`；没权限、令牌过期、网关报错页等只说明公网通。 */
-    internal fun parseCheck(body: String): Server {
-        val json = runCatching { body.safeParseJsonObject() }.getOrNull() ?: return Server.REACHABLE
-        if ((json["code"] as? JsonPrimitive)?.intOrNull != 0) return Server.REACHABLE
-        val data = json["data"] as? JsonPrimitive ?: return Server.REACHABLE
-        val on = data.booleanOrNull ?: data.intOrNull?.let { it != 0 } ?: return Server.REACHABLE
-        return if (on) Server.ON else Server.OFF
+    internal fun parseCheck(body: String): Server = when (CampusNetworkCheck.onCampus(body)) {
+        true -> Server.ON
+        false -> Server.OFF
+        null -> Server.REACHABLE
     }
 }

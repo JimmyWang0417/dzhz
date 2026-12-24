@@ -146,7 +146,7 @@ abstract class SiteSession(
 
     /**
      * 上次「确认会话有效」的时刻（登录成功 / validate 通过）。
-     * [VALIDATE_TTL_MS] 内的 ensureLogin 直接复用，不再重复探活。
+     * [isRecentSiteValidation] 窗口内的 ensureLogin 直接复用，不再重复探活。
      *
      * 为什么安全：探活只是**乐观预检**，不是安全边界——真正的兜底是 [executeWithReAuth]，
      * 它按响应判定认证失效并自动重登+重放。TTL 内会话若已失效，代价是一次重放，
@@ -205,9 +205,9 @@ abstract class SiteSession(
     /** 为业务请求注入本站 header（默认不注入）。 */
     open fun decorateRequest(builder: Request.Builder): Request.Builder = builder
 
-    /** 判断响应是否表示认证失效（401 / CAS 登录页 / Safety Verify）。子类可根据业务返回格式重写。 */
+    /** 判断响应是否表示认证失效（401、403 / CAS 登录页 / Safety Verify）。子类可根据业务返回格式重写。 */
     open fun isAuthFailureResponse(response: Response, bodyPreview: String?): Boolean {
-        if (response.code == 401 || response.code == 403) return true
+        if (CasLoginPages.isAuthStatus(response.code)) return true
         if (XJTULogin.isCasLoginUrl(response.request.url) || WebVpnUtil.isLoginLanding(response.request.url)) return true
         if (bodyPreview != null) return XJTULogin.isAuthFailureResponse(bodyPreview)
         return false
@@ -432,7 +432,7 @@ abstract class SiteSession(
     /** 会话是否处于「近期确认有效」窗口内。 */
     private fun isFresh(): Boolean {
         val age = elapsedRealtimeMs() - lastValidatedAt
-        return age in 0 until VALIDATE_TTL_MS
+        return isRecentSiteValidation(age)
     }
 
     /** 本站点会话已失效：清内存状态、删掉当前 backend 下的快照，不动共享 cookies。 */
@@ -527,6 +527,8 @@ abstract class SiteSession(
          * 的凭据重登并重放旧请求。null = 不校验（内置 UI 调用方的既有行为）。
          */
         accountEpoch: Long? = null,
+        /** 写操作可在首次确认失效时直接交回页面，避免重放已经发出的提交。 */
+        replayOnAuthFailure: Boolean = true,
     ): Response {
         // 已注销的会话不再执行任何请求：unregister 后残留的运行时调用直接报失效
         if (unregistered) throw AuthExpiredException(siteName, "$siteName 站点已注销")
@@ -544,6 +546,7 @@ abstract class SiteSession(
                 val callClient = if (followRedirects) boundClient else boundClient.newBuilder()
                     .followRedirects(false)
                     .followSslRedirects(false)
+                    .apply { if (!replayOnAuthFailure) retryOnConnectionFailure(false) }
                     .build()
                 val call = callClient.newCall(finalRequest)
                 // 登记与注销检查在同一把 stateLock 内一次完成（CodeRabbit 八轮）：入口检查
@@ -598,23 +601,25 @@ abstract class SiteSession(
             return if (bufferable(response)) withContext(Dispatchers.IO) { buffered(response) } else response
         }
 
-        // 判成"认证失效"时必须留下判据：到底是 401/403，还是响应体被识别成了 CAS 登录页。
-        // 只打一句 "auth failure" 的话，遇到误判（业务接口返回 403 但会话其实是好的）
-        // 根本无从分辨——教务学期列表接口就是这么被卡住的。
-        val failedUrl = WebVpnUtil.getOriginalUrl(response.request.url.toString())
-            ?: response.request.url.toString()
-        // 路径是判据（哪个接口），敏感的只在参数里，去掉参数即可
-        val failure = "[$siteKey] auth failure (retried=$retried): code=${response.code} path=${failedUrl.substringBefore('?')} " +
-            "title=${bodyPreview?.let { Regex("<title>(.*?)</title>", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1) }.redactBody(80)} " +
-            "preview=${bodyPreview.redactBody(160)}"
-        Log.w(TAG, failure)
-        AuthTrace.write("WARN", AuthTrace.redact(failure, 400))
-        // 403 这类错误页的正文是判据（「无权访问」还是 WAF 拦截），去掉标签后记一段；响应头只记名字
-        val pageText = bodyPreview?.replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ")?.replace(Regex("<[^>]+>"), " ")
-        AuthTrace.write(
-            "WARN",
-            "[$siteKey] 失效页正文：${AuthTrace.redact(pageText, 400)} | 响应头：${response.headers.names().joinToString(",")}",
-        )
+        if (replayOnAuthFailure) {
+            // 判成"认证失效"时必须留下判据：到底是 401/403，还是响应体被识别成了 CAS 登录页。
+            // 只打一句 "auth failure" 的话，遇到误判（业务接口返回 403 但会话其实是好的）
+            // 根本无从分辨——教务学期列表接口就是这么被卡住的。
+            val failedUrl = WebVpnUtil.getOriginalUrl(response.request.url.toString())
+                ?: response.request.url.toString()
+            // 路径是判据（哪个接口），敏感的只在参数里，去掉参数即可
+            val failure = "[$siteKey] auth failure (retried=$retried): code=${response.code} path=${failedUrl.substringBefore('?')} " +
+                "title=${bodyPreview?.let { Regex("<title>(.*?)</title>", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1) }.redactBody(80)} " +
+                "preview=${bodyPreview.redactBody(160)}"
+            Log.w(TAG, failure)
+            AuthTrace.write("WARN", AuthTrace.redact(failure, 400))
+            // 403 这类错误页的正文是判据（「无权访问」还是 WAF 拦截），去掉标签后记一段；响应头只记名字
+            val pageText = bodyPreview?.replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ")?.replace(Regex("<[^>]+>"), " ")
+            AuthTrace.write(
+                "WARN",
+                "[$siteKey] 失效页正文：${AuthTrace.redact(pageText, 400)} | 响应头：${response.headers.names().joinToString(",")}",
+            )
+        }
         withContext(Dispatchers.IO) { response.close() }
         // 被网关打回登录前页：网关会话死了，重登前得先让网关续上，不能再信它的新鲜窗口。
         // 不跟随重定向的调用（插件 siteRequest）里，网关登录页在 Location 上而不是
@@ -622,7 +627,7 @@ abstract class SiteSession(
         // 要先按请求 URL 解析成绝对地址再判，否则匹配不上网关主机（CodeRabbit 七轮核）。
         val gatewayLanding = isGatewayLanding(response.request.url, response.headers["Location"])
         if (gatewayLanding) backend?.markWebVpnStale()
-        if (retried) throw AuthExpiredException(siteName, "$siteName 登录态已失效")
+        if (retried || !replayOnAuthFailure) throw AuthExpiredException(siteName, "$siteName 登录态已失效")
         Log.w(TAG, "[$siteKey] auth failure, invalidate and re-login")
         manager?.recordDiagnostic("WARN", siteKey, "业务请求认证失效，准备重认证并重放请求")
         val mgr = manager ?: throw AuthExpiredException(siteName)
@@ -749,12 +754,6 @@ abstract class SiteSession(
         private const val TAG = "SiteSession"
         /** 整份缓冲的上限：比这大的文本（声明了长度的）照旧流式交出。 */
         private const val MAX_BUFFERED_BODY = 8L * 1024 * 1024
-
-        /**
-         * 会话新鲜度窗口。窗口内跳过探活往返；失效由 [executeWithReAuth] 兜底自愈。
-         * 预热（[SessionManager.warmUp]）在冷启动、回前台时把常用站点确认进这个窗口。
-         */
-        private const val VALIDATE_TTL_MS = 5 * 60_000L
     }
 }
 
@@ -766,27 +765,3 @@ abstract class SiteSession(
 internal fun isGatewayLanding(requestUrl: okhttp3.HttpUrl, locationHeader: String?): Boolean =
     WebVpnUtil.isLoginLanding(requestUrl) ||
         locationHeader?.let { requestUrl.resolve(it) }?.let { WebVpnUtil.isLoginLanding(it) } == true
-
-/**
- * 本账号凭据明确无效时抛出。
- * SessionManager 接收此异常后设置全局失效状态，阻断其余站点同一账号的后续登录尝试。
- *
- * 下面四个异常都实现 `UserFacingFailure`：message 是给用户看的中文短句，界面原样显示
- * （文案口径只在 :core 的 `error/FriendlyError.kt` 一处）。父类型保持 `java.io.IOException`
- * 不变 —— 站点层是按 IOException 记「本次登录失败、进冷却」的。
- */
-class PasswordInvalidatedException(
-    val siteName: String = "",
-    message: String = "账号或密码无效",
-) : IOException(message), UserFacingFailure
-
-/** 用户在短信验证码弹窗里点了取消（或等待超时）。 */
-class MfaCancelledException(val siteName: String) : IOException("${siteName}的登录验证已取消"), UserFacingFailure
-
-/** 登录还没完成就切换了账号，这次登录已作废。 */
-class AccountSwitchedException(val siteName: String) : IOException("已切换账号，${siteName}的登录已取消"), UserFacingFailure
-
-class LoginCooldownException(
-    val siteName: String,
-    val retryAfterSeconds: Long,
-) : IOException("${siteName}登录刚刚失败，请 ${retryAfterSeconds} 秒后再试"), UserFacingFailure

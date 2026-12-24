@@ -66,4 +66,20 @@ class WebVpnUtilJvmTest {
         assertTrue(WebVpnUrl.isWebVpnUrl(codec.toVpnUrl("https://jwxt.xjtu.edu.cn/")))
         assertTrue(!WebVpnUrl.isWebVpnUrl("https://jwxt.xjtu.edu.cn/"))
     }
+
+    @Test
+    fun `带显式默认端口的网关地址原样返回，非默认端口与后缀域名仍拒绝`() {
+        val defaultHttps = "https://webvpn.xjtu.edu.cn:443/login"
+        assertTrue(WebVpnUrl.isWebVpnUrl(defaultHttps))
+        assertEquals(defaultHttps, codec.toVpnUrl(defaultHttps))
+        assertTrue(WebVpnUrl.isWebVpnUrl("http://webvpn.xjtu.edu.cn:80/login"))
+        assertTrue(!WebVpnUrl.isWebVpnUrl("https://webvpn.xjtu.edu.cn:8443/login"))
+        assertTrue(!WebVpnUrl.isWebVpnUrl("https://webvpn.xjtu.edu.cn.evil.com/login"))
+    }
+
+    @Test
+    fun `畸形网址不抛异常，原样返回`() {
+        assertEquals("http://a@b.com", codec.toVpnUrl("http://a@b.com"))
+        assertEquals("not a url", codec.toVpnUrl("not a url"))
+    }
 }

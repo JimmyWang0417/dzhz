@@ -30,14 +30,13 @@ class JsSession : CasSiteSession(SITE_KEY, "智慧教室平台", mustUseWebVpn =
     override suspend fun validateLogin(): Boolean {
         if (localToken[TOKEN_KEY].isNullOrBlank()) return false
         val expiresAt = localToken[EXPIRES_KEY]?.toLongOrNull() ?: return false
-        return System.currentTimeMillis() < expiresAt - 10 * 60_000L
+        return JsLogin.validUntil(expiresAt, System.currentTimeMillis())
     }
 
     override fun isAuthFailureResponse(response: Response, bodyPreview: String?): Boolean {
         if (super.isAuthFailureResponse(response, bodyPreview)) return true
         val body = bodyPreview ?: return false
-        return """"code"\s*:\s*401""".toRegex().containsMatchIn(body) ||
-            (body.contains("token", ignoreCase = true) && body.contains("过期"))
+        return JsLogin.expiredBody(body)
     }
 
     companion object {

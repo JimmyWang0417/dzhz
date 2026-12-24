@@ -3,9 +3,10 @@ package com.xjtu.toolbox.auth
 import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.safeParseJsonObject
-import okhttp3.OkHttpClient
-import okhttp3.Response
-import java.util.Base64
+import io.ktor.http.URLProtocol
+import io.ktor.http.Url
+import io.ktor.http.encodedPath
+import kotlin.io.encoding.Base64
 
 private const val TAG = "YwtbLogin"
 
@@ -14,13 +15,9 @@ private const val TAG = "YwtbLogin"
  * 登录后从重定向 URL 中提取 CAS ticket（JWT），解码提取 idToken。
  * 过期后由站点会话层（[SiteSession.executeWithReAuth]）整体重登。
  *
- *  1. `android.util.Log` → `:shared:model` 的 [Log]；
- *  2. `android.util.Base64.decode(…, URL_SAFE or NO_WRAP)` → `java.util.Base64.getUrlDecoder()`
- *     —— 同一个解码器语义（JWT payload 是 base64url），补齐 padding 那两句照旧；`:data` 只发
- *     JVM / Android 两个目标，所以这里用 JDK 那份（与 `:data` 的 [Jwt] 同一个写法）。
  */
 class YwtbLogin(
-    session: OkHttpClient? = null,
+    session: CasClient? = null,
     visitorId: String? = null,
     cachedRsaKey: String? = null
 ) : XJTULogin(YWTB_LOGIN_URL, session, visitorId, cachedRsaKey) {
@@ -28,10 +25,8 @@ class YwtbLogin(
     var idToken: String? = null
         private set
 
-    override fun postLogin(response: Response) {
-        // 使用 OkHttp HttpUrl 解析 query parameter，自动处理 URL 编码
-        val ticketJwt = response.request.url.queryParameter("ticket")
-            ?.takeIf { it.isNotEmpty() }
+    override fun postLogin(response: CasResponse) {
+        val ticketJwt = landingTicket(response.casUrl)
             ?: throw RuntimeException("登录失败：无法获取 YWTB ticket")
 
         val parts = ticketJwt.split(".")
@@ -46,7 +41,7 @@ class YwtbLogin(
                 else -> p
             }
         }
-        val payloadJson = String(Base64.getUrlDecoder().decode(payload64))
+        val payloadJson = Base64.UrlSafe.decode(payload64).decodeToString()
         val payload = payloadJson.safeParseJsonObject()
         idToken = payload.get("idToken")?.stringValue
             ?: throw RuntimeException("JWT 中未找到 idToken")
@@ -55,7 +50,23 @@ class YwtbLogin(
     }
 
     companion object {
+        /** 仅允许登录请求中指定的服务地址返回门户 ticket。 */
+        internal fun landingTicket(url: CasUrl): String? {
+            val target = Url(casPlainUrl(url).toString())
+            if (target.protocol != URLProtocol.HTTPS || target.port != 443 ||
+                target.user != null || target.password != null || target.fragment.isNotEmpty() ||
+                target.host != service.host || target.encodedPath != service.encodedPath ||
+                target.parameters.names().any { it != "ticket" && it !in service.parameters.names() }
+            ) return null
+            return target.parameters.getAll("ticket")?.singleOrNull()?.takeIf { it.isNotBlank() }
+        }
+
+        internal fun webSsoFresh(at: Long, now: Long): Boolean = now - at in 0 until WEB_SSO_TTL_MS
+        internal fun webSsoAlive(url: CasUrl): Boolean = XJTULogin.casPath(url) == null
+        private const val WEB_SSO_TTL_MS = 5 * 60_000L
+
         const val YWTB_LOGIN_URL =
-            "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fywtb.xjtu.edu.cn%2F%3Fpath%3Dhttps%253A%252F%252Fywtb.xjtu.edu.cn%252Fmain.html%2523%252FIndex"
+            "${XJTULogin.LOGIN_URL}?service=https%3A%2F%2Fywtb.xjtu.edu.cn%2F%3Fpath%3Dhttps%253A%252F%252Fywtb.xjtu.edu.cn%252Fmain.html%2523%252FIndex"
+        private val service = Url(requireNotNull(Url(YWTB_LOGIN_URL).parameters["service"]))
     }
 }

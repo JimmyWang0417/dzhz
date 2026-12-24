@@ -13,6 +13,9 @@ import org.junit.Test
  */
 class AllSitesViaWebVpnTest {
 
+    // SessionManager 与 XJTULogin 可能在夹具启动前初始化进程级客户端。
+    init { com.xjtu.toolbox.FakeCampusProxy.installFakeUpstreams() }
+
     private class Site(key: String, mustUseWebVpn: Boolean) : SiteSession(key, key, mustUseWebVpn) {
         override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) = Unit
     }

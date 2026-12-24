@@ -24,6 +24,9 @@ import java.util.concurrent.TimeUnit
  */
 class GatewayRecoveryJvmTest {
 
+    // SessionManager 与 XJTULogin 可能在夹具启动前初始化进程级客户端。
+    init { com.xjtu.toolbox.FakeCampusProxy.installFakeUpstreams() }
+
     private class AlwaysFailSite : SiteSession("gateway-test", "网关测试站") {
         override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) = Unit
         override fun isAuthFailureResponse(response: okhttp3.Response, bodyPreview: String?) = true

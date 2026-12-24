@@ -14,3 +14,7 @@ enum class AccessMode(val key: String) {
     NORMAL("normal"),
     WEBVPN("webvpn"),
 }
+
+/** 仅直连站点须在全局开关启用后才参与网络模式选择。 */
+fun followsCampusNetwork(mustUseWebVpn: Boolean, allSitesViaWebVpn: Boolean): Boolean =
+    mustUseWebVpn || allSitesViaWebVpn

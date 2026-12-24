@@ -7,6 +7,15 @@ import kotlinx.coroutines.CancellationException
 /** 「登录态失效」这一类失败。 */
 interface SessionExpiredFailure
 
+/** 当前操作归属于已失效的校园账号。 */
+interface AccountSwitchedFailure
+
+/** 统一认证拒绝本轮请求，其他站点也不能继续尝试。 */
+interface CampusAuthenticationBlocked
+
+/** 只有当前站点处于冷却期或需要交互认证。 */
+interface SiteAuthenticationDeferred
+
 /** 消息本身就是给用户看的中文短句的异常（应用自己抛的，例如 `账号或密码无效`）。 */
 interface UserFacingFailure
 

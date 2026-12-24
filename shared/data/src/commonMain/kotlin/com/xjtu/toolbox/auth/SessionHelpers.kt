@@ -1,23 +1,5 @@
 package com.xjtu.toolbox.auth
 
-fun LoginType.siteKey(): String = when (this) {
-    LoginType.JWXT -> "jwxt"
-    LoginType.JWAPP -> "jwapp"
-    LoginType.YWTB -> "ywtb"
-    LoginType.LIBRARY -> "library"
-    LoginType.CAMPUS_CARD -> "campus_card"
-    LoginType.DZPZ -> "dzpz"
-    LoginType.VENUE -> "venue"
-    LoginType.LMS -> "lms"
-    LoginType.JIAOCAI -> "jiaocai"
-    LoginType.COUPON -> "coupon"
-    LoginType.FITNESS -> "fitness"
-    LoginType.ATTENDANCE -> "new_attendance"
-    LoginType.ICLASSFACE -> "iclassface"
-    LoginType.QMS -> QmsSession.SITE_KEY
-    LoginType.SS -> SsSession.SITE_KEY
-}
-
 /**
  * @param userInitiated 用户正在前台等这次结果（点功能入口）。为 true 时豁免站点级 60 秒失败冷却
  * ——防刷仍由 CasGate 的全局串行 + 失败退避 + 密码熔断保证。

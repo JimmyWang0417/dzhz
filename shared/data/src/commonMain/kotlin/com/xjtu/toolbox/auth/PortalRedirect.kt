@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.platform.Log
+import io.ktor.http.URLProtocol
+import io.ktor.http.Url
+import kotlinx.coroutines.CancellationException
 
 /**
  * 教材中心（jiaocai.lib）与教材全文库（jiaocai1.lib）共用的 JS 跳转登录链。
@@ -39,9 +42,17 @@ object PortalRedirect {
     /** 取下一跳；域名不在白名单内返回 null，链条就此停下 */
     fun nextHop(body: String): String? {
         val url = LOGOUT_URL_RE.find(body)?.groupValues?.get(1)?.let(::unescapeJs) ?: return null
-        val host = runCatching { java.net.URI(url).host }.getOrNull() ?: return null
-        if (host !in ALLOWED_HOSTS) {
-            Log.w(TAG, "登录链指向意料外的域名，已停止: $host")
+        if (!url.startsWith("https://", ignoreCase = true) ||
+            url.any { it == '\\' || it.isWhitespace() || it.isISOControl() }
+        ) {
+            Log.w(TAG, "登录链包含非 HTTPS 或非法字符，已停止")
+            return null
+        }
+        val target = runCatching { Url(url) }.getOrNull() ?: return null
+        if (target.protocol != URLProtocol.HTTPS || target.port != 443 ||
+            target.user != null || target.password != null || target.host.lowercase() !in ALLOWED_HOSTS
+        ) {
+            Log.w(TAG, "登录链指向意料外的域名，已停止: ${target.host}")
             return null
         }
         return url
@@ -57,21 +68,33 @@ object PortalRedirect {
      * 跟完整条链。[fetchPage] 负责发一次 GET 并返回页面文本。
      * 返回 true 表示链条自然走完（可以重发原请求），false 表示中途打转或失败。
      */
-    suspend fun follow(startPage: String, tag: String, fetchPage: suspend (String) -> String): Boolean {
+    suspend fun follow(
+        startPage: String,
+        tag: String,
+        fetchPage: suspend (String) -> String,
+    ): Boolean {
         var page = startPage
         val seen = mutableSetOf<String>()
         repeat(MAX_HOPS) { i ->
-            val next = nextHop(page) ?: return true
+            if (!needsLogin(page)) return true
+            val next = nextHop(page) ?: return false
             if (!seen.add(next)) {
                 Log.w(TAG, "[$tag] 登录链打转，停在 $next")
                 return false
             }
-            page = runCatching { fetchPage(next) }.getOrElse {
-                Log.w(TAG, "[$tag] 登录链第 ${i + 1} 跳失败: ${it.message}")
+            page = try {
+                fetchPage(next)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                Log.w(TAG, "[$tag] 登录链第 ${i + 1} 跳失败: ${e.message}")
                 return false
             }
         }
-        Log.w(TAG, "[$tag] 登录链超过 $MAX_HOPS 跳仍未走完")
-        return false
+        if (needsLogin(page)) {
+            Log.w(TAG, "[$tag] 登录链超过 $MAX_HOPS 跳仍未走完")
+            return false
+        }
+        return true
     }
 }

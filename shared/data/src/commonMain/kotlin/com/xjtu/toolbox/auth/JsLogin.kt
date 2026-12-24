@@ -8,15 +8,9 @@ import com.xjtu.toolbox.util.isNull
 import com.xjtu.toolbox.util.isObject
 import kotlinx.serialization.json.jsonObject
 import com.xjtu.toolbox.platform.Log
-import com.xjtu.toolbox.webvpn.WebVpnUtil
 import com.xjtu.toolbox.util.safeParseJsonObject
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
-import java.io.IOException
+import kotlinx.io.IOException
+import kotlin.time.Clock
 
 /**
  * 智慧教室运维平台 js.xjtu.edu.cn 的登录。
@@ -31,7 +25,7 @@ import java.io.IOException
  *    没带或过期时是 HTTP 401 + `{"code":401,"message":"token不存在或者过期"}`。
  */
 class JsLogin(
-    session: OkHttpClient? = null,
+    session: CasClient? = null,
     visitorId: String? = null,
     cachedRsaKey: String? = null,
 ) : XJTULogin(LOGIN_URL, session, visitorId, cachedRsaKey) {
@@ -40,7 +34,7 @@ class JsLogin(
     var grantOrNull: JsGrant? = null
         private set
 
-    override fun postLogin(response: Response) {
+    override fun postLogin(response: CasResponse) {
         val ticket = findTicket(response) ?: retryForTicket()
         val grant = exchangeTicket(client, ticket)
         grantOrNull = grant
@@ -52,8 +46,8 @@ class JsLogin(
      * 这时 TGC 已经建好，重访一次入口 CAS 会直接 302 带票回来（同 JwxtLogin 的做法）。
      */
     private fun retryForTicket(): String {
-        client.newCall(Request.Builder().url(LOGIN_URL).get().build()).execute().use { retry ->
-            val body = retry.body.string()
+        client.casCall(CasRequest(LOGIN_URL)).casUse { retry ->
+            val body = retry.casText()
             if (XJTULogin.isSafetyVerifyPage(body)) throw SafetyVerifyRequiredException(retry, body)
             return findTicket(retry) ?: throw IOException("智慧教室登录没有完成，请稍后重试")
         }
@@ -62,51 +56,51 @@ class JsLogin(
     companion object {
         private const val TAG = "JsLogin"
 
-        const val BASE_URL = "https://js.xjtu.edu.cn"
+        internal const val HOST = "js.xjtu.edu.cn"
+        const val BASE_URL = "https://$HOST"
         /** CAS service 与 loginCas 的 serviceUrl 必须是同一个字符串（带结尾斜杠）。 */
         const val SERVICE_URL = "$BASE_URL/"
-        const val LOGIN_URL = "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fjs.xjtu.edu.cn%2F"
+        const val LOGIN_URL = "${XJTULogin.LOGIN_URL}?service=https%3A%2F%2Fjs.xjtu.edu.cn%2F"
 
         const val TOKEN_HEADER = "TOKEN-AUTH"
         const val SYSTEM_HEADER = "X-System"
         const val SYSTEM_VALUE = "WEB"
 
-        private val JSON = "application/json;charset=UTF-8".toMediaType()
+        internal const val JSON = "application/json;charset=UTF-8"
+        internal const val SCHEDULE_URL = "$BASE_URL/server/onlineSchedule/dataList"
+        internal const val EXCHANGE_URL = "$BASE_URL/server/cas/loginCas"
+
+        internal fun validUntil(expiresAt: Long, now: Long) = now < expiresAt - 10 * 60_000L
+
+        internal fun expiredBody(body: String): Boolean =
+            """"code"\s*:\s*401""".toRegex().containsMatchIn(body) ||
+                (body.contains("token", ignoreCase = true) && body.contains("过期"))
 
         /**
          * 从整条重定向链里找 `ticket=ST-…`：落地地址、每一跳的请求地址和 Location 都看。
          * 走 WebVPN 时地址是网关形式，先还原成原始地址再解析。
          */
-        internal fun findTicket(response: Response): String? {
-            fun ticketIn(raw: String?): String? {
-                if (raw.isNullOrBlank()) return null
-                val plain = WebVpnUtil.getOriginalUrl(raw) ?: raw
-                val url = plain.toHttpUrlOrNull() ?: return null
-                if (!url.host.equals("js.xjtu.edu.cn", ignoreCase = true)) return null
-                return url.queryParameter("ticket")?.trim()?.takeIf { it.startsWith("ST-") }
-            }
-            return generateSequence(response) { it.priorResponse }.firstNotNullOfOrNull { r ->
-                ticketIn(r.request.url.toString()) ?: ticketIn(r.header("Location"))
+        internal fun findTicket(response: CasResponse): String? {
+            return response.casLandingUrls().firstNotNullOfOrNull { raw ->
+                val url = casPlainUrl(raw)
+                if (!url.isHttps || url.port != 443 || !url.host.equals(HOST, true)) null
+                else url.casParameter("ticket")?.trim()?.takeIf { it.startsWith("ST-") }
             }
         }
 
         /** POST loginCas，把 service ticket 换成 TOKEN-AUTH。 */
-        internal fun exchangeTicket(client: OkHttpClient, ticket: String): JsGrant {
+        internal fun exchangeTicket(client: CasClient, ticket: String): JsGrant {
             val payload = buildJsonObject {
                 put("ticket", ticket)
                 put("serviceUrl", SERVICE_URL)
             }.toString()
-            val request = Request.Builder()
-                .url("$BASE_URL/server/cas/loginCas")
-                .post(payload.toRequestBody(JSON))
-                .header("Accept", "application/json, text/plain, */*")
-                .header(SYSTEM_HEADER, SYSTEM_VALUE)
-                .header("Origin", BASE_URL)
-                .header("Referer", SERVICE_URL)
-                .build()
-            client.newCall(request).execute().use { resp ->
-                val text = resp.body.string()
-                if (!resp.isSuccessful) throw IOException("智慧教室换取令牌失败：HTTP ${resp.code}")
+            val request = CasRequest(EXCHANGE_URL, mapOf(
+                "Content-Type" to JSON, "Accept" to "application/json, text/plain, */*",
+                SYSTEM_HEADER to SYSTEM_VALUE, "Origin" to BASE_URL, "Referer" to SERVICE_URL,
+            ), json = payload)
+            client.casSingleHop(request).casUse { resp ->
+                val text = resp.casText()
+                if (resp.code !in 200..299) throw IOException("智慧教室换取令牌失败：HTTP ${resp.code}")
                 val root = runCatching { text.safeParseJsonObject() }.getOrNull()
                     ?: throw IOException("智慧教室返回了异常数据，请稍后重试")
                 val data = root.get("data")?.takeIf { it.isObject }?.jsonObject
@@ -118,7 +112,7 @@ class JsLogin(
                 val timeout = data?.get("tokenTimeout")?.takeIf { !it.isNull }
                     ?.runCatching { longValue }?.getOrNull()
                     ?.takeIf { it > 0 } ?: DEFAULT_TIMEOUT_SECONDS
-                return JsGrant(token, timeout, System.currentTimeMillis())
+                return JsGrant(token, timeout, Clock.System.now().toEpochMilliseconds())
             }
         }
 

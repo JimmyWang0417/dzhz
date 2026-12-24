@@ -30,6 +30,9 @@ import mockwebserver3.MockWebServer
  */
 class RequireHttpsCredentialsTest {
 
+    // SessionManager 与 XJTULogin 可能在夹具启动前初始化进程级客户端。
+    init { com.xjtu.toolbox.FakeCampusProxy.installFakeUpstreams() }
+
     /** 凭据形状的 POST 请求（先设 URL 再 post，OkHttp 要求）：307/308 会原样保留请求体，降级跳转发出去即明文凭据泄露。 */
     private fun credentialsPost(url: okhttp3.HttpUrl): Request = Request.Builder()
         .url(url)
