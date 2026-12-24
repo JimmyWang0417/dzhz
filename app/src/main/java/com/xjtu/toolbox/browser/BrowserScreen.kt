@@ -19,6 +19,7 @@ import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,7 +44,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 
 import android.annotation.SuppressLint
-import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -77,6 +77,7 @@ import com.xjtu.toolbox.lms.LmsDownloadStore
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.zyxf.AndroidZyxfSaver
 import com.xjtu.toolbox.zyxf.ZyxfDownloader
@@ -272,6 +273,8 @@ fun BrowserScreen(
         (webViewRef as? GestureLockedWebView)?.checkBinding()
     }
     var menuOpen by remember { mutableStateOf(false) }
+    // 「在外部浏览器打开」遇到多个外部浏览器时弹出的应用内选择单（#1123：系统的选择器在域名被本应用接管后查不到浏览器）
+    var externalBrowserPicker by remember { mutableStateOf<ExternalBrowserPicker?>(null) }
     // 主框架加载失败的提示（#1056）：null = 正常。只对通用浏览器生效，受控站点有自己的一套。
     var loadError by remember { mutableStateOf<String?>(null) }
     // 失败的那次请求的地址：重试时优先回到它（首次导航失败后 WebView.url 可能仍是空的，reload() 不一定有东西可重载）
@@ -305,8 +308,17 @@ fun BrowserScreen(
     val darkState = rememberUpdatedState(isDark)
     val context = LocalContext.current
     fun openInSystemBrowser(url: String) {
-        val opened = runCatching { openInExternalBrowser(context, url) }.getOrDefault(false)
-        if (!opened) com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器")
+        val plan = runCatching { planExternalBrowser(context, url) }.getOrDefault(ExternalBrowserPlan.Unavailable)
+        when (plan) {
+            is ExternalBrowserPlan.Launch -> if (!runCatching { launchExternalBrowser(context, url, plan.component) }.getOrDefault(false)) {
+                com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器")
+            }
+            is ExternalBrowserPlan.Pick -> externalBrowserPicker = ExternalBrowserPicker(
+                url = url,
+                options = plan.browsers.map { externalBrowserOption(context, it) },
+            )
+            ExternalBrowserPlan.Unavailable -> com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器")
+        }
     }
 
     val requireConfirmedStorage = policy != null || browserRequiresConfirmedStorage(
@@ -709,8 +721,8 @@ fun BrowserScreen(
                                         }
                                     }
                                     // 「在外部浏览器打开」：把网页交给另一个 App。本应用现在可能已被用户设为学校链接的默认处理者，
-                                    // 裸 ACTION_VIEW 会被系统解析回自己（MainActivity 又会接住学校链接），等于点了没反应。
-                                    // openInExternalBrowser 会在默认解析回本应用时排除自己另选浏览器；返回 false = 没有别的浏览器。
+                                    // 裸 ACTION_VIEW 会被系统解析回自己；而系统选择器在域名被接管后又查不到浏览器（#1123）。
+                                    // 这里显式拉起外部浏览器，有多个时弹应用内选择单，见 ExternalBrowser.kt。
                                     option("在外部浏览器打开", icon = Icons.AutoMirrored.Filled.OpenInNew) {
                                         openInSystemBrowser(browserActionUrl(currentUrl))
                                     }
@@ -1166,6 +1178,54 @@ fun BrowserScreen(
                     colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors())
             }
         }
+        // 有多个外部浏览器可选时由应用内挑（#1123）：系统选择器在域名被本应用接管后查不到浏览器，见 ExternalBrowser.kt。
+        // 必须写在 Scaffold 的内容作用域里：MIUIX 的 Overlay* 靠组合里最近的 Scaffold 宿主渲染，写在它外面
+        // （根层）拿不到宿主，弹层静默不出现——点了「在外部浏览器打开」什么都不发生。
+        val picker = externalBrowserPicker
+        if (picker != null) {
+            OverlayBottomSheet(
+                show = true,
+                title = "选择浏览器",
+                onDismissRequest = { externalBrowserPicker = null },
+            ) {
+                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
+                    picker.options.forEach { option ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    externalBrowserPicker = null
+                                    if (!runCatching { launchExternalBrowser(context, picker.url, option.component) }.getOrDefault(false)) {
+                                        com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器")
+                                    }
+                                }
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val icon = option.icon
+                            if (icon != null) {
+                                Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(32.dp))
+                            } else {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = null,
+                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    modifier = Modifier.size(32.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Text(
+                                option.label,
+                                style = MiuixTheme.textStyles.body1,
+                                color = MiuixTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1199,61 +1259,6 @@ internal fun isStaleMainFrameFailure(failing: String, current: String, started: 
     }
     val c = current.trim()
     return c.isNotEmpty() && c != "about:blank" && f != c
-}
-
-/**
- * 「在外部浏览器打开」（#1056 审查）把 [url] 交给本应用之外的浏览器。
- *
- * 本应用现在声明了学校域名的 https 接管，用户把本应用设为默认处理者后，裸的 `Intent(ACTION_VIEW, url)`
- * 会被系统解析回 `MainActivity`（又接住学校链接重新进内置浏览器，等于点了没反应）。
- * [externalBrowserChooser] 挑出「别的应用」能打开这条 URL 的入口：默认解析结果不是本应用就直接交给它；
- * 解析回本应用（或没有默认）时过滤掉本包候选——只剩一个外部候选就显式启动它，多个则用 `createChooser`
- * 并带上 `EXTRA_EXCLUDE_COMPONENTS` 把本包组件全排除。没有外部候选返回 null（调用方提示「没有可用的浏览器」）。
- */
-internal fun openInExternalBrowser(context: android.content.Context, url: String): Boolean {
-    val view = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-    val pm = context.packageManager
-    val own = context.packageName
-    val all = runCatching { pm.queryIntentActivities(view, 0) }.getOrDefault(emptyList())
-    val defaultTarget = runCatching { pm.resolveActivity(view, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY) }.getOrNull()
-    val candidates = all.mapNotNull { ri -> ri.activityInfo?.let { ai -> ai.packageName to ai.name } }
-    val intent = externalBrowserChooser(view, defaultTarget?.activityInfo?.packageName, own, candidates)
-    if (intent == null) return false
-    // 显式指定外部浏览器失败（比如该组件在查询后被卸载/停用）时，退回带本包排除列表的 chooser 再试一次
-    if (intent.component != null) {
-        if (runCatching { context.startActivity(intent); true }.getOrDefault(false)) return true
-        val chooser = Intent.createChooser(view, null).putExtra(
-            Intent.EXTRA_EXCLUDE_COMPONENTS, ownComponents(candidates, own).toTypedArray(),
-        )
-        return runCatching { context.startActivity(chooser); true }.getOrDefault(false)
-    }
-    return runCatching { context.startActivity(intent); true }.getOrDefault(false)
-}
-
-/** 候选里属于本包的组件（本包的所有入口都排除，不只 MainActivity：别名目标也算）。 */
-private fun ownComponents(candidates: List<Pair<String, String>>, ownPackage: String): List<ComponentName> =
-    candidates.filter { it.first == ownPackage }.map { ComponentName(it.first, it.second) }.distinct()
-
-/**
- * 可单测的纯构造：给定原始 VIEW Intent、默认解析到的包、本包包名、以及能处理该 URL 的候选（包 → 组件名），
- * 返回要 startActivity 的 Intent；只有本应用或没有外部候选时返回 null。
- *
- * - 默认解析到别的应用（用户已把 Chrome 等设为浏览器）→ 原样返回 [view]；
- * - 默认解析到本应用 / 没有默认：过滤掉本包组件；剩一个显式启动它，多个用 chooser 排除本包组件。
- */
-internal fun externalBrowserChooser(
-    view: Intent,
-    defaultPackage: String?,
-    ownPackage: String,
-    candidates: List<Pair<String, String>>,
-): Intent? {
-    if (defaultPackage != null && defaultPackage != ownPackage && defaultPackage != "android") return view
-    val others = candidates.filter { it.first != ownPackage }.distinct()
-    if (others.isEmpty()) return null
-    if (others.size == 1) return Intent(view).setComponent(ComponentName(others.single().first, others.single().second))
-    return Intent.createChooser(view, null).putExtra(
-        Intent.EXTRA_EXCLUDE_COMPONENTS, ownComponents(candidates, ownPackage).toTypedArray(),
-    )
 }
 
 /** 把 viewport 改成 1280 宽；配合 useWideViewPort / loadWithOverviewMode 缩到整屏，可双指放大。 */
