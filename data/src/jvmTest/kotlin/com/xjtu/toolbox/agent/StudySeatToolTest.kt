@@ -54,6 +54,17 @@ class StudySeatToolTest {
 
     private fun AgentToolRegistry.approval(args: String) = approvalFor("get_empty_rooms", args, ToolCallContext())
 
+    /** 用的是真时钟：中途跨过一分钟（可能正好到了上课时间）就从头再来一遍，只认同一分钟里跑完的结果。 */
+    private suspend fun withinOneMinute(block: suspend () -> Unit) {
+        while (true) {
+            val before = nowOnCampus()
+            val result = runCatching { block() }
+            val after = nowOnCampus()
+            if (before.date == after.date && before.hour == after.hour && before.minute == after.minute) return result.getOrThrow()
+            StudySeatStore.clear(account)
+        }
+    }
+
     @AfterTest
     fun reset() { StudySeatStore.clear(account) }
 
@@ -82,21 +93,23 @@ class StudySeatToolTest {
 
     @Test
     fun `问一间、记下、再问、取消`() = runTest {
-        val tools = tools(AgentCapability.STUDY_SEAT)
-        // 三间总有一间此刻没课
-        val free = listOf("主楼A-101", "主楼A-203", "主楼C-105", "仲英楼-202").first {
-            "这会儿有课" !in tools.execute("get_empty_rooms", """{"room":"$it"}""")
+        withinOneMinute {
+            val tools = tools(AgentCapability.STUDY_SEAT)
+            // 三间总有一间此刻没课
+            val free = listOf("主楼A-101", "主楼A-203", "主楼C-105", "仲英楼-202").first {
+                "这会儿有课" !in tools.execute("get_empty_rooms", """{"room":"$it"}""")
+            }
+            // 问一间时带上时刻也要答：23:59 之前没课才算能坐到
+            val asked = tools.execute("get_empty_rooms", """{"room":"$free","until":"23:59"}""")
+            assertTrue((if ("今天后面都空" in asked) "｜能一直坐到 23:59" else "｜不能一直坐到 23:59") in asked, asked)
+            val loose = free.replace("-", "") + "教室"
+            val marked = tools.execute("get_empty_rooms", """{"seat":"set","room":"$loose"}""")
+            assertTrue(marked.startsWith("ok: marked; room: $free; 按课表"), marked)
+            assertEquals(free, StudySeatStore.current(account)?.room)
+            assertTrue("my_seat: $free（按课表" in tools.execute("get_empty_rooms", """{"campus":"兴庆校区","building":"主楼A","view":"slots"}"""))
+            assertTrue("ok: cleared; room: $free" in tools.execute("get_empty_rooms", """{"seat":"clear"}"""))
+            assertNull(StudySeatStore.current(account))
         }
-        // 问一间时带上时刻也要答：23:59 之前没课才算能坐到
-        val asked = tools.execute("get_empty_rooms", """{"room":"$free","until":"23:59"}""")
-        assertTrue((if ("今天后面都空" in asked) "｜能一直坐到 23:59" else "｜不能一直坐到 23:59") in asked, asked)
-        val loose = free.replace("-", "") + "教室"
-        val marked = tools.execute("get_empty_rooms", """{"seat":"set","room":"$loose"}""")
-        assertTrue(marked.startsWith("ok: marked; room: $free; 按课表"), marked)
-        assertEquals(free, StudySeatStore.current(account)?.room)
-        assertTrue("my_seat: $free（按课表" in tools.execute("get_empty_rooms", """{"campus":"兴庆校区","building":"主楼A","view":"slots"}"""))
-        assertTrue("ok: cleared; room: $free" in tools.execute("get_empty_rooms", """{"seat":"clear"}"""))
-        assertNull(StudySeatStore.current(account))
     }
 
     @Test

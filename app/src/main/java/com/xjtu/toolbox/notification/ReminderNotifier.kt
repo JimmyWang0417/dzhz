@@ -36,6 +36,7 @@ internal object ReminderNotifier {
     /** 年度总结单独一个 id：12 月 26 日可能和学期总结同一轮发，别互相顶掉。 */
     private const val ID_YEAR_REPORT = 3209
     private const val ID_STUDY_SEAT = 3210
+    private const val ID_SWIPE = 3211
     /** 学堂消息按组各占一个 id：3300 起，顺序同 [com.xjtu.toolbox.lms.LmsNotificationGroups.ALL]。 */
     private const val ID_LMS_MESSAGE_BASE = 3300
 
@@ -90,6 +91,20 @@ internal object ReminderNotifier {
         text = text,
         route = AppRoute.EmptyRoom,
         // 换了教室再提醒是另一件事，要再响一次
+        alertOnce = false,
+    )
+
+    /** 下课前还没查到刷卡记录：要趁还没下课处理，走会响的渠道。 */
+    fun notifySwipe(context: Context, title: String, text: String): Boolean = post(
+        context = context,
+        id = ID_SWIPE,
+        requestCode = RequestCodes.REMINDER_SWIPE,
+        channel = AppNotificationChannels.CHANNEL_REMINDER,
+        icon = R.drawable.ic_notification_app,
+        title = title,
+        text = text,
+        route = AppRoute.Attendance,
+        // 每门课是一件事，都要响
         alertOnce = false,
     )
 

@@ -560,6 +560,7 @@ class AccountManager(
         fun refreshAccountReminders(context: Context) {
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
             com.xjtu.toolbox.notification.StudySeatReminders.requestSync(context)
+            com.xjtu.toolbox.notification.SwipeReminders.requestSync(context)
             com.xjtu.toolbox.notification.LibraryCountdownNotifier.syncFromStore(context)
             runCatching {
                 com.xjtu.toolbox.notification.NoticeWatchScheduler.apply(context)

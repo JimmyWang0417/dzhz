@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.HowToReg
 import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
@@ -219,6 +220,7 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
     var reminderLmsMessage by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.LMS_MESSAGE)) }
     var reminderGrade by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.GRADE)) }
     var reminderCampusCard by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.CAMPUS_CARD)) }
+    var reminderSwipe by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.SWIPE)) }
     var reminderReply by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.COMMUNITY_REPLY)) }
     var reminderMention by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.COMMUNITY_MENTION)) }
 
@@ -248,6 +250,10 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
             ReminderKind.CAMPUS_CARD -> {
                 reminderCampusCard = enabled
                 CampusCardWatchScheduler.apply(context)
+            }
+            ReminderKind.SWIPE -> {
+                reminderSwipe = enabled
+                com.xjtu.toolbox.notification.SwipeReminders.requestSync(context)
             }
             ReminderKind.COMMUNITY_REPLY, ReminderKind.COMMUNITY_MENTION -> {
                 if (kind == ReminderKind.COMMUNITY_REPLY) reminderReply = enabled else reminderMention = enabled
@@ -336,6 +342,13 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
             checked = reminderSchedule,
             startAction = { SettingsIcon(Icons.Default.CalendarMonth, SettingsColors.Blue) },
             onCheckedChange = { on -> applyReminder(ReminderKind.SCHEDULE, on) }
+        )
+        SwitchPreference(
+            title = ReminderKind.SWIPE.title,
+            summary = "下课前 10 分钟查一次，没查到刷卡记录就通知",
+            checked = reminderSwipe,
+            startAction = { SettingsIcon(Icons.Default.HowToReg, SettingsColors.Green) },
+            onCheckedChange = { on -> applyReminder(ReminderKind.SWIPE, on) }
         )
         SwitchPreference(
             title = ReminderKind.LMS.title,

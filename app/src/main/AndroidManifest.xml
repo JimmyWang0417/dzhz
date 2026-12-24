@@ -295,6 +295,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".notification.SwipeReminderReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".notification.DynamicScheduleReceiver"
             android:exported="false">
             <intent-filter>

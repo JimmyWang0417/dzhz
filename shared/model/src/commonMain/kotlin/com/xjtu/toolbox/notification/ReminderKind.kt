@@ -36,4 +36,7 @@ enum class ReminderKind(val key: String, val title: String, val defaultEnabled: 
 
     /** 校园卡余额低于阈值时提醒及时充值（#606）。 */
     CAMPUS_CARD("campus_card", "校园卡余额提醒"),
+
+    /** 下课前还没查到这节课的刷卡记录（#1227）。要在后台登录考勤系统，和同组几项一样默认关。 */
+    SWIPE("swipe", "下课前没刷上卡提醒"),
 }
