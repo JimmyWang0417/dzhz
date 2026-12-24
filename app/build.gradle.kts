@@ -19,6 +19,22 @@ plugins {
     id("toolbox.compose.lookahead-patch")
 }
 
+// PR 测试包「岱宗盒子 PR」（#1092、#1128）：PR Gate 传 -PprNumber / -PprHeadSha / -PprRunNumber，三个缺一不可。
+// debug 包换成 com.xjtu.toolbox.pr，与正式版 / Dev 并存；本地打包不传，仍是 .debug，不冒用这个应用。
+class PrPackageInfo(val number: Int, val sha: String, val run: Int)
+
+val prPackage: PrPackageInfo? = listOf("prNumber", "prHeadSha", "prRunNumber")
+    .map { providers.gradleProperty(it).orNull.orEmpty() }
+    .takeIf { values -> values.any { it.isNotEmpty() } }
+    ?.let { (number, sha, run) ->
+        require(Regex("[0-9a-f]{40}").matches(sha)) { "prHeadSha 应为 40 位提交号" }
+        PrPackageInfo(
+            requireNotNull(number.toIntOrNull()?.takeIf { it > 0 }) { "PR 包要写明 prNumber" },
+            sha,
+            requireNotNull(run.toIntOrNull()?.takeIf { it > 0 }) { "PR 包要写明 prRunNumber" },
+        )
+    }
+
 android {
     testOptions { unitTests.isIncludeAndroidResources = true }
     namespace = "com.xjtu.toolbox"
@@ -47,6 +63,14 @@ android {
             }.standardOutput.asText.get().trim().toLongOrNull()
         }.getOrNull() ?: 0L
         buildConfigField("long", "SOURCE_COMMIT_MILLIS", "${commitSeconds * 1000}L")
+
+        // 不同 PR 的底子有新有旧，版本号跟着走的话，从新的换到旧的会被系统当成降级拦下
+        if (prPackage != null) versionCode = 100_000
+
+        // PR 测试包（#1092）：默认值表示不是 PR 包，只有下面的 debug 会改写
+        buildConfigField("int", "PR_NUMBER", "0")
+        buildConfigField("String", "PR_HEAD_SHA", "\"\"")
+        buildConfigField("int", "PR_RUN_NUMBER", "0")
 
         // 插件系统的设备测试：样例 APK 作为 androidTest asset，见文件末尾的 preparePluginTestAssets
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -118,6 +142,15 @@ android {
             // V3 签名（API≥28）支持密钥轮换
             enableV3Signing = true
         }
+        // PR 测试包专用，**故意公开**：构建 PR 的任务会执行没审过的代码，不能给它正式密钥；用临时签名的话
+        // 每次都不一样，新包盖不上旧包。谁都能用它签，所以签名不说明来源，来源由 Dev 应用按 GitHub 的运行记录核对。
+        // 不得用于正式版、测试版和 Dev。
+        create("prTest") {
+            storeFile = file("pr-test.keystore")
+            storePassword = "dzhz-pr-test"
+            keyAlias = "pr-test"
+            keyPassword = "dzhz-pr-test"
+        }
     }
 
     // 预览后缀：CI 传 -PpreviewSuffix=beta.N（N 由工作流按同一核心版本已发布的 pre-release
@@ -134,6 +167,10 @@ android {
     val devApp = providers.gradleProperty("devApp").isPresent
     if (devApp) {
         sourceSets.getByName("debug").res.srcDir("src/devApp/res")
+    }
+    if (prPackage != null) {
+        require(!devApp) { "PR 包和 Dev 应用不能一起打" }
+        sourceSets.getByName("debug").res.srcDir("src/prApp/res")
     }
     buildTypes {
         debug {
@@ -164,7 +201,15 @@ android {
             // 带 -PdebugSuffix 构建时包名加 .debug 后缀，与设备上已装的正式版共存。
             // 场景：没有 release.jks 的机器（签名必然与正式版不同，覆盖安装会被拒，
             // 又不想卸载正式版丢数据）。动态快捷方式会使用当前包名。
-            if (project.hasProperty("debugSuffix") && !devApp) {
+            if (prPackage != null) {
+                applicationIdSuffix = ".pr"
+                signingConfig = signingConfigs.getByName("prTest")
+                // 形如 6.7.0-pr.1134.5678.1a2b3c4，Dev 应用从这里认出装着哪个（InstalledPr.fromVersionName）
+                versionNameSuffix = "-pr.${prPackage.number}.${prPackage.run}.${prPackage.sha.take(7)}"
+                buildConfigField("int", "PR_NUMBER", prPackage.number.toString())
+                buildConfigField("String", "PR_HEAD_SHA", "\"${prPackage.sha}\"")
+                buildConfigField("int", "PR_RUN_NUMBER", prPackage.run.toString())
+            } else if (project.hasProperty("debugSuffix") && !devApp) {
                 applicationIdSuffix = ".debug"
             }
         }

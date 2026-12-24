@@ -227,7 +227,7 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 合并前真机检验：
 
 - 涉及 Android 应用运行或界面的 PR，**应当**在最终确认合并前安装本 PR 最新且 `gate` 通过的 CI 构建包，在真机上完整走一遍改动涉及的流程；确有困难（如缺少特定系统环境或校内网络环境）时，至少安装检查相关界面与基础功能可正常打开不崩溃，并在 PR 中注明未覆盖项与原因。
-- 获取包时使用本 PR 最新 CI 构建包（如 Actions 运行产物或后续直链 / PR 更新渠道）。当前 PR Gate 仅产出带 `-PdebugSuffix` 的 Android Debug 包（包名 `com.xjtu.toolbox.debug`，默认 debug 签名，与正式版 / beta / Dev 数据隔离，未开 R8；R8 混淆与资源收缩问题仍由 §1.6 发版前 release 方式测试版兜底），不为每个 PR 全平台打包。草稿 PR 默认不出包，需贴 `ci/apk` 标签。
+- 获取包时使用本 PR 最新 CI 构建包（如 Actions 运行产物或后续直链 / PR 更新渠道）。PR Gate 只产出 Android 的「岱宗盒子 PR」（包名 `com.xjtu.toolbox.pr`，Debug 编译、公开的测试签名，与正式版 / beta / Dev 数据隔离；在 Dev 应用的开发者选项里可以直接装，见 [`docs/release.md`](docs/release.md)，未开 R8；R8 混淆与资源收缩问题仍由 §1.6 发版前 release 方式测试版兜底），不为每个 PR 全平台打包。草稿 PR 默认不出包，需贴 `ci/apk` 标签。
 - 无安卓真机兜底：PR 作者没有安卓真机时，可先使用 **Android 模拟器**安装本 PR 最新 CI 构建包自验改动涉及的界面与流程（在「机型 / 系统」处注明为模拟器及系统版本），同时在 PR 中 `@xjtu-dzhz/dzhz-dev` 或请合并人 / 有真机的协作者下载该 PR 最新 CI 包完成真机代验。
 - 豁免范围与非 Android 端：纯文档（`*.md`、`docs/**`，不含打进包的 `resources/content/`）、Issue / Discussion 模板、非构建类脚本与非构建 workflow、仅 `server/` / `desktop/` / `web/` 改动、仅单元测试（`*Test.kt`）、纯注释、仅改 `pr-gate.yml` / `build.yml` 且不影响应用代码，以及公共层中仅限 `jvmMain` / `wasmJsMain`（不影响 Android）的改动可豁免 Android 真机检验；依赖升级与影响打包的 Gradle 构建脚本改动仍需真机启动检查。涉及桌面端、Web 等非 Android 平台特有代码时，按需由对应环境的开发者拉取分支或本地构建验证即可。
 - 仅在 CI 排队、故障或下载受阻时允许例外改用本地构建包替代，并在 PR 中注明原因。
@@ -276,7 +276,7 @@ Review 与合并：
 - `:data` 放 Android、桌面与 serve 服务端共用、需要直连学校（经 `:shared:data` 的 OkHttp）的功能代码，例如学期手账、后台提醒检查、小岱工具、学辅资料。它只有 jvm 与 android 两个目标，网页端用不到；能做成纯 common 的代码仍应放进 `:feature:*` 或 `:shared:*`；
 - `:ios` 是 iOS 壳，只依赖 `:core`；`:shared:data` 与 `:data` 没有 iOS 目标。iOS 不连 `:server`，要在手机上直连学校，登录与取数复用鸿蒙端抽出来的公共代码（Ktor），没合进来之前只有演示账号；
 - `:thirdparty:backdrop` 是 vendor 的 kyant backdrop（加了 `sampling` 开关），根 `build.gradle.kts` 用 `dependencySubstitution` 顶替 Maven 坐标。
-- 不得提交构建产物、APK/AAB、`build/` 目录、签名文件或本地配置。
+- 不得提交构建产物、APK/AAB、`build/` 目录、签名文件或本地配置。唯一的例外是 `app/pr-test.keystore`：它是故意公开的测试签名，只签 PR 测试包。
 
 ## 5. 凭据与本地文件
 
@@ -297,7 +297,7 @@ Review 与合并：
 
 | 文档 | 内容 |
 |---|---|
-| [`docs/release.md`](docs/release.md) | 发版渠道、预览构建、止血、R2 分发 |
+| [`docs/release.md`](docs/release.md) | 发版渠道、预览构建、止血、R2 分发、PR 测试包 |
 | [`docs/desktop.md`](docs/desktop.md) | 桌面端打包、CI、凭据存储 |
 | [`docs/api-contract.md`](docs/api-contract.md) | serve 模式运行方式与 `/api/*` 契约 |
 | [`docs/archive-format.md`](docs/archive-format.md) | 三端通用的存档格式 |

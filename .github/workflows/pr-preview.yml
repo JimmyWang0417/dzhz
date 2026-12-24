@@ -1,0 +1,38 @@
+name: PR Preview
+
+# PR Gate 跑完后，在 PR 正文末尾放一个指向最新测试包的徽标（#1128）。
+#
+# ⚠️ 本 workflow 能改 PR 正文，触发它的 PR 代码（含 fork）不可信：只检出默认分支，不检出、不执行 PR 的任何代码；
+#   事件里的分支名等文本由脚本从事件文件读取，不得拼进 run。
+# workflow_run 只认默认分支（main）上的本文件，合入 main 后才生效。
+
+on:
+  workflow_run:
+    workflows: [PR Gate]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  badge:
+    # 按文件路径认 PR Gate：PR 里可以新建一个同名的 workflow。
+    # 不要求整次通过：别的任务红了，安装包照样可以装来看
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion != 'cancelled' &&
+      github.event.workflow_run.path == '.github/workflows/pr-gate.yml'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: 更新 PR 正文里的徽标
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/pr_preview.py

@@ -30,7 +30,7 @@ IGNORED_REGEX = re.compile(
     r"(^|/)[^/]*\.md$"
     r"|^docs/"
     r"|^\.github/(ISSUE_TEMPLATE|DISCUSSION_TEMPLATE|scripts)/"
-    r"|^\.github/workflows/(announce|discussion-commands|vote-tally|beta-sync|main-guard|issue-lifecycle|codeql)\.yml$"
+    r"|^\.github/workflows/(announce|discussion-commands|vote-tally|beta-sync|main-guard|issue-lifecycle|codeql|pr-preview)\.yml$"
 )
 
 FEATURE_INCLUDE_REGEX = re.compile(r'include\(\s*":feature:([A-Za-z0-9_-]+)"\s*\)')
@@ -226,6 +226,7 @@ def self_test() -> None:
             ".github/workflows/discussion-commands.yml",
             ".github/workflows/codeql.yml",
             ".github/workflows/vote-tally.yml",
+            ".github/workflows/pr-preview.yml",
         ],
         known,
     )

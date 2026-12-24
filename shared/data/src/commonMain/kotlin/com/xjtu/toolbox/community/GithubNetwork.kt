@@ -35,6 +35,13 @@ fun okhttp3.Response.toGithubHttpResponse(): GithubHttpResponse = GithubHttpResp
 object OkHttpGithubTransport : GithubHttpTransport {
     private val JSON = "application/json".toMediaType()
 
+    val rest = GithubRestTransport { url, headers ->
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder().url(url).apply { headers.forEach { (name, value) -> header(name, value) } }.build()
+            GithubNetwork.client.newCall(request).execute().use { it.toGithubHttpResponse() }
+        }
+    }
+
     override suspend fun post(url: String, headers: Map<String, String>, jsonBody: String): GithubHttpResponse =
         withContext(Dispatchers.IO) {
             val request = Request.Builder()

@@ -51,11 +51,16 @@ class LocalDemoAccountSettings(private val store: KeyValueStore = keyValueStore(
 fun DemoAccountSettings.accounts(real: AccountsController?) =
     DemoAccountsController(real, { added }, { demo }, ::select, ::leave, ::remove)
 
-fun SettingsHost.withDeveloperOptions(options: DemoAccountSettings, forced: Boolean? = null): SettingsHost =
+fun SettingsHost.withDeveloperOptions(
+    options: DemoAccountSettings,
+    forced: Boolean? = null,
+    /** 端上自己的整页；不给就用公共的 [DeveloperOptions]。 */
+    page: (@Composable (onBack: () -> Unit) -> Unit)? = null,
+): SettingsHost =
     object : SettingsHost by this {
         override val developerOptionsEnabled get() = forced ?: options.enabled
         override val developerPage: (@Composable (() -> Unit) -> Unit)? = if (forced != false) {
-            { back -> DeveloperOptions(options, forced == true, back) }
+            page ?: { back -> DeveloperOptions(options, forced == true, back) }
         } else null
         override val onDevOptionsUnlocked: (() -> Unit)? = if (forced == null) {
             { showBriefMessage(if (options.unlock()) "开发者选项已打开" else "保存失败，请重试") }

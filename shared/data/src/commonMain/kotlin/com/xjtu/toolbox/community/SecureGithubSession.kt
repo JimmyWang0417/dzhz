@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** 社区的 GitHub 登录态。 */
+/** GitHub 账号的登录态，社区讨论区、PR 与 CI 共用。 */
 class SecureGithubSession internal constructor(private val store: KeyValueStore) : GithubSession {
 
     // 键值缝上没有 `getString(key, default)` 那一档（`SharedPreferences` 才有）——键不存在就是 null，
@@ -17,6 +17,18 @@ class SecureGithubSession internal constructor(private val store: KeyValueStore)
     override val repository = HttpGithubDiscussionsRepository(token = ::token, onUnauthorized = ::signOut)
 
     fun token(): String? = store.getString(KEY_TOKEN)?.takeIf { it.isNotBlank() }
+
+    override suspend fun get(path: String): GithubHttpResponse =
+        OkHttpGithubTransport.rest.getAs(token(), path, ::signOut)
+
+    /**
+     * 给一次请求带上登录，用来下载要登录的文件。只认 GitHub 的接口域名；
+     * 之后跳去别的域名时 okhttp 会自己摘掉这个头。
+     */
+    fun authorize(request: okhttp3.Request): okhttp3.Request {
+        val token = token()?.takeIf { request.url.isHttps && request.url.host == "api.github.com" } ?: return request
+        return request.newBuilder().header("Authorization", "Bearer $token").build()
+    }
 
     /** 设备码授权拿到 token 后调：先用它查一次用户名，查得到才落盘。 */
     override suspend fun signIn(accessToken: GithubDeviceAccessToken): Result<String> {
@@ -48,7 +60,7 @@ class SecureGithubSession internal constructor(private val store: KeyValueStore)
         @Volatile private var instance: SecureGithubSession? = null
 
         /** 进程级单例：两个界面必须拿到同一份登录态。 */
-        fun get(): GithubSession = instance ?: synchronized(this) {
+        fun get(): SecureGithubSession = instance ?: synchronized(this) {
             instance ?: SecureGithubSession(secureKeyValueStore(STORE_NAME)).also { instance = it }
         }
     }

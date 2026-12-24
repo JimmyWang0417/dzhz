@@ -82,6 +82,7 @@ class CommunityNavigationJvmTest {
                 override suspend fun signIn(accessToken: GithubDeviceAccessToken): Result<String> =
                     error("Unexpected sign-in")
                 override fun signOut() = Unit
+                override suspend fun get(path: String): GithubHttpResponse = error("Unexpected request")
             }
             val auth = object : GithubDeviceAuthRepository {
                 override val isConfigured = false

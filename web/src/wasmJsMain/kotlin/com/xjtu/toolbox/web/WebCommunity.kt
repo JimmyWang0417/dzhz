@@ -8,14 +8,18 @@ import com.xjtu.toolbox.community.GithubDevicePollResult
 import com.xjtu.toolbox.community.GithubDiscussionsRepository
 import com.xjtu.toolbox.community.GithubHttpResponse
 import com.xjtu.toolbox.community.GithubHttpTransport
+import com.xjtu.toolbox.community.GithubRestTransport
 import com.xjtu.toolbox.community.GithubSession
 import com.xjtu.toolbox.community.GithubSignedOutException
 import com.xjtu.toolbox.community.GraphQlGithubDiscussionsRepository
+import com.xjtu.toolbox.community.getAs
 import com.xjtu.toolbox.platform.keyValueStore
 import io.ktor.client.HttpClient
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
@@ -52,6 +56,11 @@ internal class WebGithubSession(private val client: HttpClient) : GithubSession 
             _login.value = name
         }
     }
+
+    override suspend fun get(path: String): GithubHttpResponse = GithubRestTransport { url, headers ->
+        // 浏览器不许网页改 User-Agent
+        client.get(url) { headers.forEach { (name, value) -> if (name != "User-Agent") header(name, value) } }.toGithubHttpResponse()
+    }.getAs(token, path, ::signOut)
 
     override fun signOut() {
         token = null
@@ -92,11 +101,13 @@ internal class KtorGithubTransport(private val client: HttpClient) : GithubHttpT
             contentType(ContentType.Application.Json)
             setBody(jsonBody)
         }
-        return GithubHttpResponse(
-            status = response.status.value,
-            body = response.bodyAsText(),
-            retryAfter = response.headers["Retry-After"],
-            rateLimitRemaining = response.headers["X-RateLimit-Remaining"],
-        )
+        return response.toGithubHttpResponse()
     }
 }
+
+private suspend fun HttpResponse.toGithubHttpResponse() = GithubHttpResponse(
+    status = status.value,
+    body = bodyAsText(),
+    retryAfter = headers["Retry-After"],
+    rateLimitRemaining = headers["X-RateLimit-Remaining"],
+)

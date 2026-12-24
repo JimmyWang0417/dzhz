@@ -1157,7 +1157,11 @@ private class PageEnv(
                 openDeveloperPage = com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage,
                 onDeveloperPageOpened = { com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false },
                 store = remember { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) },
-                host = if (demo == null && !loginState.hasCredentials) guest.withDeveloperOptions(options) else rememberAppSettingsHost(
+                host = if (demo == null && !loginState.hasCredentials) guest.withDeveloperOptions(
+                    options,
+                    forced = if (com.xjtu.toolbox.dev.DemoOptions.ALWAYS_ON) true else null,
+                    page = if (com.xjtu.toolbox.dev.DemoOptions.ALWAYS_ON) ({ com.xjtu.toolbox.dev.DeveloperOptionsScreen(it) }) else null,
+                ) else rememberAppSettingsHost(
                     credentialStore = credentialStore,
                     onNetworkModeChanged = { loginState.onNetworkChanged() },
                     agentPage = { onAgentBack ->

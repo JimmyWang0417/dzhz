@@ -54,12 +54,14 @@ data class HomeStatusLine(
     val subsystems: List<HomeSubsystem> = emptyList(),
 )
 
-/** 首页副标题「第 N 周」后面那颗预览频道 Badge（beta/dev，#723）；stable / 关了开关 / 非 app 端为 null，不画。 */
+/** 首页副标题「第 N 周」后面那颗预览频道 Badge（beta/dev/PR 测试包，#723）；stable / 关了开关 / 非 app 端为 null，不画。 */
 data class HomeChannelBadge(
-    /** 频道名，"Beta" / "Dev"，同时决定 Badge 底色。 */
+    /** 频道名，"Beta" / "Dev" / "PR"，同时决定 Badge 底色。 */
     val channel: String,
     /** 完整版本名，如 "6.3.1-dev.1"。 */
     val version: String,
+    /** 直接显示的整段文字（PR 测试包的 `PR #1128-1a2b3c4`）；null = 按频道和版本名拼。 */
+    val label: String? = null,
 )
 
 data class HomeSubsystem(val label: String, val ready: Boolean)
