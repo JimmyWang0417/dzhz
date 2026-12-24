@@ -2,22 +2,13 @@ package com.xjtu.toolbox.widget
 
 import android.content.Context
 import com.xjtu.toolbox.R
-import com.xjtu.toolbox.nav.AppRoute
 
-internal enum class StackWidgetCard(val key: String, val label: Int, val route: AppRoute) {
-    SCHEDULE("schedule", R.string.stack_widget_schedule, AppRoute.Schedule),
-    BALANCE("balance", R.string.stack_widget_balance, AppRoute.CampusCard),
-    TODO("todo", R.string.todo_widget_name, AppRoute.Inbox);
-
-    companion object {
-        fun fromKey(key: String?): StackWidgetCard? = entries.firstOrNull { it.key == key }
-
-        fun decode(value: String?): List<StackWidgetCard> =
-            value.orEmpty().split(',').mapNotNull(::fromKey).distinct().ifEmpty { entries }
-
-        fun encode(cards: List<StackWidgetCard>): String = cards.joinToString(",") { it.key }
+internal val StackWidgetCard.label: Int
+    get() = when (this) {
+        StackWidgetCard.SCHEDULE -> R.string.stack_widget_schedule
+        StackWidgetCard.BALANCE -> R.string.stack_widget_balance
+        StackWidgetCard.TODO -> R.string.todo_widget_name
     }
-}
 
 internal class StackWidgetPreferences(context: Context) {
     private val prefs = context.getSharedPreferences("stack_widget", Context.MODE_PRIVATE)

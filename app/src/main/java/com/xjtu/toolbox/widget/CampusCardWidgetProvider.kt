@@ -126,18 +126,9 @@ object CampusCardWidgetUpdater {
             }
         }
 
-    private fun formatMoney(value: Float): String {
-        return if (value < 0f) "--" else "¥%.2f".format(value)
-    }
-
-    private fun formatMealMoney(value: Float): String {
-        if (value < 0f) return "--"
-        return when {
-            value >= 100f -> "%.0f".format(value)
-            value >= 10f -> "%.1f".format(value)
-            else -> "%.2f".format(value)
-        }
-    }
+    private fun localized(value: Float, digits: Int) = "%.${digits}f".format(value)
+    private fun formatMoney(value: Float) = BalanceCard.money(value, ::localized)
+    private fun formatMealMoney(value: Float) = BalanceCard.meal(value, ::localized)
 }
 
 class CampusCardWidgetProvider : AppWidgetProvider() {

@@ -24,6 +24,11 @@ interface KeyValueStore {
     /** 写一个字符串集合。空集合是合法值（与「键不存在」不同）。 */
     fun putStringSet(key: String, value: Set<String>)
 
+    /** 包含迁移前残留的旧副本，即使当前后端已有墓碑记录。 */
+    fun keysForEviction(): Set<String> = keys()
+
+    /** 显式清除缓存时同时丢弃该键迁移前的旧副本。 */
+    fun evictCachedValue(key: String) = putStringDurably(key, null)
     fun remove(key: String)
 
     /** 键是否存在。 */
@@ -39,7 +44,19 @@ interface KeyValueStore {
 
     /** 只清本 store 命名空间下的键，不是清空整个平台的偏好。 */
     fun clear()
+
+    /** 用户明确丢弃整个私有分区时调用。文件后端不应依赖可解码的旧内容。 */
+    fun erasePartition() = clear()
 }
 
 /** 建一个具名存储。同一 [name] 应始终使用相同的损坏文件处理策略。 */
 expect fun keyValueStore(name: String, retainCorruptCopy: Boolean = true): KeyValueStore
+
+/** 可选接口：供私有快照可能被其他进程替换的后端实现。 */
+interface ProcessSnapshotStore : KeyValueStore {
+    /** 简短的同步读/改/写操作；切勿在其中执行网络请求或用户交互。 */
+    fun <T> withFreshSnapshot(block: () -> T): T
+}
+
+fun <T> KeyValueStore.withFreshSnapshot(block: () -> T): T =
+    if (this is ProcessSnapshotStore) withFreshSnapshot(block) else block()

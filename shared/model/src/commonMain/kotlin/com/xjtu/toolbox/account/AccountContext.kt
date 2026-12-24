@@ -7,6 +7,7 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.Volatile
 
 const val DEMO_ACCOUNT_ID = "local:demo-student"
+const val DEMO_STUDENT_ID = "8073686573"
 
 /** 进程级账号上下文。 */
 @OptIn(ExperimentalAtomicApi::class)
@@ -38,6 +39,13 @@ object AccountContext {
 
     /** 用于文件名/SharedPreferences 名的安全化账号后缀（当前激活账号）。 */
     fun safeSuffix(): String = suffixFor(activeAccountId)
+
+    /** 保留既有的字母数字键；避免复用旧的有损键（如 a-b 与 a_b 会冲突）。 */
+    fun scheduleSuffix(accountId: String?): String = when {
+        accountId.isNullOrEmpty() -> "default"
+        accountId.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' } -> "_$accountId"
+        else -> "v2_" + com.xjtu.toolbox.platform.base64UrlEncode(accountId.encodeToByteArray())
+    }
 
     /** 指定账号的后缀。 */
     fun suffixFor(accountId: String?): String {

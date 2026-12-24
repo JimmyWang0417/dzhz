@@ -4,6 +4,8 @@ import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.library.LibrarySeatFact
 import com.xjtu.toolbox.schedule.ExamCountdown
 import com.xjtu.toolbox.schedule.SlotAttendanceMarks
+import com.xjtu.toolbox.util.campusClockText
+import com.xjtu.toolbox.widget.BalanceCard
 import com.xjtu.toolbox.widget.LocalSwipe
 import com.xjtu.toolbox.widget.WidgetCourse
 
@@ -17,7 +19,7 @@ import com.xjtu.toolbox.widget.WidgetCourse
  * 每一项都允许缺失（null / 空表），因为**拿不到就不画**是这张卡片的底线（§9.1）：
  * 谁缺了谁那一档退让，绝不画占位符、也绝不把「没数据」显示成「没有事」。
  */
-internal data class SmartFacts(
+data class SmartFacts(
     /** 距 00:00 的分钟。 */
     val nowMinute: Int,
     /** 当前时刻（epoch millis）：算待办剩余时间用。 */
@@ -67,3 +69,34 @@ internal data class SmartFacts(
         return ((raw + 1440L) % 1440L).toInt()
     }
 }
+
+/** 两端只传本地快照。没有检查记录时不显示检查时间，不能推断为未刷卡。 */
+fun SmartFacts.withCachedStatus(
+    checkedAt: Long?,
+    card: BalanceCard?,
+    seat: LibrarySeatFact?,
+    hasNotices: Boolean,
+    money: (Float) -> String = { BalanceCard.money(it) },
+    clock: (Long) -> String = ::campusClockText,
+): SmartFacts {
+    val checked = checkedAt?.takeIf { it > 0L }
+    return copy(
+        lastCheckAtMs = checked,
+        checkedAgoMin = checked?.let { ((nowMs - it) / 60_000L).toInt() },
+        checkedAtClock = positiveClock(checked, clock),
+        balance = nonNegativeMoney(card?.balance, money),
+        balanceClock = positiveClock(card?.cacheTime, clock),
+        todaySpend = positiveMoney(card?.todaySpend, money),
+        library = seat?.takeIf { it.active },
+        notice = if (hasNotices) "教务 · 新通知" else null,
+    )
+}
+
+private fun positiveClock(ms: Long?, clock: (Long) -> String): String? =
+    ms?.takeIf { it > 0L }?.let(clock)
+
+private fun nonNegativeMoney(value: Float?, money: (Float) -> String): String? =
+    value?.takeIf { it >= 0f }?.let(money)
+
+private fun positiveMoney(value: Float?, money: (Float) -> String): String? =
+    value?.takeIf { it > 0f }?.let(money)
