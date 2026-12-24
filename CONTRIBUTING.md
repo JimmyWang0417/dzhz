@@ -235,6 +235,15 @@ Review 与合并：
 - `String.format`、`toSortedMap`、`java.time`、`Dispatchers.IO` 在 JVM 上能编译、在 wasmJs 上不能，只看 import 查不出来。改共享层后应当真编一次 wasmJs，例如 `./gradlew :shared:model:compileKotlinWasmJs :feature:home:compileKotlinWasmJs`。
 - 修改桌面端时运行 `./gradlew :desktop:test`；涉及安装包时确认 `desktopPackageVersion` 已同步。
 
+新功能写在哪：
+
+- 新功能**必须**写在公共层（`commonMain`），包括页面、ViewModel、取数和解析、文案、各种判断规则。写在 `app` 里的功能只有 Android 能用，桌面、Web、鸿蒙和 iOS 都要等人再搬一遍；
+- 只有必须调各端私有接口的部分才写在 `app` 或 `androidMain`：弹通知、定时唤醒、后台任务，读写系统日历、定位、蓝牙、相机、录音，桌面小组件，以及应用内更新、一镜到底、自动勿扰这类 Android 才有的功能；
+- 用到这些接口时，也只把调系统的部分留在 Android。什么时候提醒、提醒什么这类规则写在公共层，留接口给各端实现；
+- 需要直连学校的功能代码照旧放 `:data`（见下方模块说明）；
+- 公共层不加没有鸿蒙（`ohosArm64`）版本的库，也不用 Compose 1.13 才有的接口：鸿蒙端直接编译公共层源码，目前是 Compose 1.12；
+- PR 往 `app` 加了新文件的，必须在描述里说明为什么不能放公共层。
+
 模块依赖方向：
 
 - `:feature:*` 只依赖 `:shared:{model,navigation,designsystem,network}`，功能模块之间不得互相依赖；
