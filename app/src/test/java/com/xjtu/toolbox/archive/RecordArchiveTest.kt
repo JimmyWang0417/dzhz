@@ -77,4 +77,23 @@ class RecordArchiveTest {
         assertNull(export.read("_42", rel))
         assertFalse(target.listFiles("_42", "agent_sessions").contains(rel))
     }
+
+    @Test fun calendarSyncAndAgentSharesRoundTripThroughRoom() {
+        val calStore = "calendar_sync_MjAyNjAwMDE"
+        val sharesStore = "agent_shares_42"
+        val uuid = "550e8400-e29b-41d4-a716-446655440000"
+        val materials = StoreValue.S("""[{"id":1,"text":"摘录","images":[],"updatedAt":100}]""")
+        val target = AppArchiveImportTarget.of(app)
+        val export = AppArchiveUx.stores(app)
+        target.putKey(calStore, "namespace", StoreValue.S(uuid), null)
+        assertEquals(StoreValue.S(uuid), target.readStore(calStore)?.keys?.get("namespace"))
+        assertTrue(target.removeKey(calStore, "namespace"))
+        assertNull(target.readStore(calStore)?.keys?.get("namespace"))
+
+        target.putKey(sharesStore, "materials", materials, null)
+        assertEquals(materials, export.readStore(sharesStore)?.keys?.get("materials"))
+        assertEquals(materials, target.readStore(sharesStore)?.keys?.get("materials"))
+        assertTrue(target.removeKey(sharesStore, "materials"))
+        assertNull(export.readStore(sharesStore)?.keys?.get("materials"))
+    }
 }

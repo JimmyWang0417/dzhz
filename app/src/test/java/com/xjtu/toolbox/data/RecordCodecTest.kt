@@ -32,6 +32,8 @@ class RecordCodecTest {
             Triple("lms_due_A", "lms_due_items_v2", """[{"courseId":7,"activityId":2,"deadlineNotificationAt":42}]""" to "7|2|false"),
             Triple("lms_due_A", "lms_due_items", """[{"activityId":2}]""" to "0|2|false"),
             Triple("major_history_7", "records", """[{"at":9,"profession":"新"}]""" to "9"),
+            Triple("agent_shares_001", "materials", """[{"id":101,"text":"摘录","updatedAt":1}]""" to "101"),
+            Triple("agent_sharesv2_dC1h", "materials", """[{"id":102,"text":"摘录2","updatedAt":2}]""" to "102"),
         )
         for ((store, key, example) in cases) {
             assertEquals(example.second, roundTrip(store, key, example.first).single().id)
@@ -44,12 +46,26 @@ class RecordCodecTest {
         roundTrip("feedback", "tickets", """[{"id":"a"},{"id":"a"},{"id":"#1:a"}]""")
     }
 
+    @Test fun calendarSyncScalarStringsRoundTripThroughRoomCodec() {
+        val store = "calendar_sync_MjAyNjAwMDE"
+        val uuid = "550e8400-e29b-41d4-a716-446655440000"
+        assertTrue(RecordCodec.handlesStore(store))
+        assertTrue(RecordCodec.handles(store, "namespace"))
+        assertTrue(RecordCodec.handles(store, "event:2026-2027-1:1:100:1"))
+        val parts = RecordCodec.split(store, "namespace", uuid)
+        assertEquals("str", parts.single().group)
+        assertEquals(uuid, RecordCodec.join(store, "namespace", parts))
+        assertFalse(RecordCodec.handles(store, ""))
+    }
+
     @Test fun attendanceKeepsShardMetadataAndUsesCompositeFallbackWhenSbhMissing() {
         val data = """{"records":[{"sbh":"A"},{"date":"d","startTime":2}],"sealed":true,"fullScanAt":7}"""
         for (type in listOf("ug", "pg")) {
             val rows = roundTrip("attendance_records_${type}_1", "2025-2026-1", data)
             assertEquals(listOf("A", "d|2||"), rows.filter { it.group == "records" }.map { it.id })
         }
+        val v2Rows = roundTrip("attendance_records_ugv2_dC1h", "2026-2027-1", data)
+        assertEquals(listOf("A", "d|2||"), v2Rows.filter { it.group == "records" }.map { it.id })
     }
 
     @Test fun inboxPreservesEmptyCategoriesAndUnknownFieldsAndSeparatesStatusChanges() {
@@ -79,8 +95,10 @@ class RecordCodecTest {
         assertFalse(RecordCodec.handles("feedback", "draft"))
         assertFalse(RecordCodec.handles("library_log_A", "other"))
         assertFalse(RecordCodec.handles("agent_sessions_A", "convo_1.json"))
+        assertFalse(RecordCodec.handles("agent_shares_A", "other"))
         assertFalse(RecordCodec.handlesStore("inboxOther"))
         assertFalse(RecordCodec.handlesStore("feedback_backup"))
         assertFalse(RecordCodec.handlesStore("agent_sessions_A/../b"))
+        assertFalse(RecordCodec.handlesStore("calendar_sync_../bad"))
     }
 }

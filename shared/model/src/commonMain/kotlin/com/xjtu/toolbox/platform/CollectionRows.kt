@@ -13,6 +13,16 @@ internal fun collectionSuffix(account: String?): String =
 object CollectionRows {
     enum class Format { JSON, TIMED, STRING }
 
+    private val singleSegmentSuffix = "(?:default|_[a-zA-Z0-9]+|v2_[a-zA-Z0-9_=-]+)"
+    private val optionalScopedSuffix = "(?:default|_[a-zA-Z0-9]+|v2_[a-zA-Z0-9_=-]+)?"
+    private val friendListKey = Regex("list(?:default|_[A-Za-z0-9_]+|v2_[a-zA-Z0-9_=-]+)?")
+    private val inboxOrTodoStore = Regex("(inbox|self_todos)$singleSegmentSuffix")
+    private val lmsDueStore = Regex("lms_due$optionalScopedSuffix")
+    private val libraryLogStore = Regex("library_log$optionalScopedSuffix")
+    private val recordsStore = Regex("(?:lms_submit_log|major_history)$optionalScopedSuffix")
+    private val attendanceStore = Regex("attendance_records_(?:ug|pg)$optionalScopedSuffix")
+    private val agentSharesStore = Regex("agent_shares$optionalScopedSuffix")
+
     fun layout(name: String): ((String) -> Format?)? {
         return when {
             name == "jiaocai1_shelf" -> { key -> Format.JSON.takeIf { key == "rows" } }
@@ -25,14 +35,25 @@ object CollectionRows {
                     else -> null
                 }
             }
-            else -> {
-                val key = when {
-                    name.matches(Regex("(inbox|self_todos)(default|_[a-zA-Z0-9]+|v2_[a-zA-Z0-9_=-]+)")) -> "data"
-                    name.matches(Regex("lms_due(default|_[a-zA-Z0-9]+|v2_[a-zA-Z0-9_=-]+)")) -> "lms_due_items"
-                    else -> return null
-                }
-                { field: String -> Format.JSON.takeIf { field == key } }
+            name == "feedback" || name == "feedback_demo" -> { key ->
+                Format.JSON.takeIf { key == "tickets" || key == "reply_cache" || key == "public_qa" }
             }
+            name == "friend_timetables" -> { key ->
+                Format.JSON.takeIf { friendListKey.matches(key) }
+            }
+            name == "lms_downloads" -> { key -> Format.JSON.takeIf { key == "records" } }
+            name.startsWith("download_history_") -> { key -> Format.JSON.takeIf { key == "exported_file_history" } }
+            name.matches(inboxOrTodoStore) -> { key -> Format.JSON.takeIf { key == "data" } }
+            name.matches(lmsDueStore) -> { key ->
+                Format.JSON.takeIf { key == "lms_due_items" || key == "lms_due_items_v2" }
+            }
+            name.matches(libraryLogStore) -> { key ->
+                Format.JSON.takeIf { key == "cards" || key == "marks" }
+            }
+            name.matches(recordsStore) -> { key -> Format.JSON.takeIf { key == "records" } }
+            name.matches(attendanceStore) -> { key -> Format.JSON.takeIf { key.isNotBlank() } }
+            name.matches(agentSharesStore) -> { key -> Format.JSON.takeIf { key == "materials" } }
+            else -> null
         }
     }
 
@@ -57,6 +78,14 @@ object CollectionRows {
             id != null -> "id:$id"
             obj != null && "activityId" in obj ->
                 "due:${obj["courseId"]}:${obj["activityId"]}:${obj["exam"] ?: false}"
+            obj != null && "sbh" in obj -> "sbh:${obj["sbh"]}"
+            obj != null && "date" in obj && "startTime" in obj ->
+                "att:${obj["date"]}:${obj["startTime"]}:${obj["courseName"]}:${obj["location"]}"
+            obj != null && "uri" in obj -> "uri:${obj["uri"]}"
+            obj != null && "at" in obj -> "at:${obj["at"]}"
+            obj != null && "date" in obj && "seat" in obj ->
+                "card:${obj["date"]}:${obj["area"]}:${obj["seat"]}"
+            obj != null && "q" in obj && "a" in obj -> "qa:${obj["q"]}"
             item is JsonPrimitive -> "value:$item"
             else -> null
         }

@@ -19,15 +19,19 @@ internal object RecordCodec {
     private fun isList(family: String, field: String) = if (family == "inbox") field in inboxLists else field == "records"
 
     private val scoped = Regex(
-        "(library_log|inbox|self_todos|agent_sessions|lms_submit_log|attendance_records_ug|" +
-            "attendance_records_pg|lms_due|major_history)(?:default|_[A-Za-z0-9_]*)?",
+        "(library_log|inbox|self_todos|agent_sessions|agent_shares|lms_submit_log|attendance_records_ug|" +
+            "attendance_records_pg|lms_due|major_history)(?:default|_[A-Za-z0-9_]+|v2_[A-Za-z0-9_=-]+)?",
     )
-    private val friendList = Regex("list(?:default|_[A-Za-z0-9_]*)?")
+    private val calendarSyncStore = Regex("calendar_sync_[A-Za-z0-9_=-]+")
+    private val friendList = Regex("list(?:default|_[A-Za-z0-9_]+|v2_[A-Za-z0-9_=-]+)?")
 
     private fun family(store: String): String? = when (store) {
         "feedback", "feedback_demo" -> "feedback"
         "friend_timetables", "lms_downloads" -> store
-        else -> scoped.matchEntire(store)?.groupValues?.get(1)
+        else -> when {
+            calendarSyncStore.matches(store) -> "calendar_sync"
+            else -> scoped.matchEntire(store)?.groupValues?.get(1)
+        }
     }
 
     fun handlesStore(store: String) = family(store) != null
@@ -37,9 +41,10 @@ internal object RecordCodec {
         "inbox", "self_todos" -> key == "data"
         "feedback" -> key == "tickets" || key == "reply_cache" || key == "public_qa"
         "agent_sessions" -> key == "index.json"
+        "agent_shares" -> key == "materials"
         "lms_submit_log", "major_history", "lms_downloads" -> key == "records"
         "friend_timetables" -> friendList.matches(key)
-        "attendance_records_pg", "attendance_records_ug" -> key.isNotBlank()
+        "attendance_records_pg", "attendance_records_ug", "calendar_sync" -> key.isNotBlank()
         "lms_due" -> key == "lms_due_items" || key == "lms_due_items_v2"
         else -> false
     }
@@ -101,6 +106,9 @@ internal object RecordCodec {
     fun split(store: String, key: String, raw: String): List<RecordPart> {
         require(handles(store, key))
         val family = requireNotNull(family(store))
+        if (family == "calendar_sync") {
+            return Rows().apply { add("str", "", raw) }.parts
+        }
         val rows = Rows()
         fun list(group: String, array: JsonArray) {
             for (item in array) {
@@ -167,7 +175,7 @@ internal object RecordCodec {
     fun join(store: String, key: String, parts: List<RecordPart>): String {
         require(handles(store, key))
         val rows = combine(parts)
-        if (rows.firstOrNull()?.group == "raw") return rows.single().payload
+        if (rows.firstOrNull()?.group == "raw" || rows.firstOrNull()?.group == "str") return rows.single().payload
         val family = requireNotNull(family(store))
         // 顶层数组和映射的 payload 已是独立的 JSON 值，直接拼回，避免再次解析全部记录。
         if (isMap(family, key)) return rows.joinToString(",", "{", "}") {

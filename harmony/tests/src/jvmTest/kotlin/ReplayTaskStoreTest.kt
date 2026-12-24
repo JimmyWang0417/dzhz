@@ -442,17 +442,47 @@ class CollectionRdbTest {
 
 class CollectionLayoutTest {
     @Test fun onlyApprovedRecordsAreRoutedToRows() {
-        val names = mapOf(
+        val names = listOf(
             "inbox_user1" to "data", "self_todosdefault" to "data",
-            "lms_duev2_dC1h" to "lms_due_items", "jiaocai1_shelf" to "rows",
+            "lms_duev2_dC1h" to "lms_due_items", "lms_duev2_dC1h" to "lms_due_items_v2",
+            "lms_due_user1" to "lms_due_items_v2",
+            "jiaocai1_shelf" to "rows",
             "mobile_schedule_guest" to "custom_courses", "agent_index_a" to "index",
             "calendar_sync_YQ" to "namespace", "mobile_schedule_account_YQ" to "lms_activities_12",
+            "library_log_user1" to "cards", "library_logdefault" to "marks",
+            "feedback" to "tickets", "feedback" to "reply_cache", "feedback_demo" to "public_qa",
+            "lms_submit_log_user1" to "records", "major_history_user1" to "records",
+            "lms_downloads" to "records", "download_history_guest" to "exported_file_history",
+            "friend_timetables" to "list_user1",
+            "attendance_records_ug_user1" to "2026-2027-1",
+            "attendance_records_pgv2_dC1h" to "2026-2027-1",
+            "agent_shares_user1" to "materials", "agent_sharesv2_dC1h" to "materials",
         )
-        for ((name, key) in names) assertNotNull(com.xjtu.toolbox.platform.CollectionRows.layout(name)?.invoke(key))
-        for (name in listOf("accounts","app_settings","inbox_settings_cache","downloads","agent_memory","speech_input_a"))
-            assertNull(com.xjtu.toolbox.platform.CollectionRows.layout(name))
+        for ((name, key) in names) assertNotNull(com.xjtu.toolbox.platform.CollectionRows.layout(name)?.invoke(key), "$name/$key")
+        for (name in listOf("accounts","app_settings","inbox_settings_cache","downloads","agent_memory","speech_input_a","feedback_backup","inboxOther"))
+            assertNull(com.xjtu.toolbox.platform.CollectionRows.layout(name), name)
         val schedule = checkNotNull(com.xjtu.toolbox.platform.CollectionRows.layout("mobile_schedule_guest"))
         for (key in listOf("schedule_2026", "exams", "custom_courses_broken")) assertNull(schedule(key))
+        assertNull(com.xjtu.toolbox.platform.CollectionRows.layout("friend_timetables")?.invoke("overlay_A"))
+        assertNull(com.xjtu.toolbox.platform.CollectionRows.layout("feedback")?.invoke("draft"))
+        assertNull(com.xjtu.toolbox.platform.CollectionRows.layout("agent_shares_user1")?.invoke("other"))
+    }
+
+    @Test fun alignedCollectionsUseDistinctBusinessRowKeys() {
+        val samples = listOf(
+            """[{"sbh":"101","courseName":"高数"},{"date":"2026-10-01","startTime":"08:00","courseName":"物理","location":"主楼"}]""",
+            """[{"uri":"content://dl/1"},{"uri":"content://dl/2"}]""",
+            """[{"at":10,"profession":"甲"},{"at":20,"profession":"乙"}]""",
+            """[{"date":"2026-10-01","area":"二楼","seat":"A1"},{"date":"2026-10-01","area":"二楼","seat":"A2"}]""",
+            """[{"q":"谁","a":"我"},{"q":"哪","a":"这"}]""",
+            """[{"id":1,"text":"摘录"},{"id":2,"text":"笔记"}]""",
+        )
+        for (source in samples) {
+            val rows = com.xjtu.toolbox.platform.CollectionRows.split(source)
+            assertEquals(3, rows.size, source)
+            assertFalse(rows.keys.any { it.startsWith("/position:") || it.startsWith("/duplicate:") }, source)
+            assertEquals(source, com.xjtu.toolbox.platform.CollectionRows.join(rows))
+        }
     }
 
     @Test fun separateExamAndHomeworkWithSameNumberAndKeepUnicode() {
