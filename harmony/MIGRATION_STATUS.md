@@ -991,6 +991,14 @@ Android 的 19 个内置站点中，8 个默认跟随网络，11 个仅在打开
 
 [五类离线契约](tests/src/jvmTest/kotlin/FiveCollectionContractsTest.kt)保留业务验证。本次定向 Gradle JVM 回归通过 33 项，覆盖独立实验、业务契约、行事务、KV 历史及高频集合回归。性能数值来自主机合成负载，真实分布、读写比例、内存、鸿蒙 RDB 实际日志模式及设备端首开、切号和异常恢复仍待测。
 
+#### H08b Android Room ↔ HarmonyOS RDB 对齐
+
+- **共享行布局**　[CollectionRows.kt](../shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/CollectionRows.kt) 的 `layout()` 已与 Android 侧全部 Room 后端集合及 `agent_shares`（`materials`）对齐，覆盖 `library_log`、`feedback`/`feedback_demo`、`lms_submit_log`、`major_history`、`lms_downloads`、`download_history_*`（`exported_file_history`）、`friend_timetables`（`list*`）、`attendance_records_ug/pg`、`lms_due`（`lms_due_items` 与 `lms_due_items_v2`）以及 `agent_shares`（`materials`），并统一业务主键标识（`sbh`、`att`、`uri`、`at`、`card`、`qa`）。
+- **鸿蒙归档边界**　[ArchiveBackends.ohos.kt](client/src/ohosMain/kotlin/ArchiveBackends.ohos.kt) 中 `PhoneArchiveStores.readStore` 与 `PhoneArchiveImportTarget.isBlockedStore` 仅拦截 `Carrier.ROOM_ROWS` 与鸿蒙内部行命名空间（`isInternalRowNamespace`：`mobile_schedule_*`、`agent_index_*`、`calendar_sync_*`、`download_history_*`），标量 `PLAIN_KV` 存储保持与 Android `RecordPreferences` 一致的可读可写行为。
+- **Android 编解码对齐**　[RecordCodec.kt](../app/src/main/java/com/xjtu/toolbox/data/RecordCodec.kt) 在 `split`/`join` 中新增 `calendar_sync_[A-Za-z0-9_=-]+`（标量 `"str"` 组）和 `agent_shares`（`materials`），并在 `scoped` 与 `friendList` 中支持 `v2_[A-Za-z0-9_=-]+` 后缀。
+- **设计取舍**　`calendar_sync_*` 迁入 Room，以 O(1) SQLite WAL 单行写入替代 O(N²) SharedPreferences `.commit()` 全量 XML 重写；`agent_shares`（`materials`）同步迁入 Room 与 RDB。思源快照（`lms_courses`、`lms_outline_*`、`lms_activity_*`）有意保留为 Android 按键 `DataCache` 文件（0 ms 直接文件 I/O，避免 SQLite 64KB CursorWindow 分块开销，保留 `clearIfPackageChanged`/`AndroidFileBackend` 语义）；启动期小标量偏好与加密凭据继续留在 KV/安全库。
+- **离线验证**　`RecordCodecTest`、`RecordArchiveTest`（`:app:testDebugUnitTest` 共 991 项，984 通过、0 失败、7 跳过）、`CollectionLayoutTest`（4/4）、`CollectionRdbTest`（8/8）、`ArchiveImportContractTest`（4/4）通过。真机性能仍未实测。
+
 ### 九项实施状态
 
 | 优先级 | 项目 | 当前证据与剩余工作 |
@@ -1015,14 +1023,23 @@ Android 的 19 个内置站点中，8 个默认跟随网络，11 个仅在打开
 
 ### 当前验证与交付
 
+- **测试与编译回归**：
+  - 主仓 11 个模块共 3,818 项测试（3,808 通过、0 失败、10 跳过）；
+  - `:web:compileKotlinWasmJs` 通过；
+  - iOS Arm64 klib 编译（`:shared:{data,designsystem,network}`、`:core`、`:ios`）通过；
+  - `harmony/tests` JVM 758/758 通过（在 `VenueApiCore.kt`/`VenueApi.kt` 恢复 `VenueClosedException`/`isClosedNotice` 后重新通过 `VenueTransportTest`）；
+  - Python 策略检查（`check_shell.py`、`harmony/tests/policy` 45 通过 / 1 跳过、`test_*.py`）通过；
+  - Node 离线套件 343/343 通过。
+- **最终默认 ARM64 HAP**（`bash harmony/tools/build.sh --skip-tests arm64-v8a`）：**71,363,275 字节（68.06 MiB）**，SHA-256 `5ca30bdc2b3546db4176c5060422a657a88843e60747b622cadc4a7de74d2c07`，`build_id` `4d2bed06a360cae10fa7fb94496bac9afb17b3e6`，`verify.py` 通过。
+- **`x86_64` 模拟器 HAP**（`harmony/tools/package-simulator.sh x86_64`）：**69,591,985 字节（66.37 MiB）**，SHA-256 `0ebcafda9b8317fe68bdfb7792dd8e4486f9aaaccf4f40f1b52f8ef7377a3198`，`build_id` `3c7179b16baf95116229a428dd6f215d1b42f960`，`verify.py` 通过（记录摘要后已立即删除 `harmony/build/artifacts/x86_64`）。
+- **设备验证限制**：当前 VM 缺少 `/dev/kvm`，未启动 Android 或鸿蒙模拟器，也未执行鸿蒙真机安装或运行检查；`compressNativeLibs: true` 与 `buildMode=release`（未启用混淆）仍需真机安装及冷启动验证。
+
+### 历史验证记录
+
 - ARM64 未签名调试包共 176,580,003 字节（168.40 MiB）。相比 issue1084 包增加 1,110,335 字节，其中 libkn.so 增加 1,098,816 字节。包校验、压缩包完整性及 SHA-256 均通过。摘要为 `a08be07d2ecb5325eb28593559d9b2b086d3abd20219bc0467473088caea7926`。
 - 对照了 3,049 个源码、测试和构建输入路径。隔离构建排除本次任务前已有的 BrowserScreen.kt、SportsWebStorageTest.kt、AppChangelog.kt、StateComponents.kt 工作树改动。设备实验与应用包分开。
 - 桥接 177 项、日历模拟 16 项、Python 回归 41 项、策略 40 项通过，另有 1 项 MIUIX 生成与漂移测试单独通过。上述数字来自多次定向和整体验证。未操作设备或真实账号。
 - 单独的 Release 链接试验未产出可核验文件。首次遇到 Java 堆不足，增大堆的试验中断。暂不重复高内存试验，不改变默认构建配置。
-
-### 历史验证记录
-
-
 
 - 隔离工作区构建 ARM64 未签名 HAP，包校验及 SHA-256 复核通过。摘要 `74698f63473277d98917d88877dae1f44c219bd694de750a1289cd94f1baba2a`。生产源码与提交核对仅差文件末尾空行。未签名、未上架。
 - 鸿蒙离线套件通过 460 项 JVM、38 项策略、41 项 Python、162 项桥接和 14 项日历检查。Android 调试 Kotlin 编译通过。另跑共享模型 525、语音 8、移动端核心 34、转场 20 项测试，覆盖有重叠。
@@ -1033,7 +1050,27 @@ Android 的 19 个内置站点中，8 个默认跟随网络，11 个仅在打开
 
 ## 功能完善与验收后的待办
 
-- [ ] 优化 ARM64 HAP 体积。待功能完善并完成本轮设备验收后启动，不阻塞当前迁移。
-  - 历史基线为 `3b59d86cb` 的 Debug HAP 167.03 MiB，其中 `libkn.so` 占 163.02 MiB。55.59 MiB 仅为离线压缩估算，尚未验证安装与加载。
-  - 用同一提交分别构建 Debug 和 Release，确认 Kotlin/Native 与鸿蒙宿主均切换到对应模式。分析依赖体积，验证原生库压缩、安装、冷启动与运行性能，保留现有功能和 KMP 共享架构。
-  - 以实际可安装的 Release HAP 为准，先争取 ≤ 50 MiB，再评估 35 MiB 和 25 MiB 目标。根据实测调整，避免为减小包体牺牲功能或性能。
+- [x] **ARM64 HAP 首轮体积优化（Debug K/N + Release Hvigor）已完成**。
+  - **已应用改动**：
+    - [module.json5](host/entry/src/main/module.json5)：启用 `"compressNativeLibs": true`。
+    - [CMakeLists.txt](host/entry/src/main/cpp/CMakeLists.txt)：增加 `-Os -ffunction-sections -fdata-sections` 与 `-Wl,--gc-sections`。
+    - [build.gradle.kts](client/build.gradle.kts)：配置 `NativeBuildType.DEBUG` + `RELEASE`，并添加 `linkerOpts("--icf=safe", "--build-id")`。
+    - [package.sh](tools/package.sh)：支持 `DZHZ_BUILD_TYPE`、`DZHZ_HVIGOR_MODE`、release 下 `debugSymbol.strip: true` 与 `arkOptions.obfuscation.ruleOptions.enable: false`。
+  - **基线 → 默认优化后对比**（历史基线 `3b59d86cb` Debug HAP 曾为 167.03 MiB / `libkn.so` 163.02 MiB）：
+
+    | 项目 | ARM64 Debug 基线（`ZIP_STORED`，94 项全未压缩） | 默认优化后 ARM64（Debug K/N + Release Hvigor） | 变化 |
+    |---|---:|---:|---:|
+    | 总包大小 | 191,015,804 B（182.17 MiB） | 71,363,275 B（68.06 MiB） | −119,652,529 B（−114.11 MiB / −62.64%） |
+    | SHA-256 | `68c332fa1d8e751bde42f241deaca183b12e4d9b0e2d3ec0c4a1387ef56b52fb` | `5ca30bdc2b3546db4176c5060422a657a88843e60747b622cadc4a7de74d2c07` | — |
+    | `build_id` | `a807e5f20b9461f41e9d20540c2f18a5cf9d0bac` | `4d2bed06a360cae10fa7fb94496bac9afb17b3e6` | — |
+    | `libkn.so` | 186,530,296 B | DEFLATE 68,481,819 B（原始 186,530,264 B） | 压缩后大幅缩减 |
+    | `libc++_shared.so` | 1,262,504 B | DEFLATE 445,031 B | — |
+    | `libentry.so` | 93,880 B | DEFLATE 31,253 B（原始 73,288 B） | — |
+    | `libskikobridge.so` | 77,744 B | DEFLATE 33,497 B | — |
+    | `ets/modules.abc` | 1,057,808 B | 787,432 B | — |
+    | `ets/widgets.abc` | 132,388 B | 73,816 B | — |
+    | `ets/sourceMaps.map` | 350,671 B | 已移除 | −350,671 B |
+
+    注：中间验证构建（`DZHZ_BUILD_TYPE=debug DZHZ_HVIGOR_MODE=release`）体积为 71,363,278 B，SHA-256 `87fb15abe212da787125bdd283c7e9a32252c4d4fbb4405bea37f59cfa52d3b2`。
+  - **受限 Release 链接实测与默认策略**：停止全部守护进程释放 14 GiB 可用内存后执行 `:client:linkReleaseSharedOhosArm64 --no-daemon`，在 **5m54s** 时以 **exit 137（SIGKILL / OOM）** 失败于 `BuildDFGPhase`（`ModuleDFGBuilder.build`，全程序 Release LTO），尚未进入 `clang++ -O3`。Debug（`-O0`）链接本身综合 RSS 峰值约 14.3–14.7 GiB（swap 峰值 3.79 GiB；`x86_64` 峰值 13.71 GiB）。因此决定：为 16 GiB CI 安全起见，默认保留 `DZHZ_BUILD_TYPE=debug`（保留 `DZHZ_BUILD_TYPE=release` 供 32+ GiB 构建机显式选用）；`DZHZ_HVIGOR_MODE` 在 `arm64-v8a` 默认 `release`、在 `x86_64` 默认 `debug`。
+- [ ] **继续推进 ARM64 Release HAP 目标（≤ 50 / 35 / 25 MiB）与真机验证**：待具备 32+ GiB 内存构建机后完成 Release LTO 链接，分析依赖体积，并在真机上验收 `compressNativeLibs: true` 与 `buildMode=release`（未开启混淆）的安装、冷启动与运行性能。
