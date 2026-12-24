@@ -71,6 +71,32 @@ private val CatTangled = SkinArt(
     ).map { SkinShape(it, stroke = Yarn, width = 2.6f) } + YarnBall.shapes.placed(48f, -5f, .8f),
 )
 
+/** 还没开放：猫坐在关着的木门前等，门上的钟说明还没到点。 */
+private val CatAtDoor = run {
+    val wood = Color(0xFFC98A55)
+    val woodEdge = Color(0xFF8F5A32)
+    val rim = Coat.ORANGE.edge
+    SkinArt(
+        Rect(-66f, -128f, 66f, 6f),
+        listOf(
+            // 门框、门板、板缝、地面
+            SkinShape("M-60 0V-84C-60 -108 -44 -122 -22 -122S16 -108 16 -84V0Z", fill = wood, stroke = woodEdge, width = 1.8f),
+            SkinShape("M-52 0V-83C-52 -102 -39 -114 -22 -114S8 -102 8 -83V0Z", fill = Color(0xFFF3D9B4), stroke = woodEdge, width = 1.3f),
+            SkinShape("M-37 0V-109M-22 0V-114M-7 0V-109", stroke = Color(0xFFD9B384), width = 1.4f),
+            SkinShape("M-66 0H66", stroke = woodEdge, width = 1.8f),
+            // 挂着的钟
+            SkinShape("M-22 -99L-34 -82M-22 -99L-10 -82", stroke = woodEdge, width = 1.4f),
+            SkinShape(oval(-22f, -99f, 2.4f, 2.4f), fill = woodEdge),
+            SkinShape(oval(-22f, -68f, 17f, 17f), fill = Color(0xFFFFFDF8), stroke = rim, width = 2.4f),
+            SkinShape("M-22 -81.500v2.500M-22 -57v2.500M-35.500 -68h2.500M-11 -68h2.500", stroke = rim, width = 1.6f),
+            SkinShape("M-22 -68V-77M-22 -68L-15.500 -64", stroke = Color(0xFF4A2B1A), width = 2.2f),
+            SkinShape(oval(-22f, -68f, 1.8f, 1.8f), fill = Yarn),
+            // 门把手
+            SkinShape(oval(-46.8f, -40f, 3.2f, 3.2f), fill = Apricot, stroke = woodEdge, width = 1.2f),
+        ) + catSit(Look.OPEN, Coat.ORANGE).placed(29f, 2f, 0.8f),
+    )
+}
+
 /** 趴着拨毛线球的猫：猫和线头不动，球单独滚，滚过来正好碰到伸出去的爪子。 */
 private val CatWithThread = SkinArt(
     Rect(-22f, 0f, 114f, 61f),
@@ -206,11 +232,17 @@ internal val CatSkin: AppSkin by lazy { AppSkin(
     loader = SkinLoader(still = CatWithThread, spin = YarnBall, center = Offset(-1f, 44f), spinWidth = 27f, travel = 7f),
     empty = CatLoaf,
     error = CatTangled,
+    closed = CatAtDoor,
     progressTip = CatHappy,
     switchThumb = SkinThumb(on = SkinArt(PawBox, paw(ApricotDark)), off = SkinArt(PawBox, paw(Color(0xFFBFAE9C)))),
     copy = SkinCopy(
         loading = "毛线球滚过来了…",
         freeDay = "去晒会儿太阳吧",
+        greeting = mapOf(
+            "lateNight" to "猫都睡了", "dawn" to "天快亮了", "morning" to "早呀",
+            "forenoon" to "上午好喵", "noon" to "开饭啦", "siesta" to "眯一会儿",
+            "afternoon" to "下午好喵", "evening" to "晚上好喵", "night" to "晚安喵",
+        ),
         chatter = listOf("毛线球又滚远了", "今天适合晒太阳", "窗台上有只猫", "打个盹再学也行", "小鱼干藏好了"),
     ),
 ) }

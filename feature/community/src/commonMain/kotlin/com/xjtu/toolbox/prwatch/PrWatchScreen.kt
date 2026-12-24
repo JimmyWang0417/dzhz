@@ -1,12 +1,16 @@
 package com.xjtu.toolbox.prwatch
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
@@ -53,6 +58,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -204,9 +210,8 @@ private fun PullListPage(
                                 "正在追踪".takeIf { pull.number == tracked },
                                 items?.summary(),
                             ).joinToString(" · "),
-                            showChevron = true,
                             onClick = { onOpen(pull) },
-                            trailing = items?.overall()?.let { state -> { StateText(state) } },
+                            trailing = { StateText(items?.overall(), chevron = true) },
                         )
                     }
                 }
@@ -330,9 +335,8 @@ private fun PullPage(
                     items.forEach { item ->
                         CouiPreferenceItem(
                             title = item.name,
-                            showChevron = item.url.isNotEmpty(),
                             onClick = if (item.url.isNotEmpty()) ({ open(item.url) }) else null,
-                            trailing = { StateText(item.state) },
+                            trailing = { StateText(item.state, chevron = item.url.isNotEmpty()) },
                         )
                     }
                 }
@@ -418,6 +422,18 @@ private fun WatchPage(title: String, onBack: () -> Unit, refreshing: Boolean, on
             }
         }
     }
+}
+
+/** 行尾的检查结果，箭头在它右边；[state] 为 null 是还没查到，只画箭头。 */
+@Composable
+private fun StateText(state: CheckState?, chevron: Boolean) = Row(verticalAlignment = Alignment.CenterVertically) {
+    if (state != null) StateText(state)
+    if (chevron) Icon(
+        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+        contentDescription = null,
+        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f),
+        modifier = Modifier.padding(start = 4.dp).size(20.dp),
+    )
 }
 
 @Composable
