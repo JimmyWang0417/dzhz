@@ -188,7 +188,7 @@ fun VenueScreen(
                             DateSelector(
                                 selectedDate = vm.selectedDate,
                                 onDateChange = vm::selectDate,
-                                advanceDay = venue.advanceDay,
+                                bookableDays = venue.bookableDays,
                             )
                         }
                     }
@@ -883,14 +883,13 @@ private fun SlotSelectionContent(
 private fun DateSelector(
     selectedDate: LocalDate,
     onDateChange: (LocalDate) -> Unit,
-    // 可提前几天由场馆自己给（productData 的 advanceday），不同场馆并不一样
-    advanceDay: Int = 7,
+    // 含今天的总天数，不同场馆并不一样
+    bookableDays: Int,
 ) {
     val today = remember { todayOnCampus() }
-    val span = advanceDay.coerceIn(1, 14)
-    val dates = remember(span) { (0 until span).map { today.plus(it, DateTimeUnit.DAY) } }
-    val dayNames = remember(span) {
-        (0 until span).map { offset ->
+    val dates = remember(bookableDays) { (0 until bookableDays).map { today.plus(it, DateTimeUnit.DAY) } }
+    val dayNames = remember(bookableDays) {
+        (0 until bookableDays).map { offset ->
             when (offset) {
                 0 -> "今天"
                 1 -> "明天"

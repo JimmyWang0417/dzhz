@@ -13,11 +13,14 @@ data class Venue(
     val name: String,
     val address: String? = null,
     val iconType: String? = null,   // icon-badminton, icon-tennis, ...
-    /** 可提前几天预订 */
+    /** 今天之外再往后几天可订，不含今天：4 表示今天到今天 + 4。要总天数用 [bookableDays]。 */
     val advanceDay: Int = 7,
     /** 一次最多订几个时段 */
     val advanceNum: Int = 8,
-)
+) {
+    /** 从今天起一共几天可订，含今天。场馆页日期条和小岱都按它算。 */
+    val bookableDays: Int get() = advanceDay.coerceIn(1, 14) + 1
+}
 
 /** 一个时段下的一个可选场地单元（从 findtime.html + seat/seat.html 合并得出） */
 data class AreaSlot(

@@ -120,9 +120,6 @@ class VenueAgentTools(
 
     private fun label(venue: Venue) = venue.name + venue.address?.takeIf { it.isNotBlank() }?.let { "（$it）" }.orEmpty()
 
-    /** 与场馆页日期条同一个范围。 */
-    private val Venue.bookableDays: Int get() = advanceDay.coerceIn(1, 14)
-
     private fun parseDate(raw: String?, today: LocalDate): LocalDate? = when (raw) {
         null, "今天" -> today
         "明天" -> today.plus(DatePeriod(days = 1))
