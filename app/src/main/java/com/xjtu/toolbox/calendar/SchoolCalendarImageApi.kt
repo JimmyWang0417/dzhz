@@ -3,48 +3,26 @@ package com.xjtu.toolbox.calendar
 import com.xjtu.toolbox.util.toHex
 import android.content.Context
 import com.xjtu.toolbox.notification.XjtuSiteFetcher
-import org.jsoup.nodes.Document
 import java.io.File
 import java.security.MessageDigest
-
-/**
- * 教务处发布的一张校历图片。
- * @param year 学年，如 "2026-2027"；页面上推不出来时为 null
- * @param url 原图地址（https）
- */
-data class SchoolCalendarImage(val year: String?, val url: String) {
-    val label: String get() = if (year != null) "$year 学年校历" else "校历"
-    val fileName: String
-        get() = "西安交通大学校历 ${year ?: "未标注学年"}.${url.substringAfterLast('.').substringBefore('?').lowercase()}"
-    val mimeType: String get() = if (url.substringBefore('?').endsWith(".png", ignoreCase = true)) "image/png" else "image/jpeg"
-}
 
 /**
  * 教务处「校历」页（dean.xjtu.edu.cn/xxfw/xl.htm）上各学年的校历原图。
  *
  * 结构化的学期、假期数据仍来自 workflow 接口（[SchoolCalendarApi]）；这里补的是教务处
- * 正式发布的那张整学年校历图，方便对照、放大、存到手机。页面解析规则参照
- * XJTUToolBox 的 jwxt/calendar.py：每张校历是 `<a href="原图"><img …></a>`，按学年倒序排列。
+ * 正式发布的那张整学年校历图，方便对照、放大、存到手机。页面解析在公共层 [SchoolCalendarImages]，
+ * 这里只管过人机验证取页面、把原图存在本机。
  */
 class SchoolCalendarImageApi(context: Context) {
     private val cacheDir = File(context.applicationContext.cacheDir, "school_calendar").apply { mkdirs() }
 
-    /** 页面上的全部校历图片，新学年在前。 */
-    fun getImages(): List<SchoolCalendarImage> = parseImages(XjtuSiteFetcher.document(PAGE_URL))
+    /** 上次拿到的图片列表（#948）：进页面先按它出卡片，不等教务处页面。 */
+    fun cachedImages(): List<SchoolCalendarImage> = SchoolCalendarImages.cachedImages()
 
-    private val listStore = com.xjtu.toolbox.platform.keyValueStore("school_calendar_image")
-
-    /** 上次拿到的图片列表（#948）：进页面先按它出卡片，不等教务处页面。一行一张，「学年\t地址」。 */
-    fun cachedImages(): List<SchoolCalendarImage> =
-        listStore.getString(LIST_KEY).orEmpty().lines().mapNotNull { line ->
-            val parts = line.split('\t')
-            if (parts.size != 2 || parts[1].isBlank()) null else SchoolCalendarImage(parts[0].ifBlank { null }, parts[1])
-        }
-
-    /** 联网取一遍并存下；取到空的不覆盖。 */
-    fun refreshImages(): List<SchoolCalendarImage> = getImages().also { list ->
-        if (list.isNotEmpty()) listStore.putString(LIST_KEY, list.joinToString("\n") { "${it.year.orEmpty()}\t${it.url}" })
-    }
+    /** 联网取一遍并存下，新学年在前。 */
+    fun refreshImages(): List<SchoolCalendarImage> =
+        SchoolCalendarImages.parse(XjtuSiteFetcher.document(SchoolCalendarImages.PAGE_URL).outerHtml())
+            .also(SchoolCalendarImages::rememberImages)
 
     /** 这张图已经在本机：读它不用联网，界面可以直接显示、不播加载动画。 */
     fun isCached(image: SchoolCalendarImage): Boolean = File(cacheDir, sha256(image.url)).let { it.isFile && it.length() > 0 }
@@ -53,7 +31,7 @@ class SchoolCalendarImageApi(context: Context) {
     fun getImageBytes(image: SchoolCalendarImage): ByteArray {
         val file = File(cacheDir, sha256(image.url))
         if (file.isFile && file.length() > 0) return file.readBytes()
-        val bytes = XjtuSiteFetcher.bytes(image.url, referer = PAGE_URL)
+        val bytes = XjtuSiteFetcher.bytes(image.url, referer = SchoolCalendarImages.PAGE_URL)
         runCatching {
             val tmp = File(cacheDir, "${file.name}.tmp")
             tmp.writeBytes(bytes)
@@ -62,50 +40,6 @@ class SchoolCalendarImageApi(context: Context) {
         return bytes
     }
 
-    companion object {
-        const val PAGE_URL = "https://dean.xjtu.edu.cn/xxfw/xl.htm"
-        private const val LIST_KEY = "image_list"
-        private val IMAGE_URL = Regex("""\.(?:jpe?g|png)(?:\?|$)""", RegexOption.IGNORE_CASE)
-        private val YEAR = Regex("""(\d{4})-(\d{4})""")
-
-        /** 只认内嵌了图片的锚点；页面里混着 http://jwc.xjtu.edu.cn 的旧链接，统一升到 https。 */
-        internal fun parseImages(doc: Document): List<SchoolCalendarImage> {
-            val seen = HashSet<String>()
-            val images = doc.select("a[href]").mapNotNull { a ->
-                if (a.selectFirst("img") == null) return@mapNotNull null
-                val url = a.absUrl("href").ifBlank { return@mapNotNull null }
-                    .let { if (it.startsWith("http://")) "https://" + it.removePrefix("http://") else it }
-                if (!IMAGE_URL.containsMatchIn(url) || !seen.add(url)) return@mapNotNull null
-                val fileName = url.substringBefore('?').substringAfterLast('/')
-                val match = YEAR.find(a.attr("title")) ?: YEAR.find(fileName)
-                SchoolCalendarImage(match?.let { "${it.groupValues[1]}-${it.groupValues[2]}" }, url)
-            }
-            return inferYears(images)
-        }
-
-        /**
-         * 页面按学年倒序：已知学年之后的每张依次减一年，遇到下一个已知学年重新对齐；
-         * 开头若干张还未知的，从后面第一个已知学年往前推。
-         */
-        internal fun inferYears(images: List<SchoolCalendarImage>): List<SchoolCalendarImage> {
-            fun shift(year: String, delta: Int): String {
-                val (a, b) = year.split("-").map { it.toInt() + delta }
-                return "$a-$b"
-            }
-            val years = images.map { it.year }.toMutableList()
-            var expected: String? = null
-            for (i in years.indices) {
-                if (years[i] == null) years[i] = expected
-                expected = years[i]?.let { shift(it, -1) }
-            }
-            val firstKnown = years.indexOfFirst { it != null }
-            if (firstKnown > 0) {
-                for (i in firstKnown - 1 downTo 0) years[i] = shift(years[i + 1]!!, 1)
-            }
-            return images.mapIndexed { i, image -> image.copy(year = years[i]) }
-        }
-
-        private fun sha256(text: String): String =
-            MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).toHex()
-    }
+    private fun sha256(text: String): String =
+        MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).toHex()
 }

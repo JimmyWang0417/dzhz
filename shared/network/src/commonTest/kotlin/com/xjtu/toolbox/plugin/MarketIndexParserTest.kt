@@ -1,11 +1,12 @@
 package com.xjtu.toolbox.plugin
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
-import java.io.IOException
+import kotlinx.io.IOException
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class MarketIndexParserTest {
 
@@ -44,15 +45,15 @@ class MarketIndexParserTest {
         assertEquals(listOf("https://m/a.zip"), entry.mirrors)
     }
 
-    @Test(expected = IOException::class)
+    @Test
     fun htmlFallbackIsRejected() {
         // dzhz.top 是单页应用，文件没部署时会回 index.html
-        MarketIndexParser.parse("<!doctype html><html></html>")
+        assertFailsWith<IOException> { MarketIndexParser.parse("<!doctype html><html></html>") }
     }
 
-    @Test(expected = IOException::class)
+    @Test
     fun newerSchemaIsRejected() {
-        MarketIndexParser.parse("""{"schema": 99, "plugins": []}""")
+        assertFailsWith<IOException> { MarketIndexParser.parse("""{"schema": 99, "plugins": []}""") }
     }
 
     @Test

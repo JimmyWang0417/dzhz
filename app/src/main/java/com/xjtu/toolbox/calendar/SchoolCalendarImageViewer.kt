@@ -46,14 +46,13 @@ class LoadedCalendarImage(val image: SchoolCalendarImage, val bytes: ByteArray, 
 
 /**
  * 解码成显示用位图。原图约 4600×2000，全尺寸解码要 30 多 MB，
- * 这里压到最长边不超过 [maxSide]（放大到 3 倍仍然清楚），下载保存的仍是原图。
+ * 这里压到最长边两千多像素（放大到 3 倍仍然清楚），下载保存的仍是原图。
  */
-fun decodeCalendarBitmap(bytes: ByteArray, maxSide: Int = 2400): Bitmap? {
+fun decodeCalendarBitmap(bytes: ByteArray): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    var sample = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+    val sample = SchoolCalendarImages.previewSample(maxOf(bounds.outWidth, bounds.outHeight))
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
 }
 

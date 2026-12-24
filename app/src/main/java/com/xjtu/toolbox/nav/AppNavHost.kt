@@ -113,6 +113,7 @@ import com.xjtu.toolbox.judge.JudgeScreen
 import com.xjtu.toolbox.jwapp.AppJwappScoreSource
 import com.xjtu.toolbox.jwapp.JwappScoreScreen
 import com.xjtu.toolbox.jwapp.appJwappScoreCache
+import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.library.AppLibrarySource
 import com.xjtu.toolbox.library.LibraryScreen
 import com.xjtu.toolbox.library.LibraryStatus
@@ -647,13 +648,7 @@ private class PageEnv(
                             onBack = { onScannedSeat = null },
                             onLibrarySeat = { qr ->
                                 onScannedSeat = null
-                                onSeat(
-                                    com.xjtu.toolbox.library.LibraryFocus.Target(
-                                        campusId = com.xjtu.toolbox.library.LibraryQrArea.campusOf(qr.areaCode).id,
-                                        areaCode = qr.areaCode,
-                                        seatId = qr.seat,
-                                    ),
-                                )
+                                onSeat(qr.focusTarget())
                             },
                         )
                     }
@@ -1188,13 +1183,7 @@ private class PageEnv(
                 sessionManager = loginState.sessionManager,
                 onBack = back,
                 onLibrarySeat = { qr ->
-                    com.xjtu.toolbox.library.LibraryFocus.request(
-                        com.xjtu.toolbox.library.LibraryFocus.Target(
-                            campusId = com.xjtu.toolbox.library.LibraryQrArea.campusOf(qr.areaCode).id,
-                            areaCode = qr.areaCode,
-                            seatId = qr.seat,
-                        ),
-                    )
+                    com.xjtu.toolbox.library.LibraryFocus.request(qr.focusTarget())
                     router.open(AppRoute.Library)
                 },
             )

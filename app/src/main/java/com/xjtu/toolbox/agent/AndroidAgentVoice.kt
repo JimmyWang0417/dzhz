@@ -18,6 +18,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import com.xjtu.toolbox.core.net.createToolboxClient
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeout
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +29,15 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 语音输入在这一端的实现：AudioRecord 录 16k 单声道 PCM，停下后整段交给 [DeepSeekAsr]。 */
+/** 识别只发一次：不跟重定向，免得把 Key 带去别处。 */
+private val speechClient: HttpClient by lazy {
+    createToolboxClient().config {
+        followRedirects = false
+        install(HttpTimeout)
+    }
+}
+
+/** 语音输入在这一端的实现：AudioRecord 录 16k 单声道 PCM，停下后整段交给 [requestSpeechTranscript]。 */
 @Composable
 internal fun rememberAndroidAgentVoiceInput(): AgentVoiceInput {
     val context = LocalContext.current
@@ -120,13 +131,13 @@ private class AndroidAgentVoice(private val context: Context, private val scope:
                 return@launch
             }
             // 不到半秒多半是误触
-            if (pcm.size < DeepSeekAsr.SAMPLE_RATE) {
+            if (pcm.size < SpeechPcm.SAMPLE_RATE) {
                 phase = VoicePhase.IDLE
                 toast("说话时间太短")
                 return@launch
             }
             phase = VoicePhase.TRANSCRIBING
-            DeepSeekAsr(apiKey).transcribe(DeepSeekAsr.wav(pcm))
+            speechClient.requestSpeechTranscript(apiKey, SpeechPcm.wav(pcm))
                 .onSuccess { text -> if (text.isBlank()) toast("没听清，再说一次") else onText(text) }
                 .onFailure { toast(it.message ?: "识别失败") }
             phase = VoicePhase.IDLE
@@ -136,37 +147,25 @@ private class AndroidAgentVoice(private val context: Context, private val scope:
     /** 录到再点一下或到时长上限；打不开麦克风返回 null。 */
     @SuppressLint("MissingPermission")
     private suspend fun record(): ByteArray? = withContext(Dispatchers.IO) {
-        val minBuffer = AudioRecord.getMinBufferSize(DeepSeekAsr.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val minBuffer = AudioRecord.getMinBufferSize(SpeechPcm.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (minBuffer <= 0) return@withContext null
         val recorder = runCatching {
             AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION, DeepSeekAsr.SAMPLE_RATE,
+                MediaRecorder.AudioSource.VOICE_RECOGNITION, SpeechPcm.SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuffer * 2,
             )
         }.getOrNull()?.takeIf { it.state == AudioRecord.STATE_INITIALIZED } ?: return@withContext null
         val out = ByteArrayOutputStream()
-        val maxBytes = DeepSeekAsr.SAMPLE_RATE * 2 * DeepSeekAsr.MAX_SECONDS
         val buffer = ByteArray(minBuffer)
         try {
             recorder.startRecording()
             if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) return@withContext null
             var smooth = 0f
-            while (isActive && !stopRequested && out.size() < maxBytes) {
+            while (isActive && !stopRequested && out.size() < SpeechPcm.MAX_BYTES) {
                 val n = recorder.read(buffer, 0, buffer.size)
                 if (n < 0) break
                 out.write(buffer, 0, n)
-                // 音量：这一块 16 位样本的均方根，按对数压到 0..1（底噪约 150 为 0，大声约 6000 为 1，
-                // 平常说话落在中间），再做一点平滑免得一跳一跳
-                var sum = 0.0
-                var i = 0
-                while (i + 1 < n) {
-                    val s = ((buffer[i + 1].toInt() shl 8) or (buffer[i].toInt() and 0xFF)).toShort().toDouble()
-                    sum += s * s
-                    i += 2
-                }
-                val rms = if (n >= 2) kotlin.math.sqrt(sum / (n / 2)) else 0.0
-                val target = (kotlin.math.ln(rms.coerceAtLeast(1.0) / 150.0) / kotlin.math.ln(40.0)).coerceIn(0.0, 1.0).toFloat()
-                smooth += (target - smooth) * (if (target > smooth) 0.6f else 0.25f)
+                smooth = SpeechPcm.level(buffer, n, smooth)
                 level = smooth
             }
         } finally {

@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.yellowpage
 
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import com.xjtu.toolbox.schedule.readAs
+import com.xjtu.toolbox.schedule.readStaleAs
+import com.xjtu.toolbox.schedule.writeAs
+import kotlinx.coroutines.CancellationException
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.obj
@@ -27,6 +32,19 @@ interface YellowPageCache {
     fun write(data: YellowPageData)
 }
 
+/** 两端传入归属已固定的缓存实例，异步请求完成后不再查全局账号。 */
+fun mobileYellowPageApi(client: HttpClient, store: ScheduleCacheStore): YellowPageApi =
+    YellowPageApi(client, MobileYellowPageCache(store))
+
+internal class MobileYellowPageCache(private val store: ScheduleCacheStore) : YellowPageCache {
+    override fun read(): YellowPageData? =
+        store.readAs(YellowPageApi.CACHE_KEY, YellowPageApi.CACHE_TTL_MS)
+
+    override fun readStale(): YellowPageData? = store.readStaleAs(YellowPageApi.CACHE_KEY)
+
+    override fun write(data: YellowPageData) = store.writeAs(YellowPageApi.CACHE_KEY, data)
+}
+
 /** 黄页取数端口。 */
 interface YellowPageSource {
     suspend fun getData(forceRefresh: Boolean = false): YellowPageData
@@ -46,12 +64,18 @@ class YellowPageApi(
         return try {
             val listJson = getJson("$baseUrl/site/schoolePage/getList")
             val (categories, departments) = parseListBody(listJson)
-            val updateTime = runCatching {
+            val updateTime = try {
                 parseUpdateTime(getJson("$baseUrl/site/schoolePage/getUpdateTime"))
-            }.getOrDefault("")
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                ""
+            }
             YellowPageData(categories, departments, updateTime).also {
                 cache?.write(it)
             }
+        } catch (cancel: CancellationException) {
+            throw cancel
         } catch (e: Exception) {
             cache?.readStale()?.let { return it }
             throw e

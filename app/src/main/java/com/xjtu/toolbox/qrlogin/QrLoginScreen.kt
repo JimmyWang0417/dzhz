@@ -63,7 +63,7 @@ private sealed class UiState {
     object PermissionDenied : UiState()
     object Scanning : UiState()
     data class Notifying(val scanned: String) : UiState()
-    data class Confirm(val scanned: String) : UiState()
+    data class Confirm(val scan: CasQrLogin.Result.Scanned) : UiState()
     object Authorizing : UiState()
     object Success : UiState()
     data class Error(val message: String, val canRescan: Boolean, val title: String = "无法登录") : UiState()
@@ -145,22 +145,17 @@ private fun QrLoginContent(
         }
         state = UiState.Notifying(scanned)
         scope.launch {
-            state = when (val r = CasQrLogin.markScanned(mgr, scanned)) {
-                is CasQrLogin.Result.Scanned -> UiState.Confirm(scanned)
+            state = when (val r = CasQrLogin.markScanned(AppCasQrTransport(mgr), scanned)) {
+                is CasQrLogin.Result.Scanned -> UiState.Confirm(r)
                 else -> toError(r)
             }
         }
     }
 
-    fun runAuthorize(scanned: String) {
-        val mgr = sessionManager
-        if (mgr == null) {
-            state = UiState.Error("还没登录校园账号", canRescan = false)
-            return
-        }
+    fun runAuthorize(scan: CasQrLogin.Result.Scanned) {
         state = UiState.Authorizing
         scope.launch {
-            state = when (val r = CasQrLogin.confirmAuth(mgr, scanned)) {
+            state = when (val r = scan.confirm()) {
                 is CasQrLogin.Result.Success -> UiState.Success
                 else -> toError(r)
             }
@@ -273,7 +268,7 @@ private fun QrLoginContent(
                         }
                         Spacer(Modifier.height(20.dp))
                         Button(
-                            onClick = { runAuthorize(s.scanned) },
+                            onClick = { runAuthorize(s.scan) },
                             modifier = Modifier.fillMaxWidth(),
                             // 默认 buttonColors 是中性灰，配 onPrimary 的白字几乎看不清，
                             // 看着还像禁用。主操作要用活力色。

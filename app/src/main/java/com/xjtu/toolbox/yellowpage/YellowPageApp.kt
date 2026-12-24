@@ -12,21 +12,4 @@ import io.ktor.client.HttpClient
 private val yellowPageClient: HttpClient by lazy { createToolboxClient() }
 
 fun appYellowPageApi(context: Context, accountId: String? = AccountContext.activeAccountId): YellowPageApi =
-    YellowPageApi(
-        client = yellowPageClient,
-        cache = DataCacheYellowPageCache(context.applicationContext, accountId),
-    )
-
-/** 把 :app 的 `DataCache`（按账号隔离的文件缓存）适配成 :shared:network 的 [YellowPageCache]。 */
-private class DataCacheYellowPageCache(context: Context, accountId: String?) : YellowPageCache {
-    private val cache = DataCache(context, accountId)
-
-    override fun read(): YellowPageData? =
-        cache.read<YellowPageData>(YellowPageApi.CACHE_KEY, YellowPageApi.CACHE_TTL_MS)
-
-    override fun readStale(): YellowPageData? =
-        cache.readStale<YellowPageData>(YellowPageApi.CACHE_KEY)
-
-    override fun write(data: YellowPageData) =
-        cache.write(YellowPageApi.CACHE_KEY, data)
-}
+    mobileYellowPageApi(yellowPageClient, DataCache(context.applicationContext, accountId))

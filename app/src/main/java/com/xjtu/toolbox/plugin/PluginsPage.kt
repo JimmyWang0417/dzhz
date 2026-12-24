@@ -447,9 +447,8 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                         color = if (manifest.isWeb) cs.onSurfaceVariantSummary else cs.error,
                     )
                     // 市场地址用户可改：不是官方目录时，dex 插件的信任就落在那个第三方目录上，明说
-                    val context = LocalContext.current
-                    val catalog = remember { PluginSettings.indexUrl(context) }
-                    if (entry != null && !manifest.isWeb && catalog != PluginSettings.DEFAULT_INDEX_URL) {
+                    val catalog = remember { PluginCatalogSettings.url }
+                    if (entry != null && !manifest.isWeb && catalog != PluginCatalogSettings.DEFAULT_INDEX_URL) {
                         Callout(
                             text = "这个插件来自第三方目录（${catalog.substringAfter("://").substringBefore('/')}），岱宗盒子没有审核过。" +
                                 "安装后它可以读取你的账号数据和登录会话。",
@@ -756,7 +755,7 @@ private fun MarketTab(
     var tags by remember { mutableStateOf(emptySet<String>()) }
     var openMenu by remember { mutableStateOf<String?>(null) }
 
-    var index by remember { mutableStateOf(if (demo) null else PluginMarket.cached(PluginSettings.indexUrl(context))) }
+    var index by remember { mutableStateOf(if (demo) null else PluginMarket.cached()) }
     var staleReason by remember { mutableStateOf<String?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
@@ -1199,10 +1198,10 @@ private fun marketStatus(entry: MarketEntry, installed: Map<String, Int>): Marke
 @Composable
 private fun SettingsSheet(demo: Boolean, onDismiss: () -> Unit, onInstallFromFile: () -> Unit) {
     val context = LocalContext.current
-    var indexUrl by remember { mutableStateOf(PluginSettings.indexUrl(context)) }
+    var indexUrl by remember { mutableStateOf(PluginCatalogSettings.url) }
     fun setIndexUrl(url: String) {
         indexUrl = url
-        if (!demo) PluginSettings.setIndexUrl(context, url)
+        if (!demo) PluginCatalogSettings.url = url
     }
 
     OverlayBottomSheet(
@@ -1245,8 +1244,8 @@ private fun SettingsSheet(demo: Boolean, onDismiss: () -> Unit, onInstallFromFil
                 }
                 ArrowPreference(
                     title = "恢复默认市场",
-                    onClick = { setIndexUrl(PluginSettings.DEFAULT_INDEX_URL) },
-                    enabled = indexUrl != PluginSettings.DEFAULT_INDEX_URL,
+                    onClick = { setIndexUrl(PluginCatalogSettings.DEFAULT_INDEX_URL) },
+                    enabled = indexUrl != PluginCatalogSettings.DEFAULT_INDEX_URL,
                 )
             }
             SmallTitle("安装与清理")
@@ -1301,7 +1300,7 @@ internal fun PluginDetailScreen(
     var market by remember {
         mutableStateOf(
             if (demo) demoMarket().firstOrNull { it.id == pluginId }
-            else PluginMarket.cached(PluginSettings.indexUrl(context))?.entries?.firstOrNull { it.id == pluginId },
+            else PluginMarket.cached()?.entries?.firstOrNull { it.id == pluginId },
         )
     }
     var marketLoaded by remember { mutableStateOf(demo || market != null) }
