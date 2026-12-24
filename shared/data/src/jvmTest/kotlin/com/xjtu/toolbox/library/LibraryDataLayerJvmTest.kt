@@ -39,7 +39,12 @@ class LibraryDataLayerJvmTest {
                 val rewritten = request.url.newBuilder()
                     .scheme(local.scheme).host(local.host).port(local.port)
                     .build()
-                chain.proceed(request.newBuilder().url(rewritten).build())
+                val localResponse = chain.proceed(request.newBuilder().url(rewritten).build())
+                localResponse.newBuilder().request(request).apply {
+                    localResponse.header("Location")?.takeIf { it.startsWith("$base/") }?.let {
+                        header("Location", it.removePrefix(base))
+                    }
+                }.build()
             }
         }.build()
         try {

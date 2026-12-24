@@ -8,31 +8,16 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
-import okhttp3.FormBody
-import okhttp3.Request
 import okhttp3.RequestBody
 import okio.BufferedSink
 
-/** OkHttp HTTP follow-ups must not replay a mutation, even with Retry-After: 0. */
+/** OkHttp 自动后续请求不得重放写操作，即使收到 Retry-After: 0 也不例外。 */
 internal class SportsWriteBody(internal val delegate: RequestBody) : RequestBody() {
     override fun contentType() = delegate.contentType()
     override fun contentLength() = delegate.contentLength()
     override fun writeTo(sink: BufferedSink) = delegate.writeTo(sink)
     override fun isOneShot() = true
 }
-
-internal fun interface CampusSportsTransport {
-    suspend fun moduleUrl(module: SportsFitnessModule): String = throw CampusSportsFailure("当前环境无法打开学校页面")
-    suspend fun request(
-        path: String,
-        fields: Map<String, Any>,
-        legacy: Boolean,
-        write: Boolean,
-    ): JsonElement
-}
-
-internal class CampusSportsFailure(message: String) :
-    Exception(message), com.xjtu.toolbox.error.UserFacingFailure
 
 internal class CampusSportsHttp(private val site: SiteSession) : CampusSportsTransport {
     private val accountEpoch = AccountContext.switchEpoch
@@ -58,7 +43,7 @@ internal class CampusSportsHttp(private val site: SiteSession) : CampusSportsTra
             checkAccount()
             site.ensureLogin(credentials.first, credentials.second, force = true, staleEpoch = loginEpoch)
             checkAccount()
-            // Rebuild the encrypted payload using the NEW token, rather than replaying old ciphertext.
+            // 使用新令牌重新构建加密载荷，绝不重放旧密文。
             execute(path, fields, legacy, write = false)
         }
     }
@@ -72,38 +57,17 @@ internal class CampusSportsHttp(private val site: SiteSession) : CampusSportsTra
         checkAccount()
         val client = site.client
         val tokens = site.localToken.toMap()
-        val session = FitnessProtocol.sessionFromTokens(tokens)
-            ?: throw AuthExpiredException("校园体育", "体育会话未初始化")
-        val body = FormBody.Builder().apply {
-            if (legacy) {
-                val form = if (path.startsWith("extracurricular_activity/")) {
-                    FitnessProtocol.buildRunScoreFields(tokens, fields.mapValues { it.value.toString() })
-                } else {
-                    fields.mapValues { it.value.toString() }
-                }
-                form.forEach { (key, value) -> add(key, value) }
-            } else {
-                val payload = FitnessProtocol.buildApiPayload(session, fields)
-                add("ostype", "5")
-                add("data", FitnessProtocol.encryptPayload(payload))
-            }
-        }.build()
-        val url = if (legacy) "${FitnessProtocol.LEGACY_API_ROOT}/$path" else "${FitnessProtocol.API_V3}/$path"
-        val request = Request.Builder().url(url)
-            .header("Origin", FitnessProtocol.ORIGIN)
-            .header("Referer", FitnessProtocol.H5_HOME_URL)
-            .header("X-Requested-With", "XMLHttpRequest")
-            .post(if (write) SportsWriteBody(body) else body).build()
+        val request = sportsRequest(tokens, path, fields, legacy).toFitnessRequest(write)
         checkAccount()
         val response = try {
             if (write) {
-                // An enrollment/booking is never retried, redirected or replayed after login.
+                // 报名与预约请求绝不在登录后自动重试、跟随重定向或重放。
                 client.newBuilder().retryOnConnectionFailure(false)
                     .followRedirects(false).followSslRedirects(false).build()
                     .newCall(site.decorateRequest(request.newBuilder()).build()).execute()
             } else {
-                // Keep the captured backend/cookies paired with the captured token across account changes.
-                // Authentication recovery is performed above, rebuilding this request after login.
+                // 跨账号切换时保持所捕获的后端/Cookie 与令牌成对绑定。
+                // 认证恢复在上层完成，重新登录后会重建该请求。
                 client.newCall(site.decorateRequest(request.newBuilder()).build()).execute()
             }
         } catch (e: CancellationException) {
@@ -130,7 +94,7 @@ internal class CampusSportsHttp(private val site: SiteSession) : CampusSportsTra
             }
             return try {
                 decodeSportsResponse(text, requireAcknowledgement = write,
-                    keepEnvelope = path == "fitness/getGraduationScore")
+                    keepEnvelope = path == FitnessEndpoint.GRADUATION.path)
             } catch (e: CampusSportsFailure) {
                 throw e
             } catch (e: Exception) {
@@ -144,42 +108,3 @@ internal class CampusSportsHttp(private val site: SiteSession) : CampusSportsTra
         if (AccountContext.switchEpoch != accountEpoch) throw AccountSwitchedException("校园体育")
     }
 }
-
-internal fun sportsAuthFailure(text: String): Boolean {
-    val root = FitnessProtocol.decryptPayload(text.trim()) as? JsonObject
-        ?: runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return false
-    val status = (root["status"] as? JsonPrimitive)?.content
-    val info = root.sportsText("info").trim().trimEnd('!', '！', '。')
-    return status in setOf("-1", "101", "102", "103") ||
-        info in setOf("获取登录信息失败", "登录信息失效") || FitnessProtocol.isLegacySessionLost(text)
-}
-
-/** Unlike the old score decoder, sports endpoints also return arrays and direct legacy objects. */
-internal fun decodeSportsResponse(text: String, requireAcknowledgement: Boolean = false, keepEnvelope: Boolean = false): JsonElement {
-    val decoded = FitnessProtocol.decryptPayload(text.trim()) as? JsonElement
-    val root = decoded ?: Json.parseToJsonElement(text)
-    if (root !is JsonObject || !root.containsKey("status")) {
-        if (requireAcknowledgement) throw SportsWriteUncertainException(IllegalStateException("学校未返回操作确认"))
-        return root
-    }
-    if (root.sportsText("status") != "1") {
-        val info = root.sportsText("info").ifBlank { "学校未允许此次操作" }
-        throw CampusSportsFailure(info)
-    }
-    if (keepEnvelope) return root
-    val data = root["data"] ?: return JsonObject(emptyMap())
-    if (data is JsonPrimitive && data.isString) {
-        return FitnessProtocol.decryptPayload(data.content) as? JsonElement ?: data
-    }
-    return data
-}
-
-internal fun JsonObject.sportsText(key: String): String =
-    (this[key] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.content.orEmpty()
-
-internal fun JsonElement.sportsObject(): JsonObject =
-    this as? JsonObject ?: throw CampusSportsFailure("学校返回的数据格式已变化，请刷新后重试。")
-
-internal fun JsonElement.sportsList(): List<JsonObject> =
-    if (this is JsonNull) emptyList() else (this as? JsonArray)?.map { it.sportsObject() }
-        ?: throw CampusSportsFailure("学校返回的列表格式已变化，请刷新后重试。")

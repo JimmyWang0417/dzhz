@@ -68,8 +68,17 @@ data class BookingResult(
     val success: Boolean,
     val orderId: String? = null,
     val price: Double = 0.0,
-    val message: String = ""
-)
+    val message: String = "",
+    val outcomeUnknown: Boolean = false,
+) {
+    companion object {
+        fun unknown(reason: String) = BookingResult(
+            success = false,
+            message = "$reason。可能已经下单成功，请先到「我的订单」确认",
+            outcomeUnknown = true,
+        )
+    }
+}
 
 /** 一个订单明细（一个日期/时段/场地）。 */
 data class OrderDetail(

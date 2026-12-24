@@ -35,4 +35,18 @@ class HtmlDomTest {
         assertEquals("Poincaré", HtmlDom.decodeEntities("Poincar&eacute;"))
         assertEquals("α + β = γ", HtmlDom.decodeEntities("&alpha; + &beta; = &gamma;"))
     }
+
+    @Test
+    fun `公式符号要带分号才解码，网址参数不动`() {
+        assertEquals("∑x ∈ R，√2 ≈ 1.4", HtmlDom.decodeEntities("&sum;x &isin; R，&radic;2 &asymp; 1.4"))
+        val url = "https://e.xjtu.edu.cn/?a=1&sub=2&part=3&image=4&not=5"
+        assertEquals(url, HtmlDom.decodeEntities(url))
+    }
+
+    @Test
+    fun `单元格里多余的结束标签不关闭表格外的容器`() {
+        val html = """<div id="box"><table><tr><td>甲</div></td></tr></table><p>后文</p></div><p>外面</p>"""
+        val box = HtmlDom.parseDocument(html).elements().first { it.attr("id") == "box" }
+        assertEquals("甲 后文", box.text())
+    }
 }

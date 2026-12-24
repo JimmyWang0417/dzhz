@@ -47,5 +47,7 @@ fun communityDelta(
 }
 
 /** 正文里是否 @ 了 [login]：前后不能紧挨用户名字符，`@abc` 不算 @ 了 `ab`。GitHub 用户名不分大小写。 */
-fun mentions(body: String, login: String): Boolean =
-    Regex("""(^|[^\w-])@${Regex.escape(login)}(?![\w-])""", RegexOption.IGNORE_CASE).containsMatchIn(body)
+fun mentions(body: String, login: String): Boolean = mentionPattern(login).containsMatchIn(body)
+
+internal fun mentionPattern(login: String) =
+    Regex("""(^|[^\w-])@${Regex.escape(login)}(?![\w-])""", RegexOption.IGNORE_CASE)

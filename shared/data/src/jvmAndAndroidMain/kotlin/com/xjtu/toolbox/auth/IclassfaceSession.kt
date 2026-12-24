@@ -4,7 +4,7 @@ import com.xjtu.toolbox.iclassface.IclassfaceLogin
 import okhttp3.OkHttpClient
 
 /** 人脸识别签到（`iclassface.xjtu.edu.cn`）的站点会话。 */
-class IclassfaceSession : CasSiteSession("iclassface", "快速考勤流水", mustUseWebVpn = true) {
+class IclassfaceSession : CasSiteSession("iclassface", "快速考勤流水", mustUseWebVpn = LoginType.ICLASSFACE.followsNetworkByDefault) {
     override fun createLogin(client: OkHttpClient, visitorId: String?, cachedRsaKey: String?): XJTULogin =
         IclassfaceLogin(session = client, visitorId = visitorId, cachedRsaKey = cachedRsaKey)
 

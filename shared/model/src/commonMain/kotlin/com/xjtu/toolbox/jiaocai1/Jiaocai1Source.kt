@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.jiaocai1
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
 /** 教材全文库的取数与页加载端口。 */
 interface Jiaocai1Source : Jiaocai1PageBytes {
     /** 四级中图法分类树，返回顶层节点。 */
@@ -49,3 +53,14 @@ interface Jiaocai1PageBytes {
     /** 离开阅读器时收尾（取消预取作用域）。 */
     fun closePages()
 }
+
+/** 单页渲染或读取失败时沿用阅读器的空页重试，预取也不应打断整本书；翻页取消仍交给调用方。 */
+suspend fun Jiaocai1PageBytes.pageBytesOrNull(handle: Jiaocai1BookHandle, page: Jiaocai1Page): ByteArray? =
+    try {
+        pageBytes(handle, page)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        currentCoroutineContext().ensureActive()
+        null
+    }

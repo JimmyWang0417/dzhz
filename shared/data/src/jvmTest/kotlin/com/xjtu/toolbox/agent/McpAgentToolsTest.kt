@@ -65,6 +65,62 @@ class McpAgentToolsTest {
         } finally { server.stop(0) }
     }
 
+    private fun withServer(handler: (com.sun.net.httpserver.HttpExchange, id: String, method: String) -> Unit, block: suspend (McpAgentTools) -> Unit) {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = java.util.concurrent.Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
+        server.createContext("/mcp") { exchange ->
+            val input = AppJson.parseToJsonElement(exchange.requestBody.readBytes().decodeToString()).jsonObject
+            handler(exchange, input["id"].toString(), input["method"]!!.jsonPrimitive.content)
+        }
+        server.start()
+        try {
+            val config = AgentConfig(mcpEnabled = true, mcpEndpoint = "http://127.0.0.1:${server.address.port}/mcp?key=hidden")
+            runBlocking { block(McpAgentTools(config, confirm = { _, _, _ -> true })) }
+        } finally { server.stop(0) }
+    }
+
+    @Test
+    fun sseResultReturnsWhileStreamStaysOpen() {
+        val release = java.util.concurrent.CountDownLatch(1)
+        try {
+            withServer({ exchange, id, method ->
+                if (method == "notifications/initialized") {
+                    exchange.sendResponseHeaders(202, -1); exchange.close()
+                } else {
+                    val result = if (method == "initialize") """{"protocolVersion":"2025-06-18","capabilities":{"tools":{}}}"""
+                        else """{"tools":[{"name":"a"}]}"""
+                    exchange.responseHeaders.add("Content-Type", "text/event-stream")
+                    exchange.sendResponseHeaders(200, 0)
+                    exchange.responseBody.write("data: {\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}\n\n".toByteArray())
+                    exchange.responseBody.flush()
+                    release.await(30, java.util.concurrent.TimeUnit.SECONDS)
+                    exchange.close()
+                }
+            }) { tools ->
+                assertEquals("连接成功，可用工具 1 个", kotlinx.coroutines.withTimeout(10_000) { tools.testConnection() })
+            }
+        } finally { release.countDown() }
+    }
+
+    @Test
+    fun oversizedResponseStopsEarlyAndErrorsHideEndpoint() {
+        var sent = 0L
+        withServer({ exchange, _, _ ->
+            exchange.responseHeaders.add("Content-Type", "application/json")
+            exchange.sendResponseHeaders(200, 0)
+            val chunk = ByteArray(65_536) { ' '.code.toByte() }
+            runCatching { repeat(1_600) { exchange.responseBody.write(chunk); sent += chunk.size } }
+            exchange.close()
+        }) { tools ->
+            assertEquals("MCP 响应过长", assertFailsWith<IllegalArgumentException> { tools.testConnection() }.message)
+        }
+        assertTrue(sent < 50_000_000, "超过上限后应当断开，实际收了 $sent 字节")
+        withServer({ exchange, _, _ -> exchange.close() }) { tools ->
+            val message = assertFailsWith<java.io.IOException> { tools.testConnection() }.message.orEmpty()
+            assertEquals("MCP 连接失败，请检查网络与服务地址", message)
+        }
+    }
+
     @Test
     fun plainHttpRemoteEndpointsAreRejectedBeforeSendingSecrets() = runBlocking {
         val tools = McpAgentTools(AgentConfig(mcpEndpoint = "http://example.com/mcp", mcpToken = "secret"), confirm = { _, _, _ -> true })

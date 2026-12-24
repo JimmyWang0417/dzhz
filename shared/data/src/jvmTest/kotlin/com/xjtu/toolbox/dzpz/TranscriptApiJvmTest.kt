@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.dzpz
 
+import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.withSiteLogin
 import com.xjtu.toolbox.auth.DzpzSession
 import com.xjtu.toolbox.dzpz.DzpzFakeUpstream.Companion.CATEGORY_NAME
@@ -27,6 +28,7 @@ import com.xjtu.toolbox.dzpz.DzpzFakeUpstream.Companion.TYPE_VALUE
 import com.xjtu.toolbox.dzpz.DzpzFakeUpstream.Companion.WORKFLOW_ID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
@@ -151,10 +153,24 @@ class TranscriptApiJvmTest {
     }
 
     @Test
+    fun `会话过期：查询类表单重登后重放，提交申请单不重放`() {
+        withSiteLogin(DzpzSession()) { site, fake ->
+            val api = TranscriptApi(site)
+            fake.dzpz.expireOnce = "/api/workflow/reqform/loadForm"
+            val ctx = runBlocking { api.loadCreateForm(WORKFLOW_ID) }
+            assertEquals(LINKAGE_UUID, ctx.linkageUUID)
+            val linkage = runBlocking { api.getLinkageData(ctx, TYPE_VALUE) }
+            fake.dzpz.expireOnce = "/api/workflow/reqform/requestOperation"
+            assertFailsWith<AuthExpiredException> { runBlocking { api.submitCreate(ctx, linkage, TYPE_VALUE) } }
+            assertTrue(fake.dzpz.submitBodies.isEmpty(), "提交不能自动重发")
+        }
+    }
+
+    @Test
     fun `下载 PDF：带 Referer 取字节，非 200 就当失败`() {
         withSiteLogin(DzpzSession()) { site, fake ->
             val api = TranscriptApi(site)
-            val bytes = runBlocking { api.downloadPdf("https://${DzpzFakeUpstream.HOST}$PDF_LOADLINK") }
+            val bytes = runBlocking { api.downloadPdf("http://${DzpzFakeUpstream.HOST}$PDF_LOADLINK") }
             assertEquals(PDF_BYTES.toList(), bytes.toList())
             assertEquals(PDF_REFERER, fake.dzpz.downloadReferer, "下载那一枪的 Referer 是硬编码的")
         }

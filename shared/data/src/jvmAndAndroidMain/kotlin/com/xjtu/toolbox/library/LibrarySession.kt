@@ -15,6 +15,11 @@ interface LibrarySession {
     suspend fun fetch(request: Request): Response
 
     /** 构造本端的「会话失效」异常。 */
+    suspend fun submitOnce(request: Request): Response = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        client.newBuilder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+            .build().newCall(request).execute()
+    }
+
     fun authExpired(siteName: String): SessionExpiredException
 
     /** 拿到一张认得出的「我的预约」页（[booking] 为 null = 页面说没有预约）。本机记录用，默认不做事。 */

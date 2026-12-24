@@ -146,3 +146,9 @@ internal expect fun CasResponse.casRoute(): List<CasUrl>
 
 /** 在认证初始化异常时输出脱敏后的完整跳转链诊断日志。 */
 internal expect fun CasResponse.logErrorChain(tag: String, loginUrl: String)
+
+/** 快速考勤流水站点会话抽象（JVM/Android 为 SiteSession，Ktor/iOS 为独立封装）。 */
+expect abstract class IclassfaceSite
+
+/** 在快速考勤会话内执行一次流水查询请求。 */
+internal expect suspend fun IclassfaceSite.checkinCall(request: CasRequest): CasResponse

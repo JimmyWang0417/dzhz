@@ -29,21 +29,44 @@ class AppLmsSource private constructor(
         return LmsApi(site).also { current = site to it }
     }
 
-    override val classroom: LmsClassroomSource = AppLmsClassroomSource { api() }
-    override val studyStats: LmsStudyStatsSource = AppLmsStudyStatsSource { api() }
-    override val courseTools: LmsCourseTools = AppLmsCourseTools { api() }
-    override val supportsLearningRecords: Boolean get() = true
+    private suspend fun <T> readClassroom(block: suspend (LmsClassroomSource) -> T): T =
+        withContext(Dispatchers.IO) {
+            val current = api()
+            block(LmsClassroomApi(current::readJsonValue) { current.getUserInfo().id })
+        }
 
-    override suspend fun recentCourses() = withContext(Dispatchers.IO) { api().recentCourses() }
+    override val classroom: LmsClassroomSource = object : LmsClassroomSource {
+        override suspend fun rollcallOngoing(courseId: Int) = readClassroom { it.rollcallOngoing(courseId) }
+        override suspend fun rollcalls(courseId: Int) = readClassroom { it.rollcalls(courseId) }
+        override suspend fun ongoingInteractions(courseId: Int) = readClassroom { it.ongoingInteractions(courseId) }
+        override suspend fun interactions(courseId: Int) = readClassroom { it.interactions(courseId) }
+    }
 
+    private suspend fun <T> readStudyStats(block: suspend (LmsStudyStatsSource) -> T): T =
+        withContext(Dispatchers.IO) {
+            val current = api()
+            block(LmsStudyStatsApi(current::readJsonValue) { current.getUserInfo().id })
+        }
+
+    override val studyStats: LmsStudyStatsSource = object : LmsStudyStatsSource {
+        override suspend fun studentStats(courseId: Int) = readStudyStats { it.studentStats(courseId) }
+        override suspend fun myCompleteness(courseId: Int) = readStudyStats { it.myCompleteness(courseId) }
+    }
+
+    private suspend fun <T> readLearningRecords(read: suspend (LmsLearningRecordsApi) -> T): T =
+        withContext(Dispatchers.IO) { read(LmsLearningRecordsApi(api()::readJsonValue)) }
+
+    override val courseTools: LmsCourseTools = LmsCourseToolsApi { path ->
+        withContext(Dispatchers.IO) { api().readJsonValue(path) }
+    }
+
+    override val supportsLearningRecords = true
+    override suspend fun recentCourses() = readLearningRecords { it.recentCourses() }
     override suspend fun coursewareQuizzes(activityId: Int, onlineVideo: Boolean) =
-        withContext(Dispatchers.IO) { api().coursewareQuizzes(activityId, onlineVideo) }
-
+        readLearningRecords { it.coursewareQuizzes(activityId, onlineVideo) }
     override suspend fun quizSubmission(quizId: Int, onlineVideo: Boolean) =
-        withContext(Dispatchers.IO) { api().quizSubmission(quizId, onlineVideo) }
-
-    override suspend fun unplayedSegments(activityId: Int) =
-        withContext(Dispatchers.IO) { api().unplayedSegments(activityId) }
+        readLearningRecords { it.quizSubmission(quizId, onlineVideo) }
+    override suspend fun unplayedSegments(activityId: Int) = readLearningRecords { it.unplayedSegments(activityId) }
 
     override suspend fun myCourses(): List<LmsCourseSummary> =
         withContext(Dispatchers.IO) { api().getMyCourses() }
@@ -62,8 +85,8 @@ class AppLmsSource private constructor(
 
     override val supportsMessages: Boolean get() = true
 
-    override suspend fun bulletinDetail(id: Int, courseId: Int): LmsBulletin? =
-        withContext(Dispatchers.IO) { api().getBulletinDetail(id, courseId) }
+    override suspend fun bulletinDetail(id: Int, courseId: Int) =
+        withContext(Dispatchers.IO) { api().bulletinDetail(id, courseId) }
 
     override suspend fun orgBulletins(page: Int): List<LmsBulletin> =
         withContext(Dispatchers.IO) { api().getOrgBulletins(page) }
@@ -92,12 +115,16 @@ class AppLmsSource private constructor(
     override suspend fun forumTopicReplies(topicId: Int): List<LmsForumReply> =
         withContext(Dispatchers.IO) { api().getTopicReplies(topicId) }
 
-    /** 学堂（`*.xjtu.edu.cn`）的图走登录态取；外站图不带学堂的凭据，用一个干净的客户端取。 */
+    /**
+     * 校内（`*.xjtu.edu.cn`）的图走学堂会话取：校外要靠它改走 WebVPN，老课件里还有不少 `http://` 的图。
+     * 外站图不带学堂的凭据，用一个干净的客户端取。
+     */
     override suspend fun imageBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
-        val host = runCatching { java.net.URI(url).host }.getOrNull()?.lowercase() ?: return@withContext null
-        if (host == "xjtu.edu.cn" || host.endsWith(".xjtu.edu.cn")) api().downloadBytes(url)
+        val target = if (url.startsWith('/') && !url.startsWith("//")) LmsLogin.BASE_URL + url else url
+        val host = runCatching { java.net.URI(target).host }.getOrNull()?.lowercase() ?: return@withContext null
+        if (host == "xjtu.edu.cn" || host.endsWith(".xjtu.edu.cn")) api().downloadBytes(target)
         else runCatching {
-            externalImageClient.newCall(okhttp3.Request.Builder().url(url).get().build()).execute().use { r ->
+            externalImageClient.newCall(okhttp3.Request.Builder().url(target).get().build()).execute().use { r ->
                 if (r.isSuccessful) r.body?.bytes() else null
             }
         }.getOrNull()
@@ -131,7 +158,7 @@ class AppLmsSource private constructor(
             val upload = job.upload
             val url = job.url
             val api = api()
-            sink.save(job.name, job.mimeType, job.folder) { out ->
+            sink.save(job) { out ->
                 when {
                     upload != null -> api.downloadUpload(upload, out)
                     url != null ->

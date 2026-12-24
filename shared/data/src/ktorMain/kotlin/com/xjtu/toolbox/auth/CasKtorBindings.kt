@@ -141,6 +141,8 @@ internal class CasClientHooks(
     val accessGuard: (() -> Unit)? = null,
 )
 
+internal fun officialLoginCookie(host: String): String? = defaultOfficialLoginCookie(host)
+
 private fun defaultOfficialLoginCookie(host: String): String? = when (host) {
     "login.xjtu.edu.cn", "cas.xjtu.edu.cn" -> "TGC"
     WebVpnUrl.INSTITUTION -> "wengine_vpn_ticketwebvpn_xjtu_edu_cn"
@@ -267,6 +269,9 @@ actual class CasClient internal constructor(
 ) {
     internal fun forSite(isLanding: (CasUrl) -> Boolean) =
         CasClient(http, lifetime, cookies, isLanding, caller, isolatedOrigins, hooks)
+
+    internal fun guardedBy(access: ReminderAccess) =
+        withHooks(CasClientHooks(hooks.officialCookieName, hooks.isHttpLanding, hooks.isPdfDownload, access::checkActive))
 
     internal fun withHooks(newHooks: CasClientHooks) =
         CasClient(http, lifetime, cookies, landing, caller, isolatedOrigins, newHooks)
@@ -625,3 +630,11 @@ internal actual fun CasUrl.casHttpsHost(host: String): CasUrl = URLBuilder(this)
 
 internal actual fun CasUrl.casSetParameter(key: String, value: String): CasUrl =
     URLBuilder(this).apply { parameters[key] = value }.build()
+
+/** Ktor 端的快速考勤流水站点会话封装。 */
+actual abstract class IclassfaceSite internal constructor(
+    internal val call: suspend (CasRequest) -> CasResponse,
+)
+
+internal actual suspend fun IclassfaceSite.checkinCall(request: CasRequest): CasResponse =
+    call(request)

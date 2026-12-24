@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.update
 
+import com.xjtu.toolbox.community.authorize
 import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.util.booleanValue
 import com.xjtu.toolbox.util.isObject

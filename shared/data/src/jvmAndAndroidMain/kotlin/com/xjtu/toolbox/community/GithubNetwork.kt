@@ -5,6 +5,7 @@ package com.xjtu.toolbox.community
 import com.xjtu.toolbox.network.HttpClients
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -56,3 +57,30 @@ object OkHttpGithubTransport : GithubHttpTransport {
 /** 限流判定的 okhttp 形状重载。 */
 fun githubApiExceptionOf(response: okhttp3.Response): GithubApiException =
     githubApiExceptionOf(response.toGithubHttpResponse())
+
+actual typealias GithubAuthClient = OkHttpClient
+
+internal actual suspend fun GithubAuthClient.githubForm(
+    url: String, headers: Map<String, String>, form: Map<String, String>,
+): GithubHttpResponse {
+    val body = FormBody.Builder().apply { form.forEach { (key, value) -> add(key, value) } }.build()
+    val request = Request.Builder().url(url).apply {
+        headers.forEach { (key, value) -> header(key, value) }
+    }.post(body).build()
+    return newCall(request).execute().use { it.toGithubHttpResponse() }
+}
+
+internal actual val githubTransport: GithubHttpTransport get() = OkHttpGithubTransport
+
+// 旧版图片宿主仅存在于 JVM 安装环境。
+internal actual val clearLegacyGithubImages: ((String) -> Unit)? = { name ->
+    com.xjtu.toolbox.platform.secureKeyValueStore("community_images_${name.lowercase()}").clear()
+}
+
+internal actual val githubRestTransport: GithubRestTransport get() = OkHttpGithubTransport.rest
+
+/** 仅向 GitHub 官方接口域名附加当前会话令牌，重定向至其他域名时 OkHttp 会自动剥离 Authorization。 */
+fun SecureGithubSession.authorize(request: okhttp3.Request): okhttp3.Request {
+    val active = token()?.takeIf { request.url.isHttps && request.url.host == "api.github.com" } ?: return request
+    return request.newBuilder().header("Authorization", "Bearer $active").build()
+}

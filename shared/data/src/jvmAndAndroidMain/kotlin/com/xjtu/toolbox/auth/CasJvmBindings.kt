@@ -177,9 +177,9 @@ internal actual fun casClient(
     }
 }
 
-typealias IclassfaceSite = SiteSession
+actual typealias IclassfaceSite = SiteSession
 
-internal suspend fun IclassfaceSite.checkinCall(request: CasRequest): CasResponse =
+internal actual suspend fun IclassfaceSite.checkinCall(request: CasRequest): CasResponse =
     executeWithReAuth(request.toOkHttpRequest())
 
 typealias SsProfileSite = SiteSession

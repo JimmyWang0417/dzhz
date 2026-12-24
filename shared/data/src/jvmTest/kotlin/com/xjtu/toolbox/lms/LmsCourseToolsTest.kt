@@ -1,10 +1,40 @@
 package com.xjtu.toolbox.lms
 
-import java.io.IOException
 import kotlin.test.*
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 
 class LmsCourseToolsTest {
+    @Test fun toolsUseOnlyTheirReadPaths() = runBlocking {
+        val responses = linkedMapOf(
+            "api/air-credit/user/courses/ai-ability" to """{"7":["airSolver"]}""",
+            "api/air-agent/courses/7/persona" to """{"course_id":7,"name":"课程助手"}""",
+            "api/course/7/knowledge-nodes" to """[{"id":12,"course_id":7,"name":"导数"}]""",
+            "api/knowledge-node/12" to """{"id":12,"name":"导数"}""",
+            "api/courses/7/correction-books" to """[{"id":23,"notebook_id":34}]""",
+            "api/correction-books/23/subject" to """{"correction_book_id":23,"title":"例题"}""",
+            "api/notebooks/34" to """{"id":34,"title":"练习"}""",
+        )
+        val requests = mutableListOf<String>()
+        val tools = LmsCourseToolsApi { path ->
+            assertTrue(LmsPath.isReadPath("/$path"), path)
+            requests.add(path)
+            Json.parseToJsonElement(responses.getValue(path))
+        }
+
+        assertFailsWith<IllegalArgumentException> { tools.aiCapabilities(0) }
+        assertFailsWith<IllegalArgumentException> { tools.nodeDetail(-1) }
+        assertTrue(requests.isEmpty())
+        assertEquals(listOf("AI 答疑"), tools.aiCapabilities(7))
+        assertEquals("课程助手", tools.assistant(7))
+        assertEquals("导数", tools.nodeDetail(tools.nodes(7).single().id))
+        val correction = tools.corrections(7).single()
+        assertEquals("例题", tools.subject(correction.id))
+        assertEquals("练习", tools.notebook(assertNotNull(correction.notebookId)))
+        assertEquals(responses.keys.toList(), requests)
+        assertFalse(LmsPath.isReadPath("/api/air-agent/courses/7/chat"))
+    }
+
     @Test fun abilitiesAreScopedToSelectedCourse() {
         val data = Json.parseToJsonElement("""{"courses":[
             {"course_id":1,"abilities":{"airChatbot":true,"videoAiTopic":false}},
@@ -24,7 +54,7 @@ class LmsCourseToolsTest {
             """{"1":{"airSolver":0}}""", """{"1":[],"error":"invalid"}""",
             """{"course_id":1,"airChatbot":true}""", """{"03":["airSolver"]}""",
         )) {
-            assertFailsWith<IOException>(bad) { courseCapabilities(Json.parseToJsonElement(bad), 3) }
+            assertFailsWith<LmsCourseToolsResponseException>(bad) { courseCapabilities(Json.parseToJsonElement(bad), 3) }
         }
     }
 
@@ -35,20 +65,20 @@ class LmsCourseToolsTest {
         assertEquals(listOf(LmsToolEntry(1, "错题 1", 4), LmsToolEntry(3, "例题")), toolEntries(data, "correction_books", 1))
         val nodes = Json.parseToJsonElement("""[{"id":2,"name":"导数","course_id":1}]""")
         assertEquals("导数", toolEntries(nodes, "knowledge_nodes", 1).single().title)
-        assertFailsWith<IOException> { toolEntries(nodes, "knowledge_nodes", 2) }
+        assertFailsWith<LmsCourseToolsResponseException> { toolEntries(nodes, "knowledge_nodes", 2) }
     }
 
     @Test fun conflictingIdsAreRejected() {
         val data = Json.parseToJsonElement("""{"1":{"course_id":2,"airChatbot":true}}""")
-        assertFailsWith<IOException> { courseCapabilities(data, 1) }
+        assertFailsWith<LmsCourseToolsResponseException> { courseCapabilities(data, 1) }
         val node = Json.parseToJsonElement("""{"knowledge_node":{"id":2,"name":"另一节点"}}""")
-        assertFailsWith<IOException> { node.summary("knowledge_node", "id", 1, "name") }
+        assertFailsWith<LmsCourseToolsResponseException> { node.summary("knowledge_node", "id", 1, "name") }
     }
 
     @Test fun unknownFormatDoesNotLookEmpty() {
         val data = Json.parseToJsonElement("""{"error":"not available"}""")
-        assertFailsWith<IOException> { toolEntries(data, "knowledge_nodes", 1) }
-        assertFailsWith<IOException> { courseCapabilities(data, 1) }
-        assertFailsWith<IOException> { courseCapabilities(Json.parseToJsonElement("""{"1":{"airSolver":1}}"""), 1) }
+        assertFailsWith<LmsCourseToolsResponseException> { toolEntries(data, "knowledge_nodes", 1) }
+        assertFailsWith<LmsCourseToolsResponseException> { courseCapabilities(data, 1) }
+        assertFailsWith<LmsCourseToolsResponseException> { courseCapabilities(Json.parseToJsonElement("""{"1":{"airSolver":1}}"""), 1) }
     }
 }

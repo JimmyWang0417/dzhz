@@ -19,6 +19,11 @@ interface FeedbackSource {
         version: String? = null,
     )
 
+    /** 表单提交才携带可选的机型与系统信息；预览结果不写入来源或配置。 */
+    suspend fun submitForm(
+        ticket: String, category: String, form: FeedbackFormPayload, anonId: String,
+    ) = submit(ticket, category, form.content, "", anonId)
+
     /** 拉取这些工单号对应的回复，同一工单取最新一条。 */
     suspend fun replies(tickets: List<String>): Map<String, FeedbackReply>
 

@@ -1,8 +1,11 @@
 package com.xjtu.toolbox.bulletin
 
-import com.xjtu.toolbox.util.requireArr
 import com.xjtu.toolbox.util.isNumber
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.util.intValue
 import com.xjtu.toolbox.util.booleanValue
@@ -104,33 +107,44 @@ data class Bulletin(
 data class PollResult(val option: String, val votes: Int)
 
 /** 这条公告在消息收纳里的条目 id（首页、弹窗、收纳三处对账都靠它）。 */
-val Bulletin.inboxId: String get() = "bulletin:$id"
+val Bulletin.inboxId: String get() = bulletinInboxId(id)
+
+fun bulletinInboxId(id: String) = "bulletin:$id"
 
 object BulletinRules {
     private val beijing = CampusTimeZone
 
-    fun parsePayload(json: String): List<Bulletin> {
-        val trimmed = json.trim()
-        if (trimmed.isEmpty()) return emptyList()
-        val root = runCatching { AppJson.parseToJsonElement(trimmed) }.getOrNull() ?: return emptyList()
+    fun parsePayload(json: String): List<Bulletin> = parseFeedOrNull(json).orEmpty()
+
+    /** 撤回通知可能省略全部展示字段；非法行绝不能清空上一份可用公告。 */
+    fun withdrawnId(row: JsonElement): String? {
+        val obj = row as? JsonObject ?: return null
+        if ((obj["active"] as? JsonPrimitive)?.booleanOrNull != false) return null
+        return (obj["id"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    fun parseFeedOrNull(json: String): List<Bulletin>? {
+        val root = runCatching { AppJson.parseToJsonElement(json.trim()) }.getOrNull() ?: return null
         val array = when {
             root.isArray -> root.jsonArray
-            root.isObject && root.jsonObject.containsKey("bulletins") ->
-                root.jsonObject.requireArr("bulletins")
-            else -> return emptyList()
+            root.isObject -> root.jsonObject["bulletins"]?.takeIf { it.isArray }?.jsonArray ?: return null
+            else -> return null
         }
-        return array.mapNotNull { el ->
-            if (!el.isObject) return@mapNotNull null
+        return array.mapNotNull(::parseBulletinRow).takeIf { it.isNotEmpty() || array.all { row -> withdrawnId(row) != null } }
+    }
+
+    private fun parseBulletinRow(el: JsonElement): Bulletin? {
+            if (!el.isObject) return null
             val obj = el.jsonObject
             val id = obj.get("id")?.takeIf { it.isPrimitive }?.stringValue?.trim().orEmpty()
             val title = obj.get("title")?.takeIf { it.isPrimitive }?.stringValue?.trim().orEmpty()
-            if (id.isEmpty() || title.isEmpty()) return@mapNotNull null
+            if (id.isEmpty() || title.isEmpty()) return null
             val level = BulletinLevel.parse(obj.get("level")?.takeIf { it.isPrimitive }?.stringValue)
             val mustAck = when {
                 obj.containsKey("mustAck") && obj.get("mustAck").isPrimitive -> obj.get("mustAck").booleanValue
                 else -> level == BulletinLevel.CRITICAL
             }
-            Bulletin(
+            return Bulletin(
                 id = id,
                 level = level,
                 title = title,
@@ -161,7 +175,6 @@ object BulletinRules {
                 resultsAt = obj.get("resultsAt")?.takeIf { it.isPrimitive }?.stringValue?.trim()?.ifBlank { null },
                 discussionUrl = obj.get("discussionUrl")?.takeIf { it.isPrimitive }?.stringValue?.trim()?.ifBlank { null },
             )
-        }
     }
 
     fun isActive(

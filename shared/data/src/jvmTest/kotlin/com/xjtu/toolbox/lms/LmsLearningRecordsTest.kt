@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.auth.LmsSession
-import java.io.IOException
+import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 import kotlinx.serialization.json.Json
 
@@ -10,7 +9,7 @@ class LmsLearningRecordsTest {
     private fun json(text: String) = Json.parseToJsonElement(text)
 
     @Test fun recentCoursesKeepVisitOrderAndCourseIds() {
-        val courses = LmsApi(LmsSession()).parseRecentCourses(json("""
+        val courses = parseRecentCourses(json("""
             {"courses":[{"id":8,"course_id":6,"course_name":"物理"},
                 {"course":{"id":2,"name":"数学","course_code":"M2"}},{"id":6,"name":"物理"}]}
         """))
@@ -33,7 +32,7 @@ class LmsLearningRecordsTest {
             {"submission":{"score":0,"answer":"<p>我的答案</p>","correct_answer":"不展示"}}
         """))
         assertEquals(LmsQuizSubmission(score = 0.0, answer = "我的答案"), record)
-        assertFailsWith<IOException> { parseQuizSubmission(json("""{"correct_answer":"不展示"}""")) }
+        assertFailsWith<IllegalStateException> { parseQuizSubmission(json("""{"correct_answer":"不展示"}""")) }
     }
 
     @Test fun unplayedRangesAreSortedAndInvalidRangesSkipped() {
@@ -45,9 +44,32 @@ class LmsLearningRecordsTest {
     }
 
     @Test fun malformedRecordsNeverReportNoWorkRemaining() {
-        assertFailsWith<IOException> { parseUnplayedSegments(json("""{"error":"bad response"}""")) }
-        assertFailsWith<IOException> { parseUnplayedSegments(json("[[40,0]]")) }
-        assertFailsWith<IOException> { parseCoursewareQuizzes(json("""{"quizzes":[{"id":0}]}""")) }
-        assertFailsWith<IOException> { LmsApi(LmsSession()).parseRecentCourses(json("[{}]")) }
+        assertFailsWith<IllegalStateException> { parseUnplayedSegments(json("""{"error":"bad response"}""")) }
+        assertFailsWith<IllegalStateException> { parseUnplayedSegments(json("[[40,0]]")) }
+        assertFailsWith<IllegalStateException> { parseCoursewareQuizzes(json("""{"quizzes":[{"id":0}]}""")) }
+        assertFailsWith<IllegalStateException> { parseRecentCourses(json("[{}]")) }
+    }
+
+    @Test fun onlyFixedReadEndpointsAreRequested() = runTest {
+        val requests = mutableListOf<String>()
+        val api = LmsLearningRecordsApi {
+            requests += it
+            json(if (it.endsWith("/my-submission")) "null" else "[]")
+        }
+        assertTrue(api.recentCourses().isEmpty())
+        assertTrue(api.coursewareQuizzes(7, false).isEmpty())
+        assertTrue(api.coursewareQuizzes(7, true).isEmpty())
+        assertNull(api.quizSubmission(8, false))
+        assertNull(api.quizSubmission(8, true))
+        assertTrue(api.unplayedSegments(7).isEmpty())
+        assertFailsWith<IllegalArgumentException> { api.quizSubmission(0, true) }
+        assertEquals(listOf(
+            "api/user/recently-visited-courses",
+            "api/courseware-quiz/activity/7/quizzes",
+            "api/courseware-quiz/online-video/7/quizzes",
+            "api/courseware-quiz/quiz/8/my-submission",
+            "api/courseware-quiz/online-video/quiz/8/my-submission",
+            "api/online-videos/7/unplayed-segments",
+        ), requests)
     }
 }

@@ -11,7 +11,7 @@ import okhttp3.Response
 import java.io.IOException
 
 /** 思源学堂（2.0，`lms-new.xjtu.edu.cn`）的站点会话。 */
-class LmsSession : CasSiteSession(SITE_KEY, "思源学堂", mustUseWebVpn = false) {
+class LmsSession : CasSiteSession(SITE_KEY, "思源学堂", mustUseWebVpn = LoginType.LMS.followsNetworkByDefault) {
 
     override fun createLogin(client: OkHttpClient, visitorId: String?, cachedRsaKey: String?): XJTULogin =
         LmsLogin(session = client, visitorId = visitorId, cachedRsaKey = cachedRsaKey)

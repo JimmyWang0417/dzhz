@@ -8,6 +8,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -62,6 +63,18 @@ class GithubCommunityJvmTest {
         assertEquals(CommunityFakeUpstream.ACCESS_TOKEN, authorized.token.accessToken)
         assertEquals("bearer", authorized.token.tokenType)
         assertEquals(2, fake.community.tokenPolls.get())
+    }
+
+    @Test
+    fun `退出后用同一账号重新登录，之前拿到的取数对象接着能用`() {
+        val token = GithubDeviceAccessToken(CommunityFakeUpstream.ACCESS_TOKEN, "bearer", emptySet())
+        val before = session.repository
+        assertSame(before, session.repository, "社区页拿它当 remember 的键")
+        runBlocking { session.signIn(token) }.getOrThrow()
+        session.signOut()
+        assertTrue(runBlocking { before.viewerLogin() }.isFailure)
+        runBlocking { session.signIn(token) }.getOrThrow()
+        assertEquals(session.login.value, runBlocking { before.viewerLogin() }.getOrThrow())
     }
 
     @Test

@@ -16,7 +16,6 @@ data class Jiaocai1PenWidthRange(
     val defaultPercent: Int,
 )
 
-val JIAOCAI_STROKE_WIDTH_RANGE = 20f..300f
 
 internal fun Jiaocai1AnnotationKind.strokeWidthFraction(percent: Float?): Float {
     val base = if (this == Jiaocai1AnnotationKind.Highlighter) 0.023f else 0.0055f

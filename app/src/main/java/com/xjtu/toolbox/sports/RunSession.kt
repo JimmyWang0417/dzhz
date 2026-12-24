@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.sports
 
-import com.xjtu.toolbox.fitness.FitnessProtocol
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -9,54 +8,10 @@ import android.webkit.WebView
 import com.xjtu.toolbox.browser.GestureLockedWebView
 import com.xjtu.toolbox.platform.showBriefMessage
 
-// Read only two scalar fields. Never pass a location, URL, page text or account to native code.
-private val runPath = FitnessProtocol.H5_HOME_URL.removePrefix(SPORTS_RUN_WEB_ORIGIN).substringBefore("#")
-
-internal fun isRunPage(url: String): Boolean = isSportsRunWebOrigin(url) &&
-    android.net.Uri.parse(url).encodedPath == runPath &&
-    url.substringAfter('#', "").substringBefore('?') == "/pages/run/runing"
-
-private val readRunState = """
-    (() => {
-      try {
-        if (location.origin !== "$SPORTS_RUN_WEB_ORIGIN" ||
-            location.pathname !== "$runPath" ||
-            location.hash.split('?')[0] !== '#/pages/run/runing') return null;
-        const pages = getCurrentPages(), vm = pages[pages.length - 1].${'$'}vm;
-        const started = vm.isStart, elapsed = vm.runTime;
-        if (typeof started !== 'boolean' || !Number.isSafeInteger(elapsed) || elapsed < 0) return null;
-        return [started, elapsed];
-      } catch (_) { return null; }
-    })()
-""".trimIndent()
-
-private val observation = Regex("""\[(true|false),(0|[1-9][0-9]*)\]""")
-
-internal fun parseRunObservation(raw: String?): Pair<Boolean, Long>? {
-    if (raw == null || raw.length > 32) return null
-    val match = observation.matchEntire(raw) ?: return null
-    val elapsed = match.groupValues[2].toLongOrNull() ?: return null
-    return (match.groupValues[1] == "true") to elapsed
-}
-
 internal fun bindRunSession(current: () -> Boolean): (WebView) -> (() -> Unit) = { view ->
     val session = RunSession(view as GestureLockedWebView, current)
     session.start()
     session::close
-}
-
-/** Keep a single reminder only while the same run page remains open. */
-internal class RunInterruptionNotice {
-    private var pending = false
-
-    fun stopped() { pending = true }
-
-    fun poll(onRunPage: Boolean, visible: Boolean): Boolean {
-        if (!onRunPage) pending = false
-        if (!pending || !visible) return false
-        pending = false
-        return true
-    }
 }
 
 /** A route match permits observation, never starts a service. */

@@ -24,6 +24,9 @@ class AgentStreamResult(
 
 /** 「把一次 chat/completions 请求发出去、按 SSE 增量收回来」这一格缝。 */
 interface AgentTransport {
+    /** 仅可见客户端禁止在后台自动重发合成的续写请求。 */
+    val allowAutomaticContinuation: Boolean get() = true
+
 
     suspend fun stream(
         config: AgentConfig,

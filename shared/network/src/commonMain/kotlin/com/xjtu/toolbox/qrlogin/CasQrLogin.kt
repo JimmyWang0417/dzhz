@@ -26,7 +26,7 @@ import kotlinx.serialization.json.*
  * 第 1 步必须在识别到码时立刻发，不能等到用户点确认——否则电脑一直停在「请扫码」。
  */
 object CasQrLogin {
-    internal const val ORIGIN = "https://login.xjtu.edu.cn"
+    const val ORIGIN = "https://login.xjtu.edu.cn"
     private const val BASE = "$ORIGIN/cas/qr"
     private const val USER_AGENT = APP_UA + SUPERAPP_UA_SUFFIX
     private const val SCAN_CLIENT = "com.supwisdom.xjtu"
@@ -35,7 +35,7 @@ object CasQrLogin {
     private const val CLIENT_HEADER = "x-requested-with"
     private const val AGENT_HEADER = "User-Agent"
 
-    internal fun isClientHeader(name: String, value: String) =
+    fun isClientHeader(name: String, value: String) =
         name.equals(AGENT_HEADER, true) && value == USER_AGENT ||
             name.equals(CLIENT_HEADER, true) && (value == SCAN_CLIENT || value == CONFIRM_CLIENT)
 
@@ -44,7 +44,7 @@ object CasQrLogin {
     private fun confirmUrl(ticket: String) = "$BASE/auth/$ticket"
 
     /** 是不是这里生成的请求地址（连 locale 一起比）。只有确认那一步是 POST。 */
-    internal fun acceptsRequest(url: String, post: Boolean): Boolean {
+    fun acceptsRequest(url: String, post: Boolean): Boolean {
         if (!url.startsWith("$BASE/")) return false
         val ticket = url.substringBefore('?').substringAfterLast('/')
         if (parseTicket(scanUrl(ticket)) != ticket) return false

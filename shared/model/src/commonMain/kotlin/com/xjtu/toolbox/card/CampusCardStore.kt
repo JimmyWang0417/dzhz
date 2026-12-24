@@ -24,3 +24,7 @@ interface CampusCardStore {
         accountId: String? = AccountContext.activeAccountId,
     )
 }
+
+/** 旧区间只更新余额，不用旧交易覆盖首页和下次进屏所读的近期流水。 */
+fun coversCurrentCardPeriod(to: LocalDate, today: LocalDate = com.xjtu.toolbox.util.todayOnCampus()) =
+    to >= today
