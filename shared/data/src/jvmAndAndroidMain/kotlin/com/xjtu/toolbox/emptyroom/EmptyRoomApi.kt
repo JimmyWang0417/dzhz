@@ -240,18 +240,6 @@ class EmptyRoomApi(store: EmptyRoomStore? = null) {
 
 
 /**
- * 教务系统返回的原始空闲教室数据。
- */
-data class DirectRoomRow(
-    val name: String,
-    val buildingName: String,
-    val type: String?,
-    val capacity: Int,
-    val examCapacity: Int,
-    val campusName: String
-)
-
-/**
  * 不依赖 CDN 的空闲教室直连查询。
  *
  * 使用教务系统 jwxt.xjtu.edu.cn 的真实接口。

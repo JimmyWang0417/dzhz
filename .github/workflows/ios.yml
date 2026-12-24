@@ -62,7 +62,8 @@ jobs:
 
       # 先单独编 klib：缺 actual、iOS API 调错这类错误在这里报，比从 Xcode 脚本里报好读
       - name: Kotlin 编译（iosArm64 / iosSimulatorArm64）
-        run: ./gradlew :ios:compileKotlinIosArm64 :ios:compileKotlinIosSimulatorArm64 --continue --stacktrace
+        # :ios 还没依赖 :shared:data，要单独点名，否则它的 iOS 部分编不过也看不出来
+        run: ./gradlew :ios:compileKotlinIosArm64 :ios:compileKotlinIosSimulatorArm64 :shared:data:compileKotlinIosArm64 :shared:data:compileKotlinIosSimulatorArm64 --continue --stacktrace
 
       - name: 生成 Xcode 工程
         working-directory: iosApp

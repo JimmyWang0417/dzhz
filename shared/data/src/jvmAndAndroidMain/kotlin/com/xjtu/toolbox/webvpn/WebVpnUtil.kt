@@ -1,10 +1,9 @@
 package com.xjtu.toolbox.webvpn
 
+import com.xjtu.toolbox.auth.webVpnAesCfb128
 import okhttp3.Interceptor
 import okhttp3.Response
 import java.net.URI
-import javax.crypto.Cipher
-import javax.crypto.spec.SecretKeySpec
 
 /**
  * WebVPN URL 加密工具
@@ -24,41 +23,11 @@ object WebVpnUtil : WebVpnCodec {
 
     /** 网关自身的 origin。WEBVPN 模式下所有请求在网关看来都来自这里。 */
     const val GATEWAY_ORIGIN = WebVpnUrl.GATEWAY_ORIGIN
-    private val codec = CampusWebVpnCodec { _, input, decrypt ->
-        if (decrypt) cfb128Decrypt(input) else cfb128Encrypt(input)
+    private val codec = CampusWebVpnCodec { key, input, decrypt ->
+        webVpnAesCfb128(key, input, decrypt)
     }
-    private val KEY = CampusWebVpnCodec.protocolKey()
-    private val IV = KEY.copyOf()
 
     const val WEBVPN_LOGIN_URL = WebVpnUrl.LOGIN_URL
-
-    /**
-     * AES-128-CFB 加密（segment_size=128）
-     * 手动实现以兼容所有 Android 设备（部分设备不支持 AES/CFB/NoPadding）
-     */
-    private fun cfb128Encrypt(plaintext: ByteArray): ByteArray {
-        val ecb = Cipher.getInstance("AES/ECB/NoPadding")
-        ecb.init(Cipher.ENCRYPT_MODE, SecretKeySpec(KEY, "AES"))
-
-        val result = ByteArray(plaintext.size)
-        var feedback = IV.copyOf()
-        var offset = 0
-
-        while (offset < plaintext.size) {
-            val encrypted = ecb.doFinal(feedback)
-            val blockLen = minOf(16, plaintext.size - offset)
-            for (j in 0 until blockLen) {
-                result[offset + j] = (plaintext[offset + j].toInt() xor encrypted[j].toInt()).toByte()
-            }
-            // 下一轮使用密文作为反馈
-            if (offset + 16 <= result.size) {
-                feedback = result.copyOfRange(offset, offset + 16)
-            }
-            offset += 16
-        }
-
-        return result
-    }
 
     fun getVpnUrl(url: String): String = codec.toVpnUrl(url)
 
@@ -114,32 +83,6 @@ object WebVpnUtil : WebVpnCodec {
                 !original.contains("login.xjtu.edu.cn", ignoreCase = true)
         }
         return false
-    }
-
-    /**
-     * AES-128-CFB 解密（与加密对称）
-     */
-    private fun cfb128Decrypt(ciphertext: ByteArray): ByteArray {
-        val ecb = Cipher.getInstance("AES/ECB/NoPadding")
-        ecb.init(Cipher.ENCRYPT_MODE, SecretKeySpec(KEY, "AES")) // 注意：CFB 解密也用 ENCRYPT
-
-        val result = ByteArray(ciphertext.size)
-        var feedback = IV.copyOf()
-        var offset = 0
-
-        while (offset < ciphertext.size) {
-            val encrypted = ecb.doFinal(feedback)
-            val blockLen = minOf(16, ciphertext.size - offset)
-            for (j in 0 until blockLen) {
-                result[offset + j] = (ciphertext[offset + j].toInt() xor encrypted[j].toInt()).toByte()
-            }
-            // 下一轮使用密文（而不是明文）作为反馈
-            if (offset + 16 <= ciphertext.size) {
-                feedback = ciphertext.copyOfRange(offset, offset + 16)
-            }
-            offset += 16
-        }
-        return result
     }
 
     fun getOriginalUrl(vpnUrl: String): String? =

@@ -905,7 +905,7 @@ open class XJTULogin(
         @JvmStatic
         fun casPath(url: CasUrl): String? {
             val plain = casPlainUrl(url)
-            return plain.encodedPath.takeIf { plain.host == CAS_HOST }
+            return plain.casEncodedPath.takeIf { plain.host == CAS_HOST }
         }
 
         const val JWXT_URL = "${JwxtSite.BASE}/sys/homeapp/index.do"

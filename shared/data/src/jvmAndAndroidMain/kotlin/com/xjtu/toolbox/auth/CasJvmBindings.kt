@@ -13,15 +13,15 @@ import java.net.CookieManager
 import java.net.CookiePolicy
 
 // JVM 与 Android 保留既有 OkHttp 接口和拦截器；仅 Native 端替换底层 IO。
-typealias CasClient = OkHttpClient
-typealias CasAuthRequest = Request
-typealias CasCookieJar = CookieJar
-typealias CasResponse = Response
-typealias CasUrl = HttpUrl
-internal typealias CasLock = java.util.concurrent.locks.ReentrantLock
+actual typealias CasClient = OkHttpClient
+actual typealias CasAuthRequest = Request
+actual typealias CasCookieJar = CookieJar
+actual typealias CasResponse = Response
+actual typealias CasUrl = HttpUrl
+internal actual typealias CasLock = java.util.concurrent.locks.ReentrantLock
 
-internal fun CasLock.lock(@Suppress("UNUSED_PARAMETER") client: CasClient?) = lock()
-internal fun casPause(millis: Long, @Suppress("UNUSED_PARAMETER") client: CasClient?) {
+internal actual fun CasLock.lock(@Suppress("UNUSED_PARAMETER") client: CasClient?) = lock()
+internal actual fun casPause(millis: Long, @Suppress("UNUSED_PARAMETER") client: CasClient?) {
     try {
         Thread.sleep(millis)
     } catch (e: InterruptedException) {
@@ -30,35 +30,37 @@ internal fun casPause(millis: Long, @Suppress("UNUSED_PARAMETER") client: CasCli
     }
 }
 
-internal fun casArchitecture(): String = System.getProperty("os.arch").orEmpty()
-internal fun casUrlEncoded(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")
-internal fun casService(url: String): String = java.net.URLDecoder.decode(
+internal actual fun casArchitecture(): String = System.getProperty("os.arch").orEmpty()
+internal actual fun casUrlEncoded(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")
+internal actual fun casService(url: String): String = java.net.URLDecoder.decode(
     java.net.URI(url).query?.split("&")?.find { it.startsWith("service=") }?.substringAfter("service=") ?: "", "UTF-8"
 )
-internal fun casUrlOrNull(url: String): CasUrl? = url.toHttpUrlOrNull()
-internal fun casPlainUrl(url: CasUrl): CasUrl =
+internal actual fun casUrlOrNull(url: String): CasUrl? = url.toHttpUrlOrNull()
+internal actual fun casPlainUrl(url: CasUrl): CasUrl =
     com.xjtu.toolbox.webvpn.WebVpnUtil.getOriginalUrl(url.toString())?.toHttpUrlOrNull() ?: url
-internal fun casAtSite(url: String, host: String) = com.xjtu.toolbox.webvpn.WebVpnUtil.isAtTargetSite(url, host)
-internal val CasResponse.casUrl: CasUrl get() = request.url
-internal fun CasResponse.casResponseUrl(): CasUrl = casUrl
-internal fun CasResponse.casText(): String = body.string()
-internal fun CasResponse.casHeader(name: String): String? = header(name)
-internal fun CasResponse.casHeaders(name: String): List<String> = headers.values(name)
-internal fun CasResponse.casBytes(): ByteArray = body.bytes()
+internal actual fun casAtSite(url: String, host: String): Boolean =
+    com.xjtu.toolbox.webvpn.WebVpnUtil.isAtTargetSite(url, host)
+internal actual val CasUrl.isHttps: Boolean get() = scheme == "https"
+internal actual val CasResponse.casUrl: CasUrl get() = request.url
+internal actual fun CasResponse.casResponseUrl(): CasUrl = casUrl
+internal actual fun CasResponse.casText(): String = body.string()
+internal actual fun CasResponse.casHeader(name: String): String? = header(name)
+internal actual fun CasResponse.casHeaders(name: String): List<String> = headers.values(name)
+internal actual fun CasResponse.casBytes(): ByteArray = body.bytes()
+internal actual fun CasResponse.casClose() = close()
 
-internal fun CasClient.casCookieValue(url: String, name: String): String? =
+internal actual fun CasClient.casCookieValue(url: String, name: String): String? =
     (cookieJar as? com.xjtu.toolbox.network.PersistentCookieJar)?.findCookieByName(name)?.value
         ?: cookieJar.loadForRequest(checkNotNull(casUrlOrNull(url))).find { it.name == name }?.value
-internal inline fun <T> CasResponse.casUse(block: (CasResponse) -> T): T = use(block)
-internal val CasUrl.casEncodedPath: String get() = encodedPath
-internal fun CasUrl.casParameter(key: String): String? = queryParameter(key)
-internal fun CasUrl.casLastParameter(key: String): String? = queryParameterValues(key).lastOrNull()
+internal actual val CasUrl.casEncodedPath: String get() = encodedPath
+internal actual fun CasUrl.casParameter(key: String): String? = queryParameter(key)
+internal actual fun CasUrl.casLastParameter(key: String): String? = queryParameterValues(key).lastOrNull()
 
-internal fun CasClient.casCall(request: CasRequest): CasResponse = casCall(request.toOkHttpRequest())
-internal fun CasClient.casCall(request: CasAuthRequest): CasResponse = newCall(request).execute()
+internal actual fun CasClient.casCall(request: CasRequest): CasResponse = casCall(request.toOkHttpRequest())
+internal actual fun CasClient.casCall(request: CasAuthRequest): CasResponse = newCall(request).execute()
 
 @Suppress("UNUSED_PARAMETER")
-internal fun casAuthRequest(request: CasRequest, host: String): CasAuthRequest = request.toOkHttpRequest()
+internal actual fun casAuthRequest(request: CasRequest, host: String): CasAuthRequest = request.toOkHttpRequest()
 
 /** 已知查询保留原有续登。提交只执行一次，禁用连接重试、自动跳转和鉴权重放。 */
 internal suspend fun SiteSession.executeBusinessRequest(
@@ -101,7 +103,7 @@ private class OneShotBody(private val body: RequestBody) : RequestBody() {
     override fun isOneShot() = true
 }
 
-internal fun CasClient.casSaveSessionCookie(baseUrl: String, value: String) {
+internal actual fun CasClient.casSaveSessionCookie(baseUrl: String, value: String) {
     val url = checkNotNull(casUrlOrNull(baseUrl))
     val cookie = Cookie.Builder().hostOnlyDomain(url.host).path("/").name("session")
         .value(value).secure().httpOnly().build()
@@ -110,7 +112,7 @@ internal fun CasClient.casSaveSessionCookie(baseUrl: String, value: String) {
 
 private class LandingReached(val url: HttpUrl) : java.net.ProtocolException("login landing reached")
 
-internal fun casClient(
+internal actual fun casClient(
     existingClient: CasClient?,
     cookieJar: CasCookieJar?,
     requireHttpsCredentials: Boolean,
@@ -188,16 +190,16 @@ internal suspend fun SsProfileSite.profileCall(request: CasRequest): CasResponse
     return transport.casCall(request)
 }
 
-internal fun CasResponse.casLandingUrls(): Sequence<CasUrl> =
+internal actual fun CasResponse.casLandingUrls(): Sequence<CasUrl> =
     generateSequence(this) { it.priorResponse }.flatMap {
         listOfNotNull(it.request.url, it.header("Location")?.let(::casUrlOrNull))
     }
 
-internal fun CasResponse.casRoute(): List<CasUrl> =
+internal actual fun CasResponse.casRoute(): List<CasUrl> =
     generateSequence(this) { it.priorResponse }.map { it.request.url }.toList().reversed()
 private fun String.redactTicket(): String = replace(Regex("""(ticket=)[^&#\s]+"""), "$1…")
 
-internal fun CasResponse.logErrorChain(tag: String, loginUrl: String) {
+internal actual fun CasResponse.logErrorChain(tag: String, loginUrl: String) {
     val chain = generateSequence(this) { it.priorResponse }.toList().reversed()
     com.xjtu.toolbox.platform.Log.w(tag, "init: HTTP $code for loginUrl=$loginUrl")
     chain.forEachIndexed { i, r ->
@@ -215,9 +217,9 @@ internal fun CasResponse.logErrorChain(tag: String, loginUrl: String) {
         }
     }
 }
-internal fun CasUrl.casResolve(location: String) = resolve(location)
-internal fun CasUrl.casHttpsHost(host: String) = newBuilder().scheme("https").host(host).port(443).build()
-internal fun CasUrl.casSetParameter(key: String, value: String) = newBuilder().setQueryParameter(key, value).build()
-internal fun CasClient.casSingleHop(request: CasRequest): CasResponse =
+internal actual fun CasUrl.casResolve(location: String): CasUrl? = resolve(location)
+internal actual fun CasUrl.casHttpsHost(host: String): CasUrl = newBuilder().scheme("https").host(host).port(443).build()
+internal actual fun CasUrl.casSetParameter(key: String, value: String): CasUrl = newBuilder().setQueryParameter(key, value).build()
+internal actual fun CasClient.casSingleHop(request: CasRequest): CasResponse =
     newBuilder().followRedirects(false).followSslRedirects(false).build()
         .newCall(request.toOkHttpRequest(oneShot = request.json != null)).execute()
