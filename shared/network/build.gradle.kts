@@ -25,5 +25,10 @@ kotlin {
         wasmJsMain.dependencies {
             implementation(libs.ktor.client.js)
         }
+        // 关掉 iOS 开关（toolbox.ios=false）时没有 iosMain 源集，不能用类型安全访问器；
+        // iosMain 由默认层级模板稍后才建，此刻 findByName 拿到的是 null，所以按名字惰性匹配
+        matching { it.name == "iosMain" }.configureEach {
+            dependencies { implementation(libs.ktor.client.darwin) }
+        }
     }
 }

@@ -22,6 +22,18 @@ kotlin {
         jvmMain.get().dependsOn(skikoMain)
         wasmJsMain.get().dependsOn(skikoMain)
 
+        // iOS 的 Compose 同样跑在 Skia 上，直接复用 skikoMain。
+        // 本文件手写了 dependsOn，默认层级模板不再自动套用，所以 iosMain 要显式建，
+        // 并让两个 iOS 目标的源集挂上去，再由 iosMain 依赖 skikoMain。
+        // 开关同 build-logic 的 `iosEnabled`（`-Ptoolbox.ios=false` 时约定插件没声明 iOS 目标，这里也不建）。
+        if ((findProperty("toolbox.ios") as? String)?.trim()?.lowercase() != "false") {
+            val iosMain = create("iosMain") {
+                dependsOn(skikoMain)
+            }
+            getByName("iosArm64Main").dependsOn(iosMain)
+            getByName("iosSimulatorArm64Main").dependsOn(iosMain)
+        }
+
         commonMain.dependencies {
             api(libs.jb.compose.ui)
             api(libs.compose.ui.graphics)
