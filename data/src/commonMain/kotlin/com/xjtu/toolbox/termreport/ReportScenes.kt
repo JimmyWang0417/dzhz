@@ -163,35 +163,5 @@ internal object ReportScene {
     private fun Double.f() = String.format(java.util.Locale.ROOT, "%.1f", this)
 
     /** 插画的样式：大小随屏高收一收；动画都只写起点（见上面的说明）。 */
-    const val CSS = """
-.yr-scene{display:block;width:100%;max-width:340px;height:auto;margin:0 auto 14px;border-radius:20px;overflow:hidden;box-shadow:0 10px 28px rgba(80,60,30,.12)}
-@media (max-height:760px){.yr-scene{max-width:280px;margin-bottom:10px}}
-@media (max-height:660px){.yr-scene{max-width:220px;margin-bottom:6px}}
-.yr-scene *{transform-box:fill-box;transform-origin:center}
-.yr-scene .sc-steam,.yr-scene .sc-ln{stroke-dasharray:100;stroke-dashoffset:0}
-section.on .yr-scene .sc-cap{animation:sc-cap 1.8s cubic-bezier(.18,.9,.32,1) calc(.35s + var(--i,0) * .12s) both}
-@keyframes sc-cap{from{transform:translate(var(--fx,0px),90px) rotate(var(--fr,0deg));opacity:0}}
-section.on .yr-scene .sc-cf{animation:sc-pop .55s cubic-bezier(.2,1.6,.4,1) calc(1.4s + var(--i,0) * .07s) both}
-@keyframes sc-pop{from{transform:scale(0);opacity:0}}
-section.on .yr-scene .sc-rise{animation:sc-rise 2.6s cubic-bezier(.2,.8,.3,1) .2s both}
-@keyframes sc-rise{from{transform:translateY(var(--dy,18px));opacity:.25}}
-section.on .yr-scene .sc-walk{animation:sc-walk 2s cubic-bezier(.2,.8,.3,1) .4s both}
-@keyframes sc-walk{from{transform:translateY(26px) scale(1.3);opacity:0}}
-section.on .yr-scene .sc-lit{animation:sc-lit 1.5s ease 1s both}
-@keyframes sc-lit{0%{opacity:.05}35%{opacity:.6}50%{opacity:.2}100%{opacity:1}}
-section.on .yr-scene .sc-tw{animation:sc-fade 1.4s ease calc(var(--i,0) * .16s) both}
-@keyframes sc-fade{from{opacity:0}}
-section.on .yr-scene .sc-steam{animation:sc-draw 1.8s ease calc(.7s + var(--i,0) * .35s) both}
-@keyframes sc-draw{from{stroke-dashoffset:100;opacity:0}}
-section.on .yr-scene .sc-fw{animation:sc-burst 1s cubic-bezier(.2,1.2,.4,1) calc(.6s + var(--i,0) * .5s) both}
-@keyframes sc-burst{from{transform:scale(.1);opacity:0}}
-section.on .yr-scene .sc-train{animation:sc-train 2.8s cubic-bezier(.3,.7,.3,1) .3s both}
-@keyframes sc-train{from{transform:translateX(-110px)}}
-section.on .yr-scene .sc-fp{animation:sc-fade .4s ease calc(.5s + var(--i,0) * .16s) both}
-section.on .yr-scene .sc-sheet{animation:sc-sheet 1.5s cubic-bezier(.2,.9,.3,1) .5s both}
-@keyframes sc-sheet{from{transform:translateY(56px)}}
-section.on .yr-scene .sc-ln{animation:sc-draw .7s ease calc(1.6s + var(--i,0) * .2s) both}
-section.on .yr-scene .sc-bird{animation:sc-bird 3s ease-out .5s both}
-@keyframes sc-bird{from{transform:translate(-30px,10px);opacity:0}}
-"""
+    val CSS by lazy { reportAsset("scenes.css") }
 }

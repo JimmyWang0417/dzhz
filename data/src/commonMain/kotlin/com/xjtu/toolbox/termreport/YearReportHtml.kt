@@ -654,21 +654,7 @@ private fun YearReport.letterSlide(): String? {
 }
 
 /** 那一刻几页的样式。 */
-private const val MOMENT_CSS = """
-.yr-trip,.yr-stay{list-style:none;margin:10px 0 4px;padding:0}
-.yr-trip li,.yr-stay li{padding:10px 0;border-bottom:1px dashed rgba(43,38,34,.12);opacity:0;transform:translateY(10px)}
-section.on .yr-trip li,section.on .yr-stay li{transition:opacity .5s ease calc(.4s + var(--i,0) * .2s),transform .5s ease calc(.4s + var(--i,0) * .2s);opacity:1;transform:none}
-.yr-trip b{font-size:20px;font-weight:900;color:var(--a);font-variant-numeric:tabular-nums;letter-spacing:-.02em;margin-right:10px}
-.yr-trip span{font-size:12px;color:rgba(43,38,34,.55)}
-.yr-stay b{font-size:13px;font-weight:700;color:var(--a);letter-spacing:.04em}
-.yr-trip p,.yr-stay p{margin:4px 0 0;font-size:16.5px;font-weight:600;line-height:1.5;color:#2B2622}
-.yr-letter{margin:2px 0 0;padding:14px 18px 10px;border-radius:16px;background:#FFFDF8 repeating-linear-gradient(180deg,transparent 0 33px,rgba(43,38,34,.07) 33px 34px);border:1px solid rgba(43,38,34,.08);box-shadow:0 2px 0 rgba(43,38,34,.04)}
-.yr-letter p{margin:0;font-family:"Kaiti SC","STKaiti","KaiTi","楷体","Noto Serif CJK SC","Source Han Serif SC","Songti SC",serif;font-size:17px;line-height:34px;color:#2B2622;opacity:0;transform:translateY(6px)}
-section.on .yr-letter p{transition:opacity .7s ease calc(2s + var(--i,0) * .5s),transform .7s ease calc(2s + var(--i,0) * .5s);opacity:1;transform:none}
-.yr-letter .yr-sign{text-align:right;color:var(--a)}
-@media (max-height:720px){.yr-letter p{font-size:15.5px;line-height:30px}.yr-letter{background-image:repeating-linear-gradient(180deg,transparent 0 29px,rgba(43,38,34,.07) 29px 30px)}}
-@media (prefers-reduced-motion:reduce){.yr-trip li,.yr-stay li,.yr-letter p{opacity:1!important;transform:none!important}}
-"""
+private val MOMENT_CSS by lazy { reportAsset("year-moments.css") }
 
 /** SVG 坐标：一位小数、固定用「.」作小数点（跟系统语言区域走会变成「12,5」，整张图就坏了）。 */
 private fun Double.c1(): String = String.format(java.util.Locale.ROOT, "%.1f", this)
@@ -773,122 +759,7 @@ private fun YearReport.posterSlide(logo: String?): String {
 }
 
 /** 纸质年历主题：盖在学期总结那套深色样式上面。 */
-private const val PAPER_CSS = """
-body.paper .tocbtn{background:rgba(255,253,248,.85);color:#2B2622;border-color:rgba(43,38,34,.15)}
-body.paper,body.paper main{background:#F6F0E4;color:#2B2622}
-body.paper .bg::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(180deg,transparent 0 31px,rgba(43,38,34,.035) 31px 32px)}
-body.paper .glow{opacity:.2}
-body.paper .kicker{background:rgba(43,38,34,.06);border-color:rgba(43,38,34,.1);color:#4A423B}
-body.paper .big{color:#2B2622}
-body.paper .body{color:rgba(43,38,34,.86)}
-body.paper .small{color:rgba(43,38,34,.58)}
-body.paper .quote{color:#2B2622}
-body.paper .tile{background:#FFFDF8;border-color:rgba(43,38,34,.08);box-shadow:0 2px 0 rgba(43,38,34,.04)}
-body.paper .tile .l{color:rgba(43,38,34,.55)}body.paper .tile .v{color:#2B2622}
-body.paper .note{color:rgba(43,38,34,.82)}
-body.paper .sec{color:var(--a)}
-body.paper .hbar .row{color:rgba(43,38,34,.85)}body.paper .hbar .track{background:rgba(43,38,34,.08)}
-body.paper .vbars{background:#FFFDF8;border-color:rgba(43,38,34,.08)}
-body.paper .vbars .val{color:rgba(43,38,34,.7)}
-body.paper .chev svg{stroke:#2B2622}
-body.paper .pbar{background:rgba(43,38,34,.08)}
-body.paper .pbar b{background:linear-gradient(90deg,#D9534F,#D9A21B,#2F9E6E,#2F80C8,#7D52C2,#47546A)}
-body.paper .drawer .dpanel{background:#FFFBF2;border-color:rgba(43,38,34,.12);color:#2B2622}
-body.paper .ditem{background:rgba(43,38,34,.04);border-color:rgba(43,38,34,.08);color:#2B2622}
-body.paper .dhead button{background:rgba(43,38,34,.08);color:#2B2622}
-body.paper.private .sens{background:rgba(43,38,34,.14)}
-body.paper #intro{background:radial-gradient(circle at 50% 46%,#FFFAF0,#EFE3CC 72%);color:#2B2622}
-body.paper .in-t{color:rgba(43,38,34,.7)}
-body.paper .in-dots i{background:#D9A21B;box-shadow:0 0 8px #D9A21B}
-body.paper .in-n{text-shadow:none;color:#2B2622}body.paper .in-n em{color:#D9534F}
-body.paper .in-s{color:rgba(43,38,34,.75)}body.paper .in-skip{color:rgba(43,38,34,.4)}
-/* 封面：纸质年历手账扉页卡片，衬线大年份逐字落下，12 个月刻度色标依次亮起 */
-.yr-book{width:100%;box-sizing:border-box;background:#FFFDF8;border:1px solid rgba(43,38,34,.13);border-radius:18px;padding:26px 22px 24px;box-shadow:inset 8px 0 0 rgba(43,38,34,.025),0 14px 36px rgba(43,38,34,.07),0 2px 0 rgba(43,38,34,.05)}
-.yr-bhead{display:flex;align-items:center;justify-content:space-between;padding-bottom:16px;border-bottom:1px solid rgba(43,38,34,.09)}
-.yr-bhead span{font-size:12px;letter-spacing:.14em;color:rgba(43,38,34,.58);font-weight:600}
-.yr-bhead b{font-size:11px;font-weight:700;letter-spacing:.14em;color:#C84B31;border:1px solid rgba(200,75,49,.55);border-radius:4px;padding:2px 6px 2px 7px;line-height:1.2}
-.yr-cover{margin:24px 0 20px}
-.yr-year{font-family:"Songti SC","Noto Serif CJK SC","Source Han Serif SC",Georgia,serif;font-size:clamp(76px,25vw,122px);font-weight:800;line-height:.92;letter-spacing:-.03em;color:#231E1A;display:flex;justify-content:center}
-.yr-year span{display:inline-block;opacity:0;transform:translateY(-28px)}
-section.on .yr-year span{transition:opacity .55s ease calc(var(--i) * .1s),transform .7s cubic-bezier(.2,1.3,.4,1) calc(var(--i) * .1s);opacity:1;transform:none}
-.yr-months{display:grid;grid-template-columns:repeat(12,1fr);gap:5px;margin:24px 0 0}
-.yr-months span{display:flex;flex-direction:column;align-items:center;gap:5px;opacity:0;transform:translateY(6px)}
-section.on .yr-months span{transition:opacity .35s ease calc(.45s + var(--i) * .045s),transform .4s ease calc(.45s + var(--i) * .045s);opacity:1;transform:none}
-.yr-months i{display:block;width:100%;height:6px;border-radius:3px;background:var(--c)}
-.yr-months span.off i{background:transparent;border:1px dashed rgba(43,38,34,.24);box-sizing:border-box}
-.yr-months em{font-style:normal;font-size:10px;color:rgba(43,38,34,.45);font-variant-numeric:tabular-nums}
-.yr-bmeta{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px dashed rgba(43,38,34,.14);border-bottom:1px dashed rgba(43,38,34,.14);font-size:12px;color:rgba(43,38,34,.58);font-variant-numeric:tabular-nums}
-.yr-epigraph{margin:18px 0 0;padding-left:12px;border-left:2px solid rgba(200,75,49,.45);font-size:17px;line-height:1.65;color:#3A312A;opacity:0;transform:translateY(8px)}
-section.on .yr-epigraph{transition:opacity .65s ease .95s,transform .65s ease .95s;opacity:1;transform:none}
-/* 花销曲线 */
-.yr-curve{width:100%;margin:12px 0 6px;overflow:visible;background:#FFFDF8;border:1px solid rgba(43,38,34,.08);border-radius:16px;padding:8px 4px 0;box-sizing:border-box}
-.yr-curve .ln{fill:none;stroke:#2B2622;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;transition:stroke-dashoffset 1.6s ease .2s}
-section.on .yr-curve .ln{stroke-dashoffset:0}
-.yr-curve .pt{fill:var(--c);stroke:#FFFDF8;stroke-width:2;opacity:0;transition:opacity .3s ease}
-section.on .yr-curve .pt{opacity:1}
-.yr-curve text{fill:rgba(43,38,34,.5);font-size:10px;text-anchor:middle}
-.yr-curve .pk{fill:#2B2622;font-weight:800;font-size:11px}
-/* 这一年，交大和你：左边日期，右边事件 + 你那天 */
-.yr-ev{list-style:none;margin:8px 0 0;padding:0}
-.yr-ev li{display:flex;gap:14px;padding:10px 0;border-bottom:1px dashed rgba(43,38,34,.12);opacity:0;transform:translateY(10px)}
-section.on .yr-ev li{transition:opacity .45s ease calc(var(--i) * .12s),transform .45s ease calc(var(--i) * .12s);opacity:1;transform:none}
-.yr-ev .d{flex:none;width:72px;display:flex;flex-direction:column;align-items:flex-start;gap:2px}
-.yr-ev .d b{font-size:20px;font-weight:900;color:var(--c);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
-.yr-ev .d span{font-size:11px;color:rgba(43,38,34,.55)}
-.yr-ev .t{font-size:14px;line-height:1.5;color:rgba(43,38,34,.88)}
-.yr-ev .you{margin-top:4px;font-size:14.5px;color:var(--c);font-weight:600}
-.yr-ev .you::before{content:"";display:inline-block;width:14px;height:10px;margin-right:5px;vertical-align:1px;
-background:no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 10'%3E%3Cpath d='M1 1.5c.4 4 2.2 6.3 10 6.6M8.4 5.2 11.3 8 8 9.2' fill='none' stroke='%23888' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
-/* 四季：大大的季节字 + 旁边一句手写批注；背景里飘花瓣、萤火、落叶、雪 */
-.ssn-h{display:flex;align-items:flex-end;gap:14px;margin:0 0 20px}
-.ssn-h b{font-size:clamp(92px,32vw,132px);font-weight:900;line-height:.86;color:var(--a);opacity:0;transform:translateY(-24px) rotate(-8deg)}
-section.on .ssn-h b{transition:opacity .5s ease,transform .8s cubic-bezier(.2,1.5,.4,1);opacity:1;transform:none}
-.ssn-h div{display:flex;flex-direction:column;gap:6px;padding-bottom:10px}
-.ssn-h span{font-size:13px;letter-spacing:.08em;color:rgba(43,38,34,.55)}
-.ssn-h em{font-style:normal;font-size:18px;opacity:0}
-section.on .ssn-h em{transition:opacity .6s ease .5s;opacity:1}
-.ssn-m{margin:4px 0 6px}
-.ssn-m .d{font-size:13px;font-weight:700;letter-spacing:.04em;color:var(--a);font-variant-numeric:tabular-nums}
-.ssn-m .t{font-size:24px;font-weight:800;margin:2px 0 4px;color:#2B2622}
-.ssn-m p{margin:0;font-size:15px;line-height:1.6;color:rgba(43,38,34,.86)}
-.ssn-m p.you{margin-top:8px;font-size:17px;font-weight:600}
-.ssn-title b{font-size:20px;color:var(--a)}.ssn-title i{font-style:normal;font-size:12px;color:rgba(43,38,34,.45)}
-.ssn-fx{position:absolute;inset:0;overflow:hidden;pointer-events:none}
-.ssn-fx i{position:absolute;left:var(--x);top:-6%;width:calc(12px * var(--s));height:calc(9px * var(--s));opacity:0}
-section.on .ssn-fx i{animation:ssn-fall var(--t) linear var(--d) infinite}
-@keyframes ssn-fall{0%{transform:translate(0,0) rotate(0);opacity:0}10%{opacity:.8}85%{opacity:.8}100%{transform:translate(48px,108vh) rotate(340deg);opacity:0}}
-.ssn-fx.petal i{background:#F2AFC3;border-radius:80% 0 80% 0}
-.ssn-fx.leaf i{background:#DDA03A;border-radius:0 80% 0 80%;width:calc(15px * var(--s));height:calc(10px * var(--s))}
-.ssn-fx.snow i{width:calc(7px * var(--s));height:calc(7px * var(--s));border-radius:50%;background:#fff;box-shadow:0 0 5px rgba(63,111,168,.5)}
-.ssn-fx.glow i{top:auto;bottom:-4%;width:calc(6px * var(--s));height:calc(6px * var(--s));border-radius:50%;background:#C5DE6E;box-shadow:0 0 10px 3px rgba(197,222,110,.55)}
-section.on .ssn-fx.glow i{animation-name:ssn-rise}
-@keyframes ssn-rise{0%{transform:translate(0,0);opacity:0}20%{opacity:.9}100%{transform:translate(-36px,-82vh);opacity:0}}
-@media (prefers-reduced-motion:reduce){.ssn-fx{display:none}}
-/* 推荐给同学 */
-.yr-share{display:flex;align-items:center;gap:16px;margin:16px 0 4px;padding:14px;border-radius:18px;background:#FFFDF8;border:1px solid rgba(43,38,34,.08)}
-.yr-share>div:last-child{display:flex;flex-direction:column;gap:4px}
-.yr-share b{font-size:17px}.yr-share span{font-size:12px;color:rgba(43,38,34,.6)}
-.yr-share .pz-qr span{color:rgba(43,38,34,.6)}
-.yr-share .pz-qr svg{border:1px solid rgba(43,38,34,.1)}
-/* 年度海报：米白卡片、顶上一条 12 色年历、大年份 */
-body.paper .pz-card{background:#FFFBF2;border-color:rgba(43,38,34,.12);box-shadow:0 30px 70px rgba(80,60,30,.22)}
-body.paper .pz-top{color:rgba(43,38,34,.6)}
-body.paper .pz-title{background:linear-gradient(120deg,#2B2622 20%,var(--c1) 60%,var(--c2));-webkit-background-clip:text;background-clip:text}
-body.paper .pz-why{color:rgba(43,38,34,.85)}
-body.paper .pz-hl{border-top-color:rgba(43,38,34,.1)}
-body.paper .pz-hl li{color:rgba(43,38,34,.88);border-bottom-color:rgba(43,38,34,.07)}
-body.paper .pz-foot>div:first-child{color:rgba(43,38,34,.5)}body.paper .pz-foot b{color:#2B2622}
-body.paper .pz-qr{color:rgba(43,38,34,.6)}body.paper .pz-qr svg{border:1px solid rgba(43,38,34,.1)}
-body.paper .pz-holo{mix-blend-mode:multiply;opacity:.35}
-body.paper .pz-kw{font-family:"Songti SC","Noto Serif CJK SC","Source Han Serif SC","STSong",serif;font-weight:700;color:var(--c1);-webkit-text-stroke:0;letter-spacing:.08em;-webkit-mask-image:linear-gradient(180deg,#000 38%,transparent 100%);mask-image:linear-gradient(180deg,#000 38%,transparent 100%)}
-body.paper section.on .pz-kw{opacity:.13}
-.yr-head{display:flex;align-items:baseline;gap:12px}
-.yr-seal{display:inline-flex;align-items:center;padding:3px 9px;border-radius:6px;border:1px solid color-mix(in srgb,var(--c1) 52%,transparent);background:color-mix(in srgb,var(--c1) 8%,transparent);color:var(--c1);font-family:"Songti SC","Noto Serif CJK SC","Source Han Serif SC","STSong",serif;font-size:15px;font-weight:700;letter-spacing:.16em;line-height:1.25}
-body.paper .cta{background:rgba(43,38,34,.04);color:#2B2622;border-color:rgba(43,38,34,.22)}
-body.paper .pj-num span{color:rgba(43,38,34,.55)}
-body.paper .credits li{color:rgba(43,38,34,.85)}
-.yr-stripe{display:flex;gap:3px;margin:-8px 0 14px}.yr-stripe i{flex:1;height:6px;border-radius:3px}
-"""
+private val PAPER_CSS by lazy { reportAsset("year.css") }
 
 /** 体测摘要里的等级字样（摘要格式「总分 · 学年 · 等级」）。 */
 private val FITNESS_GRADES = setOf("优秀", "良好", "及格", "不及格", "合格", "不合格")
