@@ -43,7 +43,7 @@ class PidaiJobWorker(context: Context, params: WorkerParameters) : CoroutineWork
     override suspend fun doWork(): Result {
         val app = applicationContext
         com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
-        val level = ProactiveRules.currentLevel(app)
+        val level = ProactiveRules.currentLevel()
         if (level == ProactiveLevel.OFF) return Result.success()
         val engine = AgentInsightEngine(AndroidAgentHost(app, AppLoginState()))
         val now = nowOnCampus()
@@ -231,7 +231,7 @@ object PidaiJobScheduler {
     fun apply(context: Context) {
         val app = context.applicationContext
         val wm = WorkManager.getInstance(app)
-        if (ProactiveRules.currentLevel(app) == ProactiveLevel.OFF) {
+        if (ProactiveRules.currentLevel() == ProactiveLevel.OFF) {
             wm.cancelUniqueWork(UNIQUE)
             return
         }

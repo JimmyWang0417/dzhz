@@ -25,6 +25,12 @@ class AgentPanelState {
     /** 收起过几次：开着时说的话，识别完已经收起了就作废。由卡片加。 */
     var closings = 0
 
+    /** 这次收起不是用户自己关的：没发出去的话留到下次。由卡片写，收完就清。 */
+    var keepDraft = false
+
+    /** 留着的那句是在改哪条会话的上一句，和那句话本身；null = 是条新消息。由对话页写和取。 */
+    internal var keptEdit: Pair<String?, String>? = null
+
     /** 设置页开着：卡片不能收到只剩输入栏。由对话页写。 */
     var pinned by mutableStateOf(false)
 

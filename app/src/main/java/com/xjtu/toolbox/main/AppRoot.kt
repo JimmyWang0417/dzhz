@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import com.xjtu.toolbox.agent.PidaiStage
 import com.xjtu.toolbox.agent.feedPidaiTouch
 import androidx.compose.ui.text.font.FontWeight
 import top.yukonga.miuix.kmp.basic.Text

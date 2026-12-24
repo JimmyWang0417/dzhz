@@ -99,8 +99,8 @@ internal fun ChatPanel(
     bottomReserve: Dp = 0.dp,
     /** 玻璃顶栏的高度，放进对话列表的顶部留白（列表铺到顶栏下面）。 */
     listTopPadding: Dp = 0.dp,
-    /** 「戳一下底栏屁岱」的回应气泡（输入框正上方那颗小气泡）：`:app` 交 `AndroidPokeWhisper` （它认 `ProactiveBubbleHost` 与形象外观，都还在那一端）；没有形象的端默认什么都不画。 */
-    /** 首屏那个「屁岱形象 + 问候」：`:app` 交 `AndroidPidaiHero`；没有形象的端用 [AgentWelcome] 的默认实现（纯文字问候）。 */
+    /** 「戳一下底栏屁岱」的回应气泡（输入框正上方那颗小气泡）：宿主交 [PokeWhisper]；没有形象的端默认什么都不画。 */
+    /** 首屏那个「屁岱形象 + 问候」：宿主交 [PidaiHero]；没有形象的端用 [AgentWelcome] 的默认实现（纯文字问候）。 */
     hero: @Composable (title: String, facts: WelcomeFacts, now: kotlinx.datetime.LocalDateTime) -> Unit =
         { title, f, n -> agentWelcomePlainHero(title, f, n) },
     pokeWhisper: @Composable (Modifier) -> Unit = {},
@@ -121,8 +121,16 @@ internal fun ChatPanel(
     LaunchedEffect(vm.draft) {
         vm.draft?.let {
             input = it
-            editingLast = false
+            // 收起前正改着上一句的，接着改；中间换了会话或来了别的草稿就不算
+            editingLast = panel?.keptEdit == vm.currentSessionId to it
+            panel?.keptEdit = null
             vm.draft = null
+        }
+    }
+    LaunchedEffect(vm.unsent) {
+        vm.unsent?.let {
+            input = if (input.isBlank()) it else "$it\n$input"
+            vm.unsent = null
         }
     }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -141,6 +149,16 @@ internal fun ChatPanel(
     // 已经挑好的图要清掉，否则发出去必被服务端拒。
     val visionEnabled = remember(config.provider, config.effectiveModel) {
         AgentVision.supportsVision(config) && AgentCapability.IMAGE_INPUT in host.honored
+    }
+    DisposableEffect(panel) {
+        onDispose {
+            if (panel?.keepDraft != true) return@onDispose
+            if (input.isNotBlank()) {
+                vm.draft = input
+                panel.keptEdit = if (editingLast) vm.currentSessionId to input else null
+            }
+            if (attachments.isNotEmpty()) vm.draftImages += attachments
+        }
     }
     LaunchedEffect(visionEnabled) {
         if (!visionEnabled && attachments.isNotEmpty()) {

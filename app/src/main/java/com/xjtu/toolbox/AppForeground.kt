@@ -24,7 +24,7 @@ internal class AppForeground(private val app: Context, private val scope: Corout
         SessionKeepAlive.start()
         scope.launch(Dispatchers.IO) { com.xjtu.toolbox.termreport.recordAppLaunch() }
         // 小岱「上次见还是十天前」：今天第一次回到前台时记下隔了几天
-        scope.launch(Dispatchers.IO) { com.xjtu.toolbox.agent.ChatterFactsLoader.recordOpen(app) }
+        scope.launch(Dispatchers.IO) { com.xjtu.toolbox.agent.ChatterFactsLoader.recordOpen() }
         scope.launch(Dispatchers.IO) {
             // 系统限频时会抛 IllegalStateException：这次不同步，下次进前台再来
             runCatching { com.xjtu.toolbox.shortcuts.LauncherShortcuts.sync(app) }

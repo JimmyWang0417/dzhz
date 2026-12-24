@@ -7,6 +7,11 @@
   resolved "https://registry.yarnpkg.com/@js-joda/core/-/core-3.2.0.tgz#3e61e21b7b2b8a6be746df1335cf91d70db2a273"
   integrity sha512-PMqgJ0sw5B7FKb2d5bWYIoxjri+QlW/Pys7+Rw82jSH0QN3rB05jZ/VrrsUdh1w4+i2kw9JOejXGq/KhDOX7Kg==
 
+"@rive-app/canvas-advanced@2.61.0":
+  version "2.61.0"
+  resolved "https://registry.yarnpkg.com/@rive-app/canvas-advanced/-/canvas-advanced-2.61.0.tgz#39939039d4db86f2269bd5f1a8e1e29aab80c0e0"
+  integrity sha512-4wYDROmH67vlyTCFMicZGHFRuORvAJDwJSKpU28jWi40xPLJOzWw0RIVhyPHzM+D1WL3TqzZBofjaGPOK/+0DA==
+
 ws@8.20.1, ws@8.23.0:
   version "8.23.0"
   resolved "https://registry.yarnpkg.com/ws/-/ws-8.23.0.tgz#e1af4314ad9d4cfde4684d08a9f09b322830e84e"

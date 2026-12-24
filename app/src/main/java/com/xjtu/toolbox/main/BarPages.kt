@@ -53,8 +53,6 @@ import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.xjtu.toolbox.agent.AgentOverlays
 import com.xjtu.toolbox.agent.AgentScreen
 import com.xjtu.toolbox.agent.AndroidAgentHost
-import com.xjtu.toolbox.agent.AndroidPidaiHero
-import com.xjtu.toolbox.agent.AndroidPokeWhisper
 import com.xjtu.toolbox.agent.PidaiAppearancePanel
 import com.xjtu.toolbox.agent.rememberAndroidAgentImagePicker
 import com.xjtu.toolbox.auth.AppLoginState
@@ -152,11 +150,11 @@ internal fun AndroidAgentScreen(
         contentModifier = if (demo == null) com.xjtu.toolbox.agent.rememberAgentDropTarget() else Modifier,
         // 小岱形象那三块（首屏问候头、戳一下的回应气泡、形象选择）认 `ProactiveBubbleHost` / 形象设置 / `PidaiPokes`
         hero = { title, facts, now ->
-            if (inPanel) com.xjtu.toolbox.agent.agentWelcomePlainHero(title, facts, now) else AndroidPidaiHero(title, facts, now)
+            if (inPanel) com.xjtu.toolbox.agent.agentWelcomePlainHero(title, facts, now) else com.xjtu.toolbox.agent.PidaiHero(title, facts, now)
         },
         // 卡片里它的话从站着的那只身上冒出来，这里不再冒一次
-        pokeWhisper = { if (!inPanel) AndroidPokeWhisper(it) },
-        appearanceSection = if (demo == null) ({ PidaiAppearancePanel() }) else null,
+        pokeWhisper = { if (!inPanel) com.xjtu.toolbox.agent.PokeWhisper(it) },
+        appearanceSection = if (demo == null) ({ PidaiAppearancePanel { com.xjtu.toolbox.agent.PidaiPushPreferences() } }) else null,
         pushPreferences = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiPushPreferences() }) else null,
         extraBottomPadding = extraBottomPadding,
         scrollBehavior = scrollBehavior,

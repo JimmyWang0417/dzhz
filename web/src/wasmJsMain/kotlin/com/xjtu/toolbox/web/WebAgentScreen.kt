@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.agent.AgentConfig
@@ -27,8 +28,13 @@ import com.xjtu.toolbox.agent.AgentHost
 import com.xjtu.toolbox.agent.AgentMemory
 import com.xjtu.toolbox.agent.AgentScreen
 import com.xjtu.toolbox.agent.AgentSessionPersistence
+import com.xjtu.toolbox.agent.LocalAgentPanel
+import com.xjtu.toolbox.agent.PidaiHero
+import com.xjtu.toolbox.agent.PokeWhisper
 import com.xjtu.toolbox.agent.agentToolLabel
-import com.xjtu.toolbox.shell.ShellPageInsets
+import com.xjtu.toolbox.agent.agentWelcomePlainHero
+import com.xjtu.toolbox.shell.ShellPidaiSettings
+import com.xjtu.toolbox.ui.glass.LocalContainerTopInset
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -38,23 +44,38 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 小岱（`AppRoute.Agent`）在浏览器上的那一屏。 */
+/** 对话的会话和宿主：整页和小岱踩出来的卡片用同一份，卡片收起时正在生成的回答不断。 */
+internal class WebAgent(val session: WebAgentSession, val host: WebAgentHost)
+
+@Composable
+internal fun rememberWebAgent(client: HttpClient, demo: Boolean, identity: Int): WebAgent {
+    val scope = rememberCoroutineScope()
+    val agent = remember(client, demo, identity) {
+        val session = WebAgentSession(client, scope, demo)
+        WebAgent(session, WebAgentHost(session, scope, demo))
+    }
+    DisposableEffect(agent) { onDispose { agent.session.dispose() } }
+    return agent
+}
+
+/** 小岱（`AppRoute.Agent`）在浏览器上的那一屏；也画在小岱踩出来的卡片里（[LocalAgentPanel]）。 */
 @Composable
 internal fun WebAgentScreen(
-    client: HttpClient,
-    insets: ShellPageInsets,
+    agent: WebAgent,
     onNavigate: (WebTarget) -> Unit,
+    bottomPadding: Dp = 0.dp,
     demo: Boolean = false,
 ) {
-    val scope = rememberCoroutineScope()
-    val session = remember(client, demo) { WebAgentSession(client, scope, demo) }
-    DisposableEffect(session) { onDispose { session.dispose() } }
-    val host = remember(session) { WebAgentHost(session, scope, demo) }
+    val session = agent.session
+    val host = agent.host
+    val panel = LocalAgentPanel.current
     var reloadNonce by remember { mutableStateOf(0) }
     LaunchedEffect(session, reloadNonce) { host.reload() }
 
     // 读到 serve 上的配置（GET /api/agent/config）之前不画屏：否则默认值会被写回 serve 覆盖掉真实配置。
     if (host.config == null) {
+        // 卡片只剩一条输入栏那么高，放不下出错的说明
+        if (panel != null && host.configError != null) LaunchedEffect(panel) { panel.expand(false) }
         WebUnavailableScreen(title = "小岱", why = host.configError ?: "正在加载…") {
             if (host.configError != null) {
                 Button(
@@ -72,8 +93,9 @@ internal fun WebAgentScreen(
     var actions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        // 卡片只剩输入栏时不要标题行
+        if (panel?.collapsed != true) Row(
+            modifier = Modifier.fillMaxWidth().padding(top = LocalContainerTopInset.current).padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             navIcon?.invoke()
@@ -87,17 +109,22 @@ internal fun WebAgentScreen(
             actions?.invoke(this)
         }
         // 「这一份部署能做什么」——**按 toolAllowlist 现生成**（白名单与页面说明同源，见 agentToolNote）
-        WebGapNote(agentToolNote(host.toolAllowlist))
+        if (panel == null) WebGapNote(agentToolNote(host.toolAllowlist))
         Box(Modifier.weight(1f)) {
             AgentScreen(
                 host = host,
                 session = session,
-                extraBottomPadding = insets.bottomBarReserve,
+                extraBottomPadding = bottomPadding,
                 // 跳转建议给的是 `AppRoute.id`（`:core` 的同一份表算出来的）；本端按路由转回 shell。
                 onNavigate = { route -> onNavigate(WebTarget.App(route)) },
                 onTitleChange = { title = it },
                 onActionsChange = { actions = it },
                 onNavIconChange = { navIcon = it },
+                // 卡片上已经站着一只，首屏不再画
+                hero = { t, facts, now -> if (panel != null) agentWelcomePlainHero(t, facts, now) else PidaiHero(t, facts, now) },
+                pokeWhisper = { if (panel == null) PokeWhisper(it) },
+                // 系统提示由 serve 拼，这一端改角色口吻不会生效
+                appearanceSection = if (demo) null else ({ ShellPidaiSettings(persona = false) }),
                 apiKeySection = if (demo && host.canEditKey) null else ({ WebAgentKeySection(host) }),
                 memorySection = { WebAgentMemorySection(session) },
             )

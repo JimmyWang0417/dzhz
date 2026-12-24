@@ -1,10 +1,27 @@
 # 小岱的骨骼角色（Rive）
 
-「大肥鱼」是一条绑了骨骼的位图角色，「橘猫」是一只全矢量的猫（小猫主题自带），都用 [rive-android](https://github.com/rive-app/rive-android) 播放，随安装包内置。评估过程见 #1121。
+「大肥鱼」是一条绑了骨骼的位图角色，「橘猫」是一只全矢量的猫（小猫主题自带），随安装包内置，在安卓、桌面和网页上都能动。评估过程见 #1121。
 
-**还没做的**：没有在中低端真机上量过帧率、功耗和显存，下面的开销都是模拟器数据。
+**还没做的**：没有在中低端真机上量过帧率、功耗和显存，下面的开销都是模拟器数据；桌面和网页没有量过开销。
 
-## 选型
+## 各端用什么
+
+画法都在 `:feature:agent-rive`，公共层只留接口 `PidaiRigRenderer`，由各端启动时填进 `PidaiRigHost.renderers`。单独一个模块，是因为鸿蒙直接拿各模块的 `commonMain` 去编，Rive 没有给它的产物。
+
+| | 运行时 | 怎么上屏 |
+|---|---|---|
+| 安卓 | [rive-android](https://github.com/rive-app/rive-android) 11.17.2，MIT | 官方 Compose 组件 |
+| 桌面 | [Rive-CMP](https://github.com/muazkadan/Rive-CMP) 0.7.0，Apache-2.0。社区项目，里面打包的是官方 C++ 运行时 | CPU 画进一块位图，贴到 Compose |
+| 网页 | 官方 [`@rive-app/canvas-advanced`](https://github.com/rive-app/rive-wasm) 2.61.0，MIT | 画在不上屏的画布上，读回像素贴到 Compose |
+| iOS、鸿蒙 | 还没接，见[下面](#ios-和鸿蒙怎么接) | |
+
+- 桌面和网页不嵌原生视图或网页画布（`WebElementView`）：小岱要整只歪倒、压扁，这是图层变换，外面的视图跟不了，还会盖住弹窗。两端共用 `PixelRigRenderer`，各自只实现打开素材、写属性、推进、画一帧。
+- 桌面只用 Rive-CMP 的底层类，不用它的 Compose 组件：组件不能指定 ViewModel 名，缺属性也不报。它标着实验性，升级时先跑 `DesktopRiveTest`。
+- 桌面安装包只带本机平台的原生库，由 `feature/agent-rive/build.gradle.kts` 按打包机的系统和架构选。加载失败（架构不对、被拦下）时显示静态图。Windows 上它会把 dll 解到 `%LOCALAPPDATA%\rive-cmp`。
+- 网页的运行时和素材都从本站取，不走 CDN；选了骨骼角色才下载。
+- 素材只有 `feature/agent-rive/res/` 这一份：安卓由 `:app` 当资源目录编进去，桌面走类路径，网页由 `:web` 拷到站点的 `pidai/`。
+
+## 安卓为什么用官方库
 
 资料核对于 2026-12-22。
 
@@ -18,11 +35,12 @@
 用的是官方库的 Compose 接口。它标着 Beta，官方建议新项目使用。
 
 - State Machine Inputs 已被官方弃用，新接口也没有写入 input 的方法，所以改用 Data Binding 的属性。
-- 鸿蒙没有官方运行时。社区有 `Rive-CMP` 的鸿蒙移植（0.6.0-ohos.1，Apache-2.0）和 `@ohos/rive`，两者都没有实测。
 
 ## 接入方式
 
 `BloubBotIcon` 是所有小岱图标的入口，分发放在这里，底栏、子页、对话页都不用改。骨骼角色按 id 在 `PidaiRigHost.renderers` 里找渲染器，就绪之前、失败之后和缩略图都显示它的静态图；没有渲染器的端画经典小岱。
+
+换一只角色不用改代码里的画法：素材按下表提供属性，在 `Cast.kt` 登记一个 `RigCast`，再在各端的 `renderers` 里加一行。
 
 素材要有名为 `Pidai` 的 ViewModel，属性如下。缺一个或类型不对就按加载失败处理，多出来的不管。
 
@@ -40,9 +58,22 @@
 - 主题色、角色选择（`ink`、`cast`、`shape`）没有传给素材，需要时再加属性。
 - 静止角色只画一帧就停。模拟器上这一帧有时没正确上屏（5 次里 2 次），会一直花屏或空白，所以首帧之后补画一帧，之后 8 次都正常。真机是否有这个问题没有测。
 
+### iOS 和鸿蒙怎么接
+
+要实现的只有 `PidaiRigRenderer`：`Still` 画静态图，`Render` 把角色画出来，第一帧上屏后调一次 `onReady`，素材不能用就调 `onFailed`。启动时把它按角色 id 填进 `PidaiRigHost.renderers`。
+
+- 状态不用自己翻译：每只新建一个 `PidaiRigDriver`，每帧调 `step`，它会把该写的属性交给你实现的 `PidaiRigSink`。写数值和触发触发器两件事各接到运行时的 ViewModel 实例上。
+- 用名为 `Pidai` 的 ViewModel 的默认实例，同时绑到画板和状态机。先用 `PidaiRigContract.missing` 核对属性，缺了调 `onFailed`；有没有 `side` 传给 `PidaiRigDriver` 的 `sided`。
+- 只在值变了时才有写入。状态机静止、又没有新写入时要停下不画，不然待命也一直占 CPU。
+- 页面看不见或正在转场（`LocalPageVisible`、`LocalPageSettling`）时停下。
+- 外面有 `PidaiMotion` 的歪倒和压扁。嵌原生视图时先确认它跟得上图层变换；跟不上就画进像素，实现 `RigPlayer` 交给 `PixelRigRenderer`（在 `:feature:agent-rive`）。
+- 能点的是外面那一层，角色自己不接触摸。
+
+iOS 用官方 [rive-ios](https://github.com/rive-app/rive-ios)，等 iOS 骨架（#990）合入。鸿蒙可用 `@ohos/rive` 1.0.4（移植自 rive-android 10.5.0）：文档写了 `autoBind`，没写怎么写数值属性，要先在设备上确认；写不了就只实现 `Still`、`Render` 里直接调 `onFailed`，显示静态图。鸿蒙工程编不了 `:feature:agent-rive`，实现放在它自己的工程里。两端都还没有实测过。
+
 ## 体积
 
-运行时让正式版安装包（R8 相同，不含 x86）多出多少，另加大肥鱼素材约 1 MB：
+安卓：运行时让正式版安装包（R8 相同，不含 x86）多出多少，另加大肥鱼素材约 1 MB。
 
 | | 不带 Rive | 带 Rive，只带 arm64、压缩 | 增量 |
 |---|---:|---:|---:|
@@ -54,6 +85,17 @@
 
 - App 最低 Android 12，32 位系统已经很少，不为它带 Rive 的 `.so`；应用本身仍支持 32 位。
 - 32 位系统上加载不到 `.so`，显示静态图。加载失败会回退这一点在模拟器上用抽掉 `.so` 的包确认过（当时回退到内置角色），没有在真正的 32 位系统上跑。
+
+桌面和网页多出来的，运行时加两只角色的素材：
+
+| | 增量 | 怎么得来的 |
+|---|---:|---|
+| Windows x64 安装包 | 5.2 MB（125.4 → 130.6） | CI 打包实测 |
+| Linux x64，deb 和 tar.gz 平均每个 | 6.0 MB | CI 打包实测 |
+| macOS arm64 安装包 | 约 5.4 MB | 按依赖包大小算，没有实测 |
+| 网页站点 | 约 4.4 MB | 按文件大小算 |
+
+网页平时不多下载。选了骨骼角色才取运行时（压缩后约 1.07 MB）和那一只的素材（压缩后橘猫 0.07 MB、大肥鱼 0.97 MB）。
 
 ## 运行开销
 
@@ -80,7 +122,7 @@ Android 14 x86_64 **模拟器**，电脑显卡渲染，`benchmarkRelease` 包，
 
 ## 素材
 
-`pidai_whale.riv` 和静态图 `pidai_whale.webp` 由 `tools/pidai-rive/make_whale.py` 从上游贴图生成，不经过 Rive 编辑器（免费账号导出的文件带 Rive 开屏动画）。
+`pidai_whale.riv` 和静态图 `pidai_whale.webp`（在 `feature/agent-rive/res/`）由 `tools/pidai-rive/make_whale.py` 从上游贴图生成，不经过 Rive 编辑器（免费账号导出的文件带 Rive 开屏动画）。
 
 ```bash
 python tools/pidai-rive/make_whale.py texture_00.png 输出目录

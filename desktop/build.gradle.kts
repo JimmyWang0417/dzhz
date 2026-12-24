@@ -62,6 +62,7 @@ kotlin {
 dependencies {
     implementation(project(":core"))
     implementation(project(":data"))
+    implementation(project(":feature:agent-rive"))
     implementation(compose.desktop.currentOs)
     implementation(libs.kotlinx.coroutines.core)
     // 桌面的 `Dispatchers.Main`（viewModelScope 要用），Compose Desktop 自己不带。

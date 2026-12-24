@@ -246,7 +246,7 @@ Review 与合并：
 
 模块依赖方向：
 
-- `:feature:*` 只依赖 `:shared:{model,navigation,designsystem,network}`，功能模块之间不得互相依赖；
+- `:feature:*` 只依赖 `:shared:{model,navigation,designsystem,network}`，功能模块之间不得互相依赖。例外是 `:feature:agent-rive`：它是 `:feature:agent` 里骨骼角色的画法，依赖后者，只由 `:app`、`:desktop`、`:web` 引用，`:core` 和 `:server` 不引用（免得把原生库带进去）；
 - 功能模块要的数据接口（`*Source`、`AgentTransport` 等）放 `:shared:model`，因为 `:shared:data` 没有 wasmJs 目标；实现由各平台壳注入（Android、桌面用 `:shared:data`，Web 用 `web/`）；
 - 搜索框做本地过滤时用 `String.matchesSearch`（`io.github.xjtudzhz.pinyin`，拼音、首字母都能搜），不再各写 `contains(query, ignoreCase = true)`；只用在名称、标题这类短字段上，正文、描述仍用 `contains`（长文里拼音前缀几乎处处命中）。要按匹配程度排序的列表用 `:shared:model` 的 `searchRanked`（原文 < 全拼 < 首字母）。注意空查询两者都算搜不到，空查询显示什么由调用方先判断。它来自另开的 [xjtu-dzhz/kmp-pinyin](https://github.com/xjtu-dzhz/kmp-pinyin)，暂时 vendor 在 `:thirdparty:pinyin`、经 `:shared:model` 的 `api` 带给各模块；要改匹配规则先改上游再同步过来（见 `thirdparty/pinyin/README.md`）；
 - `:core` 只放三端共用的应用壳（`shell/`）与演示模式（`demo/`），不放功能代码；

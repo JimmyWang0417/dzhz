@@ -30,6 +30,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.shell.BarBubbleSlot
 import com.xjtu.toolbox.shell.FloatingBottomBar
 import com.xjtu.toolbox.shell.ShellBarAccessoryForm
 import com.xjtu.toolbox.shell.ShellNavState

@@ -57,7 +57,7 @@
 
 ### 小岱角色「大肥鱼」
 
-- **素材**：`app/src/main/res/raw/pidai_whale.riv`、`app/src/main/res/drawable-nodpi/pidai_whale.webp`。
+- **素材**：`feature/agent-rive/res/raw/pidai_whale.riv`、`feature/agent-rive/res/drawable-nodpi/pidai_whale.webp`。
 - **版权**：
   - 上善无形：角色原作，原创 OC「溟月」（[Pixiv](https://www.pixiv.net/users/62155430)）
   - ZipZipPipe：女仆鲸鱼娘二次设计（[Pixiv](https://www.pixiv.net/users/18604994)）
@@ -71,7 +71,7 @@
 
 小岱角色「橘猫」和小猫主题里所有的猫，长相改自 [viztopia/meltycat](https://github.com/viztopia/meltycat)。
 
-- **用在**：`app/src/main/res/raw/pidai_cat.riv`、`app/src/main/res/drawable-nodpi/pidai_cat.webp`、`tools/pidai-rive/make_cat.py`、`shared/designsystem/.../ui/skin/CatArt.kt`。
+- **用在**：`feature/agent-rive/res/raw/pidai_cat.riv`、`feature/agent-rive/res/drawable-nodpi/pidai_cat.webp`、`tools/pidai-rive/make_cat.py`、`shared/designsystem/.../ui/skin/CatArt.kt`。
 - **取用**：橘色虎斑皮肤的配色，以及脸型、耳朵、眼睛和花纹的画法。
 - **改动**：路径重新画过；身子和姿势、骨架、全部动作、灰猫和白猫的配色是本项目做的。没有并入 MeltyCat 的程序代码。
 
@@ -99,9 +99,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### rive-android —— MIT
+### Rive 运行时
 
-绘制「大肥鱼」和「橘猫」用的运行时，[rive-app/rive-android](https://github.com/rive-app/rive-android)，Copyright (c) 2020-2024 Rive。
+绘制「大肥鱼」和「橘猫」用的运行时，三端各一个：
+
+- **安卓**：[rive-app/rive-android](https://github.com/rive-app/rive-android)，MIT，Copyright (c) 2020-2024 Rive。
+- **网页**：[rive-app/rive-wasm](https://github.com/rive-app/rive-wasm)（npm 包 `@rive-app/canvas-advanced`），MIT，Copyright (c) 2020-2021 Rive。
+- **桌面**：[muazkadan/Rive-CMP](https://github.com/muazkadan/Rive-CMP)（`rive-cmp-jvm` 与 `rive-cmp-runtime-*`），[Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)，作者 Muaz KADAN。其中打包的官方 C++ 运行时 [rive-app/rive-runtime](https://github.com/rive-app/rive-runtime) 为 MIT，Copyright (c) 2020 Rive。
 
 ## 合成西交大
 

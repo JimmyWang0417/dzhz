@@ -12,6 +12,12 @@ interface KeyValueStore {
     fun getInt(key: String, default: Int): Int
     fun putInt(key: String, value: Int)
 
+    /** 长整数和浮点。没有这两种类型的端按文本存；安卓存成 SharedPreferences 原来的类型，旧存档照样读。 */
+    fun getLong(key: String, default: Long): Long = getString(key)?.toLongOrNull() ?: default
+    fun putLong(key: String, value: Long) = putString(key, value.toString())
+    fun getFloat(key: String, default: Float): Float = getString(key)?.toFloatOrNull() ?: default
+    fun putFloat(key: String, value: Float) = putString(key, value.toString())
+
     /** 字符串集合那一档。 */
     fun getStringSet(key: String): Set<String>?
 

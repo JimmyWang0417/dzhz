@@ -53,6 +53,19 @@ private class AndroidKeyValueStore(private val name: String) : KeyValueStore {
         prefs.edit().putInt(key, value).apply()
     }
 
+    // 从桌面导入的存档里这两种是文本，按原类型读不出来就转一次
+    override fun getLong(key: String, default: Long): Long =
+        try { prefs.getLong(key, default) } catch (_: ClassCastException) { super.getLong(key, default) }
+    override fun putLong(key: String, value: Long) {
+        prefs.edit().putLong(key, value).apply()
+    }
+
+    override fun getFloat(key: String, default: Float): Float =
+        try { prefs.getFloat(key, default) } catch (_: ClassCastException) { super.getFloat(key, default) }
+    override fun putFloat(key: String, value: Float) {
+        prefs.edit().putFloat(key, value).apply()
+    }
+
     /** 集合那一档直接用 `SharedPreferences.getStringSet`。 */
     override fun getStringSet(key: String): Set<String>? = prefs.getStringSet(key, null)?.toSet()
 

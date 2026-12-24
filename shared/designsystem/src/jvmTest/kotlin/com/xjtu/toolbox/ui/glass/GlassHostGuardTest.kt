@@ -60,7 +60,7 @@ class GlassHostGuardTest {
     private val reviewed = mapOf(
         ("core/src/commonMain/kotlin/com/xjtu/toolbox/shell/AppShell.kt" to "clipToBounds") to
             "宽屏时整个 Scaffold 的裁切，整页大小，投影本来就在里面",
-        ("app/src/main/java/com/xjtu/toolbox/agent/ProactiveBubble.kt" to "fadeIn") to
+        ("feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/ProactiveBubble.kt" to "fadeIn") to
             "待修：气泡从尖角弹出的淡入、缩放还套在 AnimatedVisibility / AnimatedContent 上，要改成宿主变换并保住尖角支点",
     )
 

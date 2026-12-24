@@ -37,6 +37,11 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.agent.AgentConfig
 import com.xjtu.toolbox.agent.AgentHost
 import com.xjtu.toolbox.agent.AgentScreen
+import com.xjtu.toolbox.agent.LocalAgentPanel
+import com.xjtu.toolbox.agent.PidaiHero
+import com.xjtu.toolbox.agent.PokeWhisper
+import com.xjtu.toolbox.agent.agentWelcomePlainHero
+import com.xjtu.toolbox.agent.feedPidaiTouch
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.AuthExpiryHandler
 import com.xjtu.toolbox.auth.LocalAuthExpiry
@@ -127,6 +132,15 @@ import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.shell.AppShell
 import com.xjtu.toolbox.shell.ShellNavState
+import com.xjtu.toolbox.shell.ShellPidaiAccessory
+import com.xjtu.toolbox.shell.ShellPidaiBarBubble
+import com.xjtu.toolbox.shell.ShellPidaiHost
+import com.xjtu.toolbox.shell.ShellPidaiRailBubble
+import com.xjtu.toolbox.shell.ShellPidaiSettings
+import com.xjtu.toolbox.shell.ShellProactiveLoop
+import com.xjtu.toolbox.shell.ShellProactiveSource
+import com.xjtu.toolbox.shell.rememberShellPidaiStage
+import com.xjtu.toolbox.ui.glass.LocalContainerTopInset
 import com.xjtu.toolbox.shell.ShellPageHost
 import com.xjtu.toolbox.shell.ShellTarget
 import com.xjtu.toolbox.ui.LocalIsWideLayout
@@ -356,8 +370,21 @@ private fun DesktopMainShell(
                 navigate(DesktopTarget.App(AppRoute.Agent), backTarget)
         },
     ) {
+        val account = AccountContext.activeAccountId
+        val source = remember(auth, account) { ShellProactiveSource(DesktopScheduleHost(auth), account) }
+        val pidai = rememberShellPidaiStage(navState, source)
+        val openRoute: (AppRoute) -> Unit = { navigate(DesktopTarget.App(it), backTarget) }
+        if (demo == null) ShellProactiveLoop(pidai, navState, source, account)
+        // 喂光标位置给小岱的眼睛，全窗口都算
+        Box(Modifier.fillMaxSize().feedPidaiTouch(followMouse = true)) {
         AppShell(
             nav = navState,
+            barAccessory = { form ->
+                ShellPidaiAccessory(pidai, navState, form, demo != null) { openRoute(AppRoute.Agent) }
+            },
+            barBubble = { ShellPidaiBarBubble(pidai, navState, it, openRoute) },
+            railOverlay = { ShellPidaiRailBubble(pidai, navState, it, openRoute) },
+            barAnchor = pidai.dockAnchor,
             // 这一端的导航模型是**路由表**⇒ 只画当前这一页，
             // 不做「进过的 tab 常驻」（那是 `:app` 五格的形态，见 ShellPageHost）。
             pageHost = ShellPageHost.CURRENT_ONLY,
@@ -400,6 +427,10 @@ private fun DesktopMainShell(
                 }
             },
         )
+        ShellPidaiHost(pidai, navState, demo != null, open = openRoute) { open ->
+            DesktopAgentScreen(agent, demo != null, bottomPadding = 0.dp) { (it as? DesktopTarget.App)?.let { to -> open(to.route) } }
+        }
+        }
     }
 }
 
@@ -621,7 +652,7 @@ private fun DesktopPage(
             onNavigate = onNavigate,
         )
 
-        AppRoute.Agent -> DesktopAgentScreen(agentHost, insets.bottomBarReserve, onNavigate)
+        AppRoute.Agent -> DesktopAgentScreen(agentHost, demo != null, insets.bottomBarReserve, onNavigate)
         AppRoute.Zyxf -> DesktopZyxfPage(auth, insets.bottomBarReserve)
         AppRoute.Schedule -> DesktopSchedulePage(auth, demo, insets.bottomBarReserve, back, onNavigate)
         // 设置：屏与手机同一份，这一端只给偏好存储与宿主槽位（声明真会照着办的行，见 DesktopSettingsHost）
@@ -631,7 +662,7 @@ private fun DesktopPage(
                 DesktopSettingsHost(
                     notifyAppearanceChanged = onAppearanceChanged,
                     notifyNetworkModeChanged = { auth.detectAccessMode() },
-                    agentPage = { close -> com.xjtu.toolbox.agent.AgentSettingsStandalone(agentHost, close) },
+                    agentPage = { close -> com.xjtu.toolbox.agent.AgentSettingsStandalone(agentHost, close, if (demo == null) ({ ShellPidaiSettings() }) else null) },
                 ).withDeveloperOptions(options).let { if (demo != null) it.withDemoCapabilities() else it }
             },
             onBack = back,
@@ -1281,15 +1312,17 @@ private fun DesktopJiaocaiPage(
 
 /** 小岱在桌面的宿主壳 —— `:feature:agent` 的 [AgentScreen] 自己不带顶栏。 */
 @Composable
-private fun DesktopAgentScreen(host: AgentHost, bottomPadding: Dp, onNavigate: (DesktopTarget) -> Unit) {
+private fun DesktopAgentScreen(host: AgentHost, demo: Boolean, bottomPadding: Dp, onNavigate: (DesktopTarget) -> Unit) {
+    // 画在小岱踩出来的卡片里：只剩输入栏时不要标题行，卡片上已经站着一只，首屏不再画
+    val panel = LocalAgentPanel.current
     // 屏把这三格送上来（见 AgentScreen 的 KDoc）：标题跟着助手名走。
     var title by remember { mutableStateOf(AgentConfig.DEFAULT_ASSISTANT_NAME) }
     var actions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
     var navIcon by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(end = 4.dp),
+        if (panel?.collapsed != true) Row(
+            modifier = Modifier.fillMaxWidth().padding(top = LocalContainerTopInset.current, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             navIcon?.invoke()
@@ -1313,6 +1346,9 @@ private fun DesktopAgentScreen(host: AgentHost, bottomPadding: Dp, onNavigate: (
             onTitleChange = { title = it },
             onActionsChange = { actions = it },
             onNavIconChange = { navIcon = it },
+            hero = { t, facts, now -> if (panel != null) agentWelcomePlainHero(t, facts, now) else PidaiHero(t, facts, now) },
+            pokeWhisper = { if (panel == null) PokeWhisper(it) },
+            appearanceSection = if (demo) null else ({ ShellPidaiSettings() }),
         )
     }
 }

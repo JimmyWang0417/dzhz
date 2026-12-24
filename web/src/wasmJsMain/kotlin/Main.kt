@@ -7,6 +7,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
+import com.xjtu.toolbox.agent.PidaiAppearanceHost
+import com.xjtu.toolbox.agent.rive.installPidaiRive
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.glass.GlassWindow
 import com.xjtu.toolbox.ui.glass.glassNavStyle
@@ -15,6 +17,8 @@ import com.xjtu.toolbox.web.ToolboxWebApp
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
+    installPidaiRive()
+    PidaiAppearanceHost.load() // 首帧前读入，免得先闪默认形象
     ComposeViewport(viewportContainerId = "composeApp") {
         var appearanceTick by remember { mutableIntStateOf(0) }
         val settings = remember { SettingsStore() }

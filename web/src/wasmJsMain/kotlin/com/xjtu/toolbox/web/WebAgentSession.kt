@@ -30,6 +30,8 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -51,6 +53,8 @@ internal class WebAgentSession(
     override val messages: SnapshotStateList<ChatMessage> get() = state.messages
 
     override val isLoading: Boolean get() = state.isLoading
+
+    override var unsent: String? by mutableStateOf(null)
 
     /** 浏览器端没有外部深链，这一格只为接口对齐。 */
     override var draft: String? by mutableStateOf(null)
@@ -95,25 +99,39 @@ internal class WebAgentSession(
         scope.launch {
             refreshSessions()
                 .onSuccess { list ->
-                    // 拉表期间用户已发了第一条（ensureSession 建好了会话）就不再切走
-                    if (currentSessionId != null) return@onSuccess
+                    // 拉表期间用户已经发了第一条、或自己新开了一段，就不再切走
+                    if (currentSessionId != null || queuedFirst != null || selecting?.isActive == true) return@onSuccess
                     val first = list.firstOrNull()
                     if (first != null) switchSession(first.id) else newSession()
                 }
-                .onFailure { errorMessage = it.message }
+                .onFailure {
+                    // 会话活得比屏幕久：这次没拉到，下次打开再拉
+                    bound = false
+                    errorMessage = it.message
+                }
         }
     }
 
+    /** 正在换到哪条会话；结果是换成了没有。期间要发的等它换完，不然会发进上一条里。 */
+    private var selecting: Deferred<Boolean>? = null
+
+    /** 换过几次会话：接连换两次时，先点的那次后回来也不算数。 */
+    private var selection = 0
+
     override fun newSession() {
         cancelTurn()
-        scope.launch {
-            agentCall(AGENT_SESSIONS_PATH, "{}")
+        val mine = ++selection
+        selecting = scope.async {
+            val made = agentCall(AGENT_SESSIONS_PATH, "{}")
+            if (mine != selection) return@async false
+            made
                 .onSuccess { data ->
                     currentSessionId = sessionOf(data["session"])?.id
                     state.clear()
                     refreshSessions()
                 }
                 .onFailure { errorMessage = it.message }
+                .isSuccess
         }
     }
 
@@ -121,13 +139,17 @@ internal class WebAgentSession(
         if (id == currentSessionId && messages.isNotEmpty() && !isLoading) return
         // 切走就取消（照 `AgentViewModel`：切换前停掉旧生成，避免两个会话内容串台）
         cancelTurn()
-        scope.launch {
-            agentCall("$AGENT_SESSIONS_PATH/$id", null)
+        val mine = ++selection
+        selecting = scope.async {
+            val loaded = agentCall("$AGENT_SESSIONS_PATH/$id", null)
+            if (mine != selection) return@async false
+            loaded
                 .onSuccess { data ->
                     currentSessionId = id
                     state.load(data["conversation"] as? JsonObject)
                 }
                 .onFailure { errorMessage = it.message }
+                .isSuccess
         }
     }
 
@@ -173,6 +195,16 @@ internal class WebAgentSession(
     override fun sendMessage(userText: String, config: AgentConfig, llmAnnex: String?, images: List<String>, contextLabel: String?) {
         // 与 `AgentViewModel` 同一判据：正在生成就静默忽略（同一页里撞不上；两个标签页那种并发由服务端答 409）
         if (userText.isBlank()) return
+        val switching = selecting?.takeIf { it.isActive && currentSessionId != null }
+        if (switching != null) {
+            scope.launch {
+                // 没换成、或等的时候又换去了别处，就不发，把话放回输入框
+                val arrived = switching.await() && selecting === switching
+                if (disposed) return@launch
+                if (arrived) sendMessage(userText, config, llmAnnex, images, contextLabel) else giveBack(userText)
+            }
+            return
+        }
         if (isLoading) {
             pendingInterjections.add(userText)
             if (steeringJob?.isActive == true) return
@@ -204,16 +236,28 @@ internal class WebAgentSession(
             queuedFirst?.let { it += userText; return }
             val queued = mutableListOf(userText).also { queuedFirst = it }
             scope.launch {
-                val created = ensureSession()
+                // 正在新开的就用那一条，不另建；等的时候又换去了别处就不发
+                val opening = selecting?.takeIf { it.isActive }
+                opening?.await()
+                val moved = opening != null && selecting !== opening
+                val created = if (moved || disposed) null else ensureSession()
                 queuedFirst = null
                 // 切模式后（dispose）旧会话不再发起
                 if (disposed) return@launch
+                if (created == null) {
+                    giveBack(queued.joinToString("\n\n"))
+                    return@launch
+                }
                 created.onSuccess { startTurn(it, queued.joinToString("\n\n")) }
                     .onFailure { state.fail(it.message ?: "新建会话失败") }
             }
         } else {
             startTurn(sessionId, userText)
         }
+    }
+
+    private fun giveBack(text: String) {
+        unsent = listOfNotNull(unsent, text).joinToString("\n")
     }
 
     override fun replaceLastUserAndSend(newText: String, config: AgentConfig) {

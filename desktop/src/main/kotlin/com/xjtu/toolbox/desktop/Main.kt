@@ -117,6 +117,8 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
     DesktopFeedback.install()
     // 小游戏全服榜：桌面没有 BuildConfig，直接用正式环境（公开地址，不是密钥）
     com.xjtu.toolbox.game.board.LeaderboardApi.install(com.xjtu.toolbox.game.board.LeaderboardApi.DEFAULT_BASE_URL)
+    com.xjtu.toolbox.agent.rive.installPidaiRive()
+    com.xjtu.toolbox.agent.PidaiAppearanceHost.load() // 首帧前读入，免得先闪默认形象
     val initialSize = initialWindowSize()
 
     application {

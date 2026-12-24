@@ -10,7 +10,7 @@ import androidx.lifecycle.lifecycleScope
 import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.restoreIfNeeded
-import com.xjtu.toolbox.agent.PidaiAppearanceHost
+import com.xjtu.toolbox.agent.installPidai
 import com.xjtu.toolbox.agent.attachAgentImage
 import com.xjtu.toolbox.main.AppRoot
 import com.xjtu.toolbox.main.AppWindowActivity
@@ -116,7 +116,7 @@ class MainActivity : AppWindowActivity() {
         })
         // 换了版本时 restoredState 是 null：和冷启动一样消费启动意图
         if (restoredState == null) consumeLaunchIntent(intent)
-        PidaiAppearanceHost.load(this) // 首帧前读入，免得底栏先闪默认形象
+        installPidai(this) // 首帧前读入，免得底栏先闪默认形象
 
         setWindowContent {
             val request = launchRequest.value

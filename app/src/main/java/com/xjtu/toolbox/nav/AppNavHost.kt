@@ -1167,7 +1167,7 @@ private class PageEnv(
                                 com.xjtu.toolbox.agent.AndroidAgentHost(agentContext, loginState, demo)
                             },
                             onBack = onAgentBack,
-                            appearanceSection = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiAppearancePanel() }) else null,
+                            appearanceSection = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiAppearancePanel { com.xjtu.toolbox.agent.PidaiPushPreferences() } }) else null,
                         )
                     },
                 ).let { if (demo != null) it.withDemoCapabilities() else it },

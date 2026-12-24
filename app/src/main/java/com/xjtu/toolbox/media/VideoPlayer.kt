@@ -109,7 +109,7 @@ fun DirectVideoPlayerScreen(
 
     BackHandler { onBack() }
     // 全屏播放：不放小岱悬浮球（球画在导航最外层，路由还是思源，不按路由藏不掉）
-    com.xjtu.toolbox.main.PidaiHideOrb()
+    com.xjtu.toolbox.agent.PidaiHideOrb()
 
     if (request.instructorUrl == null && request.encoderUrl == null) {
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {

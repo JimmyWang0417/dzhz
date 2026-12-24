@@ -61,6 +61,7 @@ kotlin {
             // kotlinx-datetime 的 Wasm 实现在 webpack 产物里直接 import 该 npm 包。
             implementation(npm("@js-joda/core", "3.2.0"))
             implementation(project(":core"))
+            implementation(project(":feature:agent-rive"))
             implementation(compose.runtime)
             implementation(compose.foundation)
             implementation(compose.ui)
@@ -179,3 +180,13 @@ val mergeGameResources = tasks.register<Sync>("mergeGameResources") {
 }
 
 kotlin.sourceSets.getByName("wasmJsMain").resources.srcDir(mergeGameResources)
+
+val pidaiRigResources = tasks.register<Sync>("pidaiRigResources") {
+    group = "build"
+    description = "把 :feature:agent-rive 的角色素材拷进站点的 pidai/"
+    from(rootProject.file("feature/agent-rive/res/raw")) { into("pidai") }
+    from(rootProject.file("feature/agent-rive/res/drawable-nodpi")) { into("pidai") }
+    into(layout.buildDirectory.dir("generated/pidaiRigResources"))
+}
+
+kotlin.sourceSets.getByName("wasmJsMain").resources.srcDir(pidaiRigResources)

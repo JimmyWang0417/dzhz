@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.main
 
-import androidx.lifecycle.repeatOnLifecycle
 import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -90,21 +89,20 @@ import com.xjtu.toolbox.agent.AgentInsightEngine
 import com.xjtu.toolbox.agent.AgentInsightHub
 import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.agent.AndroidAgentHost
+import com.xjtu.toolbox.agent.PidaiStage
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
-import com.xjtu.toolbox.agent.ProactiveBubbleView
 import com.xjtu.toolbox.agent.ProactiveMessage
+import com.xjtu.toolbox.agent.ProactiveReminderLoop
 import com.xjtu.toolbox.agent.ProactiveRules
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.bulletin.Bulletin
-import com.xjtu.toolbox.card.CampusCardCache
 import com.xjtu.toolbox.data.AppearanceSettings
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.feedback.FeedbackPromptSheet
 import com.xjtu.toolbox.home.GlobalSearchBody
 import com.xjtu.toolbox.home.HomeSignals
-import com.xjtu.toolbox.home.HomeStats
 import com.xjtu.toolbox.home.HomeStatsRefresher
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.home.HomeTab
@@ -118,13 +116,13 @@ import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.inbox.InboxBell
 import com.xjtu.toolbox.profile.ProfileTab
 import com.xjtu.toolbox.qrlogin.QrLoginScreen
-import com.xjtu.toolbox.schedule.ScheduleDiff
-import com.xjtu.toolbox.schedule.cachedNextExam
-import com.xjtu.toolbox.schedule.scheduleDiffStore
 import com.xjtu.toolbox.schedule.ScheduleScreen
 import com.xjtu.toolbox.shell.AppShell
 import com.xjtu.toolbox.shell.ShellAccountBadge
+import com.xjtu.toolbox.shell.BarBubbleSlot
+import com.xjtu.toolbox.shell.RailProactiveBubble
 import com.xjtu.toolbox.shell.ShellHandles
+import com.xjtu.toolbox.shell.ShellProactiveBubble
 import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellTab
 import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
@@ -166,8 +164,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.time.Duration
-import java.time.LocalDateTime
 
 /** 主界面（返回栈栈底）：底栏 / 宽屏侧栏 + 用户选的那几格（见 BottomBarTabs）。 */
 @Composable
@@ -310,7 +306,9 @@ internal fun MainScreen(
     // 小岱提醒气泡，底栏版和侧栏版共用这一份，各自只管定位。玻璃采样层从共享壳手里拿
     // （见 `ShellHandles` 与 `LocalCouiGlassBarBackdrop`）：COUI 面板采的就是页面内容那层。
     val bubbleView: @Composable (ShellHandles, ProactiveMessage, Dp, TransformOrigin) -> Unit =
-        { handles, msg, maxWidth, pivot -> MainProactiveBubble(handles, msg, maxWidth, pivot, router) }
+        { handles, msg, maxWidth, pivot -> 
+            ShellProactiveBubble(handles, msg, maxWidth, pivot, open = router::open, openAgent = { router.selectTab(BottomTab.PIDAI) })
+        }
 
     // 宽屏气泡定位用：侧栏小岱的根坐标，减去覆盖层自己的根坐标（转场平移时两者会不同）
     var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -367,7 +365,7 @@ internal fun MainScreen(
                 shown = { shown.value },
                 // 子页上的悬浮球接手时由锚点把这颗整颗藏起（同一帧硬切，见 PidaiStageHost）
                 anchor = pidaiStage.barAnchor,
-                form = form,
+                inRail = form == com.xjtu.toolbox.shell.ShellBarAccessoryForm.RAIL,
                 motion = pidaiStage.barMotion,
                 strolls = form != com.xjtu.toolbox.shell.ShellBarAccessoryForm.RAIL && !search.expanded && !pidaiStage.hover,
                 voice = pidaiStage.voice,
@@ -848,43 +846,6 @@ private fun rememberTitleSwipeStep(bar: List<BarTab>, selectedId: String, onSele
     } else null
 }
 
-@Composable
-private fun MainProactiveBubble(handles: ShellHandles, msg: ProactiveMessage, maxWidth: Dp, pivot: TransformOrigin, router: AppRouter) {
-    val context = LocalContext.current
-    ProactiveBubbleView(
-        message = msg,
-        maxWidth = maxWidth,
-        pivot = pivot,
-        pageBackdrop = if (handles.glassBarPresent) {
-            LocalCouiGlassBarBackdrop.current?.asPageBackdrop()
-        } else {
-            null
-        },
-        onOpen = {
-            ProactiveRules.markUseful(context, msg.id)
-            ProactiveBubbleHost.clear()
-            // 气泡说的事收纳里也有一份：点开就是看过，别让收纳的红点还挂着
-            com.xjtu.toolbox.inbox.InboxStore.acknowledge(msg.inboxIds, msg.inboxCategory)
-            val route = msg.openRoute
-            // 去收纳的气泡说的是某一条消息：落到「消息」栏并打开它，不停在待办
-            if (route == AppRoute.Inbox) msg.inboxIds.firstOrNull()?.let(com.xjtu.toolbox.inbox.InboxFocus::request)
-            when {
-                route != null -> router.open(route)
-                msg.prompt.isNotBlank() -> {
-                    AgentPendingPrompt.set(msg.prompt, msg.eventSnapshot)
-                    router.selectTab(BottomTab.PIDAI)
-                }
-                else -> router.selectTab(BottomTab.PIDAI)
-            }
-        },
-        onDismiss = {
-            ProactiveRules.markDismissed(context, msg.id)
-            ProactiveBubbleHost.clear()
-        },
-        onTimeout = { ProactiveBubbleHost.clear() },
-    )
-}
-
 private fun openMainInbox(router: AppRouter, inbox: ZoomOrigin) {
     if (!router.canOpen(AppRoute.Inbox)) return
     // 收纳页以这颗圆钮为支点放大（转场按圆形起点走 ButtonZoom，面板上画的是圆钮每帧的真实画面）；
@@ -1239,10 +1200,6 @@ private fun MainTopBar(
     )
 }
 
-/**
- * 小岱主动提醒：定时用本地缓存算一条提醒塞进 [ProactiveBubbleHost]，不发请求。
- * 节流由 [ProactiveRules.pick] 的冷却负责。
- */
 @Composable
 private fun MainSessionRefresh(loginState: AppLoginState) {
     val context = LocalContext.current
@@ -1307,68 +1264,10 @@ private fun MainSessionRefresh(loginState: AppLoginState) {
             }
     }
 
-    ProactiveReminderLoop(loginState)
-}
-
-@Composable
-private fun ProactiveReminderLoop(loginState: AppLoginState) {
-    val context = LocalContext.current
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(loginState.accountId, loginState.isLoggedIn, lifecycle) {
-        // 首屏那句是按上一个账号的档案挑的（可能是生日、年级）：换了账号就作废，让新账号的首屏自己挑
-        ProactiveBubbleHost.heroLine = null
-        // 只在前台时评估：退到后台还在跑的话，「这个时段第一次打开」那句会冒在没人看的时候，
-        // 回到前台再弹出一句早已过时的话。每次回到前台从头等 FIRST_DELAY_MS 再评估。
-        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
-        delay(ProactiveRules.FIRST_DELAY_MS)
-        val cardPrefs = CampusCardCache.cardPrefs(context)
-        while (true) {
-            val balance = cardPrefs.getFloat("card_balance_cache", -1f).takeIf { it >= 0f }?.toDouble()
-            val focus = HomeSignals.scheduleReminder
-            val minutes = focus?.let { Duration.between(LocalDateTime.now(com.xjtu.toolbox.util.CampusZoneId), it.startAt).toMinutes() }
-            val pendingScores = HomeStats.pendingNewScores()
-            val unseenNotice = HomeStats.unseenNoticeTitle(context)
-            val unseenNoticeLink = HomeStats.unseenNoticeLink(context)
-            val libraryTodo = HomeSignals.libraryUrgentAction
-            val nextExam = withContext(Dispatchers.IO) { cachedNextExam(com.xjtu.toolbox.data.DataCache(context)) }
-            val msg = ProactiveRules.pick(
-                ctx = context,
-                balance = balance,
-                nextCourseName = focus?.name,
-                minutesToClass = minutes,
-                newGradeCount = pendingScores,
-                latestNotice = unseenNotice,
-                libraryPendingAction = libraryTodo,
-                examCountdown = nextExam,
-                latestNoticeLink = unseenNoticeLink,
-                accountType = loginState.accountType,
-            )
-            android.util.Log.d(
-                "Proactive",
-                "evaluate: loggedIn=${loginState.isLoggedIn} balance=$balance " +
-                    "nextCourse=${focus?.name} minutes=$minutes " +
-                    "newScores=$pendingScores notice=${unseenNotice?.take(12)} " +
-                    "libraryTodo=$libraryTodo exam=${nextExam?.exam?.courseName}/${nextExam?.daysLeft} " +
-                    "-> ${msg?.text ?: "无"}",
-            )
-            if (msg != null && ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed) {
-                ProactiveRules.markShown(context, msg)
-                // 说过就消费掉，否则冷却一过会重推同一条
-                when (msg.id) {
-                    "grade" -> HomeStats.setPendingNewScores(0)
-                    "notice" -> HomeStats.clearUnseenNotice(context)
-                    "schedule_change" -> ScheduleDiff.setPending(scheduleDiffStore(), null)
-                    "attendance" -> HomeSignals.attendanceAlert = null
-                    "coupon" -> HomeSignals.couponAlert = null
-                    // 清空即可，下一轮刷新会按服务端状态重填
-                    "library" -> HomeSignals.libraryUrgentAction = null
-                }
-                ProactiveBubbleHost.message = msg
-            }
-            delay(ProactiveRules.EVAL_INTERVAL_MS)
-        }
-        }
-    }
+    ProactiveReminderLoop(
+        source = remember(context) { com.xjtu.toolbox.agent.AndroidProactiveSource(context.applicationContext) },
+        account = loginState.accountId to loginState.isLoggedIn,
+    )
 }
 
 /** 日程页：副标题、按钮、标签行由日程页送上来，挂到宿主的顶栏（主顶栏或压栈页自己的）。 */

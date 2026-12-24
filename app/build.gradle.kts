@@ -213,6 +213,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
+    // 小岱骨骼角色的素材和桌面、网页共用一份
+    sourceSets.getByName("main").res.srcDir(rootProject.file("feature/agent-rive/res"))
     buildFeatures {
         compose = true
         buildConfig = true
@@ -358,7 +360,7 @@ dependencies {
     implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.serialization.kotlinx.json)
-    implementation(libs.rive.android)
+    implementation(project(":feature:agent-rive"))
     testImplementation(libs.junit)
     testImplementation("org.robolectric:robolectric:4.17")
     testImplementation("androidx.compose.ui:ui-test-junit4")
