@@ -41,7 +41,7 @@ actual fun rememberSaveTextFile(): (fileName: String, text: String) -> Unit {
                     } ?: false
                 }.getOrDefault(false)
             }
-            showBriefMessage(if (ok) "已保存：${payload.first}" else "保存失败，换个位置试试")
+            showBriefMessage(saveTextMessage(payload.first, ok))
         }
     }
     return remember(launcher) {
@@ -66,7 +66,7 @@ actual fun rememberPickTextFile(onLoaded: (String) -> Unit, onError: (String) ->
                     context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                 }.getOrNull()
             }
-            if (text == null) failed.value("读不出这个文件") else loaded.value(text)
+            if (text == null) failed.value(TEXT_READ_FAILURE) else loaded.value(text)
         }
     }
     // 不限 MIME：各家文件选择器对 .txt 的标注并不统一（有的报 application/octet-stream），

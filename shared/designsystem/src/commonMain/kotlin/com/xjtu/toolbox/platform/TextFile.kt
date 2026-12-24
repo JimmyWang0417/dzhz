@@ -31,3 +31,8 @@ expect fun rememberSaveTextFile(): (fileName: String, text: String) -> Unit
  */
 @Composable
 expect fun rememberPickTextFile(onLoaded: (String) -> Unit, onError: (String) -> Unit): () -> Unit
+
+internal fun saveTextMessage(name: String, success: Boolean): String =
+    if (success) "已保存：$name" else "保存失败，换个位置试试"
+
+internal const val TEXT_READ_FAILURE = "读不出这个文件"

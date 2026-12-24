@@ -11,10 +11,13 @@ actual fun rememberPhoneDialer(): (String) -> Unit {
     val context = LocalContext.current
     return remember(context) {
         { number: String ->
-            runCatching {
+            val result = try {
                 context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")))
+                DialResult.OPENED
+            } catch (_: RuntimeException) {
+                DialResult.UNAVAILABLE
             }
-            Unit
+            result.report()
         }
     }
 }

@@ -64,6 +64,19 @@ class GithubMarkdownTest {
     }
 
     @Test
+    fun editorImagesWithParenthesesKeepTheFullUrlForViewerAndBrowserFallback() {
+        for (url in listOf("https://raw.githubusercontent.com/a/b/main/p(1).png", "https://example.org/p(2).png")) {
+            val markdown = com.xjtu.toolbox.community.communityImageMarkdown(url).trim()
+            val image = PostPart.Image(url, "图片", null, null)
+            assertEquals(listOf(image), splitPostParts(markdown))
+            assertEquals(listOf(image), splitPostParts("[$markdown](https://example.org)"))
+            assertEquals(listOf(PostPart.QuotedImages(listOf(image))), splitPostParts("> $markdown"))
+        }
+        val trailing = "![图片](<https://example.org/p(2).png>) 后文"
+        assertEquals(listOf(PostPart.Text(trailing)), splitPostParts(trailing))
+    }
+
+    @Test
     fun `套了链接的图片也单独成块`() {
         val svg = "https://api.star-history.com/svg?repos=a/b&type=Date"
         assertEquals(

@@ -33,7 +33,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,7 +41,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.SpanStyle
@@ -55,13 +53,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil3.compose.AsyncImage
-import coil3.compose.LocalPlatformContext
-import coil3.request.ImageRequest
-import coil3.request.crossfade
-import coil3.size.Dimension
-import coil3.size.Size as CoilSize
-import com.mikepenz.markdown.coil3.Coil3ImageTransformerImpl
 import com.mikepenz.markdown.compose.Markdown
 import com.mikepenz.markdown.compose.components.MarkdownComponentModel
 import com.mikepenz.markdown.compose.components.markdownComponents
@@ -155,7 +146,7 @@ fun GithubMarkdown(
         // 所以首帧当场解析（GitHub 正文上限 64 KB，解析比随后的排版还便宜），之后的更新留着旧结果直到新结果出来
         Markdown(
             linked, markdownColors, typography, textModifier,
-            components = components, imageTransformer = Coil3ImageTransformerImpl, annotator = annotator,
+            components = components, imageTransformer = githubPictures.inlineImages, annotator = annotator,
             retainState = true, immediate = true,
         )
     }
@@ -182,26 +173,6 @@ fun GithubMarkdown(
     }
 }
 
-/** 正文里 `#编号`、`GH-编号` 的类型查询；查到的才换成链接。社区页提供，别处没有就只认完整链接。 */
-interface IssueRefs {
-    val kinds: Map<Int, GithubRefKind>
-    fun request(numbers: Set<Int>)
-}
-
-val LocalIssueRefs = staticCompositionLocalOf<IssueRefs?> { null }
-
-/**
- * 正文里某张图额外挂的修饰（按图片地址给）：帖子详情用它把首图接到列表缩略图的「一镜到底」上。
- * 返回的修饰挂在图片外框上，量的是图片真实占的大小。
- */
-val LocalMarkdownImageModifier = staticCompositionLocalOf<(@Composable (url: String) -> Modifier)?> { null }
-
-/**
- * 正文图片的内存缓存占位键：列表缩略图按图片地址存了一份，详情里同一张图在大图到之前先拿它垫着，
- * 一打开就有图，不闪加载圈。
- */
-fun markdownThumbCacheKey(url: String) = "thumb:$url"
-
 internal sealed interface PostPart {
     data class Text(val markdown: String) : PostPart
     /** [width]/[height] 来自 GitHub 网页插图的 `<img width height>`，有就能一次占好位。 */
@@ -214,14 +185,13 @@ internal sealed interface PostPart {
     data class Math(val tex: String, val raw: String) : PostPart
 }
 
-private val MD_IMAGE_LINE = Regex("""^!\[([^\]]*)]\(<?(https://[^\s)>]+)>?(?:\s+"[^"]*")?\)$""")
+// 社区编辑器会用尖括号包裹 URL，避免文件名里的括号被提前截断。
+private const val MD_IMAGE = """!\[([^\]]*)]\(\s*(<https://[^\s<>]+>|https://[^\s)<>]+)(?:\s+"[^"]*")?\s*\)"""
+private val MD_IMAGE_LINE = Regex("^$MD_IMAGE$")
 /** 套了链接的图片 `[![说明](图)](链接)`（star-history、徽章常这么写），取里面的图。 */
-private val LINKED_MD_IMAGE = Regex("""^\[(!\[[^\]]*]\([^)]+\))]\([^)\s]+\)$""")
+private val LINKED_MD_IMAGE = Regex("""^\[($MD_IMAGE)]\([^)\s]+\)$""")
 private val HTML_IMAGE_LINE = Regex("""^(?:<p[^>]*>\s*)?(?:<a\b[^>]*>\s*)?<img\b([^>]*?)/?>(?:\s*</a>)?(?:\s*</p>)?$""", RegexOption.IGNORE_CASE)
 private val QUOTE_PREFIX = Regex("""^(?:>\s?)+""")
-private fun htmlAttr(attrs: String, name: String): String? =
-    Regex("""\b$name\s*=\s*["']([^"']*)["']""", RegexOption.IGNORE_CASE).find(attrs)?.groupValues?.get(1)
-
 private val DETAILS_OPEN = Regex("""^<details\b[^>]*>""", RegexOption.IGNORE_CASE)
 private val DETAILS_ANY_OPEN = Regex("""<details\b""", RegexOption.IGNORE_CASE)
 private val DETAILS_CLOSE = Regex("""</details\s*>""", RegexOption.IGNORE_CASE)
@@ -277,29 +247,18 @@ internal fun splitPostParts(markdown: String): List<PostPart> {
         buffer.clear()
     }
     val lines = markdown.split('\n')
-    var fenced = false
-    var fenceCh = '`'
-    var fenceLen = 3
-    var fenceIndent = 0
+    val fence = FenceState()
     // 同一段里同一种闭合标记已经整段扫过没闭合的，后面的同类打开不再从头扫：
     // 每段每种标记至多一次全段扫描，渲染路径别做二次方的活（CodeRabbit）
     val mathScanned = mutableMapOf<String, Int>()
     var i = 0
     while (i < lines.size) {
         val line = lines[i]
+        fence.advance(line)
         val t = line.trim()
-        // 围栏进 / 出，与 parseFence 同一套规则（CodeRabbit）：
-        // 开头——行首缩进 0–3 格才算围栏，4 格往上按缩进代码处理，不启动围栏状态；
-        // 闭合——同字符、长度不短于开头、后面只有空白，容器缩进剥掉后实际缩进不超过 3 格
-        val ind = indentOf(line)
-        fenceMark(line.substring(ind))?.let { (ch, len, rest) ->
-            if (!fenced) {
-                if (ind <= 3) { fenced = true; fenceCh = ch; fenceLen = len; fenceIndent = ind }
-            } else if (ch == fenceCh && len >= fenceLen && rest.isBlank() && ind - fenceIndent <= 3) fenced = false
-        }
-        val quoted = !fenced && t.startsWith(">")
+        val quoted = !fence.active && t.startsWith(">")
         val stripped = if (quoted) t.replace(QUOTE_PREFIX, "").trim() else t
-        if (!fenced && DETAILS_OPEN.containsMatchIn(stripped)) {
+        if (!fence.active && DETAILS_OPEN.containsMatchIn(stripped)) {
             flush()
             val end = detailsEnd(lines, i, quoted)
             val region = lines.subList(i, end).joinToString("\n") { if (quoted) it.trimStart().replace(QUOTE_PREFIX, "") else it }
@@ -307,61 +266,99 @@ internal fun splitPostParts(markdown: String): List<PostPart> {
             i = end
             continue
         }
-        // 行首的块级公式（$$…$$ / \[…\]，可跨行）；引用里不认，扫到空行 / 引用 / 围栏还没闭合的按普通文字
-        if (!fenced && !quoted) {
-            val open = MATH_OPEN.find(stripped)
-            if (open != null) {
-                val openMark = open.groupValues[1]
-                val close = if (openMark == "$$") "$$" else "\\]"
-                if (i >= (mathScanned[close] ?: 0)) {
-                    val sb = StringBuilder()
-                    var rest = stripped.substring(open.range.last + 1)
-                    var found = rest.indexOf(close)
-                    var j = i
-                    while (found < 0) {
-                        val next = lines.getOrNull(j + 1)?.trim()
-                        // 空行 / 引用行 / 围栏行都算段落断点：引用里的闭合标记不该收掉这里的公式
-                        if (next == null || next.isBlank() || next.startsWith(">") || fenceMark(next) != null) break
-                        sb.append(rest).append('\n')
-                        j++
-                        rest = next
-                        found = rest.indexOf(close)
-                    }
-                    if (found >= 0) {
-                        flush()
-                        val body = sb.toString() + rest.substring(0, found)
-                        parts += PostPart.Math(body.trim(), openMark + body + close)
-                        // 闭合标记同行的后缀别丢：留在正文缓冲里接着走普通解析（CodeRabbit）
-                        rest.substring(found + close.length).trim().takeIf { it.isNotEmpty() }?.let { buffer.append(it).append('\n') }
-                        i = j + 1
-                        continue
-                    }
-                    mathScanned[close] = j + 1
-                }
-            }
+        val math = if (!fence.active && !quoted) scanMathBlock(lines, i, stripped, mathScanned) else null
+        if (math != null) {
+            flush()
+            parts += math.part
+            if (math.suffix.isNotEmpty()) buffer.append(math.suffix).append('\n')
+            i = math.nextIndex
+            continue
         }
         i++
-        val body = LINKED_MD_IMAGE.matchEntire(stripped)?.groupValues?.get(1) ?: stripped
-        val image = if (fenced) null else MD_IMAGE_LINE.matchEntire(body)?.let { PostPart.Image(it.groupValues[2], it.groupValues[1], null, null) }
-            ?: HTML_IMAGE_LINE.matchEntire(body)?.groupValues?.get(1)?.let { attrs ->
-                htmlAttr(attrs, "src")?.takeIf { it.startsWith("https://") }?.let { src ->
-                    PostPart.Image(src, htmlAttr(attrs, "alt").orEmpty(),
-                        htmlAttr(attrs, "width")?.toIntOrNull(), htmlAttr(attrs, "height")?.toIntOrNull())
-                }
-            }
-        when {
-            image == null -> buffer.append(line).append('\n')
-            quoted -> {
-                flush()
-                val last = parts.lastOrNull()
-                if (last is PostPart.QuotedImages) parts[parts.lastIndex] = PostPart.QuotedImages(last.images + image)
-                else parts += PostPart.QuotedImages(listOf(image))
-            }
-            else -> { flush(); parts += image }
-        }
+        val image = if (fence.active) null else parseStandaloneImage(stripped)
+        if (image == null) buffer.append(line).append('\n')
+        else { flush(); appendImagePart(parts, image, quoted) }
     }
     flush()
     return parts.ifEmpty { listOf(PostPart.Text(markdown)) }
+}
+
+private class FenceState {
+    var active = false
+        private set
+    private var ch = '`'
+    private var len = 3
+    private var indent = 0
+
+    // 围栏进 / 出，与 parseFence 同一套规则（CodeRabbit）：
+    // 开头——行首缩进 0–3 格才算围栏，4 格往上按缩进代码处理，不启动围栏状态；
+    // 闭合——同字符、长度不短于开头、后面只有空白，容器缩进剥掉后实际缩进不超过 3 格
+    fun advance(line: String) {
+        val ind = indentOf(line)
+        val mark = fenceMark(line.substring(ind)) ?: return
+        if (!active) {
+            if (ind <= 3) { active = true; ch = mark.first; len = mark.second; indent = ind }
+        } else if (mark.first == ch && mark.second >= len && mark.third.isBlank() && ind - indent <= 3) {
+            active = false
+        }
+    }
+}
+
+private data class MathMatch(val part: PostPart.Math, val nextIndex: Int, val suffix: String)
+
+// 行首的块级公式（$$…$$ / \[…\]，可跨行）；引用里不认，扫到空行 / 引用 / 围栏还没闭合的按普通文字
+private fun scanMathBlock(
+    lines: List<String>,
+    start: Int,
+    stripped: String,
+    mathScanned: MutableMap<String, Int>,
+): MathMatch? {
+    val open = MATH_OPEN.find(stripped) ?: return null
+    val openMark = open.groupValues[1]
+    val close = if (openMark == "$$") "$$" else "\\]"
+    if (start < (mathScanned[close] ?: 0)) return null
+    val sb = StringBuilder()
+    var rest = stripped.substring(open.range.last + 1)
+    var found = rest.indexOf(close)
+    var j = start
+    while (found < 0) {
+        val next = lines.getOrNull(j + 1)?.trim()
+        // 空行 / 引用行 / 围栏行都算段落断点：引用里的闭合标记不该收掉这里的公式
+        if (next == null || next.isBlank() || next.startsWith(">") || fenceMark(next) != null) break
+        sb.append(rest).append('\n')
+        j++
+        rest = next
+        found = rest.indexOf(close)
+    }
+    if (found < 0) {
+        mathScanned[close] = j + 1
+        return null
+    }
+    val body = sb.toString() + rest.substring(0, found)
+    // 闭合标记同行的后缀别丢：留在正文缓冲里接着走普通解析（CodeRabbit）
+    return MathMatch(PostPart.Math(body.trim(), openMark + body + close), j + 1, rest.substring(found + close.length).trim())
+}
+
+private fun parseStandaloneImage(stripped: String): PostPart.Image? {
+    val body = LINKED_MD_IMAGE.matchEntire(stripped)?.groupValues?.get(1) ?: stripped
+    MD_IMAGE_LINE.matchEntire(body)?.let {
+        return PostPart.Image(it.groupValues[2].removeSurrounding("<", ">"), it.groupValues[1], null, null)
+    }
+    val attrs = HTML_IMAGE_LINE.matchEntire(body)?.groupValues?.get(1) ?: return null
+    val src = htmlAttr(attrs, "src")?.takeIf { it.startsWith("https://") } ?: return null
+    return PostPart.Image(
+        src,
+        htmlAttr(attrs, "alt").orEmpty(),
+        htmlAttr(attrs, "width")?.toIntOrNull(),
+        htmlAttr(attrs, "height")?.toIntOrNull(),
+    )
+}
+
+private fun appendImagePart(parts: MutableList<PostPart>, image: PostPart.Image, quoted: Boolean) {
+    if (!quoted) { parts += image; return }
+    val last = parts.lastOrNull()
+    if (last is PostPart.QuotedImages) parts[parts.lastIndex] = PostPart.QuotedImages(last.images + image)
+    else parts += PostPart.QuotedImages(listOf(image))
 }
 
 /** 折叠块：点摘要那一行展开 / 收起，`<details open>` 默认展开。 */
@@ -519,14 +516,14 @@ private enum class ImageStatus { LOADING, FAILED, READY }
  */
 @Composable
 private fun PostImage(image: PostPart.Image) {
-    val known = image.width?.takeIf { it > 0 }?.let { w -> image.height?.takeIf { it > 0 }?.let { h -> w.toFloat() / h } }
-    var ratio by remember(image.url) { mutableStateOf(known) }
-    var status by remember(image.url) { mutableStateOf(ImageStatus.LOADING) }
-    // 换个 attempt 就重建 AsyncImage 重新请求；失败的请求 Coil 不缓存
+    var ratio by remember(image.url) { mutableStateOf(knownAspectRatio(image.width, image.height)) }
+    val supported = remember(image.url) { githubPictures.supports(image.url) }
+    var status by remember(image.url) {
+        mutableStateOf(if (supported) ImageStatus.LOADING else ImageStatus.FAILED)
+    }
+    // 换个 attempt 就重建图片组件重新请求；失败的请求 Coil 不缓存
     var attempt by remember(image.url) { mutableStateOf(0) }
     var viewing by remember { mutableStateOf(false) }
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val uriHandler = LocalUriHandler.current
     // 按屏宽解码、高不限（#384）：不给尺寸时 Coil 按首帧那块 180dp 高的占位去缩图，
     // 盒子按真实比例撑开后显示的还是那张小图，于是发糊
     val decodeWidth = LocalWindowInfo.current.containerSize.width.coerceAtLeast(1)
@@ -535,56 +532,72 @@ private fun PostImage(image: PostPart.Image) {
     val extra = LocalMarkdownImageModifier.current?.invoke(image.url) ?: Modifier
     Box(
         Modifier
-            .then(if (image.width != null && image.width > 0) Modifier.widthIn(max = image.width.dp) else Modifier)
-            .fillMaxWidth()
-            .animateContentSize()
-            .then(ratio?.let { Modifier.aspectRatio(it.coerceIn(0.25f, 4f)) } ?: Modifier.height(180.dp))
-            .then(extra)
-            .clip(RoundedCornerShape(12.dp))
-            .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.05f))
-            .clickable(enabled = status != ImageStatus.LOADING) {
+            .postImageFrame(image.width, ratio, extra)
+            .clickable(enabled = supported && status != ImageStatus.LOADING) {
                 if (status == ImageStatus.FAILED) { status = ImageStatus.LOADING; attempt++ } else viewing = true
             },
         contentAlignment = Alignment.Center,
     ) {
-        key(attempt) {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalPlatformContext.current).data(image.url).crossfade(true)
-                    .placeholderMemoryCacheKey(markdownThumbCacheKey(image.url))
-                    .size(CoilSize(Dimension(decodeWidth), Dimension.Undefined)).build(),
-                contentDescription = image.alt.ifBlank { null },
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-                onLoading = { state -> placeholder = state.painter != null },
+        if (supported) key(attempt) {
+            githubPictures.Render(
+                image.url, image.alt.ifBlank { null }, Modifier.fillMaxSize(), decodeWidth,
+                onLoading = { placeholder = it },
                 onError = { status = ImageStatus.FAILED },
-                onSuccess = { state ->
+                onReady = { size ->
                     status = ImageStatus.READY
-                    if (ratio == null) {
-                        val size = state.painter.intrinsicSize
-                        if (size.width > 0f && size.height > 0f) ratio = size.width / size.height
-                    }
+                    if (ratio == null && size.width > 0f && size.height > 0f) ratio = size.width / size.height
                 },
             )
         }
-        when (status) {
-            ImageStatus.LOADING -> if (!placeholder) CircularProgressIndicator(size = 24.dp)
-            ImageStatus.FAILED -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Outlined.BrokenImage, contentDescription = null, tint = summary)
-                Text("图片加载失败，点按重试", style = MiuixTheme.textStyles.footnote1, color = summary)
-                Text(
-                    "在浏览器中打开",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { runCatching { uriHandler.openUri(image.url) } }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                )
-            }
-            ImageStatus.READY -> Unit
-        }
+        PostImageOverlay(status, supported, placeholder, image.url)
     }
     if (viewing) ImageViewer(image.url, image.alt, onDismiss = { viewing = false })
+}
+
+private fun knownAspectRatio(width: Int?, height: Int?): Float? {
+    val w = width?.takeIf { it > 0 } ?: return null
+    val h = height?.takeIf { it > 0 } ?: return null
+    return w.toFloat() / h
+}
+
+@Composable
+private fun Modifier.postImageFrame(width: Int?, ratio: Float?, extra: Modifier): Modifier {
+    val maxWidth = if (width != null && width > 0) Modifier.widthIn(max = width.dp) else Modifier
+    val sized = ratio?.let { Modifier.aspectRatio(it.coerceIn(0.25f, 4f)) } ?: Modifier.height(180.dp)
+    return this
+        .then(maxWidth)
+        .fillMaxWidth()
+        .animateContentSize()
+        .then(sized)
+        .then(extra)
+        .clip(RoundedCornerShape(12.dp))
+        .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+}
+
+@Composable
+private fun PostImageOverlay(status: ImageStatus, supported: Boolean, placeholder: Boolean, url: String) {
+    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val uriHandler = LocalUriHandler.current
+    when (status) {
+        ImageStatus.LOADING -> if (!placeholder) CircularProgressIndicator(size = 24.dp)
+        ImageStatus.FAILED -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Outlined.BrokenImage, contentDescription = null, tint = summary)
+            Text(
+                if (supported) "图片加载失败，点按重试" else "暂不支持在应用内加载此来源的图片",
+                style = MiuixTheme.textStyles.footnote1, color = summary,
+            )
+            Text(
+                "在浏览器中打开",
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { runCatching { uriHandler.openUri(url) } }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
+        }
+        ImageStatus.READY -> Unit
+    }
 }
 
 /** 正文图片全屏查看：双指缩放、双击放大，没放大时单击或点左上角关闭。 */
@@ -596,13 +609,7 @@ private fun ImageViewer(url: String, alt: String, onDismiss: () -> Unit) {
     ) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             ZoomableBox(Modifier.fillMaxSize(), key = url, onTap = onDismiss) { zoom ->
-                AsyncImage(
-                    // 全屏要能放大看细节：解原图，不按屏幕尺寸缩
-                    model = ImageRequest.Builder(LocalPlatformContext.current).data(url).size(CoilSize.ORIGINAL).build(),
-                    contentDescription = alt.ifBlank { null },
-                    contentScale = ContentScale.Fit,
-                    modifier = zoom,
-                )
+                githubPictures.Render(url, alt.ifBlank { null }, zoom, width = null)
             }
             IconButton(onClick = onDismiss, modifier = Modifier.statusBarsPadding().padding(8.dp)) {
                 Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color.White)
@@ -625,151 +632,6 @@ internal fun linkMentions(markdown: String): String {
             "${m.groupValues[1]}[@$name](https://github.com/$name)"
         }
     }
-}
-
-private val HTML_COMMENT = Regex("""<!--.*?-->""")
-private val HTML_IMG = Regex("""<img\b([^>]*?)/?>""", RegexOption.IGNORE_CASE)
-private val HTML_LINK = Regex("""<a\b([^>]*)>(.*?)</a\s*>""", RegexOption.IGNORE_CASE)
-private val HTML_HEADING_START = Regex("""^((?:\s*>)*\s*)<h([1-6])\b[^>]*>""", RegexOption.IGNORE_CASE)
-private val HTML_HR_LINE = Regex("""^((?:\s*>)*\s*)<hr\b[^>]*>\s*$""", RegexOption.IGNORE_CASE)
-private val HTML_LIST_ITEM = Regex("""<li\b[^>]*>""", RegexOption.IGNORE_CASE)
-private val HTML_CELL = Regex("""<(?:td|th)\b[^>]*>""", RegexOption.IGNORE_CASE)
-private val HTML_SUMMARY = Regex("""<summary\b[^>]*>""", RegexOption.IGNORE_CASE)
-private val HTML_INLINE = Regex("""</?(b|strong|i|em|code|kbd|tt|s|del|strike|br)\b[^>]*>""", RegexOption.IGNORE_CASE)
-// 只有排版作用、去掉标签留文字的
-private val HTML_DROP_TAG = Regex(
-    """</?(?:details|summary|div|p|center|span|font|sub|sup|small|big|u|ins|mark|abbr|cite|q|samp|var|dfn|picture|source|video|audio|""" +
-        """table|thead|tbody|tfoot|tr|td|th|caption|colgroup|col|ul|ol|li|dl|dt|dd|pre|blockquote|section|article|header|footer|figure|figcaption|""" +
-        """a|h[1-6]|hr|img|wbr)\b[^>]*>""",
-    RegexOption.IGNORE_CASE,
-)
-private val HTML_ENTITY = Regex("""&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([a-zA-Z]+));""")
-private val EMOJI_CODE = Regex("""(?<![\w:]):([a-z0-9_+-]{1,40}):(?![\w:])""")
-private val LINE_QUOTE_PREFIX = Regex("""^\s*(?:>\s?)*""")
-
-/**
- * 渲染库不认 HTML：行内标签被吞掉，块级 HTML（如 `<details>`）连同同一行的文字整块不显示。
- * 这里把 GitHub 帖子常见的写法换成等价 Markdown：`<b>`/`<i>`/`<code>`/`<kbd>`/`<del>` 换成对应记号，
- * `<a>`/`<img>` 换成链接和图片，`<h1>`~`<h6>`/`<hr>`/`<br>`/`<li>` 换成标题、分隔线、换行、列表点，
- * 其余排版标签去掉留文字，注释删掉，HTML 实体和常用 emoji 短码解码。行首的 `<details>` 由
- * [splitPostParts] 切成折叠卡片，这里只兜底处理夹在别处的摘要。
- */
-fun githubHtmlToMarkdown(markdown: String): String {
-    if ('<' !in markdown && '&' !in markdown && ':' !in markdown) return markdown
-    return mapOutsideCodeIn(markdown) { text, line ->
-        var s = HTML_COMMENT.replace(text, "")
-        s = HTML_HR_LINE.replace(s) { "${it.groupValues[1]}***" }
-        s = HTML_HEADING_START.replace(s) { "${it.groupValues[1]}${"#".repeat(it.groupValues[2].toInt())} " }
-        s = HTML_IMG.replace(s) { m ->
-            val src = htmlAttr(m.groupValues[1], "src")?.takeIf { it.startsWith("https://") }
-            if (src == null) "" else "![${escapeMarkdown(htmlAttr(m.groupValues[1], "alt").orEmpty())}]($src)"
-        }
-        s = HTML_LINK.replace(s) { m ->
-            val href = htmlAttr(m.groupValues[1], "href")?.takeIf { it.isNotBlank() && ' ' !in it }
-            val label = m.groupValues[2].trim().ifEmpty { href.orEmpty() }
-            if (href == null) label else "[$label]($href)"
-        }
-        s = HTML_LIST_ITEM.replace(s, "• ")
-        s = HTML_CELL.replace(s, " ")
-        s = HTML_SUMMARY.replace(s, "▸ ")
-        val table = line.replace(LINE_QUOTE_PREFIX, "").trimStart().startsWith("|")
-        s = HTML_INLINE.replace(s) { m ->
-            when (m.groupValues[1].lowercase()) {
-                "b", "strong" -> "**"
-                "i", "em" -> "*"
-                "code", "kbd", "tt" -> "`"
-                "s", "del", "strike" -> "~~"
-                // 表格一行不能断开；别处换成真换行，续上这一行的引用前缀
-                else -> if (table) " " else "\n" + (LINE_QUOTE_PREFIX.find(line)?.value ?: "")
-            }
-        }
-        s = HTML_DROP_TAG.replace(s, "")
-        s = EMOJI_CODE.replace(s) { m -> EMOJI[m.groupValues[1]] ?: m.value }
-        HTML_ENTITY.replace(s) { m -> decodeEntity(m) ?: m.value }
-    }
-}
-
-/** GitHub 常用的 emoji 短码；不认识的照原样留着（`:core:` 这类模块名也不会被误换）。 */
-private val EMOJI = mapOf(
-    "+1" to "👍", "-1" to "👎", "thumbsup" to "👍", "thumbsdown" to "👎", "smile" to "😄", "smiley" to "😃",
-    "grinning" to "😀", "grin" to "😁", "laughing" to "😆", "joy" to "😂", "rofl" to "🤣", "wink" to "😉", "blush" to "😊",
-    "slightly_smiling_face" to "🙂", "upside_down_face" to "🙃", "innocent" to "😇", "heart_eyes" to "😍",
-    "star_struck" to "🤩", "sunglasses" to "😎", "partying_face" to "🥳", "thinking" to "🤔", "confused" to "😕",
-    "sweat_smile" to "😅", "sweat" to "😓", "cry" to "😢", "sob" to "😭", "rage" to "😡", "scream" to "😱",
-    "see_no_evil" to "🙈", "facepalm" to "🤦", "shrug" to "🤷", "heart" to "❤️", "broken_heart" to "💔",
-    "rocket" to "🚀", "tada" to "🎉", "fire" to "🔥", "star" to "⭐", "star2" to "🌟", "sparkles" to "✨", "eyes" to "👀",
-    "pray" to "🙏", "clap" to "👏", "ok_hand" to "👌", "muscle" to "💪", "raised_hands" to "🙌", "wave" to "👋",
-    "point_right" to "👉", "point_up" to "☝️", "100" to "💯", "bug" to "🐛", "beetle" to "🐞", "warning" to "⚠️",
-    "x" to "❌", "white_check_mark" to "✅", "heavy_check_mark" to "✔️", "question" to "❓", "exclamation" to "❗",
-    "bulb" to "💡", "memo" to "📝", "pencil2" to "✏️", "wrench" to "🔧", "hammer" to "🔨", "construction" to "🚧",
-    "zap" to "⚡", "boom" to "💥", "coffee" to "☕", "lock" to "🔒", "unlock" to "🔓", "key" to "🔑", "link" to "🔗",
-    "calendar" to "📅", "book" to "📖", "books" to "📚", "mag" to "🔍", "gift" to "🎁", "trophy" to "🏆", "medal" to "🏅",
-    "bell" to "🔔", "pushpin" to "📌", "chart_with_upwards_trend" to "📈", "recycle" to "♻️", "art" to "🎨",
-    "package" to "📦", "hourglass" to "⌛", "alarm_clock" to "⏰", "moon" to "🌙", "sunny" to "☀️", "rainbow" to "🌈",
-    "cat" to "🐱", "dog" to "🐶", "new" to "🆕", "sos" to "🆘", "no_entry" to "⛔", "information_source" to "ℹ️",
-)
-
-private fun decodeEntity(m: MatchResult): String? {
-    val (dec, hex, name) = m.destructured
-    val code = dec.toIntOrNull() ?: hex.toIntOrNull(16)
-    val text = if (code != null) {
-        when (code) {
-            in 1..0xFFFF -> code.toChar().toString()
-            in 0x10000..0x10FFFF -> (code - 0x10000).let { charArrayOf((0xD800 + (it shr 10)).toChar(), (0xDC00 + (it and 0x3FF)).toChar()).concatToString() }
-            else -> return null
-        }
-    } else when (name.lowercase()) {
-        "lt" -> "<"
-        "gt" -> ">"
-        "amp" -> "&"
-        "quot" -> "\""
-        "apos" -> "'"
-        "nbsp" -> " "
-        else -> return null
-    }
-    // 解出来的是 Markdown / HTML 记号就转义，免得 `&lt;b&gt;` 又变回标签
-    return if (text.length == 1 && text[0] in "<>&\\`*_[]") "\\$text" else text
-}
-
-/** 只改代码块和行内代码以外的文字。 */
-private fun mapOutsideCode(markdown: String, transform: (String) -> String): String =
-    mapOutsideCodeIn(markdown) { text, _ -> transform(text) }
-
-/** 同 [mapOutsideCode]，[transform] 另外拿到这段文字所在的整行。 */
-private fun mapOutsideCodeIn(markdown: String, transform: (text: String, line: String) -> String): String {
-    val out = StringBuilder(markdown.length + 32)
-    var fenced = false
-    markdown.split('\n').forEachIndexed { i, line ->
-        if (i > 0) out.append('\n')
-        val trimmed = line.trimStart()
-        if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-            fenced = !fenced
-            out.append(line)
-            return@forEachIndexed
-        }
-        if (fenced) { out.append(line); return@forEachIndexed }
-        // 按反引号切开，奇数段是行内代码
-        line.split('`').forEachIndexed { j, part ->
-            if (j > 0) out.append('`')
-            out.append(if (j % 2 == 1) part else transform(part, line))
-        }
-    }
-    return out.toString()
-}
-
-private val ISSUE_REF = Regex("""(^|[\s(（，。、：；！？])#(\d{1,7})(?![\w-])""")
-private val GH_REF = Regex("""(^|[\s(（，。、：；！？])GH-(\d{1,7})(?![\w-])""")
-
-/** 正文里出现的 `#编号`、`GH-编号`，代码里的不算。社区列表拿它给 [IssueRefs] 预取。 */
-fun issueNumbersIn(markdown: String): Set<Int> {
-    if ('#' !in markdown && "GH-" !in markdown) return emptySet()
-    val found = linkedSetOf<Int>()
-    mapOutsideCode(markdown) { text ->
-        ISSUE_REF.findAll(text).forEach { m -> m.groupValues[2].toIntOrNull()?.let(found::add) }
-        GH_REF.findAll(text).forEach { m -> m.groupValues[2].toIntOrNull()?.let(found::add) }
-        text
-    }
-    return found
 }
 
 /** 把确认存在的 `#编号`、`GH-编号` 换成链接；没查到的保持普通文字。 */
@@ -840,6 +702,3 @@ private fun percentDecode(value: String): String? = runCatching {
     }
     bytes.toByteArray().decodeToString(throwOnInvalidSequence = true)
 }.getOrNull()
-
-private fun escapeMarkdown(text: String): String =
-    text.replace(Regex("""[\\`*_\[\]<>]""")) { "\\" + it.value }

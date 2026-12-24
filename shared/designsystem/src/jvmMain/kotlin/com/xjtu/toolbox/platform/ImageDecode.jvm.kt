@@ -1,19 +1,11 @@
 package com.xjtu.toolbox.platform
 
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.IntSize
-import org.jetbrains.skia.Image
 
-/** 桌面（jvm）侧真实现：skiko 解码。 */
-actual fun decodeImageSize(bytes: ByteArray): IntSize? = runCatching {
-    val image = Image.makeFromEncoded(bytes)
-    IntSize(image.width, image.height)
-}.getOrNull()
+internal actual val skiaPixelLimit: Long = Long.MAX_VALUE
 
-actual fun decodeImage(bytes: ByteArray, size: IntSize, maxDim: Int): ImageBitmap? = runCatching {
-    Image.makeFromEncoded(bytes).toComposeImageBitmap()
-}.getOrNull()
+actual fun decodeImage(bytes: ByteArray, size: IntSize, maxDim: Int): ImageBitmap? = decodeImageFull(bytes)
 
 /** JVM 侧真实现：javax.imageio 解出非预乘 ARGB int。 */
 actual fun decodeImagePixels(bytes: ByteArray): ImagePixels? = runCatching {
@@ -33,11 +25,6 @@ actual fun decodeImagePixels(bytes: ByteArray): ImagePixels? = runCatching {
     ImagePixels(w, h, pixels)
 }.getOrNull()
 
-/** JVM 侧：skiko 全尺寸解码（与 [decodeImage] 同一解码器，只是不做降采样那一套）。 */
-actual fun decodeImageFull(bytes: ByteArray): ImageBitmap? = runCatching {
-    Image.makeFromEncoded(bytes).toComposeImageBitmap()
-}.getOrNull()
-
 /** JVM 侧：skiko 没有 `inSampleSize` ⇒ 全尺寸解码（`wantWidthPx` / `halveSample` 不起作用，见 expect）。 */
 actual fun decodeImageDownToWidth(
     bytes: ByteArray,
@@ -45,11 +32,6 @@ actual fun decodeImageDownToWidth(
     wantWidthPx: Int,
     halveSample: Boolean,
 ): ImageBitmap? = decodeImageFull(bytes)
-
-/** JVM 侧：拿不到进程可用内存 ⇒ 固定 32MB。 */
-actual fun ImageBitmap.toDisplayBitmap(): ImageBitmap = this
-
-actual fun imageMemoryCacheBudgetBytes(): Int = 32 * 1024 * 1024
 
 actual fun cropImageToJpegDataUri(bytes: ByteArray, left: Int, top: Int, right: Int, bottom: Int, maxDim: Int): String? =
     runCatching {
