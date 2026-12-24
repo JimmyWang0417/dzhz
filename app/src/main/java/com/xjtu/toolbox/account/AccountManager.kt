@@ -559,6 +559,7 @@ class AccountManager(
          */
         fun refreshAccountReminders(context: Context) {
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+            com.xjtu.toolbox.notification.StudySeatReminders.requestSync(context)
             com.xjtu.toolbox.notification.LibraryCountdownNotifier.syncFromStore(context)
             runCatching {
                 com.xjtu.toolbox.notification.NoticeWatchScheduler.apply(context)
@@ -582,7 +583,7 @@ class AccountManager(
         /** 按账号后缀存放的 store 名。各 Store 自己拼后缀，改名要同步这里。 */
         private val ACCOUNT_PREFS = listOf(
             "campus_card", "score_cursor", "attendance_watch", "course_colors", "schedule_diff",
-            "empty_room_cache", "agent_config", "library_seat_fact",
+            "empty_room_cache", "study_seat", "agent_config", "library_seat_fact",
             "agent_memory", "schedule_source", "schedule_changes", "dorm_power",
             "payment_code", "schedule_unscheduled",
             // 以下是之前漏掉的（#1027）：校园卡完整流水快照（最长一年的商户与金额）、小岱分享、学业进度的抵扣确认

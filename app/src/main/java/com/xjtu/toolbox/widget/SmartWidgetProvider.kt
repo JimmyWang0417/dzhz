@@ -150,6 +150,7 @@ object SmartWidgetUpdater {
             nextClass = schedule?.next,
             scheduleSynced = schedule?.synced == true,
             scheduleDiff = runCatching { ScheduleDiff.pending(scheduleDiffStore()) }.getOrNull(),
+            studySeat = runCatching { com.xjtu.toolbox.emptyroom.StudySeatStore.current() }.getOrNull(),
         ).withCachedStatus(
             checkedAt = lastCheck,
             card = BalanceCard(balanceRaw, spend, cacheTime = balanceAt),

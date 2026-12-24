@@ -196,6 +196,7 @@ class DesktopAgentJvmTest {
                 com.xjtu.toolbox.agent.AgentCapability.SS_ACTIVITY,
                 com.xjtu.toolbox.agent.AgentCapability.OPEN_PAGE,
                 com.xjtu.toolbox.agent.AgentCapability.PAGE_CONTEXT,
+                com.xjtu.toolbox.agent.AgentCapability.STUDY_SEAT,
             ),
             host.honored,
         )

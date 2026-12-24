@@ -192,6 +192,8 @@ class ToolApproval(val title: String, val detail: String, val kind: Kind) {
         OUTBOUND,
         /** 留下之后每次对话、后台都会生效的东西（偏好、后台任务、应用设置）。 */
         PERSISTENT,
+        /** 只改本机上的一条记录，随时能撤（「我坐这儿」）。 */
+        LOCAL,
     }
 }
 

@@ -291,6 +291,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".notification.StudySeatReminderReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".notification.DynamicScheduleReceiver"
             android:exported="false">
             <intent-filter>

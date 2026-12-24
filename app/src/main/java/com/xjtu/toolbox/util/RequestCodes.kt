@@ -55,6 +55,8 @@ object RequestCodes {
     const val REMINDER_YEAR_REPORT = 2116
     /** 图书馆座位倒计时静默通知，点开去图书馆页。 */
     const val LIBRARY_COUNTDOWN = 2117
+    /** 「我坐这儿」到点提醒，点开去空闲教室页。 */
+    const val REMINDER_STUDY_SEAT = 2118
     /** 学堂消息按组加下标，预留 2120–2129。PendingIntent 不比较 extras，复用会覆盖别组的跳转。 */
     const val REMINDER_LMS_MESSAGE = 2120
 
@@ -65,6 +67,7 @@ object RequestCodes {
     const val SCHEDULE_DAY_NEXT = 5011
     const val DYNAMIC_SCHEDULE_ALARM = 5020
     const val PLUGIN_TIMER_ALARM = 5021
+    const val STUDY_SEAT_ALARM = 5022
     const val SMART_WIDGET_REFRESH = 5040
     /** 待办、通知小组件跨天 / 到期重画（见 WidgetRollover）。 */
     const val TODO_WIDGET_ROLLOVER = 5050

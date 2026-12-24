@@ -80,6 +80,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
             summary = when (approval.kind) {
                 ToolApproval.Kind.OUTBOUND -> "对话里已经有网页、文件这类外部内容。确认后，下面的内容会发到外部网站。"
                 ToolApproval.Kind.PERSISTENT -> "确认后会一直生效（之后的对话和后台任务都会用到），可以在设置里改回。"
+                ToolApproval.Kind.LOCAL -> "只记在这台设备上，随时能取消。"
             },
         ),
     )

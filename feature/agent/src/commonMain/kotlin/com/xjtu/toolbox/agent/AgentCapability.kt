@@ -37,6 +37,9 @@ enum class AgentCapability(val tool: String?, val label: String) {
     /** 按住说话转文字（`:app` = 录音 + DeepSeek 语音识别）。 */
     VOICE_INPUT(null, "语音输入"),
 
+    /** 替用户记下或取消「我坐这儿」：`get_empty_rooms` 的 `seat` 参数，没列这一档就不画、也不执行（插件、serve）。 */
+    STUDY_SEAT(null, "我坐这儿"),
+
     ;
     companion object {
 

@@ -525,12 +525,30 @@ private class PageEnv(
 
         page<AppRoute.EmptyRoom>(transition = expand(AppRoute.EmptyRoom::class)) {
             val context = LocalContext.current
+            // 标记「我坐这儿」时要发提醒，没给通知权限就当场问一次
+            var onPermission by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+            val permission = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+            ) {
+                onPermission?.invoke(com.xjtu.toolbox.notification.NoticeNotifier.canPost(context))
+                onPermission = null
+            }
+            val requestSeatReminder: com.xjtu.toolbox.emptyroom.SeatReminderRequest = remember(permission) {
+                { onResult ->
+                    if (com.xjtu.toolbox.notification.NoticeNotifier.canPost(context)) onResult(true)
+                    else {
+                        onPermission = onResult
+                        permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+            }
             EmptyRoomScreen(
                 source = demo?.emptyRooms ?: remember { AppEmptyRoomSource(loginState.sessionManager, EmptyRoomCache(context)) },
                 accountType = remember { credentialStore.accountType },
                 onBack = back,
                 showCdnTip = demo == null && !credentialStore.hasReadEmptyRoomCdnTip,
                 onCdnTipRead = { credentialStore.hasReadEmptyRoomCdnTip = true },
+                requestSeatReminder = requestSeatReminder.takeIf { demo == null },
             )
         }
         page<AppRoute.Notification>(transition = expand(AppRoute.Notification::class)) {

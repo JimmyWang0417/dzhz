@@ -26,6 +26,8 @@ internal class EmptyRoomViewModel(
     private val prefs = keyValueStore(if (source is com.xjtu.toolbox.demo.DemoEmptyRoomSource) "empty_room_demo" else "empty_room")
 
     var rooms by mutableStateOf<List<RoomInfo>>(emptyList()); private set
+    /** [rooms] 是哪一天的课表。切日期后新数据到之前，列表里还是上一天的。 */
+    var roomsDate by mutableStateOf(""); private set
     /** 建好就查，所以从 true 起。按楼查有防抖，等它自己置位的话，会先闪一下「暂无符合条件的教室」。 */
     var isLoading by mutableStateOf(true); private set
     var errorMessage by mutableStateOf<String?>(null); private set
@@ -35,6 +37,15 @@ internal class EmptyRoomViewModel(
     var liveSnapshot by mutableStateOf<LiveSnapshot?>(null); private set
     /** 当天课表（CDN），按教室名对上实时状态，画节次条用；拿不到就不画。 */
     var liveSchedule by mutableStateOf<Map<String, RoomInfo>>(emptyMap()); private set
+    /** [liveSchedule] 是哪一天的。 */
+    var liveScheduleDate by mutableStateOf(""); private set
+
+    /** 这间在 [day] 那天各节的占用；手上没有那天的课表就是 null，不拿别的日子凑。 */
+    fun statusOf(room: String, day: String): List<Int>? = when {
+        isLive -> liveSchedule[room]?.takeIf { liveScheduleDate == day }?.status
+        roomsDate == day -> rooms.firstOrNull { it.name == room }?.status
+        else -> null
+    }
 
     val availableSources = source.availableSources.filter {
         it != RoomSource.DIRECT || accountType != AccountType.POSTGRADUATE
@@ -229,6 +240,7 @@ internal class EmptyRoomViewModel(
             }
             if (latest()) {
                 liveSchedule = schedule
+                liveScheduleDate = today
                 scheduleNote = note
             }
         } catch (e: CancellationException) {
@@ -285,6 +297,7 @@ internal class EmptyRoomViewModel(
         }
         if (toFetch.isEmpty()) {
             rooms = cachedRows.sortedBy { it.name }
+            roomsDate = date
             errorMessage = null
             staleNote = null
             isLoading = false
@@ -333,6 +346,7 @@ internal class EmptyRoomViewModel(
                     if (rows.isNotEmpty()) buildingCache["direct|$campus|$building|$date"] = cacheDay to rows
                 }
                 rooms = result
+                roomsDate = date
                 // 这次拿到的是新数据：上一次失败留下的「可能不是最新」黄条要撤掉（#1026）
                 staleNote = null
             }
@@ -364,6 +378,7 @@ internal class EmptyRoomViewModel(
             return false
         }
         rooms = stale.first.sortedBy { it.name }
+        roomsDate = date
         staleNote = "数据可能不是最新 · 缓存于今天 ${campusClockText(stale.second)} · $reason"
         return true
     }

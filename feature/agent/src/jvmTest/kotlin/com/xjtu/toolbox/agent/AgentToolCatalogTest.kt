@@ -177,4 +177,15 @@ class AgentToolCatalogTest {
             host.writeAppSetting("dark_mode", "dark"),
         )
     }
+
+    @Test
+    fun `空教室的 until 认钟点，room 和 until 都按课表查`() {
+        fun request(json: String) = agentRoomRequest(AppJson.parseToJsonElement(json).jsonObject)
+        assertEquals(18 * 60, request("""{"until":"18:00"}""").until)
+        assertEquals("slots", request("""{"until":"9:05"}""").view)
+        assertEquals("slots", request("""{"room":"主楼A-403"}""").view)
+        assertTrue(runCatching { request("""{"until":"六点"}""") }.isFailure)
+        assertTrue(runCatching { request("""{"until":"25:00"}""") }.isFailure)
+        assertTrue(runCatching { request("""{"until":"18:00","view":"status"}""") }.isFailure)
+    }
 }

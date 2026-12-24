@@ -55,17 +55,23 @@ fun agentToolDefinitions(honored: Set<AgentCapability>, settingKeys: List<String
         )))
     arr.add(agentTool("get_empty_rooms",
         "空闲教室，可按教学楼、日期、节次筛选；有起点时按步行距离由近到远，只查最近的 5 栋。" +
-            "结果首行写明起点和校区的来历（given/origin/preference/profile/default）以及当前节次。",
-        agentParams(
-            "from"     to agentStrProp("起点：楼名、教室（主楼A-403）、食堂、宿舍、「我的位置」。缺省：不给 campus 和 building 时为用户此刻位置（能定位的端）。"),
-            "campus"   to agentEnumProp("缺省：起点所在校区，其次偏好里的校区、学籍校区，都没有为兴庆校区。", "兴庆校区", "雁塔校区", "曲江校区", "创新港校区"),
-            "building" to agentStrProp("楼名，课表、地图的叫法都认，如 主楼A、中心二楼、1号巨构。缺省：全校区。"),
-            "date"     to agentStrProp("今天/明天/yyyy-MM-dd。缺省：今天。"),
-            "view" to agentEnumProp("slots=按课表的全天各节空闲，可查未来；status=此刻实时占用，仅今天且仅兴庆、雁塔、创新港；both=两者；auto=自动。", "auto", "slots", "status", "both"),
-            "section"  to agentIntProp("只看这一节空闲的，1–11。"),
-            "sections" to buildJsonObject { put("type", "array"); put("description", "这些节次都要空闲，1–11。"); put("items", buildJsonObject { put("type", "integer") }) },
-            "min_free_sections" to agentIntProp("至少连续空闲几节，1–11。"),
-        )))
+            "结果首行写明起点和校区的来历（given/origin/preference/profile/default）以及当前节次；用户标记过「我坐这儿」时带 my_seat（哪间、能坐到几点）。" +
+            "能坐到几点按当天课表算，课表里没有的临时借用（考试、活动）看不到。",
+        agentParams(*buildList {
+            add("from" to agentStrProp("起点：楼名、教室（主楼A-403）、食堂、宿舍、「我的位置」。缺省：不给 campus 和 building 时为用户此刻位置（能定位的端）。"))
+            add("campus" to agentEnumProp("缺省：起点所在校区，其次偏好里的校区、学籍校区，都没有为兴庆校区。", "兴庆校区", "雁塔校区", "曲江校区", "创新港校区"))
+            add("building" to agentStrProp("楼名，课表、地图的叫法都认，如 主楼A、中心二楼、1号巨构。缺省：全校区。"))
+            add("date" to agentStrProp("今天/明天/yyyy-MM-dd。缺省：今天。"))
+            add("view" to agentEnumProp("slots=按课表的全天各节空闲，可查未来；status=此刻实时占用，仅今天且仅兴庆、雁塔、创新港；both=两者；auto=自动。", "auto", "slots", "status", "both"))
+            add("section" to agentIntProp("只看这一节空闲的，1–11。"))
+            add("sections" to buildJsonObject { put("type", "array"); put("description", "这些节次都要空闲，1–11。"); put("items", buildJsonObject { put("type", "integer") }) })
+            add("min_free_sections" to agentIntProp("至少连续空闲几节，1–11。"))
+            add("until" to agentStrProp("HH:mm，只要从现在起能一直坐到这个时刻的，仅今天。"))
+            add("room" to agentStrProp("教室名，如 主楼A-403：只看这一间今天能坐到几点，正在上课的也给。"))
+            if (AgentCapability.STUDY_SEAT in honored) {
+                add("seat" to agentEnumProp("set=记下用户坐在 room 这间（同时只记一间，当天有效，有课前 10 分钟提醒）；clear=取消。用户要求时才用，执行前会弹窗让用户确认。", "set", "clear"))
+            }
+        }.toTypedArray())))
     arr.add(agentTool("get_attendance",
         "本学期考勤：全学期及按课程的正常、迟到、缺勤、请假次数，加最近几条记录。需考勤登录。",
         agentParams("limit" to agentIntProp("列出的最近记录条数，默认 20，上限 200；不影响统计。"))))

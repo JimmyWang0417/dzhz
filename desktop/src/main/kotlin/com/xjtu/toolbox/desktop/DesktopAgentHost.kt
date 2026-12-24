@@ -52,6 +52,7 @@ internal class DesktopAgentHost(
         AgentCapability.SS_ACTIVITY,
         AgentCapability.OPEN_PAGE,
         AgentCapability.PAGE_CONTEXT,
+        AgentCapability.STUDY_SEAT,
     )
 
     /** 没有缺项：工具表与手机同一份（设闹钟除外），不另说明。 */

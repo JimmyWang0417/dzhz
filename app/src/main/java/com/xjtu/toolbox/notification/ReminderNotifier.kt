@@ -35,6 +35,7 @@ internal object ReminderNotifier {
     private const val ID_TERM_REPORT = 3208
     /** 年度总结单独一个 id：12 月 26 日可能和学期总结同一轮发，别互相顶掉。 */
     private const val ID_YEAR_REPORT = 3209
+    private const val ID_STUDY_SEAT = 3210
     /** 学堂消息按组各占一个 id：3300 起，顺序同 [com.xjtu.toolbox.lms.LmsNotificationGroups.ALL]。 */
     private const val ID_LMS_MESSAGE_BASE = 3300
 
@@ -76,6 +77,29 @@ internal object ReminderNotifier {
             cancel(TAG_PERSONAL, ID_LIBRARY)
             cancel(ID_LIBRARY)
         }
+    }
+
+    /** 「我坐这儿」：这间快有课了。时间点是硬的，和图书馆签到走同一个会响的渠道。 */
+    fun notifyStudySeat(context: Context, title: String, text: String): Boolean = post(
+        context = context,
+        id = ID_STUDY_SEAT,
+        requestCode = RequestCodes.REMINDER_STUDY_SEAT,
+        channel = AppNotificationChannels.CHANNEL_REMINDER,
+        icon = R.drawable.ic_notification_seat,
+        title = title,
+        text = text,
+        route = AppRoute.EmptyRoom,
+        // 换了教室再提醒是另一件事，要再响一次
+        alertOnce = false,
+    )
+
+    /** 收掉「我坐这儿」的提醒，标题还是 [title] 的那条留着（null = 都收）。 */
+    fun cancelStudySeatExcept(context: Context, title: String?) {
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        manager.activeNotifications.filter {
+            it.tag == TAG_PERSONAL && it.id == ID_STUDY_SEAT &&
+                it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() != title
+        }.forEach { manager.cancel(it.tag, it.id) }
     }
 
     fun clearForDemo(context: Context) {

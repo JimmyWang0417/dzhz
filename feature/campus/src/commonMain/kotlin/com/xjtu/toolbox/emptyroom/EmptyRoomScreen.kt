@@ -64,9 +64,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.datetime.LocalTime
-import com.xjtu.toolbox.util.nowOnCampus
-import com.xjtu.toolbox.util.todayOnCampus
+import kotlinx.datetime.LocalDate
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
+import kotlinx.datetime.LocalDateTime
+import com.xjtu.toolbox.schedule.XjtuTime
 import kotlin.math.roundToInt
 import com.xjtu.toolbox.ui.components.AppChipTabRow
 import com.xjtu.toolbox.ui.components.AppSearchBar
@@ -85,38 +87,12 @@ private fun liveStatusRank(status: Int): Int = when (status) {
     else -> 3
 }
 
-/** 每节课对应的时间段 (1-11) */
-private val PERIOD_TIMES = listOf(
-    "08:00" to "08:50",  // 1
-    "09:00" to "09:50",  // 2
-    "10:10" to "11:00",  // 3
-    "11:10" to "12:00",  // 4
-    "14:00" to "14:50",  // 5
-    "15:00" to "15:50",  // 6
-    "16:10" to "17:00",  // 7
-    "17:10" to "18:00",  // 8
-    "19:00" to "19:50",  // 9
-    "20:00" to "20:50",  // 10
-    "21:00" to "21:50"   // 11
-)
+/** 一天的节数。 */
+private const val PERIOD_COUNT = 11
 
-/** 根据指定时刻判断当前节次（0-based），返回 -1 表示不在上课时间 */
-private fun getCurrentPeriod(now: LocalTime = nowOnCampus().time): Int {
-    PERIOD_TIMES.forEachIndexed { index, (start, end) ->
-        val s = LocalTime.parse(start)
-        val e = LocalTime.parse(end)
-        if (now in s..e) return index
-        // 在两节课之间的休息时间，归为下一节课
-        if (index < PERIOD_TIMES.size - 1) {
-            val nextStart = LocalTime.parse(PERIOD_TIMES[index + 1].first)
-            if (now in e..nextStart) return index + 1
-        }
-    }
-    // 在第一节课之前
-    if (now < LocalTime.parse(PERIOD_TIMES[0].first)) return 0
-    // 最后一节课之后
-    return -1
-}
+/** 此刻是第几节（0-based）：课间算下一节，第一节之前算第一节，最后一节之后返回 -1。冬夏作息按日期取。 */
+private fun getCurrentPeriod(now: LocalDateTime): Int =
+    XjtuTime.getAllTimes(XjtuTime.isSummerTime(now.month.ordinal + 1)).indexOfFirst { (_, time) -> now.time <= time.end }
 
 /** 此刻综合按座位数分的教室类型。第一个是默认。 */
 private val ROOM_TYPES = listOf("全部", "大教室", "中小教室")
@@ -133,7 +109,7 @@ private fun roomTypeMatches(seats: Int, type: String): Boolean = when (type) {
 
 /** 节次条的上午 / 下午 / 晚上分段；节数对不上时不分。 */
 private fun slotBreaks(n: Int): Set<Int> =
-    if (n == PERIOD_TIMES.size) com.xjtu.toolbox.ui.components.DaySlotBreaks else emptySet()
+    if (n == PERIOD_COUNT) com.xjtu.toolbox.ui.components.DaySlotBreaks else emptySet()
 
 /** 计算教室从 startPeriod 开始的连续空闲节数 */
 private fun consecutiveFree(status: List<Int>, startPeriod: Int): Int {
@@ -184,6 +160,8 @@ fun EmptyRoomScreen(
      */
     showCdnTip: Boolean,
     onCdnTipRead: () -> Unit,
+    /** 「我坐这儿」的到点提醒，见 [SeatReminderRequest]。 */
+    requestSeatReminder: SeatReminderRequest? = null,
 ) {
     val vm: EmptyRoomViewModel = viewModel { EmptyRoomViewModel(source, accountType) }
     val rooms = vm.rooms
@@ -210,7 +188,18 @@ fun EmptyRoomScreen(
     var combinedStart by rememberSaveable { mutableIntStateOf(0) }
     var combinedEnd by rememberSaveable { mutableIntStateOf(0) }
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
-    val currentPeriod = remember(campusNow) { getCurrentPeriod(campusNow.time) }
+    val currentPeriod = remember(campusNow) { getCurrentPeriod(campusNow) }
+    // 「我坐这儿」：现在坐哪间、能坐到几点。演示数据记在演示账号名下，不动真账号的
+    val today = campusNow.date.toString()
+    val seatUi = rememberStudySeatUi(
+        account = if (source is com.xjtu.toolbox.demo.DemoEmptyRoomSource) DEMO_ACCOUNT_ID else AccountContext.activeAccountId,
+        now = campusNow,
+        requestReminder = requestSeatReminder,
+    )
+    // 两天的课表可能一模一样，光看内容认不出换了日期或数据源
+    LaunchedEffect(vm.liveSchedule, vm.liveScheduleDate, rooms, vm.roomsDate, isLive, seatUi.seat?.room, today) {
+        seatUi.refreshFrom { vm.statusOf(it, today) }
+    }
     val combinedActive = isLive && vm.combined
     val defaultCombinedStart = if (currentPeriod >= 0) (currentPeriod + 2).coerceIn(1, 11) else 1
     val defaultCombinedEnd = (defaultCombinedStart + 1).coerceAtMost(11)
@@ -228,7 +217,8 @@ fun EmptyRoomScreen(
         }
     }
 
-    val isToday = selectedDate == campusNow.date.toString()
+    val isToday = selectedDate == today
+    val summer = XjtuTime.isSummerTime(((if (isLive) null else runCatching { LocalDate.parse(selectedDate) }.getOrNull()) ?: campusNow.date).month.ordinal + 1)
     val effectivePeriod = if (isToday) currentPeriod else -1
     val smartFilters = if (isToday) listOf("现在空闲", "刚解放", "大教室", "全部") else listOf("大教室", "全部")
     LaunchedEffect(isToday) {
@@ -268,10 +258,10 @@ fun EmptyRoomScreen(
         of
     }
     // 不受节次区间影响的全量统计，给柱状图和热力图用
-    val periodFree = remember(rooms) { List(PERIOD_TIMES.size) { i -> rooms.count { it.status.getOrNull(i) == 0 } } }
+    val periodFree = remember(rooms) { List(PERIOD_COUNT) { i -> rooms.count { it.status.getOrNull(i) == 0 } } }
     val buildingFree = remember(rooms, buildingOf) {
         rooms.groupBy(buildingOf).map { (name, list) ->
-            BuildingFree(name, list.size, List(PERIOD_TIMES.size) { i -> list.count { it.status.getOrNull(i) == 0 } })
+            BuildingFree(name, list.size, List(PERIOD_COUNT) { i -> list.count { it.status.getOrNull(i) == 0 } })
         }
     }
     // 点柱子或热力格：只看这一节；「现在空闲」「刚解放」跟别的节次叠不到一起，换回全部
@@ -326,7 +316,7 @@ fun EmptyRoomScreen(
     // 综合模式下柱状图的数：当天课表里每节空着的间数
     val combinedPeriodFree = remember(vm.liveSchedule, combinedType) {
         val schedule = vm.liveSchedule.values.filter { roomTypeMatches(it.size, combinedType) }
-        List(PERIOD_TIMES.size) { i -> schedule.count { it.status.getOrNull(i) == 0 } }
+        List(PERIOD_COUNT) { i -> schedule.count { it.status.getOrNull(i) == 0 } }
     }
     val liveGrouped = remember(liveInScope, liveFilter) {
         val picked = when (liveFilter) {
@@ -344,7 +334,7 @@ fun EmptyRoomScreen(
     // 报给小岱：读的是上面这些页面上现算的列表和筛选，和用户眼前看到的一致
     com.xjtu.toolbox.ui.components.ReportToPidai("空闲教室", hint = "要我帮你看看哪个教室适合吗？") {
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
-            fun periods(from: Int, to: Int) = if (from == 1 && to == PERIOD_TIMES.size) null else if (from == to) "第 $from 节" else "第 $from–$to 节"
+            fun periods(from: Int, to: Int) = if (from == 1 && to == PERIOD_COUNT) null else if (from == to) "第 $from 节" else "第 $from–$to 节"
             fun free(r: RoomInfo) = r.status.mapIndexedNotNull { i, s -> (i + 1).takeIf { s == 0 } }.joinToString(",").ifEmpty { "无" }
             filter("校区", selectedCampus)
             filter("日期", if (!isToday) selectedDate else if (currentPeriod >= 0) "今天（现在第 ${currentPeriod + 1} 节）" else "今天（现在不在上课时段）")
@@ -550,7 +540,7 @@ fun EmptyRoomScreen(
                     Text("第${startPeriod}-${endPeriod}节", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        "${PERIOD_TIMES[startPeriod - 1].first} - ${PERIOD_TIMES[endPeriod - 1].second}",
+                        XjtuTime.getTimeRangeStr(startPeriod, endPeriod, summer),
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -784,7 +774,7 @@ fun EmptyRoomScreen(
             }
             val roomGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
             // 查询失败退回缓存时，黄条插在筛选卡前面，不处理会藏到顶栏底下
-            com.xjtu.toolbox.ui.components.KeepTopOnInsert(roomGridState, vm.staleNote != null)
+            com.xjtu.toolbox.ui.components.KeepTopOnInsert(roomGridState, (vm.staleNote != null) to (seatUi.seat != null))
             com.xjtu.toolbox.ui.adaptive.AdaptiveRowGrid(
                 modifier = Modifier.weight(1f).fillMaxHeight().overScrollVertical(),
                 state = roomGridState,
@@ -820,6 +810,12 @@ fun EmptyRoomScreen(
                                 )
                             }
                         }
+                    }
+                }
+
+                seatUi.seat?.let { seat ->
+                    fullLineItem(key = "my_seat") {
+                        Box(Modifier.padding(horizontal = 4.dp)) { MySeatCard(seatUi, seat) }
                     }
                 }
 
@@ -900,8 +896,8 @@ fun EmptyRoomScreen(
                                     }
                                     itemsIndexed(entries, key = { _, e -> "cmb_${e.first.name}" }) { i, (room, upcoming) ->
                                         Box(Modifier.animateItem().enterOnce(i + 1)) {
-                                            if (upcoming == null) LiveRoomCard(room, vm.liveSchedule[room.name], currentPeriod)
-                                            else UpcomingRoomCard(upcoming, vm.liveSchedule[room.name], currentPeriod)
+                                            if (upcoming == null) LiveRoomCard(room, vm.liveSchedule[room.name], currentPeriod, seatUi) { vm.statusOf(room.name, today) }
+                                            else UpcomingRoomCard(upcoming, vm.liveSchedule[room.name], currentPeriod, seatUi) { vm.statusOf(room.name, today) }
                                         }
                                     }
                                 }
@@ -947,7 +943,7 @@ fun EmptyRoomScreen(
                                 }
                             }
                             itemsIndexed(buildingRooms, key = { _, it -> "live_${it.name}" }) { i, room ->
-                                Box(Modifier.animateItem().enterOnce(i + 1)) { LiveRoomCard(room, vm.liveSchedule[room.name], nowPeriod) }
+                                Box(Modifier.animateItem().enterOnce(i + 1)) { LiveRoomCard(room, vm.liveSchedule[room.name], nowPeriod, seatUi) { vm.statusOf(room.name, today) } }
                             }
                         }
                     }
@@ -1048,7 +1044,7 @@ fun EmptyRoomScreen(
                                 }
                             }
                             itemsIndexed(buildingRooms, key = { _, it -> it.name }) { i, room ->
-                                Box(Modifier.animateItem().enterOnce(i + 1)) { SmartRoomCard(room, effectivePeriod) }
+                                Box(Modifier.animateItem().enterOnce(i + 1)) { SmartRoomCard(room, effectivePeriod, seatUi.takeIf { vm.roomsDate == today }) }
                             }
                         }
                     }
@@ -1065,7 +1061,12 @@ fun EmptyRoomScreen(
 @Suppress("DEPRECATION")
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SmartRoomCard(room: RoomInfo, currentPeriod: Int) {
+private fun SmartRoomCard(
+    room: RoomInfo,
+    currentPeriod: Int,
+    /** 看的不是今天时为 null：「我坐这儿」只管今天。 */
+    seatUi: StudySeatUi?,
+) {
     val tags = getSmartTags(room, currentPeriod)
     val isNowFree = currentPeriod >= 0 && room.status.getOrNull(currentPeriod) == 0
     val freePeriods = if (isNowFree) consecutiveFree(room.status, currentPeriod) else 0
@@ -1179,6 +1180,7 @@ private fun SmartRoomCard(room: RoomInfo, currentPeriod: Int) {
                     }
                 }
             }
+            if (seatUi != null && (expanded || seatUi.seat?.room == room.name)) SeatRow(seatUi, room.name, room.status)
         }
     }
 }
@@ -1196,8 +1198,13 @@ private fun LiveRoomCard(
     room: LiveRoom,
     schedule: RoomInfo?,
     currentPeriod: Int,
+    seatUi: StudySeatUi,
+    /** 今天的课表；[schedule] 可能还是昨天的（页面开着过了零点），算能坐到几点用这个。 */
+    todayStatus: () -> List<Int>?,
 ) {
     val copy = rememberCopyText()
+    var expanded by rememberSaveable(room.name) { mutableStateOf(false) }
+    val mine = seatUi.seat?.room == room.name
     val seats = room.seats.takeIf { it > 0 } ?: schedule?.size ?: 0
     val seatText = if (seats > 0) "$seats 座" else ""
     val status = schedule?.status.orEmpty()
@@ -1221,8 +1228,9 @@ private fun LiveRoomCard(
     top.yukonga.miuix.kmp.basic.Card(
         modifier = Modifier
             .fillMaxWidth()
+            .animateContentSize()
             .appCombinedClickable(
-                onClick = {},
+                onClick = { expanded = !expanded },
                 onLongClick = { copy(room.name) }
             ),
         colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(
@@ -1277,6 +1285,8 @@ private fun LiveRoomCard(
                     breaks = slotBreaks(status.size),
                 )
             }
+            // 平台说正在上课的坐不了
+            if (mine || (expanded && !room.isInClass)) SeatRow(seatUi, room.name, todayStatus())
         }
     }
 }
@@ -1339,11 +1349,19 @@ private fun CountTag(text: String, color: androidx.compose.ui.graphics.Color) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun UpcomingRoomCard(upcoming: UpcomingRoom, schedule: RoomInfo?, currentPeriod: Int) {
+private fun UpcomingRoomCard(
+    upcoming: UpcomingRoom,
+    schedule: RoomInfo?,
+    currentPeriod: Int,
+    seatUi: StudySeatUi,
+    todayStatus: () -> List<Int>?,
+) {
     val copy = rememberCopyText()
     val room = upcoming.room
+    var expanded by rememberSaveable(room.name) { mutableStateOf(false) }
+    val mine = seatUi.seat?.room == room.name
     val status = schedule?.status.orEmpty()
-    val start = PERIOD_TIMES.getOrNull(upcoming.from)?.first.orEmpty()
+    val start = XjtuTime.getClassStartStr(upcoming.from + 1)
     // 标签只说最要紧的「几点起空」；此刻被谁占着放到下面一行
     val badge = "$start 起空"
     val badgeColor = IN_USE_COLOR
@@ -1355,7 +1373,8 @@ private fun UpcomingRoomCard(upcoming: UpcomingRoom, schedule: RoomInfo?, curren
     }
     val seats = room.seats.takeIf { it > 0 } ?: schedule?.size ?: 0
     top.yukonga.miuix.kmp.basic.Card(
-        modifier = Modifier.fillMaxWidth().appCombinedClickable(onClick = {}, onLongClick = { copy(room.name) }),
+        modifier = Modifier.fillMaxWidth().animateContentSize()
+            .appCombinedClickable(onClick = { expanded = !expanded }, onLongClick = { copy(room.name) }),
         colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor),
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
@@ -1396,6 +1415,8 @@ private fun UpcomingRoomCard(upcoming: UpcomingRoom, schedule: RoomInfo?, curren
                     breaks = slotBreaks(status.size),
                 )
             }
+            // 平台说正在上课的坐不了
+            if (mine || (expanded && !room.isInClass)) SeatRow(seatUi, room.name, todayStatus())
         }
     }
 }

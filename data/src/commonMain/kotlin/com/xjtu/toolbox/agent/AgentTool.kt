@@ -13,6 +13,7 @@ import com.xjtu.toolbox.card.AppCampusCardSource
 
 import com.xjtu.toolbox.card.allTransactions
 import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.emptyroom.StudySeatStore
 import com.xjtu.toolbox.schedule.AppSchoolCourseSource
 import com.xjtu.toolbox.schedule.SCHOOL_COURSE_CAMPUSES
 import com.xjtu.toolbox.schedule.SCHOOL_COURSE_ELECTIVE_CATEGORIES
@@ -145,6 +146,16 @@ class AgentToolRegistry(
                 val value = args.argStr("value").orEmpty().trim()
                 if (key.isEmpty() || value.isEmpty()) null
                 else ToolApproval("允许小岱修改设置？", "$key 改为 $value", ToolApproval.Kind.PERSISTENT)
+            }
+            "get_empty_rooms" -> when (runCatching { AgentSeatAction.of(args) }.getOrNull()) {
+                AgentSeatAction.SET -> args.argStr("room")?.trim()?.takeIf { it.isNotEmpty() }?.let { room ->
+                    val old = StudySeatStore.current(seatAccount)?.room?.takeIf { it != room }
+                    ToolApproval("允许小岱记下你坐在这间？", room + old?.let { "\n会替换现在的 $it。" }.orEmpty(), ToolApproval.Kind.LOCAL)
+                }
+                AgentSeatAction.CLEAR -> StudySeatStore.current(seatAccount)?.let {
+                    ToolApproval("允许小岱取消「我坐这儿」？", it.room, ToolApproval.Kind.LOCAL)
+                }
+                null -> null
             }
             else -> null
         }
@@ -334,10 +345,17 @@ class AgentToolRegistry(
                 limit = args.argInt("limit") ?: 10
             )
             "get_empty_rooms" -> com.xjtu.toolbox.agent.agentRoomRequest(args).let { request ->
-                getEmptyRooms(
+                val seat = AgentSeatAction.of(args)
+                if (seat != null) {
+                    // 工具表里没画这个参数的地方（插件、演示）传过来也不写：那边没有确认弹窗
+                    if (AgentCapability.STUDY_SEAT !in host.honored) ToolReply.failed("study_seat", "not_supported")
+                    else writeStudySeat(seat, request.room, args.argStr("campus"))
+                } else if (request.room != null) roomStayReply(request.room!!, args.argStr("campus"), request.until)
+                else getEmptyRooms(
                     campus = args.argStr("campus"), building = args.argStr("building"),
                     section = args.argInt("section"), date = args.argStr("date"),
                     view = request.view, sections = request.sections, minimum = request.minimum, from = args.argStr("from"),
+                    until = request.until,
                 )
             }
             "get_attendance" -> getAttendance(
