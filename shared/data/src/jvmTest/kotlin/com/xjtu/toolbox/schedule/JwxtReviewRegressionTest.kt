@@ -59,6 +59,17 @@ class JwxtReviewRegressionTest {
     }
 
     @Test
+    fun `按日期推出来的当前学期不算教务确认过`() = runTest {
+        var rows = "[]"
+        val core = JwxtScheduleCore { _, _, _ -> """{"datas":{"dqxnxq":{"rows":$rows}}}""" }
+        assertFalse(core.isConfirmedTerm(core.currentTerm()))
+        rows = """[{"DM":"2025-2026-2","MC":"第二学期"}]"""
+        assertEquals("2025-2026-2", core.currentTerm())
+        assertTrue(core.isConfirmedTerm("2025-2026-2"))
+        assertFalse(core.isConfirmedTerm("2025-2026-1"))
+    }
+
+    @Test
     fun `教材分页内容包含 login 书名与拉丁扩展实体时可正常解析`() = runTest {
         var calls = 0
         val report = JwxtTextbookReport { _, _, _ ->

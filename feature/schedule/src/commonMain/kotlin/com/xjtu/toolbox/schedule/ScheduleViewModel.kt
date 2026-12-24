@@ -113,11 +113,15 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     var selectedTermCode by mutableStateOf(""); private set
     /** 教务的当前学期，用来判断是不是在看历史学期。 */
     var currentTermCode by mutableStateOf(""); private set
+    /** 教务确认过的当前学期；[currentTermCode] 在问不到时可能只是推测，自动写系统日历只认这一个。 */
+    var confirmedTermCode by mutableStateOf(""); private set
     /** 本次会话里用户主动切过学期：之后的加载不再把视图拽回当前学期。 */
     private var userPickedTerm = false
 
     var startOfTerm by mutableStateOf<LocalDate?>(null); private set
     var holidayDates by mutableStateOf<Map<LocalDate, String>>(emptyMap()); private set
+    /** 仅在教务课表/节假日/开学日期/学期切换落稳时递增；绝不因系统日历变动递增，避免监听回环。 */
+    var teachingSyncRevision by mutableIntStateOf(0); private set
 
     var customCourses by mutableStateOf<List<CustomCourse>>(emptyList()); private set
     var addScheduleDraft by mutableStateOf(CustomCourseDraft())
@@ -346,6 +350,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             withContext(Dispatchers.Main.immediate) {
                 if (!ownsSchedule() || updated.isEmpty()) return@withContext
                 updated[selectedTermCode]?.let { courses = it }
+                teachingSyncRevision++
                 host.onScheduleSynced()
             }
         }
@@ -377,6 +382,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         selectedTermCode = ""
         termWeeks = 0
         currentTermCode = ""
+        confirmedTermCode = ""
         userPickedTerm = false
         startOfTerm = null
         currentWeek = 1
@@ -681,6 +687,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                         if (cachedTerms.isNotEmpty()) termList = cachedTerms
                         val lastTerm = ScheduleCache.readLastTerm(cache) ?: cachedTerms.firstOrNull().orEmpty()
                         currentTermCode = ScheduleCache.readCurrentTerm(cache).orEmpty()
+                        confirmedTermCode = ScheduleCache.readConfirmedCurrentTerm(cache).orEmpty()
                         val hasCachedCourses = paintCache(lastTerm)
                         // 先画缓存、再联网：这时还不知道网络行不行，「仅展示缓存」等真失败了再标（见 fallBackToCache）
                         if (hasCachedCourses) {
@@ -715,7 +722,10 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 if (gen == loadGen) {
                     isLoading = false
                     isRefreshingFromNetwork = false
-                    if (current()) host.onScheduleSynced()
+                    if (current()) {
+                        teachingSyncRevision++
+                        host.onScheduleSynced()
+                    }
                 }
             }
             if (!current()) return@launch
@@ -731,11 +741,13 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
      * 返回要自动切过去的学期（当前学期没课、按日期推算的学期有课时），否则 null。
      */
     private suspend fun loadOnline(source: JwxtScheduleSource, lastTerm: String, ensureSameAccount: () -> Unit): String? = supervisorScope {
+        var termLookedUp = true
         val termDeferred = async {
             try {
                 source.currentTerm()
             } catch (e: Exception) {
                 if (e is SessionExpiredFailure) throw e
+                termLookedUp = false
                 Log.w(TAG, "getCurrentTerm failed, trying cache", e)
                 // 教务的「当前学期」接口偶发返回空行或超时：按日期推一个，别把整页拖成错误页
                 lastTerm.ifEmpty { XjtuTime.expectedTermCode() ?: throw RuntimeException("网络不可用且无缓存学期数据，请连网后重试") }
@@ -788,6 +800,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             ScheduleCache.storeFreshCourses(cache, termCode, freshCourses, holidays, startDate)
             // 开学日期先落盘再叫醒首页：Hero 缺它就显示「课表还没同步」
             if (startDate != null) saveTermStart(source, termCode, startDate)
+            teachingSyncRevision++
             host.onScheduleSynced()
             if (contentChanged && cachedOptimized != null) send(ScheduleEvent.Message("日程有更新"))
             // 用未过滤节假日的课表比，否则放假会被误判成「课被取消了」
@@ -806,8 +819,12 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
 
         val termCode = termDeferred.await()
         ensureSameAccount()
-        currentTermCode = termCode
-        ScheduleCache.writeCurrentTerm(cache, termCode)
+        // 没问到时 termCode 只是上次看的学期：不落盘，也不盖掉已知的当前学期，否则旧课会被自动写进系统日历
+        if (termLookedUp) {
+            settleCurrentTerm(source, cache, termCode)
+        } else if (currentTermCode.isEmpty()) {
+            currentTermCode = termCode
+        }
         // 用户本次主动切过学期时，不要再把视图拽回当前学期
         val keepUserTerm = userPickedTerm && lastTerm.isNotEmpty() && lastTerm != termCode
         if (!keepUserTerm) {
@@ -851,6 +868,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                     if (!persistFilteredCourses(cache, viewTerm, optimized)) return@withLock
                     courses = optimized
                     applyTermStart(startDate)
+                    teachingSyncRevision++
                     host.onScheduleSynced()
                 }
             }
@@ -879,6 +897,14 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             ScheduleCache.writeTermList(cache, availableTerms)
         }
         suggestion
+    }
+
+    /** 记下问到的当前学期；教务没给、按日期推的只用来显示，不算确认过。 */
+    private fun settleCurrentTerm(source: JwxtScheduleSource, cache: ScheduleCacheStore, term: String) {
+        val confirmed = source.isConfirmedTerm(term)
+        currentTermCode = term
+        confirmedTermCode = if (confirmed || confirmedTermCode == term) term else ""
+        ScheduleCache.writeCurrentTerm(cache, term, confirmed)
     }
 
     private suspend fun mergeTermNames(source: JwxtScheduleSource, cache: ScheduleCacheStore) {
@@ -925,21 +951,23 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             try {
                 withContext(host.io) {
                     withSessionGuard(current) guarded@{
+                        // 没问到就留空，不拿正在看的学期顶替当前学期
+                        var fallbackTerm = ""
                         val actualCurrent = try {
                             source.currentTerm()
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            viewing.ifEmpty { readCachedTerms().firstOrNull() ?: throw e }
+                            fallbackTerm = viewing.ifEmpty { readCachedTerms().firstOrNull() ?: throw e }
+                            ""
                         }
                         if (!current() || gen != loadGen) return@guarded
                         if (actualCurrent.isNotEmpty()) {
-                            currentTermCode = actualCurrent
-                            ScheduleCache.writeCurrentTerm(cache, actualCurrent)
+                            settleCurrentTerm(source, cache, actualCurrent)
                         }
                         mergeTermNames(source, cache)
                         checkSessionGuard()
-                        val termCode = viewing.ifEmpty { actualCurrent }
+                        val termCode = viewing.ifEmpty { actualCurrent.ifEmpty { fallbackTerm } }
                         if (viewing.isEmpty() && termCode.isNotEmpty()) {
                             withContext(Dispatchers.Main.immediate) {
                                 if (current() && gen == loadGen && selectedTermCode.isEmpty()) selectTerm(termCode)
@@ -971,6 +999,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                                     courses = optimized
                                     scheduleShown = true
                                     showingStaleData = false
+                                    teachingSyncRevision++
                                     host.onScheduleSynced()
                                 }
                             }
@@ -1145,7 +1174,10 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             } finally {
                 if (gen == loadGen) {
                     isSwitching = false
-                    if (current()) host.onScheduleSynced()
+                    if (current()) {
+                        teachingSyncRevision++
+                        host.onScheduleSynced()
+                    }
                 }
             }
         }

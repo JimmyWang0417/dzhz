@@ -42,6 +42,7 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
     override fun termNames() = core.termNames()
     override fun termWeeksOf(term: String) = core.termWeeksOf(term)
     override suspend fun currentTerm() = core.currentTerm()
+    override fun isConfirmedTerm(term: String) = core.isConfirmedTerm(term)
     override suspend fun schedule(term: String?) = core.schedule(term)
     override suspend fun changes(term: String) = core.changes(term)
     override suspend fun unscheduled(term: String) = core.unscheduled(term)

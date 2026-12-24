@@ -129,9 +129,9 @@ internal fun SystemCalendarPreference() {
     }
 }
 
-/** 日程页「更多 → 系统日历与导入」。[onIcs] 收选中的 ICS 正文。 */
+/** 日程页「更多 → 系统日历」中嵌入的 Android 特有部分（叠加显示与 ICS 导入导出）。[onIcs] 收选中的 ICS 正文。 */
 @Composable
-internal fun SystemCalendarPanel(onIcs: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun SystemCalendarAndroidExtras(onIcs: (String) -> Unit, onExport: (() -> Unit)?, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -154,6 +154,24 @@ internal fun SystemCalendarPanel(onIcs: (String) -> Unit, onDismiss: () -> Unit)
             }
         }
     }
+    Column(Modifier.fillMaxWidth()) {
+        SystemCalendarPreference()
+        SmallTitle("导入和导出")
+        CouiSettingsCard {
+            ArrowPreference(
+                title = "导入日历文件 (ICS)",
+                summary = "存成本学期可编辑的自建日程；全天和跨天的跳过",
+                startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
+                onClick = { picker.launch(arrayOf("text/calendar", "application/ics", "application/octet-stream", "text/plain")) },
+            )
+            onExport?.let { com.xjtu.toolbox.schedule.ExportIcsPreference(it) }
+        }
+    }
+}
+
+/** 独立弹层入口，保留供兼容调用。 */
+@Composable
+internal fun SystemCalendarPanel(onIcs: (String) -> Unit, onDismiss: () -> Unit) {
     // 同窗口弹层：关掉时先演完滑出再交给调用方移出（返回键、跟手返回、点外部、下拉都走这里）；
     // 正文的滚动、导航条避让由弹层自己做
     var visible by remember { mutableStateOf(true) }
@@ -162,20 +180,9 @@ internal fun SystemCalendarPanel(onIcs: (String) -> Unit, onDismiss: () -> Unit)
         onDismissRequest = { visible = false },
         onDismissed = onDismiss,
         anchor = null,
-        title = "系统日历与导入",
+        title = "系统日历",
     ) {
-        Column(Modifier.fillMaxWidth()) {
-            SystemCalendarPreference()
-            SmallTitle("导入")
-            CouiSettingsCard {
-                ArrowPreference(
-                    title = "导入日历文件 (ICS)",
-                    summary = "存成本学期可编辑的自建日程；全天和跨天的跳过",
-                    startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
-                    onClick = { picker.launch(arrayOf("text/calendar", "application/ics", "application/octet-stream", "text/plain")) },
-                )
-            }
-        }
+        SystemCalendarAndroidExtras(onIcs = onIcs, onExport = null, onDismiss = { visible = false })
     }
 }
 

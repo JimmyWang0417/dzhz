@@ -15,6 +15,9 @@ interface JwxtScheduleSource {
     /** 当前学期号（教务 `dqxnxq.do`）；拿不到或形状不对时由实现决定抛错还是兜底。 */
     suspend fun currentTerm(): String
 
+    /** [term] 是不是教务亲口说的当前学期；[currentTerm] 按日期推出来的返回 false。会改用户数据的地方要看这个。 */
+    fun isConfirmedTerm(term: String): Boolean = true
+
     /** 整学期课表，调课、停课、补课已合进去（见 `JwxtChanges`）。[term] 为空取当前学期。 */
     suspend fun schedule(term: String? = null): SourceSchedule
 

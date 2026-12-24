@@ -50,8 +50,11 @@ internal class AndroidReminderHost(private val context: Context) : ReminderHost 
         else -> false
     }
 
-    // 「课表有变」那一档桌面卡片读的就是 pending，得立刻重画
-    override fun scheduleChanged() = SmartWidgetUpdater.requestUpdate(context)
+    // 「课表有变」那一档桌面卡片读的就是 pending，得立刻重画；已开自动同步时顺带更新系统日历
+    override fun scheduleChanged() {
+        SmartWidgetUpdater.requestUpdate(context)
+        com.xjtu.toolbox.calendar.AndroidAutoCalendarSync.requestSync(context)
+    }
 
     override fun examsChanged() = HomeSignals.bumpStatsVersion()
 }
