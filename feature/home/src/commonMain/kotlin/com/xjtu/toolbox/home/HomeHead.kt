@@ -423,8 +423,11 @@ private fun rememberHeadline(host: HomeHost): HeadContent {
     // 冷启动先用上次存的那场，可能已经考完了
     val exam = host.exam?.takeIf { HomeCard.GLANCE in honored && it.startAt.date >= now.date }
     val hint = host.hint
-    val head = remember(scheduled, todos, exam, notices, hint, tip, now) {
-        HomeHeadlines.of(scheduled, todos, exam, notices, hint, hasTip = tip != null, now = now)
+    val seat = remember(com.xjtu.toolbox.emptyroom.StudySeatStore.revision, host.studySeatAccount, now) {
+        com.xjtu.toolbox.emptyroom.StudySeatStore.current(host.studySeatAccount, now)
+    }
+    val head = remember(scheduled, todos, exam, notices, hint, tip, now, seat) {
+        HomeHeadlines.of(scheduled, todos, exam, notices, hint, hasTip = tip != null, now = now, seat = seat)
     }
     return HeadContent(head, tip, now)
 }

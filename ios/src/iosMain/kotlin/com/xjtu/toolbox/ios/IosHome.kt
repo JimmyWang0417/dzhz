@@ -113,6 +113,9 @@ internal class IosHomeHost(
 
     override val weekNumber: Int get() = state.weekNumber
 
+    // iOS 目前只有演示账号
+    override val studySeatAccount: String? get() = com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
+
     override val nextUp: HomeNextUp?
         get() = state.nextUp ?: HomeHero.placeholder(loaded = state.isLoaded, scheduleMissing = false)
 

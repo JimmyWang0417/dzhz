@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.home
 
 import com.xjtu.toolbox.bulletin.Bulletin
+import com.xjtu.toolbox.emptyroom.StudySeat
+import com.xjtu.toolbox.emptyroom.StudySeatRules
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.ExamCountdown
@@ -55,7 +57,7 @@ data class HomeHeadline(
 
 /**
  * 头部的取舍（纯规则，不碰界面）：
- * - 大卡给最先到的那一件：课和日程、待办截止、考试按时间比；登录、同步这类提示不让。
+ * - 大卡给最先到的那一件：课和日程、待办截止、考试、自习的教室有课按时间比；登录、同步这类提示不让。
  * - 小行只露一条，按重要公告 → 今天截止或明天以内的考试 → 顺带提示 → 其余待办和考试 → 普通公告 → 小贴士挑。
  */
 object HomeHeadlines {
@@ -68,13 +70,15 @@ object HomeHeadlines {
         hint: String?,
         hasTip: Boolean,
         now: LocalDateTime,
+        /** 「我坐这儿」标的教室。 */
+        seat: StudySeat? = null,
     ): HomeHeadline {
         val exams = listOfNotNull(exam)
         val timedTodos = todos.map { HeadItem.Todo(it, it.deadline()) }
         val dueTodo = timedTodos.filter { it.at != null && it.at > now }.minByOrNull { requireNotNull(it.at) }
         val dueLead = HomeHero.dueLead(scheduled, dueTodo?.item, now)
         val examLead = examLead(scheduled, exam, now)
-        val lead = listOfNotNull(dueLead, examLead).minByOrNull { requireNotNull(it.startAt) }
+        val lead = listOfNotNull(dueLead, examLead, seatLead(scheduled, seat, now)).minByOrNull { requireNotNull(it.startAt) }
             ?: scheduled?.takeIf { it.title != HomeHero.NOTHING_TITLE }
 
         val leadTodo = dueTodo?.takeIf { lead === dueLead && dueLead != null }
@@ -112,6 +116,28 @@ object HomeHeadlines {
             detail = exam.place,
             startAt = exam.startAt,
             route = AppRoute.Schedule,
+        )
+    }
+
+    /**
+     * 自习的教室比 [scheduled] 先有课时顶上大卡，规则同 [HomeHero.dueLead]。
+     * 后面都没课、没拿到课表的没有时间可说，不显示；自己的课同时或更早开始也不显示，反正要走。
+     */
+    private fun seatLead(scheduled: HomeNextUp?, seat: StudySeat?, now: LocalDateTime): HomeNextUp? {
+        if (scheduled == null || seat == null || !StudySeatRules.isCurrent(seat, now)) return null
+        val until = seat.untilMinute ?: return null
+        val at = LocalDateTime(now.date, LocalTime(until / 60, until % 60))
+        val earlier = scheduled.title == HomeHero.NOTHING_TITLE || scheduled.startAt?.let { it > at } == true
+        if (!earlier) return null
+        return HomeNextUp(
+            icon = HomeIcons.of(AppRoute.EmptyRoom),
+            title = seat.room,
+            timeLabel = HomeHero.clock(until),
+            timeCaption = "有课",
+            eta = HomeHero.eta(at.minutesFromEpoch() - now.minutesFromEpoch()),
+            detail = "你坐的这间",
+            startAt = at,
+            route = AppRoute.EmptyRoom,
         )
     }
 

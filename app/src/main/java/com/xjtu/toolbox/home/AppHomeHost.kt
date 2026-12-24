@@ -353,6 +353,8 @@ internal fun rememberAppHome(
             settings.pinnedQuickRoutes = pinnedQuick
         }
 
+        override val studySeatAccount: String? get() = if (demo != null) com.xjtu.toolbox.account.DEMO_ACCOUNT_ID else AccountContext.activeAccountId
+
         override val nextUp: HomeNextUp?
             get() {
                 val next = scheduleReminder ?: when {

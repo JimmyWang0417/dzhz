@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.account.AccountContext
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.Bulletin
@@ -142,6 +143,9 @@ interface HomeHost {
 
     /** 「下一项安排」的内容；null = 这一端算不出来（不画）。 */
     val nextUp: HomeNextUp? get() = null
+
+    /** 「我坐这儿」读哪个账号的；演示要给演示账号，别把真账号标的教室显示出来。 */
+    val studySeatAccount: String? get() = AccountContext.activeAccountId
 
     /** 最近一场考试；null = 没有，或这一端没有考试表。 */
     val exam: HomeExam? get() = stats[EXAM_KEY]?.toExam()
