@@ -54,6 +54,9 @@ class AccountManager(
         com.xjtu.toolbox.util.WebViewAccountStorage.clear(it)
     },
     private val refreshNotifications: (Context) -> Unit = ::refreshAccountReminders,
+    private val markAccountSwitched: (Context) -> Unit = {
+        com.xjtu.toolbox.util.WebViewAccountStorage.markAccountTransition(it)
+    },
 ) : AccountsController {
 
     lateinit var sessionManager: SessionManager
@@ -132,8 +135,9 @@ class AccountManager(
      * 同步进 WebView，不清的话换了账号打开内置浏览器还是上一个人。
      * 清理标记失败由 WebView 屏障保留，不能中断原生身份切换或回滚。
      */
-    private fun clearWebViewStorage() {
+    private fun clearWebViewStorage(crossAccount: Boolean = true) {
         com.xjtu.toolbox.auth.CampusProbe.ywtbToken = null
+        if (crossAccount) markAccountSwitched(context)
         webStorageCleanup(context)
     }
 
@@ -235,7 +239,7 @@ class AccountManager(
         // 切到新账号命名空间
         holder.clearInMemorySessionState()
         // 新增账号同样是身份切换：先发布清理屏障，避免新账号页面读到上一账号的 WebView 数据。
-        clearWebViewStorage()
+        clearWebViewStorage(crossAccount = previousActiveId != null)
         sessionManager.reconfigureForAccount(AccountContext.suffixFor(user))
         holder.loadIdentityFromAccount(tempAccount)
         runCatching { holder.ensureCampusDetected() }
@@ -338,7 +342,7 @@ class AccountManager(
                     lastUsedAt = System.currentTimeMillis(),
                 )
                 // First-login persistence also changes the active identity; publish the same barrier as other transitions.
-                clearWebViewStorage()
+                clearWebViewStorage(crossAccount = previous != null && previous != username)
                 accountStore.upsert(account, setActive = true)
                 if (previous == null) {
                     try {

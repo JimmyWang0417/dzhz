@@ -429,4 +429,91 @@ class SportsWebStorageTest {
         assertEquals(2, flushed)
         assertEquals(2, legacyDeletes)
     }
+
+    @Test fun legacyWebViewSilencesSingleAccountWarningUntilAccountTransitionOrMultiAccount() = runTest {
+        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+            "webview-noise-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+        val guard = WebViewStorageGuard(prefs, WebViewClearBarrier { complete ->
+            complete(Result.failure(WebViewCleanupUnsupportedException("synthetic unsupported WebView")))
+        })
+
+        // 单账号从未切号/登出/删号：不弹干扰横幅，但仍照常降级清理并返回 false
+        assertFalse(guard.awaitReady(requireConfirmed = true))
+        assertNull(guard.unconfirmedWarning(requireConfirmed = true, hasMultipleAccounts = false))
+
+        // 切号后在同一清理轮次只提示一次
+        guard.markAccountTransition()
+        guard.clear()
+        assertFalse(guard.awaitReady(requireConfirmed = true))
+        assertNotNull(guard.unconfirmedWarning(requireConfirmed = true, hasMultipleAccounts = false))
+        assertNull(guard.unconfirmedWarning(requireConfirmed = true, hasMultipleAccounts = false))
+
+        // 再次触发清理（例如又切号）会重置本轮提示
+        guard.clear()
+        assertFalse(guard.awaitReady(requireConfirmed = true))
+        assertNotNull(guard.unconfirmedWarning(requireConfirmed = true, hasMultipleAccounts = false))
+        assertNull(guard.unconfirmedWarning(requireConfirmed = true, hasMultipleAccounts = false))
+    }
+
+    @Test fun legacyWebViewWarnsOnceWhenMultipleAccountsExistEvenWithoutSwitchMarker() = runTest {
+        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+            "webview-multi-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+        val guard = WebViewStorageGuard(prefs, WebViewClearBarrier { complete ->
+            complete(Result.failure(WebViewCleanupUnsupportedException("synthetic unsupported WebView")))
+        })
+        assertFalse(guard.awaitReady(requireConfirmed = true))
+        assertNotNull(guard.unconfirmedWarning(requireConfirmed = true, hasMultipleAccounts = true))
+        assertNull(guard.unconfirmedWarning(requireConfirmed = true, hasMultipleAccounts = true))
+    }
+
+    @Test fun confirmedCleanupClearsAccountSwitchedMarkerDurably() = runTest {
+        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+            "webview-confirm-clear-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+        val callbacks = mutableListOf<(Result<Unit>) -> Unit>()
+        val guard = WebViewStorageGuard(prefs, WebViewClearBarrier { callbacks.add(it) })
+        guard.markAccountTransition()
+        assertTrue(prefs.getBoolean(WebViewStorageGuard.KEY_ACCOUNT_SWITCHED, false))
+        guard.clear()
+        callbacks.single()(Result.success(Unit))
+        assertTrue(guard.awaitReady(requireConfirmed = true))
+        assertFalse(prefs.getBoolean(WebViewStorageGuard.KEY_ACCOUNT_SWITCHED, true))
+    }
+
+    @Test fun clearRetriesPersistingAccountSwitchedMarkerAfterFailedCommit() = runTest {
+        val backing = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+            "webview-retry-switched-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+        var failNextCommit = true
+        val flakyPrefs = object : android.content.SharedPreferences by backing {
+            override fun edit(): android.content.SharedPreferences.Editor {
+                val delegate = backing.edit()
+                return object : android.content.SharedPreferences.Editor by delegate {
+                    override fun putBoolean(key: String?, value: Boolean): android.content.SharedPreferences.Editor {
+                        delegate.putBoolean(key, value)
+                        return this
+                    }
+                    override fun commit(): Boolean {
+                        if (failNextCommit) {
+                            failNextCommit = false
+                            return false
+                        }
+                        return delegate.commit()
+                    }
+                }
+            }
+        }
+        val guard = WebViewStorageGuard(flakyPrefs, WebViewClearBarrier { complete ->
+            complete(Result.failure(WebViewCleanupUnsupportedException("synthetic unsupported WebView")))
+        })
+        guard.markAccountTransition()
+        assertFalse(backing.getBoolean(WebViewStorageGuard.KEY_ACCOUNT_SWITCHED, false))
+
+        guard.clear()
+        assertTrue(backing.getBoolean(WebViewStorageGuard.KEY_ACCOUNT_SWITCHED, false))
+
+        val restarted = WebViewStorageGuard(backing, WebViewClearBarrier { complete ->
+            complete(Result.failure(WebViewCleanupUnsupportedException("synthetic unsupported WebView")))
+        })
+        assertFalse(restarted.awaitReady(requireConfirmed = true))
+        assertNotNull(restarted.unconfirmedWarning(requireConfirmed = true, hasMultipleAccounts = false))
+    }
 }
