@@ -21,7 +21,7 @@ import com.xjtu.toolbox.platform.Log
 import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
 
-/** 两个手机端使用同一段着色器、时间轴与可见性规则。 */
+/** 各端使用同一段着色器、时间轴与可见性规则。 */
 @Composable
 internal fun MobileLiquidBackground(
     modifier: Modifier,

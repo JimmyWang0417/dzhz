@@ -7,9 +7,10 @@ import androidx.compose.ui.graphics.asSkiaColorFilter
 import androidx.compose.ui.graphics.skiaImageFilter
 import com.kyant.backdrop.RuntimeShader
 import com.kyant.backdrop.asSkikoRuntimeShader
+import org.jetbrains.skia.BlendMode
 import org.jetbrains.skia.ImageFilter
 
-internal actual fun RenderEffect?.chain(other: RenderEffect): RenderEffect {
+actual fun RenderEffect?.chain(other: RenderEffect): RenderEffect {
     return if (this != null) {
         ImageFilter.makeCompose(other.skiaImageFilter, this.skiaImageFilter).asComposeRenderEffect()
     } else {
@@ -17,7 +18,7 @@ internal actual fun RenderEffect?.chain(other: RenderEffect): RenderEffect {
     }
 }
 
-internal actual fun RuntimeShaderEffect(
+actual fun RuntimeShaderEffect(
     runtimeShader: RuntimeShader,
     uniformShaderName: String
 ): RenderEffect {
@@ -28,7 +29,7 @@ internal actual fun RuntimeShaderEffect(
     ).asComposeRenderEffect()
 }
 
-internal actual fun ColorFilterEffect(
+actual fun ColorFilterEffect(
     renderEffect: RenderEffect?,
     colorFilter: ColorFilter
 ): RenderEffect {
@@ -38,3 +39,7 @@ internal actual fun ColorFilterEffect(
         null
     ).asComposeRenderEffect()
 }
+
+actual fun OverlayEffect(background: RenderEffect, foreground: RenderEffect): RenderEffect =
+    ImageFilter.makeBlend(BlendMode.SRC_OVER, background.skiaImageFilter, foreground.skiaImageFilter, null)
+        .asComposeRenderEffect()

@@ -25,7 +25,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
  * 背景本身是深色的，白色文字直接放上去即可；如果要在亮部放小号字，调用方应再压一层暗色 scrim
  * （首页的液体卡就是这么做的）。
  *
- * 手机端共用 RuntimeShader，桌面 / Web 退化为站点 canvas 加载前的 135° 线性渐变。
+ * 各端共用同一段着色器；安卓 14 及以下、桌面软件渲染、浏览器没有硬件加速时，退化为站点 canvas 加载前的 135° 线性渐变。
  */
 @Composable
 fun LiquidBackground(
@@ -72,7 +72,7 @@ object LiquidPalettes {
     val ClassicMidnight = LiquidColors(Color(0xFF070D33), Color(0xFF1F5FD6), Color(0xFF7DA4E0))
 }
 
-/** null 表示不支持液体着色器，Modifier 表示无需额外的系统帧率提示。 */
+/** null 表示这台设备跑不动液体着色器，画静态渐变；Modifier 是给系统的帧率提示，没有要提示的就是空的。 */
 internal expect val liquidShaderFrameRate: Modifier?
 
 /** 没有 RuntimeShader 时的降级：和站点 canvas 出来之前的 CSS 背景一致。 */

@@ -10,8 +10,7 @@ import com.xjtu.toolbox.ui.glass.coui.MobileGlassNavigation
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 
 /**
- * 页面内容的采样源。Android 由 COUI 的 `CouiBackdrop` 实现（GraphicsLayer 录制 + 逐帧重绘），
- * Skia 平台使用 `LayerBackdrop`。没有采样后端时 [rememberCouiGlassBarBackdrop] 返回 null。
+ * 页面内容的采样源，由 COUI 的 `CouiBackdrop` 实现（GraphicsLayer 录制 + 逐帧重绘）。画不出玻璃时 [rememberCouiGlassBarBackdrop] 返回 null。
  */
 interface CouiGlassBarBackdrop {
     /** 把采样层挂到页面内容节点上。同一子树只能挂一次。 */
@@ -53,19 +52,14 @@ fun SampleForGlassBar(page: CouiPageBackdrop?, active: Boolean = true) {
 }
 
 /**
- * 当前平台是否有玻璃底栏绘制后端。
- *
- * AGSL 管线整包移植在 androidMain/coui：COUI-Kit 0.0.1-alpha10 的浮层材质、边缘光、内发光、
- * 轮廓光、阴影与焦散、融球、弹簧与跟手光，外加 `NavigationBar` 本体。
- * 页面采样层由 [rememberCouiGlassBarBackdrop] 挂在内容节点上，底栏按 `CouiFloatingSurface` 的
- * bounds 采样；Skia 平台（鸿蒙 / iOS 等）可复用 `SkikoPageBackdrop` + `LayerBarRenderer`。
- * 没有后端时玻璃底栏不画（宿主应改走经典底栏，见 `glassNavStyle`）。
+ * 这台设备画不画得出玻璃底栏和玻璃顶栏。安卓恒为 true（15 以下是简化材质），
+ * 桌面、网页看有没有显卡加速。为 false 时宿主走经典底栏（见 `glassNavStyle`）、顶栏是实底。
  */
 val couiGlassBarSupported: Boolean get() = couiGlassBarPlatformSupported()
 
 expect fun couiGlassBarPlatformSupported(): Boolean
 
-/** 页面背后的采样源；没有绘制后端的平台返回 null。 */
+/** 页面背后的采样源；画不出玻璃时返回 null。 */
 @Composable
 fun rememberCouiGlassBarBackdrop(): CouiGlassBarBackdrop? {
     if (!couiGlassBarSupported) return null
@@ -74,7 +68,7 @@ fun rememberCouiGlassBarBackdrop(): CouiGlassBarBackdrop? {
 }
 
 /**
- * 共享玻璃底栏入口：各平台只提供材质表面和原生触摸反馈，标签绑定、布局与药丸滑移由共享底栏负责。
+ * 共享玻璃底栏入口：渲染器只提供材质表面和触摸反馈，标签绑定、布局与药丸滑移由共享底栏负责。
  *
  * @param tabs 底栏各格
  * @param maxWidth 胶囊最多多宽，居中

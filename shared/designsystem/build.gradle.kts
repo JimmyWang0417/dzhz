@@ -30,8 +30,6 @@ kotlin {
             implementation(libs.androidx.graphics.shapes)
             implementation(libs.androidx.core.ktx)
             implementation(libs.androidx.activity.compose)
-            // COUI 底栏（ui.glass.coui）的弹簧与附件收放动画
-            implementation(libs.androidx.dynamicanimation)
         }
         jvmTest.dependencies {
             // 下拉刷新的手势测试：离屏渲染 + 虚拟时钟推进刷新圈停留时长

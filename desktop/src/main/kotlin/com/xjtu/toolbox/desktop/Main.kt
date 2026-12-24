@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -29,6 +30,7 @@ import com.xjtu.toolbox.core.net.createToolboxClient
 import com.xjtu.toolbox.network.CampusDirectProxySelector
 import com.xjtu.toolbox.platform.InstanceLock
 import com.xjtu.toolbox.platform.StoreWriteGate
+import com.xjtu.toolbox.ui.glass.coui.DesktopGraphics
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +40,7 @@ import java.awt.Desktop
 import java.net.URI
 import java.util.concurrent.Executors
 import kotlin.system.exitProcess
+import org.jetbrains.skiko.GraphicsApi
 
 
 /** 免登录接口用的共享 Ktor 客户端（现在只有黄页）。 */
@@ -139,6 +142,8 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
             state = windowState,
         ) {
             LaunchedEffect(Unit) { window.minimumSize = Dimension(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT) }
+            // 写在页面前面：第一帧就按实际的渲染后端决定开不开玻璃
+            remember(window) { window.registerGraphics() }
             // 点通知 / 深链：除了切页面，还要把窗口还原、提到前台，否则最小化时看着像没反应（#1014）
             LaunchedEffect(pendingRoute) {
                 if (pendingRoute != null) {
@@ -164,6 +169,19 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
 
     }
 }
+
+/** 登记这个窗口有没有显卡加速。驱动不行时 Skiko 会在运行中退回软件渲染，换了就重新登记。 */
+private fun ComposeWindow.registerGraphics() {
+    fun sync() {
+        DesktopGraphics.accelerated = when (renderApi) {
+            GraphicsApi.UNKNOWN, GraphicsApi.SOFTWARE_FAST, GraphicsApi.SOFTWARE_COMPAT -> false
+            else -> true
+        }
+    }
+    onRenderApiChanged(::sync)
+    sync()
+}
+
 private const val MIN_WINDOW_WIDTH = 360
 private const val MIN_WINDOW_HEIGHT = 520
 

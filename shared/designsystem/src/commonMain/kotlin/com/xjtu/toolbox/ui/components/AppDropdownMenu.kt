@@ -2,7 +2,6 @@ package com.xjtu.toolbox.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -63,17 +62,12 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import kotlin.math.roundToInt
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.glass.ProvideGlassHostTransform
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 菜单从哪里长出来。 */
 enum class MenuMorph {
-    /** 按钮本身变成菜单：全程包住按钮，收起时缩回按钮（顶栏按钮）。 */
-    FromIcon,
-
     /** 在这一行右侧、顶边压着行中线展开，全程是圆角矩形（设置里的下拉项）。 */
     FromRow,
 
@@ -85,10 +79,7 @@ enum class MenuMorph {
  * 弹出菜单：挂在触发按钮（或整行）所在的那个 Box 里，节奏照 HyperOS 系统菜单。
  *
  * 下拉行：面板贴着行的右上角长大，内容等比缩放，外框高度展开得更慢（[AppDecelerate]）。
- * 按钮：一开始就边变大边往目标方向走，宽度先撑开、高度慢慢展开，内容跟着宽度等比缩放；收起走同一条路径。
- * 收起时边缩边模糊淡出。顶栏按钮直接用 [AppIconMenu]，它把按钮和菜单的交接都管了。
- *
- * [onVisibleChange]：弹层真正上屏 / 收起动画播完时回调，需要跟菜单同步的外部状态读它，不要自己估时间。
+ * 收起时边缩边模糊淡出。顶栏图标按钮用 `CouiIconMenu`，那边按钮本身会变成菜单。
  *
  * 弹层铺满整个窗口：起点在菜单外面，弹层只有菜单大的话起点会被窗口裁掉。
  */
@@ -98,13 +89,7 @@ fun AppDropdownMenu(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     alignment: Alignment = Alignment.TopEnd,
-    /**
-     * 默认在锚点右侧展开（[MenuMorph.FromRow]，360ms）。[MenuMorph.FromIcon] 是顶栏圆钮「变成菜单」的那一套，
-     * 820ms 的编排是给带着图标走的变形设计的，正文里的「⋯」用它会显得慢——只有 [AppIconMenu] 用。
-     */
     morph: MenuMorph = MenuMorph.FromRow,
-    trigger: (@Composable () -> Unit)? = null,
-    onVisibleChange: (Boolean) -> Unit = {},
     content: @Composable ColumnScope.() -> Unit
 ) {
     // 菜单所在的页面被切走：弹层画在 App 根部的覆盖层（或独立的 Popup 窗口）里，不会跟着页面走，整个撤掉、不演收起
@@ -123,21 +108,16 @@ fun AppDropdownMenu(
     val sub = remember { MenuSub() }
     // 弹层量好、摆好才开始，否则开头那段画在错的地方
     var ready by remember { mutableStateOf(false) }
-    val visibleCallback by rememberUpdatedState(onVisibleChange)
-    val onScreen = shown && ready
-    LaunchedEffect(onScreen) { visibleCallback(onScreen) }
     LaunchedEffect(expanded, ready) {
         if (expanded) {
             if (ready) {
                 // Popup 窗口量好以后还要再过一帧才真上屏，等它，否则最快的开头那段没人看见。
                 // 覆盖层和页面同一个窗口，摆好的那一帧就在屏幕上，不用等
                 if (!inWindow) withFrameNanos { }
-                if (morph == MenuMorph.FromIcon) progress.animateTo(1f, tween(IconMenuMorph.OPEN_MS, easing = LinearEasing))
-                else progress.animateTo(1f, tween(MENU_OPEN_MS, easing = AppDecelerate))
+                progress.animateTo(1f, tween(MENU_OPEN_MS, easing = AppDecelerate))
             }
         } else if (shown) {
-            if (morph == MenuMorph.FromIcon) progress.animateTo(0f, tween(IconMenuMorph.CLOSE_MS, easing = AppDecelerate))
-            else progress.animateTo(0f, tween(MENU_CLOSE_MS, easing = AppDecelerate))
+            progress.animateTo(0f, tween(MENU_CLOSE_MS, easing = AppDecelerate))
             shown = false
             ready = false
             sub.reset()
@@ -201,7 +181,7 @@ fun AppDropdownMenu(
                 )
                 // 快照左上角在弹层坐标里的位置
                 val frostAt = frost?.let { it.originOnScreen - origin }
-                MorphMenu(bounds, { progress.value }, !expanded, alignEnd, morph, modifier, trigger, sub, frost, frostAt ?: Offset.Zero, inWindow, content)
+                MorphMenu(bounds, { progress.value }, !expanded, alignEnd, morph, modifier, sub, frost, frostAt ?: Offset.Zero, inWindow, content)
             }
         }
     }
@@ -217,37 +197,6 @@ fun AppDropdownMenu(
             onDismissRequest = dismiss,
             properties = PopupProperties(focusable = true),
         ) { layer() }
-    }
-}
-
-/**
- * 顶栏图标按钮 + 它弹出的菜单：按钮本身变成菜单。弹层在屏幕上时真按钮藏起来，图标由面板带着走；
- * 弹层撤掉的那一刻按钮才回来，这时图标已经落回原位，两者重合。
- *
- * 桌面 / Web 的 `CouiIconMenu` 用它；Android 是 COUI 菜单的同一套变形（`CouiMenuPlacement.FromElement`）。
- */
-@Composable
-fun AppIconMenu(
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    icon: @Composable () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    var menuOnScreen by remember { mutableStateOf(false) }
-    Box(modifier) {
-        // 藏真按钮也走宿主变换（GlassHostTransform），不在玻璃件外面套图层透明度
-        ProvideGlassHostTransform(alpha = { if (menuOnScreen) 0f else 1f }) {
-            CouiToolbarActionButton(onClick = { onExpandedChange(true) }) { icon() }
-        }
-        AppDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { onExpandedChange(false) },
-            morph = MenuMorph.FromIcon,
-            trigger = icon,
-            onVisibleChange = { menuOnScreen = it },
-            content = content,
-        )
     }
 }
 
@@ -273,7 +222,6 @@ private fun MorphMenu(
     alignEnd: Boolean,
     morph: MenuMorph,
     modifier: Modifier,
-    trigger: (@Composable () -> Unit)?,
     sub: MenuSub,
     /** 被盖住窗口的模糊快照（null = 这一端截不到，面板不透明）；[frostAt] 是它左上角在弹层里的位置。 */
     frost: com.xjtu.toolbox.platform.WindowSnapshot?,
@@ -304,13 +252,8 @@ private fun MorphMenu(
     // 菜单最终的矩形（窗口坐标），量完时填进来，绘制阶段读
     val target = remember { mutableStateOf(Rect.Zero) }
 
-    // 起点：按钮那颗圆；或贴着菜单右上角的一小条（宽约七成、高一成，内容按宽度缩放）
+    // 起点：贴着菜单右上角的一小条（宽约七成、高一成，内容按宽度缩放）
     fun startRect(t: Rect): Rect = when (morph) {
-        MenuMorph.FromIcon -> {
-            val d = minOf(anchor.width, anchor.height).toFloat().coerceAtLeast(1f)
-            val c = anchor.center
-            Rect(c.x - d / 2f, c.y - d / 2f, c.x + d / 2f, c.y + d / 2f)
-        }
         MenuMorph.FromRow -> {
             val w = t.width * 0.7f
             val top = t.top + rowDrop
@@ -323,18 +266,10 @@ private fun MorphMenu(
         }
     }
 
-    // 下拉行：四条边走同一条曲线。
-    // 按钮：宽高分开走（见 [IconMenuMorph]）。带图标的连位置一起移动；
-    // 没传图标的真按钮藏不了，面板贴边长大、全程盖住它
+    // 四条边走同一条曲线
     fun current(p: Float, t: Rect): Rect {
         val s = startRect(t)
-        if (morph != MenuMorph.FromIcon) {
-            return Rect(lerp(s.left, t.left, p), lerp(s.top, t.top, p), lerp(s.right, t.right, p), lerp(s.bottom, t.bottom, p))
-        }
-        if (trigger != null) return IconMenuMorph.rect(p, s, t)
-        val ph = IconMenuMorph.height(p)
-        val pw = IconMenuMorph.width(p)
-        return Rect(lerp(s.left, t.left, pw), lerp(s.top, t.top, ph), lerp(s.right, t.right, pw), lerp(s.bottom, t.bottom, ph))
+        return Rect(lerp(s.left, t.left, p), lerp(s.top, t.top, p), lerp(s.right, t.right, p), lerp(s.bottom, t.bottom, p))
     }
 
     Layout(
@@ -361,10 +296,7 @@ private fun MorphMenu(
                         layerXf[0] = s * recede
                         layerXf[1] = translationX
                         layerXf[2] = translationY
-                        val fromIcon = morph == MenuMorph.FromIcon
-                        val startRadius = if (fromIcon) startRect(t).minDimension / 2f else endRadius
-                        val radius = lerp(startRadius, endRadius, if (fromIcon) IconMenuMorph.height(p) else p)
-                            .coerceAtMost(r.minDimension / 2f)
+                        val radius = endRadius.coerceAtMost(r.minDimension / 2f)
                         // 轮廓写在缩放前的坐标里
                         shape = OffsetRoundRectShape(Rect(0f, 0f, t.width, r.height / s), radius / s)
                         clip = true
@@ -372,14 +304,9 @@ private fun MorphMenu(
                         ambientShadowColor = MenuAmbientShadow
                         spotShadowColor = MenuSpotShadow
                         // 展开几乎立刻显形；收起提前淡出，同时糊掉内容
-                        // 按钮：面板最后才褪去（内容和图标的交接都在它上面完成）。下拉行：收起时整块糊掉淡出
-                        val a = when {
-                            !closing -> (p / if (morph == MenuMorph.FromIcon) 0.04f else 0.1f).coerceIn(0f, 1f)
-                            morph == MenuMorph.FromIcon -> ((p - 0.02f) / 0.1f).coerceIn(0f, 1f)
-                            else -> ((p - 0.15f) / 0.5f).coerceIn(0f, 1f)
-                        }
+                        val a = if (!closing) (p / 0.1f).coerceIn(0f, 1f) else ((p - 0.15f) / 0.5f).coerceIn(0f, 1f)
                         alpha = a
-                        val blur = if (closing && morph != MenuMorph.FromIcon) closeBlur * (1f - a) else 0f
+                        val blur = if (closing) closeBlur * (1f - a) else 0f
                         renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Decal) else null
                     }
                     // 毛玻璃底：把快照反变换回它在屏幕上的原位再画，面板缩放、移动时透出来的仍是正下方那块
@@ -405,15 +332,6 @@ private fun MorphMenu(
                     .background(surface)
                     // 一圈极细的描边：面板和页面同色时也分得出层次
                     .border(0.5.dp, hairline, RoundedCornerShape(MENU_RADIUS))
-                    // 内容：按钮还小时先是一块干净的面板，撑开后才由模糊变清晰地显出来
-                    .graphicsLayer {
-                        if (morph == MenuMorph.FromIcon) {
-                            val p = progress()
-                            alpha = IconMenuMorph.contentAlpha(p)
-                            val blur = IconMenuMorph.CONTENT_BLUR.toPx() * IconMenuMorph.contentBlur(p)
-                            renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Decal) else null
-                        }
-                    }
                     // 菜单空白处的点击不算「点到外面」
                     .pointerInput(Unit) { detectTapGestures { } }
                     // 退到后面时：里面的项不接点击，点这一层任意处和点菜单外一样，收起二级、回到这一层
@@ -432,21 +350,6 @@ private fun MorphMenu(
                     .padding(vertical = 6.dp),
             ) {
                 CompositionLocalProvider(LocalMenuClosing provides closing, LocalMenuSub provides sub) { content() }
-            }
-            // 按钮的图标：跟着面板走，在小面板上和内容交接
-            if (trigger != null) {
-                Box(
-                    Modifier.graphicsLayer {
-                        val p = progress().coerceIn(0f, 1f)
-                        val t = target.value
-                        if (t.width <= 0f) return@graphicsLayer
-                        val c = current(p, t).center
-                        translationX = c.x - size.width / 2f
-                        translationY = c.y - size.height / 2f
-                        alpha = IconMenuMorph.iconAlpha(p)
-                    },
-                    contentAlignment = Alignment.Center,
-                ) { trigger() }
             }
             sub.panel?.let { panel ->
                 val drop = with(density) { SUB_DROP.toPx() }
@@ -500,7 +403,6 @@ private fun MorphMenu(
         val margin = 8.dp.roundToPx()
         val loose = Constraints(maxWidth = windowW, maxHeight = windowH)
         val menu = measurables[0].measure(loose)
-        val icon = if (trigger != null) measurables[1].measure(loose) else null
         val inset = if (morph == MenuMorph.FromRow) 12.dp.roundToPx() else 0
         val x = when {
             morph == MenuMorph.FromTab -> anchor.center.x - menu.width / 2
@@ -514,9 +416,6 @@ private fun MorphMenu(
             MenuMorph.FromRow -> (anchor.center.y - ROW_OVERLAP.roundToPx())
                 .coerceIn(top, (windowH - margin - menu.height).coerceAtLeast(top))
             MenuMorph.FromTab -> (anchor.bottom + 4.dp.roundToPx())
-                .coerceIn(top, (windowH - margin - menu.height).coerceAtLeast(top))
-            // 顶边压在按钮的顶边上，全程包住按钮（按钮变成了菜单）；往下放不下才往上挪
-            MenuMorph.FromIcon -> anchor.top
                 .coerceIn(top, (windowH - margin - menu.height).coerceAtLeast(top))
         }
         target.value = Rect(x.toFloat(), y.toFloat(), (x + menu.width).toFloat(), (y + menu.height).toFloat())
@@ -536,7 +435,6 @@ private fun MorphMenu(
         }
         layout(windowW, constraints.maxHeight) {
             menu.placeWithLayer(x, y)
-            icon?.placeWithLayer(0, 0)
             panel?.placeWithLayer(x, panelY)
         }
     }

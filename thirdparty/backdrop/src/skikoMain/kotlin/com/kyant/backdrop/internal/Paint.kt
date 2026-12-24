@@ -7,7 +7,7 @@ import com.kyant.backdrop.asSkikoRuntimeShader
 import org.jetbrains.skia.FilterBlurMode
 import org.jetbrains.skia.MaskFilter
 
-internal actual fun Paint.blur(radius: Float) {
+actual fun Paint.blur(radius: Float) {
     this.skiaPaint.maskFilter =
         if (radius > 0f) MaskFilter.makeBlur(FilterBlurMode.NORMAL, radius)
         else null

@@ -117,7 +117,6 @@ internal fun HomeTopBar(
     // 首页圆钮常驻玻璃底（不像各页那样停在顶部时只剩图标）：搜索钮自带底，铃铛等也得一样；首页叠在壁纸上，有底更好认
     CouiHomeTopBarSurface(
         pageBackdrop = pageBackdrop,
-        gradientColor = MiuixTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth(),
         // 停在顶部不画背景，随折叠淡入；搜索页是一张实底的新页面，顶上不留首页的雾
         backgroundAlpha = barFog,

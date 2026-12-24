@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.Bulletin
@@ -48,6 +50,7 @@ internal fun DesktopHomeScreen(
     auth: DesktopAuth,
     demo: DemoScheduleHost? = null,
     bulletins: DesktopBulletins,
+    bottomPadding: Dp = 0.dp,
     onNavigate: (DesktopTarget) -> Unit,
 ) {
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
@@ -106,6 +109,7 @@ internal fun DesktopHomeScreen(
             showQuickActions = desktopSettings.showQuickActions,
             onPinQuick = { desktopSettings.pinnedQuickRoutes = it },
         ),
+        extraBottomPadding = bottomPadding,
     )
 }
 

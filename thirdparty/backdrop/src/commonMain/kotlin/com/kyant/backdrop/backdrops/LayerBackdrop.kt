@@ -72,6 +72,8 @@ class LayerBackdrop internal constructor(
     ) {
         val coordinates = coordinates ?: return
         val layerCoordinates = layerCoordinates ?: return
+        // [岱宗盒子 vendor 改动] 采样者在采样源里面：源里录着它自己，画下去是无限递归，进程直接崩
+        if (layerCoordinates.encloses(coordinates)) return
         withTransform({
             if (layerBlock != null) {
                 with(obtainInverseLayerScope()) { inverseTransform(density, layerBlock) }
@@ -102,4 +104,14 @@ class LayerBackdrop internal constructor(
         return inverseLayerScope?.apply { reset() }
             ?: InverseLayerScope().also { inverseLayerScope = it }
     }
+}
+
+private fun LayoutCoordinates.encloses(target: LayoutCoordinates): Boolean {
+    if (!target.isAttached) return false
+    var parent = target.parentCoordinates
+    while (parent != null) {
+        if (parent === this) return true
+        parent = parent.parentCoordinates
+    }
+    return false
 }

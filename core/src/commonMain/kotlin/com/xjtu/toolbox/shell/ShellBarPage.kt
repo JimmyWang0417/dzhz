@@ -55,7 +55,7 @@ internal fun ShellBarPage(
     page: @Composable (contentTop: Dp, contentShift: () -> Dp) -> Unit,
 ) {
     val density = LocalDensity.current
-    // 这一页正文的 COUI 采样源；非 Android 平台、经典风格（顶栏实色）都不建。
+    // 这一页正文的 COUI 采样源；经典风格、没有显卡加速（顶栏实色）都不建。
     // 采样父源挂宿主壁纸层：壁纸和遮罩先被叠加进采样，正文录在自己的子树里，顶栏本身不在采样源内。
     val wallpaperBackdrop = rememberWallpaperBackdrop(wallpaper)
     val couiPageBackdrop = if (glass && bar != null) rememberCouiPageBackdrop(wallpaperBackdrop) else null

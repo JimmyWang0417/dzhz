@@ -110,7 +110,7 @@ fun AppShell(
     // 底栏与页面容器在窗口里的位置：只在绘制阶段读，不用 state
     val barGeometry = remember { BarGeometry() }
 
-    // COUI 材质的页面采样源（只有 Android 有实现，其它平台为 null，底栏自动降级）
+    // COUI 材质的页面采样源（画不出玻璃时为 null，走经典底栏）
     val couiGlassBackdrop = rememberCouiGlassBarBackdrop()
     // 和 ShellTabHost 的 solidBackdrop 底色一致
     couiGlassBackdrop?.setBase(if (systemHome) androidx.compose.ui.graphics.Color.Transparent else MiuixTheme.colorScheme.surface)

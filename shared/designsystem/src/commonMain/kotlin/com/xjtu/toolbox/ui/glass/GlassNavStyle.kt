@@ -7,7 +7,7 @@ import com.xjtu.toolbox.settings.SettingsStore
  *
  * 写成「玻璃」才是玻璃，认不出的值按经典。以下两种情况也按经典：
  * - 宽屏：壳走侧栏，玻璃底栏不会出现，传 true 只会白挂一层整窗采样；
- * - 平台画不出玻璃底栏（[couiGlassBarSupported] 为 false，即非 Android）：`GlassBottomTabs` 什么都不画，
+ * - 平台画不出玻璃底栏（[couiGlassBarSupported] 为 false，即没有显卡加速）：`GlassBottomTabs` 什么都不画，
  *   经典底栏又只在非玻璃时画，窄窗口就一格 dock 都没有了。
  */
 fun glassNavStyle(navBarStyle: String, isWide: Boolean): Boolean =

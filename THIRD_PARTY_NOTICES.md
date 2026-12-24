@@ -28,7 +28,7 @@
 | 用在哪 | 第三方来源 | 许可证 |
 | --- | --- | --- |
 | 玻璃底栏及各处玻璃 | Kyant0/AndroidLiquidGlass（backdrop 库 + 示例 App） | Apache-2.0 |
-| COUI 底栏材质、浮层材质与跟手形变 | ItosEO/COUI-Kit 0.0.1-alpha10（源码并入 `androidMain/.../ui/glass/coui/`，底栏的一部分在 `commonMain` 的同名包） | MPL-2.0 |
+| COUI 底栏材质、浮层材质与跟手形变 | ItosEO/COUI-Kit 0.0.1-alpha10（源码并入 `shared/designsystem` 的 `commonMain/.../ui/glass/coui/`，投影网格在 `androidMain` 的同名包） | MPL-2.0 |
 
 社区（GitHub Discussions）：
 
@@ -341,20 +341,27 @@ SOFTWARE.
 
 ### COUI-Kit 0.0.1-alpha10 —— MPL 2.0
 
-底栏的 COUI 材质分支另外并入了 [ItosEO/COUI-Kit](https://github.com/ItosEO/COUI-Kit)
+玻璃控件（顶栏、底栏、菜单、分段条、分类胶囊、搜索框、浮层面板）并入了 [ItosEO/COUI-Kit](https://github.com/ItosEO/COUI-Kit)
 0.0.1-alpha10 的源码，许可证为 **Mozilla Public License 2.0**（仓库自有源码，第三方内容另见其
 `NOTICE`）。这些文件位于
-`shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/coui/`：浮层材质、
-RuntimeShader（AGSL）、边缘光/内发光/轮廓光、网格投影与焦散、融球、`CouiBackdrop` 采样层、
+`shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/coui/`，安卓、桌面、网页共用：浮层材质、
+RuntimeShader（AGSL）、边缘光/内发光/轮廓光、焦散、融球、`CouiBackdrop` 采样层、
 `CouiSpring` / `CouiTouchMotion` / `CouiPressMotion` / 跟手光、胶囊形状、主题与 FAB 预设，
-以及 `navigation/NavigationBar.kt` 的移植版 `CouiNavigationBar.kt`。底栏的布局、手势和材质参数为了多端共用，
-拆到了 `commonMain/.../ui/glass/coui/` 的 `MobileGlassNavigation.kt` 和 `NavigationItems.kt`，仍按 MPL 2.0 提供。
+以及 `navigation/NavigationBar.kt` 的移植版 `CouiNavigationBar.kt`，其中布局和手势拆到了
+`MobileGlassNavigation.kt` 和 `NavigationItems.kt`。网格投影（`CouiShadowRenderer.android.kt`、`CouiShadowGeometry.kt`、
+`CouiShadowFastGeometry.kt`、`CouiShadowTessellator.kt`、`CouiShadowShader.kt`）只有安卓用，留在 `androidMain` 的同名包。
+以上文件都按 MPL 2.0 提供。
 MPL 2.0 全文附在本文末尾。
 
 改动：
 
-- 包名从 `com.itos.coui.*` 扁平化为同一模块内的 `com.xjtu.toolbox.ui.glass.coui`，
-  文件内容与 alpha10 原版一致（仅 `NavigationBar.kt` 有下述宿主接缝）。
+- 包名从 `com.itos.coui.*` 扁平化为同一模块内的 `com.xjtu.toolbox.ui.glass.coui`。
+- 为了多端共用，把只有安卓才有的接口换掉，算法、参数和 AGSL 源码不变：`androidx.dynamicanimation` 的弹簧换成
+  `CouiSpringAnimation.kt`（公式用 Compose 的 `FloatSpringSpec`，由 Compose 的帧时钟推进）；`RenderEffect`、`RuntimeShader`、
+  `BlendMode`、`Paint`、`VelocityTracker`、`ArgbEvaluator`、`PathInterpolator` 等换成 Compose 或 `thirdparty/backdrop` 的
+  跨端写法；只有系统答得上来的（字体度量、刷新率、窗口可见区域等）收在 `CouiPlatform.kt`、`menu/CouiMenuPlatform.kt`，
+  各端各写一份。桌面和网页的投影（`CouiShadowRenderer.skiko.kt`）按同一组公式算位置和模糊，用高斯模糊画，不走网格。
+- 删掉了没有用到的 `CouiRenderDiagnostics`、`CouiFabExpansion`、`rememberCouiMaterialEffect` 和 `Modifier.couiShadow`。
 - 学辅页的搜索与排序另外并入了 alpha10 的 `search/SearchBar.kt`、`CouiSearchBarDefaults.kt`、
   `CouiSearchBarState.kt`、`CouiSearchIcon.kt`、`chip/ChipTab.kt`、`ChipTabRow.kt`、
   `CouiChipTabDefaults.kt`，以及它们依赖的 `input/CouiMovingActionClick.kt`、
@@ -363,7 +370,7 @@ MPL 2.0 全文附在本文末尾。
   `CouiTopAppBarSearchState.kt`、`CouiTopAppBarSearchPairGeometry.kt` 和 `motion/CouiSearchMotion.kt`。
   同版本 `topappbar/TopAppBarButtonGroup.kt` 只并入分类栏用到的 `TopAppBarActionVisibility`
   （本工程没有移植顶栏共享转场作用域，原文件的 `TopAppBarButtonGroup` 未被使用）。
-  这些文件同样只做包名扁平化，组件行为与 alpha10 原版一致（`SearchBar.kt` 的宿主接缝见下一条）。
+  这些文件的组件行为与 alpha10 原版一致（`SearchBar.kt` 的宿主接缝见下一条）。
 - `SearchBar.kt` 另加两个宿主接缝参数 `showCancel` / `requestFocusOnExpand`（默认值都保持
   原版行为）：学辅页需要一直展开的输入态，不要右侧分裂取消，也不要在进页面时自动弹键盘。
 - `CouiFloatingSurfaces.kt` 的就绪判断允许不可见主体尺寸为 0：搜索栏收起取消胶囊时那一面
@@ -375,7 +382,7 @@ MPL 2.0 全文附在本文末尾。
   库里的三主体融球管线原样保留，供其它浮层使用。
 - 深浅模式通过 `LocalCouiDarkTheme` 由宿主主题提供；页面采样源挂在外壳内容节点上，
   `ShellTabHost` 为不透明页面垫底色，满足 COUI 材质对不透明 SDR 采样源的要求。
-- 非 Android 平台没有 AGSL 材质，接缝返回 null，底栏继续走上面的 Kyant 玻璃实现。
+- 安卓 14 及以下、桌面软件渲染、浏览器没有硬件加速时不跑着色器：安卓退成普通模糊和纯色，桌面和网页走经典底栏和实底顶栏。
 
 COUI-Kit 自有源码采用 MPL 2.0；ColorOS 及相关名称归 OPPO 所有，本项目与 OPPO 没有隶属、
 授权或背书关系。

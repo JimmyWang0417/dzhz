@@ -7,6 +7,7 @@ import android.webkit.MimeTypeMap
 import androidx.compose.runtime.Composable
 import com.xjtu.toolbox.lms.LmsDownloadStore
 import com.xjtu.toolbox.media.AppDownloadedFilesHost
+import com.xjtu.toolbox.ui.glass.couiSource
 import java.io.OutputStream
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -18,7 +19,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
-import com.xjtu.toolbox.ui.glass.androidBackdrop
 import com.xjtu.toolbox.ui.glass.coui.CouiSearchBarState
 import com.xjtu.toolbox.ui.glass.coui.SearchBar
 import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
@@ -81,7 +81,7 @@ fun androidZyxfHost(context: Context, demo: Boolean = false): ZyxfBrowseHost {
  */
 @Composable
 fun CouiZyxfSearchHeader(query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) {
-    val backdrop = rememberCouiBackdrop(parent = LocalWallpaperBackdrop.current.androidBackdrop(), sampleOnly = true)
+    val backdrop = rememberCouiBackdrop(parent = LocalWallpaperBackdrop.current.couiSource(), sampleOnly = true)
     val state = rememberCouiSearchBarState(expanded = true)
     Box(Modifier.fillMaxWidth()) {
         Box(

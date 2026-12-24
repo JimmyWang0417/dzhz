@@ -2,29 +2,31 @@ package com.xjtu.toolbox.ui.glass.coui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
 import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.ui.skin.LocalSkinTone
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotSame
@@ -33,39 +35,49 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalComposeUiApi::class)
 class MobileGlassNavigationTest {
-    @Test fun skikoPageReusesTheRecordedLayerAndReleasesItsMapping() {
+    @AfterTest fun turnOffAcceleration() { DesktopGraphics.accelerated = false }
+
+    @Test fun softwareRenderingStaysOnTheClassicPath() {
+        val scene = ImageComposeScene(180, 90, Density(1f)) {
+            assertEquals(null, rememberCouiPageBackdrop())
+            assertEquals(null, rememberCouiGlassBarBackdrop())
+        }
+        try { scene.render(0L).close() } finally { scene.close() }
+    }
+
+    @Test fun pageLookupSurvivesAWallpaperChangeAndIsReleased() {
+        DesktopGraphics.accelerated = true
         val wallpaper = mutableStateOf(false)
-        lateinit var page: SkikoPageBackdrop
+        lateinit var page: CouiPageBackdrop
         lateinit var lookup: com.kyant.backdrop.backdrops.LayerBackdrop
         val scene = ImageComposeScene(180, 90, Density(1f)) {
-            // Desktop stays on the classic path even though this test can render the shared backend.
-            assertEquals(null, rememberCouiPageBackdrop())
-            val parent = if (wallpaper.value) rememberSkikoPageBackdrop(null) else null
-            page = rememberSkikoPageBackdrop(parent)
+            val parent = if (wallpaper.value) rememberCouiPageBackdrop() else null
+            page = rememberCouiPageBackdrop(parent)!!
             lookup = bindPageGlass(page)
             Box(Modifier.fillMaxSize().glassSource(lookup))
         }
         try {
             scene.render(0L).close()
             val first = page
-            assertSame(first.layer, lookup)
+            val key = lookup
             assertSame(first, couiPageBackdropFor(lookup))
             wallpaper.value = true
             scene.render(16_000_000L).close()
             assertNotSame(first, page)
-            assertSame(first.layer, lookup)
+            assertSame(key, lookup)
             assertSame(page, couiPageBackdropFor(lookup))
         } finally { scene.close() }
         assertEquals(null, couiPageBackdropFor(lookup))
     }
 
-    @Test fun panelSamplesEveryRegisteredPageWhileTabsCross() {
+    @Test fun barSamplesEveryRegisteredPageWhileTabsCross() {
+        DesktopGraphics.accelerated = true
         val pages = mutableStateOf(0)
         val scene = ImageComposeScene(80, 40, Density(1f)) {
-            val shell = rememberSkikoPageBackdrop(null)
-            val bar = remember(shell) { shell.createBarBackdrop() }
-            val left = rememberSkikoPageBackdrop(null)
-            val right = rememberSkikoPageBackdrop(null)
+            val shell = rememberCouiPageBackdrop()!!
+            val bar = remember(shell) { shell.createBarBackdrop()!! }
+            val left = rememberCouiPageBackdrop()!!
+            val right = rememberCouiPageBackdrop()!!
             LaunchedEffect(pages.value) {
                 if (pages.value > 0) bar.samplePage(left)
                 if (pages.value > 1) bar.samplePage(right)
@@ -76,7 +88,10 @@ class MobileGlassNavigationTest {
             }
             // 盖住页面本身，看到的只能是采样来的
             Box(Modifier.fillMaxSize().background(Color.Black))
-            Box(Modifier.fillMaxSize().drawBackdrop((bar.asPageBackdrop() as SkikoPageBackdrop).source, shape = { RectangleShape }, effects = {}, shadow = null, highlight = null))
+            var target by remember { mutableStateOf<LayoutCoordinates?>(null) }
+            val source = bar.asPageBackdrop().couiSource()!!
+            source.RetainWhileComposed()
+            Box(Modifier.fillMaxSize().onGloballyPositioned { target = it }.drawBehind { target?.let { source.draw(this, it) } })
         }
         try {
             fun colors(count: Int): Pair<Color, Color> {
@@ -104,12 +119,15 @@ class MobileGlassNavigationTest {
             GlassTab(index) { selected -> if (selected) selectedTabs = selectedTabs + index }
         }
         val scene = ImageComposeScene(400, 200, Density(1f)) {
-            val layer = rememberLayerBackdrop()
-            val renderer = object : LayerBarRenderer {
-                override val layers = listOf(layer)
-                override val base = Color.Transparent
+            val renderer = object : MobileBarRenderer {
                 override fun asPageBackdrop(): CouiPageBackdrop? = null
                 override fun recordInto(modifier: Modifier) = modifier
+
+                @Composable
+                override fun Surface(dark: Boolean, content: @Composable (MobileBarSurface) -> Unit) =
+                    content(MobileBarSurface(WindowInsets(0)) { width, items ->
+                        Box(Modifier.width(width).fillMaxHeight()) { items() }
+                    })
             }
             CouiGlassBottomBar(
                 backdrop = renderer,
@@ -152,21 +170,6 @@ class MobileGlassNavigationTest {
             assertTrue(ears(render(themed = true)) > 4)
             assertEquals(0, ears(render(themed = false)))
         } finally { AppSkins.select(null) }
-    }
-
-    @Test fun mobileMaterialUsesTheOriginalPixelRadiusAndOrderedBlends() {
-        val light = NavigationMaterial(false)
-        val dark = NavigationMaterial(true)
-        for (material in listOf(light, dark)) {
-            assertEquals(25f, material.blurRadiusPx)
-            assertEquals(BlendMode.Luminosity, material.secondMode)
-        }
-        assertEquals(Color(0xA3666666), light.firstColor)
-        assertEquals(BlendMode.ColorDodge, light.firstMode)
-        assertEquals(Color(0x80F0F0F0), light.secondColor)
-        assertEquals(Color(0x80666666), dark.firstColor)
-        assertEquals(BlendMode.Overlay, dark.firstMode)
-        assertEquals(Color(0xB3262626), dark.secondColor)
     }
 
     @Test fun centeredMenuRespectsMaxWidthWithoutSystemInset() = measure(240.dp, 0, Rect(80f, 16f, 320f, 72f))
