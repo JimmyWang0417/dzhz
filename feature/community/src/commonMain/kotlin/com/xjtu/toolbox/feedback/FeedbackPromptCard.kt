@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.feedback
 
+import androidx.compose.ui.Alignment
+import com.xjtu.toolbox.ui.components.TextLinkDefaults
+import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -160,10 +163,11 @@ fun FeedbackPromptSheet(
                 )
             }
             if (privacyNotice != null) {
-                TextButton(
+                TextLink(
                     text = "恢复原文",
                     onClick = { note = beforeScrub; unguarded = beforeScrub; privacyNotice = null },
-                    modifier = Modifier.padding(top = 6.dp),
+                    modifier = Modifier.padding(top = 6.dp).align(Alignment.End),
+                    contentPadding = TextLinkDefaults.TouchPadding,
                 )
             }
             Spacer(Modifier.height(12.dp))

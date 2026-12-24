@@ -218,10 +218,11 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                             else "请先刷新学校记录并核实结果。记录相同或未变化，都不能证明学校已停止处理。",
                             style = MiuixTheme.textStyles.body2,
                         )
-                        if (vm.writeReleaseCandidate != null) TextButton(
+                        if (vm.writeReleaseCandidate != null) TextLink(
                             if (vm.unknownWrite) "恢复损坏日志" else "手动解除本地限制",
                             { releaseCandidate = vm.writeReleaseCandidate },
-                            modifier = Modifier.morphSource(releaseAnchor, cornerRadius = ButtonDefaults.CornerRadius),
+                            modifier = Modifier.fillMaxWidth().morphSource(releaseAnchor, cornerRadius = TextLinkDefaults.CornerRadius),
+                            contentPadding = TextLinkDefaults.TouchPadding,
                         )
                     }
                 }
@@ -283,6 +284,7 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                         releaseCandidate = null
                         vm.confirmReviewedWrite(candidate, recoverUnknown = candidate?.kind == "unknown")
                     }, enabled = schoolRecordsChecked && releaseRiskAccepted && !vm.busy,
+                        colors = appDangerTextButtonColors(),
                         modifier = Modifier.weight(1f))
                 }
             }

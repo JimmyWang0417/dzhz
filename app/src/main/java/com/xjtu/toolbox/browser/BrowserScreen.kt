@@ -1143,7 +1143,8 @@ fun BrowserScreen(
             onDismissRequest = { confirmLeave = null }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 top.yukonga.miuix.kmp.basic.TextButton("留在页面", { confirmLeave = null }, modifier = Modifier.fillMaxWidth())
-                top.yukonga.miuix.kmp.basic.TextButton("仍要离开", { val leave = confirmLeave; confirmLeave = null; leave?.invoke() }, modifier = Modifier.fillMaxWidth())
+                top.yukonga.miuix.kmp.basic.TextButton("仍要离开", { val leave = confirmLeave; confirmLeave = null; leave?.invoke() }, modifier = Modifier.fillMaxWidth(),
+                    colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors())
             }
         }
     }

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.community
 
+import com.xjtu.toolbox.ui.components.TextLinkDefaults
+import com.xjtu.toolbox.ui.components.TextLink
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -375,7 +377,7 @@ private fun CommunityLoginScreen(
                             Spacer(Modifier.width(8.dp))
                             Text("授权完成后会自动登录", style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
                         }
-                        TextButton(text = "取消", onClick = { authorization = null })
+                        TextLink(text = "取消", onClick = { authorization = null }, contentPadding = TextLinkDefaults.TouchPadding)
                     }
                 }
             }

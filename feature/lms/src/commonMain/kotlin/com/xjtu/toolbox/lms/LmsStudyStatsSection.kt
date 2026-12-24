@@ -1,12 +1,13 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.TextLinkDefaults
+import com.xjtu.toolbox.ui.components.TextLink
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -62,7 +63,12 @@ private fun <T> StatsResult(label: String, load: suspend () -> T, content: @Comp
         current.isSuccess -> content(current.getOrThrow())
         else -> {
             val reason = if (current.exceptionOrNull() is UnknownStudyStats) "格式无法识别" else "加载失败"
-            TextButton(text = "$label$reason，点击重试", onClick = { attempt++ }, modifier = Modifier.fillMaxWidth())
+            TextLink(
+                text = "$label$reason，点击重试",
+                onClick = { attempt++ },
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = TextLinkDefaults.TouchPadding,
+            )
         }
     }
 }

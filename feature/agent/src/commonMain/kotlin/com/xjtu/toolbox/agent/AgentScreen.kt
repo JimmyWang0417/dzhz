@@ -105,7 +105,12 @@ fun AgentScreen(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     TextButton(text = "拒绝", onClick = { vm.answerExternalTool(false) }, modifier = Modifier.weight(1f))
-                    TextButton(text = "允许这一次", onClick = { vm.answerExternalTool(true) }, modifier = Modifier.weight(1f))
+                    TextButton(
+                        text = "允许这一次",
+                        onClick = { vm.answerExternalTool(true) },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
                 }
             }
         }

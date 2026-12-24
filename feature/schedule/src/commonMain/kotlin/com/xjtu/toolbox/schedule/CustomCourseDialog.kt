@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.ui.components.TextLinkDefaults
+import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.util.WEEKDAY_CHARS_ZH
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.platform.BackHandler
@@ -326,24 +328,30 @@ fun CustomCourseDialog(
                 if (slots.size > 1) {
                     val selected = activeSlotIndex
                     SectionHeader("时段 ${selected + 1} / ${slots.size}")
+                    // 三个平分一行，宽度由 weight 给，左右内边距收窄免得「移除这段」折行
+                    val slotActionPadding = PaddingValues(
+                        horizontal = 4.dp,
+                        vertical = TextLinkDefaults.TouchPadding.calculateTopPadding(),
+                    )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton("上一段", onClick = { slots = allSlots(); openSlot(selected - 1) },
-                            enabled = selected > 0, modifier = Modifier.weight(1f))
-                        TextButton("下一段", onClick = { slots = allSlots(); openSlot(selected + 1) },
-                            enabled = selected < slots.lastIndex, modifier = Modifier.weight(1f))
-                        TextButton("移除这段", onClick = {
+                        TextLink("上一段", onClick = { slots = allSlots(); openSlot(selected - 1) },
+                            enabled = selected > 0, modifier = Modifier.weight(1f), contentPadding = slotActionPadding)
+                        TextLink("下一段", onClick = { slots = allSlots(); openSlot(selected + 1) },
+                            enabled = selected < slots.lastIndex, modifier = Modifier.weight(1f), contentPadding = slotActionPadding)
+                        TextLink("移除这段", onClick = {
                             slots = allSlots().filterIndexed { index, _ -> index != selected }
                             openSlot(selected.coerceAtMost(slots.lastIndex))
-                        }, modifier = Modifier.weight(1f))
+                        }, modifier = Modifier.weight(1f), color = MiuixTheme.colorScheme.error, contentPadding = slotActionPadding)
                     }
                 }
-                TextButton(
+                TextLink(
                     text = "添加时段",
                     onClick = {
                         slots = allSlots() + currentSlot().copy(location = "")
                         openSlot(slots.lastIndex)
                     },
                     modifier = Modifier.fillMaxWidth(),
+                    contentPadding = TextLinkDefaults.TouchPadding,
                 )
             }
             TextField(

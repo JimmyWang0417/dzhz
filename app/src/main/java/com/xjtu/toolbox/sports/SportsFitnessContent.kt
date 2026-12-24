@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.sports
 
+import com.xjtu.toolbox.ui.components.TextLinkDefaults
+import com.xjtu.toolbox.ui.components.TextLink
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
@@ -22,8 +24,16 @@ internal fun LazyListScope.sportsFitnessNotices(rows: List<SportsFitnessRecord>,
     if (rows.isEmpty()) item { EmptyState("暂无体测公告") }
     else item { SportsSectionTitle("学校公告") }
     itemsIndexed(rows) { _, row -> SportsChoice(row.title, row.summary, { vm.open(SportsDestination.Notice(row.id)) }, icon = Icons.Outlined.Campaign) }
-    if (target.page > 1) item { TextButton("上一页", { vm.open(target.copy(page = target.page - 1), replace = true) }) }
-    if (rows.size >= 10) item { TextButton("下一页", { vm.open(target.copy(page = target.page + 1), replace = true) }) }
+    val hasPrevious = target.page > 1
+    val hasNext = rows.size >= 10
+    if (hasPrevious || hasNext) item {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (hasPrevious) TextLink("上一页", { vm.open(target.copy(page = target.page - 1), replace = true) },
+                modifier = Modifier.weight(1f), contentPadding = TextLinkDefaults.TouchPadding)
+            if (hasNext) TextLink("下一页", { vm.open(target.copy(page = target.page + 1), replace = true) },
+                modifier = Modifier.weight(1f), contentPadding = TextLinkDefaults.TouchPadding)
+        }
+    }
 }
 
 @Composable

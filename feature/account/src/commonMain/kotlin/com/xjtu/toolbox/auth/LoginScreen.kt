@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.ui.components.TextLinkDefaults
+import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -138,8 +140,10 @@ fun LoginScreen(
                 }
             }
 
-            onOpenSettings?.let { TextButton(text = "设置", onClick = it, enabled = !busy) }
-            onOpenAccounts?.let { TextButton(text = "账号管理", onClick = it, enabled = !busy) }
+            if (onOpenSettings != null || onOpenAccounts != null) Row {
+                onOpenSettings?.let { TextLink(text = "设置", onClick = it, enabled = !busy, contentPadding = TextLinkDefaults.TouchPadding) }
+                onOpenAccounts?.let { TextLink(text = "账号管理", onClick = it, enabled = !busy, contentPadding = TextLinkDefaults.TouchPadding) }
+            }
 
             footer?.let {
                 Spacer(Modifier.height(4.dp))
@@ -216,6 +220,7 @@ fun MfaCodeDialog(
                         if (code.length != 6) localError = "请输入 6 位验证码" else onSubmit(code)
                     },
                     enabled = phone != null && code.length == 6,
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
                     modifier = Modifier.weight(1f),
                 )
             }

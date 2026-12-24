@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.card
 
 
+import com.xjtu.toolbox.ui.components.TextLinkDefaults
+import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.input.cardShowsIndication
 import com.xjtu.toolbox.ui.input.appPressFeedbackType
@@ -453,7 +455,7 @@ private fun StaleTransactionsBar(shown: ShownRange?, error: String, onRetry: () 
         "流水没更新成功，显示的是${shown.label}（$time）的数据"
     }
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -463,7 +465,7 @@ private fun StaleTransactionsBar(shown: ShownRange?, error: String, onRetry: () 
             maxLines = 2,
             modifier = Modifier.weight(1f),
         )
-        TextButton(text = "重试", onClick = onRetry)
+        TextLink(text = "重试", onClick = onRetry, contentPadding = TextLinkDefaults.TouchPadding)
     }
 }
 

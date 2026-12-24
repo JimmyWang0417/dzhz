@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.TextLinkDefaults
+import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.EmptyState
@@ -332,7 +334,12 @@ internal fun ActivityListPage(
                         fullLineItem(key = "hero") { CourseHero(course) }
                         errorMsg?.let { message ->
                             fullLineItem(key = "activity_retry") {
-                                TextButton(text = "$message · 重试", onClick = { loadActivities() }, modifier = Modifier.fillMaxWidth())
+                                TextLink(
+                                    text = "$message · 重试",
+                                    onClick = { loadActivities() },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentPadding = TextLinkDefaults.TouchPadding,
+                                )
                             }
                         }
                         val batch = batchState

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.jiaocai1
 
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -364,7 +365,8 @@ private fun TextbookNoteEditor(target: NoteEditor, onDismiss: () -> Unit, onSave
                 maxLines = 5, modifier = Modifier.fillMaxWidth())
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton("取消", onDismiss, modifier = Modifier.weight(1f))
-                TextButton("保存", { onSave(note.trim()) }, modifier = Modifier.weight(1f), enabled = note.isNotBlank())
+                TextButton("保存", { onSave(note.trim()) }, modifier = Modifier.weight(1f), enabled = note.isNotBlank(),
+                    colors = ButtonDefaults.textButtonColorsPrimary())
             }
         }
     }

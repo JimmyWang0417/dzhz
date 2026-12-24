@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.game.xiangqi
 
+import androidx.compose.foundation.layout.Spacer
+import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
 import com.xjtu.toolbox.ui.theme.AppFontFamily
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.animateFloatAsState
@@ -698,11 +700,12 @@ private fun XiangqiOnlineSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("对方提议和棋", style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
-                TextButton(text = "拒绝", onClick = {
+                TextButton(text = "拒绝", colors = appTonalTextButtonColors(), onClick = {
                     match.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(false) }
                 })
-                TextButton(text = "同意", onClick = {
+                Spacer(Modifier.width(8.dp))
+                TextButton(text = "同意", colors = ButtonDefaults.textButtonColorsPrimary(), onClick = {
                     match.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(true) }
                     game.agreeDraw()

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.gomoku
 
+import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -642,11 +643,12 @@ private fun GomokuOnlineSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("对方提议和棋", style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
-                TextButton(text = "拒绝", onClick = {
+                TextButton(text = "拒绝", colors = appTonalTextButtonColors(), onClick = {
                     online.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(false) }
                 })
-                TextButton(text = "同意", onClick = {
+                Spacer(Modifier.width(8.dp))
+                TextButton(text = "同意", colors = ButtonDefaults.textButtonColorsPrimary(), onClick = {
                     online.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(true) }
                     online.outcome = GomokuOutcome.DRAW

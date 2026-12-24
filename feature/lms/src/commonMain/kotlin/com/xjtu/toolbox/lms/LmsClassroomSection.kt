@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.TextLinkDefaults
+import com.xjtu.toolbox.ui.components.TextLink
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 课堂签到（[attendance]）或课堂互动。进行中和历史独立加载，单个接口异常不隐藏另一项；刷新后重新核对。 */
@@ -80,7 +81,12 @@ private fun ClassroomResult(label: String, load: suspend () -> List<LmsClassroom
             items.take(limit).forEach { item ->
                 RecordLine(listOfNotNull(item.title, item.status, item.time).joinToString(" · "))
             }
-            if (items.size > limit) TextButton(text = "显示更多", onClick = { limit += 10 })
+            if (items.size > limit) TextLink(
+                text = "显示更多",
+                onClick = { limit += 10 },
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = TextLinkDefaults.TouchPadding,
+            )
         }
     }
 }

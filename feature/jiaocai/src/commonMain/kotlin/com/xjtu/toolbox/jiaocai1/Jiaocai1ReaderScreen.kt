@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.jiaocai1
 
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.tabContentPadding
@@ -65,6 +67,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.ui.components.AppDropdownMenu
@@ -80,7 +83,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.glass.toPaddingValues
@@ -426,6 +428,10 @@ private fun ReaderContent(
 
 }
 
+/** 画笔栏高度固定、旁边还要给颜色圆点留位置：文字按钮撑满栏高，左右只留到和原来的胶囊差不多宽（多出的 0.5dp 是给字宽取整的余量）。 */
+private val AnnotationBarLinkPadding: PaddingValues
+    @Composable get() = with(LocalDensity.current) { PaddingValues(horizontal = 16.5.dp + 3.sp.toDp()) }
+
 @Composable
 private fun TextbookAnnotationBar(
     pen: TextbookPenControls,
@@ -472,10 +478,11 @@ private fun TextbookAnnotationBar(
         if (width != null && widths != null) {
             Box {
                 var widthMenu by remember(tool) { mutableStateOf(false) }
-                TextButton(
+                TextLink(
                     "笔宽",
                     { widthMenu = true },
-                    modifier = Modifier.semantics { stateDescription = "${width.roundToInt()}%" },
+                    modifier = Modifier.fillMaxHeight().semantics { stateDescription = "${width.roundToInt()}%" },
+                    contentPadding = AnnotationBarLinkPadding,
                 )
                 AppDropdownMenu(
                     expanded = widthMenu,
@@ -520,8 +527,10 @@ private fun TextbookAnnotationBar(
                 color = if (editor?.error == null) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.error,
             )
         }
-        TextButton("撤销", { editor?.undo() }, enabled = editor?.canUndo == true)
-        TextButton("重做", { editor?.redo() }, enabled = editor?.canRedo == true)
+        TextLink("撤销", { editor?.undo() }, enabled = editor?.canUndo == true,
+            modifier = Modifier.fillMaxHeight(), contentPadding = AnnotationBarLinkPadding)
+        TextLink("重做", { editor?.redo() }, enabled = editor?.canRedo == true,
+            modifier = Modifier.fillMaxHeight(), contentPadding = AnnotationBarLinkPadding)
     }
 }
 

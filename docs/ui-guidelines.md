@@ -65,6 +65,20 @@
 - 卡片底色用 `AppCardColor`，卡内嵌块用 `AppInsetColor`，其余取 `MiuixTheme.colorScheme`；状态色、分组色见上文「颜色」。
 - 选色用 `AppColorPicker`。MIUIX 的 `ColorPalette`、`ColorPicker` 内置透明度滑条且无法关闭，而颜色只存 `#RRGGBB`，拖出半透明色后色块与 Hex 对不上（#311）。
 
+### 按钮
+
+| 场景 | 用什么 |
+|---|---|
+| 整页唯一的主操作 | `Button` + `buttonColorsPrimary()` |
+| 和主按钮并排、同样要占一块的次要按钮 | `TextButton` + `appTonalTextButtonColors()` |
+| 标题行、列表底、卡片里的次要动作（全部、重试、显示更多、翻页） | `TextLink`，只有文字、不画底 |
+| 弹窗的确认键 | `TextButton` + `textButtonColorsPrimary()`；旁边的「取消」用默认灰 |
+| 删除、清除、放弃编辑这类做了回不去的确认键 | `TextButton` + `appDangerTextButtonColors()` |
+
+- 不单独放默认的灰 `TextButton`：没给颜色、又没撑满宽度时，它是一块孤零零的灰胶囊。`PlainTextButtonGuardTest`（`app` 的单测）会拦；整行灰按钮和弹窗配色看场景，检查不管，写的时候照上表。
+- `TextLink` 自己占一块地方时传 `contentPadding = TextLinkDefaults.TouchPadding`，点按范围才不比 `TextButton` 小；超过四个字的再加 `fillMaxWidth()`。紧挨标题的用默认值。
+- 有底色的提示条里，`TextLink` 的 `color` 跟着提示条的文字色走，不用主色。
+
 ## 没有内容时
 
 一块地方没有内容可看，只有四种原因，对应 `shared/designsystem/.../ui/components/StateComponents.kt` 里的四个组件。页面不自己拼图标和文字，主题的图、颜色、字号都在这几个组件里接。
