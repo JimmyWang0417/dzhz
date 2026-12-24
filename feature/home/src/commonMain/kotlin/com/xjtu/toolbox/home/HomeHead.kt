@@ -2,7 +2,6 @@
 // 显示什么由 HomeHeadline.kt 的规则定，这里只管画。
 package com.xjtu.toolbox.home
 
-import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
@@ -30,6 +29,8 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -46,9 +47,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TileMode
@@ -78,7 +80,11 @@ import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.tips.HomeTipPanel
 import com.xjtu.toolbox.tips.Tip
 import com.xjtu.toolbox.ui.LocalShellChromeHidden
+import com.xjtu.toolbox.ui.components.HeroFrame
+import com.xjtu.toolbox.ui.components.HeroFrames
+import com.xjtu.toolbox.ui.components.HeroPicture
 import com.xjtu.toolbox.ui.components.LiquidMood
+import com.xjtu.toolbox.ui.components.heroFadeMask
 import com.xjtu.toolbox.ui.components.LocalPageVisible
 import com.xjtu.toolbox.ui.components.LocalWallpaperGlass
 import com.xjtu.toolbox.ui.components.TextLink
@@ -98,6 +104,7 @@ import com.xjtu.toolbox.ui.input.appSinkFeedback
 import com.xjtu.toolbox.ui.overlay.MorphSheet
 import com.xjtu.toolbox.ui.overlay.morphSource
 import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
+import com.xjtu.toolbox.ui.skin.skinHeroSubject
 import com.xjtu.toolbox.ui.theme.AppFontFamily
 import com.xjtu.toolbox.ui.theme.Editorial
 import com.xjtu.toolbox.ui.theme.LightStatusBarIcons
@@ -140,11 +147,12 @@ private val HEAD_CARD_END = 14.dp
  */
 @Stable
 internal class HeadStage(val scroll: ScrollState) {
-    /** 头部内容（含状态栏留白）的高度。 */
+    /** 头部内容（含状态栏留白）的宽、高。 */
+    var widthPx by mutableIntStateOf(0)
     var heightPx by mutableIntStateOf(0)
 
-    /** 大卡上沿离头部顶边多远：主题头图的主体站在这条线上。 */
-    var cardTopPx by mutableIntStateOf(0)
+    /** 大卡在头部里的位置；空的 = 这会儿没有大卡。裁剪头图时要标出来。 */
+    var card by mutableStateOf(Rect.Zero)
     internal var headCoords: LayoutCoordinates? = null
 
     /** 问好两行的高度：下拉的刷新圈从它下面出来。 */
@@ -192,15 +200,15 @@ private fun rememberHeadLook(): HeadLook {
         ink = hero.ink,
         muted = hero.muted,
         still = hero.skin != null || hero.appearance.background in setOf("custom", "forest"),
-        live = hero.skin == null && hero.appearance.background !in setOf("custom", "forest", "solid"),
+        live = hero.skin == null && hero.appearance.background !in setOf("custom", "forest", "solid", "none"),
     )
 }
 
-/** 头图给玻璃的两种采样源：静止的图用快照 [glass]，会动的用糊好的那一层 [frost]；纯色都没有。 */
+/** 大卡玻璃的采样源：静止的头图用快照 [glass]，会动的用糊好的那一层 [frost]；没有头图时 [glass] 是整页背景的；纯色都没有。 */
 internal class HeadGlass(val glass: WallpaperGlass?, val frost: Backdrop?, val capture: Modifier, val refraction: Boolean)
 
 @Composable
-private fun rememberHeadGlass(look: HeadLook, refraction: Boolean): HeadGlass {
+private fun rememberHeadGlass(look: HeadLook, refraction: Boolean, page: WallpaperGlass?): HeadGlass {
     val layer = rememberGraphicsLayer()
     val glass = rememberWallpaperGlass(layer, enabled = look.still, frostRadius = cardFrostRadius(refraction))
     val source = rememberLayerBackdrop(layer, onDraw = glass.recordBackground).also { it.onRecorded = glass::markDirty }
@@ -215,28 +223,28 @@ private fun rememberHeadGlass(look: HeadLook, refraction: Boolean): HeadGlass {
             else -> Modifier
         }
     }
-    return HeadGlass(glass.takeIf { look.still }, frost.takeIf { look.live }, capture, refraction)
+    return HeadGlass(if (look.hero.none) page else glass.takeIf { look.still }, frost.takeIf { look.live }, capture, refraction)
 }
 
 private val RecordHead: ContentDrawScope.() -> Unit = { drawContent() }
 
-/** 一页首页的头部：滚动联动、外观、玻璃，以及「设置卡片外观」弹窗开没开。 */
+/** 一页首页的头部：滚动联动、外观、玻璃，以及「设置首页头图」弹窗开没开。 */
 @Stable
 internal class HomeHeadState(val stage: HeadStage, val look: HeadLook, val glass: HeadGlass, val mood: LiquidMood, private val appearance: MutableState<Boolean>) {
     var showAppearance by appearance
 }
 
-/** [refraction] 是用户的「液态折射」开关。 */
+/** [refraction] 是用户的「液态折射」开关；[pageGlass] 是整页背景的玻璃源，没有头图时大卡用它。 */
 @Composable
-internal fun rememberHomeHead(host: HomeHost, scroll: ScrollState, refraction: Boolean): HomeHeadState {
+internal fun rememberHomeHead(host: HomeHost, scroll: ScrollState, refraction: Boolean, pageGlass: WallpaperGlass? = null): HomeHeadState {
     val stage = remember(scroll) { HeadStage(scroll) }
     val look = rememberHeadLook()
-    val glass = rememberHeadGlass(look, refraction)
+    val glass = rememberHeadGlass(look, refraction, pageGlass)
     val mood = rememberLiquidMood(host.nextUp?.startAt, examSoon = host.exam != null, appearance = look.hero.appearance)
     return HomeHeadState(stage, look, glass, mood, remember { mutableStateOf(false) })
 }
 
-/** 「设置卡片外观」弹窗，长按大卡打开。 */
+/** 「设置首页头图」弹窗，长按大卡打开。 */
 @Composable
 internal fun HomeHeadAppearance(host: HomeHost, head: HomeHeadState) {
     if (!head.showAppearance) return
@@ -255,7 +263,17 @@ internal fun HeadPicture(head: HomeHeadState, alpha: () -> Float = { 1f }) {
     val covered by remember(stage) { derivedStateOf { stage.scroll.value > stage.heightPx / 3 } }
     LightStatusBarIcons(look.lightInk && !covered && LocalPageVisible.current.value && LocalShellChromeHidden.current?.value != true)
     if (stage.heightPx == 0) return
-    val height = with(LocalDensity.current) { stage.heightPx.toDp() } + HEAD_REACH
+    val density = LocalDensity.current
+    val height = with(density) { stage.heightPx.toDp() } + HEAD_REACH
+    val frame = with(density) {
+        HeroFrame.of(
+            Size(stage.widthPx.toFloat(), height.toPx()), stage.card,
+            fade = (HEAD_REACH - HEAD_SOLID).toPx(), width = stage.widthPx.toDp(),
+        )
+    }
+    // 没有头图时也照样报：从「无」改选图片，裁剪框要用
+    LaunchedEffect(frame) { if (frame != null) HeroFrames.current = frame }
+    if (look.hero.none) return
     Box(
         Modifier
             .fillMaxWidth()
@@ -272,22 +290,16 @@ internal fun HeadPicture(head: HomeHeadState, alpha: () -> Float = { 1f }) {
                 compositingStrategy = CompositingStrategy.Offscreen
             }
             .drawWithCache {
-                val fade = Brush.verticalGradient(
-                    0f to Color.Black,
-                    0.3f to Color.Black.copy(alpha = 0.82f),
-                    0.65f to Color.Black.copy(alpha = 0.32f),
-                    1f to Color.Transparent,
-                    startY = size.height - (HEAD_REACH - HEAD_SOLID).toPx(),
-                    endY = size.height,
-                )
+                val fade = heroFadeMask(size.height - (HEAD_REACH - HEAD_SOLID).toPx(), size.height)
                 onDrawWithContent {
                     drawContent()
                     drawRect(fade, blendMode = BlendMode.DstIn)
                 }
             },
     ) {
-        HeroWallpaper(look.hero.appearance, head.mood, animated = !head.showAppearance, modifier = Modifier.matchParentSize().then(glass.capture),
-            skin = look.hero.skin, cardTop = { stage.cardTopPx.toFloat() },
+        HeroPicture(
+            look.hero.appearance, head.mood, Modifier.matchParentSize().then(glass.capture),
+            animated = !head.showAppearance, skin = look.hero.skin,
         )
     }
 }
@@ -361,7 +373,7 @@ internal fun HeadSection(
     val stage = state.stage
     val look = state.look
     val headline = rememberHeadline(host)
-    Box(Modifier.fillMaxWidth().onSizeChanged { stage.heightPx = it.height }.onGloballyPositioned { stage.headCoords = it }, contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxWidth().onSizeChanged { stage.widthPx = it.width; stage.heightPx = it.height }.onGloballyPositioned { stage.headCoords = it }, contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = contentMaxWidth).fillMaxWidth().then(modifier)) {
             Spacer(Modifier.height(contentTopPadding))
             when {
@@ -377,11 +389,15 @@ internal fun HeadSection(
             }
             val head = headline.head
             if (head.lead != null || head.line != null) {
+                DisposableEffect(stage) { onDispose { stage.card = Rect.Zero } }
                 Box(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = HEAD_GAP).onGloballyPositioned { card ->
-                        val top = stage.headCoords?.takeIf { it.isAttached }?.localPositionOf(card, Offset.Zero)?.y ?: return@onGloballyPositioned
-                        if (top.roundToInt() != stage.cardTopPx) stage.cardTopPx = top.roundToInt()
-                    },
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = HEAD_GAP)
+                        .skinHeroSubject(look.hero.skin, look.hero.dark)
+                        .onGloballyPositioned { card ->
+                            stage.headCoords?.takeIf { it.isAttached }?.let { stage.card = it.localBoundingBoxOf(card, clipBounds = false) }
+                        },
                 ) { HeadCard(host, head, headline.tip, headline.now, look, state.glass, onConfigure = { state.showAppearance = true }) }
             }
         }
@@ -523,7 +539,7 @@ private fun HeadLead(lead: HomeNextUp, look: HeadLook, onLongClick: () -> Unit, 
                 indication = appSinkFeedback(),
                 onClick = onClick,
                 onLongClick = onLongClick,
-                onLongClickLabel = "设置卡片外观",
+                onLongClickLabel = "设置首页头图",
             )
             .heightIn(min = if (lead.timeLabel == null) 68.dp else 84.dp)
             .padding(start = 18.dp, end = HEAD_CARD_END, top = 13.dp, bottom = 13.dp)
@@ -626,7 +642,7 @@ private fun HeadSolo(
                     indication = appSinkFeedback(),
                     onClick = onClick,
                     onLongClick = onLongClick,
-                    onLongClickLabel = "设置卡片外观",
+                    onLongClickLabel = "设置首页头图",
                 )
                 .padding(start = if (item.urgentAt(now)) 9.dp else 18.dp, end = 8.dp, top = 11.dp, bottom = 11.dp),
             verticalAlignment = Alignment.CenterVertically,

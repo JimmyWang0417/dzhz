@@ -165,7 +165,7 @@ internal val CatSkin: AppSkin = AppSkin(
         subject = CatHappy,
         subjectDark = CatAsleep,
         subjectWidth = 78.dp,
-        subjectEnd = 76.dp,
+        subjectEnd = 60.dp,
         sink = 13.dp,
         pattern = SkinPattern(SkinArt(PawBox, paw(Color(0xFFF6C38E), alpha = 0.55f)), size = 15.dp, gapX = 58.dp, gapY = 46.dp),
         patternDark = SkinPattern(SkinArt(PawBox, paw(Apricot, alpha = 0.10f)), size = 15.dp, gapX = 58.dp, gapY = 46.dp),

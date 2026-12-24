@@ -220,11 +220,11 @@ fun HomeCardGroupScreen(
     val collapsible = topActions != null
     val masthead = HomeCard.GREETING in honored
     val collapse = rememberCollapseProgress(scroll)
-    val head = rememberHomeHead(host, scroll, refraction = look.refractionOn)
+    val head = rememberHomeHead(host, scroll, refraction = look.refractionOn, pageGlass = look.tileGlass)
 
     val pageBackdrop = rememberCouiPageBackdrop()
     val staging = rememberGroupStaging(visibleGroups, editShown, scroll, density, estimatedBoardWidthPx, metrics)
-    val env = CardGroupEnv(host, honored, catalog, look, board, staging, faces, editShown, ::groupVisible, contentMaxWidth, remember(head.look.ink) { HeadOverlap(head.look.ink) })
+    val env = CardGroupEnv(host, honored, catalog, look, board, staging, faces, editShown, ::groupVisible, contentMaxWidth, remember(head.look.ink, head.look.hero.none) { if (head.look.hero.none) null else HeadOverlap(head.look.ink) })
 
     anchor.noteGroups(editShown, visibleGroups)
     LaunchedEffect(editShown) { anchor.animateSwitch(editShown, visibleGroups, metrics) }
@@ -261,10 +261,8 @@ fun HomeCardGroupScreen(
                 .then(if (collapsible) pageBackdrop?.recordInto(Modifier) ?: Modifier else Modifier),
         ) {
             CardGroupBackground(look)
-            // 头图在滚动内容后面跟着走；编辑态随整页一起收拢、压暗
-            Box(Modifier.matchParentSize().editBoardScale(motion)) {
-                HeadPicture(head, alpha = { 1f - 0.6f * motion.editProgress() })
-            }
+            // 头图在滚动内容后面跟着走。编辑态只压暗，不随正文收拢：它是背景，缩了四周会露出一圈页面底色
+            HeadPicture(head, alpha = { 1f - 0.6f * motion.editProgress() })
             CardGroupScroll(env, head, scrollBehavior, contentTopPadding, extraBottomPadding, collapsible)
             HomeSearchLayer(searching, contentTopPadding + BAR_HEIGHT, searchContent)
         }
@@ -527,8 +525,8 @@ private class CardGroupEnv(
     val editShown: Boolean,
     val groupVisible: (HomeGroup) -> Boolean,
     val contentMaxWidth: Dp,
-    /** 每列第一组压在头图上，标题和卡片底照它配。 */
-    val headOverlap: HeadOverlap,
+    /** 每列第一组压在头图上，标题和卡片底照它配；没有头图时为 null，和别的组一样。 */
+    val headOverlap: HeadOverlap?,
 )
 
 /** 页面根 Box 的修饰符：挂手势层、量页面根坐标，常规态长按空白处进编辑态。 */
@@ -634,7 +632,7 @@ private fun BoxScope.CardGroupBackground(look: CardGroupLook) {
     }
 }
 
-/** 编辑态整页收拢：滚动内容和它后面的头图用同一份，缩放才对得上。 */
+/** 编辑态整页收拢：只缩滚动内容，背景和头图不动。 */
 private fun Modifier.editBoardScale(motion: EditMotion): Modifier = graphicsLayer {
     val s = 1f - (1f - EDIT_BOARD_SCALE) * motion.boardProgress()
     // 轴心偏下：收拢的同时整体往下沉一点，上面给顶栏让出地方
@@ -826,7 +824,7 @@ private fun CardGroupItem(env: CardGroupEnv, index: Int, group: HomeGroup, first
         ) {
             CompositionLocalProvider(
                 LocalWallpaperGlass provides env.look.tileGlass,
-                LocalHeadOverlap provides env.headOverlap.takeIf { firstInColumn },
+                LocalHeadOverlap provides env.headOverlap?.takeIf { firstInColumn },
             ) {
                 CardGroupSection(env, index, group)
             }

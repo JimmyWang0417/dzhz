@@ -182,6 +182,19 @@ fun main(args: Array<String>) {
         Preview("home-head-quiet-dark.png", 780, 1740, density = 2f, dark = true),
         Preview("home-head-busy-dark.png", 780, 1740, density = 2f, dark = true),
         Preview("home-head-busy-forest.png", 780, 1740, density = 2f, hero = "forest"),
+        Preview("home-head-custom.png", 780, 1740, density = 2f, hero = "custom"),
+        Preview("home-head-custom-dialog.png", 780, 1740, density = 2f, hero = "custom"),
+        // 不要头图：整页背景铺到顶
+        Preview("home-head-none.png", 780, 1740, density = 2f, hero = "none"),
+        Preview("home-head-none-wallpaper.png", 780, 1740, density = 2f, hero = "none", wallpaper = true),
+        Preview("home-head-none-wallpaper-dark.png", 780, 1740, density = 2f, dark = true, hero = "none", wallpaper = true),
+        Preview("home-head-none-dialog.png", 780, 1740, density = 2f, hero = "none"),
+        // 编辑态：正文收拢，头图照样铺满屏宽，四周不露底色
+        Preview("home-head-custom-edit-dark.png", 780, 1740, density = 2f, dark = true, hero = "custom"),
+        Preview("home-head-cat-edit-dark.png", 780, 1740, density = 2f, dark = true, skin = "cat"),
+        Preview("home-head-cat-dialog.png", 780, 1740, density = 2f, skin = "cat"),
+        Preview("home-head-wide-cat-dialog.png", 2600, 1500, density = 2f, skin = "cat"),
+        Preview("home-head-big-cat-edit.png", 780, 2300, density = 2f, skin = "cat"),
         Preview("home-head-wallpaper.png", 780, 1740, density = 2f, wallpaper = true),
         Preview("home-head-wallpaper-dark.png", 780, 1740, density = 2f, dark = true, wallpaper = true),
         Preview("home-head-cat.png", 780, 1740, density = 2f, skin = "cat"),
@@ -222,6 +235,7 @@ fun main(args: Array<String>) {
         Preview("home-compact-status.png", 360, 915),
     ).filter { only == null || it.name in only }) {
         SettingsStore().heroBackground = spec.hero
+        SettingsStore().heroImageData = if (spec.hero == "custom") previewWallpaper else ""
         SettingsStore().homeWallpaperImage = if (spec.wallpaper) previewWallpaper else ""
         SettingsStore().homeBackground = if (spec.wallpaper) "image" else "solid"
         AppSkins.select(AppSkins.find(spec.skin))
@@ -276,6 +290,22 @@ fun main(args: Array<String>) {
             Thread.sleep(100)
             SwingUtilities.invokeAndWait { scene.render((frame + 1) * 200_000_000L) }
         }
+        // 长按空白处进编辑态；长按大卡打开外观弹窗
+        val longPress = when {
+            "-edit" in spec.name -> { node: SemanticsNode -> node.config.getOrNull(SemanticsActions.OnLongClick) != null }
+            "-dialog" in spec.name -> { node: SemanticsNode -> node.config.getOrNull(SemanticsActions.OnLongClick)?.label == "设置首页头图" }
+            else -> null
+        }
+        if (longPress != null) {
+            SwingUtilities.invokeAndWait {
+                val target = requireNotNull(find(scene.semanticsOwners.first().rootSemanticsNode, longPress)) { "Long press target missing in ${spec.name}" }
+                target.config[SemanticsActions.OnLongClick].action!!.invoke()
+            }
+            repeat(20) { frame ->
+                Thread.sleep(50)
+                SwingUtilities.invokeAndWait { scene.render(1_600_000_000L + (frame + 1) * 19_000_000L) }
+            }
+        }
         SwingUtilities.invokeAndWait {
             val png = requireNotNull(scene.render(2_000_000_000L).encodeToData()).bytes
             File(output, spec.name).writeBytes(png)
@@ -317,7 +347,7 @@ fun main(args: Array<String>) {
             SwingUtilities.invokeAndWait {
                 val root = scene.semanticsOwners.first().rootSemanticsNode
                 val hero = requireNotNull(find(root) {
-                    it.config.getOrNull(SemanticsActions.OnLongClick)?.label == "设置卡片外观"
+                    it.config.getOrNull(SemanticsActions.OnLongClick)?.label == "设置首页头图"
                 }) { "Hero appearance long press missing" }
                 hero.config.getOrNull(SemanticsActions.OnLongClick)!!.action!!.invoke()
                 check(opened == AppRoute.CampusCard) { "Long press must not navigate" }
@@ -328,7 +358,7 @@ fun main(args: Array<String>) {
             }
             SwingUtilities.invokeAndWait {
                 check(scene.semanticsOwners.any { owner -> find(owner.rootSemanticsNode) { node ->
-                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "首页卡片外观" }
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "首页头图" }
                 } != null }) { "Appearance dialog did not open" }
                 File(output, spec.name.replace("home-", "hero-settings-")).writeBytes(
                     requireNotNull(scene.render(4_000_000_000L).encodeToData()).bytes,

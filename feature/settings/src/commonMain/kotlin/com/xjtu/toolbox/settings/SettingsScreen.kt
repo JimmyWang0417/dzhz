@@ -408,7 +408,7 @@ fun SettingsScreen(
                         HeroAppearance.read(store, dark)
                     }
                     ArrowPreference(
-                        title = "今日卡片",
+                        title = "首页头图",
                         summary = heroAppearance.summary,
                         startAction = { SettingsIcon(Icons.Default.Wallpaper, cPink) },
                         onClick = { showHomeHeroDialog = true },
