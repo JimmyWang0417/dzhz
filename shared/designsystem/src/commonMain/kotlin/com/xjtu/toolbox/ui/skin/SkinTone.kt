@@ -127,4 +127,14 @@ internal fun SkinTone.applyTo(base: Colors): Colors = base.copy(
     outline = lerp(background, ink, 0.16f),
     dividerLine = ink.copy(alpha = 0.09f),
     sliderBackground = lerp(background, accent, 0.22f),
+    // 点不了的主按钮、开关、滑条：主色往底色里收，不留 MIUIX 自己的蓝
+    disabledPrimary = lerp(background, primary, 0.34f),
+    disabledOnPrimary = lerp(background, ink, 0.42f),
+    disabledPrimaryButton = lerp(background, primary, 0.26f),
+    disabledOnPrimaryButton = lerp(background, ink, 0.46f),
+    disabledPrimarySlider = lerp(background, primary, 0.34f),
+    // 浅色底的提示块
+    tertiaryContainer = lerp(card, accent, 0.16f),
+    onTertiaryContainer = primary,
+    tertiaryContainerVariant = lerp(card, accent, 0.24f),
 )

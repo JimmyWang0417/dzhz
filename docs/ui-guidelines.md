@@ -65,6 +65,24 @@
 - 卡片底色用 `AppCardColor`，卡内嵌块用 `AppInsetColor`，其余取 `MiuixTheme.colorScheme`；状态色、分组色见上文「颜色」。
 - 选色用 `AppColorPicker`。MIUIX 的 `ColorPalette`、`ColorPicker` 内置透明度滑条且无法关闭，而颜色只存 `#RRGGBB`，拖出半透明色后色块与 Hex 对不上（#311）。
 
+## 没有内容时
+
+一块地方没有内容可看，只有四种原因，对应 `shared/designsystem/.../ui/components/StateComponents.kt` 里的四个组件。页面不自己拼图标和文字，主题的图、颜色、字号都在这几个组件里接。
+
+| 情况 | 用什么 | 说明 |
+| --- | --- | --- |
+| 在加载 | `LoadingState`；列表首次加载用 `SkeletonList` | 按钮里、列表底部的小圈仍用 `CircularProgressIndicator`，写明 `size` |
+| 是空的 | `EmptyState` | 是筛选把结果筛没了，就在 `action` 里给「查看全部」 |
+| 出错了 | `ErrorState` | `title` 说哪一步失败，`message` 说原因；第二个操作放 `secondaryAction`，用 `TextLink` |
+| 还没开放 | `ClosedState` | 不用红色、不催重试。学校回的话像「未开放」「未到预约时间」时，`ErrorState` 会自动换成它（见 `isClosedNotice`） |
+
+- 弹层、卡片里传 `compact = true`。单独一行的「暂无××」（卡片里某个字段没有值）照常写一行小字。
+- 排版特别、放不进 `LoadingState` 的（如扫码登录）用 `ThemedLoader`，只要那段动画。
+- 短提示一律 `showBriefMessage`，各端都画成底部的小胶囊，不直接弹系统 Toast。要带「撤销」这类按钮时才用 `AppSnackbarHost` 配 `showReplacing`。
+- `PageStateGuardTest` 会拦住自己再写一套的；确有理由的例外加进它的名单，写清原因。
+
+主题的四张图是 `AppSkin` 的 `loader`、`empty`、`error`、`closed`，都可以不画：`error` 没有就用红色感叹号，`closed` 没有就用 `empty` 那张。
+
 ## 触屏与键鼠
 
 手感分两档，由主题按平台放进 `LocalInputProfile`：安卓 `Touch`，桌面和 Web `Pointer`。差别都在 `:shared:designsystem` 的组件里，页面不判断平台。指针档只是多出键鼠操作，触屏手势照样能用。

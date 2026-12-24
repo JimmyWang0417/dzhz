@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.bulletin
 
+import com.xjtu.toolbox.ui.components.LoadingState
+import com.xjtu.toolbox.ui.components.EmptyState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -103,19 +105,7 @@ fun NoticeDetailScreen(
             Spacer(Modifier.height(page.top))
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
                 if (current == null) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 18.dp,
-                        colors = CardDefaults.defaultColors(color = AppCardColor),
-                    ) {
-                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                            Text(
-                                if (loading) "正在加载公告…" else "未找到该公告，可能已过期或链接无效。",
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
-                        }
-                    }
+                    if (loading) LoadingState("正在加载公告…") else EmptyState("未找到该公告", "可能已过期，或链接无效")
                     return@Column
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {

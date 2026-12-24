@@ -18,6 +18,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun heroInk(appearance: HeroAppearance, skin: SkinHero?): Color {
     val tone = LocalSkinTone.current
     return when {
+        skin != null && skin.lightText -> Color.White
         skin != null && tone != null -> tone.ink
         appearance.background == "none" -> MiuixTheme.colorScheme.onSurface
         else -> appearance.contentColorOn(MiuixTheme.colorScheme.primary)
@@ -40,6 +41,7 @@ fun HeroPicture(
     val fill = Modifier.matchParentSize()
     if (skin != null) {
         SkinHeroBackground(skin, LocalIsDarkTheme.current, fill)
+        if (skin.lightText) Box(fill.background(CustomScrim))
         return@Box
     }
     val scrim = when (appearance.background) {

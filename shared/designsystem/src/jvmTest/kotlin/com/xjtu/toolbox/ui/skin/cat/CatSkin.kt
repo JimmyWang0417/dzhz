@@ -3,7 +3,6 @@ package com.xjtu.toolbox.ui.skin
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.AppRoute
 
@@ -62,6 +61,15 @@ private val YarnBall = SkinArt(
 
 /** 趴着打盹的猫。 */
 private val CatLoaf = SkinArt(Rect(-51f, -52f, 51f, 2f), catLie(Look.ASLEEP, Coat.ORANGE))
+
+/** 出错：坐着的猫被毛线缠住，一脸委屈。 */
+private val CatTangled = SkinArt(
+    Rect(-48f, -104f, 60f, 8f),
+    catSit(Look.SAD, Coat.ORANGE) + listOf(
+        "M-22.5 -86C-12 -94 10 -78 22.5 -86", "M-24.5 -33C-10 -23 12 -23 24.5 -34",
+        "M-27 -19C-10 -9 12 -29 27 -18", "M-26 -8C-10 -16 10 -4 29 -11C37 -13 40 -9 46 -4",
+    ).map { SkinShape(it, stroke = Yarn, width = 2.6f) } + YarnBall.shapes.placed(48f, -5f, .8f),
+)
 
 /** 趴着拨毛线球的猫：猫和线头不动，球单独滚，滚过来正好碰到伸出去的爪子。 */
 private val CatWithThread = SkinArt(
@@ -153,7 +161,23 @@ private val CatWallpaper = SkinWallpaper(
     ),
 )
 
-internal val CatSkin: AppSkin = AppSkin(
+/** 可能在几张图里重复出现的笔画：整只猫的几种姿势和猫头，导出时抽成公用零件。 */
+internal val CatParts: Map<String, List<SkinShape>> = buildMap {
+    for (coat in Coat.entries) {
+        val name = coat.name.lowercase()
+        for (look in Look.entries) {
+            val face = look.name.lowercase()
+            put("head-$face-$name", catHead(look, coat))
+            put("sit-$face-$name", catSit(look, coat))
+            put("lie-$face-$name", catLie(look, coat))
+            put("walk-$face-$name", catWalk(look, coat, run = false))
+            put("run-$face-$name", catWalk(look, coat, run = true))
+        }
+        put("back-$name", catBack(coat))
+    }
+}
+
+internal val CatSkin: AppSkin by lazy { AppSkin(
     id = "cat",
     name = "小猫",
     pidai = "kitten",
@@ -171,7 +195,7 @@ internal val CatSkin: AppSkin = AppSkin(
         patternDark = SkinPattern(SkinArt(PawBox, paw(Apricot, alpha = 0.10f)), size = 15.dp, gapX = 58.dp, gapY = 46.dp),
     ),
     wallpaper = CatWallpaper,
-    icons = catIcons(),
+    icons = CatIconPaths.mapValues { (key, art) -> skinIcon(key, art.first, art.second) },
     scenes = CatScenes,
     tiles = SkinTiles(
         light = listOf(Color(0xFFC46A1B), Color(0xFF2F8573), Color(0xFFC25565), Color(0xFF7A5A46), Color(0xFF8A5FB0)),
@@ -181,9 +205,15 @@ internal val CatSkin: AppSkin = AppSkin(
     perch = Ears,
     loader = SkinLoader(still = CatWithThread, spin = YarnBall, center = Offset(-1f, 44f), spinWidth = 27f, travel = 7f),
     empty = CatLoaf,
+    error = CatTangled,
     progressTip = CatHappy,
     switchThumb = SkinThumb(on = SkinArt(PawBox, paw(ApricotDark)), off = SkinArt(PawBox, paw(Color(0xFFBFAE9C)))),
-)
+    copy = SkinCopy(
+        loading = "毛线球滚过来了…",
+        freeDay = "去晒会儿太阳吧",
+        chatter = listOf("毛线球又滚远了", "今天适合晒太阳", "窗台上有只猫", "打个盹再学也行", "小鱼干藏好了"),
+    ),
+) }
 
 private const val BOOK = "M12 7c-2 -1.7 -5 -2.3 -8.5 -2v13.5c3.500 -.3 6.500 .3 8.500 2 2 -1.7 5 -2.300 8.500 -2V5C17 4.700 14 5.300 12 7zM12 7v13.500"
 private const val CALENDAR = "M4.500 6h15v14h-15zM4.500 10h15M8.500 3.500v4M15.500 3.500v4"
@@ -193,10 +223,10 @@ private fun smallPaw(x: Float, y: Float): String =
     oval(x, y + 1.4f, 2.1f, 1.7f) + oval(x - 2.4f, y - .7f, .8f, 1f) + oval(x - .9f, y - 1.9f, .8f, 1f) + oval(x + .9f, y - 1.9f, .8f, 1f) + oval(x + 2.4f, y - .7f, .8f, 1f)
 
 /** 功能图标：统一 1.7 粗的圆头线条，几处换成猫的样子（家、我的、日程、公告、小岱）。 */
-private fun catIcons(): Map<String, ImageVector> {
+internal val CatIconPaths: Map<String, Pair<String, String>> = run {
     fun dot(x: Float, y: Float, r: Float = 1.1f) = oval(x, y, r, r)
     val catFaceLine = "M4.500 13L5.500 4L10 7.500h4L18.500 4l1 9a7.500 6.800 0 0 1 -15 0z"
-    return mapOf(
+    mapOf(
         "HOME" to ("M4 11L5.500 4L10 7.500h4L18.500 4L20 11v9H4zM10 20v-4a2 2 0 0 1 4 0v4" to ""),
         "PROFILE" to ("$catFaceLine M10.800 15.600l1.200 .9l1.200 -.9" to dot(9.2f, 12.4f, 1f) + dot(14.8f, 12.4f, 1f)),
         "PIDAI" to ("M7 18c-2.500 0 -4 -1.600 -4 -3.700c0 -1.900 1.300 -3.200 3 -3.500C6 7.500 8 5.500 10.700 5.500c1.300 0 2.400 .5 3.200 1.300c3 -.6 5 1.300 4.800 3.900c1.500 .5 2.300 1.800 2.300 3.400c0 2.300 -1.700 3.900 -4 3.900c-1.500 1 -3.300 1 -5 .3c-1.700 .7 -3.500 .6 -5 -.3zM10 11v2M14 11v2" to ""),
@@ -242,5 +272,5 @@ private fun catIcons(): Map<String, ImageVector> {
         // 娱乐
         AppRoute.Games.id to ("M8 7.500h8a5 5 0 0 1 5 5c0 5 -3.500 6 -5 3h-8c-1.500 3 -5 2 -5 -3a5 5 0 0 1 5 -5zM8.500 10.500v3M7 12h3" to dot(15.3f, 11f, .9f) + dot(17f, 13f, .9f)),
         AppRoute.Match.id to ("M12 19.500C5 15 3.500 11.500 3.500 9a4.300 4.300 0 0 1 8.500 -1.200A4.300 4.300 0 0 1 20.500 9c0 2.500 -1.500 6 -8.500 10.500z" to ""),
-    ).mapValues { (key, art) -> skinIcon(key, art.first, art.second) }
+    )
 }

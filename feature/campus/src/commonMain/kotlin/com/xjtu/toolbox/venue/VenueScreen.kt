@@ -342,11 +342,7 @@ fun VenueScreen(
                         vm.bookingInProgress || vm.bookingSubmitted -> LoadingState("正在预订…")
                         vm.captchaLoading -> LoadingState("加载验证码…")
                         vm.captchaError != null -> {
-                            Text(vm.captchaError!!, color = MiuixTheme.colorScheme.error)
-                            Spacer(Modifier.height(12.dp))
-                            Button(onClick = vm::startBooking, colors = ButtonDefaults.buttonColorsPrimary()) {
-                                Text("重试", color = MiuixTheme.colorScheme.onPrimary)
-                            }
+                            ErrorState(vm.captchaError.orEmpty(), onRetry = vm::startBooking, compact = true)
                         }
                         vm.captchaData != null -> {
                             val captcha = vm.captchaData!!
@@ -812,7 +808,7 @@ private fun SlotSelectionContent(
         when {
             isLoading -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { LoadingState(message = "加载可用时段…", modifier = Modifier.fillMaxSize()) }
             error != null && availableSlots.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { ErrorState(message = error, onRetry = onRetry, modifier = Modifier.fillMaxSize()) }
-            availableSlots.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { EmptyState(title = "该日期暂无可预订时段", subtitle = "换个日期看看", modifier = Modifier.fillMaxSize()) }
+            availableSlots.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { EmptyState(title = "这天没有可预订的时段", subtitle = "没到开放时间、当天不开放时也会这样，可以换个日期，或晚点再看", modifier = Modifier.fillMaxSize()) }
             else -> {
                 // 按时段分组（同一时段可能有多个场地）
                 val slotsByTime = remember(availableSlots) {

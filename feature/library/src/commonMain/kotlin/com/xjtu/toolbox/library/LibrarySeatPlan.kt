@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.library
 
+import com.xjtu.toolbox.ui.components.TextLink
+import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.input.onWheelZoom
 import com.xjtu.toolbox.ui.input.onSecondaryClick
 import androidx.compose.ui.graphics.graphicsLayer
@@ -34,10 +36,8 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.calculateRotation
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
@@ -82,9 +82,6 @@ import com.xjtu.toolbox.platform.decodeImage
 import com.xjtu.toolbox.platform.decodeImageSize
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -694,7 +691,10 @@ fun SeatPlanPanel(
     Row(modifier) {
     androidx.compose.foundation.layout.Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().background(palette.outside)) {
         when {
-            error != null -> PlanErrorBlock(error, onRetry, onShowList, Modifier.align(Alignment.Center).padding(24.dp))
+            error != null -> ErrorState(
+                error, onRetry, Modifier.align(Alignment.Center),
+                secondaryAction = { TextLink("看列表", onClick = onShowList) },
+            )
             // 有标注的区域只等座位位置（缓存里有就不等）；没有标注的才要学校底图
             layout == null || (scene == null && images == null) -> com.xjtu.toolbox.ui.components.LoadingState(
                 message = "正在加载平面图…",
@@ -819,29 +819,6 @@ private fun PlanMinimap(
 
 /** 宽屏右侧那一栏的宽度。 */
 internal val DOCK_ASIDE_WIDTH = 380.dp
-
-/** 加载失败：错误文案 + 「重试」「看列表」。 */
-@Composable
-private fun PlanErrorBlock(
-    error: String,
-    onRetry: () -> Unit,
-    onShowList: () -> Unit,
-    modifier: Modifier,
-    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
-) {
-    Column(
-        modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = verticalArrangement,
-    ) {
-        Text(error, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2)
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onRetry, colors = ButtonDefaults.buttonColorsPrimary()) { Text("重试", color = MiuixTheme.colorScheme.onPrimary) }
-            Button(onClick = onShowList, colors = com.xjtu.toolbox.ui.components.appTonalButtonColors()) { Text("看列表") }
-        }
-    }
-}
 
 /** 当前区域的重绘场景：有标注且开着重绘才有，否则 null（退回原图）。 */
 @Composable

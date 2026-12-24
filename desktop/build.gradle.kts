@@ -179,10 +179,11 @@ tasks.register<JavaExec>("renderHomePreview") {
     description = "Render the shared home screen with offline fixtures at phone and desktop sizes"
     mainClass.set("com.xjtu.toolbox.desktop.RenderHomePreviewKt")
     classpath = sourceSets["test"].runtimeClasspath
-    // -PhomePreview=home-head-busy.png,home-mobile.png 只渲染这几张
+    // -PhomePreview=home-head-busy.png,home-mobile.png 只渲染这几张；-Ptheme=文件夹 渲染那里的 theme.json
     args = listOfNotNull(
         layout.buildDirectory.dir("home-preview").get().asFile.absolutePath,
-        providers.gradleProperty("homePreview").orNull,
+        providers.gradleProperty("homePreview").orElse("").get(),
+        providers.gradleProperty("theme").orNull?.let { rootProject.file(it).absolutePath },
     )
 }
 

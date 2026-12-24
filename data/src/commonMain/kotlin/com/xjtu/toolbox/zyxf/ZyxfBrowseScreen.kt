@@ -34,7 +34,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.runtime.Composable
@@ -50,7 +49,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -292,13 +290,8 @@ fun ZyxfBrowseScreen(
                             item(key = "hero", contentType = "hero") { FolderHero(path.last(), entries) }
                         }
                         // 加载、出错、空目录也是列表里的一项：头部照样在，能改搜索词、能点面包屑回上一级
-                        val stateText = when {
-                            loading && entries.isEmpty() -> null
-                            error != null -> error
-                            entries.isEmpty() -> if (searching) "没有匹配的资料" else "这个目录是空的"
-                            else -> ""
-                        }
-                        if (stateText != "") {
+                        val blocked = error != null || entries.isEmpty()
+                        if (blocked) {
                             item(key = "state", contentType = "state") {
                                 Box(
                                     Modifier
@@ -306,27 +299,11 @@ fun ZyxfBrowseScreen(
                                         .fillParentMaxHeight(0.6f),
                                     Alignment.Center,
                                 ) {
-                                    if (stateText == null) {
-                                        com.xjtu.toolbox.ui.components.LoadingState(message = null)
-                                    } else {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Icon(
-                                                when {
-                                                    error != null -> Icons.Default.CloudOff
-                                                    searching -> Icons.Default.SearchOff
-                                                    else -> Icons.Default.FolderOpen
-                                                },
-                                                contentDescription = null,
-                                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f),
-                                                modifier = Modifier.size(40.dp),
-                                            )
-                                            Spacer(Modifier.height(10.dp))
-                                            Text(
-                                                stateText,
-                                                style = MiuixTheme.textStyles.body2,
-                                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                            )
-                                        }
+                                    when {
+                                        loading && entries.isEmpty() -> com.xjtu.toolbox.ui.components.LoadingState(message = null)
+                                        error != null -> com.xjtu.toolbox.ui.components.ErrorState(error, onRetry = vm::reload)
+                                        searching -> com.xjtu.toolbox.ui.components.EmptyState("没有匹配的资料", "换个关键词试试", Icons.Default.SearchOff)
+                                        else -> com.xjtu.toolbox.ui.components.EmptyState("这个目录是空的", icon = Icons.Default.FolderOpen)
                                     }
                                 }
                             }

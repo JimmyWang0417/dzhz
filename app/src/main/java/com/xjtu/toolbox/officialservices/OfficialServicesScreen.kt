@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.officialservices
 
 import com.xjtu.toolbox.ui.input.appCombinedClickable
-import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -116,7 +115,7 @@ fun OfficialServicesScreen(
     val authExpiry = LocalAuthExpiry.current
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.OfficialServices, onBack) } }
     LaunchedEffect(vm.toast) {
-        vm.toast?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show(); vm.toast = null }
+        vm.toast?.let { com.xjtu.toolbox.platform.showBriefMessage(it); vm.toast = null }
     }
     // 进页先把统一认证的登录态补新；补不上（没网、取消了短信验证）也照样能点，网页里还能自己登录
     val scope = rememberCoroutineScope()

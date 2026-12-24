@@ -466,7 +466,7 @@ object ProactiveRules {
     private fun chatter(source: ProactiveSource, nextCourseName: String?, minutesToClass: Long?): ProactiveMessage? {
         val facts = source.facts()
         val line = ChatterPool.pick(
-            nowOnCampus(), chatterRecent(), nextCourseName, minutesToClass, facts, promos = source.tellsAppFeatures,
+            nowOnCampus(), chatterRecent(), nextCourseName, minutesToClass, facts, promos = source.tellsAppFeatures, extra = ChatterPool.themed(),
         ) ?: return null
         return ProactiveMessage(
             id = CHATTER_ID,

@@ -64,9 +64,6 @@ import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.EventAvailable
-import top.yukonga.miuix.kmp.basic.SnackbarDuration
-import com.xjtu.toolbox.ui.components.AppSnackbarHost
-import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Color
@@ -152,15 +149,12 @@ fun ScheduleScreen(
     LaunchedEffect(campusNow.date, vm.startOfTerm, vm.totalWeeks) { vm.refreshClock(campusNow.date) }
     // 系统日历（设置里打开才有）：进页面、跨天时重读；从设置或日历 App 回来时 onResume 也会重读
     LaunchedEffect(campusNow.date) { vm.refreshSystemCalendar(campusNow.date) }
-    val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(vm) {
         vm.events.collect { event ->
             when (event) {
                 ScheduleEvent.AuthExpired -> authExpiry.onAuthExpired(AppRoute.Schedule, onBack)
                 ScheduleEvent.Loaded -> haptics.success()
-                is ScheduleEvent.Message -> snackbarHostState.showSnackbar(
-                    event.text, duration = if (event.long) SnackbarDuration.Long else SnackbarDuration.Short,
-                )
+                is ScheduleEvent.Message -> showBriefMessage(event.text)
             }
         }
     }
@@ -178,7 +172,7 @@ fun ScheduleScreen(
     // 默认落在今日（设置里打开「默认打开周视图」则落在周视图，#610）；本次会话里切走再回来还停在自己选的那栏
     val selectedTabState = rememberSaveable { mutableIntStateOf(if (host.openWeekViewByDefault) 1 else 0) }
     val s = remember(vm, host) {
-        ScheduleScreenState(vm, host, scope, snackbarHostState, selectedTabState).also { it.twoPane = windowWide }
+        ScheduleScreenState(vm, host, scope, selectedTabState).also { it.twoPane = windowWide }
     }
     // 系统日历：页面在前台时监听日历库（日历 App 里增删改、账户同步完），变了就重读；退到后台即注销
     LaunchedEffect(vm, lifecycleOwner, s.calendarWatch) {
@@ -223,12 +217,6 @@ fun ScheduleScreen(
     }
 
     AppPageScaffold(
-        snackbarHost = {
-            // 和其他底栏页同一个让位：dock 预留再空 12dp（见 BarPages 的 LocalTabBottomPadding）
-            Box(Modifier.padding(bottom = if (contentBottomPadding > 0.dp) contentBottomPadding + 12.dp else 0.dp)) {
-                AppSnackbarHost(snackbarHostState)
-            }
-        },
     ) { _ ->
         // 手机上点课弹详情：课格、时间轴卡片、学期列表卡片点下去时登记自己，详情弹层从它长出来（见 MorphSheet）。
         // 宽屏详情在常驻右栏，不弹层，元素也就不用报位置
@@ -282,7 +270,6 @@ private class ScheduleScreenState(
     val vm: ScheduleViewModel,
     val host: ScheduleHost,
     val scope: kotlinx.coroutines.CoroutineScope,
-    val snackbar: SnackbarHostState,
     selectedTabState: MutableIntState,
 ) {
     var selectedTab by selectedTabState
@@ -678,9 +665,7 @@ private fun ScheduleHeaderActions(s: ScheduleScreenState, d: ScheduleData, hasWa
                     if (vm.ensureTermForAdd()) {
                         s.showAddCourseDialog = true
                     } else {
-                        s.scope.launch {
-                            s.snackbar.showSnackbar("还没拿到学期信息，下拉刷新后再添加", duration = SnackbarDuration.Short)
-                        }
+                        showBriefMessage("还没拿到学期信息，下拉刷新后再添加")
                     }
                 },
             ) {
@@ -1028,11 +1013,7 @@ private fun SchedulePageHeader(
             )
         }
         dndPrompt?.let {
-            AutoDndPromptCard(it, onDismissed = {
-                s.scope.launch {
-                    s.snackbar.showSnackbar("好，不再提醒自动勿扰了")
-                }
-            })
+            AutoDndPromptCard(it, onDismissed = { showBriefMessage("好，不再提醒自动勿扰了") })
         }
         // 刷新失败但有缓存时告知「这可能是旧数据」
         if (showStale) {

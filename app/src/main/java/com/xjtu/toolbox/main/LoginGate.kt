@@ -39,7 +39,7 @@ import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.BackButton
 import com.xjtu.toolbox.ui.components.LocalPageVisible
-import com.xjtu.toolbox.ui.components.MorphingLoader
+import com.xjtu.toolbox.ui.components.ThemedLoader
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -135,7 +135,7 @@ internal fun LoginGate(
             Text(title, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface)
             val message = failure
             if (message == null) {
-                MorphingLoader(size = 40.dp)
+                ThemedLoader()
                 Text("正在连接${type.label}…", color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             } else {
                 Text(message, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, textAlign = TextAlign.Center)

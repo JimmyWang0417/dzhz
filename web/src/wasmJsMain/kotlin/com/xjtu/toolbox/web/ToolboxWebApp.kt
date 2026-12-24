@@ -4,18 +4,14 @@ import com.xjtu.toolbox.demo.*
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import com.xjtu.toolbox.platform.BriefMessages
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.shell.ProvideBottomPadding
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.SnackbarHost
-import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -158,7 +154,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     }
     val navigate = WebRouteHistory(target, demo, ::canNavigate) { target = it }
     val archiveActions = remember { WebArchiveActions() }
-    val snackbar = remember { SnackbarHostState() }
+    val toast = remember { com.xjtu.toolbox.ui.components.AppToastState() }
     // 提示要落在浮着的底栏上方
     var messageClearance by remember { mutableStateOf(0.dp) }
     val scope = rememberCoroutineScope()
@@ -173,7 +169,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         onAppearanceChanged()
     }
     DisposableEffect(Unit) {
-        BriefMessages.sink = { message -> scope.launch { snackbar.showSnackbar(message) } }
+        BriefMessages.sink = { message -> scope.launch { toast.show(message) } }
         onDispose { BriefMessages.sink = null }
     }
     DisposableEffect(mode, demo) {
@@ -252,7 +248,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     if (demo == null && (guestRoute != null || backend == null)) {
         WebLocalPage(guestRoute, accountsState, shellSettings,
             guestSettings.withDeveloperOptions(options, forced),
-            backendState, snackbar, openGuestSettings, openGuestAccounts, closeGuest)
+            backendState, toast, openGuestSettings, openGuestAccounts, closeGuest)
         return
     }
     // Offline samples use the same sidebar and routes as a Serve-backed installation.
@@ -378,7 +374,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         }
         }
         }
-        SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = messageClearance))
+        com.xjtu.toolbox.ui.components.AppToastHost(toast, bottomPadding = messageClearance + 24.dp)
       }
     }
 }
@@ -521,7 +517,7 @@ private fun rememberWebBackend(client: HttpClient, session: WebServeSession): We
 private fun WebLocalPage(
     route: AppRoute?, accounts: WebAccountPages,
     settings: SettingsStore, settingsHost: com.xjtu.toolbox.settings.SettingsHost,
-    backend: WebBackendState, snackbar: SnackbarHostState,
+    backend: WebBackendState, toast: com.xjtu.toolbox.ui.components.AppToastState,
     onOpenSettings: () -> Unit, onOpenAccounts: () -> Unit, onBack: () -> Unit,
 ) {
     CompositionLocalProvider(LocalIsWideLayout provides calculateIsWideLayout()) {
@@ -531,7 +527,7 @@ private fun WebLocalPage(
                 route == AppRoute.Accounts -> accounts.Content(onBack, onOpenSettings)
                 else -> WebConnectionScreen(backend.failed, onRetry = { backend.attempt++ }, onOpenSettings, onOpenAccounts)
             }
-            SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
+            com.xjtu.toolbox.ui.components.AppToastHost(toast, bottomPadding = 24.dp)
         }
     }
 }

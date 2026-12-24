@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.profile
 
+import com.xjtu.toolbox.ui.components.LoadingState
+import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -138,10 +140,9 @@ fun StudentInfoScreen(
                     }
                     if (sections.hasSensitive) SensitiveCard(sections, ss, Modifier.enterOnce(4))
                 }
-                ss.loading -> InfoCard(null) { StatusText("正在读取学工档案…") }
+                ss.loading -> InfoCard(null) { LoadingState("正在读取学工档案…", compact = true) }
                 ss.error != null -> InfoCard(null) {
-                    StatusText(ss.error.orEmpty())
-                    TextButton(text = "重试", onClick = ss::load, colors = ButtonDefaults.textButtonColorsPrimary())
+                    ErrorState(ss.error.orEmpty(), onRetry = ss::load, compact = true)
                 }
             }
         }

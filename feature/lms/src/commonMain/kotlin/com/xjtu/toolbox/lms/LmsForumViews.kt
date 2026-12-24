@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.LoadingState
+import com.xjtu.toolbox.ui.components.ErrorState
+import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.input.cardShowsIndication
 import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import com.xjtu.toolbox.ui.glass.PageScaffold
@@ -459,27 +462,17 @@ internal fun LmsForumTopicDetailPage(
                 when {
                     isLoading && replies == null -> {
                         item(key = "replies_loading") {
-                            Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                                LoadingIndicator("加载回复中…")
-                            }
+                            LoadingState("加载回复中…", compact = true)
                         }
                     }
                     errorMsg != null && replies == null -> {
                         item(key = "replies_error") {
-                            Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                                ErrorRetry(errorMsg!!) { loadReplies() }
-                            }
+                            ErrorState(errorMsg!!, onRetry = { loadReplies() }, compact = true)
                         }
                     }
                     replies.isNullOrEmpty() -> {
                         item(key = "replies_empty") {
-                            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                                Text(
-                                    "暂无回复",
-                                    fontSize = 14.sp,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                )
-                            }
+                            EmptyState("暂无回复", compact = true)
                         }
                     }
                     else -> {

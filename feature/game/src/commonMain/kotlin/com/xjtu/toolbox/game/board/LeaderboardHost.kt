@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.game.board
 
+import com.xjtu.toolbox.ui.components.LoadingState
+import com.xjtu.toolbox.ui.components.ErrorState
+import com.xjtu.toolbox.ui.components.EmptyState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -42,7 +45,6 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -248,30 +250,15 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: Elemen
     ) {
         val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
         when {
-            loading -> Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(size = 24.dp, strokeWidth = 2.5.dp)
-            }
+            loading -> LoadingState(message = null, compact = true)
 
-            error != null -> Column(
-                Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(error!!, style = MiuixTheme.textStyles.footnote1, color = muted, textAlign = TextAlign.Center)
-                com.xjtu.toolbox.ui.components.TextLink(text = "重试", onClick = { reload++ })
-            }
+            error != null -> ErrorState(error.orEmpty(), onRetry = { reload++ }, compact = true)
 
             else -> Column {
                 val board = snapshot
                 val mine = board?.me
                 if (board == null || board.rows.isEmpty()) {
-                    Text(
-                        "这个榜还是空的，打一局就是第一名。",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = muted,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                    )
+                    EmptyState("这个榜还是空的", "打一局就是第一名", compact = true)
                 } else {
                     Column(
                         Modifier

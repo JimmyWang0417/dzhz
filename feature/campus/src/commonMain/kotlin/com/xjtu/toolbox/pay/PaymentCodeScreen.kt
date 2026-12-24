@@ -1,11 +1,11 @@
 package com.xjtu.toolbox.pay
 
+import com.xjtu.toolbox.ui.components.LoadingState
+import com.xjtu.toolbox.ui.components.ErrorState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import com.xjtu.toolbox.ui.components.TextLink
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
@@ -198,39 +198,9 @@ fun PaymentCodeScreen(
             Spacer(Modifier.height(12.dp))
 
             when {
-                isLoading -> {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        CircularProgressIndicator(strokeWidth = 3.dp)
-                        Spacer(Modifier.height(12.dp))
-                        Text(loadingStage, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    }
-                }
+                isLoading -> LoadingState(loadingStage, compact = true)
 
-                errorMessage != null -> {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            errorMessage!!,
-                            color = MiuixTheme.colorScheme.error,
-                            textAlign = TextAlign.Center,
-                            fontSize = 14.sp
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Button(
-                            onClick = { refreshTrigger++ },
-                            colors = ButtonDefaults.buttonColorsPrimary(),
-                        ) { Text("点击重试", color = MiuixTheme.colorScheme.onPrimary) }
-                    }
-                }
+                errorMessage != null -> ErrorState(errorMessage.orEmpty(), onRetry = { refreshTrigger++ }, compact = true)
 
                 else -> {
                     Column(

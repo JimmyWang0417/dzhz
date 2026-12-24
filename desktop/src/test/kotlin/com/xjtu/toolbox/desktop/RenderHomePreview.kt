@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.desktop
 
 import com.xjtu.toolbox.ui.skin.AppSkins
+import com.xjtu.toolbox.ui.skin.readTheme
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.BulletinLevel
 import com.xjtu.toolbox.inbox.InboxCategories
@@ -176,8 +177,21 @@ fun main(args: Array<String>) {
         Triple(AppRoute.CampusBus, 3f to 2f, 0f to 4f), Triple(AppRoute.Lms(), 2f to 2f, 0f to 6f), Triple(AppRoute.JwappScore, 2f to 2f, 2f to 6f),
         Triple(AppRoute.Attendance, 2f to 3f, 0f to 8f), Triple(AppRoute.Notification, 2f to 1f, 2f to 8f),
     ).map { (route, size, at) -> HomeTile("big-${route.id}", route.id, at.first, at.second, size.first, size.second) })))
-    val only = args.getOrNull(1)?.split(',')?.toSet()
-    for (spec in listOf(
+    val only = args.getOrNull(1)?.takeIf { it.isNotEmpty() }?.split(',')?.toSet()
+    // 写主题时看效果用：指一个放着 theme.json 的文件夹，只渲染这套主题
+    val draft = args.getOrNull(2)?.let(::File)?.let { dir ->
+        readTheme(File(dir, "theme.json").readText()) { path -> File(dir, path).takeIf { it.isFile && it.canonicalPath.startsWith(dir.canonicalPath) }?.readBytes() }
+    }
+    val themed = draft?.let {
+        listOf(false, true).flatMap { dark ->
+            val tail = if (dark) "-dark.png" else ".png"
+            listOf(
+                Preview("home-head-theme$tail", 780, 1740, density = 2f, dark = dark, skin = it.id),
+                Preview("skin-controls-theme$tail", 780, 2700, density = 2f, dark = dark, skin = it.id),
+            ) + if (it.scenes.isEmpty()) emptyList() else listOf(Preview("skin-controls-scenes-theme$tail", 1560, 2360, density = 2f, dark = dark, skin = it.id))
+        }
+    }
+    for (spec in themed ?: listOf(
         Preview("home-head-busy.png", 780, 1740, density = 2f),
         Preview("home-head-quiet-dark.png", 780, 1740, density = 2f, dark = true),
         Preview("home-head-busy-dark.png", 780, 1740, density = 2f, dark = true),
@@ -201,9 +215,11 @@ fun main(args: Array<String>) {
         Preview("home-head-cat-dark.png", 780, 1740, density = 2f, dark = true, skin = "cat"),
         Preview("home-head-cat-quiet.png", 780, 1740, density = 2f, skin = "cat"),
         Preview("home-head-cat-wallpaper.png", 780, 1740, density = 2f, skin = "cat", wallpaper = true),
-        Preview("skin-controls-default.png", 780, 1900, density = 2f),
-        Preview("skin-controls-cat.png", 780, 1900, density = 2f, skin = "cat"),
-        Preview("skin-controls-cat-dark.png", 780, 1900, density = 2f, dark = true, skin = "cat"),
+        Preview("skin-controls-default.png", 780, 2700, density = 2f),
+        Preview("skin-controls-default-dark.png", 780, 2700, density = 2f, dark = true),
+        Preview("skin-controls-default-font.png", 780, 3300, density = 2f, fontScale = 1.5f),
+        Preview("skin-controls-cat.png", 780, 2700, density = 2f, skin = "cat"),
+        Preview("skin-controls-cat-dark.png", 780, 2700, density = 2f, dark = true, skin = "cat"),
         Preview("skin-controls-wallpaper.png", 780, 1740, density = 2f, skin = "cat"),
         Preview("skin-controls-wallpaper-dark.png", 780, 1740, density = 2f, dark = true, skin = "cat"),
         Preview("skin-controls-samples.png", 2340, 2900, density = 2f, skin = "cat"),
@@ -238,7 +254,7 @@ fun main(args: Array<String>) {
         SettingsStore().heroImageData = if (spec.hero == "custom") previewWallpaper else ""
         SettingsStore().homeWallpaperImage = if (spec.wallpaper) previewWallpaper else ""
         SettingsStore().homeBackground = if (spec.wallpaper) "image" else "solid"
-        AppSkins.select(AppSkins.find(spec.skin))
+        AppSkins.select(draft ?: AppSkins.find(spec.skin))
         HomeLayoutStore().run { if ("-big-" in spec.name) importLayout(bigCards) else reset() }
         val gallery = spec.name.startsWith("skin-controls-")
         val head = spec.name.startsWith("home-head-") || gallery

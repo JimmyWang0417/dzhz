@@ -2,6 +2,7 @@
 // 显示什么由 HomeHeadline.kt 的规则定，这里只管画。
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.skin.AppSkins
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
@@ -322,7 +323,7 @@ internal fun HomeGreeting(
     lineEnd: Dp = 0.dp,
 ) {
     val name = host.greetingName
-    val greeting = Greeting.of()
+    val greeting = AppSkins.greeting()
     val bright = look.lightInk || LocalIsDarkTheme.current
     Column(modifier.then(if (touchable) Modifier.tabTitleSwipe() else Modifier.clearAndSetSemantics {})) {
         Row(Modifier.heightIn(min = lineHeight).padding(end = lineEnd), verticalAlignment = Alignment.CenterVertically) {

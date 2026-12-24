@@ -178,9 +178,7 @@ fun SchoolCalendarScreen(
                     )
                 }
                 terms.isEmpty() -> {
-                    Box(Modifier.fillMaxSize().padding(top = page.top), contentAlignment = Alignment.Center) {
-                        Text("暂无校历数据", color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    }
+                    com.xjtu.toolbox.ui.components.EmptyState("暂无校历数据", modifier = Modifier.fillMaxSize().padding(top = page.top))
                 }
                 else -> {
                     val currentTerm = terms.getOrNull(selectedTermIndex) ?: terms.first()

@@ -15,7 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import android.util.Log
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.browser.BrowserScreen
-import com.xjtu.toolbox.ui.components.EmptyState
+import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
@@ -178,7 +178,7 @@ private fun WebStatusPage(title: String, status: WebState, onBack: () -> Unit) {
     ) { page ->
         Box(Modifier.fillMaxSize().padding(page.toPaddingValues()), contentAlignment = Alignment.Center) {
             if (status is WebState.Error) {
-                EmptyState(title = "打不开这个网页", subtitle = status.message)
+                ErrorState(title = "打不开这个网页", message = status.message)
             } else {
                 LoadingState(message = "正在打开网页…")
             }

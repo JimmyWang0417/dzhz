@@ -12,8 +12,6 @@ import androidx.compose.ui.platform.LocalContext
 import com.xjtu.toolbox.platform.BackHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.ui.overlay.MorphDialog
 import kotlin.math.max
 
@@ -30,8 +28,8 @@ fun AvatarCropDialog(uri: Uri, onCancel: () -> Unit, onConfirm: (Bitmap) -> Unit
     MorphDialog(show = true, title = "调整头像", onDismissRequest = onCancel) {
         val bitmap = source
         when {
-            failed -> Text("这张图片读不出来，换一张试试")
-            bitmap == null -> CircularProgressIndicator()
+            failed -> ErrorState("这张图片读不出来，换一张试试", compact = true)
+            bitmap == null -> LoadingState(message = null, compact = true)
             else -> ImageCropContent(
                 image = remember(bitmap) { bitmap.asImageBitmap() },
                 busy = false, aspect = 1f, circular = true, maxOutput = 512,

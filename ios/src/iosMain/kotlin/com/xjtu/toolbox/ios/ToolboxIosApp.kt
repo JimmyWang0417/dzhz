@@ -1,11 +1,12 @@
 package com.xjtu.toolbox.ios
 
+import com.xjtu.toolbox.ui.components.AppToastState
+import com.xjtu.toolbox.ui.components.AppToastHost
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -16,7 +17,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -41,8 +41,6 @@ import com.xjtu.toolbox.ui.calculateIsWideLayout
 import com.xjtu.toolbox.ui.glass.glassNavStyle
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.SnackbarHost
-import top.yukonga.miuix.kmp.basic.SnackbarHostState
 
 /** iOS 外壳。结构照 `ToolboxDesktopApp`，去掉公告、小岱与深链；还不能登录学校，只有演示账号。 */
 @Composable
@@ -82,11 +80,11 @@ private fun IosRoot() {
         customDarkColorHex = customDarkColorHex,
     ) {
         // 共享屏的 showBriefMessage 落到这里（没挂时只 NSLog，用户看不到）
-        val snackbar = remember { SnackbarHostState() }
+        val toast = remember { AppToastState() }
         // 短提示要让开底栏；没有底栏的页（协议、演示入口）是 0
         var messageClearance by remember { mutableStateOf(0.dp) }
-        DisposableEffect(snackbar) {
-            BriefMessages.sink = { message -> scope.launch { snackbar.showSnackbar(message) } }
+        DisposableEffect(toast) {
+            BriefMessages.sink = { message -> scope.launch { toast.show(message) } }
             onDispose { BriefMessages.sink = null }
         }
         var eulaAccepted by remember { mutableStateOf(iosSettings.eulaAccepted) }
@@ -111,7 +109,7 @@ private fun IosRoot() {
                     }
                 }
             }
-            SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = messageClearance))
+            AppToastHost(toast, bottomPadding = messageClearance + 24.dp)
         }
     }
 }

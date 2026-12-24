@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.desktop
 
+import com.xjtu.toolbox.ui.components.TextLink
+import com.xjtu.toolbox.ui.components.ErrorState
+import com.xjtu.toolbox.ui.components.ClosedState
+import com.xjtu.toolbox.ui.components.AppToastState
+import com.xjtu.toolbox.ui.components.AppToastHost
+import androidx.compose.foundation.layout.height
 import com.xjtu.toolbox.ui.skin.propSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,7 +52,10 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 各页共用的真控件摆在一起，看一套主题换得齐不齐。 */
+/**
+ * 控件陈列页：各页共用的真控件摆在一起，看一套主题换得齐不齐；升级 MIUIX、COUI 以后也看它有没有变样。
+ * 要新增共用控件，把它的几种样子一起摆进来。出图：`./gradlew :desktop:renderHomePreview -PhomePreview=skin-controls-default.png`。
+ */
 @Composable
 internal fun SkinControlsGallery() {
     val focus = remember { FocusRequester() }
@@ -80,6 +89,12 @@ internal fun SkinControlsGallery() {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button({}, Modifier.weight(1f), colors = ButtonDefaults.buttonColorsPrimary()) { Text("预约", color = colors.onPrimary) }
             Button({}, Modifier.weight(1f), colors = appTonalButtonColors()) { Text("取消") }
+            Button({}, Modifier.weight(1f), enabled = false, colors = ButtonDefaults.buttonColorsPrimary()) { Text("约满", color = colors.disabledOnPrimaryButton) }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextLink("查看全部", {}, chevron = true)
+            TextLink("重试", {})
+            TextLink("已发送", {}, enabled = false)
         }
         TextField("二手教材出一本", {}, Modifier.fillMaxWidth(), label = "标题")
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -91,9 +106,16 @@ internal fun SkinControlsGallery() {
         LinearProgressIndicator(progress = 0.6f)
         Slider(0.6f, {})
         Row {
-            LoadingState(modifier = Modifier.weight(1f))
-            EmptyState("这里还没有内容", modifier = Modifier.weight(1f))
+            LoadingState(modifier = Modifier.weight(1f), compact = true)
+            EmptyState("这里还没有内容", "过会儿再来", modifier = Modifier.weight(1f), compact = true)
         }
+        Row {
+            ErrorState("无法连接到服务器，请检查网络", {}, Modifier.weight(1f), compact = true)
+            ClosedState("还没到预约时间", "每天 8:40 开放", Modifier.weight(1f), compact = true, onRefresh = {})
+        }
+        val toast = remember { AppToastState() }
+        LaunchedEffect(Unit) { toast.show("已加到首页", durationMs = 60_000) }
+        Box(Modifier.fillMaxWidth().height(56.dp)) { AppToastHost(toast, bottomPadding = 0.dp) }
     }
 }
 

@@ -46,7 +46,7 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import com.xjtu.toolbox.ui.components.ThemedLoader
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -235,7 +235,7 @@ private fun QrLoginContent(
                     is UiState.Scanning -> Unit   // 已在底层铺好
 
                     is UiState.Notifying -> CenterCard {
-                        InfiniteProgressIndicator()
+                        ThemedLoader()
                         Spacer(Modifier.height(16.dp))
                         Text("已扫到，正在通知电脑…", color = MiuixTheme.colorScheme.onSurface)
                     }
@@ -290,7 +290,7 @@ private fun QrLoginContent(
                     }
 
                     is UiState.Authorizing -> CenterCard {
-                        InfiniteProgressIndicator()
+                        ThemedLoader()
                         Spacer(Modifier.height(16.dp))
                         Text("正在授权登录…", color = MiuixTheme.colorScheme.onSurface)
                     }

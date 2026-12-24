@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.library
 
+import com.xjtu.toolbox.ui.components.TextLink
+import com.xjtu.toolbox.ui.components.ErrorState
+import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.input.appSinkFeedback
 import com.xjtu.toolbox.ui.input.appCombinedClickable
 import com.xjtu.toolbox.ui.glass.PageScaffold
@@ -12,7 +15,6 @@ import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import com.xjtu.toolbox.ui.components.pressScale
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
@@ -789,10 +791,7 @@ private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
                         LoadingState(message = "正在查询座位…", modifier = Modifier.heightIn(min = 280.dp))
                     }
                     vm.seats.isEmpty() -> fullSpan("empty") {
-                        Box(Modifier.fillMaxWidth().padding(vertical = 64.dp), contentAlignment = Alignment.Center) {
-                            Text("该区域暂无座位数据", style = MiuixTheme.textStyles.body1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        }
+                        EmptyState(title = "该区域暂无座位数据")
                     }
                     // 切「可用 / 收藏 / 全部」：留下的座位挪到新位置，新出现的淡入、消失的淡出
                     else -> items(s.visibleSeats, key = { it.seatId }) { seat ->
@@ -993,26 +992,20 @@ private fun LazyGridScope.fullSpan(key: String, content: @Composable () -> Unit)
 @Composable
 private fun LibraryErrorBlock(s: LibraryPageState, reAuthenticate: (suspend () -> Unit)?) {
     val vm = s.vm
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(vm.errorMessage!!, color = MiuixTheme.colorScheme.error,
-            textAlign = TextAlign.Center, style = MiuixTheme.textStyles.body2)
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // 区域都没拉到时（这一层为空、楼层接口出错）重拉楼层；拉座位没用，那时还没有区域可拉
-            Button(onClick = {
-                vm.reload()
-            }, colors = ButtonDefaults.buttonColorsPrimary()) { Text("重试", color = MiuixTheme.colorScheme.onPrimary) }
-            // 认证相关错误 → 提供重新认证。本端没有可重登的会话时（Web）这条不画：
-            // 它只会让人点了看见同一个错误。
-            val reAuth = reAuthenticate
-            if (reAuth != null &&
-                ("认证" in (vm.errorMessage ?: "") || "登录" in (vm.errorMessage ?: "") || "VPN" in (vm.errorMessage ?: ""))
-            ) {
-                var isReAuth by remember { mutableStateOf(false) }
-                Button(
+    val error = vm.errorMessage.orEmpty()
+    // 认证相关错误 → 提供重新认证。本端没有可重登的会话时（Web）这条不画：
+    // 它只会让人点了看见同一个错误。
+    val reAuth = reAuthenticate?.takeIf { listOf("认证", "登录", "VPN").any { it in error } }
+    var isReAuth by remember { mutableStateOf(false) }
+    ErrorState(
+        message = error,
+        // 区域都没拉到时（这一层为空、楼层接口出错）重拉楼层；拉座位没用，那时还没有区域可拉
+        onRetry = { vm.reload() },
+        secondaryAction = reAuth?.let {
+            {
+                TextLink(
+                    text = if (isReAuth) "正在重新认证…" else "重新认证",
+                    enabled = !isReAuth,
                     onClick = {
                         isReAuth = true
                         s.scope.launch {
@@ -1024,15 +1017,10 @@ private fun LibraryErrorBlock(s: LibraryPageState, reAuthenticate: (suspend () -
                             isReAuth = false
                         }
                     },
-                    enabled = !isReAuth,
-                    colors = com.xjtu.toolbox.ui.components.appTonalButtonColors(),
-                ) {
-                    if (isReAuth) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    else Text("重新认证")
-                }
+                )
             }
-        }
-    }
+        },
+    )
 }
 
 /** 首次使用提示：读过就不再出现。 */

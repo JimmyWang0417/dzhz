@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.venue
 
+import com.xjtu.toolbox.error.isClosedNotice
+import com.xjtu.toolbox.error.UserFacingFailure
 import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.util.requireObj
 import kotlinx.serialization.json.put
@@ -46,6 +48,9 @@ class VenueApi(private val site: SiteSession) {
 
     /** 非开放时段等情况服务端返回 HTML 提示页而非 JSON，把提示语抽出来当消息用。 */
     class VenueApiException(message: String) : RuntimeException(message)
+
+    /** 还没到能预订的时间、当天不开放：学校给了原因就带出来，不当成「没有时段」。 */
+    class VenueClosedException(message: String) : RuntimeException(message), UserFacingFailure
 
     companion object {
         private const val TAG = "VenueApi"
@@ -162,9 +167,12 @@ class VenueApi(private val site: SiteSession) {
         val url = "$BASE/product/$action.html?s_date=$date&serviceid=$serviceid"
         val body = fetchJson(ajaxRequest(url, "$BASE/product/show.html?id=$serviceid"))
         val root = runCatching { AppJson.parseToJsonElement(body) }.getOrNull() ?: return emptyList()
-        val items = root.takeIf { it.isObject }?.jsonObject
-            ?.get("object")?.takeIf { it.isArray }?.jsonArray
-            ?: return emptyList()
+        val reply = root.takeIf { it.isObject }?.jsonObject ?: return emptyList()
+        val items = reply["object"]?.takeIf { it.isArray }?.jsonArray?.takeIf { it.isNotEmpty() }
+        if (items == null) {
+            readString(reply, "message", "msg")?.fixGbk()?.takeIf(::isClosedNotice)?.let { throw VenueClosedException(it) }
+            return emptyList()
+        }
 
         return items.mapNotNull { element ->
             val item = element.takeIf { it.isObject }?.jsonObject ?: return@mapNotNull null

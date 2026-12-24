@@ -76,7 +76,6 @@ import com.xjtu.toolbox.ui.components.LoadingState
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SliderDefaults
@@ -610,29 +609,13 @@ private fun PageImage(
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
             )
-            failed -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    "${page.label} 加载失败",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    com.xjtu.toolbox.ui.components.TextLink(text = "重试", onClick = { failed = false; attempt++ })
-                    if (attempt >= REOPEN_AFTER_FAILURES) {
-                        com.xjtu.toolbox.ui.components.TextLink(text = "清缓存重新打开", onClick = onReopen)
-                    }
-                }
-            }
-            else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator()
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    page.label,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
+            failed -> ErrorState(
+                "${page.label} 加载失败", onRetry = { failed = false; attempt++ }, compact = true,
+                secondaryAction = if (attempt >= REOPEN_AFTER_FAILURES) {
+                    { com.xjtu.toolbox.ui.components.TextLink(text = "清缓存重新打开", onClick = onReopen) }
+                } else null,
+            )
+            else -> LoadingState(page.label)
         }
     }
 }
