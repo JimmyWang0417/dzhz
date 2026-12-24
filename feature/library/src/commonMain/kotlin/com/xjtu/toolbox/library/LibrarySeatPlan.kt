@@ -48,8 +48,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -824,7 +826,22 @@ internal val DOCK_ASIDE_WIDTH = 380.dp
 @Composable
 private fun rememberPlanScene(area: String, layout: SeatLayout?, images: PlanImages?, ui: SeatPlanUiState): PlanScene? {
     val on = ui.redraw.value
-    return remember(area, layout, images, on) { if (on && layout != null) planSceneOf(area, layout, images) else null }
+    val cached = if (on) cachedPlanMapOf(area) else null
+    val loaded by produceState(initialValue = cached, area, on) {
+        value = if (on && hasPlanMap(area)) {
+            cachedPlanMapOf(area) ?: try {
+                loadPlanMap(area)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        } else null
+    }
+    val planMap = cached ?: loaded?.takeIf { it.area == area }
+    return remember(planMap, layout, images, on) {
+        if (on && layout != null && planMap != null) planSceneOf(planMap, layout, images) else null
+    }
 }
 
 /**

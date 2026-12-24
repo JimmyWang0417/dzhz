@@ -26,6 +26,7 @@ import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 
 /**
  * 图书馆竖屏整页出图自查（布局改动后看效果）。平时跳过；要出图时同 [PlanRenderPreviewJvmTest] 设 `LIB_SEATS_DUMP`，
@@ -54,7 +55,8 @@ class LibraryPagePreviewJvmTest {
         val area = "north4southwest"
         val layout = SeatLayout(source.seatsOf(area))
         val seat = layout.seats.first { it.available }
-        val images = decodePlanImages(blankPng(planMapOf(area)!!.w, planMapOf(area)!!.h), emptyMap())!!
+        val map = runBlocking { loadPlanMap(area) }!!
+        val images = decodePlanImages(blankPng(map.w, map.h), emptyMap())!!
         // 放大后：左上角出缩略图
         shot(File(out, "page-zoomed.png"), false) {
             val ui = remember { SeatPlanUiState() }
@@ -119,18 +121,18 @@ class LibraryPagePreviewJvmTest {
         }
         override suspend fun seats(areaCode: String) = SeatResult.Success(seatsOf(areaCode).map { SeatInfo(it.seatId, it.available) }, areaStats())
         override suspend fun seatLayout(areaCode: String) = SeatLayout(seatsOf(areaCode))
-        override suspend fun planBase(areaCode: String): ByteArray = planMapOf(areaCode)?.let { blankPng(it.w, it.h) } ?: blankPng(1366, 768)
+        override suspend fun planBase(areaCode: String): ByteArray = loadPlanMap(areaCode)?.let { blankPng(it.w, it.h) } ?: blankPng(1366, 768)
         override suspend fun planTiles(areaCode: String): Map<Int, ByteArray> = emptyMap()
         override suspend fun myBooking() = Result.success(
             MyBookingInfo("C023", "二楼南", "已预约", linkedMapOf("签到" to "x:sign", "中途离开" to "x:leave", "取消预约" to "x:cancel")),
         )
         override suspend fun seatAvailability(qr: LibrarySeatQr) = LibrarySeatStatus.NotFound
-        override fun areaStats() = dump.keys.filter { planMapOf(it) != null }.associateWith { code ->
+        override fun areaStats() = dump.keys.filter(::hasPlanMap).associateWith { code ->
             val s = seatsOf(code)
             AreaStats(s.count { it.available }, s.size)
         }
         override fun areaNameOf(areaCode: String) = nameOf(areaCode)
-        override fun floorOfArea(areaCode: String) = dump.entries.firstOrNull { (k, v) -> planMapOf(k) == null && (v as? JsonObject)?.containsKey(areaCode) == true }?.key
+        override fun floorOfArea(areaCode: String) = dump.entries.firstOrNull { (k, v) -> !hasPlanMap(k) && (v as? JsonObject)?.containsKey(areaCode) == true }?.key
         override fun isForeignArea(areaName: String?) = false
         override suspend fun warmCampusAreas(campus: LibraryCampus) = Unit
         override suspend fun bookSeat(seatId: String, areaCode: String, autoSwap: Boolean) = BookResult(true, "预约成功")

@@ -522,7 +522,7 @@ internal class LibraryViewModel(
         // 本端没有座位布局/底图端点（见 LibrarySource.hasSeatPlan）⇒ 不去请求拿不到的数据
         if (!source.hasSeatPlan) return null
         if (!force && planAreaCode == areaCode && planLayout != null && planStatusFresh &&
-            (planImages != null || planMapOf(areaCode) != null)) return null
+            (planImages != null || hasPlanMap(areaCode))) return null
         val gen = ++planGeneration
         // 换区域：绝不留着上一区的布局和底图（新区域的标注配上旧区的数据，会先闪原图、或凑出一张错的重绘图再跳回）。
         // 有缓存就先用缓存的位置画结构，状态等这次拉回来再淡入；没有缓存就等几何就绪再整张淡入。
@@ -537,7 +537,7 @@ internal class LibraryViewModel(
         // 平面图模式下页面优先画 errorMessage：切校区、拉楼层留下的那条不清掉，平面图加载成了也出不了错误页
         if (!quiet) errorMessage = null
         // 有标注的区域按标注重绘，不必等学校底图；底图照样拉（切原图、缩略图用）
-        val redrawn = planMapOf(areaCode) != null
+        val redrawn = hasPlanMap(areaCode)
         return viewModelScope.launch {
             try {
                 // 底图和座位分开落地：谁先到谁先用。四张状态图随后补：一起并发拉会占满 WebVPN 的连接，
@@ -545,6 +545,17 @@ internal class LibraryViewModel(
                 // Default（不是 IO）：这一段里既有网络也有**解码位图**这种纯 CPU 活，
                 // 只要不在主线程就行；真正的阻塞 IO 由实现方包在自己的调度器上。
                 coroutineScope {
+                    val planMapJob = async {
+                        if (redrawn) {
+                            try {
+                                loadPlanMap(areaCode)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                null
+                            }
+                        } else null
+                    }
                     val imagesJob = async(Dispatchers.Default) {
                         planImageCache[areaCode] ?: runCatching {
                             val base = source.planBase(areaCode) ?: throw RuntimeException("这个区域没有平面图")
@@ -553,6 +564,10 @@ internal class LibraryViewModel(
                     }
                     val layout = withContext(Dispatchers.Default) { source.seatLayout(areaCode) }
                     if (gen != planGeneration || selectedAreaCode != areaCode) return@coroutineScope
+                    if (redrawn) {
+                        planMapJob.await()
+                        if (gen != planGeneration || selectedAreaCode != areaCode) return@coroutineScope
+                    }
                     planLayoutCache[areaCode] = layout
                     planLayout = layout
                     planStatusFresh = true

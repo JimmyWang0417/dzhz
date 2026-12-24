@@ -74,7 +74,14 @@ private val storyStore get() = keyValueStore("project_story")
 /** 线上那份和更新清单一起放在 Cloudflare R2（dl.dzhz.top），每次发正式版时由 CI 更新。 */
 private const val STORY_URL = "https://dl.dzhz.top/project_story.json"
 
-/** 线上、上次缓存、源码快照三份里取最新的；拉线上最多等几秒，拉不到不影响生成。 */
+private val bundledSnapshot: ProjectStory? by lazy {
+    runCatching { AppJson.decodeFromString<ProjectStory>(reportAsset("project-story-snapshot.json")) }.getOrNull()
+}
+
+/** 随包带的「关于岱宗盒子」快照；不是 internal：App 里的演示报告（TermReportDemo）跨模块读它。 */
+fun bundledProjectStory(): ProjectStory? = bundledSnapshot
+
+/** 线上、上次缓存、随包快照三份里取最新的；拉线上最多等几秒，拉不到不影响生成。 */
 suspend fun loadProjectStory(refresh: Boolean = true): ProjectStory? = withContext(Dispatchers.IO) {
     fun parse(text: String?) = text?.let { runCatching { AppJson.decodeFromString<ProjectStory>(it) }.getOrNull() }
     val online = if (refresh) runCatching {
@@ -88,5 +95,5 @@ suspend fun loadProjectStory(refresh: Boolean = true): ProjectStory? = withConte
         }
     }.getOrNull() else null
     parse(online)?.let { storyStore.putString("json", online!!) }
-    listOfNotNull(parse(online), parse(storyStore.getString("json")), parse(PROJECT_STORY_SNAPSHOT)).maxByOrNull { it.date }
+    listOfNotNull(parse(online), parse(storyStore.getString("json")), bundledProjectStory()).maxByOrNull { it.date }
 }

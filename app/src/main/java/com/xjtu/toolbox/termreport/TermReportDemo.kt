@@ -3,7 +3,6 @@ package com.xjtu.toolbox.termreport
 import com.xjtu.toolbox.card.MealReport
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.jwapp.ScoreItem
-import com.xjtu.toolbox.util.AppJson
 import kotlinx.datetime.LocalDate
 
 /** 调试版的示例总结：每一块都填满，用来看排版和文案。不落盘、不进往期回顾。 */
@@ -91,7 +90,7 @@ fun demoTermReport(): TermReport {
                 else -> 6 + (i * 13 % 9) + if (i > 110) 8 else 0
             }
         },
-        project = runCatching { AppJson.decodeFromString<ProjectStory>(PROJECT_STORY_SNAPSHOT) }.getOrNull(),
+        project = bundledProjectStory(),
         installedOn = LocalDate(2026, 3, 10),
         major = MajorChange("机械工程", "计算机科学与技术", "机械工程学院", "计算机科学与技术学院", LocalDate(2026, 3, 2)),
         library = LibraryStats(

@@ -402,7 +402,7 @@ private fun LibraryToolbarActions(
                     }
             }
             // 有重绘标注的区域可以退回学校原图：低频的开关，收在菜单里，不占地图
-            if (vm.viewMode == VIEW_PLAN && planMapOf(vm.selectedAreaCode) != null) {
+            if (vm.viewMode == VIEW_PLAN && hasPlanMap(vm.selectedAreaCode)) {
                 var redraw by s.seatPlanUi.redraw
                 check("显示学校原图", checked = !redraw) { redraw = !redraw }
             }

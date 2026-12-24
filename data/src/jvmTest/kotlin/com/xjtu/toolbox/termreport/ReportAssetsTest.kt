@@ -3,6 +3,7 @@ package com.xjtu.toolbox.termreport
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -39,5 +40,14 @@ class ReportAssetsTest {
             assertNull(external?.value)
             assertEquals(1, Regex("</script>").findAll(html).count(), "脚本文件里不能写 </script>")
         }
+    }
+
+    @Test
+    fun `随包项目快照可解析`() {
+        val story = assertNotNull(bundledProjectStory())
+        assertTrue(story.date.isNotBlank())
+        assertTrue(story.stars.isNotEmpty())
+        assertTrue(story.releases.isNotEmpty())
+        assertTrue(story.coders.isNotEmpty())
     }
 }
