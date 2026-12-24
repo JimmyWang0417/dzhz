@@ -51,6 +51,9 @@ def is_ignored(path: str) -> bool:
     # 门禁路径分析器自身改动不可忽略，必须触发全量验证。
     if path == ".github/scripts/pr_gate_changes.py":
         return False
+    # 随包带的文本（docs/bundled-content.md）也有 .md，它是内容不是文档。
+    if "/src/commonMain/resources/" in path:
+        return False
     return bool(IGNORED_REGEX.search(path))
 
 
@@ -289,6 +292,7 @@ def self_test() -> None:
         "core/src/commonMain/kotlin/Core.kt",
         "shared/data/src/commonMain/kotlin/Repo.kt",
         "data/src/commonMain/kotlin/Data.kt",
+        "shared/model/src/commonMain/resources/content/campus-guide.md",
         "gradle/libs.versions.toml",
         "build.gradle.kts",
         "settings.gradle.kts",

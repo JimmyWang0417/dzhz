@@ -6,7 +6,10 @@ on:
     # 纯文档 / CI 脚本的提交不跑整条构建：以前改一篇 md 也要十几分钟，还会占住
     # 并发组、把正在跑的代码提交的构建取消掉。
     paths-ignore:
-      - '**.md'
+      # 不写 '**.md'：shared/model 的 resources/content/ 里的 .md 会打进包，改了要照常构建
+      - '*.md'
+      - '.github/*.md'
+      - '**/README.md'
       - 'docs/**'
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/DISCUSSION_TEMPLATE/**'

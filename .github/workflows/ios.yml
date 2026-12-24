@@ -100,10 +100,12 @@ jobs:
           sim=$(ls -d build/xcode/Build/Products/Debug-iphonesimulator/*.app)
           # Compose 资源由 embedAndSign 同步进 .app，漏了不会报错、只会运行时缺图，所以在这里核对
           test -d "$sim/compose-resources"
+          test -s "$sim/content/campus-guide.md"
           ditto -c -k --keepParent "$sim" build/out/dzhz-ios-simulator.zip
 
           app=$(ls -d build/xcode/Build/Products/Debug-iphoneos/*.app)
           test -d "$app/compose-resources"
+          test -s "$app/content/campus-guide.md"
           # Info.plist 里手写的键要原样进包（Compose 要求的高刷新率开关、显示名）
           plutil -extract CADisableMinimumFrameDurationOnPhone raw "$app/Info.plist"
           [ "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = "岱宗盒子" ]

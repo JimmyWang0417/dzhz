@@ -19,6 +19,10 @@ targets:
       - path: iosApp
         excludes:
           - Info.plist
+      # 随包带的文本，进 .app 的 content/（docs/bundled-content.md）
+      - path: ../shared/model/src/commonMain/resources/content
+        type: folder
+        buildPhase: resources
     settings:
       base:
         # 直接用入库的 Info.plist；不要写 XcodeGen 的 `info:`，它每次生成都会按默认值重写这个文件，手写的键会丢

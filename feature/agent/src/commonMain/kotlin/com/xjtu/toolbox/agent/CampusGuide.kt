@@ -1,16 +1,29 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.platform.readBundledText
+import kotlin.concurrent.Volatile
+
 /** 校园指南的一条：所在节、条目名、整行正文（去掉了 Markdown 粗体）。 */
 internal data class CampusGuideEntry(val section: String, val title: String, val text: String)
 
-internal val CAMPUS_GUIDE: List<CampusGuideEntry> by lazy {
-    CAMPUS_GUIDE_SECTIONS.flatMap { block ->
-        val lines = block.lines()
-        val section = lines.first().removePrefix("## ").trim()
-        lines.drop(1).filter { it.startsWith("- ") }.map { line ->
-            val text = line.removePrefix("- ").replace("**", "").trim()
-            CampusGuideEntry(section, guideTitle(text), text)
-        }
+internal const val CAMPUS_GUIDE_FILE = "campus-guide.md"
+
+@Volatile
+private var loadedGuide: List<CampusGuideEntry>? = null
+
+/** 首次用到时读一次，之后留在内存里；读失败不记，下次再试。 */
+internal suspend fun campusGuide(): List<CampusGuideEntry> =
+    loadedGuide ?: parseCampusGuide(readBundledText(CAMPUS_GUIDE_FILE)).also { loadedGuide = it }
+
+/** `## 节名` 下面每条一行 `- **《条目》**｜要点｜出处·年份`；第一节之前是写给维护者看的说明，不收。 */
+internal fun parseCampusGuide(markdown: String): List<CampusGuideEntry> {
+    var section: String? = null
+    return markdown.lines().mapNotNull { line ->
+        if (line.startsWith("## ")) section = line.removePrefix("## ").trim()
+        val current = section
+        if (current == null || !line.startsWith("- ")) return@mapNotNull null
+        val text = line.removePrefix("- ").replace("**", "").trim()
+        CampusGuideEntry(current, guideTitle(text), text)
     }
 }
 
@@ -50,13 +63,14 @@ internal fun rankCampusGuide(entries: List<CampusGuideEntry>, query: String): Li
 private const val GUIDE_NOTE = "摘自校园指南（整理自学校公开文件，条末是出处和年份）。逐年会变的日期、金额、电话，年份较早或问的是当年安排时，提醒以最新通知为准，必要时用 get_notifications 核对。"
 
 /** `search_campus_guide`：给 query 检索；只给 section 列整节；都不给列分节目录。 */
-fun campusGuideText(query: String?, section: String?, limit: Int?): String {
+suspend fun campusGuideText(query: String?, section: String?, limit: Int?): String {
+    val guide = campusGuide()
     val s = section?.trim().orEmpty()
-    val pool = if (s.isEmpty()) CAMPUS_GUIDE else CAMPUS_GUIDE.filter { s in it.section }
-    if (pool.isEmpty()) return "没有「$s」这一节。\n" + campusGuideCatalog()
+    val pool = if (s.isEmpty()) guide else guide.filter { s in it.section }
+    if (pool.isEmpty()) return "没有「$s」这一节。\n" + campusGuideCatalog(guide)
     val q = query?.trim().orEmpty()
     if (q.isEmpty()) {
-        if (s.isEmpty()) return campusGuideCatalog()
+        if (s.isEmpty()) return campusGuideCatalog(guide)
         return pool.groupBy { it.section }.entries.joinToString("\n\n", "$GUIDE_NOTE\n\n") { (name, items) ->
             "【$name】\n" + items.joinToString("\n") { "- " + it.text }
         }
@@ -66,7 +80,7 @@ fun campusGuideText(query: String?, section: String?, limit: Int?): String {
     return hits.joinToString("\n", "$GUIDE_NOTE\n\n") { "【${it.section}】${it.text}" }
 }
 
-private fun campusGuideCatalog(): String =
-    CAMPUS_GUIDE.groupBy { it.section }.entries.joinToString(
-        "\n", "校园指南共 ${CAMPUS_GUIDE.size} 条，分节（给 section 列整节，给 query 检索）：\n",
+private fun campusGuideCatalog(guide: List<CampusGuideEntry>): String =
+    guide.groupBy { it.section }.entries.joinToString(
+        "\n", "校园指南共 ${guide.size} 条，分节（给 section 列整节，给 query 检索）：\n",
     ) { (name, items) -> "- $name（${items.size} 条）" }

@@ -22,7 +22,10 @@ on:
       - dev
     # 纯文档 / CI 模板 / 非构建类机器人 workflow 的 dev 推送不必跑门禁。
     paths-ignore:
-      - '**.md'
+      # 不写 '**.md'：shared/model 的 resources/content/ 里的 .md 会打进包，改了要照常构建
+      - '*.md'
+      - '.github/*.md'
+      - '**/README.md'
       - 'docs/**'
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/DISCUSSION_TEMPLATE/**'
