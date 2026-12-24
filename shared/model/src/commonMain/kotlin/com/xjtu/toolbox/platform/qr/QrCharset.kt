@@ -375,6 +375,14 @@ internal class QrCharsetTable private constructor(
         fun single(singleCps: IntArray): QrCharsetTable =
             QrCharsetTable(singleCps, NO_ROWS, NO_ROWS, 0, "")
 
+        /** ASCII 0x00..0x7F 为恒等映射、0x80..0xFF 用 128 字符编码（'\u0000' 表示无映射）的单字节集。 */
+        fun singleAsciiHigh(high: String): QrCharsetTable {
+            require(high.length == 128)
+            return single(IntArray(256) { b ->
+                if (b < 128) b else high[b - 128].code.let { if (it == 0) -1 else it }
+            })
+        }
+
         /** 双字节集：单字节 + 双字节那半张表。 */
         fun double(
             singleCps: IntArray,

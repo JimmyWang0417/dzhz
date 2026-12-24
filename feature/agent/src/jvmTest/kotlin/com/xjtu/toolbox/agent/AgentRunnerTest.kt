@@ -96,7 +96,7 @@ class AgentRunnerTest {
         val messages = messages()
         val usage = mutableListOf<Long>()
         val out = AgentRunner(FakeTools { _, _ -> "不该被调用" }, transport)
-            .run(messages, AgentConfig(apiFormat = AgentConfig.API_CHAT, apiKey = "sk-fake-runner-001"), onUsage = { usage += it })
+            .run(messages, AgentConfig(apiFormat = AgentConfig.API_CHAT, apiKey = "test-runner-001"), onUsage = { usage += it })
 
         assertEquals("你好", out)
         assertEquals(listOf("user", "assistant"), messages.map { it.role() })
@@ -506,7 +506,7 @@ class AgentRunnerTest {
         val custom = FakeTransport(listOf(reply("好")))
         AgentRunner(FakeTools { _, _ -> "" }, custom).run(
             messages(),
-            AgentConfig(provider = AgentConfig.PROVIDER_CUSTOM, baseUrl = "https://example.invalid/v1", apiKey = "sk-fake-runner-003"),
+            AgentConfig(provider = AgentConfig.PROVIDER_CUSTOM, baseUrl = "https://example.invalid/v1", apiKey = "test-runner-003"),
         )
         assertNull(custom.bodies[0]["thinking"])
         assertNull(custom.bodies[0]["stream_options"])
@@ -533,7 +533,7 @@ class AgentRunnerTest {
         val local = history()
         val openai = FakeTransport(listOf(reply("好")))
         AgentRunner(FakeTools { _, _ -> "" }, openai)
-            .run(local, AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiKey = "sk-fake-runner-004"))
+            .run(local, AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiKey = "test-runner-004"))
         // OpenAI 走 Responses：发出去的是 input，里面同样不带思维链
         assertFalse(openai.bodies[0]["input"].toString().contains("reasoning_content"))
         // 只改发出去的那一份，本地历史一个字不动
@@ -555,7 +555,7 @@ class AgentRunnerTest {
         val transport = FakeTransport(listOf(reply("好")))
         AgentRunner(FakeTools { _, _ -> "" }, transport).run(
             history,
-            AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiKey = "sk-fake-runner-005", reasoningEffort = AgentConfig.REASONING_HIGH),
+            AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiKey = "test-runner-005", reasoningEffort = AgentConfig.REASONING_HIGH),
         )
         val body = transport.bodies[0]
         assertNull(body["messages"])
@@ -598,7 +598,7 @@ class AgentRunnerTest {
         val off = FakeTransport(listOf(reply("好")))
         AgentRunner(FakeTools { _, _ -> "" }, off).run(
             messages(),
-            AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiKey = "sk-fake-runner-006", thinkingEnabled = false),
+            AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiKey = "test-runner-006", thinkingEnabled = false),
         )
         assertEquals("""{"effort":"low"}""", off.bodies[0]["reasoning"].toString())
         assertTrue(off.bodies[0]["input"] != null)
@@ -609,7 +609,7 @@ class AgentRunnerTest {
         val chat = FakeTransport(listOf(reply("好")))
         AgentRunner(FakeTools { _, _ -> "" }, chat).run(
             messages(),
-            AgentConfig(provider = AgentConfig.PROVIDER_CUSTOM, baseUrl = "https://example.invalid/v1", apiKey = "sk-fake-runner-007"),
+            AgentConfig(provider = AgentConfig.PROVIDER_CUSTOM, baseUrl = "https://example.invalid/v1", apiKey = "test-runner-007"),
         )
         assertTrue(chat.bodies[0]["messages"] != null)
         assertNull(chat.bodies[0]["input"])
@@ -618,7 +618,7 @@ class AgentRunnerTest {
         AgentRunner(FakeTools { _, _ -> "" }, responses).run(
             messages(),
             AgentConfig(
-                provider = AgentConfig.PROVIDER_CUSTOM, baseUrl = "https://example.invalid/v1", apiKey = "sk-fake-runner-008",
+                provider = AgentConfig.PROVIDER_CUSTOM, baseUrl = "https://example.invalid/v1", apiKey = "test-runner-008",
                 apiFormat = AgentConfig.API_RESPONSES,
             ),
         )
@@ -888,7 +888,7 @@ class AgentRunnerTest {
         val sol = FakeTransport(listOf(reply("好")))
         AgentRunner(FakeTools { _, _ -> "" }, sol).run(
             messages(),
-            AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiKey = "sk-fake-runner-020", thinkingEnabled = false),
+            AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiKey = "test-runner-020", thinkingEnabled = false),
         )
         val solReasoning = sol.bodies[0]["reasoning"]!!.jsonObject
         assertEquals("low", solReasoning.text("effort"))
@@ -898,7 +898,7 @@ class AgentRunnerTest {
         val luna = FakeTransport(listOf(reply("好")))
         AgentRunner(FakeTools { _, _ -> "" }, luna).run(
             messages(),
-            AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiKey = "sk-fake-runner-021", model = "gpt-6-luna", thinkingEnabled = false),
+            AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiKey = "test-runner-021", model = "gpt-6-luna", thinkingEnabled = false),
         )
         assertEquals("none", luna.bodies[0]["reasoning"]!!.jsonObject.text("effort"))
 
@@ -906,7 +906,7 @@ class AgentRunnerTest {
         val legacy = FakeTransport(listOf(reply("好")))
         AgentRunner(FakeTools { _, _ -> "" }, legacy).run(
             messages(),
-            AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiKey = "sk-fake-runner-022", model = "gpt-4o", thinkingEnabled = false),
+            AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiKey = "test-runner-022", model = "gpt-4o", thinkingEnabled = false),
         )
         assertNull(legacy.bodies[0]["reasoning"])
 
@@ -914,14 +914,14 @@ class AgentRunnerTest {
         val chatSol = FakeTransport(listOf(reply("好")))
         AgentRunner(FakeTools { _, _ -> "" }, chatSol).run(
             messages(),
-            AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiKey = "sk-fake-runner-023", thinkingEnabled = false, apiFormat = AgentConfig.API_CHAT),
+            AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiKey = "test-runner-023", thinkingEnabled = false, apiFormat = AgentConfig.API_CHAT),
         )
         assertEquals("low", chatSol.bodies[0].text("reasoning_effort"))
         assertNull(chatSol.bodies[0]["thinking"])
         val chatMini = FakeTransport(listOf(reply("好")))
         AgentRunner(FakeTools { _, _ -> "" }, chatMini).run(
             messages(),
-            AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiKey = "sk-fake-runner-024", model = "gpt-5-mini", thinkingEnabled = false, apiFormat = AgentConfig.API_CHAT),
+            AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiKey = "test-runner-024", model = "gpt-5-mini", thinkingEnabled = false, apiFormat = AgentConfig.API_CHAT),
         )
         assertEquals("minimal", chatMini.bodies[0].text("reasoning_effort"))
 
@@ -929,7 +929,7 @@ class AgentRunnerTest {
         val unknown = FakeTransport(listOf(reply("好")))
         AgentRunner(FakeTools { _, _ -> "" }, unknown).run(
             messages(),
-            AgentConfig(provider = AgentConfig.PROVIDER_CUSTOM, baseUrl = "https://example.invalid/v1", apiKey = "sk-fake-runner-025", model = "relay-model", thinkingEnabled = false),
+            AgentConfig(provider = AgentConfig.PROVIDER_CUSTOM, baseUrl = "https://example.invalid/v1", apiKey = "test-runner-025", model = "relay-model", thinkingEnabled = false),
         )
         assertNull(unknown.bodies[0]["reasoning_effort"])
     }
@@ -939,14 +939,14 @@ class AgentRunnerTest {
         val chat = FakeTransport(listOf(reply("好")))
         AgentRunner(FakeTools { _, _ -> "" }, chat).run(
             messages(),
-            AgentConfig(provider = AgentConfig.PROVIDER_CUSTOM, baseUrl = "https://example.invalid/v1", apiKey = "sk-fake-runner-030", model = "gpt-6.2-sol", thinkingEnabled = false),
+            AgentConfig(provider = AgentConfig.PROVIDER_CUSTOM, baseUrl = "https://example.invalid/v1", apiKey = "test-runner-030", model = "gpt-6.2-sol", thinkingEnabled = false),
         )
         assertNull(chat.bodies[0]["reasoning_effort"])
 
         val responses = FakeTransport(listOf(reply("好")))
         AgentRunner(FakeTools { _, _ -> "" }, responses).run(
             messages(),
-            AgentConfig(provider = AgentConfig.PROVIDER_CUSTOM, baseUrl = "https://example.invalid/v1", apiKey = "sk-fake-runner-031", model = "gpt-6-luna", thinkingEnabled = false, apiFormat = AgentConfig.API_RESPONSES),
+            AgentConfig(provider = AgentConfig.PROVIDER_CUSTOM, baseUrl = "https://example.invalid/v1", apiKey = "test-runner-031", model = "gpt-6-luna", thinkingEnabled = false, apiFormat = AgentConfig.API_RESPONSES),
         )
         assertNull(responses.bodies[0]["reasoning"])
     }

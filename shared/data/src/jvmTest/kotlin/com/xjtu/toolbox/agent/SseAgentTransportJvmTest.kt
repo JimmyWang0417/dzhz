@@ -309,7 +309,7 @@ class SseAgentTransportJvmTest {
 
     private companion object {
         /** 编造的密钥：这一份永远不出网。 */
-        const val FAKE_KEY = "sk-fake-sse-011"
+        const val FAKE_KEY = "test-sse-011"
 
         val SSE_FULL = listOf(
             """data: {"choices":[{"delta":{"reasoning_content":"先想想"},"finish_reason":null}]}""",

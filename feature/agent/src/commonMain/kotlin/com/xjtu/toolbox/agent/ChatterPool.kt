@@ -15,8 +15,8 @@ import kotlin.random.Random
 data class ChatterLine(
     val id: String,
     val text: String,
-    val hours: IntRange? = null,
-    val months: IntRange? = null,
+    val hours: Set<Int>? = null,
+    val months: Set<Int>? = null,
     val weekdays: Set<DayOfWeek>? = null,
     val weight: Double = 1.0,
     /** 生日祝福句才有：祝的是哪一次生日（那一年的那一天），展示后按它记「已祝福」。 */
@@ -85,100 +85,91 @@ object ChatterPool {
 
     const val MAX_CHARS = 14
 
+    private fun ints(vararg ranges: IntRange): Set<Int> = buildSet { ranges.forEach { addAll(it) } }
+
     val lines: List<ChatterLine> = listOf(
         // 深夜
-        ChatterLine("late_awake", "这个点还没睡啊", hours = 0..4),
-        ChatterLine("late_hate", "明天的你会恨现在", hours = 0..4),
-        ChatterLine("late_light", "宿舍灯还亮着", hours = 0..4),
-        ChatterLine("late_roll", "这个点还在卷啊", hours = 0..4),
-        ChatterLine("late_dawn", "别刷到天亮了", hours = 1..5),
-        ChatterLine("late_breakfast", "别把早饭睡过去", hours = 4..6),
+        ChatterLine("late_awake", "这个点还没睡啊", hours = ints(0..4)),
+        ChatterLine("late_hate", "明天的你会恨现在", hours = ints(0..4)),
+        ChatterLine("late_light", "宿舍灯还亮着", hours = ints(0..4)),
+        ChatterLine("late_roll", "这个点还在卷啊", hours = ints(0..4)),
+        ChatterLine("late_dawn", "别刷到天亮了", hours = ints(1..5)),
+        ChatterLine("late_breakfast", "别把早饭睡过去", hours = ints(4..6)),
         // 早
-        ChatterLine("am_ba", "早八是一种人格", hours = 6..8),
-        ChatterLine("am_soy", "食堂豆浆见", hours = 6..8),
-        ChatterLine("am_quilt", "别在被窝里看课表", hours = 6..8),
-        ChatterLine("am_bao", "豆浆配包子走起", hours = 6..9),
-        ChatterLine("am_pk", "彭康路梧桐在等", hours = 7..9),
-        ChatterLine("am_third", "第三节才是真困", hours = 9..11),
-        ChatterLine("am_pick", "去康桥还是梧桐", hours = 7..10),
+        ChatterLine("am_ba", "早八是一种人格", hours = ints(6..8)),
+        ChatterLine("am_soy", "食堂豆浆见", hours = ints(6..8)),
+        ChatterLine("am_quilt", "别在被窝里看课表", hours = ints(6..8)),
+        ChatterLine("am_bao", "豆浆配包子走起", hours = ints(6..9)),
+        ChatterLine("am_pk", "彭康路梧桐在等", hours = ints(7..9)),
+        ChatterLine("am_third", "第三节才是真困", hours = ints(9..11)),
+        ChatterLine("am_pick", "去康桥还是梧桐", hours = ints(7..10)),
         // 午饭
-        ChatterLine("noon_kq", "康桥队伍排到哪了", hours = 11..13),
-        ChatterLine("noon_milk", "饭点别只喝奶茶", hours = 11..13),
-        ChatterLine("noon_full", "康桥一层人满了", hours = 11..13),
-        ChatterLine("noon_lp", "凉皮夹馍先顶上", hours = 11..13),
-        ChatterLine("noon_hm", "和鸣苑午饭见", hours = 11..13),
-        ChatterLine("noon_hf", "惠风苑民族餐走起", hours = 11..13),
+        ChatterLine("noon_kq", "康桥队伍排到哪了", hours = ints(11..13)),
+        ChatterLine("noon_milk", "饭点别只喝奶茶", hours = ints(11..13)),
+        ChatterLine("noon_full", "康桥一层人满了", hours = ints(11..13)),
+        ChatterLine("noon_lp", "凉皮夹馍先顶上", hours = ints(11..13)),
+        ChatterLine("noon_hm", "和鸣苑午饭见", hours = ints(11..13)),
+        ChatterLine("noon_hf", "惠风苑民族餐走起", hours = ints(11..13)),
         // 下午
-        ChatterLine("pm_room", "空教室才是归宿", hours = 13..17),
-        ChatterLine("pm_walk", "站起来走两步", hours = 14..18),
-        ChatterLine("pm_exp", "实验课别摸鱼", hours = 13..18),
+        ChatterLine("pm_room", "空教室才是归宿", hours = ints(13..17)),
+        ChatterLine("pm_walk", "站起来走两步", hours = ints(14..18)),
+        ChatterLine("pm_exp", "实验课别摸鱼", hours = ints(13..18)),
         // 晚饭
-        ChatterLine("eve_win", "晚饭窗口别犹豫", hours = 17..19),
-        ChatterLine("eve_card", "别把饭卡忘食堂", hours = 17..19),
-        ChatterLine("eve_wt2", "梧桐苑二楼见", hours = 17..19),
-        ChatterLine("eve_kq3", "康桥三楼有自助餐", hours = 17..19),
+        ChatterLine("eve_win", "晚饭窗口别犹豫", hours = ints(17..19)),
+        ChatterLine("eve_card", "别把饭卡忘食堂", hours = ints(17..19)),
+        ChatterLine("eve_wt2", "梧桐苑二楼见", hours = ints(17..19)),
+        ChatterLine("eve_kq3", "康桥三楼有自助餐", hours = ints(17..19)),
         // 晚上
-        ChatterLine("night_close", "图书馆该散了", hours = 22..23),
-        ChatterLine("night_ba", "明天的早八在盯你", hours = 22..23),
-        ChatterLine("night_cy", "畅园夜风有点硬", hours = 19..23),
-        ChatterLine("night_bed", "别在床上改PPT", hours = 20..23),
-        ChatterLine("night_rpt", "报告还差一节", hours = 19..23),
-        // 四季（跨年月份不能写 11..2，那是空区间）
-        ChatterLine("spr_fluff", "梧桐絮又开始下", months = 3..5),
-        ChatterLine("spr_rain", "小心梧桐河！", months = 3..5),
-        ChatterLine("spr_pollen", "花粉战士集合", months = 4..5),
-        ChatterLine("sum_bath", "去洗个凉水澡！", months = 6..8),
-        ChatterLine("sum_junxun", "看看小登军训，嘿嘿", months = 8..9),
-        ChatterLine("sum_shade", "新港没有树荫啊", months = 6..8),
-        ChatterLine("aut_leaf", "期待金色梧桐节呀！", months = 10..11),
-        ChatterLine("aut_hot", "开学热还没散", months = 9..10),
-        ChatterLine("aut_gold", "彭康路在铺金", months = 10..11),
-        ChatterLine("aut_pick", "去捡两片梧桐叶", months = 10..11),
+        ChatterLine("night_close", "图书馆该散了", hours = ints(22..23)),
+        ChatterLine("night_ba", "明天的早八在盯你", hours = ints(22..23)),
+        ChatterLine("night_cy", "畅园夜风有点硬", hours = ints(19..23)),
+        ChatterLine("night_bed", "别在床上改PPT", hours = ints(20..23)),
+        ChatterLine("night_rpt", "报告还差一节", hours = ints(19..23)),
+        // 四季（跨年/分段月份直接传多个区间，如 ints(11..12, 1..2)）
+        ChatterLine("spr_fluff", "梧桐絮又开始下", months = ints(3..5)),
+        ChatterLine("spr_rain", "小心梧桐河！", months = ints(3..5)),
+        ChatterLine("spr_pollen", "花粉战士集合", months = ints(4..5)),
+        ChatterLine("sum_bath", "去洗个凉水澡！", months = ints(6..8)),
+        ChatterLine("sum_junxun", "看看小登军训，嘿嘿", months = ints(8..9)),
+        ChatterLine("sum_shade", "新港没有树荫啊", months = ints(6..8)),
+        ChatterLine("aut_leaf", "期待金色梧桐节呀！", months = ints(10..11)),
+        ChatterLine("aut_hot", "开学热还没散", months = ints(9..10)),
+        ChatterLine("aut_gold", "彭康路在铺金", months = ints(10..11)),
+        ChatterLine("aut_pick", "去捡两片梧桐叶", months = ints(10..11)),
         // 春见樱花节：兴庆、雁塔，大约三月底到四月初（创新港没有樱花）
-        ChatterLine("sakura_fest", "春见樱花节来了", months = 3..4),
-        ChatterLine("sakura_xq", "兴庆樱花开了没", months = 3..4),
-        ChatterLine("sakura_shot", "别只拍照，看看花", months = 3..4),
+        ChatterLine("sakura_fest", "春见樱花节来了", months = ints(3..4)),
+        ChatterLine("sakura_xq", "兴庆樱花开了没", months = ints(3..4)),
+        ChatterLine("sakura_shot", "别只拍照，看看花", months = ints(3..4)),
         // 选课：学期初主峰，期中还有一轮改课
-        ChatterLine("pick_fight_a", "选课像打仗", months = 2..3),
-        ChatterLine("pick_fight_b", "选课像打仗", months = 8..9),
-        ChatterLine("pick_pe_a", "体育课秒没了", months = 2..3),
-        ChatterLine("pick_pe_b", "体育课秒没了", months = 8..9),
-        ChatterLine("pick_slip_a", "志愿填报别手滑", months = 2..3),
-        ChatterLine("pick_slip_b", "志愿填报别手滑", months = 8..9),
-        ChatterLine("pick_add_a", "补退选开始了", months = 2..3),
-        ChatterLine("pick_add_b", "补退选开始了", months = 8..9),
-        ChatterLine("pick_mid_a", "期中改课别错过", months = 4..5),
-        ChatterLine("pick_mid_b", "期中改课别错过", months = 10..11),
+        ChatterLine("pick_fight", "选课像打仗", months = ints(2..3, 8..9)),
+        ChatterLine("pick_pe", "体育课秒没了", months = ints(2..3, 8..9)),
+        ChatterLine("pick_slip", "志愿填报别手滑", months = ints(2..3, 8..9)),
+        ChatterLine("pick_add", "补退选开始了", months = ints(2..3, 8..9)),
+        ChatterLine("pick_mid", "期中改课别错过", months = ints(4..5, 10..11)),
         // 保研、考研的句子不放：只有高年级用得上，对大一大二说就是说错了人
         // 考试月：春夏小学期尾、秋冬学期尾
-        ChatterLine("exam_qt_a", "考试月钱图爆了", months = 6..7),
-        ChatterLine("exam_qt_b", "考试月钱图爆了", months = 12..12),
-        ChatterLine("exam_qt_c", "考试月钱图爆了", months = 1..1),
+        ChatterLine("exam_qt", "考试月钱图爆了", months = ints(6..7, 12..12, 1..1)),
         // 小学期：盛夏还在上课，不是假期
-        ChatterLine("short_not", "小学期不是假期", months = 7..7),
-        ChatterLine("short_july", "七月还在上课啊", months = 7..7),
-        ChatterLine("short_lab", "小学期实验更狠", months = 7..7),
+        ChatterLine("short_not", "小学期不是假期", months = setOf(7)),
+        ChatterLine("short_july", "七月还在上课啊", months = setOf(7)),
+        ChatterLine("short_lab", "小学期实验更狠", months = setOf(7)),
         // 学年节点：对谁都成立的说法（「毕业照拍了吗」只对毕业生成立，不用）
-        ChatterLine("term_grad", "又到毕业季了", months = 6..6),
-        ChatterLine("term_new_a", "新学期，你好", months = 9..9),
-        ChatterLine("term_new_b", "新学期，你好", months = 3..3),
+        ChatterLine("term_grad", "又到毕业季了", months = setOf(6)),
+        ChatterLine("term_new", "新学期，你好", months = setOf(3, 9)),
         // 寒假
-        ChatterLine("vac_count", "寒假倒计时开始", months = 1..1),
-        ChatterLine("vac_train", "车票抢到了没", months = 1..1),
-        ChatterLine("vac_heat", "宿舍暖气还在供", months = 1..2),
-        ChatterLine("win_snow_a", "下雪了么？", months = 11..12),
-        ChatterLine("win_snow_b", "下雪了么？", months = 1..2),
-        ChatterLine("win_main_a", "主楼暖气开得太大", months = 12..12),
-        ChatterLine("win_main_b", "主楼暖气开得太大", months = 1..2),
-        ChatterLine("win_two_a", "主楼里外两重天", months = 12..12),
-        ChatterLine("win_two_b", "主楼里外两重天", months = 1..2),
+        ChatterLine("vac_count", "寒假倒计时开始", months = setOf(1)),
+        ChatterLine("vac_train", "车票抢到了没", months = setOf(1)),
+        ChatterLine("vac_heat", "宿舍暖气还在供", months = ints(1..2)),
+        ChatterLine("win_snow", "下雪了么？", months = ints(11..12, 1..2)),
+        ChatterLine("win_main", "主楼暖气开得太大", months = ints(12..12, 1..2)),
+        ChatterLine("win_two", "主楼里外两重天", months = ints(12..12, 1..2)),
         // 周节奏
-        ChatterLine("mon_ba", "周一的早八最真", hours = 6..10, weekdays = setOf(DayOfWeek.MONDAY)),
-        ChatterLine("wed_home", "周三晚上想回家", hours = 18..22, weekdays = setOf(DayOfWeek.WEDNESDAY)),
-        ChatterLine("fri_fake", "周五的课像假的", hours = 8..17, weekdays = setOf(DayOfWeek.FRIDAY)),
-        ChatterLine("sat_qt", "周六还来钱图啊", hours = 9..18, weekdays = setOf(DayOfWeek.SATURDAY)),
-        ChatterLine("sun_last", "周末最后一晚，慢慢过", hours = 18..23, weekdays = setOf(DayOfWeek.SUNDAY)),
-        ChatterLine("wkd_table", "周末还翻课表啊", hours = 8..18, weekdays = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)),
+        ChatterLine("mon_ba", "周一的早八最真", hours = ints(6..10), weekdays = setOf(DayOfWeek.MONDAY)),
+        ChatterLine("wed_home", "周三晚上想回家", hours = ints(18..22), weekdays = setOf(DayOfWeek.WEDNESDAY)),
+        ChatterLine("fri_fake", "周五的课像假的", hours = ints(8..17), weekdays = setOf(DayOfWeek.FRIDAY)),
+        ChatterLine("sat_qt", "周六还来钱图啊", hours = ints(9..18), weekdays = setOf(DayOfWeek.SATURDAY)),
+        ChatterLine("sun_last", "周末最后一晚，慢慢过", hours = ints(18..23), weekdays = setOf(DayOfWeek.SUNDAY)),
+        ChatterLine("wkd_table", "周末还翻课表啊", hours = ints(8..18), weekdays = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)),
         // 本 App：偏冷门、意想不到的能力
         ChatterLine("app_alarm", "问我能帮设闹钟"),
         ChatterLine("app_cal", "考试能丢进日历"),
@@ -189,8 +180,7 @@ object ChatterPool {
         ChatterLine("app_share", "通知能直接分享"),
         ChatterLine("app_color", "主题色能跟壁纸"),
         ChatterLine("app_code", "场馆验证码我会认"),
-        ChatterLine("app_pay", "付款码就在这儿", hours = 7..13),
-        ChatterLine("app_pay2", "付款码就在这儿", hours = 17..19),
+        ChatterLine("app_pay", "付款码就在这儿", hours = ints(7..13, 17..19)),
         ChatterLine("app_teacher", "按方向能搜老师"),
         ChatterLine("app_ask", "搜索栏直接问我"),
         ChatterLine("app_replay", "回放能下到本地"),
@@ -204,12 +194,8 @@ object ChatterPool {
         ChatterLine("app_seat", "图书馆座位能在这看"),
         ChatterLine("app_order", "场馆订单能取消"),
         ChatterLine("app_night", "网页能开夜间模式"),
-        ChatterLine("app_judge_a", "评教入口在学业里", months = 6..7),
-        ChatterLine("app_judge_b", "评教入口在学业里", months = 12..12),
-        ChatterLine("app_judge_c", "评教入口在学业里", months = 1..1),
-        ChatterLine("app_coupon_a", "加餐券别忘领", months = 1..2),
-        ChatterLine("app_coupon_b", "加餐券别忘领", months = 4..5),
-        ChatterLine("app_coupon_c", "加餐券别忘领", months = 9..10),
+        ChatterLine("app_judge", "评教入口在学业里", months = ints(6..7, 12..12, 1..1)),
+        ChatterLine("app_coupon", "加餐券别忘领", months = ints(1..2, 4..5, 9..10)),
         ChatterLine("app_widget", "课表能放到桌面"),
         ChatterLine("app_widget_card", "余额小组件放桌面"),
         ChatterLine("app_widget_notice", "通知能放桌面组件"),
@@ -220,8 +206,7 @@ object ChatterPool {
         ChatterLine("app_transcript", "成绩单能一键申请"),
         ChatterLine("app_leave", "请假在考勤页里"),
         ChatterLine("app_webvpn", "不在校园网就用WebVPN"),
-        ChatterLine("app_exampaper", "历年卷去学辅站找", months = 5..7),
-        ChatterLine("app_exampaper_b", "历年卷去学辅站找", months = 11..12),
+        ChatterLine("app_exampaper", "历年卷去学辅站找", months = ints(5..7, 11..12)),
         ChatterLine("app_fresh", "刚解放的教室最空"),
         // ── 闲聊：不推荐功能、不提醒事务，就是搭句话 ──
         //
@@ -240,18 +225,18 @@ object ChatterPool {
         ChatterLine("mood_hmm", "在想事情？"),
         ChatterLine("mood_water2", "水杯是不是空了"),
 
-        ChatterLine("chat_morning", "早，睡够了吗", hours = 6..9),
-        ChatterLine("chat_slow_am", "今早不用太拼", hours = 6..9),
-        ChatterLine("chat_facewash", "洗把脸清醒点", hours = 6..9),
-        ChatterLine("chat_sun", "今天太阳挺好的", hours = 8..16),
-        ChatterLine("chat_window", "往窗外看两秒", hours = 8..17),
-        ChatterLine("chat_afternoon", "下午最难熬", hours = 14..16),
-        ChatterLine("chat_doze", "困了就趴会儿", hours = 13..15),
-        ChatterLine("chat_sleep", "早点睡，真的", hours = 22..23),
-        ChatterLine("chat_still_up", "还醒着呢", hours = 0..3),
-        ChatterLine("chat_quiet_night", "这会儿宿舍最静", hours = 0..3),
-        ChatterLine("chat_dawn2", "天快亮了", hours = 4..6),
-        ChatterLine("chat_earlybird", "起这么早啊", hours = 5..7),
+        ChatterLine("chat_morning", "早，睡够了吗", hours = ints(6..9)),
+        ChatterLine("chat_slow_am", "今早不用太拼", hours = ints(6..9)),
+        ChatterLine("chat_facewash", "洗把脸清醒点", hours = ints(6..9)),
+        ChatterLine("chat_sun", "今天太阳挺好的", hours = ints(8..16)),
+        ChatterLine("chat_window", "往窗外看两秒", hours = ints(8..17)),
+        ChatterLine("chat_afternoon", "下午最难熬", hours = ints(14..16)),
+        ChatterLine("chat_doze", "困了就趴会儿", hours = ints(13..15)),
+        ChatterLine("chat_sleep", "早点睡，真的", hours = ints(22..23)),
+        ChatterLine("chat_still_up", "还醒着呢", hours = ints(0..3)),
+        ChatterLine("chat_quiet_night", "这会儿宿舍最静", hours = ints(0..3)),
+        ChatterLine("chat_dawn2", "天快亮了", hours = ints(4..6)),
+        ChatterLine("chat_earlybird", "起这么早啊", hours = ints(5..7)),
 
         ChatterLine("life_call", "多久没给家里打电话了"),
         ChatterLine("life_friend", "找个人说说话"),
@@ -259,11 +244,9 @@ object ChatterPool {
         ChatterLine("mind_small", "先做最小的那件"),
         ChatterLine("mind_tired", "累就是累，别嘴硬"),
 
-        ChatterLine("wx_hot", "热得人不想动", months = 6..8),
-        ChatterLine("wx_dry", "西安太干了", months = 10..12),
-        ChatterLine("wx_dry2", "西安太干了", months = 1..3),
-        ChatterLine("wx_nice", "这天气不出门可惜", months = 4..5),
-        ChatterLine("wx_nice2", "这天气不出门可惜", months = 9..10),
+        ChatterLine("wx_hot", "热得人不想动", months = ints(6..8)),
+        ChatterLine("wx_dry", "西安太干了", months = ints(10..12, 1..3)),
+        ChatterLine("wx_nice", "这天气不出门可惜", months = ints(4..5, 9..10)),
         // 随时 / 地点
         ChatterLine("any_eat", "精勤求学，先吃饭"),
         ChatterLine("any_drink", "饮水思源，先喝水"),
@@ -276,10 +259,9 @@ object ChatterPool {
         ChatterLine("any_jg48", "巨构里别迷路"),
         // ── 屁岱自己的小性格：它是个会眨眼的小机器人，有点贫，有点黏人 ──
         ChatterLine("me_poke", "被你戳醒了"),
-        ChatterLine("me_hungry", "我也想去吃梧桐", hours = 11..13),
-        ChatterLine("me_dinner", "我闻不到饭香，你替我吃", hours = 17..19),
-        ChatterLine("me_nosleep", "我不用睡觉，但你要", hours = 0..3),
-        ChatterLine("me_nosleep2", "我不用睡觉，但你要", hours = 22..23),
+        ChatterLine("me_hungry", "我也想去吃梧桐", hours = ints(11..13)),
+        ChatterLine("me_dinner", "我闻不到饭香，你替我吃", hours = ints(17..19)),
+        ChatterLine("me_nosleep", "我不用睡觉，但你要", hours = ints(22..23, 0..3)),
         ChatterLine("me_duty", "今天我值班"),
         ChatterLine("me_blink", "我在练习眨眼"),
         ChatterLine("me_daze", "被你发现我在发呆"),
@@ -291,38 +273,39 @@ object ChatterPool {
         ChatterLine("me_praise", "今天也想被你夸"),
         ChatterLine("me_either", "有事叫我，没事也行"),
         ChatterLine("me_obedient", "今天也是乖巧的一天"),
-        ChatterLine("me_exam_q", "今天被问了好多次考试", months = 6..7),
-        ChatterLine("me_exam_q2", "今天被问了好多次考试", months = 12..12),
-        ChatterLine("me_exam_q3", "今天被问了好多次考试", months = 1..1),
+        ChatterLine("me_exam_q", "今天被问了好多次考试", months = ints(6..7, 12..12, 1..1)),
         ChatterLine("me_rain", "下雨我就不出门了"),
         ChatterLine("me_shy", "别盯着我看，怪害羞的"),
         ChatterLine("me_tired", "我想放假"),
         // ── 逗一下：有点欠，但不刻薄 ──
-        ChatterLine("tease_fish", "摸鱼被我抓到了", hours = 9..17),
+        ChatterLine("tease_fish", "摸鱼被我抓到了", hours = ints(9..17)),
         ChatterLine("tease_delay", "你是不是在拖延"),
-        ChatterLine("tease_hw", "作业写完了吗，我不信", hours = 19..23),
+        ChatterLine("tease_hw", "作业写完了吗，我不信", hours = ints(19..23)),
         ChatterLine("tease_back", "又来找我玩啦"),
-        ChatterLine("tease_study", "看我干嘛，去学习", hours = 8..22),
+        ChatterLine("tease_study", "看我干嘛，去学习", hours = ints(8..22)),
         ChatterLine("tease_again", "今天第几次戳我了"),
-        ChatterLine("tease_bed", "躺床上说要学习的是你吧", hours = 21..23),
+        ChatterLine("tease_bed", "躺床上说要学习的是你吧", hours = ints(21..23)),
         ChatterLine("tease_ddl", "ddl 是第一生产力对吧"),
         // ── 抛个问题，勾人点开对话 ──
-        ChatterLine("ask_room", "猜猜今天空教室多吗", hours = 8..20),
+        ChatterLine("ask_room", "猜猜今天空教室多吗", hours = ints(8..20)),
         ChatterLine("ask_week", "想知道这周还剩几节课吗"),
         ChatterLine("ask_hard", "问我点难的试试"),
         ChatterLine("ask_trivia", "考考我交大冷知识"),
-        ChatterLine("ask_review", "要不要我帮你排复习", months = 5..7),
-        ChatterLine("ask_review2", "要不要我帮你排复习", months = 11..12),
+        ChatterLine("ask_review", "要不要我帮你排复习", months = ints(5..7, 11..12)),
         ChatterLine("ask_where", "让我猜猜你下节课在哪"),
     )
 
     init {
         val dup = lines.groupingBy { it.id }.eachCount().filter { it.value > 1 }
         require(dup.isEmpty()) { "闲话 id 重复: $dup" }
+        val dupText = lines.groupingBy { it.text }.eachCount().filter { it.value > 1 }
+        require(dupText.isEmpty()) { "闲话文案重复: $dupText" }
         val long = lines.filter { it.text.length > MAX_CHARS }
         require(long.isEmpty()) { "闲话超 $MAX_CHARS 字: ${long.map { it.id to it.text.length }}" }
-        val emptyMonth = lines.filter { it.months != null && it.months.isEmpty() }
-        require(emptyMonth.isEmpty()) { "月份区间为空: ${emptyMonth.map { it.id }}" }
+        val badHour = lines.filter { it.hours != null && (it.hours.isEmpty() || it.hours.any { h -> h !in 0..23 }) }
+        require(badHour.isEmpty()) { "小时集合非法: ${badHour.map { it.id }}" }
+        val badMonth = lines.filter { it.months != null && (it.months.isEmpty() || it.months.any { m -> m !in 1..12 }) }
+        require(badMonth.isEmpty()) { "月份集合非法: ${badMonth.map { it.id }}" }
     }
 
     /** 当前主题自己带的闲话，交给 [pick] 和平时的句子混着说。 */
@@ -728,6 +711,45 @@ object ChatterPool {
      */
     private const val PROMO_CHANCE = 0.15
 
+    /** 合并重复文案时被移除或改名的旧 id -> 现用 id，兼容升级前持久化在 `chatter_recent` 里的记录。 */
+    private val LEGACY_ID_ALIASES = mapOf(
+        "app_coupon_a" to "app_coupon",
+        "app_coupon_b" to "app_coupon",
+        "app_coupon_c" to "app_coupon",
+        "app_exampaper_b" to "app_exampaper",
+        "app_judge_a" to "app_judge",
+        "app_judge_b" to "app_judge",
+        "app_judge_c" to "app_judge",
+        "app_pay2" to "app_pay",
+        "ask_review2" to "ask_review",
+        "exam_qt_a" to "exam_qt",
+        "exam_qt_b" to "exam_qt",
+        "exam_qt_c" to "exam_qt",
+        "me_exam_q2" to "me_exam_q",
+        "me_exam_q3" to "me_exam_q",
+        "me_nosleep2" to "me_nosleep",
+        "pick_add_a" to "pick_add",
+        "pick_add_b" to "pick_add",
+        "pick_fight_a" to "pick_fight",
+        "pick_fight_b" to "pick_fight",
+        "pick_mid_a" to "pick_mid",
+        "pick_mid_b" to "pick_mid",
+        "pick_pe_a" to "pick_pe",
+        "pick_pe_b" to "pick_pe",
+        "pick_slip_a" to "pick_slip",
+        "pick_slip_b" to "pick_slip",
+        "term_new_a" to "term_new",
+        "term_new_b" to "term_new",
+        "win_main_a" to "win_main",
+        "win_main_b" to "win_main",
+        "win_snow_a" to "win_snow",
+        "win_snow_b" to "win_snow",
+        "win_two_a" to "win_two",
+        "win_two_b" to "win_two",
+        "wx_dry2" to "wx_dry",
+        "wx_nice2" to "wx_nice",
+    )
+
     fun pick(
         now: LocalDateTime,
         recentIds: List<String>,
@@ -739,7 +761,7 @@ object ChatterPool {
         /** 另外掺进来的句子，见 [themed]。由外面给：这里只管挑，不读设置。 */
         extra: List<ChatterLine> = emptyList(),
     ): ChatterLine? {
-        val recent = recentIds.toSet()
+        val recent = recentIds.map { LEGACY_ID_ALIASES[it] ?: it }.toSet()
         val pool = (eligible(now) + extra + situational(now, nextCourseName, minutesToClass, facts))
             .filter { promos || !it.id.startsWith(PROMO_PREFIX) }
         // 还没祝过的生日优先：不参加分组抽签，免得被宣传组或普通闲话抽走，当天只开一次就错过。

@@ -23,116 +23,26 @@ internal object Code128Codec {
     private const val CODE_FNC_4_A = 101
     private const val CODE_FNC_4_B = 100
 
-    /** zxing 的 `Code128Reader.CODE_PATTERNS`：每张图案是 6（停止符 7）个条/空的模块数。 */
-    private val CODE_PATTERNS = arrayOf(
-        intArrayOf(2, 1, 2, 2, 2, 2),
-        intArrayOf(2, 2, 2, 1, 2, 2),
-        intArrayOf(2, 2, 2, 2, 2, 1),
-        intArrayOf(1, 2, 1, 2, 2, 3),
-        intArrayOf(1, 2, 1, 3, 2, 2),
-        intArrayOf(1, 3, 1, 2, 2, 2),
-        intArrayOf(1, 2, 2, 2, 1, 3),
-        intArrayOf(1, 2, 2, 3, 1, 2),
-        intArrayOf(1, 3, 2, 2, 1, 2),
-        intArrayOf(2, 2, 1, 2, 1, 3),
-        intArrayOf(2, 2, 1, 3, 1, 2),
-        intArrayOf(2, 3, 1, 2, 1, 2),
-        intArrayOf(1, 1, 2, 2, 3, 2),
-        intArrayOf(1, 2, 2, 1, 3, 2),
-        intArrayOf(1, 2, 2, 2, 3, 1),
-        intArrayOf(1, 1, 3, 2, 2, 2),
-        intArrayOf(1, 2, 3, 1, 2, 2),
-        intArrayOf(1, 2, 3, 2, 2, 1),
-        intArrayOf(2, 2, 3, 2, 1, 1),
-        intArrayOf(2, 2, 1, 1, 3, 2),
-        intArrayOf(2, 2, 1, 2, 3, 1),
-        intArrayOf(2, 1, 3, 2, 1, 2),
-        intArrayOf(2, 2, 3, 1, 1, 2),
-        intArrayOf(3, 1, 2, 1, 3, 1),
-        intArrayOf(3, 1, 1, 2, 2, 2),
-        intArrayOf(3, 2, 1, 1, 2, 2),
-        intArrayOf(3, 2, 1, 2, 2, 1),
-        intArrayOf(3, 1, 2, 2, 1, 2),
-        intArrayOf(3, 2, 2, 1, 1, 2),
-        intArrayOf(3, 2, 2, 2, 1, 1),
-        intArrayOf(2, 1, 2, 1, 2, 3),
-        intArrayOf(2, 1, 2, 3, 2, 1),
-        intArrayOf(2, 3, 2, 1, 2, 1),
-        intArrayOf(1, 1, 1, 3, 2, 3),
-        intArrayOf(1, 3, 1, 1, 2, 3),
-        intArrayOf(1, 3, 1, 3, 2, 1),
-        intArrayOf(1, 1, 2, 3, 1, 3),
-        intArrayOf(1, 3, 2, 1, 1, 3),
-        intArrayOf(1, 3, 2, 3, 1, 1),
-        intArrayOf(2, 1, 1, 3, 1, 3),
-        intArrayOf(2, 3, 1, 1, 1, 3),
-        intArrayOf(2, 3, 1, 3, 1, 1),
-        intArrayOf(1, 1, 2, 1, 3, 3),
-        intArrayOf(1, 1, 2, 3, 3, 1),
-        intArrayOf(1, 3, 2, 1, 3, 1),
-        intArrayOf(1, 1, 3, 1, 2, 3),
-        intArrayOf(1, 1, 3, 3, 2, 1),
-        intArrayOf(1, 3, 3, 1, 2, 1),
-        intArrayOf(3, 1, 3, 1, 2, 1),
-        intArrayOf(2, 1, 1, 3, 3, 1),
-        intArrayOf(2, 3, 1, 1, 3, 1),
-        intArrayOf(2, 1, 3, 1, 1, 3),
-        intArrayOf(2, 1, 3, 3, 1, 1),
-        intArrayOf(2, 1, 3, 1, 3, 1),
-        intArrayOf(3, 1, 1, 1, 2, 3),
-        intArrayOf(3, 1, 1, 3, 2, 1),
-        intArrayOf(3, 3, 1, 1, 2, 1),
-        intArrayOf(3, 1, 2, 1, 1, 3),
-        intArrayOf(3, 1, 2, 3, 1, 1),
-        intArrayOf(3, 3, 2, 1, 1, 1),
-        intArrayOf(3, 1, 4, 1, 1, 1),
-        intArrayOf(2, 2, 1, 4, 1, 1),
-        intArrayOf(4, 3, 1, 1, 1, 1),
-        intArrayOf(1, 1, 1, 2, 2, 4),
-        intArrayOf(1, 1, 1, 4, 2, 2),
-        intArrayOf(1, 2, 1, 1, 2, 4),
-        intArrayOf(1, 2, 1, 4, 2, 1),
-        intArrayOf(1, 4, 1, 1, 2, 2),
-        intArrayOf(1, 4, 1, 2, 2, 1),
-        intArrayOf(1, 1, 2, 2, 1, 4),
-        intArrayOf(1, 1, 2, 4, 1, 2),
-        intArrayOf(1, 2, 2, 1, 1, 4),
-        intArrayOf(1, 2, 2, 4, 1, 1),
-        intArrayOf(1, 4, 2, 1, 1, 2),
-        intArrayOf(1, 4, 2, 2, 1, 1),
-        intArrayOf(2, 4, 1, 2, 1, 1),
-        intArrayOf(2, 2, 1, 1, 1, 4),
-        intArrayOf(4, 1, 3, 1, 1, 1),
-        intArrayOf(2, 4, 1, 1, 1, 2),
-        intArrayOf(1, 3, 4, 1, 1, 1),
-        intArrayOf(1, 1, 1, 2, 4, 2),
-        intArrayOf(1, 2, 1, 1, 4, 2),
-        intArrayOf(1, 2, 1, 2, 4, 1),
-        intArrayOf(1, 1, 4, 2, 1, 2),
-        intArrayOf(1, 2, 4, 1, 1, 2),
-        intArrayOf(1, 2, 4, 2, 1, 1),
-        intArrayOf(4, 1, 1, 2, 1, 2),
-        intArrayOf(4, 2, 1, 1, 1, 2),
-        intArrayOf(4, 2, 1, 2, 1, 1),
-        intArrayOf(2, 1, 2, 1, 4, 1),
-        intArrayOf(2, 1, 4, 1, 2, 1),
-        intArrayOf(4, 1, 2, 1, 2, 1),
-        intArrayOf(1, 1, 1, 1, 4, 3),
-        intArrayOf(1, 1, 1, 3, 4, 1),
-        intArrayOf(1, 3, 1, 1, 4, 1),
-        intArrayOf(1, 1, 4, 1, 1, 3),
-        intArrayOf(1, 1, 4, 3, 1, 1),
-        intArrayOf(4, 1, 1, 1, 1, 3),
-        intArrayOf(4, 1, 1, 3, 1, 1),
-        intArrayOf(1, 1, 3, 1, 4, 1),
-        intArrayOf(1, 1, 4, 1, 3, 1),
-        intArrayOf(3, 1, 1, 1, 4, 1),
-        intArrayOf(4, 1, 1, 1, 3, 1),
-        intArrayOf(2, 1, 1, 4, 1, 2),
-        intArrayOf(2, 1, 1, 2, 1, 4),
-        intArrayOf(2, 1, 1, 2, 3, 2),
-        intArrayOf(2, 3, 3, 1, 1, 1, 2),
-    )
+    /** zxing 的 `Code128Reader.CODE_PATTERNS`：106 组 × 6 位 + 停止符 7 位，每位是条/空的模块数（'1'..'4'）。 */
+    private val CODE_PATTERNS: Array<IntArray> = run {
+        val packed =
+            "212222222122222221121223121322131222122213122312132212221213" +
+                "221312231212112232122132122231113222123122123221223211221132" +
+                "221231213212223112312131311222321122321221312212322112322211" +
+                "212123212321232121111323131123131321112313132113132311211313" +
+                "231113231311112133112331132131113123113321133121313121211331" +
+                "231131213113213311213131311123311321331121312113312311332111" +
+                "314111221411431111111224111422121124121421141122141221112214" +
+                "112412122114122411142112142211241211221114413111241112134111" +
+                "111242121142121241114212124112124211411212421112421211212141" +
+                "214121412121111143111341131141114113114311411113411311113141" +
+                "1141313111414111312114122112142112322331112"
+        Array(CODE_STOP + 1) { i ->
+            val offset = i * 6
+            val len = if (i < CODE_STOP) 6 else 7
+            IntArray(len) { j -> packed[offset + j] - '0' }
+        }
+    }
 
     /** 把一段文本编成 Code128 的条纹阵列（宽度 = 模块数，高度 1；静默区已经含在里面）。 */
     fun encode(text: String): CodeMatrix? = runCatching { render(encodeModules(text)) }.getOrNull()

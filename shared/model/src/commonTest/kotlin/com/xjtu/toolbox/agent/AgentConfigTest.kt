@@ -52,19 +52,19 @@ class AgentConfigTest {
 
     @Test
     fun `语音只看自己的开关，不跟联网搜索走`() {
-        val deepseek = AgentConfig(apiKey = "sk-chat", searchEngine = AgentConfig.SEARCH_OFF)
-        assertEquals("sk-chat", deepseek.voiceKey)
+        val deepseek = AgentConfig(apiKey = "test-chat-key", searchEngine = AgentConfig.SEARCH_OFF)
+        assertEquals("test-chat-key", deepseek.voiceKey)
         assertEquals("", deepseek.webSearchKey)
         assertEquals("", deepseek.copy(voiceInputEnabled = false).voiceKey)
-        val other = AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiKey = "sk-openai", searchApiKey = " sk-ds ")
-        assertEquals("sk-ds", other.voiceKey)
+        val other = AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiKey = "test-openai-key", searchApiKey = " test-ds-key ")
+        assertEquals("test-ds-key", other.voiceKey)
     }
 
     @Test
     fun `配了密钥才算配置完成`() {
         assertFalse(AgentConfig().isConfigured)
         assertFalse(AgentConfig(apiKey = "   ").isConfigured)
-        assertTrue(AgentConfig(apiKey = "sk-假的-测试值").isConfigured)
+        assertTrue(AgentConfig(apiKey = "test-假的-测试值").isConfigured)
     }
 
     @Test
@@ -98,13 +98,13 @@ class AgentConfigTest {
 
     @Test
     fun `搜索 Key：聊天走 DeepSeek 时复用聊天 Key，否则用单独那一格，关掉搜索就为空`() {
-        assertEquals("sk-chat", AgentConfig(apiKey = "sk-chat", searchApiKey = "sk-search").webSearchKey)
+        assertEquals("test-chat-key", AgentConfig(apiKey = "test-chat-key", searchApiKey = "test-search-key").webSearchKey)
         assertEquals(
-            "sk-search",
-            AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiKey = "sk-chat", searchApiKey = " sk-search ").webSearchKey,
+            "test-search-key",
+            AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiKey = "test-chat-key", searchApiKey = " test-search-key ").webSearchKey,
         )
-        assertEquals("", AgentConfig(provider = AgentConfig.PROVIDER_CUSTOM, apiKey = "sk-chat").webSearchKey)
-        assertEquals("", AgentConfig(apiKey = "sk-chat", searchEngine = AgentConfig.SEARCH_OFF).webSearchKey)
+        assertEquals("", AgentConfig(provider = AgentConfig.PROVIDER_CUSTOM, apiKey = "test-chat-key").webSearchKey)
+        assertEquals("", AgentConfig(apiKey = "test-chat-key", searchEngine = AgentConfig.SEARCH_OFF).webSearchKey)
         assertEquals(AgentConfig.SEARCH_OFF, normalizeSearchEngine(" OFF "))
         assertEquals(AgentConfig.SEARCH_DEEPSEEK, normalizeSearchEngine("wiki"))
         assertEquals(AgentConfig.SEARCH_DEEPSEEK, normalizeSearchEngine(null))
@@ -114,7 +114,7 @@ class AgentConfigTest {
     @Test
     fun `keyConfigured：key 不在手上也算配好了，默认 false 时一字不变`() {
         // 本端有 key：这一格从来用不上（`AgentConfigStore.save` 也不会写它）
-        val onDevice = AgentConfig(apiKey = "sk-假的-测试值")
+        val onDevice = AgentConfig(apiKey = "test-假的-测试值")
         assertEquals(false, onDevice.keyConfigured)
         assertTrue(onDevice.isConfigured)
 

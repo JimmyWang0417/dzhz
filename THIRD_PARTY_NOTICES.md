@@ -231,7 +231,10 @@ THE SOFTWARE.
    `isKingFaceToFace`、`isInCheck`、`isLegalMove`、`hasAnyLegalMove`、
    `isStalemate`、`isCheckmate`。其中 `isLegalMove` 顺带补上了上游漏掉的
    「挪开挡子导致将帅照面」这一类送将走法。新增方法均有中文注释。
-4. 其余逻辑一律未改动。
+4. **`Zobrist.kt` 替换哈希表**：去掉上游从开局库搬来的大表以及未用到的坐标映射和
+   `getMoveFromVmove` 辅助方法，改为按固定种子 `Random(0x584A5455_5A4F4252L)`
+   生成的 PRNG 表（与仓库里五子棋、围棋的做法一致）。
+5. 其余逻辑一律未改动。
 
 ### 许可证全文
 

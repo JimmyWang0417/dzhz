@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.platform
 
+import com.xjtu.toolbox.platform.qr.QrVersion
+
 /** 二维码的格子（`-1` = 还没填、`0` = 白、`1` = 黑）。 */
 internal class QrByteMatrix(val width: Int, val height: Int) {
     private val cells = Array(height) { IntArray(width) { EMPTY } }
@@ -45,50 +47,6 @@ internal object QrLayout {
         intArrayOf(1, 0, 1, 0, 1),
         intArrayOf(1, 0, 0, 0, 1),
         intArrayOf(1, 1, 1, 1, 1),
-    )
-
-    /** 校正图案中心坐标表（按版本），zxing 的 `POSITION_ADJUSTMENT_PATTERN_COORDINATE_TABLE`（JISX0510:2004 附录 E 表 1）。 */
-    private val POSITION_ADJUSTMENT_PATTERN_COORDINATE_TABLE = arrayOf(
-        intArrayOf(-1, -1, -1, -1, -1, -1, -1),
-        intArrayOf(6, 18, -1, -1, -1, -1, -1),
-        intArrayOf(6, 22, -1, -1, -1, -1, -1),
-        intArrayOf(6, 26, -1, -1, -1, -1, -1),
-        intArrayOf(6, 30, -1, -1, -1, -1, -1),
-        intArrayOf(6, 34, -1, -1, -1, -1, -1),
-        intArrayOf(6, 22, 38, -1, -1, -1, -1),
-        intArrayOf(6, 24, 42, -1, -1, -1, -1),
-        intArrayOf(6, 26, 46, -1, -1, -1, -1),
-        intArrayOf(6, 28, 50, -1, -1, -1, -1),
-        intArrayOf(6, 30, 54, -1, -1, -1, -1),
-        intArrayOf(6, 32, 58, -1, -1, -1, -1),
-        intArrayOf(6, 34, 62, -1, -1, -1, -1),
-        intArrayOf(6, 26, 46, 66, -1, -1, -1),
-        intArrayOf(6, 26, 48, 70, -1, -1, -1),
-        intArrayOf(6, 26, 50, 74, -1, -1, -1),
-        intArrayOf(6, 30, 54, 78, -1, -1, -1),
-        intArrayOf(6, 30, 56, 82, -1, -1, -1),
-        intArrayOf(6, 30, 58, 86, -1, -1, -1),
-        intArrayOf(6, 34, 62, 90, -1, -1, -1),
-        intArrayOf(6, 28, 50, 72, 94, -1, -1),
-        intArrayOf(6, 26, 50, 74, 98, -1, -1),
-        intArrayOf(6, 30, 54, 78, 102, -1, -1),
-        intArrayOf(6, 28, 54, 80, 106, -1, -1),
-        intArrayOf(6, 32, 58, 84, 110, -1, -1),
-        intArrayOf(6, 30, 58, 86, 114, -1, -1),
-        intArrayOf(6, 34, 62, 90, 118, -1, -1),
-        intArrayOf(6, 26, 50, 74, 98, 122, -1),
-        intArrayOf(6, 30, 54, 78, 102, 126, -1),
-        intArrayOf(6, 26, 52, 78, 104, 130, -1),
-        intArrayOf(6, 30, 56, 82, 108, 134, -1),
-        intArrayOf(6, 34, 60, 86, 112, 138, -1),
-        intArrayOf(6, 30, 58, 86, 114, 142, -1),
-        intArrayOf(6, 34, 62, 90, 118, 146, -1),
-        intArrayOf(6, 30, 54, 78, 102, 126, 150),
-        intArrayOf(6, 24, 50, 76, 102, 128, 154),
-        intArrayOf(6, 28, 54, 80, 106, 132, 158),
-        intArrayOf(6, 32, 58, 84, 110, 136, 162),
-        intArrayOf(6, 26, 54, 82, 110, 138, 166),
-        intArrayOf(6, 30, 58, 86, 114, 142, 170),
     )
 
     /** 格式信息在左上角那 15 格的坐标（x, y），zxing 的 `TYPE_INFO_COORDINATES`。 */
@@ -180,13 +138,12 @@ internal object QrLayout {
 
     private fun maybeEmbedPositionAdjustmentPatterns(version: QrVersion, matrix: QrByteMatrix) {
         if (version.versionNumber < 2) return
-        val coordinates = POSITION_ADJUSTMENT_PATTERN_COORDINATE_TABLE[version.versionNumber - 1]
+        val coordinates = version.alignmentPatternCenters
         for (y in coordinates) {
-            if (y < 0) continue
             for (x in coordinates) {
                 // 坐标指的是图案**中心**，所以左上角要减 2；已经被写过的格子跳过
                 // （三个定位图案的角上与它们重叠的校正图案不画）。
-                if (x >= 0 && matrix.get(x, y) == QrByteMatrix.EMPTY) {
+                if (matrix.get(x, y) == QrByteMatrix.EMPTY) {
                     embedPositionAdjustmentPattern(x - 2, y - 2, matrix)
                 }
             }

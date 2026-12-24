@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.platform
 
+import com.xjtu.toolbox.platform.qr.QrErrorCorrectionLevel
+import com.xjtu.toolbox.platform.qr.QrVersion
+
 /** 二维码的编码器（纯 Kotlin，三端同一份）—— 与 Android / jvm 那两份 zxing actual 编出逐模块相同的矩阵。 */
 internal object QrCodec {
 
@@ -43,17 +46,17 @@ internal object QrCodec {
         appendLengthInfo(numLetters, version, mode, headerAndDataBits)
         headerAndDataBits.appendBuffer(dataBits)
 
-        val numDataBytes = version.numDataCodewords
+        val numDataBytes = version.numDataCodewords(QrErrorCorrectionLevel.L)
         terminateBits(numDataBytes, headerAndDataBits)
 
         val finalBits = interleaveWithEcBytes(
             headerAndDataBits,
             version.totalCodewords,
             numDataBytes,
-            version.numBlocks,
+            version.ecBlocksForLevel(QrErrorCorrectionLevel.L).numBlocks,
         )
 
-        val matrix = QrByteMatrix(version.dimension, version.dimension)
+        val matrix = QrByteMatrix(version.dimensionForVersion, version.dimensionForVersion)
         val maskPattern = chooseMaskPattern(finalBits, version, matrix)
         QrLayout.buildMatrix(finalBits, version, maskPattern, matrix)
         return matrix.toCodeMatrix()
@@ -110,7 +113,7 @@ internal object QrCodec {
         // 长度字段占几位**取决于版本**，而版本又取决于总位数 ⇒ 先按「假定第 1 版」猜一次，
         // 再用猜出来的版本算一次（zxing 的注释自己写着「不敢保证 100% 对」，但那是同一条路）。
         val provisionalBitsNeeded =
-            calculateBitsNeeded(mode, headerBits, dataBits, QR_VERSIONS[0])
+            calculateBitsNeeded(mode, headerBits, dataBits, QrVersion.all[0])
         val provisionalVersion = chooseVersion(provisionalBitsNeeded)
         val bitsNeeded = calculateBitsNeeded(mode, headerBits, dataBits, provisionalVersion)
         return chooseVersion(bitsNeeded)
@@ -124,13 +127,13 @@ internal object QrCodec {
     ): Int = headerBits.size + mode.characterCountBits(version) + dataBits.size
 
     private fun chooseVersion(numInputBits: Int): QrVersion =
-        QR_VERSIONS.firstOrNull { willFit(numInputBits, it) }
+        QrVersion.all.firstOrNull { willFit(numInputBits, it) }
             ?: throw IllegalArgumentException("数据装不进 40 版二维码（$numInputBits 位）")
 
     /** zxing 的 `Encoder.willFit`。 */
     private fun willFit(numInputBits: Int, version: QrVersion): Boolean {
         val totalInputBytes = (numInputBits + 7) / 8
-        return version.numDataCodewords >= totalInputBytes
+        return version.numDataCodewords(QrErrorCorrectionLevel.L) >= totalInputBytes
     }
 
     // ── 数据段 ──────────────────────────────────────────────
