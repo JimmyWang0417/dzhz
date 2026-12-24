@@ -1165,10 +1165,10 @@ private fun PostWidgetView(
 @Composable
 private fun PostDraft(title: String, body: String, editing: Boolean, onTitle: (String) -> Unit, onBody: (String) -> Unit) {
     if (editing) {
-        top.yukonga.miuix.kmp.basic.TextField(value = title, onValueChange = onTitle, label = "标题",
+        com.xjtu.toolbox.ui.components.TextField(value = title, onValueChange = onTitle, label = "标题",
             singleLine = true, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
-        top.yukonga.miuix.kmp.basic.TextField(value = body, onValueChange = onBody, label = "正文（Markdown）",
+        com.xjtu.toolbox.ui.components.TextField(value = body, onValueChange = onBody, label = "正文（Markdown）",
             modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp))
     } else {
         Column(
