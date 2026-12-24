@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +72,8 @@ import com.xjtu.toolbox.ui.components.FullPageState
 import com.xjtu.toolbox.ui.components.SkeletonList
 import com.xjtu.toolbox.ui.components.appTonalButtonColors
 import com.xjtu.toolbox.ui.components.enterOnce
+import com.xjtu.toolbox.R
+import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.util.searchRanked
@@ -79,6 +82,7 @@ import com.xjtu.toolbox.util.withXianAreaCode
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -88,6 +92,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private const val ALL = "全部"
+
+/** 移动交大（superapp）首页：顶栏齿轮直开这一页，宫格里没有的入口在移动交大里自己找。 */
+private const val SUPERAPP_HOME_URL = "https://superapp.xjtu.edu.cn"
 
 /**
  * 官方服务：学校官方服务入口的宫格页。点服务在内置浏览器里打开，**带着 App 的统一认证
@@ -180,6 +187,19 @@ fun OfficialServicesScreen(
         title = "官方服务",
         onBack = onBack,
         scrollBehavior = scrollBehavior,
+        actions = {
+            // 齿轮：直接进移动交大（superapp）。走 openUrl 才会先等统一认证补新、再由内置浏览器
+            // 注入 TGC，登录态有效时免密进移动交大；宫格之外的入口（专区、临时活动）在这里自己找。
+            CouiToolbarActionButton(onClick = { openUrl(SUPERAPP_HOME_URL) }) {
+                // 交大齿轮（18 齿，res/drawable/ic_superapp_gear.xml）：校徽主体就是齿轮环绕铁砧铁锤链条与书籍，
+                // 顶栏这一颗只取齿轮圈，比通用 Material 齿轮更有「学校」味。用 Icon 才会跟主题变色，矢量里的白色只是占位
+                Icon(
+                    painter = painterResource(R.drawable.ic_superapp_gear),
+                    contentDescription = "在浏览器打开移动交大",
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        },
     ) { page ->
         val glassTop = page.top
         // 两个 Overlay 都放在这一层 Box 里
