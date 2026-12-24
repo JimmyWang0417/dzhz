@@ -242,7 +242,7 @@ fun DiscussionsScreen(
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 )
                             }
-                            if (posts.isEmpty() && state.nextCursor == null && !state.loading && !state.loadError) {
+                            if (posts.isEmpty() && state.nextCursor == null && state.loaded && !state.loadError) {
                                 item(key = "no-unpinned-posts") {
                                     Text(
                                         "暂无其他帖子",
@@ -254,7 +254,7 @@ fun DiscussionsScreen(
                             }
                         }
                         when {
-                            state.items.isEmpty() && state.loading -> item(key = "loading") {
+                            state.items.isEmpty() && state.loading && !state.loaded -> item(key = "loading") {
                                 LoadingState("正在加载帖子…", feedWidth.fillMaxWidth().padding(vertical = 48.dp))
                             }
                             state.items.isEmpty() && state.loadError -> item(key = "error") {

@@ -253,7 +253,8 @@ fun ZyxfBrowseScreen(
                 val current = pageId == stack.lastOrNull()?.id
                 val entries = if (current) entries else vm.listingOf(pageId).orEmpty()
                 val searching = current && searching
-                val loading = current && vm.loading
+                // 拉到过的目录再进来是后台刷新：空目录照样显示「是空的」，不先闪一下加载
+                val loading = current && vm.loading && (searching || vm.listingOf(pageId) == null)
                 val error = if (current) vm.error else null
                 val saved = remember { folderScroll[pageId] }
                 val listState = rememberLazyListState(saved?.first ?: 0, saved?.second ?: 0)

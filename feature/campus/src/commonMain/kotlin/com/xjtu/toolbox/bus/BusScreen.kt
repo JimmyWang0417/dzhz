@@ -141,7 +141,7 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
                     ) { BusFilters(vm, today, shown.size, narrowSearch = true) }
                 }
                 AppPullToRefresh(
-                    isRefreshing = vm.isLoading && vm.runs.isNotEmpty(),
+                    isRefreshing = vm.isLoading && vm.runs != null,
                     onRefresh = vm::load,
                     scrollBehavior = scrollBehavior,
                     topPadding = page.top,
@@ -161,10 +161,10 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
                             }
                         }
                         when {
-                            vm.isLoading && vm.runs.isEmpty() -> fullLineItem(key = "loading") {
+                            vm.runs == null && vm.error == null -> fullLineItem(key = "loading") {
                                 SkeletonList(Modifier.fillMaxWidth().height(480.dp), rows = 6, rowHeight = 72.dp)
                             }
-                            vm.error != null && vm.runs.isEmpty() -> fullLineItem(key = "error") {
+                            vm.error != null && vm.runs.isNullOrEmpty() -> fullLineItem(key = "error") {
                                 ErrorState(
                                     message = FriendlyError.of(vm.error!!, "加载校车"),
                                     onRetry = vm::load,
@@ -173,8 +173,8 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
                             }
                             shown.isEmpty() -> fullLineItem(key = "empty") {
                                 EmptyState(
-                                    title = if (vm.runs.isEmpty()) "这天没有校车" else "没有匹配的班次",
-                                    subtitle = if (vm.runs.isEmpty()) "换一天看看" else "换个站点或线路试试",
+                                    title = if (vm.runs.isNullOrEmpty()) "这天没有校车" else "没有匹配的班次",
+                                    subtitle = if (vm.runs.isNullOrEmpty()) "换一天看看" else "换个站点或线路试试",
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
                                 )
                             }

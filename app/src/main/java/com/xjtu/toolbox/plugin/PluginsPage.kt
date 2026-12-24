@@ -934,7 +934,8 @@ private fun MarketTab(
                 }
             }
 
-            if (entries.isEmpty() && loading) {
+            // 目录还没拉到过（第一帧、出错后重试）才画加载；拉到了是空的就直说
+            if (!demo && index == null && (loading || loadError == null)) {
                 item(key = "loading") { LoadingState(message = "正在加载插件目录…", modifier = Modifier.animateItem()) }
             } else if (shown.isEmpty()) {
                 item(key = "empty") {

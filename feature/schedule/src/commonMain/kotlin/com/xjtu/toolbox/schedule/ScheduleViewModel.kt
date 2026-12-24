@@ -91,6 +91,8 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     var textbooksBackgroundError by mutableStateOf<String?>(null); private set
     private var examsRefreshing = false
     var isLoading by mutableStateOf(true); private set
+    /** 所选学期的课表已经上过屏，空课表也算。只看 [courses] 空不空的话，没课的学期每次重新加载都会闪一下骨架屏。 */
+    private var scheduleShown = false
     /** 正在读取所选学期。 */
     var isSwitching by mutableStateOf(false); private set
     /** 缓存已显示，后台刷新中。 */
@@ -358,6 +360,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     /** 换账号：上一个账号的数据、教材、学期与周次一律清掉，免得新账号看到别人的。 */
     private fun resetForAccountSwitch(account: String) {
         cache = host.cache(account.ifEmpty { null })
+        scheduleShown = false
         courses = emptyList()
         exams = emptyList()
         customCourses = emptyList()
@@ -603,6 +606,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     private fun selectTerm(newTermCode: String) {
         if (selectedTermCode == newTermCode) return
         selectedTermCode = newTermCode
+        scheduleShown = false
         courses = emptyList()
         customCourses = emptyList()
         exams = emptyList()
@@ -627,6 +631,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             selectTerm(term)
             checkSessionGuard()
             courses = cachedCourses.orEmpty()
+            if (cachedCourses != null) scheduleShown = true
             exams = cachedExams.orEmpty()
             termWeeks = weeks
             startOfTerm = start
@@ -654,7 +659,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     fun loadInitialData() {
         loadJob?.cancel()
         errorMessage = null
-        if (courses.isEmpty()) isLoading = true
+        if (!scheduleShown) isLoading = true
         isRefreshingFromNetwork = false
         showingStaleData = false
         val gen = ++loadGen
@@ -775,6 +780,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             val optimized = ScheduleCache.filterByHolidays(freshCourses, startDate, holidays)
             val contentChanged = cachedOptimized == null || cachedOptimized != optimized
             if (courses.isEmpty() || contentChanged) courses = optimized
+            scheduleShown = true
             showingStaleData = false
             isLoading = false
             isRefreshingFromNetwork = false
@@ -963,6 +969,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                             withContext(Dispatchers.Main.immediate) {
                                 if (current() && gen == loadGen && selectedTermCode == termCode) {
                                     courses = optimized
+                                    scheduleShown = true
                                     showingStaleData = false
                                     host.onScheduleSynced()
                                 }
@@ -1204,7 +1211,10 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 if (freshExams != null) ScheduleCache.writeExams(cache, term, freshExams)
                 withContext(Dispatchers.Main.immediate) {
                     checkSessionGuard()
-                    if (optimized != null) courses = optimized
+                    if (optimized != null) {
+                        courses = optimized
+                        scheduleShown = true
+                    }
                     if (freshCourses == null) {
                         showingStaleData = true
                         send(ScheduleEvent.Message("网络异常，显示缓存数据"))

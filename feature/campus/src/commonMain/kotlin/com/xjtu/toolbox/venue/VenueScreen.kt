@@ -117,7 +117,7 @@ fun VenueScreen(
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
             if (selectedTab == 1) {
                 filter("页面", "我的订单")
-                section("订单", vm.orders, max = 20) {
+                section("订单", vm.orders.orEmpty(), max = 20) {
                     val first = it.details.firstOrNull()
                     "${it.venueName.ifBlank { "场馆订单" }}｜${first?.date.orEmpty()} ${first?.timeSlot.orEmpty()}｜${it.statusText}｜${it.price} 元"
                 }

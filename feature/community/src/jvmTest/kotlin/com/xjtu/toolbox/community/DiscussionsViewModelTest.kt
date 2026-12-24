@@ -37,6 +37,25 @@ class DiscussionsViewModelTest {
     }
 
     @Test
+    fun refreshingAnEmptyListStaysLoadedButRefilteringDoesNot() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val viewModel = DiscussionsViewModel("fixture", "community", RenamingCategoryRepository())
+        try {
+            assertFalse(viewModel.state.value.loaded)
+            runCurrent()
+            assertTrue(viewModel.state.value.loaded)
+            viewModel.load()
+            assertTrue(viewModel.state.value.loading && viewModel.state.value.loaded, "下拉刷新时空列表不退回加载画面")
+            runCurrent()
+            viewModel.selectState(DiscussionStateFilter.CLOSED)
+            assertFalse(viewModel.state.value.loaded, "换了筛选就是新的一份")
+        } finally {
+            viewModel.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun categoryRenameRestartsAuthorSearchWithoutReusingItsCursor() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val repository = RenamingCategoryRepository()

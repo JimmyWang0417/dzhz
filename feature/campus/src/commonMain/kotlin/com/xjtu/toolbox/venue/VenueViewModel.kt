@@ -64,7 +64,8 @@ internal class VenueViewModel(
     // 每次加载 / 关闭验证码都递增，丢弃旧协程的结果，免得换图后旧请求的结果顶掉新图
     private var captchaToken = 0
 
-    var orders by mutableStateOf<List<OrderInfo>>(emptyList()); private set
+    /** null = 还没拉到过；空列表 = 拉到了，确实没订过。 */
+    var orders by mutableStateOf<List<OrderInfo>?>(null); private set
     var ordersLoading by mutableStateOf(false); private set
     var ordersLoadingMore by mutableStateOf(false); private set
     var ordersError by mutableStateOf<String?>(null); private set
@@ -317,7 +318,7 @@ internal class VenueViewModel(
         viewModelScope.launch {
             try {
                 val result = source.orders(page = page, pageSize = 20)
-                orders = if (reset) result.orders else (orders + result.orders).distinctBy { it.orderId }
+                orders = if (reset) result.orders else (orders.orEmpty() + result.orders).distinctBy { it.orderId }
                 nextOrderPage = result.page + 1
                 ordersHasMore = result.hasMore
             } catch (e: CancellationException) {
@@ -337,7 +338,7 @@ internal class VenueViewModel(
     private var ordersStale = false
 
     fun loadOrdersOnce() {
-        if (orders.isEmpty() && !ordersLoading) loadOrders(reset = true)
+        if (orders == null && !ordersLoading) loadOrders(reset = true)
     }
 
     fun cancelOrder(order: OrderInfo) {

@@ -72,7 +72,7 @@ internal fun CourseListPage(
     val authExpiry = LocalAuthExpiry.current
     val lmsRoute = LocalLmsRoute.current
     val courses = cache.courses
-    var isLoading by remember { mutableStateOf(cache.courses.isEmpty()) }
+    var isLoading by remember { mutableStateOf(!cache.coursesSynced) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     // null = 还没选过：有本学期的课就看本学期，否则看全部
     var selectedSemester by remember { mutableStateOf(cache.selectedSemester) }
