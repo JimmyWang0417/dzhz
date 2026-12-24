@@ -23,8 +23,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.xjtu.toolbox.account.*
+import com.xjtu.toolbox.archive.ArchiveRowFamilies
 import com.xjtu.toolbox.archive.buildPhoneSettingsArchiveZip
+import com.xjtu.toolbox.archive.phoneArchiveImportLedger
+import com.xjtu.toolbox.archive.phoneArchiveImportTarget
+import com.xjtu.toolbox.archive.pickPhoneArchiveEntries
 import com.xjtu.toolbox.agent.*
+import com.xjtu.toolbox.error.AccountSwitchedFailure
+import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.attendance.attendance
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.browser.BrowserDestination
@@ -286,84 +292,6 @@ private fun bindPhoneAccount(
         val campusCard = remember(accounts, epoch, active?.accountId) { PhoneCard(accounts, epoch, active?.accountId) }
         val noticeSource = remember(schedule) { com.xjtu.toolbox.notification.KtorNoticeSource(campusPublicClient) }
         val foreground = com.xjtu.toolbox.agent.rememberForegroundSession(lifecycle)
-        DisposableEffect(agent, schedule, library, homeAccount?.accountId, profileData, accountType, campusCard, lms, foreground) {
-            if (homeAccount != null && agent.isCurrentAccount()) {
-                val appSettings = com.xjtu.toolbox.agent.AgentAppSettings(
-                    settings, accountType, refreshAppearance,
-                    networkChanged = { scope.action { accounts.applyNetworkMode() } },
-                )
-                agent.academicQueries = com.xjtu.toolbox.agent.AcademicQueries(
-                    modules = com.xjtu.toolbox.agent.mobileAgentModules(
-                        schedule.publicFeeds.bus,
-                        accounts.degree(epoch, teaching, schedule.screenCache, interactive = false),
-                        homeAccount.accountId, agent::isCurrentAccount,
-                    ),
-                    advisor = { com.xjtu.toolbox.agent.advisorContactText(profileData?.value) },
-                    publicProfile = { if (agent.isCurrentAccount()) profileData?.value else null },
-                    cachedStudentInfo = {
-                        accounts.withIdentityLock {
-                            val owner = homeAccount.accountId
-                            if (!agent.isCurrentAccount() || !accounts.ownsSession(epoch, owner)) {
-                                throw com.xjtu.toolbox.auth.StaleSessionOperation()
-                            }
-                            if (owner.isBlank() || owner == com.xjtu.toolbox.account.DEMO_ACCOUNT_ID) null
-                            else com.xjtu.toolbox.profile.StudentInfoCache.cachedPublic(
-                                KeyValueScheduleCacheStore(com.xjtu.toolbox.profile.StudentInfoCache.publicStore(owner))
-                            )
-                        }
-                    },
-                    todoAccount = homeAccount.accountId,
-                    settings = { args ->
-                        accounts.withIdentityLock {
-                            if (!agent.isCurrentAccount()) throw com.xjtu.toolbox.auth.StaleSessionOperation()
-                            appSettings.query(args)
-                        }
-                    },
-                    calendarSharing = PhoneCalendar.supportsAgentCalendar,
-                    schedule = { name, args -> schedule.agentScheduleQuery(name, args, foreground) },
-                    grades = { term -> readAgentGrades(accounts, epoch, term) },
-                    calendar = { args ->
-                        kotlinx.coroutines.withContext(Dispatchers.IO) {
-                            com.xjtu.toolbox.agent.CalendarAgentQueries(schedule.screenCache, schedule.publicFeeds.calendar).query(args)
-                        }
-                    },
-                    textbooks = schedule::agentTextbooksQuery,
-                    notices = com.xjtu.toolbox.agent.AgentNoticeQueries(
-                        schedule.screenCache,
-                        { com.xjtu.toolbox.agent.AgentNoticeQueries.profileSources(accountType, profileData?.value) },
-                        { sites, deadline -> noticeSource.mergedWithin(sites, 1, deadline) },
-                        noticeSource::search,
-                    )::query,
-                    liveRoomStatus = com.xjtu.toolbox.emptyroom.RoomSource.LIVE in schedule.roomTools.availableSources,
-                    rooms = { args -> com.xjtu.toolbox.agent.RoomAgentQueries.query(
-                        schedule.roomTools, args, profileCampus = profileData?.value?.campusName,
-                    ) },
-                    yellowPage = { query, category, limit -> com.xjtu.toolbox.agent.yellowPageAgentQuery(
-                        schedule.publicFeeds.yellowPage, query, category, limit,
-                    ) },
-                    schoolCourses = { args -> readAgentSchoolCourses(accounts, epoch, homeAccount.accountId, args) },
-                    attendance = { limit -> readAgentAttendance(accounts, epoch, homeAccount.accountId, schedule.screenCache, limit) },
-                    fitness = { year -> readAgentFitnessScore(accounts, epoch, homeAccount.accountId, year) },
-                    coupons = { status -> readAgentCoupons(accounts, epoch, homeAccount.accountId, schedule.screenCache, status) },
-                    library = library::agentAvailability,
-                    card = { days, detail -> com.xjtu.toolbox.agent.CardAgentQuery.query(
-                        campusCard.homeSource(), schedule.screenCache, days, detail, agent::isCurrentAccount,
-                    ) },
-                    activity = { args -> readAgentActivities(accounts, epoch, homeAccount.accountId, args) },
-                    materials = ::readAgentZyxf,
-                    faculty = ::readAgentFaculty,
-                    lms = com.xjtu.toolbox.agent.LmsAgentQueries(
-                        lms, schedule.screenCache,
-                        storedDues = { com.xjtu.toolbox.lms.LmsDeadlineCache.load(homeAccount.accountId) },
-                    )::query,
-                    welcome = { now ->
-                        cachedWelcomeFacts(now, agent.accountId, schedule.screenCache, schedule.customCourses,
-                            schedule.holidays, agent::isCurrentAccount)
-                    },
-                )
-            }
-            onDispose { agent.academicQueries = null }
-        }
         LaunchedEffect(schedule) {
             combine(schedule.cacheRevision, com.xjtu.toolbox.schedule.KeyValueCustomCourseStore.revisions) { a, b -> a to b }
                 .collect { if (it.first != 0L || it.second != 0L) Host.post("updateForms", "schedule") }
@@ -513,6 +441,129 @@ private fun bindPhoneAccount(
         val foregroundLms = remember(studyHost, epoch, replayDownloads) {
             val files = active?.accountId?.let { HarmonyLmsFiles(accounts, epoch, it, studyHost.files) }
             lmsSource(interactive = true, files, replayDownloads)
+        }
+        DisposableEffect(agent, schedule, library, homeAccount?.accountId, profileData, accountType, campusCard, lms, foreground, studyHost, foregroundLms) {
+            if (homeAccount != null && agent.isCurrentAccount()) {
+                val appSettings = com.xjtu.toolbox.agent.AgentAppSettings(
+                    settings, accountType, refreshAppearance,
+                    networkChanged = { scope.action { accounts.applyNetworkMode() } },
+                )
+                val lmsQueries = com.xjtu.toolbox.agent.LmsAgentQueries(
+                    lms, schedule.screenCache,
+                    storedDues = { com.xjtu.toolbox.lms.LmsDeadlineCache.load(homeAccount.accountId) },
+                )
+                val lmsSaveQueries = com.xjtu.toolbox.agent.LmsAgentQueries(
+                    foregroundLms, schedule.screenCache,
+                    storedDues = { com.xjtu.toolbox.lms.LmsDeadlineCache.load(homeAccount.accountId) },
+                )
+                agent.academicQueries = com.xjtu.toolbox.agent.AcademicQueries(
+                    modules = com.xjtu.toolbox.agent.mobileAgentModules(
+                        schedule.publicFeeds.bus,
+                        accounts.degree(epoch, teaching, schedule.screenCache, interactive = false),
+                        homeAccount.accountId, agent::isCurrentAccount,
+                        venue = { accounts.venues(epoch, ::decodeCampusText) },
+                        isVenueLoginFailure = { it is Expired || it is AuthExpiredException },
+                    ) + CommunityPostAgentTools,
+                    advisor = { com.xjtu.toolbox.agent.advisorContactText(profileData?.value) },
+                    publicProfile = { if (agent.isCurrentAccount()) profileData?.value else null },
+                    cachedStudentInfo = {
+                        accounts.withIdentityLock {
+                            val owner = homeAccount.accountId
+                            if (!agent.isCurrentAccount() || !accounts.ownsSession(epoch, owner)) {
+                                throw com.xjtu.toolbox.auth.StaleSessionOperation()
+                            }
+                            if (owner.isBlank() || owner == com.xjtu.toolbox.account.DEMO_ACCOUNT_ID) null
+                            else com.xjtu.toolbox.profile.StudentInfoCache.cachedPublic(
+                                KeyValueScheduleCacheStore(com.xjtu.toolbox.profile.StudentInfoCache.publicStore(owner))
+                            )
+                        }
+                    },
+                    todoAccount = homeAccount.accountId,
+                    allowTodoWrite = true,
+                    memory = agent.memory(),
+                    settings = { args ->
+                        accounts.withIdentityLock {
+                            if (!agent.isCurrentAccount()) throw com.xjtu.toolbox.auth.StaleSessionOperation()
+                            appSettings.query(args)
+                        }
+                    },
+                    calendarSharing = PhoneCalendar.supportsAgentCalendar,
+                    schedule = { name, args -> schedule.agentScheduleQuery(name, args, foreground) },
+                    addScheduleEvent = { args ->
+                        mobileAddScheduleEvent(
+                            args = args,
+                            accountId = homeAccount.accountId,
+                            cache = schedule.screenCache,
+                            customCourses = schedule.customCourses,
+                            current = agent::isCurrentAccount,
+                            onAdded = schedule::onScheduleSynced,
+                        )
+                    },
+                    readCurrentPage = { args -> readAgentCurrentPage(args, imageDataUri = agent::imageDataUri) },
+                    saveFile = { args ->
+                        if (!agent.isCurrentAccount()) throw StaleSessionOperation()
+                        when (args.argStr("source")) {
+                            "zyxf" -> {
+                                val id = args.argInt("file_id")?.takeIf { it > 0 }
+                                if (id == null) {
+                                    ToolReply.missing("file_id")
+                                } else {
+                                    try {
+                                        val ref = studyHost.saver.save(id)
+                                        if (ref != null) "ok: saved; file_id: $id; where: 我的 → 下载管理"
+                                        else ToolReply.failed("save_file", "download")
+                                    } catch (e: Exception) {
+                                        if (e is CancellationException || e is SessionExpiredFailure || e is AccountSwitchedFailure) throw e
+                                        ToolReply.failed("save_file", "download")
+                                    }
+                                }
+                            }
+                            "lms" -> lmsSaveQueries.saveAttachment(args, foregroundLms::saveDownload)
+                            else -> ToolReply.badValue("source", "zyxf/lms")
+                        }
+                    },
+                    grades = { term -> readAgentGrades(accounts, epoch, term) },
+                    calendar = { args ->
+                        kotlinx.coroutines.withContext(Dispatchers.IO) {
+                            com.xjtu.toolbox.agent.CalendarAgentQueries(schedule.screenCache, schedule.publicFeeds.calendar).query(args)
+                        }
+                    },
+                    textbooks = schedule::agentTextbooksQuery,
+                    notices = com.xjtu.toolbox.agent.AgentNoticeQueries(
+                        schedule.screenCache,
+                        { com.xjtu.toolbox.agent.AgentNoticeQueries.profileSources(accountType, profileData?.value) },
+                        { sites, deadline -> noticeSource.mergedWithin(sites, 1, deadline) },
+                        noticeSource::search,
+                    )::query,
+                    liveRoomStatus = com.xjtu.toolbox.emptyroom.RoomSource.LIVE in schedule.roomTools.availableSources,
+                    rooms = { args -> com.xjtu.toolbox.agent.RoomAgentQueries.query(
+                        schedule.roomTools, args, profileCampus = profileData?.value?.campusName,
+                    ) },
+                    yellowPage = { query, category, limit -> com.xjtu.toolbox.agent.yellowPageAgentQuery(
+                        schedule.publicFeeds.yellowPage, query, category, limit,
+                    ) },
+                    schoolCourses = { args -> readAgentSchoolCourses(accounts, epoch, homeAccount.accountId, args) },
+                    attendance = { limit -> readAgentAttendance(accounts, epoch, homeAccount.accountId, schedule.screenCache, limit) },
+                    fitness = { year -> readAgentFitnessScore(accounts, epoch, homeAccount.accountId, year) },
+                    coupons = { status -> readAgentCoupons(accounts, epoch, homeAccount.accountId, schedule.screenCache, status) },
+                    library = library::agentAvailability,
+                    card = { days, detail -> com.xjtu.toolbox.agent.CardAgentQuery.query(
+                        campusCard.homeSource(), schedule.screenCache, days, detail, agent::isCurrentAccount,
+                    ) },
+                    activity = { args -> readAgentActivities(accounts, epoch, homeAccount.accountId, args) },
+                    activityWrite = { action, id ->
+                        writeAgentActivity(accounts, epoch, homeAccount.accountId, action, id, isCurrent = agent::isCurrentAccount)
+                    },
+                    materials = ::readAgentZyxf,
+                    faculty = ::readAgentFaculty,
+                    lms = lmsQueries::query,
+                    welcome = { now ->
+                        cachedWelcomeFacts(now, agent.accountId, schedule.screenCache, schedule.customCourses,
+                            schedule.holidays, agent::isCurrentAccount)
+                    },
+                )
+            }
+            onDispose { agent.academicQueries = null }
         }
         val study: ZyxfBrowseViewModel = androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = studyOwner) {
             ZyxfBrowseViewModel(studyHost)
@@ -1343,7 +1394,15 @@ private fun bindPhoneAccount(
                         lms = { current ->
                             MobileLmsPage(
                                 route = current, source = foregroundLms, sessionCurrent = schedule.captureSession(),
-                                onBack = ::back, navigate = ::open, onAskAgent = ::forwardToAgent,
+                                onBack = ::back,
+                                navigate = { route ->
+                                    if (active != null && route is AppRoute.Browser && BrowserDestination(route.url, route.then).site == LoginType.LMS) {
+                                        navigate(route, sessionScope = BrowserLoginScope.LMS_WEB) {}
+                                    } else {
+                                        open(route)
+                                    }
+                                },
+                                onAskAgent = ::forwardToAgent,
                                 videoPlayer = lmsPlayer, cacheStore = lmsCache, files = studyHost.files,
                                 warmUpSso = active?.accountId?.let { accountId ->
                                     suspend { accounts.prepareLmsBrowserSso(epoch, accountId) }
@@ -1624,6 +1683,19 @@ private class PhoneSettings(
                     save = ::saveZip,
                     prepare = { buildPhoneSettingsArchiveZip() },
                 )
+                val archiveSession = agent.captureSession()
+                com.xjtu.toolbox.settings.FullArchiveImportPreference(
+                    current = archiveSession,
+                    pick = ::pickPhoneArchiveEntries,
+                    ledger = phoneArchiveImportLedger(),
+                    skippedRowFamilies = setOf(ArchiveRowFamilies.Family.DOWNLOAD_TASKS),
+                    skipCredentialStores = true,
+                    targetOf = { manifest -> phoneArchiveImportTarget(manifest, archiveSession) },
+                ) {
+                    appearanceRevision++
+                    schedule.onScheduleSynced()
+                    refresh()
+                }
                 com.xjtu.toolbox.settings.CourseExportPreference(
                     schedule.accountId, accountType.name, schedule.customCourses, schedule.captureSession(),
                     "harmony", PHONE_VERSION, ::saveZip,

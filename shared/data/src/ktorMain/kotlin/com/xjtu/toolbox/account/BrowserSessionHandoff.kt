@@ -42,7 +42,7 @@ internal class BrowserCookieInstall private constructor(val url: String, val lin
 }
 
 internal enum class BrowserLoginScope(val forceGateway: Boolean = false) {
-    TARGET_ONLY, SCHOOL_LINK, DIRECTORY_TAP, VENUE_ORDER(forceGateway = true)
+    TARGET_ONLY, SCHOOL_LINK, DIRECTORY_TAP, VENUE_ORDER(forceGateway = true), LMS_WEB
 }
 
 internal suspend fun CampusSession.browserCookieInstalls(
@@ -52,15 +52,19 @@ internal suspend fun CampusSession.browserCookieInstalls(
     if (!destination.startsWith("https://") || destination.any { it.isWhitespace() || it.isISOControl() || it == '\\' })
         return emptyList()
     val target = casUrlOrNull(destination)?.takeIf { it.isCasOrigin() } ?: return emptyList()
+    val host = target.host.lowercase()
     val authority = destination.drop(8).takeWhile { it !in "/?#" }.lowercase()
-    if (authority != target.host && authority != "${target.host}:443") return emptyList()
+    if (authority != host && authority != "$host:443") return emptyList()
 
-    if (scope == BrowserLoginScope.SCHOOL_LINK && target.host == com.xjtu.toolbox.webvpn.WebVpnUrl.INSTITUTION) {
+    if (scope == BrowserLoginScope.SCHOOL_LINK && host == com.xjtu.toolbox.webvpn.WebVpnUrl.INSTITUTION) {
         val issuer = destination.substringBefore('#')
         return schoolBrowserCookies(destination).mapNotNull { BrowserCookieInstall.forIssuer(issuer, it) }
     }
     if (scope == BrowserLoginScope.VENUE_ORDER) {
         return venueBrowserCookies(destination).mapNotNull { BrowserCookieInstall.forIssuer(destination, it) }
+    }
+    if (scope == BrowserLoginScope.LMS_WEB) {
+        return lmsBrowserCookies(destination)
     }
     if (scope == BrowserLoginScope.DIRECTORY_TAP) {
         try {

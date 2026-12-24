@@ -1,18 +1,27 @@
 package com.xjtu.toolbox.agent
 
+import androidx.compose.ui.graphics.toArgb
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
-import com.xjtu.toolbox.inbox.SelfTodoStore
 import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.error.CampusAuthenticationBlocked
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.error.SiteAuthenticationDeferred
+import com.xjtu.toolbox.inbox.InboxRules
+import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.inbox.SelfTodoHooks
+import com.xjtu.toolbox.inbox.SelfTodoRules
+import com.xjtu.toolbox.inbox.SelfTodoStore
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.schedule.CourseColors
+import com.xjtu.toolbox.ui.components.PidaiPageContext
+import com.xjtu.toolbox.util.formatTwoDigits
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.*
 import kotlin.time.Clock
 
@@ -24,8 +33,255 @@ fun Throwable.checkAgentSessionFailure() {
     }
 }
 
+internal val ACTIVITY_WRITE_ACTIONS = listOf("apply", "cancel")
+
 // These definitions are owned by the reviewed catalog, never by a broader feature module.
-private val restrictedNames = setOf(PublicStudentInfoQuery.NAME, "todo", "get_todos", "add_todo", "complete_todo")
+private val restrictedNames = setOf(
+    PublicStudentInfoQuery.NAME,
+    "todo", "get_todos", "add_todo", "complete_todo",
+    "preference",
+    "add_schedule_event",
+    "read_current_page",
+    "save_file",
+    "activity",
+)
+
+private val SCHEDULE_HHMM = Regex("""^(\d{1,2}):(\d{2})$""")
+
+private fun parseScheduleMinutes(raw: String): Int? {
+    val match = SCHEDULE_HHMM.matchEntire(raw.trim()) ?: return null
+    val hour = match.groupValues[1].toIntOrNull() ?: return null
+    val minute = match.groupValues[2].toIntOrNull() ?: return null
+    return if (hour in 0..23 && minute in 0..59) hour * 60 + minute else null
+}
+
+/** 校验 `add_schedule_event` 的标题、日期与起止钟点，供宿主写入与确认弹窗共用。 */
+sealed interface ScheduleEventInput {
+    class Invalid(val reply: String) : ScheduleEventInput
+    class Valid(
+        val title: String,
+        val date: LocalDate,
+        val startMinute: Int,
+        val endMinute: Int,
+        val location: String?,
+        val note: String?,
+        val weeks: String?,
+        val force: Boolean,
+    ) : ScheduleEventInput
+}
+
+fun parseAgentScheduleEventInput(args: JsonObject): ScheduleEventInput {
+    val name = args.argStr("title")?.trim()?.takeIf { it.isNotBlank() }
+        ?: return ScheduleEventInput.Invalid(ToolReply.missing("title"))
+    val day = args.argStr("date")?.trim()?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        ?: return ScheduleEventInput.Invalid(ToolReply.badFormat("date", "yyyy-MM-dd"))
+    val startMin = args.argStr("start")?.let(::parseScheduleMinutes)
+        ?: return ScheduleEventInput.Invalid(ToolReply.badFormat("start", "HH:mm"))
+    val rawEnd = args.argStr("end")?.trim()?.takeIf { it.isNotEmpty() }
+    val endMin = if (rawEnd != null) {
+        parseScheduleMinutes(rawEnd) ?: return ScheduleEventInput.Invalid(ToolReply.badFormat("end", "HH:mm"))
+    } else {
+        startMin + 60
+    }
+    if (endMin <= startMin || endMin >= 24 * 60) {
+        return ScheduleEventInput.Invalid(ToolReply.outOfRange("end", "> start"))
+    }
+    return ScheduleEventInput.Valid(
+        title = name,
+        date = day,
+        startMinute = startMin,
+        endMinute = endMin,
+        location = args.argStr("location"),
+        note = args.argStr("note"),
+        weeks = args.argStr("weeks"),
+        force = args.argBool("force") == true,
+    )
+}
+
+/** 读取当前正在显示的页面快照（[PidaiPageContext]），按需附带截图。 */
+suspend fun readAgentCurrentPage(
+    args: JsonObject,
+    imageDataUri: (String) -> String? = { null },
+    describe: () -> Pair<String, String>? = PidaiPageContext::describe,
+    screenshot: () -> String? = { PidaiPageContext.screenshot },
+): String {
+    val (title, body) = describe() ?: return ToolReply.empty("current_page")
+    val shot = screenshot()
+    val sent = shot?.takeIf { args.argBool("screenshot") == true }?.let(imageDataUri)
+    if (sent != null) currentCoroutineContext()[AgentCallSink]?.images?.add(sent)
+    return "page: $title\n$body\nscreenshot: " + when {
+        sent != null -> "attached"
+        shot != null -> "available"
+        else -> "none"
+    }
+}
+
+private fun formatMinutes(minutes: Int): String =
+    "${formatTwoDigits(minutes / 60)}:${formatTwoDigits(minutes % 60)}"
+
+private sealed interface TodoAddInput {
+    class Invalid(val reply: String) : TodoAddInput
+    class Valid(
+        val title: String,
+        val due: Pair<String, Boolean>?,
+        val level: Int,
+        val note: String,
+        val colorArgb: Int?,
+    ) : TodoAddInput
+}
+
+private fun parseTodoAddInput(args: JsonObject): TodoAddInput {
+    val name = args.argStr("title")?.trim()?.takeIf { it.isNotBlank() }
+        ?: return TodoAddInput.Invalid(ToolReply.missing("title"))
+    val rawDue = args.argStr("due")?.trim()?.takeIf { it.isNotBlank() }
+    val parsedDue = rawDue?.let {
+        SelfTodoRules.parseDue(it) ?: return TodoAddInput.Invalid(ToolReply.badFormat("due", "yyyy-MM-dd 或 yyyy-MM-dd HH:mm"))
+    }
+    val level = when (args.argStr("priority")?.trim()?.lowercase()) {
+        null, "", "none" -> InboxRules.IMPORTANCE_NONE
+        "low" -> InboxRules.IMPORTANCE_LOW
+        "medium" -> InboxRules.IMPORTANCE_MEDIUM
+        "high" -> InboxRules.IMPORTANCE_HIGH
+        else -> return TodoAddInput.Invalid(ToolReply.badValue("priority", "none/low/medium/high"))
+    }
+    val argb = args.argStr("color")?.trim()?.takeIf { it.isNotBlank() }?.let {
+        CourseColors.parseHex(it)?.toArgb() ?: return TodoAddInput.Invalid(ToolReply.badFormat("color", "#RRGGBB"))
+    }
+    return TodoAddInput.Valid(name, parsedDue, level, args.argStr("note").orEmpty(), argb)
+}
+
+private fun addTodoForAccount(accountId: String, args: JsonObject): String {
+    val parsed = when (val input = parseTodoAddInput(args)) {
+        is TodoAddInput.Invalid -> return input.reply
+        is TodoAddInput.Valid -> input
+    }
+    val todo = SelfTodoStore.create(
+        title = parsed.title,
+        content = parsed.note,
+        dueDate = parsed.due?.first,
+        source = "agent",
+        allDay = parsed.due?.second == true,
+        colorArgb = parsed.colorArgb,
+        account = accountId,
+    ) ?: return ToolReply.failed("add_todo", "empty_title")
+    if (parsed.level != InboxRules.IMPORTANCE_NONE) {
+        InboxStore.setImportance(SelfTodoRules.inboxId(todo.id), parsed.level, accountId)
+    }
+    val dueText = SelfTodoRules.dueText(todo)
+    val reminder = when {
+        dueText == null -> "无（没有截止）"
+        SelfTodoHooks.onChanged != null -> "截止前 48 小时推一次（撞上 0–7 点顺延到 7 点）"
+        else -> "仅保存在待办列表（当前端未开启截止推送）"
+    }
+    return "ok: added; title: ${todo.title}; due: ${dueText ?: "none"}; reminder: $reminder"
+}
+
+private fun openLocalTodos(accountId: String) =
+    SelfTodoStore.open(accountId).filter { it.source == "local" || it.source == "agent" }
+
+private fun completeTodoForAccount(accountId: String, title: String?): String {
+    val key = title?.trim()?.takeIf { it.isNotBlank() } ?: return ToolReply.missing("title")
+    val open = openLocalTodos(accountId)
+    val hits = open.filter { it.title.contains(key, ignoreCase = true) }
+    return when {
+        hits.isEmpty() -> ToolReply.notFound("todo", key, open.take(8).map { it.title })
+        hits.size > 1 -> "error: ambiguous_match; param: title; candidates: ${hits.take(8).joinToString("；") { it.title }}"
+        else -> {
+            val target = hits.single()
+            SelfTodoStore.complete(target.id, account = accountId)
+            "ok: completed; title: ${target.title}"
+        }
+    }
+}
+
+private fun preferenceApproval(args: JsonObject): ToolApproval? {
+    if (args.argStr("action")?.trim() == "list") return null
+    val key = args.argStr("key").orEmpty().trim()
+    val value = args.argStr("value").orEmpty().trim()
+    if (key.isEmpty()) return null
+    if (value.isEmpty()) {
+        return ToolApproval("允许小岱忘掉这条偏好？", "忘掉：$key", ToolApproval.Kind.PERSISTENT)
+    }
+    val oldKey = args.argStr("old_key").orEmpty().trim()
+    val renameNote = if (oldKey.isNotEmpty() && oldKey != key) "（替换「$oldKey」）" else ""
+    return ToolApproval(
+        "允许小岱记住这条偏好？",
+        "$key：$value$renameNote\n之后每段对话都会带上它。",
+        ToolApproval.Kind.PERSISTENT,
+    )
+}
+
+private fun todoApproval(accountId: String, allowTodoWrite: Boolean, args: JsonObject): ToolApproval? {
+    if (!allowTodoWrite) return null
+    return when (args.argStr("action")) {
+        "add" -> {
+            val parsed = parseTodoAddInput(args) as? TodoAddInput.Valid ?: return null
+            val due = parsed.due?.first?.let {
+                args.argStr("due")?.trim()?.takeIf { raw -> raw.isNotEmpty() } ?: it
+            }.orEmpty()
+            ToolApproval(
+                "允许小岱添加这条待办？",
+                buildString {
+                    append(parsed.title)
+                    if (due.isNotEmpty()) append("\n截止：$due")
+                    if (parsed.note.isNotBlank()) append("\n备注：${parsed.note.trim()}")
+                },
+                ToolApproval.Kind.PERSISTENT,
+            )
+        }
+        "done" -> {
+            val key = args.argStr("title")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val hits = openLocalTodos(accountId).filter { it.title.contains(key, ignoreCase = true) }
+            val target = hits.singleOrNull() ?: return null
+            ToolApproval("允许小岱将待办标为完成？", target.title, ToolApproval.Kind.PERSISTENT)
+        }
+        else -> null
+    }
+}
+
+private fun scheduleEventApproval(args: JsonObject): ToolApproval? {
+    val parsed = parseAgentScheduleEventInput(args) as? ScheduleEventInput.Valid ?: return null
+    val timeText = "${formatMinutes(parsed.startMinute)}-${formatMinutes(parsed.endMinute)}"
+    return ToolApproval(
+        if (parsed.force) "允许小岱强制添加日程（忽略冲突）？" else "允许小岱添加这条日程？",
+        buildString {
+            append("${parsed.title}\n${parsed.date} $timeText")
+            parsed.location?.trim()?.takeIf { it.isNotEmpty() }?.let { append("\n地点：$it") }
+            parsed.weeks?.trim()?.takeIf { it.isNotEmpty() }?.let { append("\n周次：$it") }
+            parsed.note?.trim()?.takeIf { it.isNotEmpty() }?.let { append("\n备注：$it") }
+        },
+        ToolApproval.Kind.PERSISTENT,
+    )
+}
+
+private fun saveFileApproval(args: JsonObject): ToolApproval? = when (args.argStr("source")) {
+    "zyxf" -> {
+        val id = args.argInt("file_id")?.takeIf { it > 0 } ?: return null
+        ToolApproval("允许小岱保存这个学辅文件？", "学辅文件 ID：$id\n将打开系统保存对话框。", ToolApproval.Kind.PERSISTENT)
+    }
+    "lms" -> {
+        val label = listOfNotNull(
+            args.argStr("course")?.takeIf { it.isNotBlank() } ?: args.argInt("course_id")?.let { "课程 #$it" },
+            args.argStr("activity")?.takeIf { it.isNotBlank() } ?: args.argInt("activity_id")?.let { "活动 #$it" },
+            args.argStr("file")?.takeIf { it.isNotBlank() },
+        ).joinToString(" / ").ifBlank { "思源附件" }
+        ToolApproval("允许小岱保存这个思源附件？", "$label\n将打开系统保存对话框。", ToolApproval.Kind.PERSISTENT)
+    }
+    else -> null
+}
+
+private fun activityApproval(allowActivityWrite: Boolean, args: JsonObject): ToolApproval? {
+    if (!allowActivityWrite) return null
+    val action = args.argStr("action") ?: return null
+    if (action !in ACTIVITY_WRITE_ACTIONS) return null
+    val id = args.argStr("id")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val verb = if (action == "apply") "报名" else "取消报名"
+    return ToolApproval(
+        "允许小岱${verb}该活动？",
+        "活动 ID：$id\n操作：$verb（智慧社区第二课堂）\n仅在你确认后才会提交。",
+        ToolApproval.Kind.PERSISTENT,
+    )
+}
 
 /** Sources have no authority to transmit results, mutate a calendar or store conversation history. */
 class AcademicQueries(
@@ -51,12 +307,22 @@ class AcademicQueries(
     settings: (suspend (JsonObject) -> String)? = null,
     val modules: List<AgentTools> = emptyList(),
     activity: (suspend (JsonObject) -> String)? = null,
+    private val activityWrite: (suspend (action: String, id: String) -> String)? = null,
     publicProfile: (() -> com.xjtu.toolbox.hello.HelloProfile?)? = null,
-    todoAccount: String? = null,
+    internal val todoAccount: String? = null,
+    internal val allowTodoWrite: Boolean = false,
     internal val liveRoomStatus: Boolean = false,
     internal val calendarSharing: Boolean = false,
     cachedStudentInfo: (() -> com.xjtu.toolbox.profile.StudentInfoDoc?)? = null,
+    memory: AgentMemory? = null,
+    addScheduleEvent: (suspend (JsonObject) -> String)? = null,
+    readCurrentPage: (suspend (JsonObject) -> String)? = null,
+    saveFile: (suspend (JsonObject) -> String)? = null,
 ) {
+    private val validTodoAccount = todoAccount?.takeIf { it.isNotBlank() && it != DEMO_ACCOUNT_ID }
+    internal val canWriteTodo = validTodoAccount != null && allowTodoWrite
+    internal val canWriteActivity = activity != null && activityWrite != null
+
     internal class Query(val title: String, val run: suspend (JsonObject) -> ScheduleAgentResult)
     internal val available = buildMap<String, Query> {
         put("get_schedule", Query("课表") { schedule("get_schedule", it) })
@@ -83,26 +349,53 @@ class AcademicQueries(
         if (publicProfile != null) put(PublicStudentInfoQuery.NAME, Query("公开学籍信息") {
             ScheduleAgentResult(PublicStudentInfoQuery.query(it, publicProfile, cachedStudentInfo))
         })
-        if (!todoAccount.isNullOrBlank() && todoAccount != DEMO_ACCOUNT_ID) {
-            put("todo", Query("本机待办标题和截止时间") { args ->
+        if (memory != null) put("preference", Query("用户偏好读写") { args ->
+            ScheduleAgentResult(memory.handleTool(args))
+        })
+        if (validTodoAccount != null) {
+            val title = if (canWriteTodo) "本机待办查询与管理" else "本机待办标题和截止时间"
+            put("todo", Query(title) { args ->
+                val action = args.argStr("action")
                 ScheduleAgentResult(when {
-                    "action" !in args -> ToolReply.missing("action")
-                    args.size != 1 || args["action"] != JsonPrimitive("list") -> ToolReply.badValue("action", "list")
-                    else -> agentTodoList(SelfTodoStore.open(todoAccount).filter {
-                        it.source == "local" || it.source == "agent"
-                    })
+                    !canWriteTodo -> when {
+                        "action" !in args -> ToolReply.missing("action")
+                        args.size != 1 || args["action"] != JsonPrimitive("list") -> ToolReply.badValue("action", "list")
+                        else -> agentTodoList(openLocalTodos(validTodoAccount))
+                    }
+                    action == null -> ToolReply.missing("action")
+                    action == "list" -> agentTodoList(openLocalTodos(validTodoAccount)) { todo ->
+                        val data = InboxStore.load(validTodoAccount)
+                        InboxRules.importanceLabel(InboxRules.importanceOf(data, SelfTodoRules.inboxId(todo.id)))
+                            ?.let { append("｜$it") }
+                        if (todo.content.isNotBlank()) append("｜备注 ${todo.content.take(40)}")
+                    }
+                    action == "add" -> addTodoForAccount(validTodoAccount, args)
+                    action == "done" -> completeTodoForAccount(validTodoAccount, args.argStr("title"))
+                    else -> ToolReply.badValue("action", "list, add, done")
                 })
             })
         }
+        if (addScheduleEvent != null) put("add_schedule_event", Query("添加自建日程") { ScheduleAgentResult(addScheduleEvent(it)) })
+        if (readCurrentPage != null) put("read_current_page", Query("读取当前页面") { ScheduleAgentResult(readCurrentPage(it)) })
+        if (saveFile != null) put("save_file", Query("保存文件") { ScheduleAgentResult(saveFile(it)) })
         if (settings != null) put("app_setting", Query("应用设置") { ScheduleAgentResult(settings(it)) })
-        if (activity != null) put("activity", Query("第二课堂活动查询") { args ->
-            val action = args.argStr("action")
-            ScheduleAgentResult(when {
-                action == null -> ToolReply.missing("action")
-                action !in ACTIVITY_READ_ACTIONS -> ToolReply.badValue("action", ACTIVITY_READ_ACTIONS.joinToString())
-                else -> activity(args)
+        if (activity != null) {
+            val allowedActions = if (canWriteActivity) ACTIVITY_READ_ACTIONS + ACTIVITY_WRITE_ACTIONS else ACTIVITY_READ_ACTIONS
+            val title = if (canWriteActivity) "第二课堂活动查询与报名" else "第二课堂活动查询"
+            put("activity", Query(title) { args ->
+                val action = args.argStr("action")
+                ScheduleAgentResult(when {
+                    action == null -> ToolReply.missing("action")
+                    action !in allowedActions -> ToolReply.badValue("action", allowedActions.joinToString())
+                    action in ACTIVITY_WRITE_ACTIONS -> {
+                        val id = args.argStr("id")?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: return@Query ScheduleAgentResult(ToolReply.missing("id"))
+                        requireNotNull(activityWrite)(action, id)
+                    }
+                    else -> activity(args)
+                })
             })
-        })
+        }
         if (lms != null) {
             put("get_lms", Query("思源课程和待办") { lms("get_lms", it) })
             put("get_lms_activity", Query("思源活动详情") { lms("get_lms_activity", it) })
@@ -116,9 +409,44 @@ class AcademicQueries(
         })
         put("calculate", Query("计算器") { ScheduleAgentResult(agentCalculate(it.argStr("expression").orEmpty())) })
     }
+
+    /** Capabilities genuinely backed by this session's bound queries. */
+    val honoredCapabilities: Set<AgentCapability> get() = buildSet {
+        if ("app_setting" in available) add(AgentCapability.APP_SETTINGS)
+        if ("add_schedule_event" in available) add(AgentCapability.SCHEDULE_EVENT_WRITE)
+        if ("save_file" in available) add(AgentCapability.FILE_SAVE)
+        if ("read_current_page" in available) add(AgentCapability.PAGE_CONTEXT)
+        if (canWriteActivity) add(AgentCapability.SS_ACTIVITY)
+    }
+
+    /** Whether a preview-card post module (`propose_post`) is registered for this session. */
+    val allowsPostProposal: Boolean by lazy {
+        modules.any { module ->
+            Json.parseToJsonElement(module.toolDefinitions).jsonArray.any {
+                AgentToolDeck.nameOf(it.jsonObject) == AgentPostCard.TOOL
+            }
+        }
+    }
+
     /** Hosts check capabilities before dispatch and deliver widgets through their caller’s sink. */
     suspend fun executeOrNull(name: String, args: JsonObject): ScheduleAgentResult? =
         available[name]?.run?.invoke(args)
+
+    /** Direct user-clicked card action (`PlanWidget` adding a todo item). */
+    suspend fun executeTodoAdd(args: JsonObject): String? {
+        if (!canWriteTodo || validTodoAccount == null) return null
+        return addTodoForAccount(validTodoAccount, args)
+    }
+
+    /** Direct user-clicked card action (`ActivityConfirmWidget` with explicit confirmation). */
+    suspend fun executeConfirmedActivity(args: JsonObject): String? {
+        val writer = activityWrite ?: return null
+        if (!canWriteActivity) return null
+        val action = args.argStr("action") ?: return ToolReply.missing("action")
+        if (action !in ACTIVITY_WRITE_ACTIONS) return ToolReply.badValue("action", ACTIVITY_WRITE_ACTIONS.joinToString())
+        val id = args.argStr("id")?.trim()?.takeIf { it.isNotEmpty() } ?: return ToolReply.missing("id")
+        return writer(action, id)
+    }
 
     // A new binding is created for each account session. Only the reviewed host needs this
     // memory-only fallback. Android's own grades callback already manages its cache.
@@ -187,29 +515,75 @@ private class AcademicToolSet(
         val all = Json.parseToJsonElement(agentToolDefinitions(
             buildSet {
                 if (navigate != null) add(AgentCapability.OPEN_PAGE)
-                if ("app_setting" in queries.available) add(AgentCapability.APP_SETTINGS)
+                addAll(queries.honoredCapabilities)
             },
             settingKeys = AgentAppSettings.keys, readFiles = false, systemCalendar = queries.calendarSharing, roomLocation = false,
-            liveRoomStatus = queries.liveRoomStatus, switchLibraryCampus = false, readOnlyActivities = "activity" in queries.available,
+            liveRoomStatus = queries.liveRoomStatus, switchLibraryCampus = false,
+            readOnlyActivities = "activity" in queries.available && !queries.canWriteActivity,
         )).jsonArray
         val definitions = all.filter {
             val name = AgentToolDeck.nameOf(it.jsonObject)
             name !in restrictedNames && (name in queries.available || (navigate != null && name == "open_page"))
         }.toMutableList()
         if (PublicStudentInfoQuery.NAME in queries.available) definitions.add(PublicStudentInfoQuery.definition)
-        if ("todo" in queries.available) definitions.add(agentTool(
-            "todo", "只读当前账号本机未完成的个人待办标题和截止时间，不含思源学堂待办。",
-            agentParams("action" to agentEnumProp("查看未完成待办", "list"), required = listOf("action")),
-        ))
+        if ("preference" in queries.available) {
+            all.firstOrNull { AgentToolDeck.nameOf(it.jsonObject) == "preference" }?.let(definitions::add)
+        }
+        if ("add_schedule_event" in queries.available) {
+            all.firstOrNull { AgentToolDeck.nameOf(it.jsonObject) == "add_schedule_event" }?.let(definitions::add)
+        }
+        if ("read_current_page" in queries.available) {
+            all.firstOrNull { AgentToolDeck.nameOf(it.jsonObject) == "read_current_page" }?.let(definitions::add)
+        }
+        if ("save_file" in queries.available) {
+            all.firstOrNull { AgentToolDeck.nameOf(it.jsonObject) == "save_file" }?.let(definitions::add)
+        }
+        if ("activity" in queries.available) {
+            all.firstOrNull { AgentToolDeck.nameOf(it.jsonObject) == "activity" }?.let(definitions::add)
+        }
+        if ("todo" in queries.available) {
+            definitions.add(
+                if (queries.canWriteTodo) {
+                    agentTool(
+                        "todo",
+                        "用户自己的待办（「消息 → 待办」）：list 列出未完成的（含本机和助手创建的），add 记一条，done 标完成。不含作业截止等学校事务。",
+                        agentParams(
+                            "action" to agentEnumProp("list / add / done。", "list", "add", "done"),
+                            "title" to agentStrProp("add：要做的事；done：标题关键词，多条匹配时返回候选。"),
+                            "due" to agentStrProp("add 的截止：yyyy-MM-dd（当天 23:59）或 yyyy-MM-dd HH:mm。缺省：无截止。"),
+                            "note" to agentStrProp("add 的备注。"),
+                            "priority" to agentEnumProp("add 的重要程度，只做标注。缺省：none。", "none", "low", "medium", "high"),
+                            "color" to agentStrProp("add 的图标色 #RRGGBB。缺省：绿。"),
+                            required = listOf("action"),
+                        ),
+                    )
+                } else {
+                    agentTool(
+                        "todo", "只读当前账号本机未完成的个人待办标题和截止时间，不含思源学堂待办。",
+                        agentParams("action" to agentEnumProp("查看未完成待办", "list"), required = listOf("action")),
+                    )
+                },
+            )
+        }
         JsonArray(definitions).toString()
     }
     override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
-        if (toolName != "app_setting" || toolName !in queries.available) return null
-        return AgentAppSettings.approval(Json.parseToJsonElement(argsJson).jsonObject)
+        if (toolName !in queries.available) return null
+        val args = runCatching { Json.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }.getOrNull() ?: return null
+        return when (toolName) {
+            "app_setting" -> AgentAppSettings.approval(args)
+            "preference" -> preferenceApproval(args)
+            "todo" -> queries.todoAccount?.let { todoApproval(it, queries.canWriteTodo, args) }
+            "add_schedule_event" -> scheduleEventApproval(args)
+            "save_file" -> saveFileApproval(args)
+            "activity" -> activityApproval(queries.canWriteActivity, args)
+            else -> null
+        }
     }
 
     override fun rateLimitKeyOf(toolName: String) = agentToolSite(toolName)
-    override fun isExternalSource(toolName: String) = toolName in queries.available && agentToolSite(toolName) != null
+    override fun isExternalSource(toolName: String) =
+        toolName in queries.available && (agentToolSite(toolName) != null || toolName == "read_current_page")
 
     override suspend fun execute(name: String, argsJson: String): String {
         val args = Json.parseToJsonElement(argsJson).jsonObject
@@ -259,6 +633,8 @@ internal class ReviewedAcademicTools private constructor(
     override suspend fun execute(name: String, argsJson: String): String {
         checkOwner()
         require(name in exposed)
+        // propose_post is display-only in AgentRunner; publishing happens only from PostWidget via host.interactiveTools.
+        require(name != AgentPostCard.TOOL)
         val text = try {
             delegate.execute(name, argsJson)
         } catch (failure: Exception) {

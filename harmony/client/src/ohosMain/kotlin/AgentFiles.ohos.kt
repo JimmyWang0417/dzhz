@@ -20,6 +20,8 @@ private const val jpegLimit = 4 * 1024 * 1024
 
 private fun sessionName(name: String) = name == "index.json" || convoName.matches(name)
 
+internal fun isAgentSessionFileName(name: String): Boolean = sessionName(name)
+
 private fun accountDirectory(kind: String, accountId: String): String {
     val key = if (accountId.isEmpty()) "guest" else "account-${base64UrlEncode(accountId.encodeToByteArray())}"
     return "${Host.directory}/agent_${kind}_$key"
@@ -121,6 +123,16 @@ internal class PhoneAgentFiles(accountId: String, private val current: () -> Boo
             if (current() && sessionName(name)) {
                 if (name == "index.json") index.putStringDurably("index", "[]")
                 unlink("$sessions/$name")
+            }
+        }
+    }
+
+    /** Remove the session index entry entirely so archive deletion and rollback return absent state. */
+    fun removeIndexEntry() {
+        mobileAccounts.withIdentityLock {
+            if (current()) {
+                index.putStringDurably("index", null)
+                unlink("$sessions/index.json")
             }
         }
     }

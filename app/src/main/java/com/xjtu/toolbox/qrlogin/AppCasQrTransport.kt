@@ -43,3 +43,6 @@ internal class AppCasQrTransport(
         }
     }
 }
+
+internal fun SessionManager.qrTransport(epoch: Long): CasQrLogin.Transport =
+    AppCasQrTransport(this, epoch)

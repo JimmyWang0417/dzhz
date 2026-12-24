@@ -9,5 +9,5 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 
 internal suspend fun readAgentZyxf(args: JsonObject): ScheduleAgentResult = withContext(Dispatchers.IO) {
-    ZyxfAgentQuery(ZyxfTransfer(campusPublicClient)).query(args)
+    ZyxfAgentQuery(ZyxfTransfer(campusPublicClient)).query(args, canSave = true)
 }

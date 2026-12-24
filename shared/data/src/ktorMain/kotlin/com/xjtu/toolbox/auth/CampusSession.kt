@@ -31,6 +31,7 @@ import com.xjtu.toolbox.profile.studentInfoDoc
 import com.xjtu.toolbox.inbox.SchoolInboxEndpoint
 import com.xjtu.toolbox.inbox.SchoolInboxResponse
 import com.xjtu.toolbox.account.AccountVerification
+import com.xjtu.toolbox.account.BrowserCookieInstall
 import com.xjtu.toolbox.account.freshRsaPublicKey
 import com.xjtu.toolbox.card.CampusCardContract
 import com.xjtu.toolbox.card.CampusCardReply
@@ -798,6 +799,48 @@ internal class CampusSession(
 
     private val lmsWebSso = Mutex()
 
+    /** Snapshot existing LMS browser login tickets for one exact HTTPS LMS or WebVPN destination. */
+    internal suspend fun lmsBrowserCookies(destination: String): List<BrowserCookieInstall> {
+        val target = parseLmsWebUrl(destination) ?: return emptyList()
+        val host = target.host.lowercase()
+        val issuer = destination.substringBefore('#')
+        val isGateway = host == WEBVPN_HOST
+        if (isGateway) {
+            val vpn = gatewayCodec ?: return emptyList()
+            val original = vpn.fromVpnUrl(destination) ?: return emptyList()
+            val originalUrl = parseLmsWebUrl(original) ?: return emptyList()
+            if (originalUrl.host.lowercase() !in LMS_WEB_HOSTS) return emptyList()
+            if (vpn.toVpnUrl(original) != destination) return emptyList()
+        } else if (host !in LMS_WEB_HOSTS) {
+            return emptyList()
+        }
+        return inSession {
+            lock.withLock {
+                val login = sites[LoginType.LMS] as? LmsLogin ?: return@withLock emptyList()
+                val origins = login.client.isolatedOrigins
+                val installs = if (isGateway) {
+                    if (origins !is LearningOrigins || !origins.throughVpn) return@withLock emptyList()
+                    login.client.officialBrowserCookies(issuer)
+                        .mapNotNull { BrowserCookieInstall.forIssuer(issuer, it) }
+                } else {
+                    if (origins != null) return@withLock emptyList()
+                    val pages = buildList {
+                        if (host == LmsLogin.HOST) add(issuer)
+                        add("https://${XJTULogin.CAS_HOST}/cas/login")
+                        add("https://cas.xjtu.edu.cn/cas/login")
+                    }
+                    pages.flatMap { page ->
+                        login.client.officialBrowserCookies(page)
+                            .mapNotNull { line -> BrowserCookieInstall.forIssuer(page, line) }
+                    }
+                }
+                currentCoroutineContext().ensureActive()
+                lifetime.ensureActive()
+                installs
+            }
+        }
+    }
+
     /** 首次进入和确认时都核对当前会话。扫码、预确认和授权均不重放、不跟跳转。 */
     internal suspend fun qrCall(call: CasQrLogin.Request): CasQrLogin.Response = inSession {
         val type = LoginType.YWTB
@@ -1275,11 +1318,23 @@ internal class CampusSession(
     companion object {
         private const val WEBVPN_HOST = WebVpnUrl.INSTITUTION
         private const val WEBVPN_LOGIN_URL = WebVpnUrl.LOGIN_URL
+        private const val LMS_H5_HOST = "lms-h5.xjtu.edu.cn"
+        private val LMS_WEB_HOSTS = setOf(LmsLogin.HOST, LMS_H5_HOST)
 
         // HTTPS gateway for the university's HTTP-only library service.
         const val LIBRARY_GATEWAY = "https://$WEBVPN_HOST/http-8086/77726476706e69737468656265737421e2f00f902e322648741c9ce29d51367bae38"
 
         private fun needsWebVpnLogin(url: Url): Boolean =
             WebVpnUrl.isLoginLanding(url) || XJTULogin.casPath(url) != null
+
+        private fun parseLmsWebUrl(raw: String): Url? {
+            if (!raw.startsWith("https://") || raw.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) {
+                return null
+            }
+            val parsed = casUrlOrNull(raw)?.takeIf { it.isCasOrigin() } ?: return null
+            val host = parsed.host.lowercase()
+            val authority = raw.drop(8).takeWhile { it !in "/?#" }.lowercase()
+            return parsed.takeIf { authority == host || authority == "$host:443" }
+        }
     }
 }

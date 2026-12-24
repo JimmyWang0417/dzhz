@@ -17,11 +17,25 @@ import com.xjtu.toolbox.schedule.CustomCourseStore
 import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
 import com.xjtu.toolbox.archive.ArchiveImportDialog
 import com.xjtu.toolbox.archive.ArchiveImportDiff
+import com.xjtu.toolbox.archive.ArchiveImportLedger
 import com.xjtu.toolbox.archive.ArchiveImportMode
+import com.xjtu.toolbox.archive.ArchiveImportPrompt
+import com.xjtu.toolbox.archive.ArchiveImportTarget
+import com.xjtu.toolbox.archive.ArchiveManifest
+import com.xjtu.toolbox.archive.ArchiveRowFamilies
+import com.xjtu.toolbox.archive.SharedArchiveImport
+import com.xjtu.toolbox.archive.SharedArchiveImportOutcome
+import com.xjtu.toolbox.archive.SharedArchivePlanOutcome
 import com.xjtu.toolbox.platform.ProcessSnapshotStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.components.ArrowPreference
+import com.xjtu.toolbox.ui.components.EmptyState
+import com.xjtu.toolbox.ui.components.ErrorState
+import com.xjtu.toolbox.ui.components.HeroAppearanceRevision
+import com.xjtu.toolbox.ui.components.LoadingState
+import com.xjtu.toolbox.ui.components.TextLink
+import com.xjtu.toolbox.ui.components.TextLinkDefaults
 import kotlinx.coroutines.*
 
 @Composable
@@ -242,6 +256,233 @@ fun FullArchiveExportPreference(
         save,
         prepare,
     )
+}
+
+private sealed interface FullImportDialogState {
+    data object Hidden : FullImportDialogState
+    data object Loading : FullImportDialogState
+    data class Ready(
+        val entries: Map<String, String>,
+        val merge: SharedArchivePlanOutcome.Planned,
+        val mirror: SharedArchivePlanOutcome.Planned? = null,
+        val mirrorLoading: Boolean = false,
+    ) : FullImportDialogState
+    data class Empty(val title: String, val subtitle: String) : FullImportDialogState
+    data class Error(val title: String, val message: String, val retryable: Boolean) : FullImportDialogState
+}
+
+/** Import the platform's shared archive ZIP with two-step preview (MERGE by default, optional MIRROR). */
+@Composable
+fun FullArchiveImportPreference(
+    current: () -> Boolean,
+    pick: suspend () -> Map<String, String>?,
+    ledger: ArchiveImportLedger? = null,
+    skippedRowFamilies: Set<ArchiveRowFamilies.Family> = emptySet(),
+    skipCredentialStores: Boolean = false,
+    targetOf: (ArchiveManifest) -> ArchiveImportTarget,
+    onChanged: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val latestCurrent by rememberUpdatedState(current)
+    val latestPick by rememberUpdatedState(pick)
+    val latestLedger by rememberUpdatedState(ledger)
+    val latestSkippedFamilies by rememberUpdatedState(skippedRowFamilies)
+    val latestTargetOf by rememberUpdatedState(targetOf)
+    val latestOnChanged by rememberUpdatedState(onChanged)
+    var state by remember { mutableStateOf<FullImportDialogState>(FullImportDialogState.Hidden) }
+    var busy by remember { mutableStateOf(false) }
+
+    fun startPick() {
+        if (busy || !latestCurrent()) return
+        state = FullImportDialogState.Hidden
+        busy = true
+        scope.launch {
+            try {
+                val entries = latestPick() ?: return@launch
+                if (!latestCurrent()) return@launch
+                state = FullImportDialogState.Loading
+                val outcome = withContext(Dispatchers.Default) {
+                    SharedArchiveImport.plan(
+                        entries = entries,
+                        mode = ArchiveImportMode.MERGE,
+                        ledger = latestLedger,
+                        skippedRowFamilies = latestSkippedFamilies,
+                        skipCredentialStores = skipCredentialStores,
+                        targetOf = latestTargetOf,
+                    )
+                }
+                if (!latestCurrent()) {
+                    state = FullImportDialogState.Hidden
+                    return@launch
+                }
+                state = when (outcome) {
+                    is SharedArchivePlanOutcome.Planned -> FullImportDialogState.Ready(entries, outcome)
+                    is SharedArchivePlanOutcome.AlreadyImported ->
+                        FullImportDialogState.Empty("这份存档已经导入过了", "无需重复导入。")
+                    is SharedArchivePlanOutcome.Failed ->
+                        FullImportDialogState.Error("无法读取存档", outcome.reason, retryable = true)
+                }
+            } catch (cancel: CancellationException) {
+                if (state is FullImportDialogState.Loading) state = FullImportDialogState.Hidden
+                throw cancel
+            } catch (_: Exception) {
+                if (latestCurrent()) {
+                    state = FullImportDialogState.Error("无法读取存档", "请检查文件格式和大小", retryable = true)
+                } else {
+                    state = FullImportDialogState.Hidden
+                }
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    ArrowPreference(
+        title = "导入共享数据存档",
+        summary = if (busy) "正在处理…" else "从共享存档 ZIP 导入账号偏好、课表、自建日程、教材书架和小岱会话（默认合并，可预览后替换）",
+        startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
+        onClick = { if (!busy && state is FullImportDialogState.Hidden) startPick() },
+    )
+
+    when (val shown = state) {
+        FullImportDialogState.Hidden -> Unit
+        FullImportDialogState.Loading -> OverlayDialog(
+            show = true,
+            title = ArchiveImportPrompt.TITLE,
+            onDismissRequest = {},
+        ) {
+            LoadingState(message = "正在解析共享存档…", compact = true)
+        }
+        is FullImportDialogState.Empty -> OverlayDialog(
+            show = true,
+            title = ArchiveImportPrompt.TITLE,
+            onDismissRequest = { state = FullImportDialogState.Hidden },
+        ) {
+            EmptyState(
+                title = shown.title,
+                subtitle = shown.subtitle,
+                compact = true,
+                action = {
+                    TextLink(
+                        text = "关闭",
+                        onClick = { state = FullImportDialogState.Hidden },
+                        contentPadding = TextLinkDefaults.TouchPadding,
+                    )
+                },
+            )
+        }
+        is FullImportDialogState.Error -> OverlayDialog(
+            show = true,
+            title = ArchiveImportPrompt.TITLE,
+            onDismissRequest = { state = FullImportDialogState.Hidden },
+        ) {
+            ErrorState(
+                title = shown.title,
+                message = shown.message,
+                onRetry = if (shown.retryable) ::startPick else null,
+                compact = true,
+                secondaryAction = {
+                    TextLink(
+                        text = "关闭",
+                        onClick = { state = FullImportDialogState.Hidden },
+                        contentPadding = TextLinkDefaults.TouchPadding,
+                    )
+                },
+            )
+        }
+        is FullImportDialogState.Ready -> ArchiveImportDialog(
+            mergeDiff = shown.merge.plan.diff,
+            mirrorDiff = shown.mirror?.plan?.diff,
+            note = null,
+            busy = busy || shown.mirrorLoading,
+            onNeedMirror = {
+                if (!busy && state === shown && shown.mirror == null && !shown.mirrorLoading && latestCurrent()) {
+                    val loading = shown.copy(mirrorLoading = true)
+                    state = loading
+                    busy = true
+                    scope.launch {
+                        try {
+                            val outcome = withContext(Dispatchers.Default) {
+                                SharedArchiveImport.plan(
+                                    entries = loading.entries,
+                                    mode = ArchiveImportMode.MIRROR,
+                                    ledger = null,
+                                    skippedRowFamilies = latestSkippedFamilies,
+                                    skipCredentialStores = skipCredentialStores,
+                                    targetOf = latestTargetOf,
+                                )
+                            }
+                            if (!latestCurrent()) {
+                                state = FullImportDialogState.Hidden
+                                return@launch
+                            }
+                            if (state !== loading) return@launch
+                            state = when (outcome) {
+                                is SharedArchivePlanOutcome.Planned -> loading.copy(mirror = outcome, mirrorLoading = false)
+                                is SharedArchivePlanOutcome.AlreadyImported ->
+                                    FullImportDialogState.Empty("这份存档已经导入过了", "无需重复导入。")
+                                is SharedArchivePlanOutcome.Failed ->
+                                    FullImportDialogState.Error("无法计算替换差异", outcome.reason, retryable = false)
+                            }
+                        } catch (cancel: CancellationException) {
+                            if (state === loading) state = loading.copy(mirrorLoading = false)
+                            throw cancel
+                        } catch (_: Exception) {
+                            if (latestCurrent() && state === loading) {
+                                state = FullImportDialogState.Error("无法计算替换差异", "请重新预览后再试", retryable = false)
+                            }
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            },
+            onImport = { mode ->
+                val selected = if (mode == ArchiveImportMode.MIRROR) shown.mirror else shown.merge
+                if (!busy && state === shown && selected != null && !selected.plan.diff.quiet && latestCurrent()) {
+                    busy = true
+                    scope.launch {
+                        try {
+                            val outcome = withContext(Dispatchers.Default) {
+                                ensureActive()
+                                val task = currentCoroutineContext()
+                                SharedArchiveImport.apply(selected) { task.isActive && latestCurrent() }
+                            }
+                            if (!latestCurrent()) {
+                                state = FullImportDialogState.Hidden
+                                return@launch
+                            }
+                            when (outcome) {
+                                is SharedArchiveImportOutcome.Imported -> {
+                                    HomeLayoutRevision.bump()
+                                    HeroAppearanceRevision.bump()
+                                    state = FullImportDialogState.Hidden
+                                    showBriefMessage(ArchiveImportPrompt.resultMessage(outcome.result))
+                                    latestOnChanged()
+                                }
+                                is SharedArchiveImportOutcome.AlreadyImported ->
+                                    state = FullImportDialogState.Empty("这份存档已经导入过了", "无需重复导入。")
+                                is SharedArchiveImportOutcome.Failed ->
+                                    state = FullImportDialogState.Error("未能完成导入", outcome.reason, retryable = false)
+                            }
+                        } catch (cancel: CancellationException) {
+                            if (state === shown) state = FullImportDialogState.Hidden
+                            throw cancel
+                        } catch (_: Exception) {
+                            if (latestCurrent()) {
+                                state = FullImportDialogState.Error("未能完成导入", "请重新预览后再试", retryable = false)
+                            } else {
+                                state = FullImportDialogState.Hidden
+                            }
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            },
+            onCancel = { if (!busy) state = FullImportDialogState.Hidden },
+        )
+    }
 }
 
 @Composable

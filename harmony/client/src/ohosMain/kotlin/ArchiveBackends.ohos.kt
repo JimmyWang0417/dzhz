@@ -5,12 +5,15 @@ import com.xjtu.toolbox.account.AccountPreferences
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.harmony.Host
 import com.xjtu.toolbox.harmony.PHONE_VERSION
+import com.xjtu.toolbox.harmony.isAgentSessionFileName
 import com.xjtu.toolbox.harmony.mobileAccounts
+import com.xjtu.toolbox.harmony.pickArchiveBytes
 import com.xjtu.toolbox.harmony.readPrivateFile
 import com.xjtu.toolbox.harmony.PhoneAgentFiles
 import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
 import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.platform.CollectionRows
+import com.xjtu.toolbox.platform.SystemZipCodec
 import com.xjtu.toolbox.platform.base64UrlEncode
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.schedule.ScheduleCache
@@ -19,11 +22,15 @@ import com.xjtu.toolbox.archive.ArchiveRegistry.Carrier
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlin.time.Clock
 
 actual fun archiveDataRoot(): String? = Host.directory
 
@@ -156,14 +163,21 @@ private class PhoneArchiveStores(accounts: List<ArchiveAccount>, private val epo
         if (AccountContext.switchEpoch != epoch) throw CancellationException("账号已切换")
         val actualName = actualByArchiveName[rawName] ?: return null
         val parsed = ArchiveNames.split(listOf(rawName), listOf("default", "_") + mobileAccounts.accountList().map { ArchiveNames.suffixFor(it.accountId) }).single()
-        // Collection/RDB stores have a row protocol, not scalar key/value semantics.
-        // They are exported through their dedicated file family once a native row
-        // projection is available. Never serialize their internal manifests here.
-        if (CollectionRows.layout(actualName) != null || ArchiveRegistry.entryFor(parsed.base).carrier == Carrier.ROOM_ROWS) return null
+        // Collection/RDB stores for ROOM_ROWS and internal Harmony row namespaces use
+        // dedicated file families. PLAIN_KV stores backed by RowDocuments expose normal
+        // scalar key/value semantics and stay readable here (matching Android RecordPreferences).
+        if (isInternalRowNamespace(actualName) || ArchiveRegistry.entryFor(parsed.base).carrier == Carrier.ROOM_ROWS) return null
         val source = keyValueSnapshot(actualName, parsed.base) ?: return null
         return ArchiveCodec.normalizeWrittenAt(rawName, source)
     }
 }
+
+private fun isInternalRowNamespace(actualName: String): Boolean =
+    actualName == "mobile_schedule_guest" ||
+        actualName.startsWith("mobile_schedule_account_") ||
+        actualName.startsWith("agent_index_") ||
+        actualName.startsWith("calendar_sync_") ||
+        actualName.startsWith("download_history_")
 
 private fun keyValueSnapshot(name: String, base: String): Map<String, StoreValue>? {
     val store = runCatching { keyValueStore(name) }.getOrNull() ?: return null
@@ -296,4 +310,583 @@ private fun readPrivateSnapshot(namespace: String): Map<String, String>? {
     val bytes = readPrivateFile("${Host.directory}/$name", 16 * 1024 * 1024) ?: return null
     return runCatching { Json.decodeFromString<Map<String, String>>(bytes.decodeToString(throwOnInvalidSequence = true)) }
         .getOrNull()
+}
+
+/** Pick a full shared archive ZIP and decode its safe text entries in memory. */
+internal suspend fun pickPhoneArchiveEntries(): Map<String, String>? {
+    val zip = pickArchiveBytes(SharedArchiveImport.MAX_ZIP_TOTAL_BYTES.toInt()) ?: return null
+    return try {
+        withContext(Dispatchers.Default) {
+            SharedArchiveImport.readZipEntries(zip, SystemZipCodec)
+        }
+    } finally {
+        zip.fill(0)
+    }
+}
+
+internal fun phoneArchiveImportLedger(): ArchiveImportLedger =
+    KeyValueArchiveImportLedger(keyValueStore(SharedArchiveImport.LEDGER_STORE))
+
+internal fun phoneArchiveImportTarget(
+    manifest: ArchiveManifest,
+    isCurrent: () -> Boolean,
+): ArchiveImportTarget {
+    val epoch = AccountContext.switchEpoch
+    val localAccounts = mobileAccounts.accountList().map { account ->
+        ArchiveAccount(
+            accountId = account.accountId,
+            suffix = ArchiveNames.suffixFor(account.accountId),
+            accountType = account.accountType.name,
+            lastUsedAt = account.lastUsedAt,
+        )
+    }
+    val mergedAccounts = (manifest.accounts + localAccounts).distinctBy(ArchiveAccount::accountId)
+    return PhoneArchiveImportTarget(mergedAccounts, epoch, isCurrent)
+}
+
+/**
+ * HarmonyOS platform storage mapping for [SharedArchiveImport]:
+ * - Plain KV stores (credentials, excluded stores, ledger, and row-backed stores blocked)
+ * - `agent_sessions/` via [PhoneAgentFiles]
+ * - `schedule/` timetable and LMS snapshots (temporary media scrubbed) in `mobile_schedule_*`
+ * - Score report family in `score_report<suffix>` with canonical `{"at","grades"}` shape
+ * - `custom_courses` rows in `mobile_schedule_*` with per-owner rollback
+ * - `jiaocai_shelf` rows in `jiaocai1_shelf` preserving all local PDF entries
+ * - `download_tasks` intentionally skipped
+ */
+internal class PhoneArchiveImportTarget(
+    accounts: List<ArchiveAccount>,
+    private val epoch: Long,
+    private val isCurrent: () -> Boolean,
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+) : ArchiveImportTarget {
+
+    private val accountBySuffix = accounts.associate { it.suffix to it.accountId }
+    private val suffixes = (accounts.map(ArchiveAccount::suffix) + listOf("default", "_")).distinct()
+    private val allowedOwners = (listOf("") + accounts.map(ArchiveAccount::accountId)).distinct().toSet()
+
+    private fun checkCurrent() {
+        if (AccountContext.switchEpoch != epoch || !isCurrent()) {
+            throw CancellationException("账号已切换")
+        }
+    }
+
+    private fun isAlive(): Boolean = AccountContext.switchEpoch == epoch && isCurrent()
+
+    private fun scheduleNamespace(accountId: String?): String =
+        if (accountId.isNullOrEmpty()) "mobile_schedule_guest"
+        else "mobile_schedule_account_" + base64UrlEncode(accountId.encodeToByteArray())
+
+    private fun isBlockedStore(base: String, actualName: String): Boolean =
+        base == SharedArchiveImport.LEDGER_STORE ||
+            ArchiveRegistry.isCredential(base) ||
+            ArchiveRegistry.isExcluded(base) ||
+            ArchiveRegistry.entryFor(base).carrier == Carrier.ROOM_ROWS ||
+            isInternalRowNamespace(actualName)
+
+    private fun resolveStore(rawName: String): Pair<String, String>? {
+        val registeredGlobal = ArchiveRegistry.allEntries()[rawName]
+        val (base, suffix) = if (registeredGlobal != null && registeredGlobal.scope == ArchiveRegistry.Scope.GLOBAL) {
+            rawName to ""
+        } else {
+            val parsed = ArchiveNames.split(listOf(rawName), suffixes).single()
+            parsed.base to parsed.suffix
+        }
+        if (!ArchivePaths.isSafeSegment(base) || !ArchivePaths.isSafeSuffix(suffix)) return null
+        val actualName = if (suffix.isEmpty() || ArchiveRegistry.entryFor(base).scope == ArchiveRegistry.Scope.GLOBAL) {
+            base
+        } else {
+            val accountId = accountBySuffix[suffix]
+            if (accountId != null) {
+                val candidates = buildList {
+                    if (base in AccountPreferences.names) {
+                        AccountPreferences.stores(base, accountId).firstOrNull()?.let(::add)
+                    }
+                    add(base + AccountContext.scheduleSuffix(accountId))
+                    add(base + AccountContext.suffixFor(accountId))
+                }.distinct()
+                candidates.firstOrNull(::storeHasKeys) ?: candidates.first()
+            } else if (suffix == "default" || suffix == "_") {
+                base + suffix
+            } else {
+                return null
+            }
+        }
+        if (!ArchivePaths.isSafeSegment(actualName)) return null
+        return base to actualName
+    }
+
+    private fun storeHasKeys(name: String): Boolean =
+        runCatching { keyValueStore(name).keys().isNotEmpty() }.getOrDefault(false)
+
+    override fun readStore(rawName: String): StoreSnapshot? {
+        checkCurrent()
+        val (base, actualName) = resolveStore(rawName) ?: return null
+        if (isBlockedStore(base, actualName)) return null
+        val snapshot = keyValueSnapshot(actualName, base) ?: return null
+        return ArchiveCodec.normalizeWrittenAt(rawName, snapshot)
+    }
+
+    override fun putKey(rawName: String, key: String, value: StoreValue, at: Long?) {
+        checkCurrent()
+        val (base, actualName) = resolveStore(rawName)
+            ?: error("无法映射存储：$rawName")
+        check(!isBlockedStore(base, actualName)) { "不允许写入受保护或行存储：$rawName" }
+        val store = keyValueStore(actualName)
+        store.withFreshSnapshot {
+            checkCurrent()
+            when (value) {
+                is StoreValue.S -> store.putStringDurably(key, value.v)
+                is StoreValue.B -> store.putBoolean(key, value.v)
+                is StoreValue.I -> store.putInt(key, value.v)
+                is StoreValue.L -> store.putLong(key, value.v)
+                is StoreValue.F -> store.putFloat(key, value.v)
+                is StoreValue.SetValue -> store.putStringSet(key, value.v.toSet())
+            }
+        }
+    }
+
+    override fun removeKey(rawName: String, key: String): Boolean {
+        checkCurrent()
+        val (base, actualName) = resolveStore(rawName) ?: return false
+        if (ArchiveRedLines.isProtected(base) || isBlockedStore(base, actualName)) return false
+        return runCatching {
+            val store = keyValueStore(actualName)
+            store.withFreshSnapshot {
+                checkCurrent()
+                if (store.contains(key)) store.remove(key)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun ownerAccountForSuffix(suffix: String): String? =
+        accountBySuffix[suffix] ?: "".takeIf { suffix == "default" }
+
+    private fun scoreReportStoreName(suffix: String): String? =
+        (ArchiveScoreReport.KEY + suffix).takeIf { ArchivePaths.isSafeSuffix(suffix) && ArchivePaths.isSafeSegment(it) }
+
+    private fun scheduleKeyOf(relPath: String): String? {
+        if (ArchiveScoreReport.isFamily(relPath)) return null
+        val key = relPath.removePrefix(SCHEDULE_PREFIX)
+            .takeIf { it != relPath && it.endsWith(".json") }
+            ?.removeSuffix(".json")
+            ?: return null
+        if (key == "custom_courses" || "/" in key) return null
+        return key.takeIf { ScheduleCache.isTimetableKey(it) || StoreLmsCache.isSnapshotKey(it) }
+    }
+
+    override fun fileRelPath(suffix: String, accountId: String?, relPath: String): String? {
+        if (relPath == ArchiveRowFamilies.DOWNLOAD_TASKS_REL) return null
+        if (ArchiveScoreReport.isFamily(relPath)) {
+            val studentId = ArchiveScoreReport.studentIdOf(
+                suffix,
+                accountId ?: AccountContext.activeAccountId?.takeIf { it.isNotBlank() },
+            ) ?: return null
+            return ArchiveScoreReport.endRelPath(studentId)
+        }
+        if (relPath.startsWith(AGENT_SESSIONS_PREFIX)) {
+            if (ownerAccountForSuffix(suffix) == null) return null
+            val name = relPath.removePrefix(AGENT_SESSIONS_PREFIX)
+            return relPath.takeIf { isAgentSessionFileName(name) }
+        }
+        if (relPath.startsWith(SCHEDULE_PREFIX)) {
+            if (ownerAccountForSuffix(suffix) == null) return null
+            return relPath.takeIf { scheduleKeyOf(it) != null }
+        }
+        return when {
+            suffix.isEmpty() && relPath == ArchiveRowFamilies.CUSTOM_COURSES_REL -> relPath
+            suffix.isEmpty() && relPath == ArchiveRowFamilies.JIAOCAI_SHELF_REL -> relPath
+            else -> null
+        }
+    }
+
+    override fun fileContent(suffix: String, accountId: String?, relPath: String, content: String): String? {
+        if (relPath == ArchiveRowFamilies.DOWNLOAD_TASKS_REL) return null
+        if (ArchiveScoreReport.isFamily(relPath)) {
+            return ArchiveScoreReport.toCanonical(content, now())
+        }
+        val scheduleKey = scheduleKeyOf(relPath)
+        if (scheduleKey != null && StoreLmsCache.isSnapshotKey(scheduleKey)) {
+            val payload = runCatching { Json.parseToJsonElement(content) }.getOrNull() ?: return null
+            return if (StoreLmsCache.isActivitySnapshotKey(scheduleKey)) {
+                StoreLmsCache.withoutTemporaryMedia(scheduleKey, payload).toString()
+            } else {
+                content
+            }
+        }
+        return content
+    }
+
+    override fun readFile(suffix: String, relPath: String): String? {
+        checkCurrent()
+        if (relPath == ArchiveRowFamilies.DOWNLOAD_TASKS_REL) return null
+        if (suffix.isEmpty() && relPath == ArchiveRowFamilies.CUSTOM_COURSES_REL) return readAllCustomCourseRows()
+        if (suffix.isEmpty() && relPath == ArchiveRowFamilies.JIAOCAI_SHELF_REL) return readNonLocalShelfRows()
+        if (ArchiveScoreReport.isFamily(relPath)) {
+            val studentId = ArchiveScoreReport.legacyStudentId(relPath) ?: return null
+            val storeName = scoreReportStoreName(suffix) ?: return null
+            return keyValueStore(storeName).getString(ArchiveScoreReport.desktopKey(studentId))
+        }
+        if (relPath.startsWith(AGENT_SESSIONS_PREFIX)) {
+            val accountId = ownerAccountForSuffix(suffix) ?: return null
+            val name = relPath.removePrefix(AGENT_SESSIONS_PREFIX)
+            if (!isAgentSessionFileName(name)) return null
+            return PhoneAgentFiles(accountId, ::isAlive).read(name)
+        }
+        val scheduleKey = scheduleKeyOf(relPath) ?: return null
+        val accountId = ownerAccountForSuffix(suffix) ?: return null
+        val raw = keyValueStore(scheduleNamespace(accountId)).getString(scheduleKey) ?: return null
+        val sep = raw.indexOf('\n')
+        return if (sep > 0 && raw.substring(0, sep).toLongOrNull()?.let { it >= 0 } == true) {
+            raw.substring(sep + 1)
+        } else {
+            null
+        }
+    }
+
+    override fun putFile(suffix: String, relPath: String, content: String) {
+        checkCurrent()
+        if (relPath == ArchiveRowFamilies.DOWNLOAD_TASKS_REL) return
+        if (ArchiveScoreReport.isFamily(relPath)) {
+            val studentId = ArchiveScoreReport.legacyStudentId(relPath)
+                ?: error("成绩缓存路径缺少账号标识")
+            val storeName = scoreReportStoreName(suffix)
+                ?: error("成绩缓存存储名非法")
+            keyValueStore(storeName).putStringDurably(ArchiveScoreReport.desktopKey(studentId), content)
+            return
+        }
+        if (relPath.startsWith(AGENT_SESSIONS_PREFIX)) {
+            val accountId = ownerAccountForSuffix(suffix)
+                ?: error("会话目录后缀不可映射：$suffix")
+            val name = relPath.removePrefix(AGENT_SESSIONS_PREFIX)
+            require(isAgentSessionFileName(name)) { "非法的会话文件名" }
+            PhoneAgentFiles(accountId, ::isAlive).replace(name, content)
+            return
+        }
+        val scheduleKey = scheduleKeyOf(relPath)
+            ?: error("不支持的文件条目：$relPath")
+        val accountId = ownerAccountForSuffix(suffix)
+            ?: error("课表目录后缀不可映射：$suffix")
+        val clean = if (StoreLmsCache.isActivitySnapshotKey(scheduleKey)) {
+            val payload = Json.parseToJsonElement(content)
+            StoreLmsCache.withoutTemporaryMedia(scheduleKey, payload).toString()
+        } else {
+            content
+        }
+        keyValueStore(scheduleNamespace(accountId)).putStringDurably(scheduleKey, "${now()}\n$clean")
+    }
+
+    override fun listFiles(suffix: String, family: String): List<String> {
+        if (!isAlive()) return emptyList()
+        val accountId = ownerAccountForSuffix(suffix) ?: return emptyList()
+        return when (family) {
+            "agent_sessions" -> {
+                val agentFiles = PhoneAgentFiles(accountId, ::isAlive)
+                val entries = agentFiles.names().filter(::isAgentSessionFileName).map { AGENT_SESSIONS_PREFIX + it }
+                val withIndex = if (agentFiles.read("index.json") != null) {
+                    entries + (AGENT_SESSIONS_PREFIX + "index.json")
+                } else {
+                    entries - (AGENT_SESSIONS_PREFIX + "index.json")
+                }
+                withIndex.distinct().sorted()
+            }
+            "schedule" -> {
+                val store = keyValueStore(scheduleNamespace(accountId))
+                store.keys()
+                    .filter { it != "custom_courses" && (ScheduleCache.isTimetableKey(it) || StoreLmsCache.isSnapshotKey(it)) }
+                    .map { "$SCHEDULE_PREFIX$it.json" }
+                    .sorted()
+            }
+            else -> emptyList()
+        }
+    }
+
+    override fun removeFile(suffix: String, relPath: String): Boolean {
+        checkCurrent()
+        val accountId = ownerAccountForSuffix(suffix) ?: return false
+        return runCatching {
+            when {
+                relPath.startsWith(AGENT_SESSIONS_PREFIX) -> {
+                    val name = relPath.removePrefix(AGENT_SESSIONS_PREFIX)
+                    if (!isAgentSessionFileName(name)) return@runCatching false
+                    val agentFiles = PhoneAgentFiles(accountId, ::isAlive)
+                    if (name == "index.json") agentFiles.removeIndexEntry() else agentFiles.remove(name)
+                    true
+                }
+                ArchiveScoreReport.isFamily(relPath) -> {
+                    val studentId = ArchiveScoreReport.legacyStudentId(relPath) ?: return@runCatching false
+                    val storeName = scoreReportStoreName(suffix) ?: return@runCatching false
+                    keyValueStore(storeName).putStringDurably(ArchiveScoreReport.desktopKey(studentId), null)
+                    true
+                }
+                relPath.startsWith(SCHEDULE_PREFIX) -> {
+                    val key = scheduleKeyOf(relPath) ?: return@runCatching false
+                    keyValueStore(scheduleNamespace(accountId)).putStringDurably(key, null)
+                    true
+                }
+                else -> false
+            }
+        }.getOrDefault(false)
+    }
+
+    override fun writeRows(
+        relPath: String,
+        add: List<JsonObject>,
+        replace: List<JsonObject>,
+    ): RowsUndo {
+        checkCurrent()
+        return when (relPath) {
+            ArchiveRowFamilies.DOWNLOAD_TASKS_REL -> RowsUndo.Snapshot(null)
+            ArchiveRowFamilies.CUSTOM_COURSES_REL -> writeCustomCourseRows(add, replace)
+            ArchiveRowFamilies.JIAOCAI_SHELF_REL -> writeJiaocaiShelfRows(add, replace)
+            else -> error("不支持的行族：$relPath")
+        }
+    }
+
+    override fun undoRows(relPath: String, undo: RowsUndo): Boolean = when (relPath) {
+        ArchiveRowFamilies.DOWNLOAD_TASKS_REL -> true
+        ArchiveRowFamilies.CUSTOM_COURSES_REL -> undoCustomCourseRows(undo)
+        ArchiveRowFamilies.JIAOCAI_SHELF_REL -> undoJiaocaiShelfRows(undo)
+        else -> false
+    }
+
+    private fun readAllCustomCourseRows(): String? {
+        val rows = mutableListOf<JsonElement>()
+        for (owner in allowedOwners.sorted()) {
+            checkCurrent()
+            val store = keyValueStore(scheduleNamespace(owner))
+            rows += mobileAccounts.withIdentityLock {
+                checkCurrent()
+                if (store is CollectionRows.Store && store.supportsRows(CUSTOM_COURSES_KEY)) {
+                    store.editRows(CUSTOM_COURSES_KEY) { mapRows(emptyList()) { it } }
+                } else {
+                    parseJsonArray(store.getString(CUSTOM_COURSES_KEY))
+                }
+            }
+        }
+        return JsonArray(rows).takeIf { it.isNotEmpty() }?.toString()
+    }
+
+    private fun writeCustomCourseRows(add: List<JsonObject>, replace: List<JsonObject>): RowsUndo {
+        val addByOwner = add.groupBy { it.textField("accountId").orEmpty() }
+        val replaceByOwner = replace.groupBy { it.textField("accountId").orEmpty() }
+        val owners = (addByOwner.keys + replaceByOwner.keys).filter { it in allowedOwners }.sorted()
+        val applied = mutableListOf<OwnerCoursesUndo>()
+        try {
+            for (owner in owners) {
+                checkCurrent()
+                val ownerAdd = addByOwner[owner].orEmpty()
+                val ownerReplace = replaceByOwner[owner].orEmpty()
+                if (ownerAdd.isEmpty() && ownerReplace.isEmpty()) continue
+                val store = keyValueStore(scheduleNamespace(owner))
+                val entry = mobileAccounts.withIdentityLock {
+                    checkCurrent()
+                    if (store is CollectionRows.Store && store.supportsRows(CUSTOM_COURSES_KEY)) {
+                        store.editRows(CUSTOM_COURSES_KEY) {
+                            val existing = mapRows(emptyList()) { it as? JsonObject }
+                            val localByKey = existing.mapNotNull { row ->
+                                ArchiveRowFamilies.businessKey(ArchiveRowFamilies.Family.CUSTOM_COURSES, row)?.let { it to row }
+                            }.toMap()
+                            val replacedOld = mutableListOf<JsonObject>()
+                            for (incoming in ownerReplace) {
+                                val key = ArchiveRowFamilies.businessKey(ArchiveRowFamilies.Family.CUSTOM_COURSES, incoming) ?: continue
+                                val mine = localByKey[key] ?: continue
+                                val oldId = mine["id"] as? JsonPrimitive ?: continue
+                                replacedOld += mine
+                                update(emptyList(), CollectionRows.id(oldId)) {
+                                    JsonObject(incoming + ("id" to oldId))
+                                }
+                            }
+                            var nextId = (existing.mapNotNull { it.textField("id")?.toLongOrNull() }.maxOrNull() ?: 0L) + 1L
+                            val insertedIds = mutableListOf<Long>()
+                            for (incoming in ownerAdd) {
+                                while (find(emptyList(), CollectionRows.id(nextId)).isNotEmpty() ||
+                                    find(emptyList(), CollectionRows.id(nextId.toString())).isNotEmpty()
+                                ) {
+                                    nextId++
+                                }
+                                val assigned = nextId++
+                                append(emptyList(), JsonObject(incoming + ("id" to JsonPrimitive(assigned))))
+                                insertedIds += assigned
+                            }
+                            OwnerCoursesUndo.Rows(owner, insertedIds, replacedOld)
+                        }
+                    } else {
+                        val before = store.getString(CUSTOM_COURSES_KEY)
+                        val updated = ArchiveRowFamilies.applyRows(
+                            ArchiveRowFamilies.Family.CUSTOM_COURSES,
+                            before,
+                            ownerAdd,
+                            ownerReplace,
+                        )
+                        store.putStringDurably(CUSTOM_COURSES_KEY, updated)
+                        OwnerCoursesUndo.Raw(owner, before)
+                    }
+                }
+                applied += entry
+            }
+            return PhoneCustomCoursesUndo(applied)
+        } catch (failure: Throwable) {
+            if (!undoCustomCourseRows(PhoneCustomCoursesUndo(applied))) {
+                failure.addSuppressed(IllegalStateException("自建日程回滚不完整"))
+            }
+            throw failure
+        }
+    }
+
+    private fun undoCustomCourseRows(undo: RowsUndo): Boolean {
+        val batch = undo as? PhoneCustomCoursesUndo ?: return false
+        var ok = true
+        batch.entries.asReversed().forEach { entry ->
+            val restored = runCatching {
+                val store = keyValueStore(scheduleNamespace(entry.owner))
+                when (entry) {
+                    is OwnerCoursesUndo.Rows -> {
+                        val rowStore = store as CollectionRows.Store
+                        rowStore.editRows(CUSTOM_COURSES_KEY) {
+                            entry.insertedIds.forEach { id -> delete(emptyList(), CollectionRows.id(id)) }
+                            entry.replacedRows.forEach { old -> upsert(emptyList(), old) }
+                        }
+                    }
+                    is OwnerCoursesUndo.Raw -> {
+                        store.putStringDurably(CUSTOM_COURSES_KEY, entry.before)
+                    }
+                }
+                true
+            }.getOrDefault(false)
+            if (!restored) ok = false
+        }
+        return ok
+    }
+
+    private fun readNonLocalShelfRows(): String? {
+        val store = keyValueStore(JIAOCAI_SHELF_STORE)
+        val rows = if (store is CollectionRows.Store && store.supportsRows(SHELF_ROWS_KEY)) {
+            store.editRows(SHELF_ROWS_KEY) {
+                mapRows(emptyList()) { element ->
+                    (element as? JsonObject)?.takeUnless { it.isLocalShelfRow() }
+                }
+            }
+        } else {
+            parseJsonArray(store.getString(SHELF_ROWS_KEY))
+                .filterIsInstance<JsonObject>()
+                .filterNot { it.isLocalShelfRow() }
+        }
+        return JsonArray(rows).takeIf { it.isNotEmpty() }?.toString()
+    }
+
+    private fun writeJiaocaiShelfRows(add: List<JsonObject>, replace: List<JsonObject>): RowsUndo {
+        val safeAdd = add.filterNot { it.ssno().isNullOrBlank() || it.isLocalShelfRow() }
+        val safeReplace = replace.filterNot { it.ssno().isNullOrBlank() || it.isLocalShelfRow() }
+        val store = keyValueStore(JIAOCAI_SHELF_STORE)
+        return if (store is CollectionRows.Store && store.supportsRows(SHELF_ROWS_KEY)) {
+            store.editRows(SHELF_ROWS_KEY) {
+                val existing = mapRows(emptyList()) { it as? JsonObject }
+                val localBySsno = existing.mapNotNull { row -> row.ssno()?.let { it to row } }.toMap()
+                val replaced = mutableListOf<JsonObject>()
+                for (incoming in safeReplace) {
+                    val ssno = incoming.ssno() ?: continue
+                    val old = localBySsno[ssno] ?: continue
+                    if (old.isLocalShelfRow()) continue
+                    replaced += old
+                    numericShelfId(ssno)?.let { delete(emptyList(), it) }
+                    upsert(emptyList(), incoming)
+                }
+                val inserted = mutableListOf<String>()
+                for (incoming in safeAdd) {
+                    val ssno = incoming.ssno() ?: continue
+                    if (ssno in localBySsno) continue
+                    upsert(emptyList(), incoming)
+                    inserted += ssno
+                }
+                PhoneShelfUndo(inserted, replaced)
+            }
+        } else {
+            val before = store.getString(SHELF_ROWS_KEY)
+            val updated = ArchiveRowFamilies.applyRows(
+                ArchiveRowFamilies.Family.JIAOCAI_SHELF,
+                before,
+                safeAdd,
+                safeReplace,
+            )
+            store.putStringDurably(SHELF_ROWS_KEY, updated)
+            RowsUndo.Snapshot(before)
+        }
+    }
+
+    private fun undoJiaocaiShelfRows(undo: RowsUndo): Boolean = runCatching {
+        val store = keyValueStore(JIAOCAI_SHELF_STORE)
+        when (undo) {
+            is PhoneShelfUndo -> {
+                val rowStore = store as CollectionRows.Store
+                rowStore.editRows(SHELF_ROWS_KEY) {
+                    undo.insertedSsnos.forEach { ssno ->
+                        delete(emptyList(), CollectionRows.id(ssno))
+                        numericShelfId(ssno)?.let { delete(emptyList(), it) }
+                    }
+                    undo.replacedRows.forEach { old ->
+                        old.ssno()?.let { ssno ->
+                            delete(emptyList(), CollectionRows.id(ssno))
+                            numericShelfId(ssno)?.let { delete(emptyList(), it) }
+                        }
+                        upsert(emptyList(), old)
+                    }
+                }
+                true
+            }
+            is RowsUndo.Snapshot -> {
+                store.putStringDurably(SHELF_ROWS_KEY, undo.before)
+                true
+            }
+            else -> false
+        }
+    }.getOrDefault(false)
+
+    private fun numericShelfId(ssno: String): String? = ssno.takeIf(JSON_NUMBER::matches)?.let {
+        runCatching { CollectionRows.id(Json.parseToJsonElement(it) as JsonPrimitive) }.getOrNull()
+    }
+
+    private companion object {
+        const val AGENT_SESSIONS_PREFIX = "agent_sessions/"
+        const val SCHEDULE_PREFIX = "schedule/"
+        const val CUSTOM_COURSES_KEY = "custom_courses"
+        const val JIAOCAI_SHELF_STORE = "jiaocai1_shelf"
+        const val SHELF_ROWS_KEY = "rows"
+        val JSON_NUMBER = Regex("-?(0|[1-9][0-9]*)([.][0-9]+)?([eE][+-]?[0-9]+)?")
+    }
+}
+
+private sealed interface OwnerCoursesUndo {
+    val owner: String
+
+    data class Rows(
+        override val owner: String,
+        val insertedIds: List<Long>,
+        val replacedRows: List<JsonObject>,
+    ) : OwnerCoursesUndo
+
+    data class Raw(
+        override val owner: String,
+        val before: String?,
+    ) : OwnerCoursesUndo
+}
+
+private class PhoneCustomCoursesUndo(val entries: List<OwnerCoursesUndo>) : RowsUndo
+
+private class PhoneShelfUndo(
+    val insertedSsnos: List<String>,
+    val replacedRows: List<JsonObject>,
+) : RowsUndo
+
+private fun JsonObject.textField(key: String): String? =
+    (this[key] as? JsonPrimitive)?.contentOrNull
+
+private fun JsonObject.ssno(): String? = textField("ssno")
+
+private fun JsonObject.isLocalShelfRow(): Boolean = ssno()?.let(::isLocalPdfSsno) == true
+
+private fun parseJsonArray(raw: String?): List<JsonElement> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return runCatching { Json.parseToJsonElement(raw) as? JsonArray }.getOrNull().orEmpty()
 }

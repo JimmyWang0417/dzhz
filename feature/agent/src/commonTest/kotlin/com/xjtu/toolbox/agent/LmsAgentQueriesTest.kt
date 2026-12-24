@@ -76,4 +76,38 @@ class LmsAgentQueriesTest {
         }
         assertEquals(1, reads)
     }
+
+    @Test fun saveAttachmentMapsAllDownloadResultsAndChecksMatches() = runTest {
+        val byId = buildJsonObject { put("course_id", 3); put("activity_id", 12); put("file", "4") }
+        val okReply = query.saveAttachment(byId) { job ->
+            assertEquals("作业.pdf", job.name)
+            assertEquals(4, job.upload?.id)
+            LmsDownloadResult.Ok
+        }
+        assertContains(okReply, "ok: saved")
+        assertContains(okReply, "下载管理")
+
+        val noRecordReply = query.saveAttachment(byId) { LmsDownloadResult.SavedWithoutRecord }
+        assertContains(noRecordReply, "ok: saved")
+        assertContains(noRecordReply, "未写入下载记录")
+
+        assertContains(query.saveAttachment(byId) { LmsDownloadResult.Forbidden }, "forbidden")
+        assertContains(query.saveAttachment(byId) { LmsDownloadResult.Failed }, "write")
+
+        val missing = buildJsonObject { put("course_id", 3); put("activity_id", 12); put("file", "不存在.pdf") }
+        assertContains(query.saveAttachment(missing) { fail("must not save") }, "not_found")
+
+        val multi = activity.copy(
+            uploads = activity.uploads + LmsUpload(id = 5, name = "作业2.pdf", downloadUrl = "https://example.invalid/2"),
+        )
+        val multiSource = object : LmsSource by source {
+            override suspend fun activityDetail(activityId: Int, brief: LmsActivity?) = multi
+        }
+        val ambiguous = LmsAgentQueries(multiSource, null, { emptyList() }).saveAttachment(
+            buildJsonObject { put("course_id", 3); put("activity_id", 12); put("file", "作业") },
+        ) { fail("must not save ambiguous match") }
+        assertContains(ambiguous, "ambiguous_file")
+        assertContains(ambiguous, "file=4")
+        assertContains(ambiguous, "file=5")
+    }
 }

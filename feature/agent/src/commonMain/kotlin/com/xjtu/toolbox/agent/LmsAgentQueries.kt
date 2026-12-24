@@ -341,4 +341,44 @@ class LmsAgentQueries(
             ToolReply.failed("get_lms_activity", errorDetail(e))
         }
     }
+
+    /** 查找思源活动附件并交给宿主下载保存，复用与 [AgentTool] 相同的匹配规则。 */
+    suspend fun saveAttachment(
+        args: JsonObject,
+        save: suspend (LmsDownloadJob) -> LmsDownloadResult,
+    ): String = try {
+        ensureOwner()
+        val ref = args.lmsRef()
+        val file = args.argStr("file")
+        val c = when (val hit = findLmsCourse(source, ref)) {
+            is LmsCourseHit.Ok -> hit.course
+            is LmsCourseHit.Error -> return hit.reply
+        }
+        val brief = when (val hit = findLmsActivity(source, c, ref)) {
+            is LmsActivityHit.Ok -> hit.activity
+            is LmsActivityHit.Error -> return hit.reply
+        }
+        ensureOwner()
+        val detail = if (brief.type == LmsActivityType.EXAM) brief else source.activityDetail(brief.id, brief)
+        ensureOwner()
+        val uploads = (detail.uploads + detail.submissionList?.list.orEmpty().flatMap { it.uploads })
+            .distinctBy { Triple(it.id, it.name, it.downloadUrl) }
+        val key = file?.trim().orEmpty()
+        val exact = uploads.filter { it.id.toString() == key || it.name.equals(key, ignoreCase = true) }
+        val matches = exact.ifEmpty { uploads.filter { key.isBlank() || it.name.contains(key, ignoreCase = true) } }
+        if (matches.size > 1) {
+            return "result: ambiguous_file; matches: ${matches.joinToString("; ") { "${it.name} (file=${it.id})" }}"
+        }
+        val upload = matches.singleOrNull()
+            ?: return ToolReply.notFound("file", key, uploads.map { it.name })
+        when (save(LmsDownloadJob(name = upload.name, mimeType = upload.type, folder = "", upload = upload))) {
+            LmsDownloadResult.Ok -> "ok: saved; file: ${upload.name}; where: 我的 → 下载管理"
+            LmsDownloadResult.SavedWithoutRecord -> "ok: saved; file: ${upload.name}; where: 所选位置（未写入下载记录）"
+            LmsDownloadResult.Forbidden -> ToolReply.failed("save_file", "forbidden")
+            LmsDownloadResult.Failed -> ToolReply.failed("save_file", "write")
+        }
+    } catch (e: Exception) {
+        propagate(e)
+        ToolReply.failed("save_file", errorDetail(e))
+    }
 }

@@ -11,9 +11,12 @@ import com.xjtu.toolbox.account.BrowserCookieInstall
 import com.xjtu.toolbox.auth.aesCfb128
 import com.xjtu.toolbox.browser.BrowserDocument
 import com.xjtu.toolbox.browser.BrowserPreferences
+import com.xjtu.toolbox.browser.SCHOOL_ROOT
 import com.xjtu.toolbox.browser.browserHost
 import com.xjtu.toolbox.browser.browserPublicActionUrl
 import com.xjtu.toolbox.browser.isBrowserAuthHop
+import com.xjtu.toolbox.browser.isSchoolHost
+import com.xjtu.toolbox.browser.isXjtuLinksNavigation
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.profile.publicCertificateDownloadOrigin
 import com.xjtu.toolbox.plugin.PluginArchiveStore
@@ -115,7 +118,7 @@ internal class PhoneBrowser(
 
     private val directoryOrigin = browserHost(startUrl).takeIf {
         followLinks && staticLink && target == null && runWindow == null && handoff == null &&
-            BrowserPreferences.isDirectoryHost(it) && startUrl.startsWith("https://$it/")
+            !it.endsWith('.') && isXjtuLinksNavigation(startUrl) && startUrl.startsWith("https://$it/")
     }?.let { "https://$it/" }
     private var directoryDocument: String? = null
 
@@ -151,7 +154,11 @@ internal class PhoneBrowser(
     var siteDark by mutableStateOf(BrowserPreferences.enabled(startUrl))
         private set
 
-    val canUseVpn: Boolean get() = !staticLink && BrowserPreferences.isCampusHost(browserHost(url), includeRoot = false)
+    val canUseVpn: Boolean
+        get() {
+            val host = browserHost(url).removeSuffix(".")
+            return !staticLink && host != SCHOOL_ROOT && isSchoolHost(host)
+        }
 
     fun current() = AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == accountId &&
         runWindow?.current() != false && (plugin == null || plugin.current() && pluginVisible())
@@ -175,7 +182,7 @@ internal class PhoneBrowser(
         }
         if (directoryOrigin != null) put("followLinks", true)
         put("isolated", handoff != null)
-        put("domain", BrowserPreferences.CAMPUS_DOMAIN)
+        put("domain", SCHOOL_ROOT)
         put("desktopWidth", BrowserPreferences.DESKTOP_WIDTH)
         target?.let {
             put("origins", JsonArray(it.origins.map(::JsonPrimitive)))
@@ -318,7 +325,9 @@ internal class PhoneBrowser(
                     continuation.finish(value, allowGatewayLogin = mainFrameGet && gatewayLogin)?.let(::load)
                 }
             }
-            15 -> showBriefMessage("已阻止跳转到未允许的网址")
+            // Align with #1198: suppress toast when host marks a blocked navigation as silent
+            // (e.g. non-gesture external scheme probes). ArkTS currently sends "" without the URL.
+            15 -> if (value != "silent") showBriefMessage("已阻止跳转到未允许的网址")
             24 -> {
                 if (staticLink || handoff != null || target != null || plugin != null || runWindow != null ||
                     menuOpen || failure != null || bounds.isEmpty) return

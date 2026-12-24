@@ -123,19 +123,70 @@ fun MobileApplication(
                 bindBack { backAction() }
                 onDispose { bindBack(null) }
             }
-            MobileWindow(settings.navBarStyle, settings.reducedEffects) {
-                OverlayHost(
-                    modifier = Modifier.fillMaxSize().feedPidaiTouch().background(MiuixTheme.colorScheme.surface),
-                    predictiveBack = false,
-                ) {
-                    host.overlays()
-                    SingleWindowPages(navigator, nav, host, root == home && search.expanded) {
-                        mainTabs.pageBack(navigator::popBackStack)
+            val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+            val pidaiPageHost = remember(navigator, mainTabs) {
+                object : com.xjtu.toolbox.ui.components.PidaiPageHost {
+                    override fun fallbackTitle(): String? {
+                        val top = navigator.current.takeIf { it != AppRoute.Main }
+                        if (top == null) {
+                            return mainTabs.bar.firstOrNull {
+                                it.id == mainTabs.selectedId && it.core != BottomTab.HOME && it.core != BottomTab.PIDAI
+                            }?.label
+                        }
+                        if (top == AppRoute.Agent) return null
+                        return (com.xjtu.toolbox.home.AppServices.all.firstOrNull { it.route == top }
+                            ?: com.xjtu.toolbox.home.AppServices.all.firstOrNull { it.route::class == top::class })?.title
+                            ?: mobileFallbackRouteTitle(top)
+                    }
+
+                    override fun fallbackText(): String? = null
+                    override fun screenshot(): String? = null
+                }
+            }
+            DisposableEffect(pidaiPageHost, lifecycle) {
+                val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                        com.xjtu.toolbox.ui.components.PidaiPageContext.activate(pidaiPageHost)
+                    }
+                }
+                if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                    com.xjtu.toolbox.ui.components.PidaiPageContext.activate(pidaiPageHost)
+                }
+                lifecycle.addObserver(observer)
+                onDispose {
+                    lifecycle.removeObserver(observer)
+                    com.xjtu.toolbox.ui.components.PidaiPageContext.deactivate(pidaiPageHost)
+                }
+            }
+            CompositionLocalProvider(com.xjtu.toolbox.ui.components.LocalPidaiPageHost provides pidaiPageHost) {
+                MobileWindow(settings.navBarStyle, settings.reducedEffects) {
+                    OverlayHost(
+                        modifier = Modifier.fillMaxSize().feedPidaiTouch().background(MiuixTheme.colorScheme.surface),
+                        predictiveBack = false,
+                    ) {
+                        host.overlays()
+                        SingleWindowPages(navigator, nav, host, root == home && search.expanded) {
+                            mainTabs.pageBack(navigator::popBackStack)
+                        }
                     }
                 }
             }
         }
     }
+}
+
+private fun mobileFallbackRouteTitle(route: AppRoute): String? = when (route) {
+    AppRoute.Inbox -> "消息"
+    AppRoute.Plugins -> "插件"
+    is AppRoute.PluginDetail -> "插件详情"
+    is AppRoute.PluginWeb -> "插件网页"
+    is AppRoute.PluginTools -> "插件工具"
+    is AppRoute.Plugin -> "插件"
+    is AppRoute.NoticeDetail -> "通知详情"
+    is AppRoute.CommunityPost -> "社区帖子"
+    AppRoute.Jiaocai1 -> "教材全文"
+    is AppRoute.Jiaocai1Reader -> route.title.ifBlank { "教材阅读" }
+    else -> null
 }
 
 @Composable

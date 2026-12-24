@@ -139,6 +139,28 @@ class AppRouteTest {
     }
 
     @Test
+    fun `下载管理路由保留 focusFileUri 且固定持久化 ID`() {
+        val fileUri = "file://docs/storage/Users/currentUser/Download/课件%201.pdf"
+        val focused = AppRoute.DownloadManager(focusFileUri = fileUri)
+        val emptyFocus = AppRoute.DownloadManager(focusFileUri = "")
+        val plain = AppRoute.DownloadManager()
+
+        assertEquals("download_manager", focused.id)
+        assertEquals("download_manager", emptyFocus.id)
+        assertEquals("download_manager", plain.id)
+        assertNotEquals(plain, focused)
+        assertNotEquals(plain, emptyFocus)
+        assertEquals(plain, appRouteOf("download_manager"))
+
+        val json = kotlinx.serialization.json.Json
+        assertEquals(focused, json.decodeFromString(AppRoute.serializer(), json.encodeToString(AppRoute.serializer(), focused)))
+        assertEquals(emptyFocus, json.decodeFromString(AppRoute.serializer(), json.encodeToString(AppRoute.serializer(), emptyFocus)))
+        assertNull(json.decodeFromString(AppRoute.serializer(), json.encodeToString(AppRoute.serializer(), plain)).let {
+            (it as AppRoute.DownloadManager).focusFileUri
+        })
+    }
+
+    @Test
     fun `不认识的字符串返回 null 而不是抛异常`() {
         assertNull(appRouteOf("no_such_route"))
         assertNull(appRouteOf(""))

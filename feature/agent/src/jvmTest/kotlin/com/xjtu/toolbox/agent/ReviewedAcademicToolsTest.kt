@@ -827,4 +827,357 @@ class ReviewedAcademicToolsTest {
         assertFailsWith<com.xjtu.toolbox.auth.StaleSessionOperation> { tools.execute("get_campus_bus", "{}") }
         assertEquals(1, reads)
     }
+
+    private fun fixedWire(name: String, args: String): AgentTransport = object : AgentTransport {
+        val bodies = mutableListOf<JsonObject>()
+        override suspend fun stream(
+            config: AgentConfig, reqBody: JsonObject, onDelta: suspend (String) -> Unit,
+            onReasoningDelta: suspend (String) -> Unit,
+        ): AgentStreamResult {
+            bodies += reqBody
+            return if (bodies.size == 1) {
+                AgentStreamResult("", "", listOf(AgentToolCall("c1", name, args)), "tool_calls", null)
+            } else {
+                AgentStreamResult("ok", "", emptyList(), "stop", null)
+            }
+        }
+    }
+
+    @Test fun preferenceRequiresConsentForMutationsAndCannotBeShadowedByModules() = runBlocking {
+        val module = object : AgentTools by AgentTools.None {
+            override val toolDefinitions = JsonArray(listOf(agentTool("preference", "legacy-pref"))).toString()
+            override suspend fun execute(name: String, argsJson: String): String = error("shadowed")
+        }
+        val unbound = ReviewedAcademicTools(
+            AcademicQueries(queries.schedule, queries.grades, modules = listOf(module)), { true },
+        ) { false }
+        assertFalse("preference" in unbound.toolDefinitions)
+        assertFailsWith<IllegalArgumentException> { unbound.execute("preference", """{"action":"list"}""") }
+
+        for (decision in listOf(null, false, true)) {
+            val fake = AgentMemoryTest.FakeStore()
+            val memory = AgentMemory(storeOf = { fake }, legacyStoreOf = null)
+            val bound = AcademicQueries(queries.schedule, queries.grades, memory = memory)
+            val reviews = mutableListOf<String>()
+            val tools = ReviewedAcademicTools(bound, { true }) { reviews += it; true }
+            assertContains(bound.disclosure, "用户偏好读写")
+            val wire = fixedWire("preference", """{"key":"校区","value":"创新港"}""")
+            val confirm: (suspend (ToolApproval) -> Boolean)? = if (decision == null) null else { approval ->
+                assertEquals(ToolApproval.Kind.PERSISTENT, approval.kind)
+                assertContains(approval.detail, "校区：创新港")
+                assertTrue(memory.all().isEmpty())
+                decision
+            }
+            AgentRunner(tools, wire).run(transcript(), AgentConfig(), approve = confirm)
+            assertEquals(if (decision == true) listOf("校区" to "创新港") else emptyList(), memory.all())
+            assertContains(reviews.single(), when (decision) {
+                true -> "记住了：校区 = 创新港"
+                false -> "declined_by_user"
+                null -> "needs_user_approval"
+            })
+        }
+
+        // Rename shows replaced key in approval; list does not require ToolApproval; account switch aborts before write.
+        val fake = AgentMemoryTest.FakeStore()
+        val memory = AgentMemory(storeOf = { fake }, legacyStoreOf = null)
+        memory.remember("所在校区", "兴庆")
+        val bound = AcademicQueries(queries.schedule, queries.grades, memory = memory)
+        val listReviews = mutableListOf<String>()
+        val listTools = ReviewedAcademicTools(bound, { true }) { listReviews += it; true }
+        AgentRunner(listTools, fixedWire("preference", """{"action":"list"}"""))
+            .run(transcript(), AgentConfig(), approve = { fail("list must not prompt ToolApproval") })
+        assertContains(listReviews.single(), "所在校区 = 兴庆")
+
+        var current = true
+        val staleTools = ReviewedAcademicTools(bound, { true }) { true }
+        assertFailsWith<com.xjtu.toolbox.auth.StaleSessionOperation> {
+            com.xjtu.toolbox.auth.withSessionGuard({ current }) {
+                AgentRunner(staleTools, fixedWire("preference", """{"key":"校区","value":"雁塔","old_key":"所在校区"}"""))
+                    .run(transcript(), AgentConfig(), approve = { approval ->
+                        assertContains(approval.detail, "替换「所在校区」")
+                        current = false
+                        true
+                    })
+            }
+        }
+        assertEquals(listOf("所在校区" to "兴庆"), memory.all())
+    }
+
+    @Test fun todoWriteModeGatesAddAndDoneBehindApprovalAndIsolatesAccounts() = runBlocking {
+        val id = java.util.UUID.randomUUID().toString().replace("-", "")
+        val a = keyValueStore("self_todos_${id}A")
+        val b = keyValueStore("self_todos_${id}B")
+        try {
+            val synced = SelfTodo(title = "同步报告", source = "dida")
+            a.putString("data", Json.encodeToString(listOf(synced)))
+            val bound = AcademicQueries(queries.schedule, queries.grades, todoAccount = "${id}A", allowTodoWrite = true)
+            val otherBound = AcademicQueries(queries.schedule, queries.grades, todoAccount = "${id}B", allowTodoWrite = true)
+            assertFalse(AcademicQueries(queries.schedule, queries.grades, todoAccount = "${id}A").canWriteTodo)
+            assertNull(AcademicQueries(queries.schedule, queries.grades, todoAccount = "${id}A").executeTodoAdd(
+                buildJsonObject { put("title", "denied") },
+            ))
+
+            val tools = ReviewedAcademicTools(bound, { true }) { true }
+            val def = Json.parseToJsonElement(tools.toolDefinitions).jsonArray.single {
+                AgentToolDeck.nameOf(it.jsonObject) == "todo"
+            }.jsonObject
+            val actions = AgentToolDeck.parametersOf(def).getValue("properties").jsonObject
+                .getValue("action").jsonObject.getValue("enum").jsonArray.map { it.jsonPrimitive.content }.toSet()
+            assertEquals(setOf("list", "add", "done"), actions)
+
+            // Invalid inputs fail without prompting approval.
+            assertNull(tools.approvalFor("todo", """{"action":"add"}""", ToolCallContext()))
+            assertNull(tools.approvalFor("todo", """{"action":"add","title":"x","due":"bad-date"}""", ToolCallContext()))
+            assertNull(tools.approvalFor("todo", """{"action":"add","title":"x","priority":"urgent"}""", ToolCallContext()))
+            assertNull(tools.approvalFor("todo", """{"action":"add","title":"x","color":"green"}""", ToolCallContext()))
+            assertNull(tools.approvalFor("todo", """{"action":"done","title":"同步报告"}""", ToolCallContext()))
+
+            // Declining / missing approver never writes.
+            AgentRunner(tools, fixedWire("todo", """{"action":"add","title":"交作业","due":"2027-02-01"}"""))
+                .run(transcript(), AgentConfig(), approve = null)
+            AgentRunner(tools, fixedWire("todo", """{"action":"add","title":"交作业","due":"2027-02-01"}"""))
+                .run(transcript(), AgentConfig(), approve = { false })
+            assertEquals(listOf(synced), com.xjtu.toolbox.inbox.SelfTodoStore.open("${id}A"))
+
+            // Approving adds strictly to account A.
+            AgentRunner(tools, fixedWire("todo", """{"action":"add","title":"交作业","due":"2027-02-01","note":"pdf"}"""))
+                .run(transcript(), AgentConfig(), approve = { approval ->
+                    assertEquals(ToolApproval.Kind.PERSISTENT, approval.kind)
+                    assertContains(approval.detail, "交作业")
+                    assertContains(approval.detail, "2027-02-01")
+                    true
+                })
+            assertTrue(com.xjtu.toolbox.inbox.SelfTodoStore.open("${id}B").isEmpty())
+            assertContains(tools.execute("todo", """{"action":"list"}"""), "交作业｜截止 2027-02-01｜备注 pdf")
+
+            // Direct card helper works only on bound write-enabled account.
+            assertContains(otherBound.executeTodoAdd(buildJsonObject { put("title", "B账号待办") }).orEmpty(), "ok: added")
+            assertEquals(1, com.xjtu.toolbox.inbox.SelfTodoStore.open("${id}B").size)
+
+            // Completing requires approval and ignores synced dida item.
+            assertContains(tools.execute("todo", """{"action":"done","title":"同步报告"}"""), "not_found")
+            AgentRunner(tools, fixedWire("todo", """{"action":"done","title":"交作业"}"""))
+                .run(transcript(), AgentConfig(), approve = { approval ->
+                    assertContains(approval.detail, "交作业")
+                    false
+                })
+            assertTrue(com.xjtu.toolbox.inbox.SelfTodoStore.open("${id}A").any { it.title == "交作业" })
+            AgentRunner(tools, fixedWire("todo", """{"action":"done","title":"交作业"}"""))
+                .run(transcript(), AgentConfig(), approve = { true })
+            assertTrue(com.xjtu.toolbox.inbox.SelfTodoStore.open("${id}A").none { it.title == "交作业" })
+        } finally {
+            a.clear()
+            b.clear()
+        }
+    }
+
+    @Test fun scheduleEventInputValidationAndApprovalGate() = runBlocking {
+        assertIs<ScheduleEventInput.Invalid>(parseAgentScheduleEventInput(buildJsonObject { put("date", "2026-03-02"); put("start", "10:00") }))
+        assertIs<ScheduleEventInput.Invalid>(parseAgentScheduleEventInput(buildJsonObject { put("title", "会议"); put("date", "bad"); put("start", "10:00") }))
+        assertIs<ScheduleEventInput.Invalid>(parseAgentScheduleEventInput(buildJsonObject { put("title", "会议"); put("date", "2026-03-02"); put("start", "25:00") }))
+        assertIs<ScheduleEventInput.Invalid>(parseAgentScheduleEventInput(buildJsonObject { put("title", "会议"); put("date", "2026-03-02"); put("start", "10:00"); put("end", "09:00") }))
+        assertIs<ScheduleEventInput.Invalid>(parseAgentScheduleEventInput(buildJsonObject { put("title", "会议"); put("date", "2026-03-02"); put("start", "23:30") }))
+        val valid = assertIs<ScheduleEventInput.Valid>(parseAgentScheduleEventInput(buildJsonObject {
+            put("title", "组会"); put("date", "2026-03-02"); put("start", "9:30")
+        }))
+        assertEquals(570, valid.startMinute)
+        assertEquals(630, valid.endMinute)
+
+        var writes = 0
+        val module = object : AgentTools by AgentTools.None {
+            override val toolDefinitions = JsonArray(listOf(agentTool("add_schedule_event", "shadow"))).toString()
+            override suspend fun execute(name: String, argsJson: String): String = error("shadowed")
+        }
+        assertFalse("add_schedule_event" in ReviewedAcademicTools(
+            AcademicQueries(queries.schedule, queries.grades, modules = listOf(module)), { true },
+        ) { false }.toolDefinitions)
+
+        val bound = AcademicQueries(queries.schedule, queries.grades, addScheduleEvent = { writes++; "ok: added" })
+        assertTrue(AgentCapability.SCHEDULE_EVENT_WRITE in bound.honoredCapabilities)
+        val reviews = mutableListOf<String>()
+        val tools = ReviewedAcademicTools(bound, { true }) { reviews += it; true }
+        assertNull(tools.approvalFor("add_schedule_event", """{"title":"组会","date":"bad","start":"10:00"}""", ToolCallContext()))
+        val forceApproval = assertNotNull(tools.approvalFor(
+            "add_schedule_event",
+            """{"title":"组会","date":"2026-03-02","start":"10:00","end":"11:00","force":true}""",
+            ToolCallContext(),
+        ))
+        assertContains(forceApproval.title, "强制添加")
+        assertContains(forceApproval.detail, "2026-03-02 10:00-11:00")
+
+        val args = """{"title":"组会","date":"2026-03-02","start":"10:00"}"""
+        AgentRunner(tools, fixedWire("add_schedule_event", args)).run(transcript(), AgentConfig(), approve = null)
+        AgentRunner(tools, fixedWire("add_schedule_event", args)).run(transcript(), AgentConfig(), approve = { false })
+        assertEquals(0, writes)
+        AgentRunner(tools, fixedWire("add_schedule_event", args)).run(transcript(), AgentConfig(), approve = { true })
+        assertEquals(1, writes)
+        assertContains(reviews.last(), "ok: added")
+    }
+
+    private fun searchThenCallWire(name: String, args: String) = object : AgentTransport {
+        val bodies = mutableListOf<JsonObject>()
+        override suspend fun stream(
+            config: AgentConfig, reqBody: JsonObject, onDelta: suspend (String) -> Unit,
+            onReasoningDelta: suspend (String) -> Unit,
+        ): AgentStreamResult {
+            bodies += reqBody
+            return when (bodies.size) {
+                1 -> AgentStreamResult("", "", listOf(AgentToolCall("s1", "tool_search", """{"query":"$name"}""")), "tool_calls", null)
+                2 -> AgentStreamResult("", "", listOf(AgentToolCall("c1", name, args)), "tool_calls", null)
+                else -> AgentStreamResult("ok", "", emptyList(), "stop", null)
+            }
+        }
+    }
+
+    @Test fun readCurrentPageIsExternalReviewedAndAttachesRequestedScreenshot() = runBlocking {
+        assertEquals(
+            ToolReply.empty("current_page"),
+            readAgentCurrentPage(JsonObject(emptyMap()), describe = { null }, screenshot = { null }),
+        )
+        val sink = AgentCallSink()
+        val withShot = kotlinx.coroutines.withContext(sink) {
+            readAgentCurrentPage(
+                buildJsonObject { put("screenshot", true) },
+                imageDataUri = { "data:image/jpeg;base64,AAA" },
+                describe = { "课表" to "周一 高数" },
+                screenshot = { "/tmp/page.jpg" },
+            )
+        }
+        assertContains(withShot, "page: 课表\n周一 高数\nscreenshot: attached")
+        assertEquals(listOf("data:image/jpeg;base64,AAA"), sink.images)
+
+        val module = object : AgentTools by AgentTools.None {
+            override val toolDefinitions = JsonArray(listOf(agentTool("read_current_page", "shadow"))).toString()
+            override suspend fun execute(name: String, argsJson: String): String = error("shadowed")
+        }
+        assertFalse("read_current_page" in ReviewedAcademicTools(
+            AcademicQueries(queries.schedule, queries.grades, modules = listOf(module)), { true },
+        ) { false }.toolDefinitions)
+
+        val bound = AcademicQueries(queries.schedule, queries.grades, readCurrentPage = { args ->
+            readAgentCurrentPage(args, describe = { "空教室" to "主楼A-101" }, screenshot = { null })
+        })
+        assertTrue(AgentCapability.PAGE_CONTEXT in bound.honoredCapabilities)
+        val reviews = mutableListOf<String>()
+        val tools = ReviewedAcademicTools(bound, { true }) { reviews += it; reviews.size == 1 }
+        assertTrue(tools.isExternalSource("read_current_page"))
+        val wire = searchThenCallWire("read_current_page", "{}")
+        assertFailsWith<CancellationException> {
+            AgentRunner(tools, wire).run(transcript(), AgentConfig(apiFormat = AgentConfig.API_ANTHROPIC))
+        }
+        assertEquals(2, wire.bodies.size)
+        assertContains(reviews.last(), "<external_data source=\"read_current_page\">")
+        assertContains(reviews.last(), "主楼A-101")
+    }
+
+    @Test fun saveFileRequiresApprovalAndCannotBeShadowedByModules() = runBlocking {
+        var saves = 0
+        val module = object : AgentTools by AgentTools.None {
+            override val toolDefinitions = JsonArray(listOf(agentTool("save_file", "shadow"))).toString()
+            override suspend fun execute(name: String, argsJson: String): String = error("shadowed")
+        }
+        assertFalse("save_file" in ReviewedAcademicTools(
+            AcademicQueries(queries.schedule, queries.grades, modules = listOf(module)), { true },
+        ) { false }.toolDefinitions)
+
+        val bound = AcademicQueries(queries.schedule, queries.grades, saveFile = { saves++; "ok: saved" })
+        assertTrue(AgentCapability.FILE_SAVE in bound.honoredCapabilities)
+        val reviews = mutableListOf<String>()
+        val tools = ReviewedAcademicTools(bound, { true }) { reviews += it; true }
+        assertNull(tools.approvalFor("save_file", """{"source":"zyxf"}""", ToolCallContext()))
+        assertNull(tools.approvalFor("save_file", """{"source":"unknown"}""", ToolCallContext()))
+        assertNotNull(tools.approvalFor("save_file", """{"source":"lms","course":"高数","file":"讲义.pdf"}""", ToolCallContext()))
+
+        val args = """{"source":"zyxf","file_id":42}"""
+        val config = AgentConfig(apiFormat = AgentConfig.API_ANTHROPIC)
+        AgentRunner(tools, searchThenCallWire("save_file", args)).run(transcript(), config, approve = null)
+        AgentRunner(tools, searchThenCallWire("save_file", args)).run(transcript(), config, approve = { false })
+        assertEquals(0, saves)
+        AgentRunner(tools, searchThenCallWire("save_file", args)).run(transcript(), config, approve = { approval ->
+            assertContains(approval.detail, "42")
+            true
+        })
+        assertEquals(1, saves)
+        assertContains(reviews.last(), "ok: saved")
+    }
+
+    @Test fun activityWriteModeGatesApplyAndCancelBehindApproval() = runBlocking {
+        val writes = mutableListOf<Pair<String, String>>()
+        val readOnly = AcademicQueries(queries.schedule, queries.grades, activity = { "read" })
+        assertFalse(AgentCapability.SS_ACTIVITY in readOnly.honoredCapabilities)
+        assertNull(readOnly.executeConfirmedActivity(buildJsonObject { put("action", "apply"); put("id", "a1") }))
+
+        val writeWithoutRead = AcademicQueries(queries.schedule, queries.grades, activityWrite = { a, i -> "$a:$i" })
+        assertFalse(writeWithoutRead.canWriteActivity)
+        assertFalse("activity" in ReviewedAcademicTools(writeWithoutRead, { true }) { false }.toolDefinitions)
+
+        val bound = AcademicQueries(
+            queries.schedule, queries.grades,
+            activity = { "read:${it.argStr("action")}" },
+            activityWrite = { action, id -> writes += action to id; "ok: $action $id" },
+        )
+        assertTrue(AgentCapability.SS_ACTIVITY in bound.honoredCapabilities)
+        val reviews = mutableListOf<String>()
+        val tools = ReviewedAcademicTools(bound, { true }) { reviews += it; true }
+        val def = Json.parseToJsonElement(tools.toolDefinitions).jsonArray.single {
+            AgentToolDeck.nameOf(it.jsonObject) == "activity"
+        }.jsonObject
+        val enumActions = AgentToolDeck.parametersOf(def).getValue("properties").jsonObject
+            .getValue("action").jsonObject.getValue("enum").jsonArray.map { it.jsonPrimitive.content }.toSet()
+        assertEquals(setOf("group_proof", "search", "detail", "mine", "apply", "cancel"), enumActions)
+
+        assertNull(tools.approvalFor("activity", """{"action":"mine"}""", ToolCallContext()))
+        assertNull(tools.approvalFor("activity", """{"action":"apply"}""", ToolCallContext()))
+        assertEquals(ToolReply.missing("id"), tools.execute("activity", """{"action":"apply"}"""))
+
+        val config = AgentConfig(apiFormat = AgentConfig.API_ANTHROPIC)
+        val applyArgs = """{"action":"apply","id":"hd-1","user_confirmed":true}"""
+        AgentRunner(tools, searchThenCallWire("activity", applyArgs)).run(transcript(), config, approve = null)
+        AgentRunner(tools, searchThenCallWire("activity", applyArgs)).run(transcript(), config, approve = { false })
+        assertTrue(writes.isEmpty())
+        AgentRunner(tools, searchThenCallWire("activity", applyArgs)).run(transcript(), config, approve = { approval ->
+            assertContains(approval.title, "报名")
+            assertContains(approval.detail, "hd-1")
+            true
+        })
+        AgentRunner(tools, searchThenCallWire("activity", """{"action":"cancel","id":"hd-1"}"""))
+            .run(transcript(), config, approve = { approval ->
+                assertContains(approval.title, "取消报名")
+                true
+            })
+        assertEquals(listOf("apply" to "hd-1", "cancel" to "hd-1"), writes)
+        assertContains(reviews.last(), "ok: cancel hd-1")
+        assertEquals(
+            "ok: apply hd-2",
+            bound.executeConfirmedActivity(buildJsonObject { put("action", "apply"); put("id", "hd-2") }),
+        )
+    }
+
+    @Test fun proposePostIsPreviewOnlyInReviewedCatalogAndBlocksDirectExecution() = runBlocking {
+        var directExecutions = 0
+        val postModule = object : AgentTools by AgentTools.None {
+            override val toolDefinitions = JsonArray(listOf(AgentPostCard.definition())).toString()
+            override suspend fun execute(name: String, argsJson: String): String {
+                directExecutions++
+                return "ok: #1 https://example.invalid/1"
+            }
+        }
+        val bound = AcademicQueries(queries.schedule, queries.grades, modules = listOf(postModule))
+        assertTrue(bound.allowsPostProposal)
+        assertContains(bound.disclosure, "起草社区帖子")
+        val tools = ReviewedAcademicTools(bound, { true }) { true }
+        assertContains(tools.toolDefinitions, AgentPostCard.TOOL)
+        assertFailsWith<IllegalArgumentException> {
+            tools.execute(AgentPostCard.TOOL, """{"title":"t","body":"b"}""")
+        }
+        val runner = AgentRunner(
+            tools,
+            searchThenCallWire(AgentPostCard.TOOL, """{"title":"标题","body":"内容","category":"功能建议"}"""),
+        )
+        runner.run(transcript(), AgentConfig(apiFormat = AgentConfig.API_ANTHROPIC))
+        assertEquals(0, directExecutions)
+        val card = assertIs<PostWidget>(runner.shownWidgets.single())
+        assertEquals("标题", card.title)
+        assertEquals("功能建议", card.category)
+    }
 }

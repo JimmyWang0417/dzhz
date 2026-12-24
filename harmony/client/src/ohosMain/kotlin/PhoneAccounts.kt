@@ -28,6 +28,7 @@ internal val mobileAccounts by lazy {
             com.xjtu.toolbox.schedule.CalendarSyncIds.clearAccount(account)
             clearProfileAvatarFiles(account)
             deleteAgentAccountFiles(account)
+            agentMemoryStore(account).clear()
             com.xjtu.toolbox.agent.SecureAgentConfig().clear(account)
             speechPreferences(account).clear()
             clearReportArchives(account)

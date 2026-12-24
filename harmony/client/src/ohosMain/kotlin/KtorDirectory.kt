@@ -7,6 +7,8 @@ import com.xjtu.toolbox.account.browserCookieInstalls
 import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.campusIcon
+import com.xjtu.toolbox.browser.browserCarriesCampusSession
+import com.xjtu.toolbox.browser.browserHost
 import com.xjtu.toolbox.officialservices.OfficialServicesAccountSnapshot
 import com.xjtu.toolbox.officialservices.OfficialServicesSource
 import com.xjtu.toolbox.platform.BitmapLruCache
@@ -63,10 +65,15 @@ internal class KtorDirectory(
         accounts.withAccount(epoch) { it.prepareBrowserSso() }
     }
 
-    fun browserSession(url: String, scope: BrowserLoginScope = BrowserLoginScope.TARGET_ONLY) =
-        BrowserSessionHandoff(url, { current(owner) }) {
+    fun browserSession(url: String, scope: BrowserLoginScope = BrowserLoginScope.TARGET_ONLY): BrowserSessionHandoff {
+        val host = browserHost(url).ifEmpty { null }
+        if (!url.startsWith("https://") || !browserCarriesCampusSession(host, destinationHost = null, url = url)) {
+            return BrowserSessionHandoff(url, { false }) { emptyList() }
+        }
+        return BrowserSessionHandoff(url, { current(owner) }) {
             accounts.withAccount(epoch) { it.browserCookieInstalls(url, scope) }
         }
+    }
 
     fun openInBrowser(url: String, pageVisible: () -> Boolean, open: (String) -> Unit) {
         withAccountLock {
