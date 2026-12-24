@@ -1502,15 +1502,6 @@ internal fun browserRequiresConfirmedStorage(
         }
     }
 
-/**
- * 打开的是「网站导航」（xjtu-links.com，第三方整理的西交常用网站目录）这一页（#1020）。
- * 页里点开的多是校内服务，进页前要先把统一认证的登录态补新，点开时注进 WebView 的 TGC 才是活的。
- */
-internal fun isXjtuLinksNavigation(url: String): Boolean {
-    val host = hostOf(url) ?: return false
-    return host == "xjtu-links.com" || host == "www.xjtu-links.com"
-}
-
 /** 点开后可能要靠统一认证的 TGC 免密进入的校内地址：`xjtu.edu.cn` 及其子域（含 WebVPN 网关地址）。 */
 internal fun isCampusWebTarget(url: String): Boolean {
     val host = hostOf(url) ?: return false
