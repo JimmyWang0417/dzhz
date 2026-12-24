@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.settings
 
-/** 随包带上的 `AppChangelog.kt` 解析出的更新日志；资源缺失或解析不出时为空表（设置页那一行就不画）。 */
+/** 随包带上的 `content/changelog.json` 解析出的更新日志；资源缺失或解析不出时为空表（设置页那一行就不画）。 */
 fun bundledChangelog(): List<ChangelogEntry> = runCatching {
-    ChangelogSource::class.java.getResourceAsStream("/AppChangelog.kt.txt")
+    ChangelogSource::class.java.classLoader?.getResourceAsStream("content/changelog.json")
         ?.use { ChangelogSource.parse(it.readBytes().decodeToString()) }
 }.getOrNull().orEmpty()

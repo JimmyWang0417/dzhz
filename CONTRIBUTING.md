@@ -91,7 +91,7 @@
 | `app/build.gradle.kts` 的 `defaultConfig.versionName` | 只写本次迭代的目标正式版核心号，例如 `5.2.2`。不得手写 `-beta.N`、`-dev.N`；预发布后缀由 CI 统一生成。 |
 | `app/build.gradle.kts` 的 `defaultConfig.versionCode` | 按发布节奏递增；发布前确认不低于线上任何可覆盖版本。 |
 | `desktop/build.gradle.kts` 的 `desktopPackageVersion` | 必须与 `app` 的 `versionName` 逐字相同，且只能是 `x.y.z`（jpackage 限制）。`DesktopPackageVersionJvmTest` 会校验。 |
-| `app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt` | 在 `ENTRIES` 顶部为核心版本 `X.Y.Z` 增加条目。beta 与正式版共用该条目；匹配逻辑会忽略 `-beta.N` 后缀。 |
+| `shared/model/src/commonMain/resources/content/changelog.json` | 在数组顶部为核心版本 `X.Y.Z` 增加条目。beta 与正式版共用该条目；匹配逻辑会忽略 `-beta.N` 后缀。 |
 | `README.md` 的版本徽章 | 发版后如有必要更新。 |
 | CI 与发布脚本 | 不得硬编码版本号；必须从 `app/build.gradle.kts` 读取核心版本号，并据此生成 beta 后缀、tag 与更新清单。 |
 
@@ -109,7 +109,7 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 
 1. 确认当前最新正式版 tag 与版本号。
 2. 把 `dev` 上 `app/build.gradle.kts` 的 `versionName` 提升为一个严格大于最新正式版的核心版本号，并同步递增 `versionCode`。
-3. 在 `AppChangelog.kt` 顶部追加该核心版本的条目；内容可以先占位，发版前补全。
+3. 在 `shared/model/src/commonMain/resources/content/changelog.json` 顶部追加该核心版本的条目；内容可以先占位，发版前补全。
 4. 同步修改 `desktop/build.gradle.kts` 的 `desktopPackageVersion`。
 5. 提交并推送到 `dev`。这次推送发布一个开发版；测试版 `X.Y.Z-beta.1` 由 `beta-sync` 在下一个发布日发出，急用时手动触发（见 [`docs/release.md`](docs/release.md)）。
 
@@ -117,7 +117,7 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 
 - 功能分支从 `dev` 拉出，通过 PR 合回 `dev`。
 - 每次推送 `dev` 发布一个开发版（Dev 应用，只发 GitHub）。测试版由 `beta-sync` 每 2 天检查一次，`dev` 有新提交才发。序号由构建流程按同一核心版本递增，开发人员不需要手动修改 `N`。
-- 如果本次改动包含新的用户可见功能或修复，确认 `AppChangelog.kt` 中对应核心版本的条目已更新。
+- 如果本次改动包含新的用户可见功能或修复，确认 `shared/model/src/commonMain/resources/content/changelog.json` 中对应核心版本的条目已更新。
 - 不得为了让版本号「看起来更新」而手动修改 beta 序号或核心版本号。
 
 **跳过开发版**
@@ -131,7 +131,7 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 
 - [ ] 本地相关单元测试已通过；涉及构建配置时，至少跑过一次 `assemblePreview` 或 `minifyReleaseWithR8`。
 - [ ] 本次是否跳过开发版已经确定。
-- [ ] 核心版本号严格大于最新正式版，`AppChangelog.kt` 有对应条目，`desktopPackageVersion` 已同步。
+- [ ] 核心版本号严格大于最新正式版，`shared/model/src/commonMain/resources/content/changelog.json` 有对应条目，`desktopPackageVersion` 已同步。
 - [ ] 如果跳过：`[skip dev]` 已写入 head commit 或 PR 标题。
 - [ ] 推送后检查 Actions 结果：开发版已发布，或按预期跳过。
 
@@ -143,11 +143,11 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 
 **发布正式版**
 
-1. 确认 `AppChangelog.kt` 的核心版本条目完整，`issues` 只写发版时仍然存在的问题。
+1. 确认 `shared/model/src/commonMain/resources/content/changelog.json` 的核心版本条目完整，`issues` 只写发版时仍然存在的问题。
 2. 确认 `versionCode` 不低于该核心版本的所有 beta 包。
 3. 通过 PR 将 `dev` 合并到 `main`；不要在这一步修改核心版本号。
 4. CI 在 `main` 上构建 `X.Y.Z` 正式版，创建正式 Release 并更新更新清单。
-5. 正式版发布后，立即在 `dev` 上把核心版本号提升到下一个版本，并递增 `versionCode`（为 `main` 上的热修复预留空间），同时在 `AppChangelog.kt` 顶部追加新核心版本的占位条目。
+5. 正式版发布后，立即在 `dev` 上把核心版本号提升到下一个版本，并递增 `versionCode`（为 `main` 上的热修复预留空间），同时在 `shared/model/src/commonMain/resources/content/changelog.json` 顶部追加新核心版本的占位条目。
    - 如果忘记这一步，下一次 `dev` 构建的版本号将不大于最新正式版，CI 应当拒绝发布，见 1.7。
 
 **热修复**
@@ -164,7 +164,7 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 - `dev` 的核心版本号不大于当前最新正式版；
 - `versionName` 带有非 `beta` 的预发布标识，或 beta 序号格式不合法；
 - 预览 tag 不是 CI 生成的 `v<核心版本>-beta.<N>`，或同一个 beta 序号被不同内容复用（只允许同一次构建的重跑）；
-- `AppChangelog.kt` 缺少当前核心版本的条目；
+- `shared/model/src/commonMain/resources/content/changelog.json` 缺少当前核心版本的条目；
 - `desktopPackageVersion` 与 `app` 的 `versionName` 不一致；
 - 新版本（该 `versionName` 还没有 tag）的 `versionCode` 不大于上一个正式版；或低于同核心版本已发布的 beta 包（正式版可以与 beta 同号，但不能更低）。CI 的 `Validate versionCode` 步骤执行这条；
 - 带 `[skip dev]` / `[skip preview]` 的推送跳过了单元测试、版本号校验或更新日志校验。该标记只允许跳过开发版的构建与发布。
@@ -193,7 +193,7 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 | `feat/*`、`fix/*`、`chore/*` 等 | 功能与修复分支 | 通过 PR 合回 `dev` |
 
 - 功能与修复分支从 `dev` 拉出，默认合回 `dev`；只有发版时才把 `dev` 合入 `main`。
-- 推送到 `main` 后，CI 用签名密钥构建 Release APK，并按 `versionName` 创建或更新对应的 GitHub Release；Release 说明由 `AppChangelog.kt` 自动生成，其中 `issues` 字段写发版时仍存在的问题。
+- 推送到 `main` 后，CI 用签名密钥构建 Release APK，并按 `versionName` 创建或更新对应的 GitHub Release；Release 说明由 `shared/model/src/commonMain/resources/content/changelog.json` 自动生成，其中 `issues` 字段写发版时仍存在的问题。
 - 应用内公告（含投票）统一在 `dzhz-server` 管理后台 `https://admin.dzhz.top/announcements` 创建、编辑、发布和下线；`announce` 分支的 `bulletin.json` 是服务端为旧版 App 自动导出的兼容产物，不要手改或再用讨论区发公告。
 - 开发版的发与不发由 head commit 的 `[skip dev]` 决定，测试版由 `beta-sync` 或手动触发决定；不要通过删除或修改已有 Release 来模拟跳过。
 - 不得直接向 `main` 推送日常开发提交；紧急热修复也应当通过分支与 PR 完成。

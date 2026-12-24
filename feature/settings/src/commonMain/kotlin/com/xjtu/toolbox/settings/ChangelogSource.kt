@@ -1,9 +1,21 @@
 package com.xjtu.toolbox.settings
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+/** `content/changelog.json` 解析出的一条原始版本日志。 */
+data class ParsedChangelogVersion(
+    val version: String,
+    val items: List<Pair<String, String>>,
+    val issues: List<String> = emptyList(),
+)
+
 /**
- * 更新日志的唯一数据源是 `:app` 的 `AppChangelog.kt`（CI 也按固定文本格式解析它）。
- * 这里把设置页要的 [ChangelogEntry] 从两种来源统一造出来：`:app` 直接拿结构化数据，
- * 桌面把那份源文件当资源带上，用同一套格式解析。
+ * 更新日志的唯一数据源是 `shared/model/src/commonMain/resources/content/changelog.json`
+ * （CI 也解析同一份 JSON）。这里负责严格解析并统一转为设置页要的 [ChangelogEntry]。
  */
 object ChangelogSource {
 
@@ -14,23 +26,48 @@ object ChangelogSource {
             items = items.map { (emoji, text) -> "$emoji $text" } + issues.map { "⚠️ 已知问题：$it" },
         )
 
-    private val VERSION_HEAD = Regex("\"(\\d[^\"]*)\"\\s*to\\s*VersionChangelog\\(")
-    private val PAIR = Regex("\"([^\"]+)\"\\s*to\\s*\"([^\"]+)\"")
-    private val STRING = Regex("\"([^\"]+)\"")
+    /** 严格解析 `content/changelog.json`，保持文件里的顺序（最新在前）；结构不合法时抛异常。 */
+    fun parseVersions(source: String): List<ParsedChangelogVersion> {
+        val root = Json.parseToJsonElement(source)
+        require(root is JsonArray) { "changelog.json 根节点必须是数组" }
+        return root.mapIndexed { index, element ->
+            require(element is JsonObject) { "changelog[$index] 必须是对象" }
+            val version = requireString(element["version"], "changelog[$index].version")
+            require(version.isNotBlank()) { "changelog[$index].version 不能为空" }
 
-    /** 解析 `AppChangelog.kt` 的全文，保持文件里的顺序（最新在前）；认不出的文本得到空表。 */
-    fun parse(source: String): List<ChangelogEntry> {
-        val heads = VERSION_HEAD.findAll(source).toList()
-        return heads.mapIndexed { i, head ->
-            val block = source.substring(head.range.last, heads.getOrNull(i + 1)?.range?.first ?: source.length)
-            val issuesAt = block.indexOf("issues")
-            val itemsPart = if (issuesAt >= 0) block.substring(0, issuesAt) else block
-            val issuesPart = if (issuesAt >= 0) block.substring(issuesAt) else ""
-            entry(
-                version = head.groupValues[1],
-                items = PAIR.findAll(itemsPart).map { it.groupValues[1] to it.groupValues[2] }.toList(),
-                issues = STRING.findAll(issuesPart.substringAfter("listOf(", "")).map { it.groupValues[1] }.toList(),
-            )
+            val rawItems = element["items"]
+            require(rawItems is JsonArray) { "changelog[$index].items 必须是数组" }
+            val items = rawItems.mapIndexed { itemIndex, itemEl ->
+                require(itemEl is JsonArray && itemEl.size == 2) {
+                    "changelog[$index].items[$itemIndex] 必须是长度为 2 的 [emoji, text] 数组"
+                }
+                val emoji = requireString(itemEl[0], "changelog[$index].items[$itemIndex][0]")
+                val text = requireString(itemEl[1], "changelog[$index].items[$itemIndex][1]")
+                emoji to text
+            }
+
+            val issues = if (element.containsKey("issues")) {
+                val rawIssues = element["issues"]
+                require(rawIssues is JsonArray) { "changelog[$index].issues 必须是数组" }
+                rawIssues.mapIndexed { issueIndex, issueEl ->
+                    requireString(issueEl, "changelog[$index].issues[$issueIndex]")
+                }
+            } else {
+                emptyList()
+            }
+
+            ParsedChangelogVersion(version = version, items = items, issues = issues)
         }
     }
+
+    private fun requireString(element: JsonElement?, name: String): String {
+        require(element is JsonPrimitive && element.isString) { "$name 必须是字符串" }
+        return element.content
+    }
+
+    /** 解析 `content/changelog.json` 的全文，保持文件里的顺序（最新在前）；认不出的文本得到空表。 */
+    fun parse(source: String): List<ChangelogEntry> =
+        runCatching { parseVersions(source) }
+            .getOrDefault(emptyList())
+            .map { entry(it.version, it.items, it.issues) }
 }

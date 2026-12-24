@@ -20,11 +20,3 @@ kotlin {
         }
     }
 }
-
-// 更新日志的数据源 `:app` 的 AppChangelog.kt 不挪位置（CI 按这个路径解析它）：
-// 桌面把它当资源带进包里，运行时按同一套格式解析（见 ChangelogSource）。
-tasks.named<ProcessResources>("jvmProcessResources") {
-    from(rootProject.file("app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt")) {
-        rename { "AppChangelog.kt.txt" }
-    }
-}
