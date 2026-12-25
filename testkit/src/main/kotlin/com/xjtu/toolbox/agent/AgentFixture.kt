@@ -4,7 +4,7 @@ package com.xjtu.toolbox.agent
 object AgentFixture {
 
     /** 夹具用的 API Key。 */
-    const val FAKE_API_KEY = "sk-fixture-agent-key-not-a-real-one"
+    const val FAKE_API_KEY = "fixture-agent-key-not-a-real-one"
 
     /** 服务商 / 型号 / 搜索源：与 `AgentConfig` 的取值同一个字母表（`deepseek` 等），但型号是编的。 */
     const val PROVIDER = "deepseek"

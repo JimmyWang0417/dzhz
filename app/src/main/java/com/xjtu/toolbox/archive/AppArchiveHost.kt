@@ -3,6 +3,7 @@ package com.xjtu.toolbox.archive
 import android.content.Context
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.data.AppDatabase
+import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.time.Clock
 
@@ -36,6 +37,9 @@ object AppArchiveHost {
      * 名字分开就不必指望「导入幂等」把这件事撮合过去。
      */
     const val EXPORT_DIR = "archive_export"
+
+    /** 自定义头像单文件上限（5 MiB）。 */
+    const val MAX_CUSTOM_AVATAR_BYTES = 5L * 1024 * 1024
 
     fun archiveRoot(context: Context): File = File(context.filesDir, ARCHIVE_DIR)
 
@@ -83,29 +87,119 @@ object AppArchiveHost {
         now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     ): Map<String, String> {
         val stores = readStores(backend)
+        val files = collectRoomFiles(db, accounts) + collectBackendFiles(filesBackend, accounts)
+        return assemble(accounts, stores, files, appVersion, now = now)
+    }
+
+    /** 二进制导出：复用 [StoreArchive.exportBinary] 并仅附加各账号自定义头像（绝不含系统证件照）。 */
+    fun exportBinary(
+        context: Context,
+        accounts: List<ArchiveAccount>,
+        appVersion: String,
+        stores: List<StoreSnapshot>,
+        fileBackend: ArchiveFileBackend? = null,
+        options: ExportOptions = ExportOptions(),
+        createdBy: String = "android",
+        extraFiles: List<ArchiveFile> = emptyList(),
+    ): Map<String, ByteArray> {
+        val files = extraFiles + collectBackendFiles(fileBackend, accounts)
+        val binaryFiles = collectCustomAvatars(context, accounts)
+        return StoreArchive.exportBinary(
+            accounts = accounts,
+            createdBy = createdBy,
+            appVersion = appVersion,
+            stores = stores,
+            files = files,
+            binaryFiles = binaryFiles,
+            options = options,
+        )
+    }
+
+    /** 端内 → 完整二进制档案映射（含 Room 三表、文件族及自定义头像；默认不含凭据）。 */
+    suspend fun buildArchiveBinary(
+        context: Context,
+        db: AppDatabase,
+        backend: ArchiveStoreBackend,
+        filesBackend: ArchiveFileBackend?,
+        accounts: List<ArchiveAccount>,
+        appVersion: String,
+        options: ExportOptions = ExportOptions(),
+    ): Map<String, ByteArray> = exportBinary(
+        context = context,
+        accounts = accounts,
+        appVersion = appVersion,
+        stores = readStores(backend),
+        fileBackend = filesBackend,
+        options = options,
+        extraFiles = collectRoomFiles(db, accounts),
+    )
+
+    /** 仅收集各账号 `filesDir/avatar_custom<suffix>.jpg`（与 HelloProfileStore.customAvatarFileFor 同路径口径）。 */
+    private fun collectCustomAvatars(context: Context, accounts: List<ArchiveAccount>): List<ArchiveBinaryFile> =
+        collectCustomAvatars(context.filesDir, accounts)
+
+    /** 供单测直接以临时 `filesDir` 校验自定义头像筛选、边界与大小上限。 */
+    internal fun collectCustomAvatars(filesDir: File, accounts: List<ArchiveAccount>): List<ArchiveBinaryFile> {
+        val rootCanonical = runCatching { filesDir.canonicalFile }.getOrNull() ?: return emptyList()
+        val rootPath = rootCanonical.toPath()
+        return accounts.mapNotNull { account ->
+            // 与 HelloProfileStore.customAvatarFileFor 保持完全一致（该函数为 private，不跨文件改动）。
+            val suffix = ArchiveNames.suffixFor(account.accountId.takeIf { it.isNotBlank() })
+            if (!ArchivePaths.isSafeSuffix(suffix)) return@mapNotNull null
+            val name = "avatar_custom$suffix.jpg"
+            if (!ArchivePaths.isSafeRelativePath(name)) return@mapNotNull null
+            val target = runCatching { File(rootCanonical, name).canonicalFile }.getOrNull() ?: return@mapNotNull null
+            val targetPath = target.toPath()
+            if (targetPath == rootPath || !targetPath.startsWith(rootPath)) return@mapNotNull null
+            val bytes = readBounded(target, MAX_CUSTOM_AVATAR_BYTES) ?: return@mapNotNull null
+            ArchiveBinaryFile(suffix = suffix, relPath = ArchiveBinaryPaths.CUSTOM_AVATAR_REL, bytes = bytes)
+        }.distinctBy { it.suffix }
+    }
+
+    private suspend fun collectRoomFiles(db: AppDatabase, accounts: List<ArchiveAccount>): List<ArchiveFile> = listOf(
+        RoomArchiveFamilies.customCoursesFile(
+            RoomArchiveFamilies.readCustomCourses(db.customCourseDao(), accounts.map { it.accountId }),
+        ),
+        RoomArchiveFamilies.downloadTasksFile(RoomArchiveFamilies.readDownloadTasks(db.downloadTaskDao())),
+        RoomArchiveFamilies.jiaocaiShelfFile(RoomArchiveFamilies.readJiaocaiShelf(db.jiaocai1ShelfDao())),
+    )
+
+    private fun collectBackendFiles(
+        filesBackend: ArchiveFileBackend?,
+        accounts: List<ArchiveAccount>,
+    ): List<ArchiveFile> {
+        val fb = filesBackend ?: return emptyList()
         val suffixes = (accounts.map { it.suffix } + listOf("default", "_")).distinct()
-        val files = buildList {
-            add(
-                RoomArchiveFamilies.customCoursesFile(
-                    RoomArchiveFamilies.readCustomCourses(db.customCourseDao(), accounts.map { it.accountId }),
-                ),
-            )
-            add(RoomArchiveFamilies.downloadTasksFile(RoomArchiveFamilies.readDownloadTasks(db.downloadTaskDao())))
-            add(RoomArchiveFamilies.jiaocaiShelfFile(RoomArchiveFamilies.readJiaocaiShelf(db.jiaocai1ShelfDao())))
-            filesBackend?.let { fb ->
-                suffixes.forEach { suffix ->
-                    fb.list(suffix, "agent_sessions").forEach { rel ->
-                        fb.read(suffix, rel)?.let { add(ArchiveFile(suffix, rel, it)) }
-                    }
-                    // `schedule/` 之下的条目里，成绩缓存那一族要转形状 + 归一名字
-                    //（专到 [scheduleFileOf]）
-                    fb.list(suffix, "schedule").forEach { rel ->
-                        scheduleFileOf(fb, suffix, rel)?.let { add(it) }
-                    }
+        return buildList {
+            suffixes.forEach { suffix ->
+                fb.list(suffix, "agent_sessions").forEach { rel ->
+                    fb.read(suffix, rel)?.let { add(ArchiveFile(suffix, rel, it)) }
+                }
+                // `schedule/` 之下的条目里，成绩缓存那一族要转形状 + 归一名字（专到 [scheduleFileOf]）
+                fb.list(suffix, "schedule").forEach { rel ->
+                    scheduleFileOf(fb, suffix, rel)?.let { add(it) }
                 }
             }
         }
-        return assemble(accounts, stores, files, appVersion, now = now)
+    }
+
+    private fun readBounded(file: File, maxBytes: Long): ByteArray? {
+        if (!file.isFile || file.length() <= 0L || file.length() > maxBytes) return null
+        return runCatching {
+            file.inputStream().use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0L
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    if (total > maxBytes) return null
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray().takeIf { it.isNotEmpty() }
+            }
+        }.getOrNull()
     }
 
     /**

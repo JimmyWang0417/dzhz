@@ -85,10 +85,10 @@ import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import com.xjtu.toolbox.ui.components.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
+import com.xjtu.toolbox.ui.components.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 import com.xjtu.toolbox.ui.glass.toPaddingValues
 
 /**

@@ -5,14 +5,14 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.io.IOException
 
-/** Same compressed archive limit for streaming to a file and bounded in-memory reads. */
+/** 流式落盘与内存有界读取共用同一压缩包体积上限。 */
 const val MAX_PLUGIN_DOWNLOAD_BYTES = MAX_PACKAGE_BYTES + 8L * 1024 * 1024
 
 fun checkPluginDownloadSize(size: Long) {
     if (size > MAX_PLUGIN_DOWNLOAD_BYTES) throw IOException("插件包大得离谱，已停止下载")
 }
 
-/** The transport owns temporary storage until this callback has checked its digest. */
+/** 在该回调完成摘要校验前，临时存储归传输层所有。 */
 suspend fun <T> MarketEntry.downloadVerified(
     fetch: suspend (url: String, limit: Long) -> T,
     digest: (T) -> String,

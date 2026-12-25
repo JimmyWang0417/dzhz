@@ -27,6 +27,8 @@ internal class EmptyRoomViewModel(
 ) : ViewModel() {
 
     var rooms by mutableStateOf<List<RoomInfo>>(emptyList()); private set
+    /** [rooms] 是哪一天的课表。切日期后新数据到之前，列表里还是上一天的。 */
+    var roomsDate by mutableStateOf(""); private set
     /** 建好就查，所以从 true 起。按楼查有防抖，等它自己置位的话，会先闪一下「暂无符合条件的教室」。 */
     var isLoading by mutableStateOf(true); private set
     var errorMessage by mutableStateOf<String?>(null); private set
@@ -36,6 +38,15 @@ internal class EmptyRoomViewModel(
     var liveSnapshot by mutableStateOf<LiveSnapshot?>(null); private set
     /** 当天课表（CDN），按教室名对上实时状态，画节次条用；拿不到就不画。 */
     var liveSchedule by mutableStateOf<Map<String, RoomInfo>>(emptyMap()); private set
+    /** [liveSchedule] 是哪一天的。 */
+    var liveScheduleDate by mutableStateOf(""); private set
+
+    /** 这间在 [day] 那天各节的占用；手上没有那天的课表就是 null，不拿别的日子凑。 */
+    fun statusOf(room: String, day: String): List<Int>? = when {
+        isLive -> liveSchedule[room]?.takeIf { liveScheduleDate == day }?.status
+        roomsDate == day -> rooms.firstOrNull { it.name == room }?.status
+        else -> null
+    }
 
     val availableSources = source.availableSources.filter {
         it != RoomSource.DIRECT || accountType != AccountType.POSTGRADUATE
@@ -79,8 +90,17 @@ internal class EmptyRoomViewModel(
     val liveEffective: Set<String>
         get() = liveSelected.filter { it in liveBuildings }.toSet().takeIf { it.isNotEmpty() && it.size < liveBuildings.size } ?: emptySet()
 
-    val availableDates: List<String> = source.availableDates()
+    var availableDates by mutableStateOf(source.availableDates()); private set
     var selectedDate by mutableStateOf(availableDates.firstOrNull().orEmpty()); private set
+
+    /** 页面开着跨过零点时把「今天」往后挪；原来选的是今天就跟着换到新的今天（同校车页 `rollToToday`）。 */
+    fun rollToToday() {
+        val fresh = source.availableDates()
+        if (fresh == availableDates) return
+        val wasToday = selectedDate == availableDates.firstOrNull()
+        availableDates = fresh
+        if (wasToday || selectedDate !in fresh) selectDate(fresh.firstOrNull().orEmpty())
+    }
 
     /** 单楼结果：key = "source|campus|building|date"，value = (缓存那天, 教室)。 */
     private val buildingCache = mutableMapOf<String, Pair<String, List<RoomInfo>>>()
@@ -249,6 +269,7 @@ internal class EmptyRoomViewModel(
             }
             if (latest()) {
                 liveSchedule = schedule
+                liveScheduleDate = today
                 scheduleNote = note
             }
         } catch (e: CancellationException) {
@@ -305,6 +326,7 @@ internal class EmptyRoomViewModel(
         }
         if (toFetch.isEmpty()) {
             rooms = cachedRows.sortedBy { it.name }
+            roomsDate = date
             errorMessage = null
             staleNote = null
             isLoading = false
@@ -353,16 +375,23 @@ internal class EmptyRoomViewModel(
                     if (rows.isNotEmpty()) buildingCache["direct|$campus|$building|$date"] = cacheDay to rows
                 }
                 rooms = result
+                roomsDate = date
                 // 这次拿到的是新数据：上一次失败留下的「可能不是最新」黄条要撤掉（#1026）
                 staleNote = null
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: NoDataException) {
+            // 平时查不到就是这天没有，如实说；下拉刷新时屏上本来有的不能刷没了，接着显示存着的那份
             if (latest()) {
-                errorMessage = rawError(e)
-                rooms = emptyList()
-                staleNote = null
+                val reason = rawError(e)
+                if (force && fallbackToStale(direct, campus, active, date, reason)) {
+                    errorMessage = null
+                } else {
+                    errorMessage = reason
+                    rooms = emptyList()
+                    staleNote = null
+                }
             }
         } catch (e: Exception) {
             // 有缓存就显示缓存（顶部黄条写明原因），没有才整页报错
@@ -384,10 +413,16 @@ internal class EmptyRoomViewModel(
             return false
         }
         rooms = stale.first.sortedBy { it.name }
-        val day = campusDateTimeOf(stale.second).date
-        val label = if (day == todayOnCampus()) "今天" else day.toString()
-        staleNote = "数据可能不是最新 · 缓存于$label ${campusClockText(stale.second)} · $reason"
+        roomsDate = date
+        staleNote = "数据可能不是最新 · 缓存于${savedAtText(stale.second)} · $reason"
         return true
+    }
+
+    /** 今天存的只写时刻，更早的带上日期。 */
+    private fun savedAtText(epochMs: Long): String {
+        val day = campusDateTimeOf(epochMs).date
+        val dayText = if (day == todayOnCampus()) "今天" else " ${day.month.ordinal + 1} 月 ${day.day} 日"
+        return "$dayText ${campusClockText(epochMs)}"
     }
 
     private companion object {

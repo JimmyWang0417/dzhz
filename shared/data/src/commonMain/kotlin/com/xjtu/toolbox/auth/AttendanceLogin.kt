@@ -210,7 +210,7 @@ class AttendanceLogin(
         )
     }
 
-    /** The portal chooses one of four business entries. Only students have graduate handoffs. */
+    /** 门户在四个业务入口中择一跳转，仅学生账号有研究生交接逻辑。 */
     internal enum class Terminal(val target: String) {
         STUDENT_PC("student-pc"), STUDENT_H5("student-h5"), TEACHER_PC("teacher-pc"), TEACHER_H5("teacher-h5");
 
@@ -301,8 +301,10 @@ class AttendanceLogin(
         var url = requireNotNull(casUrlOrNull("https://$host$handoffPath"))
         repeat(MAX_HOPS) {
             val plain = casPlainUrl(url)
-            require(plain.isHttps && plain.port == 443 &&
-                plain.host.lowercase() in setOf(HOST, UNDERGRAD_HOST, GRADUATE_HOST, "login.xjtu.edu.cn"))
+            if (plain.host.lowercase() !in HANDOFF_HOSTS || plain.isHttps && plain.port != 443) {
+                throw RuntimeException("考勤系统 handoff 跳到了未知地址，请稍后重试")
+            }
+            if (!url.isHttps) url = url.casHttpsHost(url.host)
             val resp = client.casSingleHop(CasRequest(url.toString()))
             if (resp.code !in 300..399) return resp
             val location = resp.casUse { it.casHeader("Location") }
@@ -372,6 +374,7 @@ class AttendanceLogin(
         /** 业务站。scope BK / YJS 对应的域名是部署常量，门户前端同样写死。 */
         const val UNDERGRAD_HOST = "bk-kq.xjtu.edu.cn"
         const val GRADUATE_HOST = "yjs-kq.xjtu.edu.cn"
+        private val HANDOFF_HOSTS = setOf(HOST, UNDERGRAD_HOST, GRADUATE_HOST, "login.xjtu.edu.cn")
         const val TOKEN_HEADER = "X-Business-Token"
         /** 网页端每个业务请求都带，缺了这一对头部服务端可能不认。 */
         const val SYSTEM_HEADER = "X-System"

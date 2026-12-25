@@ -411,9 +411,11 @@ internal class PlanTransform {
 
     /** 内容 [lo, hi]（视图坐标）在屏幕区间 [start, end] 里：放得下就居中，放不下时边缘不进区间。 */
     private fun clampAxis(offset: Float, lo: Float, hi: Float, start: Float, end: Float, s: Float): Float {
-        val len = (hi - lo) * s
-        return if (len <= end - start) (start + end - len) / 2f - lo * s
-        else offset.coerceIn(end - hi * s, start - lo * s)
+        // 放不放得下直接看这两个边界：另算一遍长度来判断，刚好铺满时会因为舍入差最后一位，下限反而比上限大（#1252）
+        val lower = end - hi * s
+        val upper = start - lo * s
+        return if (lower >= upper) (start + end - (hi - lo) * s) / 2f - lo * s
+        else offset.coerceIn(lower, upper)
     }
 
     /** 以屏幕点 [c] 为中心缩放到 [target]。 */

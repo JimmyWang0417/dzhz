@@ -1,33 +1,69 @@
 package com.xjtu.toolbox.archive
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.account.AccountStore
+import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
+import com.xjtu.toolbox.archive.remote.RemoteBackupChannel
+import com.xjtu.toolbox.archive.remote.RemoteBackupHost
+import com.xjtu.toolbox.archive.remote.WebDavBackupChannel
+import com.xjtu.toolbox.archive.remote.WebDavSyncStore
+import com.xjtu.toolbox.archive.sync.SyncOptions
+import com.xjtu.toolbox.archive.sync.SyncSnapshotProvider
+import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
+import com.xjtu.toolbox.archive.sync.WebDavSyncTransport
+import com.xjtu.toolbox.core.net.webdav.WebDavClient
 import com.xjtu.toolbox.data.AppDatabase
 import com.xjtu.toolbox.data.readSessionIndex
 import com.xjtu.toolbox.data.recordPreferenceNames
 import com.xjtu.toolbox.data.recordPreferences
+import com.xjtu.toolbox.platform.AndroidWrittenAtStore
+import com.xjtu.toolbox.platform.AnonymousId
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.platform.deviceInstallId
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.secureKeyValueStore
 import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 
-/** `:app` 侧的导入/导出入口与通道：SAF 通道 + 导出动作 + 一次性导入触发点。 */
+/** `:app` 侧的导入/导出入口与通道：SAF 通道 + 导出动作 + 一次性导入触发点 + WebDAV 远端宿主。 */
 object AppArchiveUx {
     private const val TAG = "AppArchive"
+    private const val TABLET_MIN_SW_DP = 600
+    private const val BASELINE_FILE = "sync_baseline.json"
+    private const val ROLLBACK_PATH = "sync_rollback/patches.json"
+
+    @Volatile
+    private var cachedSyncEngine: UnifiedSyncEngine? = null
 
     /** SAF 导出/导入的 MIME：zip 是档案的运输形态。 */
     const val ARCHIVE_MIME = "application/zip"
 
-    /** 一份待导入档案 → 档案字节映射。 */
+    /** 一份待导入档案 → 档案文本映射（保留给既有调用/单测）。 */
     fun readArchive(path: File): Map<String, String>? = runCatching {
         if (path.isDirectory) ArchiveIo.readDirectory(path) else ArchiveIo.unzip(path.readBytes())
     }.getOrNull()
 
+    /** 一份待导入档案 → 二进制档案映射（支持自定义头像等二进制条目）。 */
+    fun readArchiveBytes(path: File): Map<String, ByteArray>? = runCatching {
+        if (path.isDirectory) ArchiveIo.readDirectoryBytes(path) else ArchiveIo.unzipBytes(path.readBytes())
+    }.getOrNull()
+
     /** 已迁移的数据可能没有对应的 XML。导入预览与导出共用同一份旧格式投影。 */
-    internal fun stores(context: Context) = AndroidPrefsBackend(
-        prefsOf = { name -> recordPreferences(context, name) },
-        namesOf = { (archiveStoreBackend().storeNames() + recordPreferenceNames()).distinct() },
-    )
+    internal fun stores(context: Context): AndroidPrefsBackend {
+        val app = context.applicationContext ?: context
+        return AndroidPrefsBackend(
+            prefsOf = { name -> recordPreferences(app, name) },
+            namesOf = { (archiveStoreBackend().storeNames() + recordPreferenceNames()).distinct() },
+            writtenAtOf = { rawName -> AndroidWrittenAtStore.readStore(app, rawName) },
+        )
+    }
 
     /** 端内 → 完整档案字节映射（导出动作的核心；只读端内，不写任何 store / Room 数据）。 */
     suspend fun exportArchive(context: Context): Map<String, String> {
@@ -42,36 +78,212 @@ object AppArchiveUx {
         )
     }
 
-    /**
-     * 导出时同时落的那一份**目录副本**（B-15）：固定落 `<filesDir>/archive_export/`。
-     *
-     * SAF 的 `CreateDocument` 一次只能选一个**文件**（选整棵目录要另一套 `OpenDocumentTree` 与
-     * 树形 Uri 权限，本仓库没有那套依赖），所以“也能给出一棵目录”这件事只能落在端内自己的目录里：
-     * 用户用数据线 / 文件管理器把整个 `archive_export/` 拷走，它就是一份合法的目录形态档案
-     * （[ArchiveIo.readDirectory] 能读、桌面端也认）。
-     *
-     * 每次导出**先清空**：否则上一份导出里才有的条目（比如那时还有的课程）会混进这一份里，
-     * 而拿到它的人无从分辨哪一条是新的。
-     */
-    fun exportToDirectory(context: Context, archive: Map<String, String>): File {
+    /** 端内 → 二进制档案映射（含自定义头像，默认 `includeCredentials = false`）。 */
+    suspend fun exportArchiveBinary(context: Context): Map<String, ByteArray> {
+        val db = AppDatabase.getInstance(context)
+        val accounts = AppArchiveHost.accountsFrom(AccountStore().list())
+        return AppArchiveHost.buildArchiveBinary(
+            context = context,
+            db = db,
+            backend = stores(context),
+            filesBackend = AndroidFileBackend(context.filesDir, context.cacheDir, ::readSessionIndex),
+            accounts = accounts,
+            appVersion = appVersionText(),
+            options = ExportOptions(includeCredentials = false),
+        )
+    }
+
+    /** 端内 → zip 压缩字节（走 [AppArchiveHost.exportBinary]，默认不含凭据）。 */
+    suspend fun exportArchiveZipBytes(context: Context): ByteArray =
+        ArchiveIo.zipBytes(exportArchiveBinary(context))
+
+    /** 导出时同时落 `<filesDir>/archive_export/` 目录副本（B-15），每次先清空再写。 */
+    fun exportToDirectory(context: Context, archive: Map<String, String>): File =
+        exportToDirectoryBytes(context, archive.mapValues { it.value.toByteArray(Charsets.UTF_8) })
+
+    /** 二进制目录副本导出：调用 [ArchiveIo.writeDirectoryBytes]。 */
+    fun exportToDirectoryBytes(context: Context, archive: Map<String, ByteArray>): File {
         val root = AppArchiveHost.exportRoot(context)
         runCatching { root.deleteRecursively() }
-        ArchiveIo.writeDirectory(archive, root)
+        ArchiveIo.writeDirectoryBytes(root, archive)
         return root
     }
 
-    /**
-     * 把 zip 字节写进 SAF 选中的目标文档，并**同时**落一份目录副本（B-15）。
-     *
-     * 顺序有意如此：先落目录、再写 SAF。zip 那一步失败（用户选的 Uri 写不了、U 盘掉了）时，
-     * 目录副本已经在了 —— “导出了但没落地”这种空手而归少一种。返回目录副本的根（给提示文案用）。
-     */
-    fun writeExportToUri(context: Context, uri: Uri, archive: Map<String, String>): File {
-        val dir = exportToDirectory(context, archive)
-        val bytes = ArchiveIo.zip(archive)
+    /** 先落目录副本再写 SAF 目标文档（兼容文本调用）。 */
+    fun writeExportToUri(context: Context, uri: Uri, archive: Map<String, String>): File =
+        writeExportBytesToUri(context, uri, archive.mapValues { it.value.toByteArray(Charsets.UTF_8) })
+
+    /** 先落目录副本（[ArchiveIo.writeDirectoryBytes]），再以 [ArchiveIo.zipBytes] 写入 SAF 目标文档。 */
+    fun writeExportBytesToUri(context: Context, uri: Uri, archive: Map<String, ByteArray>): File {
+        val dir = exportToDirectoryBytes(context, archive)
+        val bytes = ArchiveIo.zipBytes(archive)
         context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
             ?: throw IllegalStateException("无法打开导出目标：$uri")
         return dir
+    }
+
+    /** 创建与非导出配置仓/加密凭据仓绑定的 [WebDavSyncStore]。 */
+    internal fun createAndroidSyncStore(context: Context): WebDavSyncStore {
+        // 调用前确保使用已初始化的全局存储（context 仅用于对称签名与未来按需扩展）。
+        checkNotNull(context.applicationContext ?: context)
+        return WebDavSyncStore(
+            configStore = keyValueStore(ArchiveRegistry.WEBDAV_SYNC_STORE),
+            credentialStore = secureKeyValueStore(ArchiveRegistry.WEBDAV_CREDENTIALS_STORE),
+        )
+    }
+
+    /** 进程内共享的 Android 统一同步引擎，保证前台/后台/手动操作共用同一把 Mutex。 */
+    internal fun sharedAndroidSyncEngine(
+        context: Context,
+        syncStore: WebDavSyncStore = createAndroidSyncStore(context),
+    ): UnifiedSyncEngine {
+        cachedSyncEngine?.let { return it }
+        return synchronized(this) {
+            cachedSyncEngine ?: createAndroidSyncEngine(context.applicationContext ?: context, syncStore).also {
+                cachedSyncEngine = it
+            }
+        }
+    }
+
+    /** 构建 Android 端 [UnifiedSyncEngine]；默认 `onOutcome` 留空，避免与 `performSyncNow` 重复记账。 */
+    fun createAndroidSyncEngine(context: Context, syncStore: WebDavSyncStore): UnifiedSyncEngine {
+        val appContext = context.applicationContext ?: context
+        val formFactor = if (appContext.resources.configuration.smallestScreenWidthDp >= TABLET_MIN_SW_DP) {
+            DeviceFormFactor.TABLET_WIDE
+        } else {
+            DeviceFormFactor.MOBILE_COMPACT
+        }
+        val deviceId = deviceInstallId("webdav-sync") ?: AnonymousId.get()
+        return UnifiedSyncEngine(
+            formFactor = formFactor,
+            deviceId = deviceId,
+            transport = WebDavSyncTransport(WebDavClient()),
+            loadConfig = { syncStore.toWebDavConfig() },
+            loadOptions = { syncStore.loadAutoSyncState().options },
+            provider = androidSnapshotProvider(appContext),
+            zipCodec = ArchiveSyncZipCodec,
+            baselineStorage = FileSyncBaselineStorage(File(appContext.filesDir, BASELINE_FILE)),
+            rollbackStorage = FileSyncRollbackStorage(File(appContext.filesDir, ROLLBACK_PATH)),
+        )
+    }
+
+    /** 构建 Android 端 WebDAV 远端备份宿主。 */
+    fun createAndroidRemoteBackupHost(
+        context: Context,
+        allowCredentials: Boolean = true,
+    ): RemoteBackupHost {
+        val appContext = context.applicationContext ?: context
+        val syncStore = createAndroidSyncStore(appContext)
+        val backupChannel = WebDavBackupChannel(syncStore)
+        val engine = sharedAndroidSyncEngine(appContext, syncStore)
+        return object : RemoteBackupHost {
+            @Volatile
+            private var lastAccountIds: List<String> = emptyList()
+
+            override val store: WebDavSyncStore = syncStore
+            override val channel: RemoteBackupChannel = backupChannel
+            override val platformNotice: String =
+                "Android 默认仅允许 HTTPS 连接（系统网络安全配置会拦截非白名单明文 HTTP）。"
+            override val persistCredentialsSupported: Boolean = true
+            override val syncEngine: UnifiedSyncEngine = engine
+            override val formFactor: DeviceFormFactor = engine.formFactor
+            override val supportsWifiOnlyConstraint: Boolean = true
+
+            override suspend fun exportArchiveZip(): Result<ByteArray> = withContext(Dispatchers.IO) {
+                try {
+                    Result.success(exportArchiveZipBytes(appContext))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    Result.failure(e)
+                }
+            }
+
+            override suspend fun planRemoteZip(zipBytes: ByteArray, mode: ArchiveImportMode): ArchivePlanOutcome =
+                withContext(Dispatchers.IO) {
+                    val (outcome, accountIds) = AppArchiveImport.planZipBytesWithAccounts(
+                        appContext,
+                        zipBytes,
+                        mode,
+                        allowCredentials = allowCredentials,
+                    )
+                    lastAccountIds = if (outcome is ArchivePlanOutcome.Ok) accountIds else emptyList()
+                    outcome
+                }
+
+            override suspend fun applyRemotePlan(plan: ArchiveImportPlan): ImportResult =
+                withContext(Dispatchers.IO) {
+                    AppArchiveImport.applyPlan(appContext, plan, lastAccountIds)
+                }
+
+            override fun discardRemotePreview() {
+                lastAccountIds = emptyList()
+            }
+
+            override fun onAutoSyncConfigChanged(options: SyncOptions) {
+                WebDavSyncScheduler.apply(appContext)
+            }
+        }
+    }
+
+    private fun androidSnapshotProvider(appContext: Context): SyncSnapshotProvider = object : SyncSnapshotProvider {
+        override val createdBy: String = "android"
+        override val appVersion: String = appVersionText()
+
+        override fun accounts(): List<ArchiveAccount> = AppArchiveHost.accountsFrom(AccountStore().list())
+
+        override fun readStores(): List<StoreSnapshot> = AppArchiveHost.readStores(stores(appContext))
+
+        override fun readFiles(): List<ArchiveFile> {
+            val accs = accounts()
+            val db = AppDatabase.getInstance(appContext)
+            val fb = AndroidFileBackend(appContext.filesDir, appContext.cacheDir, ::readSessionIndex)
+            val roomFiles = runBlocking {
+                listOf(
+                    RoomArchiveFamilies.customCoursesFile(
+                        RoomArchiveFamilies.readCustomCourses(db.customCourseDao(), accs.map { it.accountId }),
+                    ),
+                    RoomArchiveFamilies.downloadTasksFile(RoomArchiveFamilies.readDownloadTasks(db.downloadTaskDao())),
+                    RoomArchiveFamilies.jiaocaiShelfFile(RoomArchiveFamilies.readJiaocaiShelf(db.jiaocai1ShelfDao())),
+                )
+            }
+            return roomFiles + collectBackendFiles(fb, accs)
+        }
+
+        override fun readBinaryFiles(): List<ArchiveBinaryFile> =
+            AppArchiveHost.collectCustomAvatars(appContext.filesDir, accounts())
+
+        override fun importTarget(): ArchiveImportTarget = AppArchiveImportTarget.of(appContext)
+
+        override fun isNetworkAllowed(wifiOnly: Boolean): Boolean {
+            if (!wifiOnly) return true
+            val cm = appContext.getSystemService(ConnectivityManager::class.java) ?: return false
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        }
+    }
+
+    private fun collectBackendFiles(fb: ArchiveFileBackend, accounts: List<ArchiveAccount>): List<ArchiveFile> {
+        val suffixes = (accounts.map { it.suffix } + listOf("default", "_")).distinct()
+        return buildList {
+            suffixes.forEach { suffix ->
+                fb.list(suffix, "agent_sessions").forEach { rel ->
+                    fb.read(suffix, rel)?.let { add(ArchiveFile(suffix, rel, it)) }
+                }
+                fb.list(suffix, "schedule").forEach { rel ->
+                    val content = fb.read(suffix, rel) ?: return@forEach
+                    if (!ArchiveScoreReport.isFamily(rel)) {
+                        add(ArchiveFile(suffix, rel, content))
+                    } else {
+                        ArchiveScoreReport.toCanonical(content, fb.mtimeMs(suffix, rel) ?: 0L)
+                            ?.let { add(ArchiveFile(suffix, ArchiveScoreReport.CANONICAL_REL, it)) }
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -113,8 +325,8 @@ object AppArchiveUx {
         val queue = AppArchiveHost.archiveRoot(context)
         val ledger = AppArchiveHost.importedLedger(context)
         return pendingArchiveCandidates(listOf(queue)).map { archive ->
-            val outcome = readArchive(archive)?.let { entries ->
-                AppArchiveImport.run(archive, entries, ledger) { manifest ->
+            val outcome = readArchiveBytes(archive)?.let { entries ->
+                AppArchiveImport.runBytes(archive, entries, ledger) { manifest ->
                     AppArchiveImportTarget.of(context, archiveAccountIds = manifest.accounts.map { it.accountId })
                 }
             } ?: ArchiveImportOutcome.Failed("读不出来：${archive.name}")
@@ -140,13 +352,25 @@ object AppArchiveUx {
         }.onFailure { Log.w(TAG, "没能把 ${archive.name} 挪出导入队列：${it.message}") }
     }
 
-    /** 设置页那份导入的第一步：读出预览副本算差异，**端内一个字节不动**。 */
-    fun planImport(context: Context, archive: File, mode: ArchiveImportMode): AppArchivePlanOutcome {
-        val entries = readArchive(archive)
+    /** 设置页导入第一步：读出预览副本算差异，**端内一个字节不动**。 */
+    fun planImport(
+        context: Context,
+        archive: File,
+        mode: ArchiveImportMode,
+        allowCredentials: Boolean = true,
+    ): AppArchivePlanOutcome {
+        val entries = readArchiveBytes(archive)
             ?: return AppArchivePlanOutcome.Failed("读不出来：${archive.name}")
-        return AppArchiveImport.plan(archive, entries, mode, AppArchiveHost.importedLedger(context)) { manifest ->
-            AppArchiveImportTarget.of(context, archiveAccountIds = manifest.accounts.map { it.accountId })
-        }
+        return AppArchiveImport.planBytes(
+            archive = archive,
+            entries = entries,
+            mode = mode,
+            ledger = AppArchiveHost.importedLedger(context),
+            targetOf = { manifest ->
+                AppArchiveImportTarget.of(context, archiveAccountIds = manifest.accounts.map { it.accountId })
+            },
+            allowCredentials = allowCredentials,
+        )
     }
 
     /** 第二步：用户确认之后才落地。 */

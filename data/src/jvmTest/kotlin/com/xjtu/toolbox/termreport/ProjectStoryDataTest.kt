@@ -67,7 +67,7 @@ class ProjectStoryDataTest {
     @Test
     fun invalidStoredDatesFallBackToTheBundledStoryOffline() = runTest {
         val store = keyValueStore("project-story-test-${UUID.randomUUID()}")
-        val bundled = assertNotNull(parseProjectStory(PROJECT_STORY_SNAPSHOT))
+        val bundled = assertNotNull(parseProjectStory(reportAsset("project-story-snapshot.json")))
         val bad = AppJson.encodeToString(bundled.copy(date = "2099-01-01", stars = listOf("invalid")))
         try {
             store.putString("json", bad)

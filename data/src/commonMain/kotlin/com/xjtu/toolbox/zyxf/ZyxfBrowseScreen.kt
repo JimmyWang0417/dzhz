@@ -63,7 +63,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 
 /** 底栏学辅页只显示一组搜索和排序控件，随大标题折叠后仍留在顶栏里。 */
 @Composable
@@ -198,7 +198,6 @@ fun ZyxfBrowseScreen(
     val entries = vm.entries
     val searching = vm.searching
     // 长按的那一项（#200）；非 null 时弹操作菜单
-    var menuEntry by remember { mutableStateOf<ZyxfApi.Entry?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     LaunchedEffect(vm.loading) { if (!vm.loading) refreshing = false }
     // 每一级目录各记一份滚动位置：退回上一级时停在原处，刚才点开的那张文件夹卡片还在屏幕上，
@@ -258,6 +257,16 @@ fun ZyxfBrowseScreen(
             else -> vm.download(entry)
         }
     }
+
+    val entryActions = ZyxfEntryActions(
+        stateOf = vm::stateFor,
+        location = vm::location,
+        onTodo = { showBriefMessage(if (vm.addTodo(it)) "已加入待办" else "没加上") },
+        onDownload = { vm.download(it) },
+        locate = ::locateDownload,
+        onShare = if (vm.canShare) vm::share else null,
+        onAsk = vm::askPidai,
+    )
 
     // 目录内返回上一级；已在根目录时交给宿主。
     // 隐藏的 visited tab 仍留在组合里，返回键只该由当前可见的这一页接管
@@ -425,7 +434,7 @@ fun ZyxfBrowseScreen(
                                 if (listView) {
                                     itemsIndexed(folders, key = { _, it -> "folder-${it.id}" }, contentType = { _, _ -> "folderLine" }) { i, folder ->
                                         Box(Modifier.enterOnce(3 + i)) {
-                                            FolderLine(folder, i == 0, i == folders.lastIndex, { onEntryClick(folder) }, { menuEntry = folder })
+                                            FolderLine(folder, i == 0, i == folders.lastIndex, { onEntryClick(folder) }, entryActions)
                                         }
                                     }
                                 } else {
@@ -433,7 +442,7 @@ fun ZyxfBrowseScreen(
                                     itemsIndexed(rows, key = { _, it -> "folders-${it.first().id}" }, contentType = { _, _ -> "folderRow" }) { i, pair ->
                                         GridRow(first = i == 0, last = i == rows.lastIndex, count = pair.size, modifier = Modifier.enterOnce(3 + i)) {
                                             pair.forEach { folder ->
-                                                FolderTile(folder, Modifier.weight(1f), onLongClick = { menuEntry = folder }) { onEntryClick(folder) }
+                                                FolderTile(folder, Modifier.weight(1f), entryActions) { onEntryClick(folder) }
                                             }
                                         }
                                     }
@@ -459,7 +468,7 @@ fun ZyxfBrowseScreen(
                                                 first = i == 0,
                                                 last = i == files.lastIndex,
                                                 onClick = { onEntryClick(entry) },
-                                                onLongClick = { menuEntry = entry },
+                                                actions = entryActions,
                                             )
                                         }
                                     }
@@ -474,7 +483,7 @@ fun ZyxfBrowseScreen(
                                                     state = vm.stateFor(entry),
                                                     modifier = Modifier.weight(1f),
                                                     onClick = { onEntryClick(entry) },
-                                                    onLongClick = { menuEntry = entry },
+                                                    actions = entryActions,
                                                 )
                                             }
                                         }
@@ -492,28 +501,6 @@ fun ZyxfBrowseScreen(
 
     // 宽屏也是整页列表：原来右栏放的在线预览已经下线
     listPane()
-
-    ZyxfEntrySheet(
-        entry = menuEntry,
-        downloadState = menuEntry?.let(vm::stateFor),
-        location = vm.location(),
-        onTodo = {
-            menuEntry?.let { e ->
-                val ok = vm.addTodo(e)
-                showBriefMessage(if (ok) "已加入待办" else "没加上")
-            }
-            menuEntry = null
-        },
-        onDownload = { menuEntry?.let(vm::download); menuEntry = null },
-        onLocateDownload = menuEntry?.let(::locateDownload)?.let { locate ->
-            { menuEntry = null; locate() }
-        },
-        onShare = if (vm.canShare) {
-            { menuEntry?.let(vm::share); menuEntry = null }
-        } else null,
-        onAsk = { menuEntry?.let(vm::askPidai); menuEntry = null },
-        onDismiss = { menuEntry = null },
-    )
 }
 
 /** 文件夹卡上的首字色块长成页头色带 / 缩回去多久（毫秒）。 */
@@ -668,11 +655,11 @@ internal fun folderInitial(name: String): String =
  * 以前统一一个蓝色文件夹图标，根目录一屏全是同一种颜色，只能靠读字找课。
  */
 @Composable
-private fun FolderTile(entry: ZyxfApi.Entry, modifier: Modifier, onLongClick: () -> Unit, onClick: () -> Unit) {
+private fun FolderTile(entry: ZyxfApi.Entry, modifier: Modifier, actions: ZyxfEntryActions, onClick: () -> Unit) {
     Row(
         modifier
             .background(com.xjtu.toolbox.ui.components.AppCardColor)
-            .entryClicks(onClick, onLongClick)
+            .entryClicks(entry, actions, onClick)
             .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

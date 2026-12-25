@@ -22,10 +22,67 @@ if [ -n "$LATEST" ] && [ "$(printf '%s\n%s\n' "$LATEST" "$BASE" | sort -V | tail
   exit 1
 fi
 
-# 防呆：AppChangelog 启动时 require 当前版本（预发布版按 X.Y.Z 匹配）有条目，
-# 缺了的话构建照样成功，但每个装上的人一打开就崩。
-if ! grep -qE "\"${BASE//./\\.}\"[[:space:]]*to[[:space:]]*VersionChangelog" feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/update/AppChangelog.kt; then
-  echo "::error::AppChangelog.kt 缺少 \"$BASE\" 条目，${LABEL}会启动即崩。升版本号时请同时在 ENTRIES 顶部加一个条目（可先占位）"
+# 防呆：AppChangelog 启动时解析整份 changelog.json 并 require 当前版本（预发布版按 X.Y.Z 匹配）有条目，
+# 结构不合法或缺条目时构建照样成功，但每个装上的人一打开就崩。
+if ! BASE="$BASE" python3 - <<'PY'
+import json, os, sys
+
+base = os.environ["BASE"]
+path = "shared/model/src/commonMain/resources/content/changelog.json"
+
+def fail(msg):
+    print(f"::error::{path}: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+try:
+    with open(path, encoding="utf-8") as f:
+        entries = json.load(f)
+except (OSError, json.JSONDecodeError) as exc:
+    fail(f"读取或解析 JSON 失败: {exc}")
+
+if not isinstance(entries, list) or not entries:
+    fail("根节点必须是非空数组")
+
+seen = set()
+base_ok = False
+for idx, entry in enumerate(entries):
+    if not isinstance(entry, dict):
+        fail(f"changelog[{idx}] 必须是对象")
+    version = entry.get("version")
+    if not isinstance(version, str) or not version.strip():
+        fail(f"changelog[{idx}].version 必须是非空字符串")
+    if version in seen:
+        fail(f"changelog[{idx}].version 重复: {version!r}")
+    seen.add(version)
+
+    items = entry.get("items")
+    if not isinstance(items, list):
+        fail(f"changelog[{idx}].items 必须是数组")
+    for item_idx, item in enumerate(items):
+        if (
+            not isinstance(item, list)
+            or len(item) != 2
+            or not isinstance(item[0], str)
+            or not isinstance(item[1], str)
+        ):
+            fail(f"changelog[{idx}].items[{item_idx}] 必须是长度为 2 的字符串数组 [emoji, text]")
+
+    if "issues" in entry:
+        issues = entry["issues"]
+        if not isinstance(issues, list):
+            fail(f"changelog[{idx}].issues 必须是数组")
+        for issue_idx, issue in enumerate(issues):
+            if not isinstance(issue, str):
+                fail(f"changelog[{idx}].issues[{issue_idx}] 必须是字符串")
+
+    if version == base and len(items) > 0:
+        base_ok = True
+
+if not base_ok:
+    fail(f'缺少 "{base}" 条目（或 items 为空），升版本号时请同时在数组顶部加一个条目（可先占位）')
+PY
+then
+  echo "::error::changelog.json 校验未通过，${LABEL}会启动即崩"
   exit 1
 fi
 

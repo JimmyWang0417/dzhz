@@ -110,7 +110,7 @@ import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 import com.xjtu.toolbox.ui.overlay.MorphDialog
 import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.ui.skin.SkinWallpaperPicture
@@ -839,6 +839,9 @@ private fun CardGroupSection(env: CardGroupEnv, index: Int, group: HomeGroup) {
     val session = board.session
     val look = env.look
     val editing = board.editing
+    // 取码的入口按账号换一个：大卡据此当场收起上一个人的码
+    val host by rememberUpdatedState(env.host)
+    val paymentCode: suspend () -> String? = remember(env.host.paymentAccount) { { host.paymentCode() } }
     HomeGroupSection(
         group = group,
         faces = env.faces,
@@ -852,7 +855,7 @@ private fun CardGroupSection(env: CardGroupEnv, index: Int, group: HomeGroup) {
         cardCorner = look.cardCorner,
         resizeSpan = board::resizeSpan,
         // 付款码大卡的二维码：用餐时段才真去取（原「小组件」那套能力）
-        paymentCode = { env.host.paymentCode() },
+        paymentCode = paymentCode,
         session = session,
         budgetRows = board.rowBudget?.get(group.id),
         // 接收高亮：手指把这一组当落点，且它不是拖拽源组
@@ -942,24 +945,11 @@ private const val GHOST_DRAG_ALPHA = 0.92f
  */
 /** 只留 [routes] 里的块；没有要去掉的就原样返回。 */
 /**
- * 把 [stored] 里这一端不显示的卡片（路由不在 [shown] 里）带回这份布局：留在原来的组里、保持原尺寸，
- * 原位置还空着就放回原位，被挪进来的卡片占了才取组里第一个空位。
- * 显示用的布局只滤卡片、不滤组，组不在了就是用户删的：连同里面看不见的卡片一起删，不补回来。
+ * 把 [stored] 里这一端不显示的卡片（路由不在 [shown] 里）带回这份布局，
+ * 包括在当前端看起来为空而被删除的组壳（见 [HomeLayout.keepingHiddenRoutes]）。
  */
-internal fun HomeLayout.keepingHidden(stored: HomeLayout, shown: Set<String>): HomeLayout {
-    val have = groups.flatMapTo(HashSet()) { g -> g.tiles.map { it.id } }
-    return stored.groups.fold(this) { acc, group ->
-        if (acc.group(group.id) == null) return@fold acc
-        group.tiles.filter { it.routeId !in shown && it.id !in have }.fold(acc) { next, tile ->
-            val free = next.group(group.id)?.tiles?.none { it.overlaps(tile) } == true
-            if (free) next.copy(groups = next.groups.map { g -> if (g.id == group.id) g.copy(tiles = g.tiles + tile) else g })
-            else next.addTile(group.id, tile.routeId, tile.id, tile.w, tile.h)
-        }
-    }
-}
-
-private fun HomeTile.overlaps(o: HomeTile): Boolean =
-    x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h
+internal fun HomeLayout.keepingHidden(stored: HomeLayout, shown: Set<String>): HomeLayout =
+    keepingHiddenRoutes(stored, shown)
 
 private fun HomeLayout.onlyRoutes(routes: Set<String>): HomeLayout =
     if (groups.all { g -> g.tiles.all { it.routeId in routes } }) this

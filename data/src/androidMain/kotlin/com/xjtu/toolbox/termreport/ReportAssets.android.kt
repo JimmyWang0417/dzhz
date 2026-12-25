@@ -2,7 +2,11 @@ package com.xjtu.toolbox.termreport
 
 private object ReportAssets
 
-internal actual fun reportAsset(name: String): String {
+/**
+ * 读手账的样式、脚本和随包快照（`project-story-snapshot.json`），在 `:data` 的 `resources/termreport/`。
+ * 样式和脚本会原样拼进页面，导出的仍是单个 HTML，所以里面不能用外链，也不能出现 `</style>`、`</script>`。
+ */
+internal fun reportAsset(name: String): String {
     val path = "termreport/$name"
     return checkNotNull(ReportAssets::class.java.classLoader?.getResourceAsStream(path)) { "安装包里没有 $path" }
         .use { it.readBytes().decodeToString() }

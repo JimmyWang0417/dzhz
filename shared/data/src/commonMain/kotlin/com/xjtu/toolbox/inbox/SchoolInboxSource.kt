@@ -38,7 +38,7 @@ internal class SchoolInboxSource(
 }
 
 
-/** Only a successful, recognized empty page can clear an existing seat task. */
+/** 仅在成功且可识别为空页时，才允许清除已有座位任务。 */
 suspend fun refreshInboxBooking(
     query: suspend () -> Result<MyBookingInfo?>,
     publish: (MyBookingInfo?) -> Unit,

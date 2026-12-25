@@ -44,7 +44,7 @@ internal object CouponProtocol {
         code == 401 || code == 403 || message.contains("令牌")
 }
 
-/** The original coupon protocol. Each host supplies its authenticated transport. */
+/** 沿用原有校园券协议，由各宿主提供已鉴权的传输层。 */
 internal class CouponApiCore(
     private val read: suspend (CasRequest) -> String,
     private val write: (suspend (CasRequest) -> String)? = null,

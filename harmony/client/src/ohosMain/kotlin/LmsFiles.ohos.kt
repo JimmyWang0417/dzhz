@@ -3,6 +3,8 @@ package com.xjtu.toolbox.harmony
 import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.CampusHttpError
+import com.xjtu.toolbox.auth.lmsAttachment
+import com.xjtu.toolbox.auth.saveLmsAttachment
 import com.xjtu.toolbox.lms.LmsAttachment
 import com.xjtu.toolbox.lms.LmsDownloadJob
 import com.xjtu.toolbox.lms.LmsDownloadResult

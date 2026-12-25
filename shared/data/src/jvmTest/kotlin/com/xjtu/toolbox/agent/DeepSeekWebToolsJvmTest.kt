@@ -117,6 +117,6 @@ class DeepSeekWebToolsJvmTest {
     }
 
     private companion object {
-        const val FAKE_KEY = "sk-fake-deepseek-web"
+        const val FAKE_KEY = "test-deepseek-web"
     }
 }

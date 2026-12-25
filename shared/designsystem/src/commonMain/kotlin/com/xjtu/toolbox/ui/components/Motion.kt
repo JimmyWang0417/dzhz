@@ -437,7 +437,7 @@ fun SegmentedBar(
                 if (total <= 0f) return@drawBehind
                 val visible = parts.filter { it.first > 0f }
                 val gapPx = if (visible.size > 1) gap.toPx() else 0f
-                val usable = size.width - gapPx * (visible.size - 1)
+                val usable = (size.width - gapPx * (visible.size - 1)).coerceAtLeast(0f)
                 val limit = size.width * reveal.value
                 var x = 0f
                 visible.forEach { (n, c) ->

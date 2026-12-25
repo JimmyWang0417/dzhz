@@ -16,14 +16,16 @@ import com.xjtu.toolbox.platform.withFreshSnapshot
 /** Called before changing the account. Guest-created local tasks have a separate namespace. */
 internal fun clearPhoneInbox(account: String?) {
     if (account == null) return
-    localReminderReceipts(account).clear()
-    com.xjtu.toolbox.notification.CommunityWatch().clearAccount(account)
-    InboxStore.clearAccount(account)
-    com.xjtu.toolbox.notification.NoticeHandoff.forOwner(account).clear()
-    LmsDeadlineCache.clear(account)
+    val cleanup = com.xjtu.toolbox.account.AccountCleanup()
+    cleanup.step { localReminderReceipts(account).erasePartition() }
+    cleanup.step { com.xjtu.toolbox.notification.CommunityWatch().clearAccount(account) }
+    cleanup.step { InboxStore.clearAccount(account) }
+    cleanup.step { com.xjtu.toolbox.notification.NoticeHandoff.forOwner(account).clear() }
+    cleanup.step { LmsDeadlineCache.clear(account) }
     val suffix = AccountContext.scheduleSuffix(account)
-    keyValueStore("self_todos$suffix").clear()
-    noticePreferences(account).clear()
+    cleanup.step { keyValueStore("self_todos$suffix").erasePartition() }
+    cleanup.step { noticePreferences(account).erasePartition() }
+    cleanup.finish()
 }
 
 /** The shared watcher owns refresh intervals, source selection and deduplication. */

@@ -313,6 +313,10 @@ class JwxtFakeUpstream {
     /** `wdkb` 的「当前学期」/「调停补课」/「考试安排」三条各打过几次。 */
     val wdkbCurrentTermCalls = AtomicInteger()
     val changesCalls = AtomicInteger()
+
+    /** 打开后「调停补课」一律回 500（课表那一路照常）。 */
+    @Volatile
+    var failChanges = false
     val examCalls = AtomicInteger()
 
     /** 成绩报表的翻页请求打过几次（`totalPages=2` ⇒ 一次 `pn=1` + 一次 `pn=2`）。 */
@@ -765,7 +769,8 @@ class JwxtFakeUpstream {
                     return@requirePost
                 }
                 changesCalls.incrementAndGet()
-                respondJson(exchange, changesJson)
+                if (failChanges) respond(exchange, 500, "text/html; charset=utf-8", "boom".toByteArray())
+                else respondJson(exchange, changesJson)
             }
             path == EXAM_PATH -> requirePost(exchange) { form ->
                 lastExamForm = form

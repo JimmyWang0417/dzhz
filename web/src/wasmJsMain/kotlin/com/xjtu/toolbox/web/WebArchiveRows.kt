@@ -46,4 +46,16 @@ internal object WebArchiveRows {
         storeOf(LANDED_STORES.getValue(family)).putString(family.key, content)
         return true
     }
+
+    /** 删除：移除本端有落点的整张行表。没有落点（或带账号后缀）返回 false。 */
+    fun delete(
+        suffix: String,
+        relPath: String,
+        storeOf: (String) -> KeyValueStore = { keyValueStore(it) },
+    ): Boolean {
+        if (suffix.isNotEmpty()) return false
+        val family = of(relPath) ?: return false
+        storeOf(LANDED_STORES.getValue(family)).remove(family.key)
+        return true
+    }
 }

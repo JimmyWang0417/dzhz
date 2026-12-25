@@ -36,7 +36,10 @@ internal class AndroidReminderHost(private val context: Context) : ReminderHost 
 
     override fun deliver(message: ReminderMessage): Boolean = when (message.tag) {
         ReminderMessage.SCHEDULE -> ReminderNotifier.notifyScheduleChange(context, message.text)
-        ReminderMessage.EXAM -> ReminderNotifier.notifyExam(context, message.title, message.text)
+        // 这几天的考试每场一行：都会记成已提醒，正文得全写出来
+        ReminderMessage.EXAM -> ReminderNotifier.notifyExam(
+            context, message.title, message.lines.ifEmpty { listOf(message.text) }.joinToString("\n"),
+        )
         ReminderMessage.EXAM_CHANGE -> ReminderNotifier.notifyExamChange(context, message.lines)
         ReminderMessage.LMS -> ReminderNotifier.notifyLmsDeadlines(context, message.lines)
         ReminderMessage.LMS_MESSAGE -> ReminderNotifier.notifyLmsMessages(
@@ -50,8 +53,11 @@ internal class AndroidReminderHost(private val context: Context) : ReminderHost 
         else -> false
     }
 
-    // 「课表有变」那一档桌面卡片读的就是 pending，得立刻重画
-    override fun scheduleChanged() = SmartWidgetUpdater.requestUpdate(context)
+    // 「课表有变」那一档桌面卡片读的就是 pending，得立刻重画；已开自动同步时顺带更新系统日历
+    override fun scheduleChanged() {
+        SmartWidgetUpdater.requestUpdate(context)
+        com.xjtu.toolbox.calendar.AndroidAutoCalendarSync.requestSync(context)
+    }
 
     override fun examsChanged() = HomeSignals.bumpStatsVersion()
 }

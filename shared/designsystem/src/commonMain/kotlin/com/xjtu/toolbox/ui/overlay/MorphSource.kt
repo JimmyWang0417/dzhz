@@ -4,12 +4,12 @@ import androidx.compose.foundation.interaction.HoverInteraction
 import com.xjtu.toolbox.ui.components.pressScaleSpec
 import com.xjtu.toolbox.ui.components.PressTiming
 import com.xjtu.toolbox.ui.input.LocalInputProfile
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -365,14 +365,16 @@ fun Modifier.morphSource(
     source: MorphSource,
     role: Role? = Role.Button,
     onClickLabel: String? = null,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ): Modifier = this
     .morphSourceNode(source, pressFeedback = true)
-    .clickable(
+    .appCombinedClickable(
         interactionSource = source.interactionSource,
         indication = null,
         onClickLabel = onClickLabel,
         role = role,
+        onLongClick = onLongClick,
         onClick = source.clickHandler(onClick),
     )
 

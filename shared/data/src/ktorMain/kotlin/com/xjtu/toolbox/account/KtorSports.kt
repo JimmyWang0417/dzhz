@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.auth.fitnessScoreBody
+import com.xjtu.toolbox.auth.sportsCall
+import com.xjtu.toolbox.auth.sportsModule
+import com.xjtu.toolbox.auth.sportsRunEntry
 import com.xjtu.toolbox.fitness.CampusSportsService
 import com.xjtu.toolbox.fitness.CampusSportsSource
 import com.xjtu.toolbox.fitness.CampusSportsTransport

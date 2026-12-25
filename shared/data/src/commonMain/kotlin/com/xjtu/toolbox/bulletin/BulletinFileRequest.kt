@@ -2,7 +2,7 @@ package com.xjtu.toolbox.bulletin
 
 import kotlin.coroutines.cancellation.CancellationException
 
-/** A successful body may have no JSON. Callers distinguish that from a failed fetch. */
+/** 响应成功时正文也可能不含 JSON，由调用方与请求失败区分处理。 */
 internal class BulletinFileBody(val json: String?)
 
 internal class BulletinFileRequest private constructor(

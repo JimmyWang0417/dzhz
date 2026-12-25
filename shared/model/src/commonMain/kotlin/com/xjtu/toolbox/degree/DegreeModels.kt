@@ -100,7 +100,7 @@ data class DegreeGrade(
 /** 最近两个有课学期的课表里的一门课。 */
 data class DegreeCurrentCourse(val code: String, val name: String, val term: String)
 
-/** 首页学分统计只依赖主修方案和成绩，不需要完整的培养方案树或在修课程。 */
+/** 首页学分统计仅依赖主修方案与成绩，无需拉取完整方案树或在修课程。 */
 data class DegreeHomeData(val planName: String, val required: Double?, val grades: List<DegreeGrade>)
 
 /** 教务接口的原始行，解析全在 [DegreeBuilder]，方便用假数据测各种奇形怪状的树。 */

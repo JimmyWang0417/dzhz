@@ -3,8 +3,12 @@ package com.xjtu.toolbox.web
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.xjtu.toolbox.archive.ArchiveBinaryPaths
 import com.xjtu.toolbox.archive.ArchiveFile
+import com.xjtu.toolbox.archive.ArchivePaths
+import com.xjtu.toolbox.archive.ArchiveRegistry
 import com.xjtu.toolbox.archive.ArchiveScoreReport
+import com.xjtu.toolbox.archive.ArchiveSource
 import com.xjtu.toolbox.archive.ArchiveImportTarget
 import com.xjtu.toolbox.archive.ArchiveInspection
 import com.xjtu.toolbox.archive.ArchiveStoreBackend
@@ -18,7 +22,24 @@ import com.xjtu.toolbox.archive.StoreArchive
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
 import com.xjtu.toolbox.archive.archiveSourceOf
+import com.xjtu.toolbox.archive.archiveSourceOfBytes
 import com.xjtu.toolbox.archive.archiveStoreBackend
+import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
+import com.xjtu.toolbox.archive.remote.RemoteBackupChannel
+import com.xjtu.toolbox.archive.remote.RemoteBackupHost
+import com.xjtu.toolbox.archive.remote.WebDavBackupChannel
+import com.xjtu.toolbox.archive.remote.WebDavSyncStore
+import com.xjtu.toolbox.archive.sync.SyncBaseline
+import com.xjtu.toolbox.archive.sync.SyncBaselineStorage
+import com.xjtu.toolbox.archive.sync.SyncRollbackStorage
+import com.xjtu.toolbox.archive.sync.SyncSnapshotProvider
+import com.xjtu.toolbox.archive.sync.SyncZipCodec
+import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
+import com.xjtu.toolbox.core.net.webdav.WebDavClient
+import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.util.AppJson
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
 /** Web 这一端的档案宿主装配；没有文件系统，`files/` 里只有自建日程（[WebArchiveRows]）与成绩缓存那一族（[ArchiveScoreReport]）。 */
@@ -59,6 +80,152 @@ internal object WebArchiveHost {
             files = WebArchiveRows.filesOf() + listOfNotNull(scoreFileOf(stores)),
             now = now,
         )
+    }
+
+    /** 端内 → 二进制档案映射（复用 [StoreArchive.exportBinary]，默认 `includeCredentials = false`）。 */
+    fun exportArchiveBinary(
+        now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    ): Map<String, ByteArray> {
+        val stores = readStores()
+        return StoreArchive.exportBinary(
+            accounts = emptyList(),
+            createdBy = CREATED_BY,
+            appVersion = APP_VERSION,
+            stores = stores.filterNot { it.rawName == ArchiveScoreReport.WEB_STORE },
+            files = WebArchiveRows.filesOf() + listOfNotNull(scoreFileOf(stores, now)),
+            binaryFiles = emptyList(),
+            options = ExportOptions(includeCredentials = false, now = now),
+        )
+    }
+
+    /** 端内 → STORE ZIP32 字节（纯 Kotlin 编码，确定性）。 */
+    fun exportArchiveZipBytes(
+        now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    ): ByteArray = WebArchiveIo.zipBytes(exportArchiveBinary(now))
+
+    /** 远端 ZIP 预览：异步有界解压 + 安全路径校验 + 跳过网页端无法落地的条目并如实计数。 */
+    suspend fun planZipBytes(
+        zipBytes: ByteArray,
+        mode: ArchiveImportMode = ArchiveImportMode.MERGE,
+        target: ArchiveImportTarget = WebArchiveImportTarget(),
+        allowCredentials: Boolean = true,
+    ): ArchivePlanOutcome {
+        val entries = WebArchiveIo.unzipBytes(zipBytes).getOrElse {
+            return ArchivePlanOutcome.Failed("压缩包读不出来：${it.message ?: it::class.simpleName}")
+        }
+        val source = UnlandedSkippingSource(archiveSourceOfBytes(entries))
+        val validated = StoreArchive.inspect(source)
+        if (validated is ArchiveInspection.Failed) return ArchivePlanOutcome.Failed(validated.reason)
+        return StoreArchive.plan(source, NoBinaryTarget(target), mode, allowCredentials)
+    }
+
+    /** 远端计划落地：复用 [StoreArchive.apply]。 */
+    fun applyPlan(
+        plan: ArchiveImportPlan,
+        target: ArchiveImportTarget = WebArchiveImportTarget(),
+    ): ImportResult = StoreArchive.apply(plan, target)
+
+    private const val AUTO_SYNC_ENABLED_KEY = "auto_sync_enabled"
+
+    /** 构建网页端 WebDAV 远端备份宿主（凭据、同步基线与 auto_sync_enabled 仅存内存，绝不落 `localStorage`）。 */
+    fun createWebRemoteBackupHost(
+        configStore: KeyValueStore = keyValueStore(ArchiveRegistry.WEBDAV_SYNC_STORE),
+        credentialStore: KeyValueStore = InMemoryKeyValueStore(),
+        allowCredentials: Boolean = true,
+    ): RemoteBackupHost {
+        val scopedConfigStore = SessionScopedKeysStore(
+            persistent = configStore,
+            sessionKeys = setOf(AUTO_SYNC_ENABLED_KEY),
+        )
+        val syncStore = WebDavSyncStore(configStore = scopedConfigStore, credentialStore = credentialStore)
+        val backupChannel = WebDavBackupChannel(syncStore)
+        val baselineMem = InMemoryKeyValueStore()
+        val rollbackMem = InMemoryKeyValueStore()
+        val engine = UnifiedSyncEngine(
+            formFactor = DeviceFormFactor.DESKTOP_WEB,
+            deviceId = "web-browser",
+            client = WebDavClient(),
+            loadConfig = { syncStore.toWebDavConfig() },
+            loadOptions = { syncStore.loadAutoSyncState().options.copy(syncSessions = false) },
+            provider = WebSyncSnapshotProvider,
+            zipCodec = WebSyncZipCodec,
+            baselineStorage = InMemoryBaselineStorage(baselineMem),
+            rollbackStorage = InMemoryRollbackStorage(rollbackMem),
+            // WebDavSyncOperations.performSyncNow 会统一写回结果，避免失败计数翻倍。
+            onOutcome = {},
+        )
+        return object : RemoteBackupHost {
+            override val store: WebDavSyncStore = syncStore
+            override val channel: RemoteBackupChannel = backupChannel
+            override val syncEngine: UnifiedSyncEngine = engine
+            override val formFactor: DeviceFormFactor = DeviceFormFactor.DESKTOP_WEB
+            override val supportsWifiOnlyConstraint: Boolean = false
+            override val supportsSessionSyncToggle: Boolean = false
+            override val platformNotice: String =
+                "网页版直连 WebDAV 受浏览器 CORS、HTTPS/localhost 与 Mixed Content 限制（需服务端放行跨域头），密码仅本次会话有效；小岱对话记录保存在 serve 后端，不随网页版本地存档导出。"
+            override val persistCredentialsSupported: Boolean = false
+
+            override suspend fun exportArchiveZip(): Result<ByteArray> = try {
+                Result.success(exportArchiveZipBytes())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Result.failure(e)
+            }
+
+            override suspend fun planRemoteZip(zipBytes: ByteArray, mode: ArchiveImportMode): ArchivePlanOutcome =
+                planZipBytes(zipBytes, mode, allowCredentials = allowCredentials)
+
+            override suspend fun applyRemotePlan(plan: ArchiveImportPlan): ImportResult = applyPlan(plan)
+        }
+    }
+
+    internal object WebSyncSnapshotProvider : SyncSnapshotProvider {
+        override val createdBy: String = CREATED_BY
+        override val appVersion: String = APP_VERSION
+        override val supportsBinaryFiles: Boolean = false
+        override val supportsSessions: Boolean = false
+        override fun accounts() = emptyList<com.xjtu.toolbox.archive.ArchiveAccount>()
+        override fun readStores(): List<StoreSnapshot> =
+            readStores(archiveStoreBackend()).filterNot { it.rawName == ArchiveScoreReport.WEB_STORE }
+        override fun readFiles(): List<ArchiveFile> =
+            WebArchiveRows.filesOf() + listOfNotNull(scoreFileOf(readStores(archiveStoreBackend())))
+        override fun readBinaryFiles() = emptyList<com.xjtu.toolbox.archive.ArchiveBinaryFile>()
+        override fun importTarget(): ArchiveImportTarget = WebArchiveImportTarget()
+    }
+
+    private object WebSyncZipCodec : SyncZipCodec {
+        override fun encode(entries: Map<String, ByteArray>): ByteArray = WebArchiveIo.zipBytes(entries)
+        override suspend fun decode(bytes: ByteArray): Map<String, ByteArray> = WebArchiveIo.unzipBytes(bytes).getOrThrow()
+    }
+
+    private class InMemoryBaselineStorage(private val store: KeyValueStore) : SyncBaselineStorage {
+        override fun load(destinationKey: String): SyncBaseline? =
+            store.getString(destinationKey)?.let { runCatching { AppJson.decodeFromString<SyncBaseline>(it) }.getOrNull() }
+        override fun save(destinationKey: String, baseline: SyncBaseline) {
+            store.putString(destinationKey, AppJson.encodeToString(baseline))
+        }
+        override fun clear(destinationKey: String) { store.remove(destinationKey) }
+    }
+
+    private class InMemoryRollbackStorage(private val store: KeyValueStore) : SyncRollbackStorage {
+        override fun loadAll(): String? = store.getString("patches")
+        override fun saveAll(json: String) { store.putString("patches", json) }
+    }
+
+    private fun isLandedFilePath(path: String): Boolean {
+        val parsed = ArchivePaths.parseFilePath(path) ?: return true
+        return !ArchiveBinaryPaths.isBinaryRelPath(parsed.first) &&
+            (ArchiveScoreReport.isFamily(parsed.first) || parsed.second.isEmpty() && WebArchiveRows.of(parsed.first) != null)
+    }
+
+    private class UnlandedSkippingSource(private val delegate: ArchiveSource) : ArchiveSource by delegate {
+        override fun isBinaryFile(rel: String): Boolean =
+            delegate.isBinaryFile(rel) || !isLandedFilePath(rel)
+    }
+
+    private class NoBinaryTarget(delegate: ArchiveImportTarget) : ArchiveImportTarget by delegate {
+        override fun binaryFileRelPath(relPath: String): String? = null
     }
 
     /**
@@ -109,7 +276,12 @@ internal object WebArchiveHost {
     fun importArchive(
         entries: Map<String, String>,
         target: ArchiveImportTarget = WebArchiveImportTarget(),
-    ): ImportResult = StoreArchive.import(archiveSourceOf(withoutUnlandedFiles(entries)), target)
+        allowCredentials: Boolean = true,
+    ): ImportResult = StoreArchive.import(
+        archiveSourceOf(withoutUnlandedFiles(entries)),
+        target,
+        allowCredentials = allowCredentials,
+    )
 
     /**
      * 第一步：解出来的档案只算差异，`localStorage` 一个字节不动（「显式镜像档」）。
@@ -121,8 +293,14 @@ internal object WebArchiveHost {
         entries: Map<String, String>,
         mode: ArchiveImportMode = ArchiveImportMode.MERGE,
         target: ArchiveImportTarget = WebArchiveImportTarget(),
+        allowCredentials: Boolean = true,
     ): WebArchivePlanOutcome = when (
-        val planned = StoreArchive.plan(archiveSourceOf(withoutUnlandedFiles(entries)), target, mode)
+        val planned = StoreArchive.plan(
+            archiveSourceOf(withoutUnlandedFiles(entries)),
+            target,
+            mode,
+            allowCredentials = allowCredentials,
+        )
     ) {
         is ArchivePlanOutcome.Failed -> WebArchivePlanOutcome.Failed(planned.reason)
         is ArchivePlanOutcome.Ok -> WebArchivePlanOutcome.Planned(planned.plan, target)
@@ -140,6 +318,80 @@ internal object WebArchiveHost {
             is ImportResult.Ok -> "「${picked.fileName}」" + ArchiveImportPrompt.resultMessage(result) +
                 if (unlandedFiles > 0) "；$unlandedFiles 项网页版用不上" else ""
         }
+    }
+}
+
+/** 仅限当前浏览器标签页会话的内存键值存储（WebDAV 密码不落 `localStorage`）。 */
+internal class InMemoryKeyValueStore : KeyValueStore {
+    private val data = linkedMapOf<String, Any>()
+    override fun getString(key: String): String? = data[key] as? String
+    override fun putString(key: String, value: String?) { if (value == null) data.remove(key) else data[key] = value }
+    override fun getBoolean(key: String, default: Boolean): Boolean = data[key] as? Boolean ?: default
+    override fun putBoolean(key: String, value: Boolean) { data[key] = value }
+    override fun getInt(key: String, default: Int): Int = data[key] as? Int ?: default
+    override fun putInt(key: String, value: Int) { data[key] = value }
+    @Suppress("UNCHECKED_CAST")
+    override fun getStringSet(key: String): Set<String>? = (data[key] as? Set<String>)?.toSet()
+    override fun putStringSet(key: String, value: Set<String>) { data[key] = value.toSet() }
+    override fun remove(key: String) { data.remove(key) }
+    override fun contains(key: String): Boolean = key in data
+    override fun keys(): Set<String> = data.keys.toSet()
+    override fun clear() { data.clear() }
+}
+
+/** 将指定键限定在当前会话内存，其余键透传到底层持久存储（用于静态 Web 的 `auto_sync_enabled`）。 */
+private class SessionScopedKeysStore(
+    private val persistent: KeyValueStore,
+    private val sessionKeys: Set<String>,
+    private val session: KeyValueStore = InMemoryKeyValueStore(),
+) : KeyValueStore {
+    init {
+        sessionKeys.forEach { key ->
+            if (persistent.contains(key)) persistent.remove(key)
+        }
+    }
+
+    private fun storeFor(key: String): KeyValueStore = if (key in sessionKeys) session else persistent
+
+    override fun getString(key: String): String? = storeFor(key).getString(key)
+    override fun putString(key: String, value: String?) = storeFor(key).putString(key, value)
+    override fun putStringDurably(key: String, value: String?) = storeFor(key).putStringDurably(key, value)
+    override fun getBoolean(key: String, default: Boolean): Boolean = storeFor(key).getBoolean(key, default)
+    override fun putBoolean(key: String, value: Boolean) = storeFor(key).putBoolean(key, value)
+    override fun getInt(key: String, default: Int): Int = storeFor(key).getInt(key, default)
+    override fun putInt(key: String, value: Int) = storeFor(key).putInt(key, value)
+    override fun getLong(key: String, default: Long): Long = storeFor(key).getLong(key, default)
+    override fun putLong(key: String, value: Long) = storeFor(key).putLong(key, value)
+    override fun getFloat(key: String, default: Float): Float = storeFor(key).getFloat(key, default)
+    override fun putFloat(key: String, value: Float) = storeFor(key).putFloat(key, value)
+    override fun getStringSet(key: String): Set<String>? = storeFor(key).getStringSet(key)
+    override fun putStringSet(key: String, value: Set<String>) = storeFor(key).putStringSet(key, value)
+    override fun keysForEviction(): Set<String> = (persistent.keysForEviction() - sessionKeys) + session.keysForEviction()
+    override fun evictCachedValue(key: String) {
+        if (key in sessionKeys) {
+            session.evictCachedValue(key)
+            if (persistent.contains(key)) persistent.evictCachedValue(key)
+        } else {
+            persistent.evictCachedValue(key)
+        }
+    }
+    override fun remove(key: String) {
+        if (key in sessionKeys) {
+            session.remove(key)
+            if (persistent.contains(key)) persistent.remove(key)
+        } else {
+            persistent.remove(key)
+        }
+    }
+    override fun contains(key: String): Boolean = storeFor(key).contains(key)
+    override fun keys(): Set<String> = (persistent.keys() - sessionKeys) + session.keys()
+    override fun clear() {
+        session.clear()
+        persistent.clear()
+    }
+    override fun erasePartition() {
+        session.erasePartition()
+        persistent.erasePartition()
     }
 }
 
@@ -218,17 +470,24 @@ internal class WebArchiveActions {
      *
      * 屏上拿到非空的 [mergePlan] 就弹 [WebArchiveImportDialog]。
      */
-    fun choose() {
+    fun choose(allowCredentials: Boolean = true) {
         WebArchiveIo.pick { picked ->
             mergePlan = null
             mirrorPlan = null
             when (picked) {
                 is PickedArchive.Failed -> status = "导入失败：${picked.reason}"
                 is PickedArchive.Entries -> {
-                    mergePlan = WebArchiveHost.planImport(picked.entries, ArchiveImportMode.MERGE)
-                        .plannedOrNull(picked.fileName)?.also { status = null }
+                    mergePlan = WebArchiveHost.planImport(
+                        picked.entries,
+                        ArchiveImportMode.MERGE,
+                        allowCredentials = allowCredentials,
+                    ).plannedOrNull(picked.fileName)?.also { status = null }
                     if (mergePlan == null) return@pick
-                    mirrorPlan = WebArchiveHost.planImport(picked.entries, ArchiveImportMode.MIRROR).plannedOrNull(picked.fileName)
+                    mirrorPlan = WebArchiveHost.planImport(
+                        picked.entries,
+                        ArchiveImportMode.MIRROR,
+                        allowCredentials = allowCredentials,
+                    ).plannedOrNull(picked.fileName)
                 }
             }
         }

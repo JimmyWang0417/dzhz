@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.auth
 
-/** The original textbook service reads text with GET or with its search form. */
+/** 原版教材服务通过 GET 或检索表单读取文本响应。 */
 internal fun interface TextbookRequest {
     suspend fun read(url: String, headers: Map<String, String>, form: List<Pair<String, String>>?): String
 }

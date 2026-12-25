@@ -72,19 +72,15 @@ internal actual suspend fun GithubAuthClient.githubForm(
 
 internal actual val githubTransport: GithubHttpTransport get() = OkHttpGithubTransport
 
-internal actual val githubRestTransport: GithubRestTransport get() = OkHttpGithubTransport.rest
-
-/**
- * 给一次请求带上登录，用来下载要登录的文件。只认 GitHub 的接口域名；
- * 之后跳去别的域名时 okhttp 会自己摘掉这个头。
- */
-fun GithubSession.authorize(request: Request): Request {
-    val token = (this as? SecureGithubSession)?.token()
-        ?.takeIf { request.url.isHttps && request.url.host == "api.github.com" } ?: return request
-    return request.newBuilder().header("Authorization", "Bearer $token").build()
-}
-
-// The legacy image host existed only on JVM installations.
+// 旧版图片宿主仅存在于 JVM 安装环境。
 internal actual val clearLegacyGithubImages: ((String) -> Unit)? = { name ->
     com.xjtu.toolbox.platform.secureKeyValueStore("community_images_${name.lowercase()}").clear()
+}
+
+internal actual val githubRestTransport: GithubRestTransport get() = OkHttpGithubTransport.rest
+
+/** 仅向 GitHub 官方接口域名附加当前会话令牌，重定向至其他域名时 OkHttp 会自动剥离 Authorization。 */
+fun SecureGithubSession.authorize(request: okhttp3.Request): okhttp3.Request {
+    val active = token()?.takeIf { request.url.isHttps && request.url.host == "api.github.com" } ?: return request
+    return request.newBuilder().header("Authorization", "Bearer $active").build()
 }

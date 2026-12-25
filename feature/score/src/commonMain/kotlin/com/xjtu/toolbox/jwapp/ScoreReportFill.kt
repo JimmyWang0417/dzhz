@@ -49,7 +49,9 @@ object ScoreReportFill {
         score = report.score,
         scoreValue = report.score.toDoubleOrNull(),
         gpa = report.gpa,
-        passFlag = report.gpa?.let { it > 0.0 } ?: (report.score.toDoubleOrNull()?.let { it >= 60.0 } ?: true),
+        passFlag = report.gpa?.let { it > 0.0 } ?: report.score.toDoubleOrNull()?.let { it >= 60.0 }
+            // 二级制没有绩点，只能看字
+            ?: (report.score.trim() !in FAILED_WORDS),
         source = ScoreSource.REPORT,
     )
 
@@ -75,6 +77,7 @@ object ScoreReportFill {
 
     private val COURSE_CODE = Regex("""[(（]\s*[A-Za-z0-9]{2,}\d{3,}\w*\s*[)）]\s*$""")
     private val HIDDEN_WORDS = listOf("暂不", "不能", "未评", "评教", "查看", "未公布", "未发布", "未录入")
+    private val FAILED_WORDS = setOf("不通过", "不合格", "不及格", "未通过")
     private const val THRESHOLD = 60
     private const val MARGIN = 10
 }

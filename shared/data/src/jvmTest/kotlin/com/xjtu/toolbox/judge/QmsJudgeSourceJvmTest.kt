@@ -53,4 +53,17 @@ class QmsJudgeSourceJvmTest {
             assertTrue(source.confirmText.contains(QmsJudgeApi.DEFAULT_COMMENT))
         }
     }
+
+    @Test
+    fun `未评的没拉到：报错，不说全部评完；已评的没拉到，先给未评的`() {
+        withSiteLogin(QmsSession()) { site, fake ->
+            fake.qms.failStatus = "DRAFT"
+            kotlin.test.assertFailsWith<QmsException> { runBlocking { QmsJudgeSource(site).load() } }
+
+            fake.qms.failStatus = "ENABLED"
+            val (unfinished, finished) = runBlocking { QmsJudgeSource(site).load() }
+            assertEquals(2, unfinished.size)
+            assertTrue(finished.isEmpty())
+        }
+    }
 }

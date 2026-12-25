@@ -9,6 +9,8 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.home.CachedHomeStat
 import com.xjtu.toolbox.home.cachedAttendanceHome
 import com.xjtu.toolbox.auth.CasRequest
+import com.xjtu.toolbox.auth.libraryRequest
+import com.xjtu.toolbox.auth.readScores
 import com.xjtu.toolbox.degree.AppDegreeSourceCore
 import com.xjtu.toolbox.degree.DegreeJwxtRequest
 import com.xjtu.toolbox.degree.degreeGrades

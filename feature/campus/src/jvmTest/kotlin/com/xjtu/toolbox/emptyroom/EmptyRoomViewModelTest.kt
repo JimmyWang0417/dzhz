@@ -1,75 +1,73 @@
 package com.xjtu.toolbox.emptyroom
 
 import com.xjtu.toolbox.auth.AccountType
-import com.xjtu.toolbox.demo.DemoEmptyRoomSource
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.util.campusEpochMsOf
+import com.xjtu.toolbox.util.todayOnCampus
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.*
-import kotlin.test.*
-import kotlin.time.Clock
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class EmptyRoomViewModelTest {
-    private val dispatcher = StandardTestDispatcher()
-    private val prefs = keyValueStore("test_room_fallback_" + System.nanoTime())
+    private val main = UnconfinedTestDispatcher()
 
-    @BeforeTest fun setup() {
-        Dispatchers.setMain(dispatcher)
-        prefs.putString("empty_room_last_campus", "兴庆校区")
-        prefs.putString("empty_room_live_buildings_兴庆校区", "主楼A")
-        prefs.putString("empty_room_combined", "1")
-    }
-    @AfterTest fun finish() {
+    @BeforeTest fun setUp() = Dispatchers.setMain(main)
+    @AfterTest fun tearDown() {
         Dispatchers.resetMain()
-        prefs.clear()
+        keyValueStore("empty_room").clear()
     }
 
-    private class Source : EmptyRoomSource by DemoEmptyRoomSource(Clock.System) {
-        override val availableSources = RoomSource.entries.toList()
-        val queried = mutableListOf<String>()
-        var fail = false
-        var cdn = false
-        override suspend fun liveSnapshot(campus: String, force: Boolean) =
-            LiveSnapshot(campus, listOf("主楼A", "主楼C"), emptyList(), 42)
-        override suspend fun rooms(campus: String, buildings: Set<String>, date: String, direct: Boolean,
-            force: Boolean, onProgress: (Int, Int) -> Unit): List<RoomInfo> {
-            if (fail || (!direct && !cdn)) error("offline")
-            queried += buildings.sorted().joinToString()
-            return buildings.map { RoomInfo("$it-101", 10, List(11) { 0 }) }
-        }
-        override fun readStaleRooms(campus: String, buildings: Set<String>, date: String, direct: Boolean) =
-            listOf(RoomInfo("缓存", 10, List(11) { 0 })) to 1000L
+    private val room = RoomInfo("主楼A-101", 90, List(11) { 0 })
+
+    private inner class Source : EmptyRoomSource {
+        var noData = false
+        var saved: Pair<List<RoomInfo>, Long>? = null
+        override val availableSources = listOf(RoomSource.CDN)
+        override fun availableDates() = listOf(todayOnCampus().toString())
+        override suspend fun liveSnapshot(campus: String, force: Boolean): LiveSnapshot = error("不走实时状态")
+        override fun readStaleLive(campus: String): LiveSnapshot? = null
+        override suspend fun rooms(
+            campus: String, buildings: Set<String>, date: String, direct: Boolean, force: Boolean, onProgress: (Int, Int) -> Unit,
+        ) = if (noData) throw NoDataException("今天没有更新") else listOf(room)
+        override fun readStaleRooms(campus: String, buildings: Set<String>, date: String, direct: Boolean) = saved
+        override suspend fun seatCount(roomName: String): Int? = null
     }
 
-    @Test fun changingBuildingsReplacesJustTheScopedFallback() {
+    /** 查询有 350 毫秒的防抖，把时间拨过去。 */
+    private fun settle() = main.scheduler.advanceUntilIdle()
+
+    private fun open(source: Source) = EmptyRoomViewModel(source, AccountType.UNDERGRADUATE).also { settle() }
+
+    @Test
+    fun `下拉刷新时学校没给数据：接着显示存着的那份，写明是什么时候的`() {
         val source = Source()
-        val vm = EmptyRoomViewModel(source, AccountType.UNDERGRADUATE, prefs)
-        dispatcher.scheduler.advanceUntilIdle()
-        assertEquals(setOf("主楼A-101"), vm.liveSchedule.keys)
-        vm.setSheetSelected(setOf("主楼C"))
-        assertTrue(vm.liveSchedule.isEmpty())
-        dispatcher.scheduler.advanceUntilIdle()
-        assertEquals(setOf("主楼C-101"), vm.liveSchedule.keys)
-        assertEquals(listOf("主楼A", "主楼C"), source.queried)
-        source.cdn = true
+        val vm = open(source)
+        assertEquals(listOf(room), vm.rooms)
+
+        source.noData = true
+        source.saved = listOf(room) to campusEpochMsOf(LocalDateTime(todayOnCampus(), LocalTime(8, 5)))
         vm.refresh()
-        dispatcher.scheduler.advanceUntilIdle()
-        vm.setSheetSelected(setOf("主楼A"))
-        dispatcher.scheduler.advanceUntilIdle()
-        assertEquals(3, source.queried.size)
-        assertEquals(2, vm.liveSchedule.size)
+        settle()
+        assertEquals(listOf(room), vm.rooms)
+        assertNull(vm.errorMessage)
+        assertTrue("今天 08:05" in vm.staleNote.orEmpty(), vm.staleNote)
     }
 
-    @Test fun olderCacheUsesItsCampusDateAndPostgraduatesNeverRequestDirect() {
-        val source = Source()
-        val vm = EmptyRoomViewModel(source, AccountType.POSTGRADUATE, prefs)
-        dispatcher.scheduler.advanceUntilIdle()
-        assertTrue(source.queried.isEmpty())
-        assertFalse(RoomSource.DIRECT in vm.availableSources)
-        source.fail = true
-        vm.selectSource(RoomSource.CDN)
-        dispatcher.scheduler.advanceUntilIdle()
-        assertContains(requireNotNull(vm.staleNote), "1970-01-01")
+    @Test
+    fun `平时查不到就说没有，不拿旧的顶`() {
+        val source = Source().apply { noData = true; saved = listOf(room) to 1L }
+        val vm = open(source)
+        assertTrue(vm.rooms.isEmpty())
+        assertNotNull(vm.errorMessage)
     }
 }

@@ -1,18 +1,23 @@
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.auth.schoolBrowserCookies
+import com.xjtu.toolbox.auth.venueBrowserCookies
+
 import com.xjtu.toolbox.auth.CampusSession
+import com.xjtu.toolbox.auth.SCHOOL_COOKIE_HOSTS
 import com.xjtu.toolbox.auth.XJTULogin
 import com.xjtu.toolbox.auth.casUrlOrNull
 import com.xjtu.toolbox.auth.isCasOrigin
-import com.xjtu.toolbox.auth.SCHOOL_COOKIE_HOSTS
 import com.xjtu.toolbox.auth.isSchoolCookieHost
 import com.xjtu.toolbox.auth.isSchoolCookieSubdomain
 import com.xjtu.toolbox.auth.keepOutOfWebView
 import com.xjtu.toolbox.auth.officialLoginCookie
+import com.xjtu.toolbox.webvpn.WebVpnUrl
+import io.ktor.http.Url
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** One navigation, one exact destination. The source owns cookie selection and account checks. */
+/** 单次导航对应唯一精确目标地址；Cookie 选择与账号核对由数据源自身负责。 */
 internal class BrowserSessionHandoff(
     private val destination: String,
     private val current: () -> Boolean,
@@ -34,7 +39,7 @@ internal class BrowserSessionHandoff(
     }
 }
 
-// No generated toString: both the destination and the value may contain session material.
+// 不生成 toString：目标地址与 Cookie 值均可能包含会话凭据。
 internal class BrowserCookieInstall private constructor(val url: String, val line: String) {
     companion object {
         fun forIssuer(url: String, line: String): BrowserCookieInstall? {
@@ -50,13 +55,9 @@ internal class BrowserCookieInstall private constructor(val url: String, val lin
          * (`Strict`/`Lax`, or `None` only with `Secure`), positive `Max-Age`, and no `Partitioned`.
          */
         fun forSchoolHost(url: String, line: String): BrowserCookieInstall? {
-            if (!url.startsWith("https://") || url.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) {
-                return null
-            }
-            val target = casUrlOrNull(url)?.takeIf { it.isCasOrigin() } ?: return null
+            val target = validatedBrowserTarget(url) ?: return null
             val host = target.host.lowercase()
-            val authority = url.drop(8).takeWhile { it !in "/?#" }.lowercase()
-            if ((authority != host && authority != "$host:443") || !isSchoolCookieSubdomain(host)) return null
+            if (!isSchoolCookieSubdomain(host)) return null
             if (line.isEmpty() || line.any { it == '\r' || it == '\n' || it.isISOControl() }) return null
 
             val parts = line.split(';')
@@ -156,39 +157,59 @@ internal suspend fun CampusSession.browserCookieInstalls(
     destination: String,
     scope: BrowserLoginScope,
 ): List<BrowserCookieInstall> {
-    if (!destination.startsWith("https://") || destination.any { it.isWhitespace() || it.isISOControl() || it == '\\' })
-        return emptyList()
-    val target = casUrlOrNull(destination)?.takeIf { it.isCasOrigin() } ?: return emptyList()
-    val host = target.host.lowercase()
-    val authority = destination.drop(8).takeWhile { it !in "/?#" }.lowercase()
-    if (authority != host && authority != "$host:443") return emptyList()
+    val target = validatedBrowserTarget(destination) ?: return emptyList()
+    return when {
+        scope == BrowserLoginScope.SCHOOL_LINK && target.host.equals(WebVpnUrl.INSTITUTION, ignoreCase = true) ->
+            schoolCookieInstalls(destination)
+        scope == BrowserLoginScope.VENUE_ORDER ->
+            venueBrowserCookies(destination).mapNotNull { BrowserCookieInstall.forIssuer(destination, it) }
+        scope == BrowserLoginScope.LMS_WEB ->
+            lmsBrowserCookies(destination)
+        scope == BrowserLoginScope.SCHOOL_WHITELIST ->
+            schoolWhitelistBrowserCookies(destination)
+        scope == BrowserLoginScope.DIRECTORY_TAP ->
+            directoryCookieInstalls(destination, target)
+        else ->
+            standardCookieInstalls(destination, target, scope)
+    }
+}
 
-    if (scope == BrowserLoginScope.SCHOOL_LINK && host == com.xjtu.toolbox.webvpn.WebVpnUrl.INSTITUTION) {
-        val issuer = destination.substringBefore('#')
-        return schoolBrowserCookies(destination).mapNotNull { BrowserCookieInstall.forIssuer(issuer, it) }
+private fun validatedBrowserTarget(destination: String): Url? {
+    if (!destination.startsWith("https://")) return null
+    if (destination.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) return null
+    val target = casUrlOrNull(destination)?.takeIf { it.isCasOrigin() } ?: return null
+    val authority = destination.drop(8).takeWhile { it !in "/?#" }.lowercase()
+    return target.takeIf { authority == it.host || authority == "${it.host}:443" }
+}
+
+private suspend fun CampusSession.schoolCookieInstalls(destination: String): List<BrowserCookieInstall> {
+    val issuer = destination.substringBefore('#')
+    return schoolBrowserCookies(destination).mapNotNull { BrowserCookieInstall.forIssuer(issuer, it) }
+}
+
+private suspend fun CampusSession.directoryCookieInstalls(
+    destination: String,
+    target: Url,
+): List<BrowserCookieInstall> {
+    try {
+        prepareBrowserSso()
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (_: Exception) {
+        // 统一认证刷新失败不会使独立的网关登录态失效。
+        return officialBrowserCookies(destination).mapNotNull { BrowserCookieInstall.forIssuer(destination, it) }
     }
-    if (scope == BrowserLoginScope.VENUE_ORDER) {
-        return venueBrowserCookies(destination).mapNotNull { BrowserCookieInstall.forIssuer(destination, it) }
-    }
-    if (scope == BrowserLoginScope.LMS_WEB) {
-        return lmsBrowserCookies(destination)
-    }
-    if (scope == BrowserLoginScope.SCHOOL_WHITELIST) {
-        return schoolWhitelistBrowserCookies(destination)
-    }
-    if (scope == BrowserLoginScope.DIRECTORY_TAP) {
-        try {
-            prepareBrowserSso()
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (_: Exception) {
-            // Failure to refresh CAS does not invalidate a separate gateway login.
-            return officialBrowserCookies(destination).mapNotNull { BrowserCookieInstall.forIssuer(destination, it) }
-        }
-    }
+    return standardCookieInstalls(destination, target, BrowserLoginScope.DIRECTORY_TAP)
+}
+
+private suspend fun CampusSession.standardCookieInstalls(
+    destination: String,
+    target: Url,
+    scope: BrowserLoginScope,
+): List<BrowserCookieInstall> {
     val pages = mutableListOf(destination)
     if (scope != BrowserLoginScope.TARGET_ONLY) {
-        // The authentication service receives its own host-only ticket, never the business page.
+        // 认证服务只接收其自身域名的票据，绝不把票据附着到业务页面地址。
         for (host in listOf(XJTULogin.CAS_HOST, "cas.xjtu.edu.cn")) {
             if (host != target.host) pages += "https://$host/cas/login"
         }
@@ -197,4 +218,3 @@ internal suspend fun CampusSession.browserCookieInstalls(
         officialBrowserCookies(page).mapNotNull { line -> BrowserCookieInstall.forIssuer(page, line) }
     }
 }
-

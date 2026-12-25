@@ -129,7 +129,11 @@ internal val phoneSession: @Composable (SettingsStore, () -> Unit) -> MobileSess
     val active = identity.active
     DisposableEffect(accounts) {
         com.xjtu.toolbox.inbox.InboxWidgetHook.onTodosChanged = { Host.post("updateForms", "TodoCard") }
-        onDispose { com.xjtu.toolbox.inbox.InboxWidgetHook.onTodosChanged = null }
+        installStudySeatHooks()
+        onDispose {
+            com.xjtu.toolbox.inbox.InboxWidgetHook.onTodosChanged = null
+            clearStudySeatHooks()
+        }
     }
     LaunchedEffect(identity.ready, identity.unavailable, identity.epoch, active?.accountId, active?.accountType,
         com.xjtu.toolbox.schedule.CourseColors.revision) {
@@ -454,8 +458,9 @@ private fun bindPhoneAccount(
         }
         val installedOnState = produceState<kotlinx.datetime.LocalDate?>(null) { value = loadInstallDate() }
         LaunchedEffect(agent, homeAccount?.accountId) {
-            val id = homeAccount?.accountId ?: return@LaunchedEffect
-            syncPidaiDeferredSchedule(id, agent::isCurrentAccount)
+            val id = homeAccount?.accountId
+            syncWebDavDeferredSchedule(id, agent::isCurrentAccount)
+            if (id != null) syncPidaiDeferredSchedule(id, agent::isCurrentAccount)
         }
         DisposableEffect(agent, schedule, library, homeAccount?.accountId, profileData, accountType, campusCard, lms, foreground, studyHost, foregroundLms) {
             if (homeAccount != null && agent.isCurrentAccount()) {
@@ -692,7 +697,7 @@ private fun bindPhoneAccount(
         fun back() {
             mainTabs.pageBack(navigator::popBackStack)
         }
-        fun external(url: String) { scope.action { Host.call("external", url) } }
+        fun external(url: String) { scope.action { val ignored = openExternalBrowser(url); if (!ignored) Unit } }
         val links = remember(scope) {
             object : androidx.compose.ui.platform.UriHandler {
                 override fun openUri(uri: String) = external(uri)
@@ -1129,6 +1134,7 @@ private fun bindPhoneAccount(
                                 today = now.date, audience = accountType,
                                 nickname = homeAccount?.nickname, fullName = hello?.name,
                                 fallbackName = owner, inboxAccountId = owner, loggedIn = owner != null,
+                                studySeatAccount = if (!homeReady) com.xjtu.toolbox.account.DEMO_ACCOUNT_ID else owner,
                                 schedule = dashboard.schedule, mealHint = dashboard.mealHint,
                                 stats = dashboard.stats, card = preview.card,
                                 bulletins = announcements.visible, navigate = ::open,
@@ -1254,7 +1260,7 @@ private fun bindPhoneAccount(
                                             saveImage = { image, name -> savePngToAlbum(image, name, current) },
                                             saveAndViewImage = { image, name -> saveAndViewPng(image, name, current) })
                                     },
-                                    systemCalendarPanel = { load, dismiss ->
+                                    systemCalendarPanel = { load, _, dismiss ->
                                         SystemCalendarPanel(
                                             load, dismiss,
                                             rememberPicker = { phoneIcsPicker(it) },
@@ -1317,10 +1323,52 @@ private fun bindPhoneAccount(
                                     store = settings, versionName = PHONE_VERSION,
                                     hasCredentials = loggedIn, demo = false,
                                     onBack = ::back, onAppearanceChanged = { refreshAppearance() },
+                                    dataPrivacySection = {
+                                        MobileDataPrivacySection(
+                                            archive = {
+                                                val archiveSession = agent.captureSession()
+                                                val restoreScope = rememberCoroutineScope()
+                                                com.xjtu.toolbox.settings.FullArchiveImportPreference(
+                                                    current = archiveSession,
+                                                    pick = ::pickPhoneArchiveEntries,
+                                                    ledger = phoneArchiveImportLedger(),
+                                                    skippedRowFamilies = setOf(ArchiveRowFamilies.Family.DOWNLOAD_TASKS),
+                                                    skipCredentialStores = true,
+                                                    targetOf = { manifest -> phoneArchiveImportTarget(manifest, archiveSession) },
+                                                ) {
+                                                    com.xjtu.toolbox.ui.skin.AppSkins.reload()
+                                                    schedule.onScheduleSynced()
+                                                    refreshAppearance()
+                                                }
+                                                val remoteHost = remember(archiveSession) {
+                                                    createHarmonyRemoteBackupHost(allowCredentials = false)
+                                                }
+                                                com.xjtu.toolbox.archive.remote.WebDavBackupPreference(remoteHost, restoreScope) {
+                                                    com.xjtu.toolbox.ui.skin.AppSkins.reload()
+                                                    schedule.onScheduleSynced()
+                                                    refreshAppearance()
+                                                }
+                                            },
+                                            cacheAndDiagnostics = {
+                                                androidx.compose.runtime.key(schedule) {
+                                                    MobileCachePreference(
+                                                        visit = { clear -> withContext(Dispatchers.IO) { schedule.visitCache(clear) } },
+                                                        refresh = { Host.post("updateForms", "") },
+                                                    )
+                                                }
+                                            },
+                                            readExamPlace = { com.xjtu.toolbox.widget.ScheduleCards.showExamPlace() },
+                                            writeExamPlace = {
+                                                com.xjtu.toolbox.widget.ScheduleCards.setShowExamPlace(it)
+                                                Host.post("updateForms", "schedule")
+                                            },
+                                        )
+                                    },
                                 ) {
                                     remember(agent, notices, scheduleNotifications, plugins, schedule) {
                                         PhoneSettings(agent, updates, notices, { openSettingsWeb(it) }, scheduleNotifications, plugins, schedule::visitCache, schedule,
                                             onNetworkModeChanged = { scope.action { accounts.applyNetworkMode() } },
+                                            syncWebDavSchedule = { scope.launch { syncWebDavDeferredSchedule(agent.accountId, agent::isCurrentAccount) } },
                                         ) { refreshAppearance() }
                                     }
                                 }
@@ -1627,6 +1675,14 @@ private fun bindPhoneAccount(
                             val pageVisible = { navigator.isVisibleRoute(mainTabs, current, tab?.id, visible.value) }
                             MobileCampusPage.pages.getValue(current).Content(
                                 bulletinHistory = announcements.history,
+                                requestSeatReminder = if (!homeReady) null else {
+                                    val seatEpoch = epoch
+                                    val seatAccount = active?.accountId
+                                    phoneSeatReminderRequest(scope) {
+                                        AccountContext.switchEpoch == seatEpoch && AccountContext.activeAccountId == seatAccount &&
+                                            (seatAccount == null || accounts.ownsSession(seatEpoch, seatAccount))
+                                    }
+                                },
                                 onBack = ::back, onNavigate = ::open, onAskAgent = ::forwardToAgent,
                                 library = { provide ->
                                     provide(MobileLibrary(
@@ -1713,7 +1769,7 @@ private fun bindPhoneAccount(
                                     }
                                 },
                                 activitySite = {
-                                    remember(epoch, active?.accountId) { com.xjtu.toolbox.ss.SsActivitySite(accounts, epoch) }
+                                    remember(epoch, active?.accountId) { com.xjtu.toolbox.ss.KtorSsActivitySite(accounts, epoch) }
                                 },
                                 locate = { radius ->
                                     val account = active?.accountId
@@ -1786,6 +1842,7 @@ private class PhoneSettings(
     private val visitCache: suspend (Boolean) -> Long,
     private val schedule: PhoneScheduleHost,
     override val onNetworkModeChanged: () -> Unit,
+    private val syncWebDavSchedule: () -> Unit = {},
     private val refresh: () -> Unit,
 ) : MobileSettingsHost {
     override val pluginsPage: @Composable (() -> Unit) -> Unit = { onBack ->
@@ -1874,6 +1931,19 @@ private class PhoneSettings(
                     skipCredentialStores = true,
                     targetOf = { manifest -> phoneArchiveImportTarget(manifest, archiveSession) },
                 ) {
+                    com.xjtu.toolbox.ui.skin.AppSkins.reload()
+                    appearanceRevision++
+                    schedule.onScheduleSynced()
+                    refresh()
+                }
+                val remoteScope = rememberCoroutineScope()
+                val remoteHost = remember(archiveSession) {
+                    createHarmonyRemoteBackupHost(
+                        allowCredentials = false,
+                        onScheduleChanged = syncWebDavSchedule,
+                    )
+                }
+                com.xjtu.toolbox.archive.remote.WebDavBackupPreference(remoteHost, remoteScope) {
                     com.xjtu.toolbox.ui.skin.AppSkins.reload()
                     appearanceRevision++
                     schedule.onScheduleSynced()

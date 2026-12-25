@@ -128,10 +128,10 @@ class PidaiStage(
     val hoverShown: Boolean get() = hovering || panel.open.value > 0f || panel.fly.value > 0f
 
     /**
-     * 边上那只该扒着探头了：没开着，或者正往回跳、过了半路。跳回来的那只和边上那只读同一份，同一帧开始摆同一个姿势，
-     * 换手时两只一模一样。
+     * 边上那只该扒着探头了：没开着，或者正往回跳。一起跳就开始摆，落地前姿势才变得完（素材里要将近 300 毫秒）。
+     * 跳回来的那只和边上那只读同一份，换手时两只一模一样。
      */
-    val clinging: Boolean get() = !hoverShown || !hovering && panel.fly.value < 0.5f
+    val clinging: Boolean get() = !hoverShown || !hovering && panel.fly.value < 0.95f
 
     private var capturing = false
 
@@ -278,6 +278,7 @@ class PidaiStage(
         val session = panel.agent.closings
         voice.begin(key) { text ->
             if (!isCurrent() || session != panel.agent.closings) return@begin
+            VoiceTranscript.heard(text)
             AgentPendingPrompt.set(text)
             open()
         }
@@ -309,6 +310,28 @@ private fun smooth(x: Float): Float {
     return t * t * t * (t * (t * 6f - 15f) + 10f)
 }
 
+
+/**
+ * 在底栏和边上之间走的时候，是朝哪头去的。跟手的返回手势会来回拖：往回走过 [TURN] 才算掉头，手抖不会来回换姿势。
+ */
+internal class PidaiBound(toEdge: Boolean) {
+    var toEdge by mutableStateOf(toEdge)
+        private set
+
+    /** 这一趟走得最远的地方，从它往回走才算掉头。 */
+    private var farthest = if (toEdge) 1f else 0f
+
+    fun follow(travel: Float) {
+        farthest = if (toEdge) maxOf(farthest, travel) else minOf(farthest, travel)
+        if (kotlin.math.abs(travel - farthest) < TURN) return
+        toEdge = !toEdge
+        farthest = travel
+    }
+
+    private companion object {
+        const val TURN = 0.02f
+    }
+}
 
 /** 在底栏和停靠点之间是跳过去的：最高离直线这么高。 */
 private val HOP_HEIGHT = 44.dp
@@ -640,15 +663,16 @@ private fun FloatingOrb(
         // 拎着时直接按手指摆：手指在窗口里的位置减去抓在身上的那一点。null = 没拎着
         var carried by remember { mutableStateOf<Offset?>(null) }
         val swinging = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
-        // 到了停靠点才开始探头；从底栏过来、飞在半空的时候还是平常的样子
+        // 在底栏和边上之间，一动身就换成要去的那头的姿势，路上只变这一次，落地时已经摆好：换手的两只才一模一样。
+        // 中途不摆悬空的样子：那个姿势要 0.7 秒才变得过去，这一程只有它的一半，会带着变到一半的身子落地
+        val bound = remember { PidaiBound(travel() > 0.5f) }
+        LaunchedEffect(Unit) { androidx.compose.runtime.snapshotFlow { travel() }.collect(bound::follow) }
         LaunchedEffect(maxX) {
-            androidx.compose.runtime.snapshotFlow { if (!motion.held && !flying && stage.clinging && travel() > 0.7f) side() else 0f }.collect { motion.edge = it }
+            androidx.compose.runtime.snapshotFlow { if (!motion.held && !flying && stage.clinging && bound.toEdge) side() else 0f }.collect { motion.edge = it }
         }
-        // 飞在半空、从底栏跳过来的路上：脚下没东西，摆悬空的样子
+        // 松手甩出去：脚下没东西，接着拎起来时的样子
         LaunchedEffect(Unit) {
-            androidx.compose.runtime.snapshotFlow { flying || travel() in 0.03f..0.97f }.collect {
-                motion.cue = if (it) PidaiBeat.DANGLE else null
-            }
+            androidx.compose.runtime.snapshotFlow { flying }.collect { motion.cue = if (it) PidaiBeat.DANGLE else null }
         }
         val air: () -> Float = { maxOf(leap.value, PidaiMotion.hopArc(travel())) }
         // 从底栏跳过来，扒住的那一下
@@ -801,7 +825,8 @@ private fun FloatingOrb(
                 onHoldStart = { if (allowVoice) stage.holdStart(onOpen) else onOpen() },
                 onHoldEnd = stage::holdEnd,
                 onBoundsChange = {},
-                fade = { (lift?.invoke() ?: 1f) * (1f - 0.5f * tuck.value) },
+                // 滚动时的变淡和往外藏一样，回底栏的路上退掉
+                fade = { (lift?.invoke() ?: 1f) * (1f - 0.5f * tuck.value * travel().coerceIn(0f, 1f)) },
                 anchor = stage.edgeAnchor,
                 motion = motion,
                 air = air,

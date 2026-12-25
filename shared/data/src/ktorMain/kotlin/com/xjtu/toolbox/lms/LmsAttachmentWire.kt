@@ -2,8 +2,8 @@ package com.xjtu.toolbox.lms
 
 import com.xjtu.toolbox.auth.CAS_RESPONSE_LIMIT
 import com.xjtu.toolbox.auth.CampusHttpError
-import com.xjtu.toolbox.auth.CasResponse
 import com.xjtu.toolbox.auth.CasLoginPages
+import com.xjtu.toolbox.auth.CasResponse
 import com.xjtu.toolbox.auth.casAtSite
 import com.xjtu.toolbox.auth.casBytes
 import com.xjtu.toolbox.auth.casHeader
@@ -43,7 +43,7 @@ internal fun lmsMediaLocation(response: CasResponse): Url? {
     }.getOrNull()?.takeIf { isLmsMediaUrl(it.toString()) }
 }
 
-/** APK blob GET, with the official signed media hop on the existing anonymous Ktor client. */
+/** 走学堂 blob GET 并在跳往签名媒体域时切换至匿名 Ktor 客户端读取。 */
 internal suspend fun readLmsAttachment(
     raw: String,
     name: String,
@@ -52,24 +52,33 @@ internal suspend fun readLmsAttachment(
     readMedia: suspend (Url) -> CasResponse,
 ): LmsAttachment {
     val url = attachmentUrl(raw)
-    val response = when {
-        casAtSite(url, LMS_SITE_HOST) -> readLms(url).let { response ->
-            val media = lmsMediaLocation(response)
-            if (media == null) response else readMedia(media)
-        }
-        isLmsMediaUrl(url) -> readMedia(Url(url))
-        else -> throw IOException("附件地址无效")
-    }
+    val response = fetchAttachmentResponse(url, readLms, readMedia)
     if (response.code != 200) throw CampusHttpError(response.code)
     val bytes = response.casBytes()
     if (bytes.isEmpty() || bytes.size > CAS_RESPONSE_LIMIT) throw IOException("附件为空或超出读取上限")
-    val length = response.casHeader(HttpHeaders.ContentLength)?.toLongOrNull()
-    val encoding = response.casHeader(HttpHeaders.ContentEncoding)
-    if (length != null && (encoding == null || encoding.equals("identity", ignoreCase = true)) && length != bytes.size.toLong()) {
+    verifyContentLength(response.headers, bytes.size.toLong())
+    return LmsAttachment(bytes, attachmentMime(name, expectedMime, response.headers, bytes))
+}
+
+private suspend fun fetchAttachmentResponse(
+    url: String,
+    readLms: suspend (String) -> CasResponse,
+    readMedia: suspend (Url) -> CasResponse,
+): CasResponse = when {
+    casAtSite(url, LMS_SITE_HOST) -> readLms(url).let { response ->
+        val media = lmsMediaLocation(response)
+        if (media == null) response else readMedia(media)
+    }
+    isLmsMediaUrl(url) -> readMedia(Url(url))
+    else -> throw IOException("附件地址无效")
+}
+
+private fun verifyContentLength(headers: Headers, actual: Long) {
+    val length = headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: return
+    val encoding = headers[HttpHeaders.ContentEncoding]
+    if ((encoding == null || encoding.equals("identity", ignoreCase = true)) && length != actual) {
         throw IOException("附件下载不完整")
     }
-
-    return LmsAttachment(bytes, attachmentMime(name, expectedMime, response.headers, bytes))
 }
 
 private fun attachmentUrl(raw: String): String {
@@ -92,7 +101,7 @@ private fun attachmentMime(name: String, expectedMime: String, headers: Headers,
 
 internal data class LmsSavedAttachment(val size: Long, val mime: String)
 
-/** Same private output for a direct attachment or the approved anonymous media hop. */
+/** 直连附件与匿名媒体跳转共用的流式写入器。 */
 internal class LmsDownloadBody(
     private val name: String,
     private val mime: String,
@@ -106,18 +115,22 @@ internal class LmsDownloadBody(
         val channel = response.bodyAsChannel()
         val prefix = channel.readDownloadBlock(8192L)
         val text = prefix.decodeToString().trimStart()
-        // Give the session controller its normal evidence before a re-authentication.
+        // 把登录页前导字节交回会话控制器，触发常规重登流程。
         if (mayBeLogin && text.startsWith('<') && CasLoginPages.isAuthFailureResponse(text)) return prefix
         if (prefix.isEmpty()) throw IOException("附件为空")
         val contentType = attachmentMime(name, mime, response.headers, prefix)
-        val encoding = response.headers[HttpHeaders.ContentEncoding]
-        val expected = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
-            ?.takeIf { encoding == null || encoding.equals("identity", ignoreCase = true) }
+        val expected = expectedIdentityLength(response.headers)
         if (expected != null && expected < prefix.size) throw IOException("附件下载不完整")
         sink(prefix)
         val rest = channel.copyDownloadChunks(expected?.minus(prefix.size)) { bytes, _ -> sink(bytes) }
         published = LmsSavedAttachment(prefix.size + rest, contentType)
         return prefix
+    }
+
+    private fun expectedIdentityLength(headers: Headers): Long? {
+        val encoding = headers[HttpHeaders.ContentEncoding]
+        if (encoding != null && !encoding.equals("identity", ignoreCase = true)) return null
+        return headers[HttpHeaders.ContentLength]?.toLongOrNull()
     }
 
     fun result(): LmsSavedAttachment = published ?: throw IOException("附件未完整下载")
@@ -144,7 +157,7 @@ internal suspend fun streamLmsAttachment(
     return body.result()
 }
 
-/** This caller supplies the app's anonymous client with HTTP redirects disabled. */
+/** 调用方需传入已禁用 HTTP 重定向的匿名客户端。 */
 internal suspend fun HttpClient.readLmsMedia(url: Url): CasResponse {
     require(isLmsMediaUrl(url.toString()))
     return prepareGet(url) {
@@ -158,20 +171,25 @@ internal suspend fun HttpClient.readLmsMedia(url: Url): CasResponse {
     }
 }
 
-
-/** Use the existing redirect-disabled public client. No site headers or login retry for other origins. */
+/** 外站内联图片使用匿名禁跳转客户端读取，不携带任何站内请求头或重登重试。 */
 internal suspend fun HttpClient.lmsInlineImage(
-    raw: String, authenticated: suspend (String) -> ByteArray?,
+    raw: String,
+    authenticated: suspend (String) -> ByteArray?,
 ): ByteArray? = readLmsInlineImage(raw, authenticated) { target ->
     prepareGet(target).execute { response ->
-        if (response.status.value != 200) return@execute null
-        val length = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
-        if (length != null && length !in 1..CAS_RESPONSE_LIMIT) return@execute null
-        val bytes = response.bodyAsChannel().readRemaining(CAS_RESPONSE_LIMIT + 1).readByteArray()
-        if (bytes.isEmpty() || bytes.size > CAS_RESPONSE_LIMIT) return@execute null
-        if (length != null && response.headers[HttpHeaders.ContentEncoding] == null &&
-            bytes.size.toLong() != length) return@execute null
-        attachmentMime("", "", response.headers, bytes)
-        bytes
+        readInlineImageBody(response)
     }
+}
+
+private suspend fun readInlineImageBody(response: HttpResponse): ByteArray? {
+    if (response.status.value != 200) return null
+    val length = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
+    if (length != null && length !in 1..CAS_RESPONSE_LIMIT) return null
+    val bytes = response.bodyAsChannel().readRemaining(CAS_RESPONSE_LIMIT + 1).readByteArray()
+    if (bytes.isEmpty() || bytes.size > CAS_RESPONSE_LIMIT) return null
+    if (length != null && response.headers[HttpHeaders.ContentEncoding] == null && bytes.size.toLong() != length) {
+        return null
+    }
+    attachmentMime("", "", response.headers, bytes)
+    return bytes
 }

@@ -6,9 +6,8 @@ package com.xjtu.toolbox.game.go
  *
  * 用**中国规则（数子法）**：己方的子 + 己方围住的空点 = 己方"子数"。
  * 死子先当作被提子处理（从盘面上拿掉，算对方的地），再数活子和空点。
- * 黑棋贴 3.75 子，也就是常说的"贴 7.5 目"——中国规则里贴子数是目数的一半，
- * 因为一个交叉点算一子，而日韩规则的"目"是只数空点、贴的是目数，两者换算关系是 2 子 = 1 目 * 2。
- * 这里直接用子数做加减，7.5 目 / 2 = 3.75 子，避免在 UI 里再做一次单位换算。
+ * 黑棋贴 3.75 子，也就是常说的"贴 7.5 目"：黑减 3.75、白加 3.75，再比大小。
+ * 19 路上等于黑子数和 180.5 + 3.75 = 184.25 比，黑 185 子才赢；只减黑的话 184 子也会判黑胜。
  */
 
 private const val KOMI_IN_STONES = 3.75
@@ -100,9 +99,10 @@ object GoScoring {
         val blackArea = blackStones + blackTerritory
         val whiteArea = whiteStones + whiteTerritory
         val blackFinal = blackArea - KOMI_IN_STONES
-        val whiteFinal = whiteArea.toDouble()
+        val whiteFinal = whiteArea + KOMI_IN_STONES
         val winner = if (blackFinal > whiteFinal) Stone.BLACK else Stone.WHITE
-        val margin = kotlin.math.abs(blackFinal - whiteFinal)
+        // 赢的子数按「超出一半多少」报：黑 185 子胜 3/4 子
+        val margin = kotlin.math.abs(blackFinal - whiteFinal) / 2
         return ScoreResult(
             blackArea = blackArea,
             whiteArea = whiteArea,

@@ -15,7 +15,7 @@ data class LibraryRequest(
     enum class Mode { READ, CHANGE, PROXY_COOKIE, IMAGE }
 }
 
-/** Names from showConfirmModal differ from the actual query parameters. */
+/** showConfirmModal 中的字段名与实际查询参数名不同。 */
 internal enum class LibraryAction(val parameter: String, val label: String, vararg val names: String) {
     CANCEL("cancel", "取消预约", "cancel"),
     ARRIVE("firstruguan", "入馆签到", "ruguan1"),
@@ -25,8 +25,7 @@ internal enum class LibraryAction(val parameter: String, val label: String, vara
     fun path(page: String, id: String) = "${page.trimEnd('/')}/?$parameter=1&ri=$id"
 }
 
-/** Builds requests for LibraryService and checks reconstructed requests (including redirects)
- * against those same operations. A GET is not necessarily a read on this site. */
+/** 为 LibraryService 构造请求，并对重建后的请求（含重定向）按同一操作契约做校验；该站点的 GET 不一定是纯读操作。 */
 internal object LibraryRequests {
     const val MODIFY = "/modify"
     const val MY = "/my/"
@@ -58,6 +57,8 @@ internal object LibraryRequests {
             }
         }, form, mode, interactive,
     )
+
+    fun isPage(path: String): Boolean = path in pages
 
     fun page(path: String, interactive: Boolean = true): LibraryRequest {
         require(path in pages)

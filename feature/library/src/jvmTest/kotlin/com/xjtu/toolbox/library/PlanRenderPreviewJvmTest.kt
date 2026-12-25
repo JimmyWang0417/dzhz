@@ -39,7 +39,7 @@ class PlanRenderPreviewJvmTest {
         val dump = Json.parseToJsonElement(File(dumpPath).readText()) as JsonObject
         val out = File("build/plan-preview").apply { mkdirs() }
         val only = System.getenv("LIB_PLAN_AREAS")?.split(',')?.map { it.trim() }?.toSet()
-        for (area in PLAN_MAP_SOURCES.keys) {
+        for (area in PLAN_MAP_AREAS) {
             if (only != null && area !in only) continue
             val seats = (dump[area] as? JsonObject).orEmpty().mapNotNull { (id, v) ->
                 val a = v as? JsonArray ?: return@mapNotNull null
@@ -47,7 +47,7 @@ class PlanRenderPreviewJvmTest {
                 val n = a.map { it.jsonPrimitive.content.toFloatOrNull() ?: 0f }
                 PlanSeat(id, n[0], n[1], n[2], n[3], n.getOrNull(4)?.toInt() ?: PlanSeat.FREE)
             }
-            val scene = planSceneOf(area, SeatLayout(seats), null) ?: continue
+            val scene = kotlinx.coroutines.runBlocking { loadPlanScene(area, SeatLayout(seats), null) } ?: continue
             render(scene, File(out, "$area.png"), zoom = 1f)
             render(scene, File(out, "$area-detail.png"), zoom = 0f)
         }

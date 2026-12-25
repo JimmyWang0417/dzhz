@@ -4,7 +4,7 @@
 
 ## 数据
 
-- 一个区域一份 JSON：`tools/library-plan/<区域码>.json`，打包进 `feature/library/.../PlanMapsGenerated.kt`。
+- 一个区域一份 JSON：`tools/library-plan/<区域码>.json`，打包进 `shared/model/src/commonMain/resources/content/library-plans.json`（区域名单生成在 `feature/library/.../PlanMapsGenerated.kt` 的 `PLAN_MAP_AREAS`）。
 - 坐标一律用学校底图的原始像素，左上角为 (0, 0)，和座位接口 `qseatuist` 的座位矩形同一套坐标。
   底图：`http://rg.lib.xjtu.edu.cn:8086/static/images/ui10/<区域码>.jpg`（校外走 WebVPN）。
 - `w`、`h` 必须等于底图尺寸。学校换了底图，App 自动退回原图，这时需要重新标注。
@@ -50,7 +50,7 @@ inno1central、inno2central、inno2north2、inno2north3、inno2south2、inno2wes
 ```bash
 # 木纹底图（兴庆）从底图提取 rooms / tables，其余人工字段保留
 python tools/gen-library-plan.py extract <区域码> <底图.jpg> <lib_seats.json>
-# 生成 PlanMapsGenerated.kt
+# 生成 library-plans.json 和 PlanMapsGenerated.kt（PLAN_MAP_AREAS）
 python tools/gen-library-plan.py build
 ```
 

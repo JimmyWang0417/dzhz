@@ -4,12 +4,16 @@
 #       从学校底图提取房间轮廓与木色桌子（兴庆那批木纹底图），写 tools/library-plan/<区域码>.json 初稿；
 #       已有文件只覆盖 rooms / tables，人工标的 pois / objects / walls 等保留。需要 opencv-python、numpy。
 #   python tools/gen-library-plan.py build
-#       把 tools/library-plan/*.json 打包成 feature/library/.../PlanMapsGenerated.kt。
-import json, os, sys
+#       把 tools/library-plan/*.json 打包成 shared/model/src/commonMain/resources/content/library-plans.json，
+#       并在 feature/library/.../PlanMapsGenerated.kt 生成区域名单 PLAN_MAP_AREAS。
+import json
+import os
+import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, 'tools', 'library-plan')
-OUT = os.path.join(ROOT, 'feature', 'library', 'src', 'commonMain', 'kotlin', 'com', 'xjtu', 'toolbox', 'library', 'PlanMapsGenerated.kt')
+OUT_JSON = os.path.join(ROOT, 'shared', 'model', 'src', 'commonMain', 'resources', 'content', 'library-plans.json')
+OUT_KT = os.path.join(ROOT, 'feature', 'library', 'src', 'commonMain', 'kotlin', 'com', 'xjtu', 'toolbox', 'library', 'PlanMapsGenerated.kt')
 
 
 def seats_of(dump, area):
@@ -22,14 +26,16 @@ def seats_of(dump, area):
 
 
 def extract(area, img_path, seats_path):
-    import cv2, numpy as np
+    import cv2
+    import numpy as np
     im = cv2.imread(img_path)
     H, W = im.shape[:2]
-    seats = seats_of(json.load(open(seats_path, encoding='utf8')), area)
+    with open(seats_path, encoding='utf8') as f:
+        seats = seats_of(json.load(f), area)
     seat_a = float(np.median([w * h for _, _, w, h in seats])) if seats else 700.0
     # 房间 = 最大白色连通块的凸包（兴庆底图的白色画布都是凸多边形）
     g = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)
-    n, lab, st, _ = cv2.connectedComponentsWithStats((g > 235).astype(np.uint8), 8)
+    _n, lab, st, _ = cv2.connectedComponentsWithStats((g > 235).astype(np.uint8), 8)
     i = 1 + int(np.argmax(st[1:, 4]))
     hull = cv2.convexHull(np.argwhere(lab == i)[:, ::-1].astype(np.int32))
     room = cv2.approxPolyDP(hull, 3, True).reshape(-1, 2)
@@ -60,7 +66,11 @@ def extract(area, img_path, seats_path):
             tables.append({'r': [round(x, 1), round(y, 1), round(w, 1), round(h, 1), round(ang, 1)]})
     tables.sort(key=lambda t: (t.get('r') or t['p'])[1])
     path = os.path.join(DATA, area + '.json')
-    doc = json.load(open(path, encoding='utf8')) if os.path.exists(path) else {}
+    if os.path.exists(path):
+        with open(path, encoding='utf8') as f:
+            doc = json.load(f)
+    else:
+        doc = {}
     doc.update({'area': area, 'w': W, 'h': H, 'rooms': [room.reshape(-1).astype(float).tolist()], 'tables': tables})
     for k in ('walls', 'windows', 'voids', 'objects', 'pois'):
         doc.setdefault(k, [])
@@ -91,19 +101,25 @@ def write_doc(path, doc):
 
 def build():
     files = sorted(f for f in os.listdir(DATA) if f.endswith('.json'))
+    docs = {}
+    for f in files:
+        with open(os.path.join(DATA, f), encoding='utf8') as fh:
+            doc = json.load(fh)
+        docs[doc['area']] = doc
+    areas = sorted(docs.keys())
+    os.makedirs(os.path.dirname(OUT_JSON), exist_ok=True)
+    with open(OUT_JSON, 'w', encoding='utf8', newline='\n') as fh:
+        fh.write(json.dumps({a: docs[a] for a in areas}, ensure_ascii=False, separators=(',', ':')) + '\n')
     out = ['// 由 tools/gen-library-plan.py build 生成，别手改；改 tools/library-plan/*.json 后重新生成。',
            'package com.xjtu.toolbox.library', '',
-           'internal val PLAN_MAP_SOURCES: Map<String, String> = mapOf(']
-    for f in files:
-        doc = json.load(open(os.path.join(DATA, f), encoding='utf8'))
-        text = json.dumps(doc, ensure_ascii=False, separators=(',', ':'))
-        if '$' in text or '"""' in text:
-            sys.exit(f'{f}: 不能含 $ 或三引号（会破坏 Kotlin 原始字符串）')
-        out.append(f'    "{doc["area"]}" to """{text}""",')
+           'internal val PLAN_MAP_AREAS: Set<String> = setOf(']
+    for area in areas:
+        out.append(f'    "{area}",')
     out.append(')')
-    with open(OUT, 'w', encoding='utf8', newline='\n') as fh:
+    os.makedirs(os.path.dirname(OUT_KT), exist_ok=True)
+    with open(OUT_KT, 'w', encoding='utf8', newline='\n') as fh:
         fh.write('\n'.join(out) + '\n')
-    print('wrote', len(files), 'areas ->', os.path.relpath(OUT, ROOT))
+    print('wrote', len(areas), 'areas ->', os.path.relpath(OUT_JSON, ROOT), 'and', os.path.relpath(OUT_KT, ROOT))
 
 
 if __name__ == '__main__':
@@ -112,5 +128,9 @@ if __name__ == '__main__':
     elif len(sys.argv) == 2 and sys.argv[1] == 'build':
         build()
     else:
-        print(__doc__ or open(__file__, encoding='utf8').read().split('import')[0])
+        if __doc__:
+            print(__doc__)
+        else:
+            with open(__file__, encoding='utf8') as fh:
+                print(fh.read().split('import')[0])
         sys.exit(2)

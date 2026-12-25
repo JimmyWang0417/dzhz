@@ -30,15 +30,20 @@ object ArchiveIo {
     // ── zip 形态（运输） ────────────────────────────────────────────────────
 
     /** 档案字节映射 → zip 字节（纯函数；条目顺序 = 映射的迭代顺序，时间是固定值 ⇒ 可复现）。 */
-    fun zip(archive: Map<String, String>): ByteArray {
+    fun zip(archive: Map<String, String>): ByteArray =
+        zipBytes(archive.mapValues { it.value.toByteArray(Charsets.UTF_8) })
+
+    /** 档案原始字节映射 → zip 字节（纯函数；不压缩、时间固定 ⇒ 可复现，并校验相对路径合法性）。 */
+    fun zipBytes(archive: Map<String, ByteArray>): ByteArray {
         val bos = ByteArrayOutputStream()
         ZipOutputStream(bos).use { zos ->
             zos.setLevel(Deflater.NO_COMPRESSION)
             archive.forEach { (rel, content) ->
+                require(ArchivePaths.isSafeRelativePath(rel)) { "档案包含非法相对路径：$rel" }
                 val entry = ZipEntry(rel)
                 entry.time = FIXED_ZIP_TIME_MS
                 zos.putNextEntry(entry)
-                zos.write(content.toByteArray(Charsets.UTF_8))
+                zos.write(content)
                 zos.closeEntry()
             }
         }
@@ -54,8 +59,16 @@ object ArchiveIo {
         bytes: ByteArray,
         maxEntries: Int = MAX_ZIP_ENTRIES,
         maxTotalBytes: Long = MAX_ZIP_TOTAL_BYTES,
-    ): Map<String, String> {
-        val out = linkedMapOf<String, String>()
+    ): Map<String, String> =
+        unzipBytes(bytes, maxEntries, maxTotalBytes).mapValues { it.value.toString(Charsets.UTF_8) }
+
+    /** zip 字节 → 档案原始字节映射（目录条目跳过；带条目数、总字节上限与路径合法性校验）。 */
+    fun unzipBytes(
+        bytes: ByteArray,
+        maxEntries: Int = MAX_ZIP_ENTRIES,
+        maxTotalBytes: Long = MAX_ZIP_TOTAL_BYTES,
+    ): Map<String, ByteArray> {
+        val out = linkedMapOf<String, ByteArray>()
         var entryCount = 0
         var totalBytes = 0L
         val buffer = ByteArray(8192)
@@ -79,7 +92,7 @@ object ArchiveIo {
                     entryOut?.write(buffer, 0, n)
                 }
                 if (entryOut != null) {
-                    out[entry.name] = entryOut.toString(Charsets.UTF_8.name())
+                    out[entry.name] = entryOut.toByteArray()
                 }
                 zis.closeEntry()
             }
@@ -90,37 +103,37 @@ object ArchiveIo {
     // ── 目录形态（档案本体） ────────────────────────────────────────────────
 
     /** 档案字节映射 → 目录（每个条目一个文件，父目录按需建；每个条目先 `.tmp` 再原子换名）。 */
-    fun writeDirectory(archive: Map<String, String>, root: File) {
-        root.mkdirs()
-        val rootCanonical = root.canonicalFile
+    fun writeDirectory(archive: Map<String, String>, root: File) =
+        writeDirectoryBytes(root, archive.mapValues { it.value.toByteArray(Charsets.UTF_8) })
+
+    /** 档案原始字节映射 → 目录（校验相对路径与 `canonicalFile` 边界，每个条目经 `.tmp` 原子替换）。 */
+    fun writeDirectoryBytes(dir: File, archive: Map<String, ByteArray>) {
+        dir.mkdirs()
+        val rootCanonical = dir.canonicalFile
         val rootPath = rootCanonical.toPath()
         archive.forEach { (rel, content) ->
             require(ArchivePaths.isSafeRelativePath(rel)) { "档案包含非法相对路径：$rel" }
             val target = File(rootCanonical, rel).canonicalFile
             val targetPath = target.toPath()
             require(targetPath != rootPath && targetPath.startsWith(rootPath)) { "档案路径超出目标目录：$rel" }
-            target.parentFile?.mkdirs()
-            val tmp = File(target.parentFile, target.name + ".tmp")
-            tmp.writeText(content)
-            Files.move(
-                tmp.toPath(),
-                target.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE,
-            )
+            writeFile(target, content)
         }
     }
 
     /** 目录 → 档案字节映射（相对路径用 `/` 连接，按码点升序；空目录 = 空映射）。 */
-    fun readDirectory(root: File): Map<String, String> {
-        if (!root.isDirectory) return emptyMap()
-        val out = linkedMapOf<String, String>()
-        root.walkTopDown()
+    fun readDirectory(root: File): Map<String, String> =
+        readDirectoryBytes(root).mapValues { it.value.toString(Charsets.UTF_8) }
+
+    /** 目录 → 档案原始字节映射（相对路径用 `/` 连接，按码点升序；空目录 = 空映射）。 */
+    fun readDirectoryBytes(dir: File): Map<String, ByteArray> {
+        if (!dir.isDirectory) return emptyMap()
+        val out = linkedMapOf<String, ByteArray>()
+        dir.walkTopDown()
             .filter { it.isFile && !it.name.startsWith(".") && !it.name.endsWith(".tmp") }
-            .sortedBy { it.relativeTo(root).invariantSeparatorsPath }
+            .sortedBy { it.relativeTo(dir).invariantSeparatorsPath }
             .forEach { file ->
-                val rel = file.relativeTo(root).invariantSeparatorsPath
-                out[rel] = file.readText()
+                val rel = file.relativeTo(dir).invariantSeparatorsPath
+                out[rel] = file.readBytes()
             }
         return out
     }

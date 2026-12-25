@@ -11,7 +11,7 @@ import kotlinx.serialization.json.*
 import okhttp3.RequestBody
 import okio.BufferedSink
 
-/** OkHttp HTTP follow-ups must not replay a mutation, even with Retry-After: 0. */
+/** OkHttp 自动后续请求不得重放写操作，即使收到 Retry-After: 0 也不例外。 */
 internal class SportsWriteBody(internal val delegate: RequestBody) : RequestBody() {
     override fun contentType() = delegate.contentType()
     override fun contentLength() = delegate.contentLength()
@@ -43,7 +43,7 @@ internal class CampusSportsHttp(private val site: SiteSession) : CampusSportsTra
             checkAccount()
             site.ensureLogin(credentials.first, credentials.second, force = true, staleEpoch = loginEpoch)
             checkAccount()
-            // Rebuild the encrypted payload using the NEW token, rather than replaying old ciphertext.
+            // 使用新令牌重新构建加密载荷，绝不重放旧密文。
             execute(path, fields, legacy, write = false)
         }
     }
@@ -61,13 +61,13 @@ internal class CampusSportsHttp(private val site: SiteSession) : CampusSportsTra
         checkAccount()
         val response = try {
             if (write) {
-                // An enrollment/booking is never retried, redirected or replayed after login.
+                // 报名与预约请求绝不在登录后自动重试、跟随重定向或重放。
                 client.newBuilder().retryOnConnectionFailure(false)
                     .followRedirects(false).followSslRedirects(false).build()
                     .newCall(site.decorateRequest(request.newBuilder()).build()).execute()
             } else {
-                // Keep the captured backend/cookies paired with the captured token across account changes.
-                // Authentication recovery is performed above, rebuilding this request after login.
+                // 跨账号切换时保持所捕获的后端/Cookie 与令牌成对绑定。
+                // 认证恢复在上层完成，重新登录后会重建该请求。
                 client.newCall(site.decorateRequest(request.newBuilder()).build()).execute()
             }
         } catch (e: CancellationException) {

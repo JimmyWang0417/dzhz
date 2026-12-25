@@ -109,7 +109,6 @@ fun LikePill(
     val liked = reactions.mine(LIKE)
     val likes = reactions.count(LIKE)
     val colors = MiuixTheme.colorScheme
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val bg by androidx.compose.animation.animateColorAsState(
         if (liked) colors.primary.copy(alpha = 0.14f) else colors.surfaceContainerHigh, label = "likeBg",
     )
@@ -123,7 +122,7 @@ fun LikePill(
             .appCombinedClickable(
                 enabled = enabled || liked,
                 onClick = onToggle,
-                onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLongPress() },
+                onLongClick = onLongPress,
             )
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -147,7 +146,6 @@ fun SideLike(
     val liked = reactions.mine(LIKE)
     val likes = reactions.count(LIKE)
     val colors = MiuixTheme.colorScheme
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val tint by androidx.compose.animation.animateColorAsState(
         if (liked) colors.primary else colors.onSurfaceVariantSummary, label = "sideLikeTint",
     )
@@ -157,7 +155,7 @@ fun SideLike(
             .appCombinedClickable(
                 enabled = enabled || liked,
                 onClick = onToggle,
-                onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLongPress() },
+                onLongClick = onLongPress,
             )
             .padding(horizontal = 6.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

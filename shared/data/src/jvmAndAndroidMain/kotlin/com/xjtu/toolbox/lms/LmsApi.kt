@@ -39,7 +39,7 @@ class LmsApi(private val site: SiteSession) {
      * 返回值来自 /user/index 页面中的 globalData.user
      */
     suspend fun getUserInfo(refresh: Boolean = false): LmsUserInfo {
-        if (cachedUserInfo != null && !refresh) return cachedUserInfo!!
+        if (!refresh) cachedUserInfo?.let { return it }
 
         val resolved = LmsIndexProfile.resolve(getIndexPage()) {
             getJson("$baseUrl/${LmsIndexProfile.PROFILE}")
@@ -75,8 +75,20 @@ class LmsApi(private val site: SiteSession) {
         post = { receipt -> postStatus("$baseUrl/${receipt.path}") },
     )
 
-    suspend fun bulletinDetail(id: Int, courseId: Int) = messages.bulletinDetail(id, courseId, baseUrl)
-    suspend fun getOrgBulletins(page: Int = 1) = messages.bulletins(true, page)
+    /** 全校公告的分类名，十五分钟内不重复查。 */
+    @Volatile private var classifications: Pair<Long, Map<Int, String>>? = null
+
+    private suspend fun orgClassifications(): Map<Int, String> {
+        val now = com.xjtu.toolbox.platform.elapsedRealtimeMs()
+        classifications?.let { (at, labels) -> if (now - at < 15 * 60_000L) return labels }
+        return parseOrgClassifications(readJsonValue(CLASSIFICATIONS)).also { classifications = now to it }
+    }
+
+    suspend fun bulletinDetail(id: Int, courseId: Int): LmsBulletin? =
+        messages.bulletinDetail(id, courseId, baseUrl)
+            ?.let { listOf(it).withOrgClassifications(::orgClassifications).single() }
+    suspend fun getOrgBulletins(page: Int = 1) =
+        messages.bulletins(true, page).withOrgClassifications(::orgClassifications)
     suspend fun getAllCourseBulletins(page: Int = 1) = messages.bulletins(false, page)
     suspend fun unreadBulletinIds(org: Boolean) = messages.unreadBulletinIds(org)
     suspend fun markBulletinRead(bulletin: LmsBulletin) = messages.markBulletinRead(bulletin)
@@ -236,6 +248,8 @@ class LmsApi(private val site: SiteSession) {
             .url(url)
             .apply { LmsLogin.API_HEADERS.forEach { (name, value) -> header(name, value) } }
 }
+
+private const val CLASSIFICATIONS = "api/org-bulletin/classifications"
 
 /** 只接受能按公告列表结构识别的详情，避免错误响应被当成空公告标已读。 */
 internal fun extractOrgBulletinDetail(data: JsonObject, id: Int, baseUrl: String): LmsBulletin? {

@@ -35,6 +35,8 @@ internal object ReminderNotifier {
     private const val ID_TERM_REPORT = 3208
     /** 年度总结单独一个 id：12 月 26 日可能和学期总结同一轮发，别互相顶掉。 */
     private const val ID_YEAR_REPORT = 3209
+    private const val ID_STUDY_SEAT = 3210
+    private const val ID_SWIPE = 3211
     /** 学堂消息按组各占一个 id：3300 起，顺序同 [com.xjtu.toolbox.lms.LmsNotificationGroups.ALL]。 */
     private const val ID_LMS_MESSAGE_BASE = 3300
 
@@ -57,10 +59,14 @@ internal object ReminderNotifier {
         requestCode = RequestCodes.REMINDER_LIBRARY,
         channel = AppNotificationChannels.CHANNEL_REMINDER,
         icon = R.drawable.ic_notification_seat,
-        title = LibraryReminderPlan.title(action),
-        text = status ?: LibraryReminderPlan.text(action, seat),
+        title = if (isLibrarySign(action)) "图书馆座位要$action" else "图书馆座位 · $action",
+        text = status ?: buildString {
+            seat?.takeIf { it.isNotBlank() }?.let { append("座位 $it · ") }
+            append(if (action == "入馆签到") "超时没签到今天就不能再线上预约了" else "还没返座，记得回去签一下")
+        },
         route = AppRoute.Library,
-        actions = if (withAction) listOf(librarySignAction(context, owner, action, demoScript)) else emptyList(),
+        // 离座、取消预约（来自桌面卡片）没办成时不给按钮：点通知进图书馆页再操作
+        actions = if (withAction && isLibrarySign(action)) listOf(librarySignAction(context, owner, action, demoScript)) else emptyList(),
         demoScript = demoScript,
     ).also { posted ->
         // 记下这条通知属于谁：撤下时按它记录，切号后进演示不会把 A 的通知算到 B 头上
@@ -73,6 +79,43 @@ internal object ReminderNotifier {
             cancel(TAG_PERSONAL, ID_LIBRARY)
             cancel(ID_LIBRARY)
         }
+    }
+
+    /** 「我坐这儿」：这间快有课了。时间点是硬的，和图书馆签到走同一个会响的渠道。 */
+    fun notifyStudySeat(context: Context, title: String, text: String): Boolean = post(
+        context = context,
+        id = ID_STUDY_SEAT,
+        requestCode = RequestCodes.REMINDER_STUDY_SEAT,
+        channel = AppNotificationChannels.CHANNEL_REMINDER,
+        icon = R.drawable.ic_notification_seat,
+        title = title,
+        text = text,
+        route = AppRoute.EmptyRoom,
+        // 换了教室再提醒是另一件事，要再响一次
+        alertOnce = false,
+    )
+
+    /** 下课前还没查到刷卡记录：要趁还没下课处理，走会响的渠道。 */
+    fun notifySwipe(context: Context, title: String, text: String): Boolean = post(
+        context = context,
+        id = ID_SWIPE,
+        requestCode = RequestCodes.REMINDER_SWIPE,
+        channel = AppNotificationChannels.CHANNEL_REMINDER,
+        icon = R.drawable.ic_notification_app,
+        title = title,
+        text = text,
+        route = AppRoute.Attendance,
+        // 每门课是一件事，都要响
+        alertOnce = false,
+    )
+
+    /** 收掉「我坐这儿」的提醒，标题还是 [title] 的那条留着（null = 都收）。 */
+    fun cancelStudySeatExcept(context: Context, title: String?) {
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        manager.activeNotifications.filter {
+            it.tag == TAG_PERSONAL && it.id == ID_STUDY_SEAT &&
+                it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() != title
+        }.forEach { manager.cancel(it.tag, it.id) }
     }
 
     fun clearForDemo(context: Context) {
@@ -181,6 +224,8 @@ internal object ReminderNotifier {
         title = title,
         text = detail,
         route = AppRoute.Schedule,
+        // 每次发都是有新到期的考试，前一条还在通知栏也要响
+        alertOnce = false,
     )
 
     /** 考试的时间、考场、座位被改了。和「快考试了」分开发，免得一条盖掉另一条。 */

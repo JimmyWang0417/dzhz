@@ -70,10 +70,12 @@ internal class ServeAgentTools(
             "get_schedule" -> getSchedule(args.argStr("date"), args.argStr("term"))
             "get_exam_schedule" -> getExamSchedule()
             "get_empty_rooms" -> com.xjtu.toolbox.agent.agentRoomRequest(args).let { request ->
-                getEmptyRooms(
+                if (request.room != null) roomStayReply(request.room!!, args.argStr("campus"), request.until)
+                else getEmptyRooms(
                     campus = args.argStr("campus"), building = args.argStr("building"),
                     section = args.argInt("section"), date = args.argStr("date"),
                     view = request.view, sections = request.sections, minimum = request.minimum, from = args.argStr("from"),
+                    until = request.until,
                 )
             }
             "search_yellow_page" -> searchYellowPage(

@@ -35,7 +35,7 @@ class JwappLogin(
         private const val CALLBACK = "http://jwapp.xjtu.edu.cn/app/index"
         private val callback = Url(CALLBACK)
 
-        /** OkHttp sees a wrapped URL, Ktor the logical destination. Keep the original encoded token. */
+        /** OkHttp 看到网关包装地址，Ktor 看到逻辑目标地址；保留原始编码令牌。 */
         internal fun landingToken(url: CasUrl): String? {
             val plain = casPlainUrl(url)
             if (plain.host != callback.host || plain.casEncodedPath != callback.encodedPath) return null

@@ -457,10 +457,10 @@ private fun Modifier.floatingSurfaces(
                 // 完整 destination 模式仍需回填, 不能套用这一短路。
                 fun hasCaustic(index: Int) = glowOn && (!foregroundComposition ||
                     shadows[index].causticColor.alpha * nodes[index].alpha > 0.001f)
-                // 前景模式、这一层只有一个主体：光晕和材质都只输出自己那份前景，叠放次序不涉及别的主体，
-                // 合进同一块 patch、同一份采样里算。每多一块 patch 就多引用一遍整棵背景源，
-                // 渲染线程同步阶段要把那棵树再完整走一遍
-                val merged = foregroundComposition && group.size == 1
+                // 这一层只有一个主体：叠放次序不涉及别的主体，光晕和材质合进同一块 patch、同一份采样里算。
+                // 每多一块 patch 就多引用一遍整棵背景源，渲染线程同步阶段要把那棵树再完整走一遍；
+                // 底栏这种要回填背景的，材质那块还得把光晕那块整个重放，光晕着色器一帧跑两遍
+                val merged = group.size == 1
                 group.forEach { index ->
                     if (!reduced) commands.add(shadowLayers[index])
                     if (hasCaustic(index) && !merged) {
@@ -486,8 +486,9 @@ private fun Modifier.floatingSurfaces(
                         includePrefix = !foregroundComposition) { bounds ->
                         if (withCaustic) {
                             materialEffects[index].get(causticKey(index, bounds) + materialKey(index, bounds)) {
-                                // 光晕在下、材质在上，和分开画时的次序一样
-                                OverlayEffect(makeCaustic(index, bounds), makeMaterial(index, bounds))
+                                // 光晕在下、材质在上，和分开画时的次序一样。要回填背景时材质采的是已经叠上光晕的背景
+                                if (foregroundComposition) OverlayEffect(makeCaustic(index, bounds), makeMaterial(index, bounds))
+                                else makeCaustic(index, bounds).chain(makeMaterial(index, bounds))
                             }
                         } else {
                             materialEffects[index].get(materialKey(index, bounds)) { makeMaterial(index, bounds) }

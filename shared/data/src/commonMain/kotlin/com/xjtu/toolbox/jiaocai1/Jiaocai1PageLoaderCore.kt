@@ -32,7 +32,7 @@ internal fun interface TextbookImages {
     suspend fun fetch(url: String, headers: Map<String, String>, cover: Boolean): TextbookImage
 }
 
-/** Shared online reader: use the original cover rules, reader priming and five-page prefetch window. */
+/** 共享在线阅读器：沿用既有封面规则、阅读器预热与五页预取窗口。 */
 internal class Jiaocai1PageLoaderCore(
     private val images: TextbookImages,
     private val disk: Jiaocai1PageDisk,
@@ -158,17 +158,17 @@ internal class Jiaocai1PageLoaderCore(
         val IMAGE_HEADERS = mapOf("Accept" to ACCEPT, "Referer" to IMAGE_REFERER)
         val COVER_HEADERS = mapOf("Accept" to ACCEPT, "Referer" to "${Jiaocai1ApiCore.BASE}/front/")
 
-        private fun ByteArray.looksLikeImage(): Boolean {
-            if (size < 8) return false
-            val jpeg = this[0] == 0xFF.toByte() && this[1] == 0xD8.toByte()
-            val png = this[0] == 0x89.toByte() && this[1] == 0x50.toByte() &&
-                this[2] == 0x4E.toByte() && this[3] == 0x47.toByte()
-            val gif = this[0] == 0x47.toByte() && this[1] == 0x49.toByte() && this[2] == 0x46.toByte()
-            val webp = this[0] == 0x52.toByte() && this[1] == 0x49.toByte() &&
-                this[2] == 0x46.toByte() && this[3] == 0x46.toByte()
-            val bmp = this[0] == 0x42.toByte() && this[1] == 0x4D.toByte()
-            return jpeg || png || gif || webp || bmp
-        }
+        private fun ByteArray.looksLikeImage(): Boolean =
+            size >= 8 && (
+                startsWithBytes(0xFF, 0xD8) ||
+                    startsWithBytes(0x89, 0x50, 0x4E, 0x47) ||
+                    startsWithBytes(0x47, 0x49, 0x46) ||
+                    startsWithBytes(0x52, 0x49, 0x46, 0x46) ||
+                    startsWithBytes(0x42, 0x4D)
+                )
+
+        private fun ByteArray.startsWithBytes(vararg magic: Int): Boolean =
+            magic.indices.all { this[it] == magic[it].toByte() }
 
     }
 }

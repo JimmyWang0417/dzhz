@@ -11,7 +11,7 @@ import kotlin.time.Clock
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
-/** Public floor diagrams only. Keep the original Android directory, names and expiry. */
+/** 仅缓存公开楼层平面图，沿用安卓原有目录、文件名与过期策略。 */
 class LibraryPlanCache(
     private val cacheRoot: suspend () -> String,
     private val modifiedMillis: (String) -> Long,
@@ -37,7 +37,7 @@ class LibraryPlanCache(
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
-            // The system may evict cache files at any time.
+            // 系统随时可能回收缓存文件。
         }
         currentCoroutineContext().ensureActive()
         val bytes = download(name) ?: return null
@@ -57,7 +57,7 @@ class LibraryPlanCache(
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
-            // A failed cache write must not hide a successfully downloaded plan.
+            // 写缓存失败不能掩盖已成功下载的平面图。
         }
         return bytes
     }

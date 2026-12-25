@@ -2,6 +2,7 @@ package com.xjtu.toolbox.archive
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.xjtu.toolbox.platform.AndroidWrittenAtStore
 import com.xjtu.toolbox.platform.androidPlatformContext
 import java.io.File
 
@@ -9,12 +10,23 @@ import java.io.File
 class AndroidPrefsBackend(
     private val prefsOf: (String) -> SharedPreferences,
     private val namesOf: () -> List<String>,
+    private val writtenAtOf: (String) -> Map<String, Long> = { emptyMap() },
 ) : ArchiveStoreBackend {
 
-    override fun storeNames(): List<String> = namesOf().sorted()
+    override fun storeNames(): List<String> =
+        namesOf().filterNot { it == ArchiveRegistry.WRITTEN_AT_STORE }.sorted()
 
     override fun readStore(rawName: String): StoreSnapshot? {
-        val all = prefsOf(rawName).all
+        val prefs = prefsOf(rawName)
+        val (all, writtenAt) = AndroidWrittenAtStore.withLock {
+            val snapshot = prefs.all
+            val timestamps = if (rawName != ArchiveRegistry.WRITTEN_AT_STORE && !ArchiveRegistry.isExcluded(rawName)) {
+                writtenAtOf(rawName)
+            } else {
+                emptyMap()
+            }
+            snapshot to timestamps
+        }
         val keys = linkedMapOf<String, StoreValue>()
         all.forEach { (key, value) ->
             keys[key] = when (value) {
@@ -28,7 +40,7 @@ class AndroidPrefsBackend(
                 else -> return@forEach
             }
         }
-        return StoreSnapshot(rawName, keys)
+        return StoreSnapshot(rawName, keys, writtenAt)
     }
 }
 
@@ -50,5 +62,7 @@ actual fun archiveStoreBackend(): ArchiveStoreBackend = AndroidPrefsBackend(
 private fun Context.sharedPrefsFileNames(): List<String> {
     val dir = File(applicationInfo.dataDir, "shared_prefs")
     val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".xml") } ?: return emptyList()
-    return files.map { it.name.removeSuffix(".xml") }.sorted()
+    return files.map { it.name.removeSuffix(".xml") }
+        .filterNot { it == ArchiveRegistry.WRITTEN_AT_STORE }
+        .sorted()
 }

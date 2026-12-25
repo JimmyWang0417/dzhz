@@ -15,7 +15,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 
 internal sealed interface VenuePage {
     data object VenueList : VenuePage
@@ -134,6 +136,9 @@ internal class VenueViewModel(
 
     fun openVenue(venue: Venue) {
         selectedVenue = venue
+        // 各场馆可订天数不同：上一个场馆选的日期在这里没有时回到今天，不然标签亮的是今天、查和订的是另一天
+        val today = todayOnCampus()
+        if (selectedDate !in today..today.plus(venue.bookableDays - 1, DateTimeUnit.DAY)) selectedDate = today
         page = VenuePage.SlotSelection
         loadSlots()
     }

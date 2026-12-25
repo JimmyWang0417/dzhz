@@ -8,6 +8,7 @@ import com.xjtu.toolbox.account.PROFILE_AVATAR_EDGE
 import com.xjtu.toolbox.account.PROFILE_AVATAR_JPEG_QUALITY
 import com.xjtu.toolbox.account.ProfileCustomAvatar
 import com.xjtu.toolbox.auth.casSha256
+import com.xjtu.toolbox.auth.helloPortrait
 import com.xjtu.toolbox.platform.base64UrlEncode
 import com.xjtu.toolbox.platform.decodeImage
 import com.xjtu.toolbox.platform.decodeImageSize
@@ -44,9 +45,11 @@ private fun portraitCache(accountId: String) = keyValueStore(profilePortraitCach
 private fun removeAvatar(path: String): Boolean = unlink(path) == 0 || errno == ENOENT
 
 internal fun clearProfileAvatarFiles(accountId: String) {
-    removeAvatar(avatarPath(accountId, custom = true))
-    removeAvatar(avatarPath(accountId, custom = false))
-    portraitCache(accountId).clear()
+    val cleanup = com.xjtu.toolbox.account.AccountCleanup()
+    cleanup.step { check(removeAvatar(avatarPath(accountId, custom = true))) { "自定义头像没删干净" } }
+    cleanup.step { check(removeAvatar(avatarPath(accountId, custom = false))) { "头像缓存没删干净" } }
+    cleanup.step { portraitCache(accountId).erasePartition() }
+    cleanup.finish()
 }
 
 private fun readAvatar(accountId: String, custom: Boolean): ProfileCustomAvatar? {

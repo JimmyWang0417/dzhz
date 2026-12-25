@@ -57,7 +57,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
@@ -151,6 +151,7 @@ fun CouponScreen(
                         receivingIds = vm.receivingIds,
                         onReceive = vm::receive,
                         isLoadingMore = vm.isLoadingMore,
+                        isReloading = vm.isReloading,
                         // 翻页失败时停止自动加载，否则会对着挂掉的接口无限重试
                         loadMoreError = vm.loadMoreError,
                         onLoadMore = vm::loadMore,
@@ -170,6 +171,7 @@ private fun CouponList(
     records: List<CouponRecord>,
     total: Int,
     isLoadingMore: Boolean,
+    isReloading: Boolean,
     loadMoreError: String?,
     onLoadMore: () -> Unit,
     filter: CouponFilter,
@@ -195,8 +197,9 @@ private fun CouponList(
             lastVisible >= listState.layoutInfo.totalItemsCount - 3
         }
     }
-    LaunchedEffect(shouldLoadMore, isLoadingMore) {
-        if (shouldLoadMore && !isLoadingMore) onLoadMore()
+    // 重新拉第一页期间不翻页，拉完还在底部就接着翻
+    LaunchedEffect(shouldLoadMore, isLoadingMore, isReloading) {
+        if (shouldLoadMore && !isLoadingMore && !isReloading) onLoadMore()
     }
 
     // 宽屏券卡分两三列（见 AdaptiveCardGrid），汇总卡和翻页提示横跨全宽

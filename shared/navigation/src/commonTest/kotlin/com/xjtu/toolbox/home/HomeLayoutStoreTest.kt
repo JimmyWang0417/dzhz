@@ -96,6 +96,76 @@ class HomeLayoutStoreTest {
         assertEquals(2f, agent.x)
     }
 
+    @Test
+    fun `keepingHiddenRoutes preserves hidden tiles in surviving group at original slot or first free slot`() {
+        val hiddenFree = HomeTile("g1/android_free#1", "android_free", 2f, 0f, 2f, 1f)
+        val hiddenBlocked = HomeTile("g1/android_blocked#2", "android_blocked", 0f, 0f, 2f, 2f)
+        val visible = HomeTile("g1/shared#0", "shared", 0f, 0f, 2f, 1f)
+        val stored = HomeLayout(listOf(HomeGroup("g1", "分组一", "#112233", listOf(visible, hiddenFree, hiddenBlocked))))
+        val edited = HomeLayout(listOf(HomeGroup("g1", "分组一", "#112233", listOf(visible))))
+
+        val merged = edited.keepingHiddenRoutes(stored, shown = setOf("shared"))
+        val tiles = merged.group("g1")!!.tiles
+        assertEquals(3, tiles.size)
+        val keptFree = tiles.first { it.id == hiddenFree.id }
+        assertEquals(2f, keptFree.x)
+        assertEquals(0f, keptFree.y)
+        assertEquals(2f, keptFree.w)
+        assertEquals(1f, keptFree.h)
+        val keptBlocked = tiles.first { it.id == hiddenBlocked.id }
+        assertEquals(2f, keptBlocked.w)
+        assertEquals(2f, keptBlocked.h)
+        assertEquals(true, merged.isConsistent())
+    }
+
+    @Test
+    fun `keepingHiddenRoutes rescues deleted group shell containing hidden tiles`() {
+        val shared = HomeTile("a/shared#0", "shared", 0f, 0f, 2f, 1f)
+        val androidOnly = HomeTile("only/android_tile#1", "android_only", 0f, 0f, 2f, 1f)
+        val tail = HomeTile("c/tail#2", "tail", 0f, 0f, 2f, 1f)
+        val stored = HomeLayout(
+            listOf(
+                HomeGroup("a", "A", "", listOf(shared)),
+                HomeGroup("only", "Android 专属", "#FF5500", listOf(androidOnly)),
+                HomeGroup("gone_visible", "已删组", "", listOf(HomeTile("gv/tail#3", "tail", 0f, 0f, 2f, 1f))),
+                HomeGroup("c", "C", "", listOf(tail)),
+            ),
+        )
+        val editedOnDesktop = HomeLayout(
+            listOf(
+                HomeGroup("a", "A", "", listOf(shared)),
+                HomeGroup("c", "C", "", listOf(tail)),
+            ),
+        )
+
+        val merged = editedOnDesktop.keepingHiddenRoutes(stored, shown = setOf("shared", "tail"))
+        assertEquals(listOf("a", "only", "c"), merged.groups.map { it.id })
+        val rescued = merged.group("only")!!
+        assertEquals("Android 专属", rescued.title)
+        assertEquals("#FF5500", rescued.colorHex)
+        assertEquals(listOf(androidOnly), rescued.tiles)
+    }
+
+    @Test
+    fun `removeGroupKeepingLast migrated hidden tile is not duplicated by keepingHiddenRoutes`() {
+        val visibleQuick = HomeTile("quick/shared#0", "shared", 0f, 0f, 2f, 1f)
+        val visibleCustom = HomeTile("custom/other#0", "other", 0f, 0f, 2f, 1f)
+        val hiddenOnly = HomeTile("custom/hidden_route#0", "hidden_route", 2f, 0f, 2f, 1f)
+        val stored = HomeLayout(
+            listOf(
+                HomeGroup("quick", "常用", "", listOf(visibleQuick)),
+                HomeGroup("custom", "自定义", "", listOf(visibleCustom, hiddenOnly)),
+            ),
+        )
+
+        val edited = stored.removeGroupKeepingLast("custom", "quick")
+        val saved = edited.keepingHiddenRoutes(stored, shown = setOf("shared", "other"))
+
+        assertEquals(null, saved.group("custom"))
+        assertEquals(1, saved.count("hidden_route"))
+        assertEquals(true, saved.isConsistent())
+    }
+
     private companion object {
         const val KEY_LAYOUT = "home_cards_layout"
         const val KEY_SEEN = "home_seen_routes"

@@ -1,8 +1,14 @@
 package com.xjtu.toolbox.media
 
-/** HTTP decisions for a single download attempt, shared by the file writers. */
+/** 单次下载尝试的 HTTP 续传决策，供各端文件写入器复用。 */
 sealed interface DownloadBodyPlan {
-    data class Write(val start: Long, val total: Long, val validator: String?, val expectedBodyBytes: Long) : DownloadBodyPlan
+    data class Write(
+        val start: Long,
+        val total: Long,
+        val validator: String?,
+        val expectedBodyBytes: Long,
+    ) : DownloadBodyPlan
+
     data class Complete(val size: Long) : DownloadBodyPlan
     data object Restart : DownloadBodyPlan
     data object HttpError : DownloadBodyPlan
@@ -28,19 +34,33 @@ object DownloadByteRange {
         lastModified: String?,
     ): DownloadBodyPlan {
         if (status == 416 && existing > 0L) {
-            val total = contentRange?.let(unsatisfied::matchEntire)?.groupValues?.get(1)?.toLongOrNull()
-            return if (total == existing) DownloadBodyPlan.Complete(existing) else DownloadBodyPlan.Restart
+            return planUnsatisfied(existing, contentRange)
         }
         if (status !in 200..299) return DownloadBodyPlan.HttpError
         val validator = etag?.takeIf { !it.startsWith("W/") } ?: lastModified
-        if (status != 206) return DownloadBodyPlan.Write(0L, contentLength, validator, contentLength)
+        if (status != 206) {
+            return DownloadBodyPlan.Write(0L, contentLength, validator, contentLength)
+        }
+        return planPartial(existing, contentRange, contentLength, validator)
+    }
 
+    private fun planUnsatisfied(existing: Long, contentRange: String?): DownloadBodyPlan {
+        val total = contentRange?.let(unsatisfied::matchEntire)?.groupValues?.get(1)?.toLongOrNull()
+        return if (total == existing) DownloadBodyPlan.Complete(existing) else DownloadBodyPlan.Restart
+    }
+
+    private fun planPartial(
+        existing: Long,
+        contentRange: String?,
+        contentLength: Long,
+        validator: String?,
+    ): DownloadBodyPlan {
         val range = contentRange?.let(satisfied::matchEntire)?.groupValues ?: return DownloadBodyPlan.Restart
         val start = range[1].toLongOrNull() ?: return DownloadBodyPlan.Restart
         val end = range[2].toLongOrNull() ?: return DownloadBodyPlan.Restart
         val total = range[3].toLongOrNull() ?: return DownloadBodyPlan.Restart
-        if (start != existing || end < start || end >= total ||
-            (contentLength >= 0 && contentLength != end - start + 1)) return DownloadBodyPlan.Restart
-        return DownloadBodyPlan.Write(start, total, validator, end - start + 1)
+        val bodyBytes = end - start + 1
+        val invalid = start != existing || end < start || end >= total || (contentLength >= 0 && contentLength != bodyBytes)
+        return if (invalid) DownloadBodyPlan.Restart else DownloadBodyPlan.Write(start, total, validator, bodyBytes)
     }
 }

@@ -184,6 +184,9 @@ internal class DesktopHomeHost(
 
     override val bulletins: List<Bulletin> get() = if (demo == null) bulletinHost.heroBulletins else emptyList()
 
+    override val studySeatAccount: String?
+        get() = if (demo != null) com.xjtu.toolbox.account.DEMO_ACCOUNT_ID else com.xjtu.toolbox.account.AccountContext.activeAccountId
+
     override val nextUp: HomeNextUp?
         get() = state.nextUp ?: HomeHero.placeholder(loaded = state.isLoaded, scheduleMissing = state.scheduleDataMissing)
 

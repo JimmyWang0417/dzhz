@@ -90,23 +90,23 @@ internal class FitnessScoreSource(
         fields: Map<String, String>,
         accept: (JsonObject) -> Boolean,
     ): JsonObject {
-        val v3Body = try {
-            load(v3Path, fields, false)
-        } catch (e: AuthExpiredException) {
-            throw e
-        } catch (e: FitnessServiceUnavailableException) {
-            throw e
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: com.xjtu.toolbox.auth.AccountSwitchedException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
-        val v3Data = v3Body?.let { FitnessWire.parseEnvelope(it) }
+        val v3Data = tryLoadV3(v3Path, fields)?.let { FitnessWire.parseEnvelope(it) }
         if (v3Data != null && accept(v3Data)) return v3Data
+        return parseLegacyData(load(v3Path, fields, true).safeParseJsonObject())
+    }
 
-        val phpRoot = load(v3Path, fields, true).safeParseJsonObject()
+    private suspend fun tryLoadV3(v3Path: String, fields: Map<String, String>): String? = try {
+        load(v3Path, fields, false)
+    } catch (e: Exception) {
+        if (e is AuthExpiredException ||
+            e is FitnessServiceUnavailableException ||
+            e is kotlinx.coroutines.CancellationException ||
+            e is com.xjtu.toolbox.auth.AccountSwitchedException
+        ) throw e
+        null
+    }
+
+    private fun parseLegacyData(phpRoot: JsonObject): JsonObject {
         if (phpRoot["status"]?.intValue != 1) {
             throw RuntimeException(phpRoot["info"]?.stringValue ?: "体测查询失败")
         }

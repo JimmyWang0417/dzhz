@@ -11,9 +11,14 @@ import java.nio.file.attribute.PosixFilePermission
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.Properties
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Clock
 
 @Volatile
 var keyValueStoreRootOverride: File? = null
+
+/** JVM 偏好存储实际落盘变更后的轻量观察者（跳过排除的内部/凭据 store，且在锁外回调）。 */
+@Volatile
+var keyValueStoreWriteObserver: ((storeName: String) -> Unit)? = null
 
 /** 本端普通键值存储的根目录。 */
 fun keyValueStoreRoot(): File =
@@ -47,15 +52,28 @@ fun wipeJvmFileKeyValueStore(file: File) {
     }
 }
 
+/** JVM 端支持在单次锁与原子落盘中同步更新键值及侧挂 `#written_at` 时间戳的存储接口。 */
+interface WrittenAtKeyValueStore : KeyValueStore {
+    /** 原子写入或删除键值及其侧挂 `#written_at`；[writtenAtMs] 为 null 或删除键时一并移除旧戳。 */
+    fun putWithWrittenAt(key: String, value: String?, writtenAtMs: Long?)
+
+    /** 原子删除键及其侧挂 `#written_at`。 */
+    fun removeWithWrittenAt(key: String) = putWithWrittenAt(key, null, null)
+}
+
 /** Properties 文件格式不变。凭据保护由上层包装器负责。 */
 internal class JvmFileKeyValueStore(
     private val file: File,
     private val retainCorruptCopy: Boolean = true,
-) : KeyValueStore {
+) : WrittenAtKeyValueStore {
     private val lock = Any()
+    private val storeName = file.name.removeSuffix(".properties")
     /** 原件读不出来又没能留底时为 false：宁可不写，也不拿空表盖掉原件。 */
     private var writable = true
     private var props = load()
+
+    private fun shouldStamp(key: String): Boolean =
+        !isWrittenAtExcludedStore(storeName) && !key.endsWith(WRITTEN_AT_SUFFIX)
 
     /** 坏文件不让整个应用起不来：挪成 `.corrupt` 留底，从空表开始。 */
     private fun load(): Properties {
@@ -123,23 +141,59 @@ internal class JvmFileKeyValueStore(
         }
     }
 
-    private fun mutate(block: (Properties) -> Unit) = synchronized(lock) {
+    private fun mutateLocked(block: (Properties) -> Unit): Boolean {
         val next = Properties().apply { putAll(props) }
         block(next)
+        val changed = next != props
         persist(next)
         // 写入失败不发布新快照；只读模式维持原来的内存编辑语义。
         props = next
+        return changed && StoreWriteGate.allowsWrites && writable && !isWrittenAtExcludedStore(storeName)
+    }
+
+    private fun mutate(block: (Properties) -> Unit) {
+        val shouldNotify = synchronized(lock) { mutateLocked(block) }
+        if (shouldNotify) keyValueStoreWriteObserver?.invoke(storeName)
+    }
+
+    private fun applyPutString(target: Properties, key: String, value: String?) {
+        if (value == null) {
+            target.remove(key)
+            if (shouldStamp(key)) target.remove(key + WRITTEN_AT_SUFFIX)
+        } else {
+            target.setProperty(key, value)
+            if (shouldStamp(key)) {
+                target.setProperty(key + WRITTEN_AT_SUFFIX, Clock.System.now().toEpochMilliseconds().toString())
+            }
+        }
     }
 
     override fun getString(key: String): String? = synchronized(lock) { props.getProperty(key) }
 
-    override fun putString(key: String, value: String?) = mutate {
-        if (value == null) it.remove(key) else it.setProperty(key, value)
+    override fun putString(key: String, value: String?) = mutate { applyPutString(it, key, value) }
+
+    override fun putStringDurably(key: String, value: String?) {
+        val shouldNotify = synchronized(lock) {
+            check(StoreWriteGate.allowsWrites && writable) { "偏好存储不可写" }
+            mutateLocked { applyPutString(it, key, value) }
+        }
+        if (shouldNotify) keyValueStoreWriteObserver?.invoke(storeName)
     }
 
-    override fun putStringDurably(key: String, value: String?) = synchronized(lock) {
-        check(StoreWriteGate.allowsWrites && writable) { "偏好存储不可写" }
-        putString(key, value)
+    override fun putWithWrittenAt(key: String, value: String?, writtenAtMs: Long?) = mutate { target ->
+        val stampable = !key.endsWith(WRITTEN_AT_SUFFIX)
+        val atKey = key + WRITTEN_AT_SUFFIX
+        if (value == null) {
+            target.remove(key)
+            if (stampable) target.remove(atKey)
+        } else {
+            target.setProperty(key, value)
+            if (writtenAtMs != null && shouldStamp(key)) {
+                target.setProperty(atKey, writtenAtMs.toString())
+            } else if (stampable) {
+                target.remove(atKey)
+            }
+        }
     }
 
     override fun getBoolean(key: String, default: Boolean): Boolean =
@@ -158,7 +212,10 @@ internal class JvmFileKeyValueStore(
     override fun putStringSet(key: String, value: Set<String>) =
         putString(key, value.joinToString("\u0000"))
 
-    override fun remove(key: String) = mutate { it.remove(key) }
+    override fun remove(key: String) = mutate {
+        it.remove(key)
+        if (shouldStamp(key)) it.remove(key + WRITTEN_AT_SUFFIX)
+    }
 
     override fun contains(key: String): Boolean = synchronized(lock) { props.containsKey(key) }
 
@@ -168,19 +225,24 @@ internal class JvmFileKeyValueStore(
             props = load()
         }
         check(retainCorruptCopy || writable) { "无法读取或清除损坏的缓存" }
-        props.stringPropertyNames().toSet()
+        props.stringPropertyNames().filterNot { it.endsWith(WRITTEN_AT_SUFFIX) }.toSet()
     }
 
     override fun clear() = mutate { it.clear() }
 
     override fun erasePartition() = wipe()
 
-    internal fun wipe() = synchronized(lock) {
-        if (StoreWriteGate.allowsWrites) {
-            Files.deleteIfExists(file.toPath())
-            writable = true
+    internal fun wipe() {
+        val shouldNotify = synchronized(lock) {
+            val hadData = props.isNotEmpty() || file.exists()
+            if (StoreWriteGate.allowsWrites) {
+                Files.deleteIfExists(file.toPath())
+                writable = true
+            }
+            props.clear()
+            hadData && StoreWriteGate.allowsWrites && !isWrittenAtExcludedStore(storeName)
         }
-        props.clear()
+        if (shouldNotify) keyValueStoreWriteObserver?.invoke(storeName)
     }
 }
 

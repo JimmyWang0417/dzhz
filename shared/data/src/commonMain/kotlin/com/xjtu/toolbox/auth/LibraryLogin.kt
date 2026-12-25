@@ -57,13 +57,24 @@ class LibraryLogin(
             val seatFinalUrl = seatResponse.casUrl.toString()
             Log.d(TAG, "postLogin retry: code=${seatResponse.code}, finalUrl=${seatFinalUrl.redactUrl()}, bodyLen=${seatBody.length}")
 
-            if (seatResponse.code !in 200..299 || !isAtSeatSystem(seatFinalUrl) || !looksLikeSeatPage(seatBody)) {
-                throw kotlinx.io.IOException("图书馆登录没有完成，请重新登录")
+            // 只有还停在登录页才算没登上。座位系统维护、报错时登录本身是好的，让页面去显示学校返回了什么
+            if (XJTULogin.isCasLoginUrl(casPlainUrl(seatResponse.casUrl)) || isGatewayLogin(seatFinalUrl)) {
+                throw LoginIncomplete()
             }
-        } catch (e: Exception) {
+            if (!looksLikeSeatPage(seatBody)) Log.w(TAG, "postLogin retry: still not seat page")
+        } catch (e: LoginIncomplete) {
             throw e
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "postLogin retry failed", e)
         }
     }
+
+    private class LoginIncomplete : kotlinx.io.IOException("图书馆登录没有完成，请重新登录")
+
+    private fun isGatewayLogin(url: String): Boolean =
+        runCatching { com.xjtu.toolbox.webvpn.WebVpnUrl.isLoginLanding(io.ktor.http.Url(url)) }.getOrDefault(false)
 
     /** 判断最终 URL 是否已抵达座位系统（兼容直连与 WebVPN 包装域名），且不在 CAS 登录页。 */
     private fun isAtSeatSystem(finalUrl: String): Boolean {

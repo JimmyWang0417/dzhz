@@ -18,7 +18,7 @@ import kotlin.time.Duration.Companion.minutes
 
 internal const val LMS_REPLAY_ORIGIN = "https://rms-v5.xjtu.edu.cn"
 
-/** Only the player URL requires the LMS login. The RMS requests use playback credentials. */
+/** 仅播放页地址依赖学堂登录态，RMS 接口使用回放自身凭据。 */
 internal sealed interface LmsReplayRequest {
     val url: String
 
@@ -122,7 +122,7 @@ internal class LmsReplayApi(private val request: suspend (LmsReplayRequest) -> J
     private fun validToken(value: String) = value.isNotEmpty() && value.none { it.isWhitespace() || it.isISOControl() }
 }
 
-/** Holds only in-memory data owned by one LMS session. */
+/** 仅保存单个学堂会话拥有的内存态数据。 */
 private class ReplayCache<K : Any, V : Any> {
     private val values = mutableMapOf<K, Pair<V, TimeSource.Monotonic.ValueTimeMark>>()
 

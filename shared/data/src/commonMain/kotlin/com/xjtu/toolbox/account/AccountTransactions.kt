@@ -28,7 +28,6 @@ interface AccountTransactionHost {
     val loadedAccountId: String?
     fun clearInMemorySessionState()
     fun clearWebStorage()
-    fun clearWebStorage(crossAccount: Boolean) = clearWebStorage()
     fun reconfigureForAccount(suffix: String)
     fun reconfigureForAnonymous()
     fun loadIdentityFromAccount(account: Account)
@@ -150,7 +149,7 @@ class AccountTransactions(
             if (isolated != null) {
                 switching = true
                 host.clearInMemorySessionState()
-                host.clearWebStorage(crossAccount = previous != null)
+                host.clearWebStorage()
                 isolated.adoptPreparedAccount()
                 bind(account)
             }
@@ -201,7 +200,7 @@ class AccountTransactions(
                 rsaPublicKey = existing?.rsaPublicKey,
                 lastUsedAt = now(),
             ).verified(proof)
-            host.clearWebStorage(crossAccount = previous != null && previous != username)
+            host.clearWebStorage()
             saveActive(account, existing)
             try {
                 if (previous == null) adoptAnonymousSession(AccountContext.suffixFor(username))

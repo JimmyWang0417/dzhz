@@ -80,6 +80,11 @@ interface CouiTopBarScrollBehavior {
 
     /** 有页面开始 / 停止往这里报真实位置；挂着上报时连接不再自己估滚动量，撤掉时位置归零。 */
     fun reporterAttached(attached: Boolean) {}
+
+    /** 此刻看得见的那块正文，鼠标停在顶栏上滚滚轮时滚它；没有就是 null。 */
+    var wheelTarget: androidx.compose.foundation.gestures.ScrollableState?
+        get() = null
+        set(_) {}
 }
 
 /**

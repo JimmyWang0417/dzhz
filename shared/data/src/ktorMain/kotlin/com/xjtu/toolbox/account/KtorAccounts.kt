@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.auth.fetchProfile
+import com.xjtu.toolbox.auth.verify
+import com.xjtu.toolbox.auth.qrCall
+
 import com.xjtu.toolbox.agent.SecureAgentConfig
 import com.xjtu.toolbox.card.*
 import com.xjtu.toolbox.auth.*
@@ -22,7 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** The UI only sees committed identities. The pending account and its cookies stay private. */
+/** 界面仅可见已提交身份；待提交账号及其 Cookie 保持私有。 */
 internal class AccountSnapshot(
     val active: Account? = null,
     val accounts: List<Account> = emptyList(),
@@ -51,8 +55,7 @@ internal class KtorAccounts(
     private var session: CampusSession? = null
     private val committed = MutableStateFlow<CampusSession?>(null)
 
-    // Invalidate subscribers as soon as the live session closes, before the next
-    // account snapshot is committed. Never publish a pending identity.
+    // 活跃会话关闭后立即令订阅方失效，待下一份账号快照提交后才发布，绝不暴露待提交身份。
     private val visibleEpoch = MutableStateFlow<Long?>(null)
     val committedEpoch = visibleEpoch.asStateFlow()
 
@@ -153,7 +156,7 @@ internal class KtorAccounts(
         networkMode = { mode },
     )
 
-    /** Rebind the committed account under the same lock used by account transitions. */
+    /** 在账号切换所用的同一把锁内重新绑定已提交账号。 */
     suspend fun applyNetworkMode() = change {
         val previous = liveSession() ?: return@change
         val mode = networkMode()
@@ -191,7 +194,7 @@ internal class KtorAccounts(
         }
         override suspend fun verifyAccount(account: Account): AccountVerification {
             CasGate.forgetRejected(account.accountId)
-            // Like APK account management, adding an account requires both JWXT and YWTB.
+            // 与安卓端一致，新增账号需同时通过教务与一网通办校验。
             return newSession(account).also { pending = it }.verify(includeYwtb = true)
         }
         override fun adoptPreparedAccount() {
@@ -209,8 +212,11 @@ internal class KtorAccounts(
         override suspend fun wipeAccountFiles(accountId: String, cookiesOnly: Boolean, keep: Set<String>) {
             if (!cookiesOnly) {
                 val savedIds = runCatching { store.list().map { it.accountId } }.getOrNull()
-                AccountPreferences.clearSavedData(accountId, keep, savedIds)
-                deleteData(accountId)
+                val cleanup = AccountCleanup()
+                cleanup.step { AccountPreferences.clearSavedData(accountId, keep, savedIds) }
+                if (keep.isEmpty()) cleanup.step { AccountPreferences.clearSharedKeys(accountId) }
+                cleanup.step { deleteData(accountId) }
+                cleanup.finish()
             }
         }
     }
@@ -224,7 +230,7 @@ internal class KtorAccounts(
         val rows = store.list().map { it.redacted() }
         val current = liveSession()
         val active = rows.firstOrNull { it.accountId == current?.account?.accountId }
-        // Initial restoration and a fresh session for the same account retain scheduled work.
+        // 同一账号的首次恢复或重建会话均保留已注册的定时任务。
         val previous = updates.value
         if (previous.ready && !previous.unavailable && previous.active?.accountId != active?.accountId) {
             onOwnerChanged()
@@ -270,7 +276,7 @@ internal class KtorAccounts(
         try {
             change {}
         } catch (_: SecureStoreUnavailable) {
-            // The shared screen exposes an explicit retry. Never replace the vault with an empty table.
+            // 共享界面提供显式重试按钮；绝不用空表覆盖安全库。
         }
     }
 
@@ -309,19 +315,17 @@ internal class KtorAccounts(
         change { transactions.updatePassword(accountId, newPassword) { CasGate.forgetRejected(accountId) } }
     override suspend fun removeAccount(accountId: String, deleteCache: Boolean) = change {
         val target = store.getForWrite(accountId) ?: return@change false
-        // Drain pending writes and deny new ones until the transaction publishes its result.
+        // 排空在途写入并拒绝新写入，直到本次事务发布结果。
         withIdentityLock {
             if (committed.value?.account?.accountId == target.accountId) visibleEpoch.value = null
         }
-        // Secrets never follow the ordinary cache retention choice. If the vault is
-        // unavailable, the account must still exist so the user can retry removal.
-        // Even an unpublished write may have left chunks outside the live inventory.
+        // 凭据绝不跟随普通缓存保留选项；若安全库不可用，须保留账号以便用户重试删除（未提交写入也可能留有分片）。
         clearAgentConfig(target.accountId)
         transactions.removeAccount(target.accountId, deleteCache)
     }
     suspend fun logout() = change { transactions.logoutCurrent() }
 
-    // The profile refresh is optional. Never hold the account transaction lock during network I/O.
+    // 档案刷新为可选操作；网络 I/O 期间绝不持有账号事务锁。
     suspend fun refreshProfile(epoch: Long) {
         val owner = committed.value ?: return
         if (epoch != AccountContext.switchEpoch || state.value.unavailable) return
@@ -360,9 +364,9 @@ internal class KtorAccounts(
     }
 
     fun checkins(epoch: Long, interactive: Boolean) = com.xjtu.toolbox.iclassface.AppIclassfaceSource(
-        com.xjtu.toolbox.auth.IclassfaceSite { request ->
+        object : com.xjtu.toolbox.auth.IclassfaceSite({ request ->
             withAccount(epoch) { it.checkinRecords(request, interactive) }
-        },
+        }) {},
     )
 
     fun campusCard(epoch: Long, store: CampusCardStore, interactive: Boolean = true): CampusCardSource =

@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.community
 
+import com.xjtu.toolbox.ui.overlay.PreviewMenu
+import com.xjtu.toolbox.ui.overlay.previewMenuAnchor
+import com.xjtu.toolbox.ui.overlay.rememberPreviewMenu
 import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -28,8 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -39,7 +40,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 一条回复（楼层或楼中楼）：头像 | 名字、「时间 · #楼层 · 回复」、正文、表情 | 右侧竖排的赞。
- * 没有动作按钮行：表情、引用、分享、采纳、编辑、折叠、删除都在长按面板里（[CommentActionMenu]），
+ * 没有动作按钮行：表情、引用、分享、采纳、编辑、折叠、删除都在长按菜单里（[PreviewMenu]），
  * 点「回复」或右侧的赞是两个常用动作的快捷入口。[below] 接在正文下面（楼中楼）。
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -58,27 +59,22 @@ fun CommentItem(
     below: @Composable ColumnScope.() -> Unit = {},
 ) {
     val colors = MiuixTheme.colorScheme
-    val haptic = LocalHapticFeedback.current
-    var menu by remember { mutableStateOf(false) }
-    // 长按面板第一次长按才建：几十条回复每条都预先背一个弹窗，打开帖子的第一帧会卡
-    var menuUsed by remember { mutableStateOf(false) }
+    val menu = rememberPreviewMenu()
     var expanded by remember(comment.id) { mutableStateOf(false) }
-    // 长按时这一条轻轻压暗，面板收起再还原
-    val pressed by animateColorAsState(if (menu) colors.onSurface.copy(alpha = 0.05f) else Color.Transparent, label = "commentPressed")
+    // 长按浮起这一条：上面一排全部表情，下面是能做的事（回复、引用、分享、采纳、编辑、折叠、删除）
+    PreviewMenu(menu, accessory = {
+        ReactionPanel(comment.reactions, comment.canReact) { menu.close(); onReact(it) }
+    }) { menuActions(actions, colors.error) }
     Box(modifier) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .background(pressed)
+                .previewMenuAnchor(menu)
                 .appCombinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {},
-                    onLongClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        menuUsed = true
-                        menu = true
-                    },
+                    onLongClick = menu::open,
                 )
                 .padding(contentPadding),
         ) {
@@ -119,17 +115,9 @@ fun CommentItem(
                 reactions = comment.reactions,
                 enabled = comment.canReact,
                 onToggle = { onReact(LIKE) },
-                onLongPress = { menuUsed = true; menu = true },
+                onLongPress = menu::open,
             )
         }
-        if (menuUsed) CommentActionMenu(
-            expanded = menu,
-            onDismiss = { menu = false },
-            reactions = comment.reactions,
-            canReact = comment.canReact,
-            onReact = onReact,
-            actions = actions,
-        )
     }
 }
 

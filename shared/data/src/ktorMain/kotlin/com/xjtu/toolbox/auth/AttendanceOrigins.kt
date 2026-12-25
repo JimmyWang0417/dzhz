@@ -9,21 +9,26 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.Url
 import io.ktor.http.encodedPath
 
-/** The gateway host alone cannot distinguish the attendance portal, its two systems and check-in. */
+/** 仅靠网关主机名无法区分考勤门户、本科/研究生子系统与人脸签到，此处按路径收紧白名单。 */
 internal class AttendanceOrigins(vpn: WebVpnCodec) : RestrictedCasOrigins(vpn) {
     override fun acceptsSite(url: Url): Boolean {
         val path = url.encodedPath
         return when (url.host.lowercase()) {
             CampusOAuth.HOST -> path == CampusOAuth.AUTHORIZE_SW
             checkinHost -> path == callback || path == detect || path == checkin
-            AttendanceLogin.HOST -> path == AttendanceLogin.PORTAL_ENTRY || path == AttendanceLogin.CONTEXT_PATH ||
-                path == KqPortalProtocol.SEMESTER_PATH || AttendanceLogin.isLandingPath(path) ||
-                path == AttendanceLogin.EXCHANGE_PATH
+            AttendanceLogin.HOST -> acceptsPortalPath(path)
             AttendanceLogin.UNDERGRAD_HOST, AttendanceLogin.GRADUATE_HOST ->
                 AttendanceLogin.isLandingPath(path) || path == AttendanceLogin.EXCHANGE_PATH || path in reads
             else -> false
         }
     }
+
+    private fun acceptsPortalPath(path: String): Boolean =
+        path == AttendanceLogin.PORTAL_ENTRY ||
+            path == AttendanceLogin.CONTEXT_PATH ||
+            path == KqPortalProtocol.SEMESTER_PATH ||
+            AttendanceLogin.isLandingPath(path) ||
+            path == AttendanceLogin.EXCHANGE_PATH
 
     override fun canPostSite(url: Url): Boolean {
         val path = url.encodedPath
@@ -36,10 +41,11 @@ internal class AttendanceOrigins(vpn: WebVpnCodec) : RestrictedCasOrigins(vpn) {
         }
     }
 
-    // Cookies belong to the isolated client's jar. Only the original protocol headers are needed.
+    // Cookie 由隔离客户端自身的容器托管，这里只透传原始协议头。
     override fun header(name: String, value: String): String? = when {
         name.equals(HttpHeaders.Referrer, true) -> super.header(name, value)
-        name.equals(HttpHeaders.Accept, true) || name.equals(AttendanceLogin.SYSTEM_HEADER, true) ||
+        name.equals(HttpHeaders.Accept, true) ||
+            name.equals(AttendanceLogin.SYSTEM_HEADER, true) ||
             name.equals(AttendanceLogin.TOKEN_HEADER, true) -> value
         else -> null
     }

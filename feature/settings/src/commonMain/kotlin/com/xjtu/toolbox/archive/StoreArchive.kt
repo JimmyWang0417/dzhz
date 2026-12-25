@@ -13,6 +13,47 @@ object StoreArchive {
         stores: List<StoreSnapshot>,
         files: List<ArchiveFile>,
         options: ExportOptions = ExportOptions(),
+    ): Map<String, String> = exportText(accounts, createdBy, appVersion, stores, files, emptyList(), options)
+
+    /** 纯函数导出（含原始二进制文件）：文本条目 UTF-8 编码，二进制条目直接放原始字节，manifest.files 合并升序。 */
+    fun exportBinary(
+        accounts: List<ArchiveAccount>,
+        createdBy: String,
+        appVersion: String,
+        stores: List<StoreSnapshot>,
+        files: List<ArchiveFile> = emptyList(),
+        binaryFiles: List<ArchiveBinaryFile> = emptyList(),
+        options: ExportOptions = ExportOptions(),
+        now: Long = 0L,
+    ): Map<String, ByteArray> {
+        binaryFiles.forEach { bf ->
+            require(ArchivePaths.isSafeSuffix(bf.suffix)) { "二进制文件账号后缀非法：${bf.suffix}" }
+            require(ArchivePaths.isSafeRelativePath(bf.relPath)) { "二进制文件相对路径非法：${bf.relPath}" }
+        }
+        val effectiveOptions = if (now != 0L) options.copy(now = { now }) else options
+        val text = exportText(
+            accounts = accounts,
+            createdBy = createdBy,
+            appVersion = appVersion,
+            stores = stores,
+            files = files,
+            extraFilePaths = binaryFiles.map { it.relPath },
+            options = effectiveOptions,
+        )
+        val out = linkedMapOf<String, ByteArray>()
+        text.forEach { (path, content) -> out[path] = content.encodeToByteArray() }
+        binaryFiles.forEach { bf -> out[ArchivePaths.filePath(bf.suffix, bf.relPath)] = bf.bytes }
+        return out
+    }
+
+    private fun exportText(
+        accounts: List<ArchiveAccount>,
+        createdBy: String,
+        appVersion: String,
+        stores: List<StoreSnapshot>,
+        files: List<ArchiveFile>,
+        extraFilePaths: List<String>,
+        options: ExportOptions,
     ): Map<String, String> {
         val suffixes = accounts.map { it.suffix } + listOf("default", "_")
         val ids = ArchiveNames.split(stores.map { it.rawName }, suffixes)
@@ -23,9 +64,9 @@ object StoreArchive {
 
         stores.zip(ids).forEach { (snapshot, id) ->
             val base = id.base
-            if (ArchiveRegistry.isExcluded(base)) return@forEach
+            if (ArchiveRegistry.isExcluded(base) || ArchiveRegistry.isExcluded(snapshot.rawName)) return@forEach
             val path = ArchivePaths.storePath(base, id.suffix)
-            if (ArchiveRegistry.isCredential(base)) {
+            if (ArchiveRegistry.isCredential(base) || ArchiveRegistry.isCredential(snapshot.rawName)) {
                 if (!options.includeCredentials) {
                     redacted += path
                     return@forEach
@@ -46,7 +87,7 @@ object StoreArchive {
             noAccount = accounts.isEmpty(),
             accounts = accounts,
             stores = storeNames.sorted(),
-            files = files.map { it.relPath }.distinct().sorted(),
+            files = (files.map { it.relPath } + extraFilePaths).distinct().sorted(),
             redacted = redacted.sorted(),
         )
         out["manifest.json"] = ArchiveCodec.encodeManifest(manifest)
@@ -115,11 +156,13 @@ object StoreArchive {
      *
      * 三端同一套两步流（「显式镜像档」）：先算差异把「将删除 N 个键 / 覆盖 M 个键」摆给用户看，
      * 用户确认之后再用 [apply] 一次性落地 —— 中途失败整体回滚。
+     * [allowCredentials] 为 false 时（如未登录态恢复），跳过凭据族 store（同时按 base 与 rawName 校验）。
      */
     fun plan(
         source: ArchiveSource,
         target: ArchiveImportTarget,
         mode: ArchiveImportMode = ArchiveImportMode.MERGE,
+        allowCredentials: Boolean = true,
     ): ArchivePlanOutcome {
         val validated = when (val v = validate(source)) {
             is Validated.Failed -> return ArchivePlanOutcome.Failed(v.reason)
@@ -150,8 +193,11 @@ object StoreArchive {
         }
 
         validated.records.forEach record@{ record ->
-            if (ArchiveRegistry.isExcluded(record.base)) return@record
             val snapshot = record.snapshot
+            if (ArchiveRegistry.isExcluded(record.base) || ArchiveRegistry.isExcluded(snapshot.rawName)) return@record
+            if (!allowCredentials && (ArchiveRegistry.isCredential(record.base) || ArchiveRegistry.isCredential(snapshot.rawName))) {
+                return@record
+            }
             val local = target.readStore(snapshot.rawName)
             snapshot.keys.forEach keyLoop@{ (key, value) ->
                 val at = snapshot.writtenAt[key]
@@ -179,7 +225,7 @@ object StoreArchive {
             if (!mirror || local == null) return@record
             val stale = local.keys.keys.filter { key -> !snapshot.keys.containsKey(key) }
             if (stale.isEmpty()) return@record
-            if (ArchiveRedLines.isProtected(record.base)) {
+            if (ArchiveRedLines.isProtected(record.base) || ArchiveRedLines.isProtected(snapshot.rawName)) {
                 diff = diff.copy(keysProtected = diff.keysProtected + stale.size)
             } else {
                 stale.forEach { key -> steps += ArchiveImportStep.RemoveKey(snapshot.rawName, key) }
@@ -195,6 +241,31 @@ object StoreArchive {
         source.filePaths().forEach fileLoop@{ path ->
             val (relPath, suffix) = ArchivePaths.parseFilePath(path) ?: return@fileLoop
             val family = suffix to relPath.substringBefore('/')
+            if (source.isBinaryFile(path)) {
+                val landing = runCatching {
+                    landBinaryFile(suffix, relPath, path, source, target, existingWins = !mirror)
+                }.getOrElse { BinaryFileLanding.Skipped }
+                when (landing) {
+                    is BinaryFileLanding.Write -> {
+                        steps += ArchiveImportStep.PutBinaryFile(landing.suffix, landing.relPath, landing.bytes)
+                        declaredFamilies.getOrPut(family) { mutableSetOf() } += landing.relPath
+                        diff = if (landing.overwrite) {
+                            diff.copy(filesOverwritten = diff.filesOverwritten + 1)
+                        } else {
+                            diff.copy(filesAdded = diff.filesAdded + 1)
+                        }
+                    }
+                    is BinaryFileLanding.Present -> {
+                        declaredFamilies.getOrPut(family) { mutableSetOf() } += landing.relPath
+                        diff = diff.copy(filesUnchanged = diff.filesUnchanged + 1)
+                    }
+                    BinaryFileLanding.Skipped -> {
+                        unmapped[family] = (unmapped[family] ?: 0) + 1
+                        diff = diff.copy(filesSkipped = diff.filesSkipped + 1)
+                    }
+                }
+                return@fileLoop
+            }
             // 行族（自建日程、下载任务、书架）逐行比对，不当成一整份文件：本端表里有别的行不等于档案里的行都有了
             val rowFamily = ArchiveRowFamilies.of(relPath)?.takeIf { suffix.isEmpty() }
             if (rowFamily != null) {
@@ -328,14 +399,33 @@ object StoreArchive {
                         }
                         target.putFile(step.suffix, step.relPath, step.content)
                     }
-                    is ArchiveImportStep.RemoveFile -> {
-                        val old = target.readFile(step.suffix, step.relPath)
-                        if (old != null && target.removeFile(step.suffix, step.relPath)) {
-                            filesDeleted++
-                            undo += ArchiveUndo.RestoreFile(step.suffix, step.relPath, old)
+                    is ArchiveImportStep.PutBinaryFile -> {
+                        val old = target.readBinaryFile(step.suffix, step.relPath)
+                        undo += if (old == null) {
+                            ArchiveUndo.RemoveFile(step.suffix, step.relPath)
                         } else {
-                            // 端内已经没有 / 删不掉 ⇒ 算什么都没动。
-                            filesSkipped++
+                            ArchiveUndo.RestoreBinaryFile(step.suffix, step.relPath, old.copyOf())
+                        }
+                        target.putBinaryFile(step.suffix, step.relPath, step.bytes)
+                    }
+                    is ArchiveImportStep.RemoveFile -> {
+                        if (ArchiveBinaryPaths.isBinaryRelPath(step.relPath)) {
+                            val old = target.readBinaryFile(step.suffix, step.relPath)
+                            if (old != null && target.removeFile(step.suffix, step.relPath)) {
+                                filesDeleted++
+                                undo += ArchiveUndo.RestoreBinaryFile(step.suffix, step.relPath, old.copyOf())
+                            } else {
+                                filesSkipped++
+                            }
+                        } else {
+                            val old = target.readFile(step.suffix, step.relPath)
+                            if (old != null && target.removeFile(step.suffix, step.relPath)) {
+                                filesDeleted++
+                                undo += ArchiveUndo.RestoreFile(step.suffix, step.relPath, old)
+                            } else {
+                                // 端内已经没有 / 删不掉 ⇒ 算什么都没动。
+                                filesSkipped++
+                            }
                         }
                     }
                     // 一族行一次写完（Android 是一个事务）：要么整族落地，要么这一族一行没动
@@ -347,7 +437,7 @@ object StoreArchive {
             if (landed) {
                 when (step) {
                     is ArchiveImportStep.PutKey -> keysWritten++
-                    is ArchiveImportStep.PutFile -> filesWritten++
+                    is ArchiveImportStep.PutFile, is ArchiveImportStep.PutBinaryFile -> filesWritten++
                     is ArchiveImportStep.RemoveKey, is ArchiveImportStep.RemoveFile, is ArchiveImportStep.WriteRows -> Unit
                 }
                 continue
@@ -364,7 +454,7 @@ object StoreArchive {
             // 这一笔没落地，端内没动 —— 计数上等于本端胜。
             when (step) {
                 is ArchiveImportStep.PutKey -> keysKept++
-                is ArchiveImportStep.PutFile -> filesSkipped++
+                is ArchiveImportStep.PutFile, is ArchiveImportStep.PutBinaryFile -> filesSkipped++
                 is ArchiveImportStep.WriteRows -> ArchiveRowFamilies.of(step.relPath)?.let { rowsFailed += it }
                 is ArchiveImportStep.RemoveKey, is ArchiveImportStep.RemoveFile -> Unit
             }
@@ -387,7 +477,8 @@ object StoreArchive {
         source: ArchiveSource,
         target: ArchiveImportTarget,
         mode: ArchiveImportMode = ArchiveImportMode.MERGE,
-    ): ImportResult = when (val planned = plan(source, target, mode)) {
+        allowCredentials: Boolean = true,
+    ): ImportResult = when (val planned = plan(source, target, mode, allowCredentials)) {
         is ArchivePlanOutcome.Failed -> ImportResult.Failed(planned.reason)
         is ArchivePlanOutcome.Ok -> apply(planned.plan, target)
     }
@@ -418,6 +509,24 @@ object StoreArchive {
         return FileLanding.Write(suffix, localRelPath, localContent, overwrite = true)
     }
 
+    /** 一条二进制 `files/` 条目的落地计划（原始字节比对，不经 UTF-8 编解码）。 */
+    private fun landBinaryFile(
+        suffix: String,
+        relPath: String,
+        archivePath: String,
+        source: ArchiveSource,
+        target: ArchiveImportTarget,
+        existingWins: Boolean,
+    ): BinaryFileLanding {
+        val localRelPath = target.binaryFileRelPath(relPath) ?: return BinaryFileLanding.Skipped
+        val existing = target.readBinaryFile(suffix, localRelPath)
+        if (existing != null && existingWins) return BinaryFileLanding.Present(suffix, localRelPath)
+        val bytes = source.readBinaryFile(archivePath) ?: return BinaryFileLanding.Skipped
+        if (existing == null) return BinaryFileLanding.Write(suffix, localRelPath, bytes, overwrite = false)
+        if (existing.contentEquals(bytes)) return BinaryFileLanding.Present(suffix, localRelPath)
+        return BinaryFileLanding.Write(suffix, localRelPath, bytes, overwrite = true)
+    }
+
     /** 一条 `files/` 条目的落地计划（只影响计数与 [ArchiveImportStep]）。 */
     private sealed interface FileLanding {
 
@@ -434,6 +543,19 @@ object StoreArchive {
 
         /** 拼不出端内名 / 读不出来 / 转不动形状。 */
         data object Skipped : FileLanding
+    }
+
+    private sealed interface BinaryFileLanding {
+        class Write(
+            val suffix: String,
+            val relPath: String,
+            val bytes: ByteArray,
+            val overwrite: Boolean,
+        ) : BinaryFileLanding
+
+        data class Present(val suffix: String, val relPath: String) : BinaryFileLanding
+
+        data object Skipped : BinaryFileLanding
     }
 
     /** 回滚：反向重放记下来的那些「原来是什么」；返回没恢复回去的笔数（0 = 与 apply 之前逐字相同）。 */
@@ -453,9 +575,14 @@ object StoreArchive {
                         target.putFile(op.suffix, op.relPath, op.content)
                         true
                     }
+                    is ArchiveUndo.RestoreBinaryFile -> {
+                        target.putBinaryFile(op.suffix, op.relPath, op.bytes)
+                        true
+                    }
                     is ArchiveUndo.RemoveFile ->
                         target.removeFile(op.suffix, op.relPath) ||
-                            target.readFile(op.suffix, op.relPath) == null
+                            target.readFile(op.suffix, op.relPath) == null &&
+                            target.readBinaryFile(op.suffix, op.relPath) == null
                     is ArchiveUndo.Rows -> target.undoRows(op.relPath, op.undo)
                 }
             }.getOrDefault(false)
@@ -469,6 +596,7 @@ object StoreArchive {
         is ArchiveImportStep.PutKey -> "写 ${step.rawName} 的 ${step.key} 时不顺"
         is ArchiveImportStep.RemoveKey -> "删 ${step.rawName} 的 ${step.key} 时不顺"
         is ArchiveImportStep.PutFile -> "写 ${step.relPath} 时不顺"
+        is ArchiveImportStep.PutBinaryFile -> "写 ${step.relPath} 时不顺"
         is ArchiveImportStep.RemoveFile -> "删 ${step.relPath} 时不顺"
         is ArchiveImportStep.WriteRows -> "写 ${step.relPath} 的行时不顺"
     }

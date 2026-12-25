@@ -4,7 +4,7 @@ import com.xjtu.toolbox.fitness.FitnessLoginFlow
 import com.xjtu.toolbox.fitness.FitnessLaunch
 import com.xjtu.toolbox.fitness.FitnessWire
 
-/** One fitness launch belongs to the CampusSession that performed CAS login. */
+/** 单次体测启动凭据归属于完成 CAS 登录的那个 CampusSession。 */
 internal class KtorFitnessLogin(
     existingClient: CasClient,
     visitor: String?,

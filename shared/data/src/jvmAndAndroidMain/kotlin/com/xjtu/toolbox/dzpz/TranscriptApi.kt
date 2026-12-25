@@ -5,13 +5,16 @@ import com.xjtu.toolbox.auth.executeBusinessRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Android and desktop keep the existing site session, interceptors and WebVPN binding. */
+/** Android 与桌面端保留既有站点会话、拦截器与 WebVPN 绑定。 */
 class TranscriptApi(site: SiteSession, accountEpoch: Long? = null) : TranscriptSource {
-    // OkHttp exposes a blocking body; keep both reading and parsing on the I/O dispatcher.
+    // OkHttp 响应体为阻塞读取，将读取与解析均留在 IO 调度器上执行。
     private val api = TranscriptApiCore(
         getUserId = { site.localToken["user_id"] ?: error("未登录") },
         exchange = { request ->
-            site.executeBusinessRequest(request, readOnly = request.form == null, accountEpoch = accountEpoch)
+            // 表单接口大多只是查询，登录失效时照常重登重放；只有建单、提交这一个接口不重放
+            site.executeBusinessRequest(
+                request, readOnly = !request.url.endsWith(TranscriptApiCore.OPERATION), accountEpoch = accountEpoch,
+            )
         },
     )
 

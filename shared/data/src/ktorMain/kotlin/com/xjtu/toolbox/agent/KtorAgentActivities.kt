@@ -5,8 +5,8 @@ import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.error.SessionExpiredFailure
+import com.xjtu.toolbox.ss.KtorSsActivitySite
 import com.xjtu.toolbox.ss.SsActivityApi
-import com.xjtu.toolbox.ss.SsActivitySite
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.safeStringOrNull
 import kotlinx.coroutines.CancellationException
@@ -22,7 +22,7 @@ internal suspend fun readAgentActivities(
     accounts: KtorAccounts, epoch: Long, accountId: String, args: JsonObject,
 ): String = withContext(Dispatchers.IO) {
     if (!accounts.ownsSession(epoch, accountId)) throw StaleSessionOperation()
-    val api = SsActivityApi(SsActivitySite(accounts, epoch, interactive = false))
+    val api = SsActivityApi(KtorSsActivitySite(accounts, epoch, interactive = false))
     val text = SsActivityAgentQuery(api).query(
         args["action"].safeStringOrNull().orEmpty(),
         args["keyword"].safeStringOrNull(),
@@ -49,7 +49,7 @@ internal suspend fun writeAgentActivity(
     ensureOwner()
     val hd = id.trim().takeIf { it.isNotEmpty() } ?: return@withContext ToolReply.missing("id")
     if (action !in setOf("apply", "cancel")) return@withContext ToolReply.badValue("action", "apply, cancel")
-    val api = SsActivityApi(SsActivitySite(accounts, epoch, interactive = true))
+    val api = SsActivityApi(KtorSsActivitySite(accounts, epoch, interactive = true))
     val text = try {
         val detail = api.detail(hd)
         currentCoroutineContext().ensureActive()

@@ -98,7 +98,7 @@ private fun SliderCaptchaPanel(
     val displayWidthPx = with(density) { displayWidthDp.toPx() }
     val sliderDisplayWidthPx = slW * displayWidthPx / bgW
     val sliderDisplayWidthDp = with(density) { sliderDisplayWidthPx.toDp() }
-    val maxSlideX = displayWidthPx - sliderDisplayWidthPx
+    val maxSlideX = (displayWidthPx - sliderDisplayWidthPx).coerceAtLeast(0f)
 
     // 服务器期望的显示坐标系参数（与 `:data` 那份、与网页端一致：260-based）
     val serverBgWidth = 260

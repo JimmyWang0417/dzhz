@@ -2,7 +2,7 @@ package com.xjtu.toolbox.account
 
 import com.xjtu.toolbox.platform.keyValueStore
 
-/** Account-scoped ordinary preferences. Credentials and community data have separate lifetimes. */
+/** 按账号隔离的普通偏好存储；凭据与社区数据各有独立生命周期。 */
 object AccountPreferences {
     val names = listOf(
         "campus_card", "score_cursor", "attendance_watch", "course_colors", "schedule_diff",
@@ -11,21 +11,27 @@ object AccountPreferences {
         "payment_code", "self_todos", "schedule_unscheduled",
         // 以下是之前漏掉的（#1027）：校园卡完整流水快照（最长一年的商户与金额）、小岱分享、学业进度的抵扣确认
         "campus_card_data_cache", "agent_shares", "degree",
+        // 小岱的定时任务、解读结果、用量、卡片上点过的记录
+        "pidai_tasks", "pidai_budget", "agent_insight", "agent_usage", "agent_plan_added", "agent_post_published", "agent_activity_confirm",
+        "notice_picks", "notification_sources", "widget_balance",
+        // 自习座位、转专业记录、图书馆与作业记录
+        "study_seat", "major_history", "library_log", "lms_due", "lms_submit_log",
     )
 
-    private val losslessNames = setOf("schedule_diff", "attendance_records_ug", "attendance_records_pg", "score_cursor")
+    private val losslessNames = setOf("schedule_diff", "attendance_records_ug", "attendance_records_pg", "score_cursor", "widget_balance")
 
-    /** Course names and chosen colours share one retention choice. */
+    /** 课程名称与自选配色共用同一个保留策略。 */
     fun stores(name: String, accountId: String): List<String> {
         if (name in losslessNames) return listOf(name + AccountContext.scheduleSuffix(accountId))
-        if (name == "inbox" || name == "self_todos" || name == "agent_shares") return listOf(name + com.xjtu.toolbox.platform.collectionSuffix(accountId))
+        if (name == "inbox" || name == "self_todos" || name == "agent_shares") {
+            return listOf(name + AccountContext.suffixFor(accountId))
+        }
         if (name != "course_colors") return listOf(name + AccountContext.suffixFor(accountId))
         val suffix = AccountContext.scheduleSuffix(accountId)
         return listOf("course_colors$suffix", "course_colors_seen$suffix")
     }
 
-    // Never load old lossy keys. On explicit deletion, also erase the obsolete cache unless
-    // another saved account could own it. A locked account table cannot prove sole ownership.
+    // 绝不加载旧版有损键；显式删除时，除非其他已保存账号可能拥有该旧缓存（账号表上锁时无法证明独占），否则一并清除。
     fun cleanupStores(name: String, accountId: String, savedIds: Collection<String>?): List<String> {
         val current = stores(name, accountId)
         if (name !in losslessNames) return current
@@ -35,19 +41,37 @@ object AccountPreferences {
         return current + (name + legacy)
     }
 
+    /**
+     * 几个账号共用一份、键名里带账号的存储：删掉这个账号的键。
+     * 以账号结尾的是图书馆的上次座位和校区、好友课表、小岱按页面记的对话；以账号开头的是手账「学校没有这块」的记录。
+     */
+    fun clearSharedKeys(accountId: String) {
+        val suffix = AccountContext.suffixFor(accountId)
+        val cleanup = AccountCleanup()
+        for (name in listOf("library_favorites", "friend_timetables", "agent_page_sessions")) {
+            cleanup.step { removeKeys(name) { it.endsWith(suffix) } }
+        }
+        cleanup.step { removeKeys("term_report_unavailable") { it.startsWith("$accountId|") } }
+        cleanup.finish()
+    }
+
+    /** 写到盘上才算删掉，写不进去会抛。 */
+    private fun removeKeys(name: String, mine: (String) -> Boolean) {
+        val store = keyValueStore(name)
+        store.keys().filter(mine).forEach { store.putStringDurably(it, null) }
+    }
+
     fun clearSavedData(accountId: String, keep: Set<String> = emptySet(), savedIds: Collection<String>? = null) {
+        val cleanup = AccountCleanup()
         for (name in names) {
             if ("prefs:$name" in keep) continue
-            if (name == "course_colors") {
-                com.xjtu.toolbox.schedule.CourseColorOwner.clearAccount(accountId)
-                continue
-            }
-            for (key in cleanupStores(name, accountId, savedIds)) {
+            for (key in cleanupStores(name, accountId, savedIds)) cleanup.step {
                 val retainCorruptCopy = name != "agent_shares"
                 val store = keyValueStore(key, retainCorruptCopy)
                 if (!retainCorruptCopy) store.erasePartition()
                 else if (store.keys().isNotEmpty()) store.clear()
             }
         }
+        cleanup.finish()
     }
 }

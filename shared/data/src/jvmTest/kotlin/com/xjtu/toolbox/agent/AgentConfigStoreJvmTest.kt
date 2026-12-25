@@ -49,12 +49,12 @@ class AgentConfigStoreJvmTest {
     fun `存下来再读回来，一个字段不丢`() {
         val config = AgentConfig(
             provider = AgentConfig.PROVIDER_CUSTOM,
-            apiKey = "sk-fake-config-001",
+            apiKey = "test-config-001",
             model = "my-model",
             baseUrl = "https://example.invalid/v1",
             assistantName = "小氪",
             searchEngine = AgentConfig.SEARCH_DEEPSEEK,
-            searchApiKey = "sk-fake-search-001",
+            searchApiKey = "test-search-001",
             thinkingEnabled = false,
             reasoningEffort = AgentConfig.REASONING_MAX,
             showReasoning = false,
@@ -76,13 +76,13 @@ class AgentConfigStoreJvmTest {
     /** `keyConfigured` 是 `:core` 模型上的一格非密文信道（浏览器那一端拿不到 key）： 它不进落盘。 */
     @Test
     fun `keyConfigured 不落盘：存了也不写键，读回来恒为 false`() {
-        store().save(AgentConfig(apiKey = "sk-fake-config-003", keyConfigured = true))
+        store().save(AgentConfig(apiKey = "test-config-003", keyConfigured = true))
 
         assertNull(plainStore().getString("key_configured"), "非敏感那半不该多一个键")
         assertNull(plainStore().getString("keyConfigured"), "非敏感那半不该多一个键（驼峰写法也不许）")
         // 密码那一半里只有 api_key 这一个键
         assertNull(secureStore().getString("key_configured"))
-        assertEquals("sk-fake-config-003", secureStore().getString("api_key"))
+        assertEquals("test-config-003", secureStore().getString("api_key"))
 
         val loaded = store().load()
         assertEquals(false, loaded.keyConfigured, "读回来那一格只能是默认的 false")
@@ -91,10 +91,10 @@ class AgentConfigStoreJvmTest {
 
     @Test
     fun `密钥只落在密文那半，明文那份里没有 api_key 这个键`() {
-        store().save(AgentConfig(apiKey = "sk-fake-config-002", searchEngine = AgentConfig.SEARCH_OFF, searchApiKey = "sk-fake-search-002"))
+        store().save(AgentConfig(apiKey = "test-config-002", searchEngine = AgentConfig.SEARCH_OFF, searchApiKey = "test-search-002"))
 
-        assertEquals("sk-fake-config-002", secureStore().getString("api_key"))
-        assertEquals("sk-fake-search-002", secureStore().getString("search_api_key"))
+        assertEquals("test-config-002", secureStore().getString("api_key"))
+        assertEquals("test-search-002", secureStore().getString("search_api_key"))
         assertNull(plainStore().getString("api_key"), "API Key 不许出现在明文存储里")
         assertNull(plainStore().getString("search_api_key"), "搜索 Key 不许出现在明文存储里")
         // 非敏感那半还在老键名上
@@ -104,7 +104,7 @@ class AgentConfigStoreJvmTest {
 
     @Test
     fun `两个存储的文件名与搬迁前逐字相同`() {
-        store().save(AgentConfig(apiKey = "sk-fake-config-003"))
+        store().save(AgentConfig(apiKey = "test-config-003"))
 
         val suffix = AccountContext.safeSuffix()
         assertEquals("default", suffix)
@@ -213,7 +213,7 @@ class AgentConfigStoreJvmTest {
         val s = store(plain = { name -> names += name; keyValueStore(name) })
 
         AccountContext.activeAccountId = "2210000001"
-        s.save(AgentConfig(assistantName = "甲的屁岱", apiKey = "sk-fake-jia"))
+        s.save(AgentConfig(assistantName = "甲的屁岱", apiKey = "test-jia"))
         assertEquals(listOf(AgentConfigStore.STORE + "_2210000001"), names)
         assertEquals("甲的屁岱", s.load().assistantName)
 
@@ -221,7 +221,7 @@ class AgentConfigStoreJvmTest {
         assertEquals(AgentConfig.DEFAULT_ASSISTANT_NAME, s.load().assistantName, "另一个账号不该看到上一个人的助手名")
         assertTrue(AgentConfigStore.STORE + "_2210000002" in names)
         // 密钥那半同样按账号分开（文件不同 = 解不开别人的）
-        assertEquals("sk-fake-jia", secureKeyValueStore(AgentConfigStore.STORE_SECURE + "_2210000001").getString("api_key"))
+        assertEquals("test-jia", secureKeyValueStore(AgentConfigStore.STORE_SECURE + "_2210000001").getString("api_key"))
         assertNull(secureKeyValueStore(AgentConfigStore.STORE_SECURE + "_2210000002").getString("api_key"))
     }
 }

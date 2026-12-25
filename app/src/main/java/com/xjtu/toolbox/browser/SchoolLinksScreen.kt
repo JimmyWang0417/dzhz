@@ -59,9 +59,9 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import com.xjtu.toolbox.ui.components.Switch
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
+import com.xjtu.toolbox.ui.components.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 
 /** 「自动识别剪贴板」卡片的主说明：效果 + 不阻塞启动。 */
 internal const val CLIPBOARD_LINK_EFFECT =

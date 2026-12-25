@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.auth.portalSchedule
+
 import com.xjtu.toolbox.auth.CampusSession
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.schedule.AlternateSchedules

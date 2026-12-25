@@ -27,6 +27,7 @@ object ScheduleCache {
      * 要「本学期」的地方一律读这个键。
      */
     private const val CURRENT_TERM_KEY = "schedule_current_term"
+    private const val CONFIRMED_TERM_KEY = "schedule_confirmed_term"
     private const val LAST_TERM_KEY = "schedule_last_term"
     private const val TERM_LIST_KEY = "schedule_term_list"
     const val HOLIDAY_KEY = "holiday_dates"
@@ -64,15 +65,28 @@ object ScheduleCache {
     private inline fun <reified T> ScheduleCacheStore.write(key: String, value: T) =
         writeJson(key, AppJson.encodeToString(value))
 
-    fun writeCurrentTerm(cache: ScheduleCacheStore, termCode: String) {
-        if (termCode.isNotBlank()) runCatching { cache.write(CURRENT_TERM_KEY, termCode) }
+    /** [confirmed]：教务明确返回的，不是按日期推的。 */
+    fun writeCurrentTerm(cache: ScheduleCacheStore, termCode: String, confirmed: Boolean = false) {
+        if (termCode.isBlank()) return
+        runCatching { cache.write(CURRENT_TERM_KEY, termCode) }
+        if (confirmed) runCatching { cache.write(CONFIRMED_TERM_KEY, termCode) }
     }
+
+    private fun storedCurrentTerm(cache: ScheduleCacheStore): String? =
+        cache.read<String>(CURRENT_TERM_KEY, FOREVER)?.takeIf { it.isNotBlank() }
 
     /** 老版本升级上来还没打开过日程页时这个键是空的，依次退回上次看的学期、学期列表第一个。 */
     fun readCurrentTerm(cache: ScheduleCacheStore): String? =
-        cache.read<String>(CURRENT_TERM_KEY, FOREVER)?.takeIf { it.isNotBlank() }
+        storedCurrentTerm(cache)
             ?: readLastTerm(cache)
             ?: readTermList(cache).firstOrNull()
+
+    /**
+     * 教务确认过、且现在仍是当前学期的那个；没有就是 null，不拿上次看的或按日期推的学期顶替。
+     * 会改用户数据的地方（写系统日历）用这个。
+     */
+    fun readConfirmedCurrentTerm(cache: ScheduleCacheStore): String? =
+        storedCurrentTerm(cache)?.takeIf { it == cache.read<String>(CONFIRMED_TERM_KEY, FOREVER) }
 
     fun readLastTerm(cache: ScheduleCacheStore): String? = cache.read<String>(LAST_TERM_KEY, FOREVER)?.takeIf { it.isNotBlank() }
     fun writeLastTerm(cache: ScheduleCacheStore, termCode: String) { runCatching { cache.write(LAST_TERM_KEY, termCode) } }

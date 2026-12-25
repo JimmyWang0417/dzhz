@@ -225,56 +225,53 @@ internal object FacultyHtml {
      *    （zwmblan 模板常见「姓　名：李兵　职　称：二级教授」这类富文本）。
      * 3. 每个标签的值 = 到下一个标签之间的文本，再按结束标记与长度上限截断。
      */
+    private data class FieldHit(val start: Int, val valueStart: Int, val label: String)
+
     private fun parseFields(text: String): Map<String, String> {
-        data class Hit(val start: Int, val valueStart: Int, val label: String)
-
-        val hits = mutableListOf<Hit>()
-        for (label in PROFILE_LABELS) {
-            Regex(Regex.escape(label) + """\s*[：:]\s*""").findAll(text).forEach { m ->
-                hits.add(Hit(m.range.first, m.range.last + 1, label))
-            }
-        }
-        if (hits.isEmpty()) return emptyMap()
-        hits.sortBy { it.start }
-
-        // 丢弃与前一个命中重叠的（短标签被长标签包住的情况）
-        val unique = mutableListOf<Hit>()
-        for (h in hits) {
-            val prev = unique.lastOrNull()
-            if (prev != null && h.start < prev.valueStart) continue
-            unique.add(h)
-        }
-
-        // 聚簇，取最大的一簇
-        val clusters = mutableListOf<MutableList<Hit>>()
-        for (h in unique) {
-            val current = clusters.lastOrNull()
-            if (current != null && h.start - current.last().valueStart <= FIELD_CLUSTER_GAP) {
-                current.add(h)
-            } else {
-                clusters.add(mutableListOf(h))
-            }
-        }
-        val block = clusters.maxByOrNull { it.size } ?: return emptyMap()
-
+        val block = findLargestFieldCluster(text) ?: return emptyMap()
         val out = LinkedHashMap<String, String>()
         block.forEachIndexed { i, hit ->
             val end = block.getOrNull(i + 1)?.start ?: minOf(text.length, hit.valueStart + FIELD_VALUE_MAX)
-            var value = text.substring(hit.valueStart, end.coerceAtLeast(hit.valueStart))
-            FIELD_BLOCK_STOPPERS.forEach { stopper ->
-                val at = value.indexOf(stopper)
-                if (at >= 0) value = value.substring(0, at)
-            }
-            value = value.trim().trim('|', '-', '·').trim()
-            // 块里最后一个字段后面常紧跟导航字（「物理学 论文著作」「化学 Welcome」），单值字段只留第一个词
-            if (hit.label in ATOMIC_LABELS) value = value.substringBefore(' ')
-            if (hit.label == "联系方式" && value.none { it.isDigit() || it == '@' }) return@forEachIndexed
-            if (value.isEmpty() || value.length > FIELD_VALUE_MAX) return@forEachIndexed
-            // 主页上的邮箱是密文，丢掉——用 JSON 里的明文
-            if (ENCRYPTED_VALUE_RE.matches(value)) return@forEachIndexed
-            if (hit.label !in out) out[hit.label] = value
+            val value = extractFieldValue(hit.label, text.substring(hit.valueStart, end.coerceAtLeast(hit.valueStart)))
+            if (value != null && hit.label !in out) out[hit.label] = value
         }
         return out
+    }
+
+    private fun findLargestFieldCluster(text: String): List<FieldHit>? {
+        val hits = PROFILE_LABELS.flatMap { label ->
+            Regex(Regex.escape(label) + """\s*[：:]\s*""").findAll(text)
+                .map { m -> FieldHit(m.range.first, m.range.last + 1, label) }
+        }.sortedBy { it.start }
+        if (hits.isEmpty()) return null
+
+        val unique = mutableListOf<FieldHit>()
+        for (h in hits) {
+            val prev = unique.lastOrNull()
+            if (prev == null || h.start >= prev.valueStart) unique.add(h)
+        }
+        val clusters = mutableListOf<MutableList<FieldHit>>()
+        for (h in unique) {
+            val current = clusters.lastOrNull()
+            if (current != null && h.start - current.last().valueStart <= FIELD_CLUSTER_GAP) current.add(h)
+            else clusters.add(mutableListOf(h))
+        }
+        return clusters.maxByOrNull { it.size }
+    }
+
+    private fun extractFieldValue(label: String, raw: String): String? {
+        var value = raw
+        FIELD_BLOCK_STOPPERS.forEach { stopper ->
+            val at = value.indexOf(stopper)
+            if (at >= 0) value = value.substring(0, at)
+        }
+        value = value.trim().trim('|', '-', '·').trim()
+        // 块里最后一个字段后面常紧跟导航字，单值字段只留第一个词。
+        if (label in ATOMIC_LABELS) value = value.substringBefore(' ')
+        if (label == "联系方式" && value.none { it.isDigit() || it == '@' }) return null
+        if (value.isEmpty() || value.length > FIELD_VALUE_MAX) return null
+        // 主页上的邮箱是密文，丢弃后改用 JSON 中的明文。
+        return value.takeUnless { ENCRYPTED_VALUE_RE.matches(it) }
     }
 
     /**

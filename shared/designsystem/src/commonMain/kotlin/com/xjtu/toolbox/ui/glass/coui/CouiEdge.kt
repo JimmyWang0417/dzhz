@@ -7,10 +7,15 @@ import com.kyant.backdrop.RuntimeShader
 import com.kyant.backdrop.internal.RuntimeShaderEffect
 import kotlin.math.max
 
+private const val DefaultBottomLineScale = 0.7f
+
 /** 背景感知描边的色彩样式, 共用深色描边几何。 */
 enum class CouiEdgeStyle { Light, Dark }
 
-/** 接收原始模糊图与组件材质配色; contourGlowEnabled 同时控制描边与内光晕。 */
+/**
+ * 接收原始模糊图与组件材质配色; contourGlowEnabled 同时控制描边与内光晕。
+ * [innerGlowScale] 越小内光晕越窄；[bottomLineScale] 是下沿描边相对上沿的强度。
+ */
 class CouiEdge(
     private val style: CouiEdgeStyle,
     private val radiusPx: Float,
@@ -20,6 +25,8 @@ class CouiEdge(
     private val innerGlowAlpha: Float,
     private val contourGlowEnabled: Boolean = true,
     private val lineAlpha: Float = if (style == CouiEdgeStyle.Light) 0.55f else 0.5f,
+    private val innerGlowScale: Float = 1f,
+    private val bottomLineScale: Float = DefaultBottomLineScale,
 ) {
     private var lastSize = Size.Zero
     private var lastDensity = 0f
@@ -30,22 +37,23 @@ class CouiEdge(
         require(cornerWeight.isFinite() && cornerWeight >= 2f) { "圆角权重必须为有限值且不小于 2, 与裁剪 Shape 保持一致" }
         require(innerGlowAlpha.isFinite() && innerGlowAlpha in 0f..1f) { "内晕透明度必须为 0 到 1 的有限值" }
         require(lineAlpha.isFinite() && lineAlpha in 0f..1f) { "描边透明度必须为 0 到 1 的有限值" }
+        require(innerGlowScale.isFinite() && innerGlowScale > 0f) { "内晕宽度比例必须为有限正值" }
     }
 
-    private val shader by lazy {
-        RuntimeShader(CouiEdgeShader).apply {
-            setFloatUniform("uMixColor", mix.red, mix.green, mix.blue, mix.alpha)
-            setFloatUniform("uBlendColor", blend.red, blend.green, blend.blue, blend.alpha)
-            setFloatUniform("uUseLightEdgeColor", if (style == CouiEdgeStyle.Light) 1f else 0f)
-            setFloatUniform("uContourGlowEnabled", if (contourGlowEnabled) 1f else 0f)
-        }
-    }
+    // 每次建 effect 前重设全部 uniform，全进程共用一份程序（见 CouiShaderCache）
+    private val shader by lazy { CouiShaderCache.get(CouiEdgeShader) }
 
     /** 设备跑不动着色器时为 null：不做这一步。 */
     fun renderEffect(size: Size, density: Float): RenderEffect? {
         if (!couiEffectsSupported) return null
         cachedEffect?.let { if (size == lastSize && density == lastDensity) return it }
-        shader.setCouiContourUniforms(size, density, radiusPx, cornerWeight, innerGlowAlpha, lineAlpha)
+        shader.setFloatUniform("uMixColor", mix.red, mix.green, mix.blue, mix.alpha)
+        shader.setFloatUniform("uBlendColor", blend.red, blend.green, blend.blue, blend.alpha)
+        shader.setFloatUniform("uUseLightEdgeColor", if (style == CouiEdgeStyle.Light) 1f else 0f)
+        shader.setFloatUniform("uNativeWhiteEdge", 0f)
+        shader.setFloatUniform("uContourGlowEnabled", if (contourGlowEnabled) 1f else 0f)
+        shader.setFloatUniform("uInnerGlowFalloff", 1f / innerGlowScale - 1f)
+        shader.setCouiContourUniforms(size, density, radiusPx, cornerWeight, innerGlowAlpha, lineAlpha, bottomLineScale)
         // 与现有模糊层一致, uniform 更新后重建 effect, 不复用旧尺寸的 native 快照。
         val effect = RuntimeShaderEffect(shader, "content")
         cachedEffect = effect
@@ -62,6 +70,7 @@ internal fun RuntimeShader.setCouiContourUniforms(
     cornerWeight: Float,
     innerGlowAlpha: Float,
     lineAlpha: Float,
+    bottomLineScale: Float = DefaultBottomLineScale,
 ) {
     val width = max(1f, size.width)
     val height = max(1f, size.height)
@@ -86,7 +95,7 @@ internal fun RuntimeShader.setCouiContourUniforms(
         "u_edgeArray",
         floatArrayOf(
             1f, 1f, 1f, 2f, 8f, 2f, 6f,
-            0.7f * lineAlpha, lineAlpha,
+            bottomLineScale * lineAlpha, lineAlpha,
             nearSolid, nearSolid + max(nearFade, 0.001f),
             farSolid, farSolid + max(farFade, 0.001f),
             0f, 4.46f, 1.1f,
@@ -303,7 +312,7 @@ internal const val CouiContourShaderFunctions = CouiEdgeColorFunctions + """
             return 1.0 - smoothstep(-aa, aa, d);
         }
 
-        float4 blendMenuInnerGlow(CommonDataRect rectData, float4 color, float d, float2 fragCoord) {
+        float4 blendMenuInnerGlow(CommonDataRect rectData, float4 color, float d, float2 fragCoord, float extraInset) {
             float3 uFadeColor = float3(u_shadowArray[0], u_shadowArray[1], u_shadowArray[2]);
             float3 uFadeAlpha = float3(u_shadowArray[3], u_shadowArray[4], u_shadowArray[5]);
             float uFadeIn = u_shadowArray[6];
@@ -327,7 +336,7 @@ internal const val CouiContourShaderFunctions = CouiEdgeColorFunctions + """
                 fadeConer.x = min(min(halfSizeFade.x, halfSizeFade.y),max(uFadeIn*1.2,rectData.coner));
                 if(rectData.weight<2.0 || any(greaterThan(abs(pos_new), halfSizeFade - float2(fadeConer.x)))) {
                     fadeSdf = smoothSDF_D(pos_new, halfSizeFade, fadeConer.x, rectData.weight);
-                    float alpha = smoothstep(fadeLine,0.0,fadeSdf);
+                    float alpha = smoothstep(fadeLine,0.0,fadeSdf - extraInset);
                     if(uFadeInPara2>EFFECT_PARAM_THRESHOLD) {
                         alpha = pow(alpha, uFadeInPara1)*uFadeInPara2+(1.0-uFadeInPara2)*alpha;
                     }
@@ -372,7 +381,7 @@ internal const val CouiContourShaderFunctions = CouiEdgeColorFunctions + """
             return rect.x+rect.y;
         }
 
-        half4 blendEdge(CommonDataRect rectData, half4 color, half4 rawColor, float d, float mix_c) {
+        half4 blendEdge(CommonDataRect rectData, half4 color, half4 rawColor, float d, float sideFadeWidth) {
             float3 uRectLineColor = float3(u_edgeArray[0], u_edgeArray[1], u_edgeArray[2]);
             float2 uRectLineNear = float2(u_edgeArray[3], u_edgeArray[4]);
             float2 uRectLineFar = float2(u_edgeArray[5], u_edgeArray[6]);
@@ -414,6 +423,10 @@ internal const val CouiContourShaderFunctions = CouiEdgeColorFunctions + """
             lineFarAlpha*=lineFarSdf;
 
             float lineAlpha = clamp(lineNearAlpha+lineFarAlpha,0.,1.);
+            if (sideFadeWidth > 0.0) {
+                float fadeStart = max(halfSize.x - sideFadeWidth, halfSize.x * 0.5);
+                lineAlpha *= smoothstep(halfSize.x, fadeStart, abs(rectData.pos.x));
+            }
 
             if (uNativeWhiteEdge > 0.5) {
                 // ShadowEdge Drawable 输出预乘白光；这里没有后景感知提亮。
@@ -421,23 +434,33 @@ internal const val CouiContourShaderFunctions = CouiEdgeColorFunctions + """
                 return color * (1.0 - lineAlpha) + edge;
             }
 
-            return mix(color, couiEdgeColor(rawColor, uRectLineColor, uUseLightEdgeColor > 0.5), lineAlpha*mix_c);
+            return mix(color, couiEdgeColor(rawColor, uRectLineColor, uUseLightEdgeColor > 0.5), lineAlpha);
         }
 
 """
 
 private const val CouiEdgeShader = CouiMaterialShaderFunctions + CouiContourShaderFunctions + """
+        // 混色以后抖一点点，盖住大片纯色和渐变上的色带
+        float slightDither(float2 coordinate) {
+            float noise = fract(sin(dot(coordinate, float2(12.9898, 78.233))) * 43758.5453);
+            return mix(-0.005, 0.005, noise);
+        }
+
         uniform shader content;
         uniform float4 uMixColor;
         uniform float4 uBlendColor;
+        uniform float uInnerGlowFalloff;
 
         half4 main(float2 fragCoord) {
             half4 sourceColor = content.eval(fragCoord);
             half4 displayColor = couiMaterial(sourceColor, uMixColor, uBlendColor);
-            if (uContourGlowEnabled < 0.5) return displayColor;
+            half4 materialColor = displayColor;
+            materialColor.rgb += slightDither(fragCoord) * materialColor.a;
+            if (uContourGlowEnabled < 0.5) return materialColor;
             half4 edgeReferenceColor = displayColor;
             if (uUseLightEdgeColor > 0.5) {
-                edgeReferenceColor = lightEdgeReferenceColor(sourceColor);
+                // 亮底上只留少量材质色，模糊底图里的色块才不会透进描边
+                edgeReferenceColor = lightEdgeReferenceColor(mix(displayColor.aaaa, displayColor, 0.35));
             }
             float2 coords = float2(fragCoord.x, u_commonArray[1]*2.0-fragCoord.y);
             CommonDataRect rectData;
@@ -447,8 +470,11 @@ private const val CouiEdgeShader = CouiMaterialShaderFunctions + CouiContourShad
             rectData.coner = u_commonArray[6];
             rectData.weight = u_commonArray[7];
             float d = smoothSDF_D(rectData.pos, rectData.halfSize, rectData.coner, rectData.weight);
-            half4 color = blendMenuInnerGlow(rectData, displayColor, d, fragCoord);
-            color = blendEdge(rectData, color, edgeReferenceColor, d, 1.0);
+            // 从面板实际边界向内加快衰减，直边和圆角处的起始亮度不变
+            float extraInset = max(-d, 0.0) * uInnerGlowFalloff;
+            half4 color = blendMenuInnerGlow(rectData, materialColor, d, fragCoord, extraInset);
+            // 从圆角开始向侧边渐隐。小圆角至少留出两倍描边宽度，避免竖边残留亮线
+            color = blendEdge(rectData, color, edgeReferenceColor, d, max(rectData.coner, 2.0 * u_edgeArray[4]));
             // shortcut: 整材质由调用方的公开 Shape Path 裁剪, 未移植厂商 GPU 抗锯齿覆盖率。
             return color;
         }

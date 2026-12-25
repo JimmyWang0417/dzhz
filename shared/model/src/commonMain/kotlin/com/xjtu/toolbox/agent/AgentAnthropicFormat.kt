@@ -26,13 +26,29 @@ object AgentAnthropicFormat {
 
     /** assistant 消息里存本线原始内容块的字段；其他线发请求前去掉。 */
     const val NATIVE_KEY = "anthropic_content"
+    /** 存档时原始块换成的记号：这一轮在服务端搜过网页，值是搜到的地址。只在本机用，发请求前去掉。 */
+    const val SEARCHED_KEY = "server_searched_urls"
     const val SERVER_SEARCH = "web_search_20260209"
     const val TOOL_ADDITION_BETA = "mid-conversation-tool-changes-2026-07-01"
 
     /** Signed provider blocks are live-only. Rebuild archived turns from masked text and tool calls. */
     fun withoutNativeHistory(history: List<JsonElement>): JsonArray = JsonArray(history.map { entry ->
-        if (entry is JsonObject && NATIVE_KEY in entry) JsonObject(entry - NATIVE_KEY) else entry
+        if (entry !is JsonObject || NATIVE_KEY !in entry) return@map entry
+        JsonObject(buildMap {
+            putAll(entry - NATIVE_KEY)
+            searchedUrls(entry)?.let { put(SEARCHED_KEY, JsonArray(it.map(::JsonPrimitive))) }
+        })
     })
+
+    /** 这条 assistant 消息在服务端搜到的地址；没搜过是 null。对话中看原始块，存档里看 [SEARCHED_KEY]。 */
+    fun searchedUrls(message: JsonObject): List<String>? {
+        (message[SEARCHED_KEY] as? JsonArray)?.let { saved -> return saved.mapNotNull { (it as? JsonPrimitive)?.content } }
+        val results = (message[NATIVE_KEY] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+            .filter { it.stringField("type").endsWith("_tool_result") }
+        if (results.isEmpty()) return null
+        return results.flatMap { (it["content"] as? JsonArray).orEmpty() }.filterIsInstance<JsonObject>()
+            .flatMap { ToolCallContext.urlsIn(it.stringField("url")) }
+    }
 
     fun request(
         config: AgentConfig,

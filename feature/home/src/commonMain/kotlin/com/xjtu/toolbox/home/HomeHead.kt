@@ -2,6 +2,7 @@
 // 显示什么由 HomeHeadline.kt 的规则定，这里只管画。
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.effect.BlurRevealText
 import com.xjtu.toolbox.ui.skin.AppSkins
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -321,6 +322,8 @@ internal fun HomeGreeting(
     lineHeight: Dp = BAR_HEIGHT,
     /** 小字那一排右边让给按钮的宽度。 */
     lineEnd: Dp = 0.dp,
+    /** 只占位置、不画出来的那一份传 false，不白跑出场。 */
+    drawn: Boolean = true,
 ) {
     val name = host.greetingName
     val greeting = AppSkins.greeting()
@@ -350,13 +353,10 @@ internal fun HomeGreeting(
                 HomeChannelBadgePill(it, host.onChannelBadgeTap.takeIf { touchable }, compact = true, dark = bright)
             }
         }
-        Text(
-            if (name.isBlank()) greeting else "$greeting，$name",
-            style = Editorial.masthead.copy(fontSize = 30.sp, lineHeight = 38.sp),
-            color = look.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        val hello = if (name.isBlank()) greeting else "$greeting，$name"
+        val style = Editorial.masthead.copy(fontSize = 30.sp, lineHeight = 38.sp)
+        if (drawn) BlurRevealText(hello, style = style, color = look.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        else Text(hello, style = style, color = look.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -385,6 +385,7 @@ internal fun HeadSection(
                         // 只是不画。用透明度的话读屏会把它当成隐藏的，而画出来的那份又不给读屏，结果两份都读不到
                         .drawWithContent { },
                     lineEnd = GREETING_END - 20.dp,
+                    drawn = false,
                 )
                 else -> HomeGreeting(host, look, Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 10.dp), lineHeight = 26.dp)
             }
@@ -423,8 +424,11 @@ private fun rememberHeadline(host: HomeHost): HeadContent {
     // 冷启动先用上次存的那场，可能已经考完了
     val exam = host.exam?.takeIf { HomeCard.GLANCE in honored && it.startAt.date >= now.date }
     val hint = host.hint
-    val head = remember(scheduled, todos, exam, notices, hint, tip, now) {
-        HomeHeadlines.of(scheduled, todos, exam, notices, hint, hasTip = tip != null, now = now)
+    val seat = remember(com.xjtu.toolbox.emptyroom.StudySeatStore.revision, host.studySeatAccount, now) {
+        com.xjtu.toolbox.emptyroom.StudySeatStore.current(host.studySeatAccount, now)
+    }
+    val head = remember(scheduled, todos, exam, notices, hint, tip, now, seat) {
+        HomeHeadlines.of(scheduled, todos, exam, notices, hint, hasTip = tip != null, now = now, seat = seat)
     }
     return HeadContent(head, tip, now)
 }

@@ -36,12 +36,14 @@ internal class ServeHttps private constructor(
             accessToken: String,
             session: ServeSession,
             sslContext: SSLContext,
+            syncHost: ServeSyncHost? = null,
         ): ServeHttps {
             requireNotNull(config.tls) { "ServeHttps 只用于 HTTPS 形态（ServeConfig.tls 非 null）" }
             val inner = serveServer(
                 config.copy(host = ServeConfig.DEFAULT_HOST, port = 0),
                 accessToken,
                 session,
+                syncHost = syncHost,
             )
             inner.start(wait = false)
             val backendPort = runBlocking { inner.engine.resolvedConnectors().single().port }

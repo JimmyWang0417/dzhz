@@ -7,33 +7,53 @@ import com.xjtu.toolbox.fitness.FitnessWire
 import com.xjtu.toolbox.pay.PaymentEndpoint
 import com.xjtu.toolbox.webvpn.WebVpnCodec
 import com.xjtu.toolbox.webvpn.WebVpnUrl
-import io.ktor.http.*
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.Url
 import kotlinx.datetime.LocalDate
 
-/** Each site gets its own policy and cookie jar even though all requests use one gateway host. */
+/** 虽然共用同一网关域名，但每个站点仍拥有独立的策略与 Cookie 存储。 */
 internal class CampusLifeOrigins(val type: LoginType, vpn: WebVpnCodec) : RestrictedCasOrigins(vpn) {
     init {
         require(type == LoginType.COUPON || type == LoginType.CAMPUS_CARD || type == LoginType.FITNESS)
     }
 
     override fun acceptsSite(url: Url): Boolean {
-        if (url.host == CampusOAuth.HOST) return when (type) {
-            LoginType.COUPON -> url.encodedPath == CampusOAuth.AUTHORIZE_SW
-            LoginType.CAMPUS_CARD -> CampusOAuth.isAuthorization(url.encodedPath)
-            else -> false
-        }
-        val target = url.toString()
+        if (url.host == CampusOAuth.HOST) return acceptsOAuth(url)
         return when (type) {
-            LoginType.COUPON -> url.host == couponHost && (
-                url.encodedPath == receivePath || acceptsCouponImage(url) || canPostSite(url))
-            LoginType.CAMPUS_CARD -> url.host == CampusCardLogin.HOST && url.fragment.isEmpty() && (
-                target in cardTargets || url.encodedPath == "/berserker-auth/cas/login" ||
-                    (url.encodedPath == "/plat/" && !url.parameters.getAll("ticket")?.singleOrNull().isNullOrBlank()) ||
-                    isTurnover(url))
-            LoginType.FITNESS -> FitnessWire.isLoginPage(url) ||
-                target == FitnessWire.LEGACY_REFERER || FitnessEndpoint.accepts(target)
+            LoginType.COUPON -> acceptsCoupon(url)
+            LoginType.CAMPUS_CARD -> acceptsCard(url)
+            LoginType.FITNESS -> acceptsFitness(url)
             else -> false
         }
+    }
+
+    private fun acceptsOAuth(url: Url): Boolean = when (type) {
+        LoginType.COUPON -> url.encodedPath == CampusOAuth.AUTHORIZE_SW
+        LoginType.CAMPUS_CARD -> CampusOAuth.isAuthorization(url.encodedPath)
+        else -> false
+    }
+
+    private fun acceptsCoupon(url: Url): Boolean =
+        url.host == couponHost && (
+            url.encodedPath == receivePath || acceptsCouponImage(url) || canPostSite(url)
+            )
+
+    private fun acceptsCard(url: Url): Boolean {
+        if (url.host != CampusCardLogin.HOST || url.fragment.isNotEmpty()) return false
+        val target = url.toString()
+        val hasTicket = url.encodedPath == "/plat/" && !url.parameters.getAll("ticket")?.singleOrNull().isNullOrBlank()
+        return target in cardTargets ||
+            url.encodedPath == "/berserker-auth/cas/login" ||
+            hasTicket ||
+            isTurnover(url)
+    }
+
+    private fun acceptsFitness(url: Url): Boolean {
+        val target = url.toString()
+        return FitnessWire.isLoginPage(url) ||
+            target == FitnessWire.LEGACY_REFERER ||
+            FitnessEndpoint.accepts(target)
     }
 
     override fun canPostSite(url: Url): Boolean = when (type) {
@@ -46,36 +66,44 @@ internal class CampusLifeOrigins(val type: LoginType, vpn: WebVpnCodec) : Restri
 
     override fun header(name: String, value: String): String? {
         if (name.equals(HttpHeaders.Referrer, true)) {
-            // The fitness H5 launch stores the session in a fragment. Never send it as a header.
+            // 体育 H5 启动链接把会话放在 fragment 中，绝不作为请求头发送。
             return super.header(name, value.substringBefore('#'))
         }
-        if (name.equals(HttpHeaders.Origin, true)) {
-            return when {
-                type == LoginType.COUPON && value == CouponProtocol.BASE_URL ||
-                    type == LoginType.FITNESS && value == FitnessWire.ORIGIN -> WebVpnUrl.GATEWAY_ORIGIN
-                else -> null
-            }
-        }
+        if (name.equals(HttpHeaders.Origin, true)) return originHeader(value)
         val allowed = when (type) {
-            LoginType.COUPON -> (name.equals(HttpHeaders.Authorization, true) &&
-                value.isNotEmpty() && value.none(Char::isWhitespace)) ||
-                name.equals(HttpHeaders.AcceptLanguage, true) ||
-                CouponProtocol.headers.any { (key, expected) -> name.equals(key, true) && value == expected }
-            LoginType.CAMPUS_CARD -> when {
-                name.equals(HttpHeaders.Authorization, true) -> CampusCardLogin.isTokenAuthorization(value)
-                name.equals("synjones-auth", true) -> value.startsWith("bearer ")
-                else -> PaymentEndpoint.CODE.headers.any { (key, expected) -> name.equals(key, true) && value == expected }
-            }
+            LoginType.COUPON -> isCouponHeader(name, value)
+            LoginType.CAMPUS_CARD -> isCardHeader(name, value)
             LoginType.FITNESS -> CasRequest.isAjaxHeader(name, value)
             else -> false
         }
         return value.takeIf { allowed && it.none(Char::isISOControl) }
     }
 
+    private fun originHeader(value: String): String? {
+        val matchCoupon = type == LoginType.COUPON && value == CouponProtocol.BASE_URL
+        val matchFitness = type == LoginType.FITNESS && value == FitnessWire.ORIGIN
+        return WebVpnUrl.GATEWAY_ORIGIN.takeIf { matchCoupon || matchFitness }
+    }
+
+    private fun isCouponHeader(name: String, value: String): Boolean {
+        val auth = name.equals(HttpHeaders.Authorization, true) &&
+            value.isNotEmpty() && value.none(Char::isWhitespace)
+        val language = name.equals(HttpHeaders.AcceptLanguage, true)
+        val preset = CouponProtocol.headers.any { (key, expected) -> name.equals(key, true) && value == expected }
+        return auth || language || preset
+    }
+
+    private fun isCardHeader(name: String, value: String): Boolean = when {
+        name.equals(HttpHeaders.Authorization, true) -> CampusCardLogin.isTokenAuthorization(value)
+        name.equals("synjones-auth", true) -> value.startsWith("bearer ")
+        else -> PaymentEndpoint.CODE.headers.any { (key, expected) -> name.equals(key, true) && value == expected }
+    }
+
     override fun redirectHeaders(source: Url, wireSource: Url, headers: Headers): Headers {
-        // These login calls use the redirect-following CAS client. Never forward their proof.
+        // 这些登录调用运行在自动跟随重定向的 CAS 客户端上，绝不透传其凭据。
         if (source.toString() == CampusCardLogin.TOKEN_URL || source.toString() == CampusCardLogin.USER_URL ||
-            source.toString().startsWith(CouponProtocol.TOKEN_URL + "?")) throw CasOriginRejected()
+            source.toString().startsWith(CouponProtocol.TOKEN_URL + "?")
+        ) throw CasOriginRejected()
         return super.redirectHeaders(source, wireSource, headers)
     }
 

@@ -7,7 +7,7 @@ fun communityImageMarkdown(url: String): String {
     return "\n![图片](<${value}>)\n"
 }
 
-// The editor emits angle-delimited URLs, where parentheses are part of the filename.
+// 编辑器输出尖括号包裹的链接，以保留文件名中的括号。
 private const val MD_IMAGE = """!\[[^\]]*]\(\s*(?:<(https?://[^\s<>]+)>|(https?://[^)\s>]+))(?:\s+["'][^"']*["'])?\s*\)"""
 private const val HTML_IMG = """<img\b[^>]*?\ssrc\s*=\s*["'](https?://[^"'\s>]+)["']"""
 private val IMAGE_REGEX = Regex("$MD_IMAGE|$HTML_IMG", RegexOption.IGNORE_CASE)

@@ -15,8 +15,12 @@ import androidx.room.withTransaction
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfEntity
 import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
 import com.xjtu.toolbox.media.DownloadTaskEntity
+import com.xjtu.toolbox.platform.AndroidWrittenAtStore
 import com.xjtu.toolbox.schedule.CustomCourseEntity
+import com.xjtu.toolbox.util.AppJson
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 /** `:app` 侧的导入写入缝：`:feature:settings` 的 [ArchiveImportTarget] 在 Android 上的落点。 */
@@ -34,26 +38,48 @@ class AppArchiveImportTarget(
      * 键名归一要用它把端内原名拼回来（[ArchiveScoreReport]）。
      */
     private val studentIdOf: (String, String?) -> String? = { suffix, accountId -> defaultStudentIdOf(suffix, accountId) },
+    /** 写侧：记录某个键的写入时间戳（[AndroidWrittenAtStore.record]）。 */
+    private val recordWrittenAt: (String, String, Long) -> Unit = { _, _, _ -> },
+    /** 写侧：移除某个键的写入时间戳（[AndroidWrittenAtStore.remove]）。 */
+    private val removeWrittenAt: (String, String) -> Unit = { _, _ -> },
 ) : ArchiveImportTarget {
+
+    private class RowSnapshot(val content: String?)
+
+    // 记录同一 target 上最近一次 readFile 读到的行族快照，供随后的 applyRowFile/deleteRowFile 区分显式删除与并发新增。
+    private val lastReadRowFiles = ConcurrentHashMap<String, RowSnapshot>()
 
     override fun readStore(rawName: String): StoreSnapshot? = storeBackend.readStore(rawName)
 
     /** 把一个键写进端内 store：类型照 [StoreValue] 的标签。落盘失败（`commit` 返回 false）就抛，算这一笔没写成。 */
     override fun putKey(rawName: String, key: String, value: StoreValue, at: Long?) {
-        val editor = prefsOf(rawName).edit()
-        when (value) {
-            is StoreValue.S -> editor.putString(key, value.v)
-            is StoreValue.B -> editor.putBoolean(key, value.v)
-            is StoreValue.I -> editor.putInt(key, value.v)
-            is StoreValue.L -> editor.putLong(key, value.v)
-            is StoreValue.F -> editor.putFloat(key, value.v)
-            is StoreValue.SetValue -> editor.putStringSet(key, LinkedHashSet(value.v))
+        val preferences = prefsOf(rawName)
+        AndroidWrittenAtStore.withLock {
+            val editor = preferences.edit()
+            when (value) {
+                is StoreValue.S -> editor.putString(key, value.v)
+                is StoreValue.B -> editor.putBoolean(key, value.v)
+                is StoreValue.I -> editor.putInt(key, value.v)
+                is StoreValue.L -> editor.putLong(key, value.v)
+                is StoreValue.F -> editor.putFloat(key, value.v)
+                is StoreValue.SetValue -> editor.putStringSet(key, LinkedHashSet(value.v))
+            }
+            check(editor.commit()) { "$rawName 的 $key 没写进磁盘" }
+            // `at` 落在旁挂时间戳表；回滚或源端缺 `at` 时移除，避免残留伪造的时间戳。
+            if (at != null) recordWrittenAt(rawName, key, at) else removeWrittenAt(rawName, key)
         }
-        check(editor.commit()) { "$rawName 的 $key 没写进磁盘" }
-        // `at` 不落地（见类 KDoc）：Android 的 prefs 没有旁挂时间戳这一档。
     }
 
-    override fun readFile(suffix: String, relPath: String): String? = files?.read(suffix, relPath)
+    override fun readFile(suffix: String, relPath: String): String? {
+        val result = files?.read(suffix, relPath)
+        if (files != null && rows != null && suffix.isEmpty() && ArchiveRowFamilies.of(relPath) != null) {
+            lastReadRowFiles[relPath] = RowSnapshot(result)
+        }
+        return result
+    }
+
+    override fun supportsRowFamily(relPath: String): Boolean =
+        ArchiveRowFamilies.of(relPath) != null && rows != null
 
     /** 行族走 Room 事务（见 [AppRoomRows.writeRows]），不经文件那一层。 */
     override fun writeRows(relPath: String, add: List<JsonObject>, replace: List<JsonObject>): RowsUndo =
@@ -62,8 +88,38 @@ class AppArchiveImportTarget(
     override fun undoRows(relPath: String, undo: RowsUndo): Boolean =
         rows?.undoRows(relPath, undo) ?: false
 
+    override fun applyRowFile(suffix: String, relPath: String, content: String): Boolean {
+        if (suffix.isNotEmpty() || ArchiveRowFamilies.of(relPath) == null) return false
+        val rowWriter = rows ?: return false
+        val snapshot = lastReadRowFiles.remove(relPath)
+        return if (snapshot != null) {
+            rowWriter.applyRowFile(relPath, content, snapshot.content)
+        } else {
+            rowWriter.applyRowFile(relPath, content)
+        }
+    }
+
+    override fun deleteRowFile(suffix: String, relPath: String): Boolean {
+        if (suffix.isNotEmpty() || ArchiveRowFamilies.of(relPath) == null) return false
+        val rowWriter = rows ?: return false
+        val snapshot = lastReadRowFiles.remove(relPath)
+        return if (snapshot != null) {
+            rowWriter.deleteRowFile(relPath, snapshot.content)
+        } else {
+            rowWriter.deleteRowFile(relPath)
+        }
+    }
+
     override fun putFile(suffix: String, relPath: String, content: String) {
         files?.write(suffix, relPath, content)
+    }
+
+    override fun binaryFileRelPath(relPath: String): String? = files?.binaryFileRelPath(relPath)
+
+    override fun readBinaryFile(suffix: String, relPath: String): ByteArray? = files?.readBinary(suffix, relPath)
+
+    override fun putBinaryFile(suffix: String, relPath: String, bytes: ByteArray) {
+        files?.writeBinary(suffix, relPath, bytes)
     }
 
     /**
@@ -90,10 +146,16 @@ class AppArchiveImportTarget(
      *
      * 红线清单（[ArchiveRedLines]）上的店在共享层就被挡下了，走不到这里。
      */
-    override fun removeKey(rawName: String, key: String): Boolean =
-        runCatching { prefsOf(rawName).edit().remove(key).commit() }.getOrDefault(false)
+    override fun removeKey(rawName: String, key: String): Boolean = runCatching {
+        val preferences = prefsOf(rawName)
+        AndroidWrittenAtStore.withLock {
+            val removed = preferences.edit().remove(key).commit()
+            if (removed) runCatching { removeWrittenAt(rawName, key) }
+            removed
+        }
+    }.getOrDefault(false)
 
-    /** 镜像档：只枚举真文件的那两族（`agent_sessions/` / `schedule/`），Room 三族保守不枚举。 */
+    /** 镜像档：枚举真文件族（`agent_sessions/`、`schedule/`、`profile/`），Room 三族保守不枚举。 */
     override fun listFiles(suffix: String, family: String): List<String> =
         files?.list(suffix, family) ?: emptyList()
 
@@ -111,6 +173,12 @@ class AppArchiveImportTarget(
                 storeBackend = AppArchiveUx.stores(context),
                 files = AndroidArchiveFileWriter(filesRoot = context.filesDir, cacheRoot = context.cacheDir, room = room, roomIndex = true),
                 rows = room,
+                recordWrittenAt = { storeName, key, atMs ->
+                    AndroidWrittenAtStore.record(context, storeName, key, atMs)
+                },
+                removeWrittenAt = { storeName, key ->
+                    AndroidWrittenAtStore.remove(context, storeName, key)
+                },
             )
         }
 
@@ -141,6 +209,15 @@ interface AppArchiveFileWriter {
 
     /** 把一个 `files/` 条目写回端内（先写临时文件再换名）。 */
     fun write(suffix: String, relPath: String, content: String)
+
+    /** 校验二进制相对路径映射；不支持的条目返回 null。 */
+    fun binaryFileRelPath(relPath: String): String? = null
+
+    /** 读取本端二进制条目（如自定义头像）；不存在或越界返回 null。 */
+    fun readBinary(suffix: String, relPath: String): ByteArray? = null
+
+    /** 原子写入本端二进制条目（如自定义头像）。 */
+    fun writeBinary(suffix: String, relPath: String, bytes: ByteArray) {}
 }
 
 /** Room 三张表（`files/courses` / `files/media` / `files/jiaocai` 三条相对路径）的读与事务写。 */
@@ -154,15 +231,63 @@ interface RoomRowWriter {
 
     /** 撤销一次 [writeRows]。 */
     fun undoRows(relPath: String, undo: RowsUndo): Boolean
+
+    /** 按完整行数组快照替换整族（单事务，用于同步删除与回滚）；失败返回 false。 */
+    fun applyRowFile(relPath: String, content: String): Boolean = false
+
+    /** 在已知事务前快照 [expectedBefore] 时按差量应用行族：保留并发新增行与未被同步修改的本地行。 */
+    fun applyRowFile(relPath: String, content: String, expectedBefore: String?): Boolean =
+        applyRowFile(relPath, content)
+
+    /** 清空该行族的可同步行（单事务，保留本地 PDF 等非档案行）；失败返回 false。 */
+    fun deleteRowFile(relPath: String): Boolean = false
+
+    /** 在已知事务前快照 [expectedBefore] 时仅删除该快照中的行，保留并发新增行。 */
+    fun deleteRowFile(relPath: String, expectedBefore: String?): Boolean =
+        deleteRowFile(relPath)
 }
 
-/** Android 的 `files/` 写侧：三条 Room 行数组相对路径走 [room]，两族真文件走文件系统。 */
+/** Android 的 `files/` 写侧：三条 Room 行数组相对路径走 [room]，真文件（含自定义头像）走文件系统。 */
 class AndroidArchiveFileWriter(
     private val filesRoot: File,
     private val cacheRoot: File?,
     private val room: RoomRowWriter,
     private val roomIndex: Boolean = false,
 ) : AppArchiveFileWriter {
+
+    override fun binaryFileRelPath(relPath: String): String? =
+        relPath.takeIf { it == ArchiveBinaryPaths.CUSTOM_AVATAR_REL }
+
+    override fun readBinary(suffix: String, relPath: String): ByteArray? {
+        if (relPath != ArchiveBinaryPaths.CUSTOM_AVATAR_REL) return null
+        val file = customAvatarFile(suffix) ?: return null
+        if (!file.isFile || file.length() <= 0L || file.length() > AppArchiveHost.MAX_CUSTOM_AVATAR_BYTES) return null
+        return runCatching {
+            file.inputStream().use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0L
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    if (total > AppArchiveHost.MAX_CUSTOM_AVATAR_BYTES) return@runCatching null
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray().takeIf { it.isNotEmpty() }
+            }
+        }.getOrNull()
+    }
+
+    override fun writeBinary(suffix: String, relPath: String, bytes: ByteArray) {
+        require(relPath == ArchiveBinaryPaths.CUSTOM_AVATAR_REL) { "不支持的二进制档案路径：$relPath" }
+        require(bytes.isNotEmpty() && bytes.size.toLong() <= AppArchiveHost.MAX_CUSTOM_AVATAR_BYTES) {
+            "自定义头像大小不合法：${bytes.size}"
+        }
+        val target = customAvatarFile(suffix)
+            ?: throw IllegalArgumentException("非法的自定义头像后缀：$suffix")
+        writeBytesAtomically(target, bytes)
+    }
 
     override fun read(suffix: String, relPath: String): String? = when {
         relPath in ROOM_ROW_FAMILIES -> room.read(relPath)
@@ -204,7 +329,7 @@ class AndroidArchiveFileWriter(
     }
 
     /**
-     * 镜像档只能枚举**真文件**的两族：`agent_sessions/` 与课表缓存 `schedule/`。
+     * 镜像档只枚举**真文件**族：`agent_sessions/`、`schedule/` 与自定义头像 `profile/`。
      *
      * Room 三族的「多余条目」等价于删库里的行（还要区分别人的账号），口径没定死前一律不枚举 ⇒ 那三族不删。
      * 子目录一律不返回：少列一条只是少删一条，拿不准就不删。
@@ -216,6 +341,7 @@ class AndroidArchiveFileWriter(
             else (paths + INDEX).distinct().sorted()
         }.orEmpty()
         SCHEDULE_FAMILY -> scheduleDir(suffix)?.let { entriesOf(it, SCHEDULE_PREFIX) } ?: emptyList()
+        PROFILE_FAMILY -> customAvatarFile(suffix)?.takeIf { it.isFile }?.let { listOf(ArchiveBinaryPaths.CUSTOM_AVATAR_REL) } ?: emptyList()
         else -> emptyList()
     }
 
@@ -232,6 +358,10 @@ class AndroidArchiveFileWriter(
             relPath.startsWith(SCHEDULE_PREFIX) -> {
                 val dir = scheduleDir(suffix) ?: return@runCatching false
                 val target = resolveWithin(dir, relPath.removePrefix(SCHEDULE_PREFIX)) ?: return@runCatching false
+                target.delete()
+            }
+            relPath == ArchiveBinaryPaths.CUSTOM_AVATAR_REL -> {
+                val target = customAvatarFile(suffix) ?: return@runCatching false
                 target.delete()
             }
             else -> false
@@ -255,6 +385,11 @@ class AndroidArchiveFileWriter(
         return cacheRoot?.let { resolveWithin(it, "data_cache$suffix") }
     }
 
+    private fun customAvatarFile(suffix: String): File? {
+        if (!ArchivePaths.isSafeSuffix(suffix)) return null
+        return resolveWithin(filesRoot, "avatar_custom$suffix.jpg")
+    }
+
     /** 校验目标文件经 canonicalFile 归一化后仍严格位于 [root] 目录之内，防止路径穿越与符号链接逃逸。 */
     private fun resolveWithin(root: File, relative: String): File? {
         if (!ArchivePaths.isSafeRelativePath(relative)) return null
@@ -268,10 +403,14 @@ class AndroidArchiveFileWriter(
 
     /** 先写 `<name>.tmp` 再原子换名：任一步失败都不留下半个文件。 */
     private fun writeAtomically(target: File, content: String) {
+        writeBytesAtomically(target, content.toByteArray(Charsets.UTF_8))
+    }
+
+    private fun writeBytesAtomically(target: File, bytes: ByteArray) {
         target.parentFile?.mkdirs()
         val tmp = File(target.parentFile, target.name + ".tmp")
         try {
-            tmp.writeText(content)
+            tmp.writeBytes(bytes)
             Files.move(
                 tmp.toPath(),
                 target.toPath(),
@@ -297,6 +436,7 @@ class AndroidArchiveFileWriter(
         /** 镜像档枚举用的族名（= 相对路径里的第一段）。 */
         const val AGENT_SESSIONS_FAMILY = "agent_sessions"
         const val SCHEDULE_FAMILY = "schedule"
+        const val PROFILE_FAMILY = "profile"
     }
 }
 
@@ -396,6 +536,191 @@ class AppRoomRows(
             }
             true
         }.getOrDefault(false)
+    }
+
+    /** 按完整行数组快照替换整族（单事务，保留命中业务键的本机主键并跳过本地 PDF 书架项）。 */
+    override fun applyRowFile(relPath: String, content: String): Boolean =
+        applyRowFileInternal(relPath, content, expectedBefore = null, hasExpected = false)
+
+    override fun applyRowFile(relPath: String, content: String, expectedBefore: String?): Boolean =
+        applyRowFileInternal(relPath, content, expectedBefore = expectedBefore, hasExpected = true)
+
+    override fun deleteRowFile(relPath: String): Boolean = applyRowFile(relPath, "[]")
+
+    override fun deleteRowFile(relPath: String, expectedBefore: String?): Boolean =
+        applyRowFile(relPath, "[]", expectedBefore)
+
+    private fun parseRowObjects(content: String): List<JsonObject>? = runCatching {
+        val array = AppJson.parseToJsonElement(content) as? JsonArray ?: return null
+        array.mapNotNull { it as? JsonObject }
+    }.getOrNull()
+
+    private fun applyRowFileInternal(
+        relPath: String,
+        content: String,
+        expectedBefore: String?,
+        hasExpected: Boolean,
+    ): Boolean {
+        val family = ArchiveRowFamilies.of(relPath) ?: return false
+        val incomingObjects = parseRowObjects(content) ?: return false
+        val expectedObjects = if (!hasExpected) {
+            null
+        } else if (expectedBefore == null) {
+            emptyList()
+        } else {
+            parseRowObjects(expectedBefore) ?: return false
+        }
+        return runCatching {
+            runBlocking {
+                db.withTransaction {
+                    when (family) {
+                        ArchiveRowFamilies.Family.CUSTOM_COURSES ->
+                            applyCustomCourses(family, incomingObjects, expectedObjects)
+                        ArchiveRowFamilies.Family.DOWNLOAD_TASKS ->
+                            applyDownloadTasks(family, incomingObjects, expectedObjects)
+                        ArchiveRowFamilies.Family.JIAOCAI_SHELF ->
+                            applyJiaocaiShelf(incomingObjects, expectedObjects)
+                    }
+                }
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun <T> mapByBusinessKey(
+        family: ArchiveRowFamilies.Family,
+        objects: List<JsonObject>,
+        filterIncoming: (JsonObject) -> Boolean,
+        parseIncoming: (JsonObject) -> T,
+    ): LinkedHashMap<String, T> = linkedMapOf<String, T>().also { map ->
+        for (obj in objects) {
+            if (!filterIncoming(obj)) continue
+            val key = ArchiveRowFamilies.businessKey(family, obj) ?: continue
+            map[key] = parseIncoming(obj)
+        }
+    }
+
+    private suspend fun <T> syncByBusinessKey(
+        family: ArchiveRowFamilies.Family,
+        incomingObjects: List<JsonObject>,
+        expectedObjects: List<JsonObject>?,
+        filterIncoming: (JsonObject) -> Boolean = { true },
+        parseIncoming: (JsonObject) -> T,
+        loadLocal: suspend (Collection<T>) -> List<T>,
+        jsonOf: (T) -> JsonObject,
+        idOf: (T) -> Long,
+        withId: (T, Long) -> T,
+        insert: suspend (T) -> Unit,
+        deleteById: suspend (Long) -> Unit,
+    ) {
+        val expectedByKey = expectedObjects?.let { mapByBusinessKey(family, it, filterIncoming, parseIncoming) }
+        val incomingByKey = mapByBusinessKey(family, incomingObjects, filterIncoming, parseIncoming)
+        val localByKey = linkedMapOf<String, T>()
+        val extraLocalByKey = mutableListOf<Pair<String, Long>>()
+        for (row in loadLocal(incomingByKey.values + expectedByKey?.values.orEmpty())) {
+            val key = ArchiveRowFamilies.businessKey(family, jsonOf(row)) ?: continue
+            if (key !in localByKey) localByKey[key] = row else extraLocalByKey += key to idOf(row)
+        }
+        val unchangedKeys = mutableSetOf<String>()
+        for ((key, incoming) in incomingByKey) {
+            val expected = expectedByKey?.get(key)
+            if (expected != null && withId(incoming, 0) == withId(expected, 0)) {
+                // 同步未修改此行：保留事务前快照之后发生的本地并发修改或删除。
+                unchangedKeys += key
+                continue
+            }
+            val mine = localByKey[key]
+            if (mine != null) {
+                val candidate = withId(incoming, idOf(mine))
+                if (candidate != mine) insert(candidate)
+            } else {
+                insert(withId(incoming, 0))
+            }
+        }
+        for ((key, id) in extraLocalByKey) {
+            if (expectedByKey == null || (key in expectedByKey && key !in unchangedKeys)) {
+                deleteById(id)
+            }
+        }
+        for ((key, row) in localByKey) {
+            // 有事务前快照时仅删除原本存在且不在新快照中的行，避免误删并发新增行。
+            if (key !in incomingByKey && (expectedByKey == null || key in expectedByKey)) {
+                deleteById(idOf(row))
+            }
+        }
+    }
+
+    private suspend fun applyCustomCourses(
+        family: ArchiveRowFamilies.Family,
+        incomingObjects: List<JsonObject>,
+        expectedObjects: List<JsonObject>?,
+    ) {
+        val dao = db.customCourseDao()
+        syncByBusinessKey(
+            family = family,
+            incomingObjects = incomingObjects,
+            expectedObjects = expectedObjects,
+            filterIncoming = { obj -> family.requiredColumns.all { obj[it] != null } },
+            parseIncoming = RoomArchiveFamilies::customCourseOf,
+            loadLocal = { rowsToCover ->
+                RoomArchiveFamilies.readCustomCourses(dao, (accountIdsOf() + rowsToCover.map { it.accountId }).distinct())
+            },
+            jsonOf = { it.toArchiveJson() },
+            idOf = { it.id },
+            withId = { row, id -> row.copy(id = id) },
+            insert = { dao.insert(it) },
+            deleteById = { dao.deleteById(it) },
+        )
+    }
+
+    private suspend fun applyDownloadTasks(
+        family: ArchiveRowFamilies.Family,
+        incomingObjects: List<JsonObject>,
+        expectedObjects: List<JsonObject>?,
+    ) {
+        val dao = db.downloadTaskDao()
+        syncByBusinessKey(
+            family = family,
+            incomingObjects = incomingObjects,
+            expectedObjects = expectedObjects,
+            parseIncoming = RoomArchiveFamilies::downloadTaskOf,
+            loadLocal = { RoomArchiveFamilies.readDownloadTasks(dao) },
+            jsonOf = { it.toArchiveJson() },
+            idOf = { it.id },
+            withId = { row, id -> row.copy(id = id) },
+            insert = { dao.insert(it) },
+            deleteById = { dao.deleteById(it) },
+        )
+    }
+
+    private fun parseJiaocaiShelfBySsno(objects: List<JsonObject>): LinkedHashMap<String, Jiaocai1ShelfEntity> =
+        linkedMapOf<String, Jiaocai1ShelfEntity>().also { out ->
+            for (obj in objects) {
+                val row = RoomArchiveFamilies.jiaocaiShelfOf(obj)
+                if (row.ssno.isBlank() || isLocalPdfSsno(row.ssno)) continue
+                out[row.ssno] = row
+            }
+        }
+
+    private suspend fun applyJiaocaiShelf(
+        incomingObjects: List<JsonObject>,
+        expectedObjects: List<JsonObject>?,
+    ) {
+        val dao = db.jiaocai1ShelfDao()
+        val expectedBySsno = expectedObjects?.let { parseJiaocaiShelfBySsno(it) }
+        val incomingBySsno = parseJiaocaiShelfBySsno(incomingObjects)
+        val local = RoomArchiveFamilies.readJiaocaiShelf(dao)
+        val localBySsno = local.associateBy { it.ssno }
+        for ((ssno, incoming) in incomingBySsno) {
+            val expected = expectedBySsno?.get(ssno)
+            if (expected != null && incoming == expected) continue
+            if (localBySsno[ssno] != incoming) dao.upsert(incoming)
+        }
+        for (row in local) {
+            if (row.ssno !in incomingBySsno && (expectedBySsno == null || row.ssno in expectedBySsno)) {
+                dao.delete(row.ssno)
+            }
+        }
     }
 }
 

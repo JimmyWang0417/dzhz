@@ -55,7 +55,7 @@ class VenueLogin internal constructor(
     cachedRsaKey = cachedRsaKey,
     requireHttpsCredentials = requireHttpsCredentials,
 ) {
-    // Preserve the original JVM site transport, including its local HTTP fixture and legacy landing.
+    // 保留原有 JVM 站点传输行为，包括本地 HTTP 测试桩与旧版落地页。
     constructor(session: CasClient? = null, visitorId: String? = null, cachedRsaKey: String? = null) :
         this(session, visitorId, cachedRsaKey, requireHttpsCredentials = false)
 

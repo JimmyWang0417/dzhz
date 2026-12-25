@@ -243,6 +243,17 @@ private fun <T> CouiMenuContent(
     }
 }
 
+/**
+ * 手指按在别处、滑到菜单上选：长按一条弹出菜单时手指还在那一条上，事件不会送到菜单这边，
+ * 由那一条把窗口坐标转过来（见 `PreviewMenu`）。只认一级菜单。
+ */
+internal class CouiMenuSlide {
+    var onMove: ((Offset) -> Unit)? = null
+    var onRelease: ((cancelled: Boolean) -> Unit)? = null
+}
+
+internal val LocalCouiMenuSlide = androidx.compose.runtime.compositionLocalOf<CouiMenuSlide?> { null }
+
 internal class CouiMenuSelection(private val scope: CoroutineScope) {
     val pressedIndex = mutableStateOf<Int?>(null)
     val pressedIndicatorIndex = mutableStateOf<Int?>(null)
@@ -310,6 +321,31 @@ internal fun <T> CouiMenuList(
     panel?.itemTops = itemTopsPx
     panel?.headerHeight = headerHeightPx
     panel?.itemHeight = itemHeightPx
+    val slide = LocalCouiMenuSlide.current?.takeIf { panel == null }
+    val slideContent = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    if (slide != null) {
+        SideEffect {
+            slide.onMove = onMove@{ position ->
+                val local = slideContent[0]?.takeIf { it.isAttached }?.windowToLocal(position) ?: return@onMove
+                val inside = local.x >= 0f && local.x < slideContent[0]!!.size.width
+                val index = itemTopsPx.indexOfFirst { local.y - headerHeightPx >= it && local.y - headerHeightPx < it + itemHeightPx }
+                    .takeIf { expanded && inside && it >= 0 && items[it].enabled }
+                if (index == pressedIndex) return@onMove
+                if (index != null) {
+                    if (pressedIndex == null) selection.restartIndicator()
+                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    pressedIndicatorIndex = index
+                }
+                pressedIndex = index
+            }
+            slide.onRelease = { cancelled ->
+                val index = pressedIndex
+                pressedIndex = null
+                if (!cancelled && expanded && index != null) items.getOrNull(index)?.let(currentOnItemClick)
+            }
+        }
+        androidx.compose.runtime.DisposableEffect(slide) { onDispose { slide.onMove = null; slide.onRelease = null } }
+    }
     Column(
         modifier = modifier.then(if (expanded && panel == null) {
             Modifier.pointerInput(expanded, items, itemHeightPx, dividerHeightPx, itemTopsPx, headerHeightPx, contentPaddingPx, hapticFeedback, touchExploring) {
@@ -415,7 +451,7 @@ internal fun <T> CouiMenuList(
         })
             // 留白须在 DOWN 命中范围内; 内容坐标仍以留白内侧为原点, 并随列表滚动。
             .padding(vertical = CouiMenuContentVerticalPadding)
-            .onGloballyPositioned { panel?.contentCoordinates = it },
+            .onGloballyPositioned { panel?.contentCoordinates = it; slideContent[0] = it },
     ) {
         if (!headerText.isNullOrEmpty()) {
             CouiMenuHeader(

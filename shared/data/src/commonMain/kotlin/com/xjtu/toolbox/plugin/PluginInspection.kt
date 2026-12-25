@@ -13,7 +13,7 @@ class InspectedPackage internal constructor(
     val files: Map<String, PluginFileEntry>,
 )
 
-/** Delivers a chunk at a time. Buffers are only valid for the duration of the callback. */
+/** 按块回调数据；缓冲区仅在当次回调期间有效。 */
 fun interface PluginEntryReader {
     fun read(name: String, consume: (ByteArray, Int) -> Unit)
 }
@@ -54,7 +54,7 @@ fun inspectPluginPackage(names: List<String>, supportedApi: Int, reader: PluginE
     return InspectedPackage(manifest, manifest.toRuntimeManifest(), casSha256(key).toHex(), manifest.files.associateBy { it.path })
 }
 
-/** Repeat on extraction. The caller discards the temporary output on any failure. */
+/** 解压时再次核对校验；任一失败都由调用方丢弃临时输出。 */
 fun verifyPluginEntry(reader: PluginEntryReader, file: PluginFileEntry, write: ((ByteArray, Int) -> Unit)? = null) {
     require(isSafePluginPath(file.path) && file.size in 0..MAX_PACKAGE_BYTES)
     var size = 0L

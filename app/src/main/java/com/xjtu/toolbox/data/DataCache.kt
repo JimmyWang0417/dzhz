@@ -128,7 +128,7 @@ class DataCache(
             val age = System.currentTimeMillis() - file.lastModified()
             if (age > ttlMs) {
                 Log.d(TAG, "get($key): expired (age=${age / 1000}s > ttl=${ttlMs / 1000}s)")
-                file.delete()
+                // 不删：断网时的兜底（[getStale]）还要读它，下次取到新的自然盖掉
                 return null
             }
             return try {

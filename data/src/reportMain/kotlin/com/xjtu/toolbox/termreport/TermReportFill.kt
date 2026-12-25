@@ -100,11 +100,11 @@ class TermDataFill(private val env: ReportFillEnv, private val term: KnownTerm) 
             }
             GRADES -> {
                 val terms = env.gradesForReport() ?: return@withContext notLoggedIn()
-                if (terms.isEmpty()) return@withContext FillState.SKIPPED to "教务没有返回成绩"
+                if (terms.isEmpty()) return@withContext FillState.EMPTY to "教务还没有成绩"
                 if (accountChanged()) return@withContext switchedAccount()
                 StoreJwappScoreCache(cache).write(terms)
                 val n = terms.firstOrNull { it.termCode == term.code }?.scoreList?.size ?: 0
-                if (n > 0) FillState.DONE to "这学期 $n 门" else FillState.SKIPPED to "这学期成绩还没出"
+                if (n > 0) FillState.DONE to "这学期 $n 门" else FillState.EMPTY to "这学期成绩还没出"
             }
             CARD -> {
                 val source = env.campusCardForReport() ?: return@withContext notLoggedIn()
@@ -151,7 +151,7 @@ class TermDataFill(private val env: ReportFillEnv, private val term: KnownTerm) 
             return if (failed) {
                 FillState.FAILED to "体测成绩拉取失败，稍后重试"
             } else {
-                FillState.SKIPPED to "这学年暂未查到体测成绩"
+                FillState.EMPTY to "这学年暂未查到体测成绩"
             }
         }
         if (accountChanged()) return switchedAccount()
@@ -168,7 +168,7 @@ class TermDataFill(private val env: ReportFillEnv, private val term: KnownTerm) 
     private fun notLoggedIn() = FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
 
     /**
-     * 跑一项，结果一定落到 DONE / SKIPPED / FAILED 之一：超时、网络错、接口改版都不往外抛，
+     * 跑一项，结果一定落到 WAITING、RUNNING 以外的一种：超时、网络错、接口改版都不往外抛，
      * 只有整体被取消（用户点了跳过、离开页面）才抛 [CancellationException]。
      */
     suspend fun runStep(step: FillStep): FillStep = try {
@@ -248,6 +248,7 @@ class YearDataFill(private val env: ReportFillEnv, private val year: Int, privat
                 if (env.scheduleForReport() == null) return@withContext FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
                 var terms = 0
                 var schedules = 0
+                var failed = false
                 val knownCodes = env.reportTerms(history = true).map { it.code }.toSet()
                 for (code in yearTermCodes()) {
                     if (accountChanged()) return@withContext FillState.SKIPPED to "账号已切换，本轮跳过"
@@ -258,11 +259,12 @@ class YearDataFill(private val env: ReportFillEnv, private val year: Int, privat
                     if (ScheduleCache.readCourses(cache, code, rememberCourseNames = false) == null) {
                         runCatching {
                             env.fillReportSchedule(cache, code) { !accountChanged() }
-                        }.onFailure { if (it is CancellationException) throw it }
+                        }.onFailure { if (it is CancellationException) throw it else failed = true }
                         if (ScheduleCache.readCourses(cache, code, rememberCourseNames = false) != null) schedules++
                     }
                 }
                 if (accountChanged()) return@withContext FillState.SKIPPED to "账号已切换，本轮跳过"
+                if (failed) return@withContext FillState.FAILED to "有学期的课表没取到，先用本机已有的"
                 FillState.DONE to listOfNotNull(terms.takeIf { it > 0 }?.let { "$it 个学期" }, schedules.takeIf { it > 0 }?.let { "$it 份课表" })
                     .joinToString("、").ifBlank { "都齐了" }
             }
@@ -287,7 +289,7 @@ class YearDataFill(private val env: ReportFillEnv, private val year: Int, privat
             }
             TermDataFill.GRADES -> {
                 val terms = env.gradesForReport() ?: return@withContext FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
-                if (terms.isEmpty()) return@withContext FillState.SKIPPED to "教务没有返回成绩"
+                if (terms.isEmpty()) return@withContext FillState.EMPTY to "教务还没有成绩"
                 if (accountChanged()) return@withContext FillState.SKIPPED to "账号已切换，本轮跳过"
                 StoreJwappScoreCache(cache).write(terms)
                 val n = terms.filter { it.termCode.startsWith("${year - 1}-$year-") }.sumOf { it.scoreList.size }
@@ -300,6 +302,10 @@ class YearDataFill(private val env: ReportFillEnv, private val year: Int, privat
     companion object {
         const val PROFILE = "profile"
         const val TERMS = "terms"
+
+        /** 有该拉的没拉到（断网、登不上、点了跳过），生成的可能缺一大块。个人档案只是辅助推算，不算在内。 */
+        fun incomplete(steps: List<FillStep>): Boolean =
+            steps.any { it.key != PROFILE && !it.state.answered }
     }
 
     suspend fun runStep(step: FillStep): FillStep = try {

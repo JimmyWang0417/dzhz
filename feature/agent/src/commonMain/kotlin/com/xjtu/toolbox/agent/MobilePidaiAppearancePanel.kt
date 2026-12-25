@@ -238,7 +238,7 @@ private fun PersonaRow(characterId: String) {
         onDismissRequest = { editing = false },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            top.yukonga.miuix.kmp.basic.TextField(
+            com.xjtu.toolbox.ui.components.TextField(
                 value = draft,
                 onValueChange = { if (it.length <= 500) draft = it },
                 label = "留空则按默认语气",

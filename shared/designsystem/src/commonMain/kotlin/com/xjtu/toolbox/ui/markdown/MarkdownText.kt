@@ -10,6 +10,8 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -45,6 +47,12 @@ import com.hrm.latex.renderer.Latex
 import com.hrm.latex.renderer.measure.rememberLatexMeasurer
 import com.hrm.latex.renderer.model.LatexConfig
 import com.hrm.latex.renderer.model.LatexTheme
+import com.xjtu.toolbox.ui.effect.BlurRevealState
+import com.xjtu.toolbox.ui.effect.blurReveal
+import com.xjtu.toolbox.ui.effect.head
+import com.xjtu.toolbox.ui.effect.rememberLine
+import com.xjtu.toolbox.ui.effect.rememberRevealQueue
+import com.xjtu.toolbox.ui.effect.revealBlock
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -70,6 +78,8 @@ fun MarkdownText(
     typesetMath: Boolean = true,
     /** 正文字号；标题不会比它小。思考块传小一号的，和流式阶段的纯文本一致。 */
     bodyStyle: TextStyle = MiuixTheme.textStyles.body1,
+    /** 还在生成：新到的几个字先糊后清，已经在的不动。代码块、公式和表格不加。 */
+    reveal: Boolean = false,
 ) {
     val blocks = remember(text, typesetMath) { parseBlocks(text, parseMath = typesetMath) }
     // 小字正文里标题不放大，只加粗
@@ -98,41 +108,48 @@ fun MarkdownText(
         letterSpacing = 0.01.em,
     )
     val accent = MiuixTheme.colorScheme.primary
+    // 第一次显示时已经有不少字的（滚出屏幕又滚回来、打开历史），那些直接清楚；之后新长出来的块才从头显
+    // 从没生成过的（历史、社区的帖子）不排队
+    val live = remember { booleanArrayOf(false) }.also { if (reveal) it[0] = true }[0]
+    val queue = if (live) rememberRevealQueue(reveal, settledBlocks = remember { if (text.length <= RevealFromStart) 0 else blocks.size }) else null
     Column(modifier) {
         blocks.forEachIndexed { index, block ->
             // 块前留白按类型给：标题前空得多、同一列表里的项挨得紧（spacedBy 一刀切 4dp 时标题贴着上一段）
             if (index > 0) Spacer(Modifier.height(if (compact) 4.dp else blockGap(blocks[index - 1], block)))
+            // 文字逐个字放；其余的块等前面的字放完，整块淡入
+            val line = if (queue != null && block.revealsByGlyph) key(index) { queue.rememberLine(index) } else null
+            val whole = if (queue != null && line == null) key(index) { Modifier.revealBlock(queue, index) } else Modifier
             when (block) {
                 is MdBlock.Heading -> MdHeading(
-                    block.level, compact, body, color, accent,
+                    block.level, compact, body, color, accent, if (line == null) Modifier else Modifier.graphicsLayer { alpha = line.head },
                 ) { style, headingColor ->
                     MdText(
-                        mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath),
+                        mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath), reveal = line,
                         color = headingColor, style = style, fontWeight = if (compact) FontWeight.Bold else FontWeight.Medium,
                         textAlign = if (!compact && block.level == 1) TextAlign.Center else null,
                         modifier = if (!compact && block.level == 1) Modifier.fillMaxWidth() else Modifier,
                     )
                 }
-                is MdBlock.Bullet -> ListRow(block.indent, "•", body, accent) {
-                    MdText(mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath), color = color,
+                is MdBlock.Bullet -> ListRow(block.indent, "•", body, accent, line) {
+                    MdText(mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath), reveal = line, color = color,
                         style = body, modifier = Modifier.weight(1f))
                 }
-                is MdBlock.Task -> ListRow(block.indent, if (block.checked) "☑" else "☐", body, accent) {
+                is MdBlock.Task -> ListRow(block.indent, if (block.checked) "☑" else "☐", body, accent, line) {
                     MdText(
-                        mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath),
+                        mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath), reveal = line,
                         color = if (block.checked) MiuixTheme.colorScheme.onSurfaceVariantSummary else color,
                         style = body,
                         textDecoration = if (block.checked) TextDecoration.LineThrough else null,
                         modifier = Modifier.weight(1f)
                     )
                 }
-                is MdBlock.Numbered -> ListRow(block.indent, "${block.num}.", body, accent) {
-                    MdText(mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath), color = color,
+                is MdBlock.Numbered -> ListRow(block.indent, "${block.num}.", body, accent, line) {
+                    MdText(mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath), reveal = line, color = color,
                         style = body, modifier = Modifier.weight(1f))
                 }
                 // 引用：大圆角浅底色块，左侧一根圆头的主题色短条，不描边
                 is MdBlock.Quote -> Row(
-                    Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+                    (if (line == null) Modifier else Modifier.graphicsLayer { alpha = line.head }).fillMaxWidth().height(IntrinsicSize.Min)
                         .clip(RoundedCornerShape(16.dp))
                         .background(accent.copy(alpha = 0.06f))
                         .padding(start = 10.dp, top = 10.dp, end = 14.dp, bottom = 10.dp),
@@ -140,11 +157,11 @@ fun MarkdownText(
                     Box(Modifier.padding(vertical = 4.dp).width(4.dp).fillMaxHeight()
                         .background(accent.copy(alpha = 0.45f), RoundedCornerShape(2.dp)))
                     Spacer(Modifier.width(10.dp))
-                    MdText(mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath), color = quoteColor,
+                    MdText(mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath), reveal = line, color = quoteColor,
                         style = if (compact) MiuixTheme.textStyles.body2
                         else MiuixTheme.textStyles.body2.let { it.copy(lineHeight = it.fontSize * BODY_LINE_HEIGHT) })
                 }
-                is MdBlock.Code -> Column {
+                is MdBlock.Code -> Column(whole) {
                     val scroll = rememberScrollState()
                     Box(
                         Modifier.fillMaxWidth()
@@ -158,11 +175,11 @@ fun MarkdownText(
                     HorizontalScrollHint(scroll, color)
                 }
                 MdBlock.Rule -> HorizontalDivider(
-                    Modifier.padding(vertical = 4.dp),
+                    whole.padding(vertical = 4.dp),
                     color = quoteColor.copy(alpha = 0.25f)
                 )
                 is MdBlock.Table -> Column(
-                    Modifier.fillMaxWidth()
+                    whole.fillMaxWidth()
                         .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.04f), RoundedCornerShape(8.dp))
                         .padding(vertical = 4.dp)
                 ) {
@@ -185,25 +202,32 @@ fun MarkdownText(
                         }
                     }
                 }
-                is MdBlock.Para -> MdText(mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath), color = color,
+                is MdBlock.Para -> MdText(mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath), reveal = line, color = color,
                     style = body)
-                is MdBlock.Math -> MathBlock(block, color, codeBg, mathLive)
-                is MdBlock.Image -> MdImage(block.alt, block.url, images, linkColor, onClick = { linkHandler(block.url) })
+                is MdBlock.Math -> Box(whole) { MathBlock(block, color, codeBg, mathLive) }
+                is MdBlock.Image -> Box(whole) { MdImage(block.alt, block.url, images, linkColor, onClick = { linkHandler(block.url) }) }
             }
         }
     }
 }
 
+/** 里面是一行行文字，能逐个字放。 */
+private val MdBlock.revealsByGlyph: Boolean
+    get() = this is MdBlock.Heading || this is MdBlock.Bullet || this is MdBlock.Task || this is MdBlock.Numbered || this is MdBlock.Quote || this is MdBlock.Para
+
 @Composable
-private fun ListRow(indent: Int, marker: String, style: TextStyle, markerColor: Color, content: @Composable RowScope.() -> Unit) {
+private fun ListRow(indent: Int, marker: String, style: TextStyle, markerColor: Color, reveal: BlurRevealState?, content: @Composable RowScope.() -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = (indent.coerceIn(0, 4) * 16).dp)) {
-        Text("$marker ", style = style, color = markerColor)
+        Text("$marker ", style = style, color = markerColor, modifier = if (reveal == null) Modifier else Modifier.graphicsLayer { alpha = reveal.head })
         content()
     }
 }
 
 /** 正文行高倍数：中文正文行距常取字号的 0.5～1 倍（行高 1.5～2.0），手机上对话取偏紧的 1.6，一屏多放几行。 */
 private const val BODY_LINE_HEIGHT = 1.6f
+
+/** 第一次显示时不超过这么多字的算刚开始生成，从头由糊变清。 */
+private const val RevealFromStart = 24
 
 /**
  * 块前留白：标题前空得多（层级越高越多），同一列表的相邻项挨得紧，其余段落之间 8dp（约半行）。
@@ -230,13 +254,14 @@ private fun MdHeading(
     body: TextStyle,
     color: Color,
     accent: Color,
+    modifier: Modifier,
     text: @Composable (TextStyle, Color) -> Unit,
 ) {
     if (compact) { text(body, color); return }
     val size = body.fontSize
     fun style(scale: Float) = body.copy(fontSize = size * scale, lineHeight = size * scale * 1.35f, letterSpacing = (-0.01).em)
     when (level) {
-        1 -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        1 -> Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             text(style(1.45f), color)
             Spacer(Modifier.height(8.dp))
             Box(Modifier.width(48.dp).height(2.dp).background(
@@ -245,7 +270,7 @@ private fun MdHeading(
             ))
         }
         2 -> text(style(1.3f), color)
-        3, 4, 5 -> Row(verticalAlignment = Alignment.CenterVertically) {
+        3, 4, 5 -> Row(modifier, verticalAlignment = Alignment.CenterVertically) {
             when (level) {
                 3 -> Box(Modifier.width(10.dp).height(2.dp).background(accent.copy(alpha = 0.48f), RoundedCornerShape(1.dp)))
                 4 -> Box(Modifier.size(8.dp).background(accent, androidx.compose.foundation.shape.CircleShape))
@@ -548,6 +573,8 @@ private fun mathConfig(color: Color, fontSize: TextUnit) = LatexConfig(
 private fun MdText(
     live: Boolean,
     text: AnnotatedString,
+    /** 新字由糊变清；表格传 null。 */
+    reveal: BlurRevealState? = null,
     color: Color,
     style: TextStyle,
     modifier: Modifier = Modifier,
@@ -558,7 +585,8 @@ private fun MdText(
     val texes = remember(text) { inlineTexOf(text) }
     if (texes.isEmpty()) {
         Text(text, color = color, style = style, fontWeight = fontWeight,
-            textDecoration = textDecoration, textAlign = textAlign, modifier = modifier)
+            textDecoration = textDecoration, textAlign = textAlign, onTextLayout = { reveal?.onTextLayout(it) },
+            modifier = if (reveal == null) modifier else modifier.blurReveal(reveal))
         return
     }
     val config = remember(color, style.fontSize) { mathConfig(color, style.fontSize) }
@@ -571,10 +599,12 @@ private fun MdText(
                 ?.let { TEX_ID_PREFIX + tex to it }
         }.toMap()
     }
+    // 带行内公式的整段一起出现：公式不是字，没法逐个放
+    if (reveal != null) SideEffect { reveal.measured(1) }
     // 缺 content 的公式显示 alternateText（源码）
     BasicText(
         text,
-        modifier = modifier,
+        modifier = if (reveal == null) modifier else modifier.graphicsLayer { alpha = reveal.head },
         style = style.merge(color = color, fontWeight = fontWeight, textDecoration = textDecoration, textAlign = textAlign ?: TextAlign.Unspecified),
         inlineContent = content,
     )

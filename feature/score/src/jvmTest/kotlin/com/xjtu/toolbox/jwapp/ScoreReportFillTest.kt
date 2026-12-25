@@ -57,4 +57,10 @@ class ScoreReportFillTest {
     }
 
     private companion object { const val TERM = "2025-2026-1" }
+
+    @Test
+    fun `二级制的不通过、不合格补上来仍是没过`() {
+        fun passed(score: String) = ScoreReportFill.fill(row("1", "军训"), ReportedGrade(courseName = "军训", coursePoint = 2.0, score = score, gpa = null, term = TERM)).passFlag
+        assertEquals(listOf(false, false, true, true), listOf("不通过", "不合格", "通过", "合格").map(::passed))
+    }
 }

@@ -9,6 +9,8 @@ import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.requireArr
 import io.ktor.client.HttpClient
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 
 /** 「我的课表」那一族的只读取数：调停补课 / 考试 / 教材 / 已合并的课表。 */
@@ -45,7 +47,8 @@ class CampusJwxtScheduleApi(
         )
         val courses: List<CourseItem> = AppJson.decodeFromJsonElement(data.requireArr("courses"))
         val changes: List<ScheduleChangeEvent> = AppJson.decodeFromJsonElement(data.requireArr("changes"))
-        return SourceSchedule(courses = courses, changes = changes)
+        val changesMissing = (data["changesMissing"] as? JsonPrimitive)?.booleanOrNull == true
+        return SourceSchedule(courses = courses, changes = changes, changesMissing = changesMissing)
     }
 
     /** 三发取数共用的那一发：`?term=` 空白就整个不发（= 省略），行数组的键名各自不同。 */

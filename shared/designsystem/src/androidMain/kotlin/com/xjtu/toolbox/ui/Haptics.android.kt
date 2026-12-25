@@ -22,6 +22,18 @@ import androidx.compose.ui.platform.LocalView
  * 探测到的基本振动 → `View.performHapticFeedback` → Compose 自己的 `LocalHapticFeedback`。
  * 不同厂商支持的基本振动不一样，第一层的探测结果只和硬件有关、不会中途变化，缓存在进程里。
  */
+/** 见 [rememberHapticsAllowed]；不在 Compose 里的（网页的接口）直接用它。 */
+fun hapticsAllowed(context: Context): Boolean = shouldPlayHaptic(
+    prefsEnabled = HapticsPrefs.isEnabled(),
+    ringerMode = (context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.ringerMode,
+)
+
+@Composable
+internal actual fun rememberHapticsAllowed(): () -> Boolean {
+    val context = LocalContext.current
+    return remember(context) { { hapticsAllowed(context) } }
+}
+
 @Composable
 actual fun rememberHaptics(): HapticsController {
     val context = LocalContext.current
@@ -40,14 +52,6 @@ private class AndroidHapticsController(
         (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
     }
 
-    private fun enabled(): Boolean {
-        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        return shouldPlayHaptic(
-            prefsEnabled = HapticsPrefs.isEnabled(),
-            ringerMode = audioManager?.ringerMode,
-        )
-    }
-
     override fun play(feel: HapticFeel) {
         // 调用方大多在 Compose 回调 / 主线程里，但课表这类"加载完成"的成功触感是从
         // IO 协程里触发的（见 ScheduleScreen.kt 的 paintCourses）。playViewFallback 里的
@@ -60,7 +64,7 @@ private class AndroidHapticsController(
     }
 
     private fun playOnMainThread(feel: HapticFeel) {
-        if (!enabled()) return
+        if (!hapticsAllowed(context)) return
         val v = vibrator
         if (v != null && PrimitiveSupport.isSupported(v)) {
             if (playPrimitive(v, feel)) return

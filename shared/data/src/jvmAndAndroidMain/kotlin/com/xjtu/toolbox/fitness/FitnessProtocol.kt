@@ -8,7 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-/** JVM transport for the campus fitness protocol shared with Harmony. */
+/** 共享校园体育与体测协议的 JVM 传输实现。 */
 object FitnessProtocol {
     const val TARGET_HOST = FitnessWire.TARGET_HOST
     const val ORIGIN = FitnessWire.ORIGIN

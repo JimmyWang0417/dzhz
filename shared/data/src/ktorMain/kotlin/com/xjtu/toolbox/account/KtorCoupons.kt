@@ -1,12 +1,16 @@
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.auth.activateCoupon
+import com.xjtu.toolbox.auth.readCoupon
+import com.xjtu.toolbox.auth.readCouponImage
+
 import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.CampusSession
 import com.xjtu.toolbox.coupon.CouponApiCore
 import com.xjtu.toolbox.coupon.CouponSource
 import kotlinx.coroutines.CancellationException
 
-/** Bind coupon operations to the committed account. Background consumers can only read. */
+/** 将餐券操作绑定到已提交账号；后台调用方仅允许只读。 */
 internal fun KtorAccounts.coupons(epoch: Long, interactive: Boolean): CouponSource {
     suspend fun <T> withCouponAccount(call: suspend (CampusSession) -> T): T {
         try {

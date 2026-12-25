@@ -116,7 +116,7 @@ object BulletinRules {
 
     fun parsePayload(json: String): List<Bulletin> = parseFeedOrNull(json).orEmpty()
 
-    /** A withdrawal can omit every display field. Invalid rows must not clear the last good feed. */
+    /** 撤回通知可能省略全部展示字段；非法行绝不能清空上一份可用公告。 */
     fun withdrawnId(row: JsonElement): String? {
         val obj = row as? JsonObject ?: return null
         if ((obj["active"] as? JsonPrimitive)?.booleanOrNull != false) return null
@@ -130,18 +130,21 @@ object BulletinRules {
             root.isObject -> root.jsonObject["bulletins"]?.takeIf { it.isArray }?.jsonArray ?: return null
             else -> return null
         }
-        return array.mapNotNull { el ->
-            if (!el.isObject) return@mapNotNull null
+        return array.mapNotNull(::parseBulletinRow).takeIf { it.isNotEmpty() || array.all { row -> withdrawnId(row) != null } }
+    }
+
+    private fun parseBulletinRow(el: JsonElement): Bulletin? {
+            if (!el.isObject) return null
             val obj = el.jsonObject
             val id = obj.get("id")?.takeIf { it.isPrimitive }?.stringValue?.trim().orEmpty()
             val title = obj.get("title")?.takeIf { it.isPrimitive }?.stringValue?.trim().orEmpty()
-            if (id.isEmpty() || title.isEmpty()) return@mapNotNull null
+            if (id.isEmpty() || title.isEmpty()) return null
             val level = BulletinLevel.parse(obj.get("level")?.takeIf { it.isPrimitive }?.stringValue)
             val mustAck = when {
                 obj.containsKey("mustAck") && obj.get("mustAck").isPrimitive -> obj.get("mustAck").booleanValue
                 else -> level == BulletinLevel.CRITICAL
             }
-            Bulletin(
+            return Bulletin(
                 id = id,
                 level = level,
                 title = title,
@@ -172,7 +175,6 @@ object BulletinRules {
                 resultsAt = obj.get("resultsAt")?.takeIf { it.isPrimitive }?.stringValue?.trim()?.ifBlank { null },
                 discussionUrl = obj.get("discussionUrl")?.takeIf { it.isPrimitive }?.stringValue?.trim()?.ifBlank { null },
             )
-        }.takeIf { it.isNotEmpty() || array.all { row -> withdrawnId(row) != null } }
     }
 
     fun isActive(

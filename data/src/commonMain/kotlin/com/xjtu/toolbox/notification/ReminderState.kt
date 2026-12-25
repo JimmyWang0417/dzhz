@@ -129,12 +129,19 @@ class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {
         if (id in store.getStringSet(key).orEmpty()) null else "$key:$id"
     }
 
+    internal fun pendingExamKeys(account: String?, ids: List<String>): String? = access {
+        val key = examKey(account)
+        val seen = store.getStringSet(key).orEmpty()
+        val fresh = ids.distinct().filterNot { it in seen }
+        if (fresh.isEmpty()) null else "$key:${fresh.joinToString("\n")}"
+    }
+
     internal fun markExamDelivered(receipt: String) = access {
         val key = receipt.substringBefore(':')
-        val id = receipt.substringAfter(':', "")
-        if (!key.startsWith("seen_exam_") || id.isEmpty()) return@access
+        val ids = receipt.substringAfter(':', "").split('\n').filter { it.isNotEmpty() }
+        if (!key.startsWith("seen_exam_") || ids.isEmpty()) return@access
         val previous = store.getStringSet(key).orEmpty()
-        store.putStringSet(key, (setOf(id) + previous).take(MAX_SEEN).toSet())
+        store.putStringSet(key, (ids + previous).take(MAX_SEEN).toSet())
     }
 
     internal fun clearExamAndBalance(account: String) = access {

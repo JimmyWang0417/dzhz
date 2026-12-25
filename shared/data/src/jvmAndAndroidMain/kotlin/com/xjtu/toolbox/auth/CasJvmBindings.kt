@@ -182,14 +182,6 @@ actual typealias IclassfaceSite = SiteSession
 internal actual suspend fun IclassfaceSite.checkinCall(request: CasRequest): CasResponse =
     executeWithReAuth(request.toOkHttpRequest())
 
-actual typealias SsProfileSite = SiteSession
-
-internal actual suspend fun SsProfileSite.profileCall(request: CasRequest): CasResponse {
-    val transport = if (request.form == null) client else
-        client.newBuilder().followRedirects(false).followSslRedirects(false).build()
-    return transport.casCall(request)
-}
-
 internal actual fun CasResponse.casLandingUrls(): Sequence<CasUrl> =
     generateSequence(this) { it.priorResponse }.flatMap {
         listOfNotNull(it.request.url, it.header("Location")?.let(::casUrlOrNull))

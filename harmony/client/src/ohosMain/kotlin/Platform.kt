@@ -109,15 +109,71 @@ internal fun reconciliationStore(name: String): KeyValueStore = synchronized(sto
     }
 }
 
+/** OHOS 偏好存储实际落盘变更后的轻量观察者（跳过排除的内部/凭据 store，且在锁外回调）。 */
+@kotlin.concurrent.Volatile
+var keyValueStoreWriteObserver: ((storeName: String) -> Unit)? = null
+
+/** OHOS 端支持在单次锁与原子落盘中同步更新键值及侧挂 `#written_at` 时间戳的存储接口。 */
+interface WrittenAtKeyValueStore : KeyValueStore {
+    /** 原子写入或删除键值及其侧挂 `#written_at`；[writtenAtMs] 为 null 或删除键时一并移除旧戳。 */
+    fun putWithWrittenAt(key: String, value: String?, writtenAtMs: Long?)
+
+    /** 原子删除键及其侧挂 `#written_at`。 */
+    fun removeWithWrittenAt(key: String) = putWithWrittenAt(key, null, null)
+}
+
+private val writtenAtClockLock = SynchronizedObject()
+private var lastWrittenAtMs = 0L
+
+internal fun nextWrittenAtMs(nowMs: Long = kotlin.time.Clock.System.now().toEpochMilliseconds()): Long =
+    synchronized(writtenAtClockLock) {
+        val safeNow = nowMs.coerceAtLeast(0L)
+        val next = if (safeNow > lastWrittenAtMs) safeNow else lastWrittenAtMs + 1L
+        lastWrittenAtMs = next
+        next
+    }
+
+internal fun notifyKeyValueStoreWrite(storeName: String?) {
+    if (storeName != null && !isWrittenAtExcludedStore(storeName)) {
+        keyValueStoreWriteObserver?.invoke(storeName)
+    }
+}
+
 internal class FileStore(
     private val path: String? = null,
     private val retainCorrupt: Boolean = false,
     private val requireReadable: Boolean = false,
-) : RowSnapshotStore {
+    private val storeName: String? = null,
+    private val notifyObserver: Boolean = true,
+) : RowSnapshotStore, WrittenAtKeyValueStore {
     // A notice transaction can post to InboxStore. Never hold the file registry
     // while entering that store's monitor: inbox readers acquire them in reverse.
     // Session-only stores keep the registry lock for atomic sign-out.
     private val guard = if (path == null) storeRegistry else SynchronizedObject()
+    private var txDepth = 0
+    private var pendingNotify = false
+
+    private fun shouldStamp(key: String): Boolean =
+        path != null && storeName != null && !isWrittenAtExcludedStore(storeName) && !key.endsWith(WRITTEN_AT_SUFFIX)
+
+    private fun canNotify(): Boolean =
+        path != null && storeName != null && !isWrittenAtExcludedStore(storeName)
+
+    private fun recordMutation(changed: Boolean): Boolean {
+        if (!changed || !canNotify()) return false
+        if (notifyObserver && txDepth == 0) return true
+        pendingNotify = true
+        return false
+    }
+
+    private fun notifyWrite() {
+        notifyKeyValueStoreWrite(storeName)
+    }
+
+    override fun consumePendingWrite(): Boolean = synchronized(guard) {
+        pendingNotify.also { pendingNotify = false }
+    }
+
     private fun read(strict: Boolean = requireReadable): Map<String, String> {
         if (path == null) return emptyMap()
         val file = fopen(path, "rb") ?: run {
@@ -150,19 +206,74 @@ internal class FileStore(
         if (!requireReadable) transaction.data
     }
 
-    override fun <T> withRowCommit(commit: () -> Unit, block: () -> T): T = synchronized(guard) {
-        check(path != null)
-        transaction.withCommit(commit, block)
+    override fun <T> withRowCommit(commit: () -> Unit, block: () -> T): T {
+        var shouldNotify = false
+        val result = synchronized(guard) {
+            check(path != null)
+            txDepth++
+            var failed = false
+            try {
+                transaction.withCommit(commit, block)
+            } catch (failure: Throwable) {
+                failed = true
+                throw failure
+            } finally {
+                txDepth--
+                if (txDepth == 0) {
+                    if (failed) {
+                        pendingNotify = false
+                    } else if (notifyObserver && pendingNotify) {
+                        pendingNotify = false
+                        shouldNotify = true
+                    }
+                }
+            }
+        }
+        if (shouldNotify) notifyWrite()
+        return result
     }
 
     override fun hasPendingChange(key: String) = synchronized(guard) { transaction.hasPendingChange(key) }
 
-    override fun <T> withFreshSnapshot(block: () -> T): T = synchronized(guard) {
-        if (path == null) block() else transaction.fresh(block)
+    override fun <T> withFreshSnapshot(block: () -> T): T {
+        if (path == null) return synchronized(guard) { block() }
+        var shouldNotify = false
+        val result = synchronized(guard) {
+            txDepth++
+            var failed = false
+            try {
+                transaction.fresh(block)
+            } catch (failure: Throwable) {
+                failed = true
+                throw failure
+            } finally {
+                txDepth--
+                if (txDepth == 0) {
+                    if (failed) {
+                        pendingNotify = false
+                    } else if (notifyObserver && pendingNotify) {
+                        pendingNotify = false
+                        shouldNotify = true
+                    }
+                }
+            }
+        }
+        if (shouldNotify) notifyWrite()
+        return result
     }
 
-    private fun edit(change: MutableMap<String, String>.() -> Unit) = synchronized(guard) {
-        transaction.edit(change)
+    private fun edit(change: MutableMap<String, String>.() -> Unit) {
+        val shouldNotify = synchronized(guard) {
+            val current = transaction.data
+            val next = current.toMutableMap().apply(change)
+            if (next == current) return@synchronized false
+            transaction.edit {
+                clear()
+                putAll(next)
+            }
+            recordMutation(true)
+        }
+        if (shouldNotify) notifyWrite()
     }
 
     private fun persist(next: Map<String, String>, commit: () -> Unit) {
@@ -184,7 +295,30 @@ internal class FileStore(
         }
     }
     override fun getString(key: String) = synchronized(guard) { transaction.data[key] }
-    override fun putString(key: String, value: String?) = edit { if (value == null) remove(key) else put(key, value) }
+    override fun putString(key: String, value: String?) = edit {
+        if (value == null) {
+            remove(key)
+            if (shouldStamp(key)) remove(key + WRITTEN_AT_SUFFIX)
+        } else {
+            put(key, value)
+            if (shouldStamp(key)) put(key + WRITTEN_AT_SUFFIX, nextWrittenAtMs().toString())
+        }
+    }
+    override fun putWithWrittenAt(key: String, value: String?, writtenAtMs: Long?) = edit {
+        val stampable = path != null && storeName != null && !key.endsWith(WRITTEN_AT_SUFFIX)
+        val atKey = key + WRITTEN_AT_SUFFIX
+        if (value == null) {
+            remove(key)
+            if (stampable) remove(atKey)
+        } else {
+            put(key, value)
+            if (writtenAtMs != null && shouldStamp(key)) {
+                put(atKey, writtenAtMs.toString())
+            } else if (stampable) {
+                remove(atKey)
+            }
+        }
+    }
     override fun getBoolean(key: String, default: Boolean) = getString(key)?.toBooleanStrictOrNull() ?: default
     override fun putBoolean(key: String, value: Boolean) = putString(key, value.toString())
     override fun getInt(key: String, default: Int) = getString(key)?.toIntOrNull() ?: default
@@ -193,17 +327,33 @@ internal class FileStore(
     override fun putStringSet(key: String, value: Set<String>) = putString(key, Json.encodeToString(value))
     override fun remove(key: String) = putString(key, null)
     override fun contains(key: String) = getString(key) != null
-    override fun keys() = synchronized(guard) { transaction.data.keys.toSet() }
+    override fun keys() = synchronized(guard) {
+        if (storeName == null) transaction.data.keys.toSet()
+        else transaction.data.keys.filterNot { it.endsWith(WRITTEN_AT_SUFFIX) }.toSet()
+    }
     override fun clear() = edit { clear() }
 
-    override fun erasePartition() = synchronized(guard) {
-        if (path == null) transaction.edit { clear() }
-        else transaction.erasePartition {
-            // Keep the lock inode stable across processes. Remove the primary snapshot last.
-            for (file in listOf("$path.new", "$path.bad", path)) {
-                check(unlink(file) == 0 || errno == ENOENT) { "无法移除本地存储" }
+    override fun erasePartition() {
+        val shouldNotify = synchronized(guard) {
+            if (path == null) {
+                val hadData = transaction.data.isNotEmpty()
+                transaction.edit { clear() }
+                recordMutation(hadData)
+            } else {
+                val hadData = transaction.peekData()?.isNotEmpty() == true ||
+                    access(path, F_OK) == 0 ||
+                    access("$path.new", F_OK) == 0 ||
+                    access("$path.bad", F_OK) == 0
+                transaction.erasePartition {
+                    // Keep the lock inode stable across processes. Remove the primary snapshot last.
+                    for (file in listOf("$path.new", "$path.bad", path)) {
+                        check(unlink(file) == 0 || errno == ENOENT) { "无法移除本地存储" }
+                    }
+                }
+                recordMutation(hadData)
             }
         }
+        if (shouldNotify) notifyWrite()
     }
 }
 

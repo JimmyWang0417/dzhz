@@ -49,11 +49,35 @@ internal class ServeAccountsHost(
         store.update(current) { if (it.fpVisitorId == fp) it else it.copy(fpVisitorId = fp) }
     }
 
+    /**
+     * 登录页登进来的账号只写了单份凭据，不在账号表里：切走就找不回来，也删不掉、改不了密码。
+     * 每次动账号表之前把它补进去。顺带让 serve 重启后的第一个动作先恢复当前账号，不然删的是「没有登录」。
+     */
+    private fun listCurrentAccount() {
+        if (!session.authenticated) return
+        val id = AccountContext.activeAccountId ?: return
+        if (store.get(id) != null) return
+        val (user, password) = session.sessionManager.credentials ?: return
+        if (user != id) return
+        store.upsert(
+            Account(
+                accountId = id,
+                password = password,
+                accountType = AccountContext.activeAccountType,
+                fpVisitorId = session.sessionManager.fpVisitorId,
+                lastUsedAt = now(),
+            ),
+            setActive = false,
+        )
+        session.noteAutoListed(id)
+    }
+
     /** 四条写动作串行：切换会把当前会话整个换掉，删除会清缓存，并发进来分不清谁先谁后。 */
     private val mutex = Mutex()
 
     /** 切换当前账号：**只认 id，不收密码**（要新账号请先 [add]）。 */
     suspend fun switchTo(rawId: String): AccountsWriteOutcome = mutex.withLock {
+        listCurrentAccount()
         val account = when (val ref = resolve(rawId)) {
             is AccountRef.Found -> ref.account
             is AccountRef.Missing -> return@withLock AccountsWriteOutcome.Failed(
@@ -94,6 +118,7 @@ internal class ServeAccountsHost(
         accountType: AccountType,
         activate: Boolean,
     ): AccountsWriteOutcome = mutex.withLock {
+        listCurrentAccount()
         val id = username.trim()
         if (id.isEmpty()) return@withLock AccountsWriteOutcome.Failed(ApiErrors.BAD_REQUEST, "学号/手机号不能为空")
         // 与 App、桌面同一判据：全是空白的密码也算空
@@ -137,6 +162,7 @@ internal class ServeAccountsHost(
      * 幂等：账号本来就不在表里 ⇒ `ok:true` + `changed:false`（目标态「它不在表里」已经成立），不二次删。
      */
     suspend fun remove(rawId: String): AccountsWriteOutcome = mutex.withLock {
+        listCurrentAccount()
         val account = when (val ref = resolve(rawId)) {
             is AccountRef.Found -> ref.account
             is AccountRef.Missing ->
@@ -151,6 +177,7 @@ internal class ServeAccountsHost(
             runCatching { SessionBackend.wipe(AccountContext.suffixFor(account.accountId)) }
         }
         store.remove(account.accountId)
+        session.forgetAutoListed(account.accountId)
         AccountsWriteOutcome.Done(
             changed = true,
             message = if (wasActive) {
@@ -168,6 +195,7 @@ internal class ServeAccountsHost(
      * 幂等：新密码与旧的一样 ⇒ `ok:true` + `changed:false`，不写盘。
      */
     suspend fun updatePassword(rawId: String, newPassword: String): AccountsWriteOutcome = mutex.withLock {
+        listCurrentAccount()
         val account = when (val ref = resolve(rawId)) {
             is AccountRef.Found -> ref.account
             is AccountRef.Missing -> return@withLock AccountsWriteOutcome.Failed(

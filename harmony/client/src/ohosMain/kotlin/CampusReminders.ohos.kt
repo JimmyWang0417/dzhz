@@ -39,8 +39,21 @@ internal class CampusReminderBinding(private val agent: PhoneAgent) {
                 if (agent.isCurrentAccount()) Host.notify("系统未能更新图书馆提醒计划")
             }
             if (!agent.isCurrentAccount()) return@withLock
-            if (kind != null && !enabled) CampusWatch.entries.flatMap { it.notificationIds(kind) }.forEach {
-                Host.post("scheduleNoticeCancel", it.toString())
+            if (kind == null || kind == ReminderKind.SWIPE) try {
+                withContext(Dispatchers.IO) {
+                    reconcileSwipeReminders(agent.accountId, agent::isCurrentAccount)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (agent.isCurrentAccount()) Host.notify("系统未能更新刷卡提醒计划")
+            }
+            if (!agent.isCurrentAccount()) return@withLock
+            if (kind != null && !enabled) {
+                CampusWatch.entries.flatMap { it.notificationIds(kind) }.forEach {
+                    Host.post("scheduleNoticeCancel", it.toString())
+                }
+                if (kind == ReminderKind.SWIPE) cancelSwipeNotice()
             }
             val result = Host.call("deferredSchedule", "", encodeDeferredTasks(plan), enqueueWith = { enqueue ->
                 mobileAccounts.withIdentityLock { if (agent.isCurrentAccount()) enqueue() }

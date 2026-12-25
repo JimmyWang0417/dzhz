@@ -51,7 +51,7 @@ class AgentModelFetcherJvmTest {
         server.stop(0)
     }
 
-    private fun config(apiKey: String = "sk-fake-model-list-key") = AgentConfig(
+    private fun config(apiKey: String = "test-model-list-key") = AgentConfig(
         provider = AgentConfig.PROVIDER_CUSTOM,
         apiKey = apiKey,
         baseUrl = "http://127.0.0.1:$port",
@@ -64,7 +64,7 @@ class AgentModelFetcherJvmTest {
         val models = runBlocking { AgentModelFetcher.fetch(config()) }
 
         assertEquals(listOf("aa", "mm", "zz"), models)
-        assertEquals("Bearer sk-fake-model-list-key", authHeader.get())
+        assertEquals("Bearer test-model-list-key", authHeader.get())
         assertEquals(1, hits.get())
     }
 

@@ -130,7 +130,7 @@ fun MobileSchedulePage(
     onNavigate: (AppRoute) -> Unit,
     header: ScheduleHeader,
     wallpaperEditor: (@Composable (List<CourseItem>, Int, () -> Unit) -> Unit)?,
-    systemCalendarPanel: (@Composable ((String) -> Unit, () -> Unit) -> Unit)?,
+    systemCalendarPanel: (@Composable ((String) -> Unit, (() -> Unit)?, () -> Unit) -> Unit)?,
     onAuthExpiredBack: () -> Unit = {},
     standaloneBack: (() -> Unit)? = null,
 ) {

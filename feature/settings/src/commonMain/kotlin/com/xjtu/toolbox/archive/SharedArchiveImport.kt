@@ -217,13 +217,33 @@ object SharedArchiveImport {
                         target.putFile(step.suffix, step.relPath, step.content)
                         filesWritten++
                     }
-                    is ArchiveImportStep.RemoveFile -> {
-                        val old = target.readFile(step.suffix, step.relPath)
-                        if (old != null && target.removeFile(step.suffix, step.relPath)) {
-                            filesDeleted++
-                            undo += ArchiveUndo.RestoreFile(step.suffix, step.relPath, old)
+                    is ArchiveImportStep.PutBinaryFile -> {
+                        val old = target.readBinaryFile(step.suffix, step.relPath)
+                        undo += if (old == null) {
+                            ArchiveUndo.RemoveFile(step.suffix, step.relPath)
                         } else {
-                            filesSkipped++
+                            ArchiveUndo.RestoreBinaryFile(step.suffix, step.relPath, old.copyOf())
+                        }
+                        target.putBinaryFile(step.suffix, step.relPath, step.bytes)
+                        filesWritten++
+                    }
+                    is ArchiveImportStep.RemoveFile -> {
+                        if (ArchiveBinaryPaths.isBinaryRelPath(step.relPath)) {
+                            val old = target.readBinaryFile(step.suffix, step.relPath)
+                            if (old != null && target.removeFile(step.suffix, step.relPath)) {
+                                filesDeleted++
+                                undo += ArchiveUndo.RestoreBinaryFile(step.suffix, step.relPath, old.copyOf())
+                            } else {
+                                filesSkipped++
+                            }
+                        } else {
+                            val old = target.readFile(step.suffix, step.relPath)
+                            if (old != null && target.removeFile(step.suffix, step.relPath)) {
+                                filesDeleted++
+                                undo += ArchiveUndo.RestoreFile(step.suffix, step.relPath, old)
+                            } else {
+                                filesSkipped++
+                            }
                         }
                     }
                     is ArchiveImportStep.WriteRows -> {
@@ -395,9 +415,14 @@ object SharedArchiveImport {
                         target.putFile(op.suffix, op.relPath, op.content)
                         true
                     }
+                    is ArchiveUndo.RestoreBinaryFile -> {
+                        target.putBinaryFile(op.suffix, op.relPath, op.bytes)
+                        true
+                    }
                     is ArchiveUndo.RemoveFile ->
                         target.removeFile(op.suffix, op.relPath) ||
-                            target.readFile(op.suffix, op.relPath) == null
+                            target.readFile(op.suffix, op.relPath) == null &&
+                            target.readBinaryFile(op.suffix, op.relPath) == null
                     is ArchiveUndo.Rows -> target.undoRows(op.relPath, op.undo)
                 }
             }.getOrDefault(false)
@@ -410,6 +435,7 @@ object SharedArchiveImport {
         is ArchiveImportStep.PutKey -> "写 ${step.rawName} 的 ${step.key} 时不顺"
         is ArchiveImportStep.RemoveKey -> "删 ${step.rawName} 的 ${step.key} 时不顺"
         is ArchiveImportStep.PutFile -> "写 ${step.relPath} 时不顺"
+        is ArchiveImportStep.PutBinaryFile -> "写 ${step.relPath} 时不顺"
         is ArchiveImportStep.RemoveFile -> "删 ${step.relPath} 时不顺"
         is ArchiveImportStep.WriteRows -> "写 ${step.relPath} 的行时不顺"
     }
@@ -418,7 +444,7 @@ object SharedArchiveImport {
         name == "manifest.json" ||
             name == AppearanceImport.optionalPath ||
             ArchivePaths.parseStorePath(name) != null ||
-            ArchivePaths.parseFilePath(name) != null
+            ArchivePaths.parseFilePath(name)?.let { (relPath, _) -> !ArchiveBinaryPaths.isBinaryRelPath(relPath) } == true
 
     private fun readUtf8Entry(zip: BoundedZip, name: String): String {
         val content = ByteArray(zip.size(name))

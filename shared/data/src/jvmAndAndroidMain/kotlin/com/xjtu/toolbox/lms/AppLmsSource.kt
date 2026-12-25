@@ -115,12 +115,19 @@ class AppLmsSource private constructor(
     override suspend fun forumTopicReplies(topicId: Int): List<LmsForumReply> =
         withContext(Dispatchers.IO) { api().getTopicReplies(topicId) }
 
+    /**
+     * 校内（`*.xjtu.edu.cn`）的图走学堂会话取：校外要靠它改走 WebVPN，老课件里还有不少 `http://` 的图。
+     * 外站图不带学堂的凭据，用一个干净的客户端取。
+     */
     override suspend fun imageBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
-        readLmsInlineImage(url, authenticated = { api().downloadBytes(it) }, anonymous = { target ->
+        val target = if (url.startsWith('/') && !url.startsWith("//")) LmsLogin.BASE_URL + url else url
+        val host = runCatching { java.net.URI(target).host }.getOrNull()?.lowercase() ?: return@withContext null
+        if (host == "xjtu.edu.cn" || host.endsWith(".xjtu.edu.cn")) api().downloadBytes(target)
+        else runCatching {
             externalImageClient.newCall(okhttp3.Request.Builder().url(target).get().build()).execute().use { r ->
                 if (r.isSuccessful) r.body?.bytes() else null
             }
-        })
+        }.getOrNull()
     }
 
     private val externalImageClient by lazy {

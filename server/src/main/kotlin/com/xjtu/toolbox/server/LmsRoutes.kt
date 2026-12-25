@@ -125,15 +125,25 @@ internal fun Route.lmsRoutes(session: ServeSession) {
             if (!session.authenticated) return@get call.respondLoginRequired()
             try {
                 val source = lmsSource()
-                call.respond(
-                    ApiEnvelope.ok(
-                        LmsUnreadData(
-                            notifications = source.unreadNotificationCount(),
-                            orgBulletins = source.unreadBulletinIds(org = true).toList(),
-                            courseBulletins = source.unreadBulletinIds(org = false).toList(),
-                        ),
-                    ),
+                // 三项各查各的：一项出错按没有未读算，不连累另外两项；全都查不到才报错
+                val failures = mutableListOf<Exception>()
+                suspend fun <T> orElse(fallback: T, load: suspend () -> T): T = try {
+                    load()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
+                    throw e
+                } catch (e: Exception) {
+                    failures += e
+                    fallback
+                }
+                val data = LmsUnreadData(
+                    notifications = orElse(0) { source.unreadNotificationCount() },
+                    orgBulletins = orElse(emptyList()) { source.unreadBulletinIds(org = true).toList() },
+                    courseBulletins = orElse(emptyList()) { source.unreadBulletinIds(org = false).toList() },
                 )
+                if (failures.size == 3) throw failures.first()
+                call.respond(ApiEnvelope.ok(data))
             } catch (e: Exception) {
                 call.respondUpstreamFailure(e, "加载未读数")
             }

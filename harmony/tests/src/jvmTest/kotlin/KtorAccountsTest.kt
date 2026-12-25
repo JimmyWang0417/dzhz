@@ -226,7 +226,7 @@ class KtorAccountsTest {
 
     @Test fun activityWritesUseOnlyExplicitFieldsAndNeverRunAfterSignOut() = runBlocking {
         loginFirst()
-        val api = SsActivityApi(SsActivitySite(accounts, accounts.state.value.epoch))
+        val api = SsActivityApi(com.xjtu.toolbox.ss.KtorSsActivitySite(accounts, accounts.state.value.epoch))
         expireActivity = "getActivityList.do"
         assertEquals("test", api.list().single().id)
         assertEquals(2, activityCalls.size)
@@ -252,7 +252,7 @@ class KtorAccountsTest {
 
     @Test fun activityCoversStayOnTheAuthenticatedHttpsOrigin() = runBlocking {
         loginFirst()
-        val api = SsActivityApi(SsActivitySite(accounts, accounts.state.value.epoch))
+        val api = SsActivityApi(com.xjtu.toolbox.ss.KtorSsActivitySite(accounts, accounts.state.value.epoch))
         val before = calls
         assertNull(api.image("https://ss.xjtu.edu.cn.example.invalid/fixture.png"))
         assertNull(api.image("http://ss.xjtu.edu.cn/fixture.png"))

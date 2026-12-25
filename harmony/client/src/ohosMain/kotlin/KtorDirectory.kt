@@ -57,7 +57,7 @@ private fun officialServiceIconDir(root: String, accountId: String): Path =
     Path(root, OFFICIAL_SERVICE_ICON_CACHE_DIR, officialServicesPartition(accountId))
 
 private fun clearOfficialServicesRawStore(accountId: String) {
-    runCatching { keyValueStore(officialServicesCacheStoreName(accountId)).erasePartition() }
+    keyValueStore(officialServicesCacheStoreName(accountId)).erasePartition()
 }
 
 private fun deleteDirectoryContents(dir: Path) {
@@ -69,15 +69,19 @@ private fun deleteDirectoryContents(dir: Path) {
         if (fs.resolve(entry) != entry) continue
         if (metadata.isRegularFile) fs.delete(entry, mustExist = false)
     }
-    runCatching { fs.delete(dir, mustExist = false) }
+    fs.delete(dir, mustExist = false)
 }
 
-/** Wipe one account's cached superapp_services JSON and (when cache root is known) its cached icons. */
-internal fun clearOfficialServicesCache(accountId: String) {
+/** Wipe one account's cached superapp_services JSON and its cached icons, failing honestly on error. */
+internal suspend fun clearOfficialServicesCache(accountId: String) {
     if (accountId.isBlank()) return
-    clearOfficialServicesRawStore(accountId)
-    val root = knownOfficialCacheRoot ?: return
-    runCatching { deleteDirectoryContents(officialServiceIconDir(root, accountId)) }
+    val cleanup = com.xjtu.toolbox.account.AccountCleanup()
+    cleanup.step { clearOfficialServicesRawStore(accountId) }
+    cleanup.step {
+        val root = knownOfficialCacheRoot ?: appCacheDirectory().also { knownOfficialCacheRoot = it }
+        deleteDirectoryContents(officialServiceIconDir(root, accountId))
+    }
+    cleanup.finish()
 }
 
 /** Measure or clear one account's raw JSON cache and disk-backed icon cache. */

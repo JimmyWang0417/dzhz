@@ -46,7 +46,7 @@ class ServeAccountsWriteTest {
         val token = AccessToken.newToken()
         val (server, http) = startEndpointServer(token) { accountRoutes(session, store, httpsEnabled = https) }
         try {
-            block(WriteHarness(http, token, store))
+            block(WriteHarness(http, token, store, session))
         } finally {
             server.stop(gracePeriodMillis = 100, timeoutMillis = 500)
             wipeSecureStore(JvmCredentialStore.FILE_NAME)
@@ -61,6 +61,7 @@ class ServeAccountsWriteTest {
         private val http: EndpointHarness,
         private val token: String,
         val store: AccountStore,
+        val session: ServeSession,
     ) {
 
         fun get() = http.get(ACCOUNT_PATH)
@@ -309,6 +310,50 @@ class ServeAccountsWriteTest {
 
             val missing = serve.post(ACCOUNT_PASSWORD, """{"id":"${AccountsFixture.MASKED_SECOND_STUDENT_NO}","newPassword":"x"}""")
             assertEquals(404, missing.statusCode(), "表里没有的账号没有可改的密码")
+        }
+    }
+
+    @Test
+    fun `冷启动恢复的旧密码不盖掉账号表里改过的新密码`() {
+        withAccountsServer { serve ->
+            JvmCredentialStore().save(AccountsFixture.STUDENT_NO, "old")
+            serve.store.upsert(Account(accountId = AccountsFixture.STUDENT_NO, password = AccountsFixture.PASSWORD, accountType = AccountType.UNDERGRADUATE), setActive = false)
+            serve.store.upsert(Account(accountId = "2230000009", password = "pw", accountType = AccountType.UNDERGRADUATE), setActive = false)
+
+            assertEquals(200, serve.post(ACCOUNT_SWITCH, """{"id":"2230000009"}""").statusCode())
+            assertEquals(AccountsFixture.PASSWORD, serve.store.get(AccountsFixture.STUDENT_NO)?.password)
+        }
+    }
+
+    @Test
+    fun `退出登录：登录页登的那条从账号表移走，手动加的留着`() {
+        withAccountsServer { serve ->
+            JvmCredentialStore().save(AccountsFixture.STUDENT_NO, AccountsFixture.PASSWORD)
+            serve.store.upsert(Account(accountId = "2230000009", password = "pw", accountType = AccountType.UNDERGRADUATE), setActive = false)
+            // 切走再切回来：登录页那条被补进了表里
+            assertEquals(200, serve.post(ACCOUNT_SWITCH, """{"id":"2230000009"}""").statusCode())
+            assertEquals(200, serve.post(ACCOUNT_SWITCH, """{"id":"${AccountsFixture.STUDENT_NO}"}""").statusCode())
+            serve.session.logout()
+            assertNull(serve.store.get(AccountsFixture.STUDENT_NO))
+            assertEquals("pw", serve.store.get("2230000009")?.password)
+        }
+    }
+
+    /** 登录页登进来的账号只有单份凭据：切走之前要进账号表，删它也得真删掉。 */
+    @Test
+    fun `登录页登的账号：切到别的账号后还在表里，删掉时凭据一起清`() {
+        withAccountsServer { serve ->
+            // 与登录成功后落盘的样子一致：单份凭据，账号表里没有它
+            JvmCredentialStore().save(AccountsFixture.STUDENT_NO, AccountsFixture.PASSWORD)
+            serve.store.upsert(Account(accountId = "2230000009", password = "pw", accountType = AccountType.UNDERGRADUATE), setActive = false)
+
+            assertEquals(200, serve.post(ACCOUNT_SWITCH, """{"id":"2230000009"}""").statusCode())
+            assertEquals(AccountsFixture.PASSWORD, serve.store.get(AccountsFixture.STUDENT_NO)?.password)
+
+            assertEquals(200, serve.post(ACCOUNT_SWITCH, """{"id":"${AccountsFixture.STUDENT_NO}"}""").statusCode())
+            assertEquals(200, serve.post(ACCOUNT_DELETE, """{"id":"${AccountsFixture.STUDENT_NO}","confirm":true}""").statusCode())
+            assertNull(serve.store.get(AccountsFixture.STUDENT_NO))
+            assertNull(JvmCredentialStore().load())
         }
     }
 }

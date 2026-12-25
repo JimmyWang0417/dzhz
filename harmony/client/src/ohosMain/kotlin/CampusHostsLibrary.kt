@@ -7,6 +7,7 @@ import com.xjtu.toolbox.agent.ScheduleAgentResult
 import com.xjtu.toolbox.agent.ToolReply
 import com.xjtu.toolbox.agent.argStr
 import com.xjtu.toolbox.auth.StaleSessionOperation
+import com.xjtu.toolbox.auth.libraryRequest
 import com.xjtu.toolbox.auth.withSessionGuard
 import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.error.SessionExpiredFailure

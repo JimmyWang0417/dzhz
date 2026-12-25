@@ -103,60 +103,12 @@ internal class MergeGamePage(private val session: MergeGameSession) : AutoClosea
     }
 
     companion object {
+        private val bridgeTemplate: String by lazy {
+            checkNotNull(MergeGamePage::class.java.classLoader?.getResourceAsStream("desktop/merge-bridge.js")) { "缺少资源 desktop/merge-bridge.js" }
+                .use { it.readBytes().decodeToString() }
+        }
+
         /** 页面里 `window.AndroidGameBridge` 的实现；`bestScore` 是同步返回，初值直接写进脚本。 */
-        internal fun bridgeScript(best: Int): String = """
-            (function () {
-              var best = $best;
-              var scoreWrites = new Set();
-              function post(name, body) {
-                try { fetch('_bridge/' + name, { method: 'POST', body: String(body), keepalive: true }).catch(function () {}); } catch (e) {}
-              }
-              function writeScore(name, body) {
-                return fetch('_bridge/' + name, { method: 'POST', body: String(body), keepalive: true })
-                  .then(function (response) {
-                    if (!response.ok) throw new Error('Score write failed');
-                    return response;
-                  });
-              }
-              window.AndroidGameBridge = {
-                playSound: function (name, rate) { post('sound', name + '\n' + (rate || 1)); },
-                submitScore: function (score) {
-                  if (score > best) best = score;
-                  var request = writeScore('score', score).catch(function () {});
-                  scoreWrites.add(request);
-                  request.then(function () { scoreWrites.delete(request); });
-                },
-                clearBestScore: function () {
-                  return Promise.all(scoreWrites).then(function () { return writeScore('clear-score', ''); })
-                    .then(function () { best = 0; });
-                },
-                restoreBestScore: function (score) {
-                  return writeScore('score', score).then(function (response) { return response.text(); })
-                    .then(function (saved) {
-                      var persisted = Number(saved);
-                      if (!Number.isSafeInteger(persisted) || persisted < score) throw new Error('Score restore failed');
-                      best = Math.max(best, persisted);
-                      return persisted;
-                    });
-                },
-                finishRun: function (score) { post('finish', score); },
-                progress: function (score, over) { post('progress', score + ',' + over); },
-                bestScore: function () { return best; }
-              };
-              var polling = false;
-              setInterval(function () {
-                // 同一时刻只留一个在途请求：并发轮询的响应可能乱序，后到的 pause 会盖掉先到的 resume
-                if (polling) return;
-                polling = true;
-                fetch('_bridge/poll', { method: 'POST', body: '' })
-                  .then(function (r) { return r.text(); })
-                  .then(function (c) {
-                    if (c === 'pause' && window.pauseGame) window.pauseGame();
-                    else if (c === 'resume' && window.resumeGame) window.resumeGame();
-                    else if (c === 'restart' && window.restartGame) window.restartGame();
-                  }).catch(function () {}).then(function () { polling = false; });
-              }, 400);
-            })();
-        """.trimIndent()
+        internal fun bridgeScript(best: Int): String = bridgeTemplate.replace("__BEST__", best.toString())
     }
 }

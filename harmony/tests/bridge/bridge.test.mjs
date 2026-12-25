@@ -220,8 +220,15 @@ function setup({
       WebStorage: { deleteAllData: incognito => { beforeStorageClear(); privacyResets.push(['storage', incognito]) } },
     },
     systemShare: { getSharedData: want => want.data },
-    deviceOperation: (_, op) => {
+    deviceOperation: (ctx, op, value) => {
       if (op.startsWith('deviceWindow')) return Promise.resolve('ok')
+      if (op === 'deviceExternalBrowser') {
+        if (!/^https?:\/\/([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*)(?::([1-9][0-9]{0,4}))?(?:[/?#].*)?$/i.test(value) || /[\s\\\x00-\x1f\x7f]/.test(value)) {
+          return Promise.resolve('invalid')
+        }
+        return ctx.startAbility({ action: 'ohos.want.action.viewData', entities: ['entity.system.browsable'], uri: value })
+          .then(() => 'ok', () => 'unavailable')
+      }
       const { promise, resolve } = Promise.withResolvers()
       deviceRequests.push(resolve)
       return promise
@@ -2074,13 +2081,13 @@ test('system brand follows theme and foreground without polling or opening a dee
 
 
 test('H12b filters deferred external actions canceled while hidden or before foreground drain', { skip: !!baseline }, async () => {
-  const links = []
+  const wants = []
   const host = setup({
     backgroundTransfer: class {
       active = true
       clear() { this.active = false }
     },
-    openLink: async url => links.push(url),
+    startAbility: async want => wants.push(JSON.parse(JSON.stringify(want))),
   })
   host.show()
   await host.flush()
@@ -2089,15 +2096,19 @@ test('H12b filters deferred external actions canceled while hidden or before for
   const cancel = id => ({ id: 0, op: 'cancel', value: String(id) })
   host.enqueue(external(10), external(11), external(12), cancel(10))
   await host.flush()
-  assert.deepEqual(links, [])
+  assert.deepEqual(wants, [])
   host.enqueue(cancel(11))
   host.page.onPageShow()
   await host.flush()
-  assert.deepEqual(links, ['https://fixture.invalid/12'])
+  assert.deepEqual(wants, [{
+    action: 'ohos.want.action.viewData',
+    entities: ['entity.system.browsable'],
+    uri: 'https://fixture.invalid/12',
+  }])
 })
 
 test('H12b account reset releases the grant and drops deferred external actions', { skip: !!baseline }, async () => {
-  const links = []
+  const wants = []
   let releases = 0
   const host = setup({
     backgroundTransfer: class {
@@ -2109,7 +2120,7 @@ test('H12b account reset releases the grant and drops deferred external actions'
         this.idle()
       }
     },
-    openLink: async url => links.push(url),
+    startAbility: async want => wants.push(JSON.parse(JSON.stringify(want))),
   })
   host.show()
   await host.flush()
@@ -2122,7 +2133,7 @@ test('H12b account reset releases the grant and drops deferred external actions'
   assert.equal(host.subscriptions.size, 0)
   host.page.onPageShow()
   await host.flush()
-  assert.deepEqual(links, [])
+  assert.deepEqual(wants, [])
 })
 
 if (!baseline) {

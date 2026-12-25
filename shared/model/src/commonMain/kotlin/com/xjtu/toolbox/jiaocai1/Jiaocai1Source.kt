@@ -54,7 +54,7 @@ interface Jiaocai1PageBytes {
     fun closePages()
 }
 
-/** 单页渲染或读取失败时沿用阅读器的空页重试，预取也不应打断整本书。翻页取消仍交给调用方。 */
+/** 单页渲染或读取失败时沿用阅读器的空页重试，预取也不应打断整本书；翻页取消仍交给调用方。 */
 suspend fun Jiaocai1PageBytes.pageBytesOrNull(handle: Jiaocai1BookHandle, page: Jiaocai1Page): ByteArray? =
     try {
         pageBytes(handle, page)

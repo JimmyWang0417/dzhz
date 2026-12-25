@@ -75,12 +75,16 @@
 | `files/jiaocai/jiaocai1_shelf.json` | 教材书架 |
 | `files/schedule/<key>.json` | 课表族缓存（课表、考试、教材、学期、开学日等），课表族只走这里，不走 `stores/` |
 | `files/schedule/score_report.json` | 成绩报表缓存，文件名不带学号（账号已由路径区分）；导入时也认旧名 `score_report_<学号>.json` |
+| `accounts/<suffix>/files/profile/avatar_custom.jpg` | 用户自定义头像（二进制原始字节，不经 UTF-8 编解码） |
+| `global/files/themes/<themeId>/`（预留） | 自定义/混搭主题包预留（`theme.json` 及旁侧图片/字体资源） |
+
+二进制文件（后缀不区分大小写匹配 `.jpg`、`.jpeg`、`.png`、`.webp`、`.gif`、`.ttf`、`.otf`、`.woff2`）按原始字节进出 zip 与目录，不经 UTF-8 编解码；档案格式版本仍保持 `1`（`ARCHIVE_VERSION = 1`）。`manifest.files[]` 同时列出文本与二进制相对路径，按码点升序。
 
 数组按固定键排序输出，不依赖数据库返回顺序。
 
 ## 不进存档的内容
 
-凭据与会话（`xjtu_credentials`、`xjtu_accounts`、`xjtu_cookies`、`cookies_*`、`sites_*`、`agent_config_secure*`、`github_community`、`community_images_*`）、serve 访问令牌（`serve`）、`*_fallback` 迁移残留、`data_cache_meta`（换包判据），以及 Android `data_cache*` 目录本身（换包即清空，不是用户数据）。
+凭据与会话（`xjtu_credentials`、`xjtu_accounts`、`xjtu_cookies`、`cookies_*`、`sites_*`、`agent_config_secure*`、`github_community`、`community_images_*`）、serve 访问令牌（`serve`）、WebDAV 同步凭据与状态（`webdav_credentials`、`webdav_sync`，永不进档案也不进 `redacted`，镜像档红线永不清空）、`*_fallback` 迁移残留、`data_cache_meta`（换包判据），以及 Android `data_cache*` 目录本身（换包即清空，不是用户数据）。
 
 ## 导入
 
@@ -102,6 +106,22 @@ Android 启动时只认迁移队列 `files/archive/`：处理完的档案挪进 
 ## TTL
 
 存档只存 `at`，不存过期判定；同一份数据被不同端读到时按各自代码里的 TTL 判断。只有墙上时钟可以落盘，负的 age 按 0 处理。各档位：课表族 `forever` / `term`（90 天）、成绩报表 7 天、CDN 空教室 1 天、直查空教室 7 天、座位数 365 天、站点快照 12 小时、反馈回复 6 小时、考勤 2 小时（全量重扫 3 天）、收纳 30 天 / 7 天。
+
+## WebDAV 自动同步目录布局
+
+多端自动同步共用同一个 `<rootUrl>/<remoteDir>/` 目录（与单包备份 `dzhz-archive.zip` 位于同一目录下，格式版本仍保持 `ARCHIVE_VERSION = 1`）：
+
+```
+<rootUrl>/<remoteDir>/
+  state.json                        # schemaVersion, rev, updatedAt, updatedBy, sharedPath, sharedSha256, profiles{}, blobs{}, accountIds[]
+  shared/snapshot-<rev>-<dev>.zip   # 无凭据、不含形态槽位键与重媒体二进制的共享快照
+  profiles/<slotId>.json            # 分形态布局槽位：mobile-compact / tablet-wide / desktop-web
+  blobs/<sha256>.bin                # 头像与壁纸等媒体去重对象
+```
+
+- **旧版迁移**：远端不存在 `state.json` 但存在 `dzhz-archive.zip` 时，首次同步或预览自动读取旧包并按三方合并平滑迁移到 `state.json` + `shared/snapshot-*.zip`；旧包不主动删除。
+- **并发与回滚**：写 `state.json` 采用 `If-Match` 乐观锁与 `412` 重试；本地写回前记录最近 3 次回滚快照（`sync_rollback/patches.json`），支持一键撤销。
+- **Android 旁挂时间戳店**：Android 用独立 SharedPreferences `archive_written_at`（`ArchiveRegistry.WRITTEN_AT_STORE`）记录各键最近写入时间，以支持按 `at` 做跨端合并；该店标为 `excluded`，**永不进入存档、同步快照或系统备份**（`data_extraction_rules.xml` 已排除）。
 
 ## 测试
 

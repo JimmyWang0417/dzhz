@@ -223,7 +223,9 @@ internal val deferredHandlers: Map<Int, suspend (Int) -> String> =
         (CommunityWatch.ID to ::collectCommunityWork) +
         com.xjtu.toolbox.notification.LibraryReminderDeadline.ids.associateWith { ::collectLibraryWork } +
         com.xjtu.toolbox.notification.CampusWatch.entries.associate { it.taskId to ::collectCampusWork } +
-        (com.xjtu.toolbox.agent.PidaiDeferredPayload.WORK_ID to ::collectPidaiWork)
+        (com.xjtu.toolbox.agent.PidaiDeferredPayload.WORK_ID to ::collectPidaiWork) +
+        (WebDavAutoSyncWork.WORK_ID to ::collectWebDavSyncWork) +
+        swipeDeferredHandlers
 
 private suspend fun collectCommunityWork(id: Int): String = withContext(Dispatchers.IO) {
     val watch = CommunityWatch()

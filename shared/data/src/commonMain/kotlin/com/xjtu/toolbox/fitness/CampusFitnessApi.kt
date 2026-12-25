@@ -4,7 +4,7 @@ import kotlinx.serialization.json.*
 import com.xjtu.toolbox.html.dom.HtmlDom
 import io.ktor.http.Url
 
-/** Verified against the public notice, item and graduation pages; no local score estimates. */
+/** 已对照公开通知、项目与毕业标准页核验，不在本地估算成绩。 */
 internal class CampusFitnessApi(private val transport: CampusSportsTransport) {
     suspend fun modules(): List<SportsFitnessModule> =
         transport.read(FitnessEndpoint.MODULES, "module_id" to "141").sportsList().map {
@@ -43,7 +43,7 @@ internal class CampusFitnessApi(private val transport: CampusSportsTransport) {
     }
 
     suspend fun graduation(): SportsInformation {
-        // This endpoint uses result/msg, unlike the usual status/info envelope.
+        // 该接口使用 result/msg 包裹，而非通常的 status/info 结构。
         val root = transport.read(FitnessEndpoint.GRADUATION).sportsObject()
         // 未到毕业学年时学校给 result=false 或空 data，原样展示学校说明
         val data = (root["data"] as? JsonObject)?.takeIf { it.isNotEmpty() }
@@ -58,7 +58,7 @@ internal class CampusFitnessApi(private val transport: CampusSportsTransport) {
 
     suspend fun qrCode(): String {
         val data = transport.read(FitnessEndpoint.USER_INFO).sportsObject()
-        // pages_mine/ewm renders studentNum, rather than qrcode_info.
+        // pages_mine/ewm 渲染的是 studentNum，而非 qrcode_info。
         return data.sportsText("number").ifBlank { data.sportsText("student_num") }
             .ifBlank { throw CampusSportsFailure("学校暂未返回学号，无法生成体测二维码。") }
     }

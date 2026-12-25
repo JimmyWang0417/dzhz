@@ -4,7 +4,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-
 class ScoreReportTermTest {
 
     private fun code(text: String) = ScoreReportCore.termCodeFromHeading(text)

@@ -42,19 +42,15 @@ class KeyValueScheduleCacheStore(
         val privateStore = privateStorageFor(key)
         if (privateStore == null) {
             val age = ageMsOfJson(key) ?: return null
-            if (ttlMs != NEVER && age > ttlMs) {
-                dropJson(key)
-                return null
-            }
+            // 过期的不删：断网时的兜底（[readJsonStale]）还要读它，下次取到新的自然盖掉
+            if (ttlMs != NEVER && age > ttlMs) return null
             return store.getString(key)
         }
         val record = privateStore.readCachedEntry(key) ?: return null
         val entry = parse(record) ?: return null
         val age = (nowMs() - entry.writtenAt).coerceAtLeast(0L)
-        if (ttlMs != NEVER && age > ttlMs) {
-            if (privateStore.removeIfUnchanged(key, record)) changes.update { it + 1 }
-            return null
-        }
+        // 过期的不删：断网时的兜底（[readJsonStale]）还要读它，下次取到新的自然盖掉
+        if (ttlMs != NEVER && age > ttlMs) return null
         return entry.json
     }
 

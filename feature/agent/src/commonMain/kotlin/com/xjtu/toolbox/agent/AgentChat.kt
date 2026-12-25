@@ -2,6 +2,11 @@
 
 package com.xjtu.toolbox.agent
 
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.foundation.layout.BoxWithConstraints
+import com.xjtu.toolbox.ui.effect.BlurRevealText
+import com.xjtu.toolbox.ui.effect.StreamingText
 import com.xjtu.toolbox.ui.input.appCombinedClickable
 import com.xjtu.toolbox.util.collapseWhitespace
 import com.xjtu.toolbox.nav.appRouteOf
@@ -77,7 +82,7 @@ import com.xjtu.toolbox.ui.adaptive.readableWidth
 import com.xjtu.toolbox.ui.markdown.MarkdownText
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 
 @Composable
 internal fun ChatPanel(
@@ -200,13 +205,15 @@ internal fun ChatPanel(
         pageTitle != null -> pageAsk(com.xjtu.toolbox.ui.components.PidaiPageContext.current()?.hint)
         else -> composerHint
     }
+    // 改上一句时原来的图跟着重发：算进「能不能发」和「还能加几张」
+    val keptImages = if (draft.canReplace(vm)) draft.editing?.images?.size ?: 0 else 0
     fun send() {
         if (!currentDraft()) return
         val typed = input.trim()
         val images = vm.draftImages + attachments
         val bySuggestion = typed.isEmpty() && images.isEmpty() && suggestion != null
         val text = if (bySuggestion) suggestion!! else typed
-        if ((text.isBlank() && images.isEmpty()) || vm.contextExhausted) return
+        if ((text.isBlank() && images.isEmpty() && keptImages == 0) || vm.contextExhausted) return
         // 问这页：没带着页面内容的话，现在把这一页带上
         if (bySuggestion && pageTitle != null && vm.draftContext == null) {
             com.xjtu.toolbox.ui.components.PidaiPageContext.describe()?.let { (title, snapshot) ->
@@ -227,7 +234,7 @@ internal fun ChatPanel(
             return
         }
         val replace = draft.editing != null
-        if (replace && (!draft.canReplace(vm) || images.isNotEmpty() || text.isBlank())) {
+        if (replace && (!draft.canReplace(vm) || images.isNotEmpty() || (text.isBlank() && keptImages == 0))) {
             draft.editing = null
             showBriefMessage("原消息已变化，请核对草稿后再发送")
             return
@@ -581,12 +588,13 @@ internal fun ChatPanel(
             contextExhausted = vm.contextExhausted,
             bottomReserve = bottomReserve,
             attachments = vm.draftImages + attachments,
+            keptImages = keptImages,
             visionEnabled = visionEnabled && !editingLast,
             onPickImage = pick@{
                 if (!currentDraft() || draft.editing != null) return@pick
                 val token = draft.callbackToken
                 // 压好落盘那一步在宿主那边（`:app` = AgentVision.attach）：选中的图直接给本地路径。
-                imagePicker.pick((AgentVision.MAX_IMAGES_PER_MESSAGE - attachments.size - vm.draftImages.size).coerceAtLeast(0)) { added ->
+                imagePicker.pick((AgentVision.MAX_IMAGES_PER_MESSAGE - keptImages - attachments.size - vm.draftImages.size).coerceAtLeast(0)) { added ->
                     if (currentDraft() && latestVision && token === draft.callbackToken) {
                         if (added.isEmpty()) showBriefMessage("图片读取失败")
                         else host.deleteImageFiles(draft.acceptImages(vm, token, added))
@@ -611,6 +619,7 @@ internal fun ChatPanel(
                 voice?.begin(config.voiceKey) { text ->
                     // 识别完之前卡片已经收起或草稿已切换：作废，不发也不把卡片重新打开
                     if (!currentDraft() || token !== draft.callbackToken || panel?.closings != opened) return@begin
+                    VoiceTranscript.heard(text)
                     input = if (input.isBlank()) text else "${input.trimEnd()} $text"
                     if (voice.autoSendTranscript && vm.draftImages.isEmpty()) send()
                 }
@@ -716,6 +725,8 @@ private fun AgentTraceCard(
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 正在进行：摘要一个字一个字写出来，换下一步时旧的退开。 */
+    live: Boolean = false,
     leading: @Composable () -> Unit = {},
     trailing: @Composable () -> Unit = {},
     details: @Composable () -> Unit = {},
@@ -733,7 +744,14 @@ private fun AgentTraceCard(
             Row(Modifier.fillMaxWidth().heightIn(min = 22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 leading()
                 Text(label, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Bold, color = accent)
-                if (!expanded && summary.isNotBlank()) {
+                if (!expanded && live && summary.isNotBlank()) {
+                    StreamingText(
+                        summary,
+                        Modifier.weight(1f),
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = MiuixTheme.textStyles.footnote1,
+                    )
+                } else if (!expanded && summary.isNotBlank()) {
                     Text(
                         summary,
                         style = MiuixTheme.textStyles.footnote1,
@@ -829,6 +847,7 @@ private fun ToolCallNote(events: List<ChatMessage>, modifier: Modifier = Modifie
         expanded = expanded,
         onToggle = { expanded = !expanded },
         modifier = modifier,
+        live = running,
         leading = {
             if (running) {
                 CircularProgressIndicator(size = 11.dp, strokeWidth = 1.5.dp)
@@ -854,6 +873,26 @@ private fun ToolCallNote(events: List<ChatMessage>, modifier: Modifier = Modifie
         },
     )
 }
+/** 用户自己的一句。刚说出来的那句把字写出来：一行放得下就一个个飞进来，放不下的由糊变清；写完换回普通文字，能选字。 */
+@Composable
+private fun UserText(msg: ChatMessage, modifier: Modifier) {
+    val style = MiuixTheme.textStyles.body1
+    val ink = MiuixTheme.colorScheme.onPrimary
+    var spoken by remember(msg.timestamp) { mutableStateOf(VoiceTranscript.take(msg.content)) }
+    if (!spoken) {
+        Text(msg.content, modifier = modifier, style = style, color = ink)
+        return
+    }
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        val oneLine = remember(msg.content, constraints) {
+            measurer.measure(msg.content, style, constraints = Constraints(maxWidth = constraints.maxWidth)).lineCount == 1
+        }
+        if (oneLine) StreamingText(msg.content, color = ink, style = style, onSettled = { spoken = false })
+        else BlurRevealText(msg.content, color = ink, style = style)
+    }
+}
+
 @Composable
 private fun MessageBubble(
     msg: ChatMessage,
@@ -923,12 +962,7 @@ private fun MessageBubble(
                             ),
                     ) {
                         val body = @Composable {
-                            Text(
-                                msg.content,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                style = MiuixTheme.textStyles.body1,
-                                color = MiuixTheme.colorScheme.onPrimary
-                            )
+                            UserText(msg, Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
                         }
                         // 能改的那条长按是编辑，其余的长按选字
                         if (canEdit) body() else SelectionContainer { body() }
@@ -980,7 +1014,8 @@ private fun MessageBubble(
                                     images = host.images,
                                     onLink = { url ->
                                         onNavigate(AppRoute.Browser(url))
-                                    }
+                                    },
+                                    reveal = generating,
                                 )
                             }
                             if (!generating) {

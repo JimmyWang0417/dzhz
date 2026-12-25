@@ -54,18 +54,30 @@ private fun sessionIndex(accountId: String) = com.xjtu.toolbox.platform.keyValue
 )
 
 internal fun deleteAgentAccountFiles(accountId: String) {
-    val index = sessionIndex(accountId)
-    index.withFreshSnapshot {
-        index.clear()
-        // Suppress fallback to index.json even if deleting the old file is interrupted.
-        index.putStringDurably("index", "[]")
+    val cleanup = com.xjtu.toolbox.account.AccountCleanup()
+    cleanup.step {
+        val index = sessionIndex(accountId)
+        index.withFreshSnapshot {
+            index.clear()
+            // Suppress fallback to index.json even if deleting the old file is interrupted.
+            index.putStringDurably("index", "[]")
+        }
     }
     val conversations = accountDirectory("sessions", accountId)
     val photos = accountDirectory("images", accountId)
-    entries(conversations).filter(::sessionName).forEach { unlink("$conversations/$it") }
-    entries(photos).filter(imageName::matches).forEach { unlink("$photos/$it") }
-    rmdir(conversations)
-    rmdir(photos)
+    cleanup.step {
+        entries(conversations).filter(::sessionName).forEach {
+            check(unlink("$conversations/$it") == 0 || errno == ENOENT) { "对话文件没删干净" }
+        }
+        rmdir(conversations)
+    }
+    cleanup.step {
+        entries(photos).filter(imageName::matches).forEach {
+            check(unlink("$photos/$it") == 0 || errno == ENOENT) { "图片缓存没删干净" }
+        }
+        rmdir(photos)
+    }
+    cleanup.finish()
 }
 
 internal class PhoneAgentFiles(accountId: String, private val current: () -> Boolean) : AgentSessionFiles {

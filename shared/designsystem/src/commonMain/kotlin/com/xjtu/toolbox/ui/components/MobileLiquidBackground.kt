@@ -79,32 +79,7 @@ uniform float3 c0;
 uniform float3 c1;
 uniform float3 c2;
 
-float2 hash2(float2 p) {
-    p = float2(dot(p, float2(127.1, 311.7)), dot(p, float2(269.5, 183.3)));
-    return fract(sin(p) * 43758.5453);
-}
-
-float noise(float2 p) {
-    float2 i = floor(p);
-    float2 f = fract(p);
-    float2 u = f * f * (3.0 - 2.0 * f);
-    float a = dot(hash2(i) - 0.5, f);
-    float b = dot(hash2(i + float2(1.0, 0.0)) - 0.5, f - float2(1.0, 0.0));
-    float c = dot(hash2(i + float2(0.0, 1.0)) - 0.5, f - float2(0.0, 1.0));
-    float d = dot(hash2(i + float2(1.0, 1.0)) - 0.5, f - float2(1.0, 1.0));
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y) * 2.0;
-}
-
-float fbm(float2 p) {
-    float v = 0.0;
-    float a = 0.5;
-    for (int i = 0; i < 4; i++) {
-        v += a * noise(p);
-        p = p * 2.02 + 7.3;
-        a *= 0.5;
-    }
-    return v;
-}
+$AGSL_GRADIENT_NOISE_FBM
 
 half4 main(float2 fragCoord) {
     // 站点用的是 gl_FragCoord（左下角原点），这里翻一下 y 保持同样的流向。

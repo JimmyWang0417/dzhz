@@ -51,7 +51,7 @@ object SportsRunWeb {
         allows(url) && url.substringAfter('#', "").substringBefore('?') == "/pages/run/runing"
 }
 
-/** The host chooses how to send a CAS request. A launch belongs to the caller, never to this flow. */
+/** 由宿主决定如何发送 CAS 请求；启动凭据归调用方所有，不留在流程对象内。 */
 internal class FitnessLoginFlow(private val send: (CasRequest) -> CasResponse) {
     fun finish(response: CasResponse): FitnessLaunch {
         val launch = FitnessWire.launchOrNull(response.casResponseUrl().toString())
@@ -66,7 +66,7 @@ internal class FitnessLoginFlow(private val send: (CasRequest) -> CasResponse) {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // Legacy PHP can refresh on demand. Its failure does not invalidate a verified v3 launch.
+            // 旧版 PHP 可按需刷新；其失败不会使已校验的 v3 启动态失效。
         }
         return launch
     }
@@ -82,7 +82,7 @@ internal class FitnessLoginFlow(private val send: (CasRequest) -> CasResponse) {
 
 private const val USER_INFO_PATH = "WpLogin/UserInfo"
 
-/** The same endpoint selects the API version and replay policy on both mobile transports. */
+/** 同一端点在两端传输层上共同决定 API 版本与重试策略。 */
 internal enum class FitnessEndpoint(
     val path: String,
     val legacy: Boolean = false,
@@ -116,7 +116,7 @@ internal enum class FitnessEndpoint(
         private val urls = buildSet {
             for (endpoint in FitnessEndpoint.entries) {
                 add(FitnessWire.apiUrl(endpoint.path, endpoint.legacy))
-                // Only the two score reads also have a legacy fallback.
+                // 只有这两项成绩读取保留了旧版回退路径。
                 if (endpoint.score) add(FitnessWire.apiUrl(endpoint.path, legacy = true))
             }
         }
@@ -173,7 +173,7 @@ internal object FitnessWire {
     private val entryPath = Url(LOGIN_URL).encodedPath
     private val home = Url(H5_HOME_URL)
 
-    /** The redirect chain may carry a CAS ticket or the H5 launch, never an arbitrary H5 module. */
+    /** 重定向链只允许携带 CAS 票据或 H5 启动入口，绝不跳转任意 H5 模块。 */
     fun isLoginPage(url: Url): Boolean {
         if (url.host != TARGET_HOST || url.protocol != URLProtocol.HTTPS || url.port != 443 ||
             url.user != null || url.password != null) return false
@@ -296,8 +296,8 @@ internal object FitnessWire {
     }
 
     /**
-     * RUN_SCORE is a signed webview launch, not a cookie-only PHP request. The legacy page
-     * keeps that launch signature and adds its device fields and selected term afterwards.
+     * RUN_SCORE 是带签名的 WebView 启动页，而非仅靠 Cookie 的 PHP 请求；旧版页面会保留
+     * 该启动签名，并在之后补上设备字段与所选学期。
      */
     internal fun buildRunScoreFields(
         tokens: Map<String, String>,
@@ -318,7 +318,7 @@ internal object FitnessWire {
         return launch + mapOf("mobileDeviceId" to "1", "ostype" to "1", "version" to "1") + extra
     }
 
-    /** Only the school's own advertised modules can receive its launch credentials. */
+    /** 仅学校自行声明的模块允许接收启动凭据。 */
     internal fun buildModuleUrl(tokens: Map<String, String>, rawUrl: String): String {
         val url = resolveFitnessLink(Url(ORIGIN), rawUrl) ?: error("学校功能地址无效")
         val path = url.encodedPath
@@ -351,7 +351,7 @@ internal object FitnessWire {
     fun encryptPayload(payload: Map<String, Any>): String =
         encryptText(payload.toJsonElement().toString())
 
-    /** Encrypts arbitrary text with the same key/IV the H5 page uses for payloads and run files. */
+    /** 使用 H5 页面处理载荷与跑步文件的相同密钥和 IV 加密任意文本。 */
     fun encryptText(plaintext: String): String =
         Base64.encode(casAesCbc128(AES_KEY, AES_IV, plaintext.encodeToByteArray(), decrypt = false))
 
@@ -451,7 +451,7 @@ internal object FitnessWire {
 
 private val encodedDot = Regex("%2e", RegexOption.IGNORE_CASE)
 
-/** Keep Ktor and OkHttp aligned when the school provides a relative link. */
+/** 学校返回相对链接时保持 Ktor 与 OkHttp 解析结果一致。 */
 internal fun resolveFitnessLink(base: Url, value: String): Url? {
     if (value.isBlank() || value.any { it.isISOControl() || it == '\\' }) return null
     val url = runCatching { URLBuilder(base).takeFrom(value).build() }.getOrNull()

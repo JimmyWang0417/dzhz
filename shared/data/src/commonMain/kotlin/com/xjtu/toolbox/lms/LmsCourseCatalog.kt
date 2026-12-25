@@ -9,8 +9,7 @@ import com.xjtu.toolbox.util.safeInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 
-/** The course list uses an empty JSON POST. Keep a failed or malformed response
- * distinct from a valid empty list. The dashboard also needs non-course todos. */
+/** 课程列表使用空 JSON POST；需区分请求失败/结构异常与合法空列表，首页同时需要非课程待办。 */
 internal class LmsOverview(
     private val get: suspend (String) -> JsonObject?,
     private val postJson: suspend (String, String) -> JsonObject,
@@ -21,7 +20,7 @@ internal class LmsOverview(
     suspend fun todos() = parseLmsTodos(get(LMS_TODOS_PATH) ?: throw RuntimeException("获取待办失败"))
 }
 
-/** APK course outline queries and classification. The clients supply only the authenticated GET. */
+/** 原版课程大纲查询与分栏归类，调用方仅提供已认证的 GET。 */
 internal class LmsCourseCatalog(private val get: suspend (String) -> JsonObject?) {
     suspend fun activities(courseId: Int): List<LmsActivity>? =
         get(LmsPath.ACTIVITIES.path(courseId))?.arr("activities")
@@ -30,26 +29,30 @@ internal class LmsCourseCatalog(private val get: suspend (String) -> JsonObject?
                 runCatching { extractActivityBrief(data) }.getOrNull()
             }
 
+    /** 某一栏拉不到就退回按类型归栏；取消和切号照常往上抛。 */
+    private suspend fun fetchTabOrNull(name: String, fetch: suspend () -> List<JsonObject>): List<JsonObject>? = try {
+        fetch()
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (switched: AccountSwitchedException) {
+        throw switched
+    } catch (_: Exception) {
+        Log.w(LMS_API_LOG_TAG, "课程分栏 $name 未返回，按活动类型归类")
+        null
+    }
+
     suspend fun outline(courseId: Int): LmsCourseOutline {
         val fetched = activities(courseId)
         val base = fetched.orEmpty()
-        /** 某一栏拉不到就退回按类型归栏；取消照常往上抛。 */
-        suspend fun tab(name: String, fetch: suspend () -> List<JsonObject>): List<JsonObject>? = try {
-            fetch()
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (switched: AccountSwitchedException) {
-            throw switched
-        } catch (_: Exception) {
-            Log.w(LMS_API_LOG_TAG, "课程分栏 $name 未返回，按活动类型归类")
-            null
+        val exams = fetchTabOrNull("exams") { pagedItems(LmsPath.EXAMS.path(courseId), "exams") }
+        val coursewares = fetchTabOrNull("coursewares") {
+            pagedItems(
+                LmsPath.COURSEWARES.path(courseId),
+                "activities",
+                "conditions" to """{"category":"all","itemsSortBy":{"predicate":"chapter","reverse":false}}""",
+            )
         }
-        val exams = tab("exams") { pagedItems(LmsPath.EXAMS.path(courseId), "exams") }
-        val coursewares = tab("coursewares") {
-            pagedItems(LmsPath.COURSEWARES.path(courseId), "activities",
-                "conditions" to """{"category":"all","itemsSortBy":{"predicate":"chapter","reverse":false}}""")
-        }
-        val homeworks = tab("homework-activities") { pagedItems(LmsPath.HOMEWORKS.path(courseId), "homework_activities") }
+        val homeworks = fetchTabOrNull("homework-activities") { pagedItems(LmsPath.HOMEWORKS.path(courseId), "homework_activities") }
 
         val baseIds = base.mapTo(HashSet()) { it.id }
         val examActivities = exams.orEmpty().map { o ->
@@ -74,7 +77,7 @@ internal class LmsCourseCatalog(private val get: suspend (String) -> JsonObject?
         val taken = claimed.values.flatten().toHashSet()
         val rest = all.filter { it.id !in taken }
         val restTypes = rest.map { it.typeValue }.filter { it.isNotEmpty() }.distinct()
-        claimed[LmsCategoryKeys.LIVE] = if (restTypes.isEmpty()) emptyList() else tab("live-activities") {
+        claimed[LmsCategoryKeys.LIVE] = if (restTypes.isEmpty()) emptyList() else fetchTabOrNull("live-activities") {
             pagedItems(LmsPath.LIVE.path(courseId), "items", *restTypes.map { "types[]" to it }.toTypedArray())
         }?.map { it.get("id").safeInt() } ?: byType[LmsCategoryKeys.LIVE].orEmpty()
         val liveTaken = claimed.getValue(LmsCategoryKeys.LIVE).toHashSet()

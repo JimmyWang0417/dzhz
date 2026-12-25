@@ -9,6 +9,11 @@ import com.xjtu.toolbox.desktop.jiaocai1.DesktopJiaocai1ShelfStore
 import com.xjtu.toolbox.desktop.media.DesktopDownloadTaskStore
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.util.AppJson
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * 三族行数组在桌面的落点：各是一个键值店。自建日程店名不带账号后缀；下载队列和教材书架带，
@@ -33,14 +38,51 @@ internal object DesktopArchiveRows {
         accountId: String? = AccountContext.activeAccountId,
     ): String? = storeOf(storeName(family, accountId)).getString(family.key)
 
-    /** 导出：有行的族 → `files/` 条目。 */
+    /** 导出：有行的族 → `files/` 条目；教材书架汇总所有已知账号，避免切到空账号后误删他账号书架。 */
     fun filesOf(
         storeOf: (String) -> KeyValueStore = { secureKeyValueStore(it) },
         accountId: String? = AccountContext.activeAccountId,
+        knownAccountIds: List<String> = emptyList(),
     ): List<ArchiveFile> = ArchiveRowFamilies.Family.entries.mapNotNull { family ->
-        val content = ArchiveRowFamilies.rowsForArchive(family, rowsOf(family, storeOf, accountId))
-            ?: return@mapNotNull null
+        val raw = if (family == ArchiveRowFamilies.Family.JIAOCAI_SHELF) {
+            mergedJiaocaiShelfRows(storeOf, accountId, knownAccountIds)
+        } else {
+            rowsOf(family, storeOf, accountId)
+        }
+        val content = ArchiveRowFamilies.rowsForArchive(family, raw) ?: return@mapNotNull null
         ArchiveFile(suffix = "", relPath = family.relPath, content = content)
+    }
+
+    private fun mergedJiaocaiShelfRows(
+        storeOf: (String) -> KeyValueStore,
+        activeAccountId: String?,
+        knownAccountIds: List<String>,
+    ): String? {
+        val targetAccounts = buildList<String?> {
+            add(activeAccountId)
+            knownAccountIds.filter { it.isNotBlank() }.forEach(::add)
+        }.distinct()
+        val merged = linkedMapOf<String, JsonObject>()
+        for (id in targetAccounts) {
+            val raw = rowsOf(ArchiveRowFamilies.Family.JIAOCAI_SHELF, storeOf, id) ?: continue
+            val arr = runCatching { AppJson.parseToJsonElement(raw) as? JsonArray }.getOrNull() ?: continue
+            for (elem in arr) {
+                val obj = elem as? JsonObject ?: continue
+                val ssno = (obj["ssno"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
+                    ?.takeIf { it.isNotBlank() } ?: continue
+                val existing = merged[ssno]
+                if (existing == null) {
+                    merged[ssno] = obj
+                } else {
+                    val incomingReadAt = (obj["lastReadAt"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L
+                    val existingReadAt = (existing["lastReadAt"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L
+                    if (incomingReadAt > existingReadAt) {
+                        merged[ssno] = obj
+                    }
+                }
+            }
+        }
+        return if (merged.isEmpty()) null else JsonArray(merged.values.toList()).toString()
     }
 
     /**

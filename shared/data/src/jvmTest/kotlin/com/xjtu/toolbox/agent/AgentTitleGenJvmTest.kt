@@ -65,13 +65,13 @@ class AgentTitleGenJvmTest {
         .replace("\n", "\\n")
         .replace("\t", "\\t") + "\""
 
-    private fun config(apiKey: String = "sk-fake-title-key") = AgentConfig(
+    private fun config(apiKey: String = "test-title-key") = AgentConfig(
         provider = AgentConfig.PROVIDER_CUSTOM,
         apiKey = apiKey,
         baseUrl = "http://127.0.0.1:$port",
     )
 
-    private fun generate(apiKey: String = "sk-fake-title-key"): String? =
+    private fun generate(apiKey: String = "test-title-key"): String? =
         runBlocking { AgentTitleGen.generate(config(apiKey), "这周有考试吗", "周四下午有高数期中") }
 
     @Test

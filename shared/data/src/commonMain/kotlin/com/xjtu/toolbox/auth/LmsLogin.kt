@@ -111,8 +111,7 @@ class LmsLogin(
         internal const val SESSION_URL = "$BASE_URL/next/api/login"
         const val SESSION_HEADER = "x-session-id"
 
-        // The APK checks the callback suffix after navigation. Before issuing a gateway
-        // request only an empty prefix or a single language tag is allowed.
+        // 原版客户端在跳转后校验回调后缀；发起网关请求前仅允许空前缀或单个语言标签。
         private val localePrefix = Regex("/[a-z]{2}(?:-[a-zA-Z]{2})?")
 
         internal fun isCallback(url: CasUrl, strictLocale: Boolean): Boolean {

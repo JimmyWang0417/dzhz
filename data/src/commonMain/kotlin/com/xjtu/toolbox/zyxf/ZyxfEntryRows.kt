@@ -3,7 +3,6 @@ package com.xjtu.toolbox.zyxf
 import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -13,11 +12,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -60,7 +59,9 @@ import com.xjtu.toolbox.ui.theme.AppCorner
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
+import com.xjtu.toolbox.ui.overlay.PreviewMenu
+import com.xjtu.toolbox.ui.overlay.previewMenuAnchor
+import com.xjtu.toolbox.ui.overlay.rememberPreviewMenu
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.util.formatTwoDigits
 import kotlinx.datetime.TimeZone
@@ -72,10 +73,62 @@ internal fun zyxfUploadedAt(millis: Long, zone: TimeZone = TimeZone.currentSyste
     return "${local.date} ${formatTwoDigits(local.hour)}:${formatTwoDigits(local.minute)}"
 }
 
-/** 一项的点击：轻点打开，长按出操作菜单（#200）。 */
-@OptIn(ExperimentalFoundationApi::class)
-internal fun Modifier.entryClicks(onClick: () -> Unit, onLongClick: () -> Unit): Modifier =
-    appCombinedClickable(onClick = onClick, onLongClick = onLongClick)
+/** 长按一项能做的事；哪些能做由页面按这一端的本事给，null 的不列。 */
+internal class ZyxfEntryActions(
+    /** 下载状态文案，没下过为 null。 */
+    val stateOf: (ZyxfApi.Entry) -> String?,
+    val location: () -> String,
+    val onTodo: (ZyxfApi.Entry) -> Unit,
+    val onDownload: (ZyxfApi.Entry) -> Unit,
+    /** 在下载管理里能找到这一份时，返回跳过去的动作。 */
+    val locate: (ZyxfApi.Entry) -> (() -> Unit)?,
+    val onShare: ((ZyxfApi.Entry) -> Unit)?,
+    val onAsk: (ZyxfApi.Entry) -> Unit,
+)
+
+/**
+ * 一项的点击：轻点打开；长按（电脑上右键）浮起文件信息、旁边出菜单（#200）。
+ * 网盘没有给预览图，浮起来的是能拿到的全部信息，不为了预览去下载整个文件。
+ */
+@Composable
+internal fun Modifier.entryClicks(entry: ZyxfApi.Entry, actions: ZyxfEntryActions, onClick: () -> Unit): Modifier {
+    val menu = rememberPreviewMenu()
+    PreviewMenu(menu, preview = { ZyxfEntryPreview(entry, actions.location()) }) {
+        option("加入待办", icon = Icons.AutoMirrored.Filled.EventNote) { actions.onTodo(entry) }
+        if (!entry.isFolder) {
+            val state = actions.stateOf(entry)
+            val downloading = state == DOWNLOADING
+            val locate = actions.locate(entry)
+            if (locate != null && !downloading) option("在下载管理中定位", icon = Icons.Filled.Folder, onClick = locate)
+            else {
+                val retry = state == ZYXF_DOWNLOAD_FAILED
+                option(if (retry) "重新下载" else state ?: "下载", enabled = state == null || retry, icon = Icons.Filled.Download) {
+                    actions.onDownload(entry)
+                }
+            }
+            actions.onShare?.let { share -> option("分享", enabled = !downloading, icon = Icons.Filled.Share) { share(entry) } }
+        }
+        option("小岱解读", icon = Icons.AutoMirrored.Filled.Chat) { actions.onAsk(entry) }
+    }
+    return previewMenuAnchor(menu).appCombinedClickable(onClick = onClick, onLongClick = menu::open)
+}
+
+@Composable
+private fun ZyxfEntryPreview(entry: ZyxfApi.Entry, location: String) {
+    Column(Modifier.widthIn(min = 240.dp).padding(horizontal = 18.dp, vertical = 16.dp)) {
+        Text(entry.name, style = MiuixTheme.textStyles.title4, color = MiuixTheme.colorScheme.onSurface)
+        Spacer(Modifier.height(8.dp))
+        val facts = listOfNotNull(
+            if (entry.isFolder) "文件夹" else extTone(entry.ext).second.ifBlank { "文件" },
+            entry.sizeText.takeIf { it.isNotBlank() },
+            entry.createdAt.takeIf { it > 0 }?.let { zyxfUploadedAt(it) + " 上传" },
+        ).joinToString(" · ")
+        Text(facts, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        entry.path.ifBlank { location }.takeIf { it.isNotBlank() }?.let {
+            Text("位置：$it", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        }
+    }
+}
 
 /** 分组卡片里一行的形状：首行圆上角、末行圆下角，连起来是一整张卡。 */
 internal fun groupShape(first: Boolean, last: Boolean): RoundedCornerShape {
@@ -205,13 +258,13 @@ internal fun FolderHero(crumb: Crumb, entries: List<ZyxfApi.Entry>) {
 
 /** 列表视图（#199）的文件夹行：首字色块、名字、上传时间、右箭头。 */
 @Composable
-internal fun FolderLine(entry: ZyxfApi.Entry, first: Boolean, last: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+internal fun FolderLine(entry: ZyxfApi.Entry, first: Boolean, last: Boolean, onClick: () -> Unit, actions: ZyxfEntryActions) {
     Column(
         Modifier
             .padding(horizontal = 16.dp)
             .clip(groupShape(first, last))
             .background(AppCardColor)
-            .entryClicks(onClick, onLongClick),
+            .entryClicks(entry, actions, onClick),
     ) {
         Row(Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             FolderBadge(entry)
@@ -370,14 +423,14 @@ internal fun FileLine(
     first: Boolean,
     last: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    actions: ZyxfEntryActions,
 ) {
     Column(
         Modifier
             .padding(horizontal = 16.dp)
             .clip(groupShape(first, last))
             .background(AppCardColor)
-            .entryClicks(onClick, onLongClick),
+            .entryClicks(entry, actions, onClick),
     ) {
         Row(Modifier.padding(start = 14.dp, end = 12.dp, top = 11.dp, bottom = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             FileKindBadge(entry, 40.dp)
@@ -411,12 +464,12 @@ internal fun FileTile(
     state: String?,
     modifier: Modifier,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    actions: ZyxfEntryActions,
 ) {
     Column(
         modifier
             .fillMaxHeight()
-            .entryClicks(onClick, onLongClick)
+            .entryClicks(entry, actions, onClick)
             .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -436,69 +489,5 @@ internal fun FileTile(
         Spacer(Modifier.height(4.dp))
         Spacer(Modifier.weight(1f))
         FileMeta(entry, state)
-    }
-}
-
-/** 长按一项弹出的操作菜单（#200）：上面是能拿到的全部信息，下面是操作。 */
-@Composable
-internal fun ZyxfEntrySheet(
-    entry: ZyxfApi.Entry?,
-    downloadState: String?,
-    location: String,
-    onTodo: () -> Unit,
-    onDownload: () -> Unit,
-    onLocateDownload: (() -> Unit)?,
-    /** null = 这一端没有系统分享，不画这一行。 */
-    onShare: (() -> Unit)?,
-    onAsk: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    OverlayBottomSheet(show = entry != null, title = entry?.name.orEmpty(), onDismissRequest = onDismiss) {
-        val e = entry ?: return@OverlayBottomSheet
-        Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
-            val facts = listOfNotNull(
-                (if (e.isFolder) "文件夹" else extTone(e.ext).second.ifBlank { "文件" }),
-                e.sizeText.takeIf { it.isNotBlank() },
-                e.createdAt.takeIf { it > 0 }?.let { zyxfUploadedAt(it) + " 上传" },
-            ).joinToString(" · ")
-            Text(facts, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            (e.path.takeIf { it.isNotBlank() } ?: location.takeIf { it.isNotBlank() })?.let {
-                Text("位置：$it", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            }
-            Spacer(Modifier.height(10.dp))
-            SheetAction(Icons.AutoMirrored.Filled.EventNote, "加入待办", onTodo)
-            if (!e.isFolder) {
-                if (onLocateDownload != null && downloadState != DOWNLOADING) {
-                    SheetAction(Icons.Filled.Folder, "在下载管理中定位", onLocateDownload)
-                } else {
-                    val retrying = downloadState == ZYXF_DOWNLOAD_FAILED
-                    SheetAction(
-                        Icons.Filled.Download,
-                        if (retrying) "下载失败，重试" else downloadState ?: "下载",
-                        onDownload,
-                        enabled = downloadState == null || retrying,
-                    )
-                }
-                if (onShare != null) SheetAction(Icons.Filled.Share, "分享", onShare, enabled = downloadState != DOWNLOADING)
-            }
-            SheetAction(Icons.AutoMirrored.Filled.Chat, "小岱解读", onAsk)
-        }
-    }
-}
-
-@Composable
-private fun SheetAction(icon: ImageVector, label: String, onClick: () -> Unit, enabled: Boolean = true) {
-    val tint = if (enabled) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(14.dp))
-        Text(label, style = MiuixTheme.textStyles.body1, color = tint)
     }
 }

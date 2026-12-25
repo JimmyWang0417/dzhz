@@ -9,14 +9,19 @@ import com.xjtu.toolbox.harmony.isAgentSessionFileName
 import com.xjtu.toolbox.harmony.lastModifiedMillis
 import com.xjtu.toolbox.harmony.mobileAccounts
 import com.xjtu.toolbox.harmony.pickArchiveBytes
+import com.xjtu.toolbox.harmony.privateFileExists
 import com.xjtu.toolbox.harmony.readPrivateFile
+import com.xjtu.toolbox.harmony.removePrivateFile
+import com.xjtu.toolbox.harmony.replacePrivateFile
 import com.xjtu.toolbox.harmony.PhoneAgentFiles
+import com.xjtu.toolbox.harmony.HarmonySyncZipCodec
 import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
 import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.platform.CollectionRows
 import com.xjtu.toolbox.platform.SystemZipCodec
 import com.xjtu.toolbox.platform.base64UrlEncode
 import com.xjtu.toolbox.platform.withFreshSnapshot
+import com.xjtu.toolbox.profile.profileAvatarFileName
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.archive.ArchiveRegistry.Carrier
@@ -55,6 +60,8 @@ actual fun archiveFileBackend(): ArchiveFileBackend? {
     }
     return PhoneArchiveFiles(accounts, epoch)
 }
+
+internal const val MAX_CUSTOM_AVATAR_BYTES = 5 * 1024 * 1024
 
 /** Build the shared archive in memory. The settings host owns any later save operation. */
 internal fun buildPhoneSettingsArchive(): Map<String, String> {
@@ -96,6 +103,48 @@ internal fun buildPhoneSettingsArchive(): Map<String, String> {
     )
 }
 
+/** Build the binary shared archive including per-account custom avatars (never school portraits). */
+internal fun buildPhoneSettingsArchiveBinary(): Map<String, ByteArray> {
+    val epoch = AccountContext.switchEpoch
+    val accountRows = mobileAccounts.accountList()
+    val accountIds = accountRows.map(Account::accountId).toSet()
+    require(accountIds.size == accountRows.size && accountRows.none { it.accountId.isBlank() })
+    val accounts = accountRows.map { account ->
+        ArchiveAccount(
+            accountId = account.accountId,
+            suffix = ArchiveNames.suffixFor(account.accountId),
+            accountType = account.accountType.name,
+            lastUsedAt = account.lastUsedAt,
+        )
+    }
+    require(ArchiveNames.detectCollision(accounts).isEmpty()) { "账号存档后缀冲突，请先解决账号列表" }
+    val stores = PhoneArchiveStores(accounts, epoch)
+    val files = PhoneArchiveFiles(accounts, epoch)
+    val archiveFiles = buildList {
+        val suffixes = (accounts.map { it.suffix } + listOf("default", "_")).distinct()
+        suffixes.forEach { suffix ->
+            files.list(suffix, "agent_sessions").forEach { path ->
+                files.read(suffix, path)?.let { add(ArchiveFile(suffix, path, it)) }
+            }
+            files.list(suffix, "schedule").forEach { path ->
+                scheduleFileOf(files, suffix, path)?.let(::add)
+            }
+        }
+        readCustomCourses(accounts, epoch)?.let(::add)
+        readJiaocaiShelf(epoch)?.let(::add)
+    }
+    val customAvatars = readCustomAvatars(accounts) { AccountContext.switchEpoch == epoch }
+    assertArchiveCurrent(epoch, accountIds)
+    return StoreArchive.exportBinary(
+        accounts = accounts,
+        createdBy = "harmony",
+        appVersion = PHONE_VERSION,
+        stores = stores.storeNames().mapNotNull(stores::readStore),
+        files = archiveFiles,
+        binaryFiles = customAvatars,
+    )
+}
+
 /** Encode the shared archive for the settings export action.
  *
  * Download task rows are deliberately absent from the Harmony projection. They
@@ -103,13 +152,13 @@ internal fun buildPhoneSettingsArchive(): Map<String, String> {
  * by contract rather than a claim of a complete device image.
  */
 internal fun buildPhoneSettingsArchiveZip(): ByteArray? {
-    val archive = buildPhoneSettingsArchive()
+    val archive = buildPhoneSettingsArchiveBinary()
     if (archive.keys.none { it == "manifest.json" }) return null
-    return StoredArchiveZip.encode(archive)
+    return HarmonySyncZipCodec.encode(archive)
 }
 
 /** Keep the shared archive's canonical score-report name and shape on Harmony. */
-private fun scheduleFileOf(
+internal fun scheduleFileOf(
     filesBackend: ArchiveFileBackend,
     suffix: String,
     relPath: String,
@@ -122,7 +171,12 @@ private fun scheduleFileOf(
 }
 
 /** Project only the existing appearance and navigation preferences. */
-private class PhoneArchiveStores(accounts: List<ArchiveAccount>, private val epoch: Long) : ArchiveStoreBackend {
+internal class PhoneArchiveStores(
+    accounts: List<ArchiveAccount>,
+    private val epoch: Long,
+    private val accountListProvider: () -> List<Account> = { mobileAccounts.accountList() },
+    private val currentCheck: () -> Boolean = { AccountContext.switchEpoch == epoch },
+) : ArchiveStoreBackend {
     private val actualByArchiveName = linkedMapOf<String, String>()
 
     init {
@@ -163,9 +217,9 @@ private class PhoneArchiveStores(accounts: List<ArchiveAccount>, private val epo
     override fun storeNames(): List<String> = actualByArchiveName.keys.sorted()
 
     override fun readStore(rawName: String): StoreSnapshot? {
-        if (AccountContext.switchEpoch != epoch) throw CancellationException("账号已切换")
+        if (!currentCheck()) throw CancellationException("账号已切换")
         val actualName = actualByArchiveName[rawName] ?: return null
-        val parsed = ArchiveNames.split(listOf(rawName), listOf("default", "_") + mobileAccounts.accountList().map { ArchiveNames.suffixFor(it.accountId) }).single()
+        val parsed = ArchiveNames.split(listOf(rawName), listOf("default", "_") + accountListProvider().map { ArchiveNames.suffixFor(it.accountId) }).single()
         // Collection/RDB stores for ROOM_ROWS and internal Harmony row namespaces use
         // dedicated file families. PLAIN_KV stores backed by RowDocuments expose normal
         // scalar key/value semantics and stay readable here (matching Android RecordPreferences).
@@ -205,10 +259,12 @@ private fun keyValueSnapshot(name: String, base: String): Map<String, StoreValue
 }
 
 /** Expose the public current-term code as a global archive entry, without an account identifier. */
-private class PhoneArchiveFiles(
+internal class PhoneArchiveFiles(
     accounts: List<ArchiveAccount>,
     private val epoch: Long,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val accountListProvider: () -> List<Account> = { mobileAccounts.accountList() },
+    private val currentCheck: () -> Boolean = { AccountContext.switchEpoch == epoch },
 ) : ArchiveFileBackend {
     private val accountBySuffix = accounts.associate { it.suffix to it.accountId }
     private val validIds = accountBySuffix.values.toSet()
@@ -309,26 +365,30 @@ private class PhoneArchiveFiles(
         }.getOrDefault(emptyMap())
     }
 
-    private fun current() = AccountContext.switchEpoch == epoch && mobileAccounts.accountList().map { it.accountId }.toSet() == validIds
+    private fun current() = currentCheck() && accountListProvider().map { it.accountId }.toSet() == validIds
 }
 
-private fun assertArchiveCurrent(epoch: Long, accountIds: Set<String>) = mobileAccounts.withIdentityLock {
+internal fun assertArchiveCurrent(epoch: Long, accountIds: Set<String>) = mobileAccounts.withIdentityLock {
     check(AccountContext.switchEpoch == epoch && mobileAccounts.accountList().map { it.accountId }.toSet() == accountIds) {
         "账号已切换，请重新导出"
     }
 }
 
-private fun readCustomCourses(accounts: List<ArchiveAccount>, epoch: Long): ArchiveFile? {
+internal fun readCustomCourses(
+    accounts: List<ArchiveAccount>,
+    epoch: Long,
+    currentCheck: () -> Boolean = { AccountContext.switchEpoch == epoch },
+): ArchiveFile? {
     val ownerIds = listOf("") + accounts.map { it.accountId }
     val rows = mutableListOf<JsonElement>()
     for (owner in ownerIds) {
-        if (AccountContext.switchEpoch != epoch) throw CancellationException("账号已切换")
+        if (!currentCheck()) throw CancellationException("账号已切换")
         val name = if (owner.isEmpty()) "mobile_schedule_guest"
             else "mobile_schedule_account_" + base64UrlEncode(owner.encodeToByteArray())
         val store = keyValueStore(name) as? CollectionRows.Store ?: continue
         if (!store.supportsRows("custom_courses")) continue
         rows += mobileAccounts.withIdentityLock {
-            check(AccountContext.switchEpoch == epoch)
+            check(currentCheck())
             store.editRows("custom_courses") { mapRows(emptyList()) { it } }
         }
     }
@@ -338,8 +398,11 @@ private fun readCustomCourses(accounts: List<ArchiveAccount>, epoch: Long): Arch
     return ArchiveFile("", ArchiveRowFamilies.CUSTOM_COURSES_REL, ArchiveRowFamilies.rowsForArchive(ArchiveRowFamilies.Family.CUSTOM_COURSES, json.toString()) ?: return null)
 }
 
-private fun readJiaocaiShelf(epoch: Long): ArchiveFile? {
-    if (AccountContext.switchEpoch != epoch) throw CancellationException("账号已切换")
+internal fun readJiaocaiShelf(
+    epoch: Long,
+    currentCheck: () -> Boolean = { AccountContext.switchEpoch == epoch },
+): ArchiveFile? {
+    if (!currentCheck()) throw CancellationException("账号已切换")
     val store = keyValueStore("jiaocai1_shelf") as? CollectionRows.Store ?: return null
     if (!store.supportsRows("rows")) return null
     val rows = store.editRows("rows") {
@@ -351,6 +414,19 @@ private fun readJiaocaiShelf(epoch: Long): ArchiveFile? {
     if (json.isEmpty()) return null
     return ArchiveFile("", ArchiveRowFamilies.JIAOCAI_SHELF_REL, ArchiveRowFamilies.rowsForArchive(ArchiveRowFamilies.Family.JIAOCAI_SHELF, json.toString()) ?: return null)
 }
+
+/** Collect only per-account custom avatars (never school portraits or guest entries). */
+internal fun readCustomAvatars(
+    accounts: List<ArchiveAccount>,
+    currentCheck: () -> Boolean,
+): List<ArchiveBinaryFile> = accounts.mapNotNull { account ->
+    if (!currentCheck()) throw CancellationException("账号已切换")
+    if (account.accountId.isBlank() || !ArchivePaths.isSafeSuffix(account.suffix)) return@mapNotNull null
+    val name = profileAvatarFileName(account.accountId, custom = true)
+    if (!ArchivePaths.isSafeRelativePath(name)) return@mapNotNull null
+    val bytes = readPrivateFile("${Host.directory}/$name", MAX_CUSTOM_AVATAR_BYTES) ?: return@mapNotNull null
+    ArchiveBinaryFile(account.suffix, ArchiveBinaryPaths.CUSTOM_AVATAR_REL, bytes)
+}.distinctBy { it.suffix }
 
 private fun readPrivateSnapshot(namespace: String): Map<String, String>? {
     val name = base64UrlEncode(namespace.encodeToByteArray())
@@ -406,6 +482,8 @@ internal class PhoneArchiveImportTarget(
     private val epoch: Long,
     private val isCurrent: () -> Boolean,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val activeAccountProvider: () -> String? = { AccountContext.activeAccountId },
+    private val checkEpoch: Boolean = true,
 ) : ArchiveImportTarget {
 
     private val accountBySuffix = accounts.associate { it.suffix to it.accountId }
@@ -413,12 +491,12 @@ internal class PhoneArchiveImportTarget(
     private val allowedOwners = (listOf("") + accounts.map(ArchiveAccount::accountId)).distinct().toSet()
 
     private fun checkCurrent() {
-        if (AccountContext.switchEpoch != epoch || !isCurrent()) {
+        if ((checkEpoch && AccountContext.switchEpoch != epoch) || !isCurrent()) {
             throw CancellationException("账号已切换")
         }
     }
 
-    private fun isAlive(): Boolean = AccountContext.switchEpoch == epoch && isCurrent()
+    private fun isAlive(): Boolean = (!checkEpoch || AccountContext.switchEpoch == epoch) && isCurrent()
 
     private fun scheduleNamespace(accountId: String?): String =
         if (accountId.isNullOrEmpty()) "mobile_schedule_guest"
@@ -528,7 +606,7 @@ internal class PhoneArchiveImportTarget(
         if (ArchiveScoreReport.isFamily(relPath)) {
             val studentId = ArchiveScoreReport.studentIdOf(
                 suffix,
-                accountId ?: AccountContext.activeAccountId?.takeIf { it.isNotBlank() },
+                accountId ?: activeAccountProvider()?.takeIf { it.isNotBlank() },
             ) ?: return null
             return ArchiveScoreReport.endRelPath(studentId)
         }
@@ -624,8 +702,73 @@ internal class PhoneArchiveImportTarget(
         keyValueStore(scheduleNamespace(accountId)).putStringDurably(scheduleKey, "${now()}\n$clean")
     }
 
+    private fun customAvatarPath(suffix: String): String? {
+        val accountId = accountBySuffix[suffix]?.takeIf { it.isNotBlank() } ?: return null
+        val name = profileAvatarFileName(accountId, custom = true)
+        return if (ArchivePaths.isSafeRelativePath(name)) "${Host.directory}/$name" else null
+    }
+
+    override fun binaryFileRelPath(relPath: String): String? =
+        relPath.takeIf { it == ArchiveBinaryPaths.CUSTOM_AVATAR_REL }
+
+    override fun readBinaryFile(suffix: String, relPath: String): ByteArray? {
+        checkCurrent()
+        if (relPath != ArchiveBinaryPaths.CUSTOM_AVATAR_REL) return null
+        val path = customAvatarPath(suffix) ?: return null
+        return readPrivateFile(path, MAX_CUSTOM_AVATAR_BYTES)
+    }
+
+    override fun putBinaryFile(suffix: String, relPath: String, bytes: ByteArray) {
+        checkCurrent()
+        require(relPath == ArchiveBinaryPaths.CUSTOM_AVATAR_REL) { "不支持的二进制档案路径：$relPath" }
+        require(bytes.size in 1..MAX_CUSTOM_AVATAR_BYTES) { "自定义头像大小不合法：${bytes.size}" }
+        val path = customAvatarPath(suffix)
+            ?: throw IllegalArgumentException("自定义头像后缀不可映射：$suffix")
+        mobileAccounts.withIdentityLock {
+            checkCurrent()
+            replacePrivateFile(path, bytes)
+        }
+    }
+
+    override fun supportsRowFamily(relPath: String): Boolean =
+        relPath == ArchiveRowFamilies.CUSTOM_COURSES_REL || relPath == ArchiveRowFamilies.JIAOCAI_SHELF_REL
+
+    override fun rowAccountPartition(): String = activeAccountProvider().orEmpty()
+
+    override fun applyRowFile(suffix: String, relPath: String, content: String): Boolean {
+        checkCurrent()
+        if (suffix.isNotEmpty() || !supportsRowFamily(relPath)) return false
+        return runCatching {
+            val rows = Json.parseToJsonElement(content) as? JsonArray ?: return@runCatching false
+            val objects = rows.filterIsInstance<JsonObject>()
+            when (relPath) {
+                ArchiveRowFamilies.CUSTOM_COURSES_REL -> replaceCustomCourseRows(objects)
+                ArchiveRowFamilies.JIAOCAI_SHELF_REL -> replaceJiaocaiShelfRows(objects)
+                else -> return@runCatching false
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    override fun deleteRowFile(suffix: String, relPath: String): Boolean {
+        checkCurrent()
+        if (suffix.isNotEmpty() || !supportsRowFamily(relPath)) return false
+        return runCatching {
+            when (relPath) {
+                ArchiveRowFamilies.CUSTOM_COURSES_REL -> replaceCustomCourseRows(emptyList())
+                ArchiveRowFamilies.JIAOCAI_SHELF_REL -> replaceJiaocaiShelfRows(emptyList())
+                else -> return@runCatching false
+            }
+            true
+        }.getOrDefault(false)
+    }
+
     override fun listFiles(suffix: String, family: String): List<String> {
         if (!isAlive()) return emptyList()
+        if (family == "profile") {
+            return customAvatarPath(suffix)?.takeIf(::privateFileExists)
+                ?.let { listOf(ArchiveBinaryPaths.CUSTOM_AVATAR_REL) } ?: emptyList()
+        }
         val accountId = ownerAccountForSuffix(suffix) ?: return emptyList()
         return when (family) {
             "agent_sessions" -> {
@@ -651,6 +794,15 @@ internal class PhoneArchiveImportTarget(
 
     override fun removeFile(suffix: String, relPath: String): Boolean {
         checkCurrent()
+        if (relPath == ArchiveBinaryPaths.CUSTOM_AVATAR_REL) {
+            val path = customAvatarPath(suffix) ?: return false
+            return runCatching {
+                mobileAccounts.withIdentityLock {
+                    checkCurrent()
+                    removePrivateFile(path)
+                }
+            }.getOrDefault(false)
+        }
         val accountId = ownerAccountForSuffix(suffix) ?: return false
         return runCatching {
             when {
@@ -696,6 +848,69 @@ internal class PhoneArchiveImportTarget(
         ArchiveRowFamilies.CUSTOM_COURSES_REL -> undoCustomCourseRows(undo)
         ArchiveRowFamilies.JIAOCAI_SHELF_REL -> undoJiaocaiShelfRows(undo)
         else -> false
+    }
+
+    private fun replaceCustomCourseRows(incoming: List<JsonObject>) {
+        val byOwner = incoming.groupBy { it.textField("accountId").orEmpty() }
+        for (owner in allowedOwners.sorted()) {
+            checkCurrent()
+            val ownerRows = byOwner[owner].orEmpty()
+            val store = keyValueStore(scheduleNamespace(owner))
+            mobileAccounts.withIdentityLock {
+                checkCurrent()
+                if (store is CollectionRows.Store && store.supportsRows(CUSTOM_COURSES_KEY)) {
+                    store.editRows(CUSTOM_COURSES_KEY) {
+                        val existing = mapRows(emptyList()) { it as? JsonObject }
+                        existing.forEach { old ->
+                            (old["id"] as? JsonPrimitive)?.let { delete(emptyList(), CollectionRows.id(it)) }
+                        }
+                        var nextId = 1L
+                        val usedIds = mutableSetOf<Long>()
+                        for (row in ownerRows) {
+                            var id = (row["id"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()?.takeIf { it > 0L && it !in usedIds }
+                            if (id == null) {
+                                while (nextId in usedIds) nextId++
+                                id = nextId++
+                            }
+                            usedIds += id
+                            if (id >= nextId) nextId = id + 1L
+                            upsert(emptyList(), JsonObject(row + ("id" to JsonPrimitive(id))))
+                        }
+                    }
+                } else {
+                    store.putStringDurably(CUSTOM_COURSES_KEY, JsonArray(ownerRows).takeIf { it.isNotEmpty() }?.toString())
+                }
+            }
+        }
+    }
+
+    private fun replaceJiaocaiShelfRows(incoming: List<JsonObject>) {
+        val safeIncoming = incoming.filterNot { it.ssno().isNullOrBlank() || it.isLocalShelfRow() }
+        val store = keyValueStore(JIAOCAI_SHELF_STORE)
+        if (store is CollectionRows.Store && store.supportsRows(SHELF_ROWS_KEY)) {
+            store.editRows(SHELF_ROWS_KEY) {
+                val existing = mapRows(emptyList()) { it as? JsonObject }
+                existing.filterNot { it.isLocalShelfRow() }.forEach { old ->
+                    old.ssno()?.let { ssno ->
+                        delete(emptyList(), CollectionRows.id(ssno))
+                        numericShelfId(ssno)?.let { delete(emptyList(), it) }
+                    }
+                }
+                safeIncoming.forEach { row ->
+                    row.ssno()?.let { ssno ->
+                        delete(emptyList(), CollectionRows.id(ssno))
+                        numericShelfId(ssno)?.let { delete(emptyList(), it) }
+                    }
+                    upsert(emptyList(), row)
+                }
+            }
+        } else {
+            val localRows = parseJsonArray(store.getString(SHELF_ROWS_KEY))
+                .filterIsInstance<JsonObject>()
+                .filter { it.isLocalShelfRow() }
+            val merged = localRows + safeIncoming
+            store.putStringDurably(SHELF_ROWS_KEY, JsonArray(merged).takeIf { it.isNotEmpty() }?.toString())
+        }
     }
 
     private fun readAllCustomCourseRows(): String? {

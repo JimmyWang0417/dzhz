@@ -8,7 +8,7 @@ const val RUN_INTERRUPTED = "后台定位已中断，请核对学校页面中的
 const val RUN_BACKGROUND_ACTIVE = "已启动后台任务，锁屏或切换应用仍可能中断定位"
 const val RUN_BACKGROUND_UNAVAILABLE = "后台定位未开启或已停止，锁屏或切换应用可能中断记录"
 
-// Read only two scalar fields. Never pass a location, URL, page text or account to native code.
+// 仅读取两个标量字段；绝不把位置、URL、页面正文或账号传给原生代码。
 private val runPath = FitnessWire.H5_HOME_URL.removePrefix(SportsRunWeb.ORIGIN).substringBefore("#")
 
 fun isRunPage(url: String?): Boolean {
@@ -41,7 +41,7 @@ fun parseRunObservation(raw: String?): Pair<Boolean, Long>? {
     return (match.groupValues[1] == "true") to elapsed
 }
 
-/** Keep a single reminder only while the same run page remains open. */
+/** 仅在同一跑步页面仍打开时保留单次中断提醒。 */
 class RunInterruptionNotice {
     private var pending = false
 
@@ -77,29 +77,24 @@ class RunStartDetector {
     }
 
     fun observe(nowMs: Long, foreground: Boolean, started: Boolean, elapsed: Long): Boolean {
-        if (nowMs <= lastAt) {
-            reset()
-            return false
-        }
+        if (nowMs <= lastAt) { reset(); return false }
         if (lastAt >= 0 && nowMs - lastAt > MAX_GAP_MS) reset()
         lastAt = nowMs
+        if (!started) return onNotStarted(foreground, elapsed)
+        return onStarted(nowMs, foreground, elapsed)
+    }
 
-        if (!started) {
-            reset()
-            if (foreground && elapsed == 0L) state = State.IDLE
-            return false
-        }
-        if (state == State.WAITING || (!foreground && state != State.ACTIVE) || elapsed < 0L) {
-            reset()
-            return false
-        }
+    private fun onNotStarted(foreground: Boolean, elapsed: Long): Boolean {
+        reset()
+        if (foreground && elapsed == 0L) state = State.IDLE
+        return false
+    }
 
-        // isStart 变真时可能还在倒计时。只在前台看到两个连续递增的正值后放行。
-        // 网页定时器和采样不同步，连续读到同一秒不代表暂停。重复值不能续期或触发启动。
-        if (elapsed < lastElapsed || (lastProgressAt >= 0 && nowMs - lastProgressAt > MAX_GAP_MS)) {
-            reset()
-            return false
-        }
+    private fun onStarted(nowMs: Long, foreground: Boolean, elapsed: Long): Boolean {
+        val invalidContext = state == State.WAITING || (!foreground && state != State.ACTIVE) || elapsed < 0L
+        val staleProgress = elapsed < lastElapsed || (lastProgressAt >= 0 && nowMs - lastProgressAt > MAX_GAP_MS)
+        if (invalidContext || staleProgress) { reset(); return false }
+        // 网页定时器与采样不同步，连续读到同一秒不算暂停，但也不能续期或触发启动。
         if (elapsed == lastElapsed) return state == State.ACTIVE
         lastProgressAt = nowMs
         state = if (lastElapsed > 0L) State.ACTIVE else State.STARTING
@@ -112,7 +107,7 @@ class RunStartDetector {
     }
 }
 
-/** Active and paused/unfinished runs both need the explicit exit warning. */
+/** 正在进行或已暂停未结束的跑步在退出时都需要显式确认。 */
 fun sportsRunBackConfirmationScript(): String = """
     (function(){
       try{

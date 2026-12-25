@@ -27,7 +27,7 @@ import com.xjtu.toolbox.ui.glass.ReportScrollPosition
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 
 /**
  * 一张证明材料：去哪开（[route]），一行说明（[subtitle]）。

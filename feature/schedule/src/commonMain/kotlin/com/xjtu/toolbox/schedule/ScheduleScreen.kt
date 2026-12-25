@@ -1,6 +1,10 @@
 package com.xjtu.toolbox.schedule
 
 
+import com.xjtu.toolbox.platform.rememberCopyText
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.ContentCopy
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import androidx.lifecycle.repeatOnLifecycle
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
@@ -31,7 +35,7 @@ import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.snapshotFlow
@@ -136,7 +140,7 @@ fun ScheduleScreen(
     /** 课表壁纸取景页（只有能设壁纸的端传）：参数是全部课程、要画的周次和关闭回调。 */
     wallpaperEditor: (@Composable (courses: List<CourseItem>, week: Int, onDismiss: () -> Unit) -> Unit)? = null,
     /** 系统日历开关与 ICS 导入面板（只有能读系统日历的端传）：选中的 ICS 正文交给 [onIcs]。 */
-    systemCalendarPanel: (@Composable (onIcs: (String) -> Unit, onDismiss: () -> Unit) -> Unit)? = null,
+    systemCalendarPanel: (@Composable (onIcs: (String) -> Unit, onExport: (() -> Unit)?, onDismiss: () -> Unit) -> Unit)? = null,
 ) {
     // 常驻右栏与否按课表实际拿到的宽度定（见下面 AdaptivePanes），这里只拿窗口的结论当第一帧的初值
     val windowWide = com.xjtu.toolbox.ui.isWideLayout()
@@ -178,11 +182,27 @@ fun ScheduleScreen(
     LaunchedEffect(vm, lifecycleOwner, s.calendarWatch) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { vm.watchSystemCalendar() }
     }
+    LaunchedEffect(vm.accountId, host.systemCalendarWriter) {
+        s.calendarSync.refreshPreferences()
+    }
+    // 课表数据更新、节假日重算或切换学期时触发自动同步（不依赖 ContentObserver，避免自触发回环）
+    // 当前学期也是 key：它常比课表晚知道，落定后要补触发一次
+    LaunchedEffect(
+        vm.teachingSyncRevision, vm.selectedTermCode, vm.confirmedTermCode, vm.accountId, host.systemCalendarWriter,
+    ) {
+        if (host.systemCalendarWriter == null) return@LaunchedEffect
+        kotlinx.coroutines.delay(600)
+        s.calendarSync.runAutoSyncIfNeeded()
+    }
 
     LaunchedEffect(s.firstTab) { if (s.selectedTab < s.firstTab) s.selectedTab = s.firstTab }
     val d = rememberScheduleData(s, campusNow)
 
-    ScheduleDialogs(s, campusNow.date, systemCalendarPanel)
+    // 导出归发起的学期和页面所有。弹出菜单收起不影响导出，离页或切学期取消尚未交接的请求。
+    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val exportScope = key(host, host.login.accountId, vm.selectedTermCode, vm.startOfTerm, pageVisible.value) { rememberCoroutineScope() }
+    val onExportIcs = icsExportAction(s, d.courses, exportScope, pageVisible::peek)
+    ScheduleDialogs(s, campusNow.date, onExportIcs, systemCalendarPanel)
     ReportSchedulePidai(s, d)
     if (s.showWallpaper) wallpaperEditor?.invoke(d.courses, vm.currentWeek) { s.showWallpaper = false }
 
@@ -191,14 +211,15 @@ fun ScheduleScreen(
         if (s.contentOf(s.selectedTab) == "semester") vm.ensureTextbooks()
     }
 
-    // 导出归发起的学期和页面所有。弹出菜单收起不影响导出，离页或切学期取消尚未交接的请求。
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
-    val exportScope = key(host, host.login.accountId, vm.selectedTermCode, vm.startOfTerm, pageVisible.value) { rememberCoroutineScope() }
     // 注入 TopAppBar actions：[+] [⋮] 两个独立按钮
     val headerActionsContent: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit) = {
-        ScheduleHeaderActions(s, d, hasWallpaper = wallpaperEditor != null, hasCalendarPanel = systemCalendarPanel != null) {
-            exportIcs(s, d.courses, exportScope, pageVisible::peek)
-        }
+        ScheduleHeaderActions(
+            s,
+            d,
+            hasWallpaper = wallpaperEditor != null,
+            hasCalendarPanel = host.systemCalendarWriter != null || systemCalendarPanel != null,
+            onExport = onExportIcs,
+        )
     }
     // 今日 / 周 / 学期三格分段条，挂在可折叠大标题顶栏下方
     val headerBottomContent: (@Composable () -> Unit) = {
@@ -379,7 +400,8 @@ private fun rememberScheduleData(s: ScheduleScreenState, campusNow: kotlinx.date
     // 考勤状态（周视图角标 + 今日已上课文字状态共用）：默认开、旁路加载，课表先出、考勤后补。
     val attendanceBadgeEnabled = ScheduleCapability.ATTENDANCE in host.honored && host.attendanceBadgeEnabled
     var attendanceState by remember { mutableStateOf<AttendanceLoadState?>(null) }
-    LaunchedEffect(attendanceBadgeEnabled, vm.selectedTermCode, vm.startOfTerm, vm.totalWeeks) {
+    // 键里带账号：两个账号的学期、开学日往往一样，不带的话换了账号还留着上一个人的考勤
+    LaunchedEffect(attendanceBadgeEnabled, vm.accountId, vm.selectedTermCode, vm.startOfTerm, vm.totalWeeks) {
         val links = host.courseLinks
         if (!attendanceBadgeEnabled || links == null) {
             attendanceState = null
@@ -437,7 +459,8 @@ private fun rememberScheduleData(s: ScheduleScreenState, campusNow: kotlinx.date
 private fun ScheduleDialogs(
     s: ScheduleScreenState,
     today: LocalDate,
-    systemCalendarPanel: (@Composable (onIcs: (String) -> Unit, onDismiss: () -> Unit) -> Unit)?,
+    onExportIcs: (() -> Unit)?,
+    systemCalendarPanel: (@Composable (onIcs: (String) -> Unit, onExport: (() -> Unit)?, onDismiss: () -> Unit) -> Unit)?,
 ) {
     val vm = s.vm
     val host = s.host
@@ -473,13 +496,23 @@ private fun ScheduleDialogs(
             )
         }
     }
-    if (s.showCalendarPanel) systemCalendarPanel?.invoke(vm::previewIcs) {
-        s.showCalendarPanel = false
-        // 面板里可能刚打开开关、换了要显示的日历：重读，并重新挂上监听
-        vm.refreshSystemCalendar(today)
-        s.calendarWatch++
+    if (s.showCalendarPanel) {
+        ScheduleCalendarSheet(
+            sync = s.calendarSync,
+            onDismiss = {
+                s.showCalendarPanel = false
+                // 面板里可能刚打开开关、换了要显示的日历：重读，并重新挂上监听
+                vm.refreshSystemCalendar(today)
+                s.calendarWatch++
+            },
+            onExport = onExportIcs,
+            platformContent = systemCalendarPanel?.let { panel ->
+                { closeSheet -> panel(vm::previewIcs, onExportIcs, closeSheet) }
+            },
+        )
     }
     IcsPreviewDialog(vm)
+    ScheduleTermCalendarSyncDialog(s.calendarSync)
     ScheduleCalendarSyncDialog(s.calendarSync)
 
     // 自定义日程弹窗
@@ -668,7 +701,7 @@ private fun ReportSchedulePidai(s: ScheduleScreenState, d: ScheduleData) {
 @Composable
 private fun ScheduleHeaderActions(
     s: ScheduleScreenState, d: ScheduleData, hasWallpaper: Boolean, hasCalendarPanel: Boolean,
-    onExport: () -> Unit,
+    onExport: (() -> Unit)?,
 ) {
     val vm = s.vm
     val host = s.host
@@ -721,12 +754,7 @@ private fun ScheduleHeaderActions(
                     }
                 }
                 if (hasCalendarPanel) {
-                    option("系统日历与导入", icon = Icons.Default.Event) { s.showCalendarPanel = true }
-                }
-                if (s.calendarSync.hasTimetable()) {
-                    option("同步第${vm.currentWeek}周的教务课表", icon = Icons.Default.Event) {
-                        s.calendarSync.prepareTimetable()
-                    }
+                    option("系统日历与导入导出", icon = Icons.Default.Event) { s.showCalendarPanel = true }
                 }
                 val syncChoices = s.calendarSync.choices()
                 if (syncChoices.isNotEmpty()) {
@@ -749,12 +777,9 @@ private fun ScheduleHeaderActions(
                         if (dnd.granted) dnd.setEnabled(!dnd.enabled) else dnd.openAccessSettings()
                     }
                 }
-                // 本端交不出文件（见 ScheduleCapability.SHARE_FILE）时，这一项点了只说明缺什么。
-                val shareGap = if (ScheduleCapability.SHARE_FILE in host.honored) null else host.gapNote(ScheduleCapability.SHARE_FILE)
-                if (shareGap != null) {
-                    option("导出日历 (ICS)", icon = Icons.Default.Event) { showBriefMessage(shareGap) }
-                } else if (ScheduleCapability.SHARE_FILE in host.honored) {
-                    option("导出日历 (ICS)", icon = Icons.Default.Event) { onExport() }
+                // 有日历面板的端，导出和导入一起放在面板里；没有面板的端仍在这里
+                if (!hasCalendarPanel) onExport?.let { export ->
+                    option("导出日历 (ICS)", icon = Icons.Default.Event, onClick = export)
                 }
                 // 切换学期放在最后一行：当前学期在子项里有勾选，标题只写「切换学期」四个字，
                 // 不再在标题后面拼「· <学年学期>」那一长串。
@@ -776,6 +801,16 @@ private fun ScheduleHeaderActions(
             }
         }
     }
+}
+
+/** 点「导出日历」做什么；本端交不出文件（见 ScheduleCapability.SHARE_FILE）时只说明缺什么，没有说明就是 null。 */
+private fun icsExportAction(
+    s: ScheduleScreenState, courses: List<CourseItem>,
+    exportScope: kotlinx.coroutines.CoroutineScope, visible: () -> Boolean,
+): (() -> Unit)? {
+    if (ScheduleCapability.SHARE_FILE in s.host.honored) return { exportIcs(s, courses, exportScope, visible) }
+    val gap = s.host.gapNote(ScheduleCapability.SHARE_FILE) ?: return null
+    return { showBriefMessage(gap) }
 }
 
 /** 导出 ICS 并交给分享面板；节假日取不到时退回按普通课表导出。 */
@@ -1466,6 +1501,24 @@ private fun ScheduleTabContent(
         }
     }
     val badgeOf = rememberSlotBadge(attendanceMarks)
+    val copy = rememberCopyText()
+    var recolor by remember { mutableStateOf<CourseItem?>(null) }
+    recolor?.let { course ->
+        CourseColorDialog(
+            course.courseName, rememberCourseColors(allNames).colorOf(course.courseName), agenda = course.courseType == "日程",
+        ) { recolor = null }
+    }
+    fun menuOf(slot: ScheduleSlot, occurrence: Occurrence?): SlotMenu? {
+        val course = slot as? CourseItem ?: return null
+        return SlotMenu(preview = { SlotPreview(course, it, occurrence) }) { openDetail ->
+            option("查看详情", icon = Icons.Outlined.Info, onClick = openDetail)
+            // 考试固定红色、系统日历固定一个色，改不了
+            if (host.rememberCourseNames && !course.isExam && !course.isSystemCalendar) {
+                option("更换颜色", icon = Icons.Outlined.Palette) { recolor = course }
+            }
+            if (course.location.isNotBlank()) option("复制地点", icon = Icons.Outlined.ContentCopy) { copy(course.location) }
+        }
+    }
 
     // 顶栏是玻璃、盖在内容上时：叠看好友课表的那一条钉在顶栏下面，由它先让出顶栏高度，
     // 网格不再重复留；没有它时，留白交给网格的纵向滚动，网格才能从顶栏下面滚过去。
@@ -1547,6 +1600,7 @@ private fun ScheduleTabContent(
                             onOverlayClick = { c ->
                                 showBriefMessage("$friendName：${c.courseName}" + c.location.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty())
                             },
+                            slotMenu = { slot -> menuOf(slot, w.dates?.getOrNull(slot.slotDayOfWeek - 1)?.let { Occurrence(it, weekN) }) },
                             onSlotClick = { item ->
                                 dispatchSlotClick(
                                     item, w.exam.slotToExam, w.cal.events, customCourses,
@@ -1590,6 +1644,7 @@ private fun ScheduleTabContent(
                 topPadding = gridTopPadding,
                 header = gridHeader,
                 scrollState = gridScroll,
+                slotMenu = { menuOf(it, null) },
                 onSlotClick = { item ->
                     dispatchSlotClick(
                         item, termExam.slotToExam, termCal.events, customCourses,
@@ -2126,6 +2181,30 @@ private fun CourseDetailMetadata(course: CourseItem, occurrence: Occurrence?, is
                     style = MiuixTheme.textStyles.body2,
                 )
             }
+        }
+    }
+}
+
+/** 长按课格浮起来的那一张：格子里放不下的课名全文、起止时间、地点、老师、周次。 */
+@Composable
+private fun SlotPreview(course: CourseItem, color: Color, occurrence: Occurrence?) {
+    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    Row(Modifier.width(300.dp).height(IntrinsicSize.Min)) {
+        Spacer(Modifier.width(6.dp).fillMaxHeight().background(color))
+        Column(Modifier.weight(1f).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(course.courseName, style = MiuixTheme.textStyles.headline2, fontWeight = FontWeight.Bold)
+            // 自建日程和系统日历按钟点说；课按节次，知道是哪天时再补上那天作息的钟点
+            val isAgenda = course.courseType == "日程" || course.isSystemCalendar
+            val clock = occurrence?.takeIf { !isAgenda }?.let {
+                val (start, end) = course.clockMinutes(XjtuTime.isSummerTime(it.date.monthNumber))
+                " ${minuteOfDayText(start)}-${minuteOfDayText(end)}"
+            }.orEmpty()
+            listOf(
+                courseDetailTime(course, occurrence, isAgenda) + clock,
+                course.location,
+                course.teacher,
+                course.getWeeks().takeIf { it.isNotEmpty() }?.let { TermWeeks.formatRanges(it) + "周" }.orEmpty(),
+            ).filter { it.isNotBlank() }.forEach { Text(it, style = MiuixTheme.textStyles.body2, color = summary) }
         }
     }
 }

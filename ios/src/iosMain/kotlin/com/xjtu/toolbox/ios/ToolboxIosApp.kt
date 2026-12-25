@@ -39,6 +39,7 @@ import com.xjtu.toolbox.shell.ShellTarget
 import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.calculateIsWideLayout
 import com.xjtu.toolbox.ui.glass.glassNavStyle
+import com.xjtu.toolbox.ui.theme.ThemeRevealHost
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import kotlinx.coroutines.launch
 
@@ -78,7 +79,7 @@ private fun IosRoot() {
         dynamicColor = dynamicColor,
         customColorHex = customColorHex,
         customDarkColorHex = customDarkColorHex,
-    ) {
+    ) { ThemeRevealHost {
         // 共享屏的 showBriefMessage 落到这里（没挂时只 NSLog，用户看不到）
         val toast = remember { AppToastState() }
         // 短提示要让开底栏；没有底栏的页（协议、演示入口）是 0
@@ -111,7 +112,7 @@ private fun IosRoot() {
             }
             AppToastHost(toast, bottomPadding = messageClearance + 24.dp)
         }
-    }
+    } }
 }
 
 @Composable

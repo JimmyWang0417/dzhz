@@ -2,6 +2,8 @@ package com.xjtu.toolbox.update
 
 import com.xjtu.toolbox.settings.ChangelogSource
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppChangelogTest {
@@ -38,9 +40,25 @@ class AppChangelogTest {
     }
 
     @Test
-    fun `按发布格式解析出的日志与结构化数据一致`() {
-        val parsed = ChangelogSource.parse(java.io.File("../feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/update/AppChangelog.kt").readText())
+    fun `随包 JSON 日志与 AppChangelog 一致且格式合法`() {
+        val raw = java.io.File("../shared/model/src/commonMain/resources/content/changelog.json").readText(Charsets.UTF_8)
+        val parsed = ChangelogSource.parse(raw)
         val expected = AppChangelog.ENTRIES.map { (version, log) -> ChangelogSource.entry(version, log.items, log.issues) }
         assertEquals(expected, parsed)
+
+        val versions = AppChangelog.ENTRIES.map { it.first }
+        assertTrue("日志不能为空", versions.isNotEmpty())
+        assertEquals("版本号必须唯一", versions.size, versions.toSet().size)
+        // 兼容历史两段式版本号（如 5.0、4.8）与预发布标识（如 4.0-beta2）
+        val versionRegex = Regex("""^\d+(\.\d+){1,2}(-[A-Za-z0-9.]+)?$""")
+        for ((version, log) in AppChangelog.ENTRIES) {
+            assertTrue("版本号格式不合法: $version", versionRegex.matches(version))
+            assertTrue("$version 的 items 不能为空", log.items.isNotEmpty())
+            for ((icon, text) in log.items) {
+                assertTrue("$version 存在空图标", icon.isNotBlank())
+                assertTrue("$version 存在空文案", text.isNotBlank())
+            }
+        }
+        assertNotNull("当前版本必须有更新日志", AppChangelog.current)
     }
 }

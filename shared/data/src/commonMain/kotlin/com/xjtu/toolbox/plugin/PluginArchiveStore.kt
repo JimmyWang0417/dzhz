@@ -13,7 +13,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.Clock
 
-/** Storage replaces a single value atomically. File names never come from ZIP entries. */
+/** 存储按单值原子替换；文件名绝不取自 ZIP 条目。 */
 internal interface PluginFiles {
     fun read(key: String, limit: Int): ByteArray?
     fun replace(key: String, bytes: ByteArray)
@@ -37,9 +37,8 @@ internal class PluginArchiveStore(
     private val archiveName = Regex("[a-z][a-z0-9_.]{1,31}-[0-9]+[.]zip")
     private fun PluginRecord.key() = "$id-$versionCode.zip".also { require(archiveName.matches(it)) }
 
-    // The archive store has always written enabled explicitly. AppJson otherwise turns
-    // missing/null flags into PluginRecord's default true. Read just the flags without
-    // materializing a second copy of the manifests or changing other hosts' codecs.
+    // 归档存储始终显式写入 enabled 字段，避免 AppJson 将缺失/null 回填为默认值 true。
+    // 此处仅读取标记位，不额外反序列化第二份清单也不改变其他宿主的编解码。
     @Serializable
     private class RegistryFlags(val plugins: List<Flag>) {
         @Serializable
@@ -72,7 +71,7 @@ internal class PluginArchiveStore(
 
     suspend fun refresh() = lock.withLock {
         load()
-        // If interrupted between the archive and registry replacements, the registry wins.
+        // 若在归档与注册表替换之间中断，以注册表为准。
         val keep = published.value.map { it.key() }.toSet()
         files.names().filter { archiveName.matches(it) && it !in keep }.forEach { runCatching { files.remove(it) } }
     }
@@ -83,7 +82,7 @@ internal class PluginArchiveStore(
         files.replace(registry, bytes)
         synchronizedBlock(webGuard) {
             published.value = next
-            // A rapid disable/enable can end with an equal list before a collector resumes.
+            // 快速禁用再启用可能在订阅者恢复前产生相同列表。
             revision.value++
         }
     }
@@ -151,7 +150,7 @@ internal class PluginArchiveStore(
         return checked
     }
 
-    /** Unrelated edits preserve the record instance. Re-enabling an old installation never revives its page. */
+    /** 无关编辑会保留原记录实例；重新启用旧安装记录不会复活已销毁页面。 */
     internal inner class WebSession(val record: PluginRecord) {
         fun current() = published.value.any { it === record }
 

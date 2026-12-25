@@ -24,8 +24,9 @@ class AgentStreamResult(
 
 /** 「把一次 chat/completions 请求发出去、按 SSE 增量收回来」这一格缝。 */
 interface AgentTransport {
-    /** A visible-only client must never resubmit a synthetic follow-up. */
+    /** 仅可见客户端禁止在后台自动重发合成的续写请求。 */
     val allowAutomaticContinuation: Boolean get() = true
+
 
     suspend fun stream(
         config: AgentConfig,
@@ -160,13 +161,13 @@ interface AgentTools {
 
 /**
  * 一次调用发生时的上下文：[tainted] = 这段对话里已经有外部来源的内容（见 [AgentTools.isExternalSource]）；
- * [searchedUrls] = 之前联网搜索结果里出现过的地址。
+ * [searchedUrls] = 联网搜索结果里出现过的、或用户自己写在消息里的地址。
  */
 class ToolCallContext(
     val tainted: Boolean = false,
     val searchedUrls: Set<String> = emptySet(),
 ) {
-    /** 出网调用的统一口径：没沾外部内容不问；沾了就问，除非目标地址来自搜索结果。 */
+    /** 出网调用的统一口径：没沾外部内容不问；沾了就问，除非目标地址来自搜索结果或用户自己写的。 */
     fun outbound(title: String, detail: String, url: String? = null): ToolApproval? = when {
         !tainted -> null
         url != null && url.trim().trimEnd('/') in searchedUrls -> null
@@ -191,6 +192,8 @@ class ToolApproval(val title: String, val detail: String, val kind: Kind) {
         OUTBOUND,
         /** 留下之后每次对话、后台都会生效的东西（偏好、后台任务、应用设置）。 */
         PERSISTENT,
+        /** 只改本机上的一条记录，随时能撤（「我坐这儿」）。 */
+        LOCAL,
     }
 }
 

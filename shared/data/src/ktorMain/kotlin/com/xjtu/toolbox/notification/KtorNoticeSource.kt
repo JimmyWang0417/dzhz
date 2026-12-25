@@ -10,7 +10,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.io.readByteArray
 
-/** The caller supplies the redirect-disabled public client, never a campus login session. */
+/** 调用方传入禁用重定向的公共客户端，绝不复用校园登录会话。 */
 internal class KtorNoticeSource(private val public: HttpClient) : NoticeSource {
     private val sites = NotificationSource.entries.associateWith(::CampusNoticeSite)
     private val limit = Semaphore(4)
@@ -47,7 +47,7 @@ internal class KtorNoticeSource(private val public: HttpClient) : NoticeSource {
                     else OaNotices.search(keyword) { readOa(it) }
                 } else {
                     val site = sites.getValue(source)
-                    // A missing list can move to another path. A failed connection cannot.
+                    // 列表缺失时允许尝试备选路径，连接失败则不会继续探测。
                     var unavailable = false
                     suspend fun read(url: String): String = try {
                         currentCoroutineContext().ensureActive()

@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.harmony
 
+import com.xjtu.toolbox.schedule.CalendarSyncBatchPlan
 import com.xjtu.toolbox.schedule.CalendarSyncChange
+import com.xjtu.toolbox.schedule.CalendarSyncCommitted
 import com.xjtu.toolbox.schedule.CalendarSyncIds
 import com.xjtu.toolbox.schedule.CalendarSyncKey
 import com.xjtu.toolbox.schedule.CalendarSyncReview
@@ -111,6 +113,9 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
     override suspend fun authorize(readOnly: Boolean): Boolean =
         call("calendarSyncPermission", if (readOnly) "read" else "write") == "1"
 
+    // Calendar.ets has no non-interactive auth check or timetable batch write op.
+    override fun hasAuthorization(readOnly: Boolean): Boolean = false
+
     override suspend fun read(key: CalendarSyncKey): List<CalendarSyncSnapshot> =
         preview(key).matches
 
@@ -127,10 +132,29 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
         return Json.decodeFromString(call("calendarSyncPreview", Json.encodeToString(request)))
     }
 
-    override suspend fun write(changes: List<CalendarSyncChange>, isCurrent: () -> Boolean) {
+    override suspend fun write(
+        changes: List<CalendarSyncChange>,
+        isCurrent: () -> Boolean,
+        onCommitted: CalendarSyncCommitted,
+    ) {
+        HarmonyTermCalendarPolicy.rejectUnsupportedChanges(changes)?.let { throw HostError(it) }
         for (change in changes) {
             call("calendarSyncWrite", Json.encodeToString(change), isCurrent).toLongOrNull()
                 ?: throw HostError("系统日历结果无法确认")
+            HarmonyTermCalendarPolicy.confirmedCalendarId(change)?.let { calendarId ->
+                onCommitted(calendarId, listOf(change), emptyList())
+            }
+        }
+    }
+
+    override suspend fun applyTermPlan(
+        plan: CalendarSyncBatchPlan,
+        isCurrent: () -> Boolean,
+        onCommitted: CalendarSyncCommitted,
+    ) {
+        HarmonyTermCalendarPolicy.rejectUnsupportedPlan(plan)?.let { throw HostError(it) }
+        if (plan.changes.isNotEmpty()) {
+            write(plan.changes, isCurrent, onCommitted)
         }
     }
 

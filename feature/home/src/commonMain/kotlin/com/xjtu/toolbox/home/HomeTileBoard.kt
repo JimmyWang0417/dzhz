@@ -896,18 +896,21 @@ private fun PaymentCodeOverlay(
     val mealTime = isMealPaymentTime(now.time)
     val visible = LocalPageVisible.current.value && active
     // 页面被盖住只停刷新、不清码：否则点开别的卡片时这块会瞬间缩回普通大卡，回来还要等一次取码
-    val code by produceState<String?>(null, mealTime, visible) {
-        if (!mealTime) value = null
-        while (mealTime && visible) {
-            value = try {
-                fetch()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // 没登录 / 校园卡没登 / 网络抖一下都走这条：不画码，也不弹错
-                null
+    // [fetch] 按账号换（见 HomeCardGroupScreen）：换了账号立刻不画上一个人的码，不等新码取到
+    val code by androidx.compose.runtime.key(fetch) {
+        produceState<String?>(null, mealTime, visible) {
+            if (!mealTime) value = null
+            while (mealTime && visible) {
+                value = try {
+                    fetch()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // 没登录 / 校园卡没登 / 网络抖一下都走这条：不画码，也不弹错
+                    null
+                }
+                delay(PAYMENT_REFRESH_MS)
             }
-            delay(PAYMENT_REFRESH_MS)
         }
     }
     val matrix = remember(code, mealTime) { code?.takeIf { mealTime }?.let { qrCodeModules(it) } } ?: return

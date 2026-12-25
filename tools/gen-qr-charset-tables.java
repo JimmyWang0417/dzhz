@@ -598,9 +598,17 @@ class GenQrCharsetTables {
             }
             sb.append("。 */\n");
             if (!t.hasDoubleByte) {
-                sb.append("    internal val ").append(t.kotlinName)
-                        .append(": QrCharsetTable = QrCharsetTable.single(\n");
-                emitIntArray(sb, "        singleCps = ", t.singleCps, "    )\n");
+                char[] high = asciiIdentityHigh(t.singleCps);
+                if (high != null) {
+                    sb.append("    internal val ").append(t.kotlinName)
+                            .append(": QrCharsetTable = QrCharsetTable.singleAsciiHigh(\n")
+                            .append("        \"").append(escape(high, 0, high.length)).append("\",\n")
+                            .append("    )\n");
+                } else {
+                    sb.append("    internal val ").append(t.kotlinName)
+                            .append(": QrCharsetTable = QrCharsetTable.single(\n");
+                    emitIntArray(sb, "        singleCps = ", t.singleCps, "    )\n");
+                }
             } else {
                 sb.append("    internal val ").append(t.kotlinName).append(": QrCharsetTable = QrCharsetTable.double(\n");
                 emitIntArray(sb, "        singleCps = ", t.singleCps, null);
@@ -631,6 +639,24 @@ class GenQrCharsetTables {
         emitIntArray(sb, "        ends = ", four.ends, null);
         emitIntArray(sb, "        cps = ", four.cps, "    )\n");
         sb.append("}\n");
+    }
+
+    private static char[] asciiIdentityHigh(int[] singleCps) {
+        for (int b = 0; b < 128; b++) {
+            if (singleCps[b] != b) return null;
+        }
+        char[] high = new char[128];
+        for (int b = 128; b < 256; b++) {
+            int cp = singleCps[b];
+            if (cp == -1) {
+                high[b - 128] = '\u0000';
+            } else if (cp >= 1 && cp <= 0xFFFF) {
+                high[b - 128] = (char) cp;
+            } else {
+                return null;
+            }
+        }
+        return high;
     }
 
     private static void emitIntArray(StringBuilder sb, String prefix, int[] values, String trailer) {

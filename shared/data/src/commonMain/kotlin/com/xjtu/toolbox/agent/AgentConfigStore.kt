@@ -16,7 +16,7 @@ class AgentConfigStore(
     private val suffixOf: () -> String = AccountContext::safeSuffix,
 ) {
 
-    // 打开普通配置时可能发生切号。每次操作只取一次后缀，避免把服务地址和别人的密钥拼在一起。
+    // 打开普通配置时可能发生切号；每次操作只取一次后缀，避免混用其他账号的密钥。
     fun load(): AgentConfig {
         val suffix = suffixOf()
         val plain = plainStoreOf(STORE + suffix)

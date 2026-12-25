@@ -5,7 +5,9 @@ import com.google.zxing.common.reedsolomon.GenericGF
 import com.google.zxing.common.reedsolomon.ReedSolomonEncoder
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.google.zxing.qrcode.encoder.Encoder
+import com.xjtu.toolbox.platform.qr.QrErrorCorrectionLevel
 import com.xjtu.toolbox.platform.qr.QrReader
+import com.xjtu.toolbox.platform.qr.QrVersion
 import java.nio.charset.Charset
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -225,7 +227,7 @@ class QrCjkPayloadParityJvmTest {
      * 把 [write] 写出来的位流摆成一张**真的** v1-L 二维码。
      *
      * zxing 那份编码器不发 HANZI 段（`Mode.HANZI` 只存在于解码侧），所以这几张图只能自己按规范搭：
-     * 位流 → 挑一个装得下的版本（只从 `QR_VERSIONS` 里挑**单块**的 v1..v5 —— 多块要交织，这里用不上）
+     * 位流 → 挑一个装得下的版本（只从 `QrVersion.all` 里挑**单块**的 v1..v5 —— 多块要交织，这里用不上）
      * → 终止符 + 补零 + `0xEC`/`0x11` 交替填充（与 zxing 的 `terminateBits` 同一套）→ 纠错码字用
      * zxing 的 `ReedSolomonEncoder` 算（反正判据是「解回来」）→ 单块直接串起来 → 交给 commonMain 里那份
      * [QrLayout.buildMatrix]（掩码用 0；格式信息里的纠错等级是它写死的 L，与下面那套单块参数同一档）。
@@ -233,11 +235,13 @@ class QrCjkPayloadParityJvmTest {
     private fun buildImage(write: (Bits) -> Unit): Image {
         val bits = Bits()
         write(bits)
-        val version = QR_VERSIONS.firstOrNull {
-            it.numBlocks == 1 && it.versionNumber <= 9 && bits.size <= it.numDataCodewords * 8
+        val version = QrVersion.all.firstOrNull {
+            val ecBlocks = it.ecBlocksForLevel(QrErrorCorrectionLevel.L)
+            ecBlocks.numBlocks == 1 && it.versionNumber <= 9 &&
+                bits.size <= it.numDataCodewords(QrErrorCorrectionLevel.L) * 8
         } ?: throw IllegalStateException("这条夹具塞不进 v1-L..v5-L：${bits.size} 位")
-        val dataCodewords = version.numDataCodewords
-        val ecCodewords = version.totalEcCodewords
+        val dataCodewords = version.numDataCodewords(QrErrorCorrectionLevel.L)
+        val ecCodewords = version.ecBlocksForLevel(QrErrorCorrectionLevel.L).totalEcCodewords
         val capacityBits = dataCodewords * 8
         repeat(minOf(4, capacityBits - bits.size)) { bits.write(0, 1) }
         while (bits.size % 8 != 0) bits.write(0, 1)
@@ -255,9 +259,9 @@ class QrCjkPayloadParityJvmTest {
 
         val dataBits = QrBitBuffer()
         for (cw in codewords) dataBits.appendBits(cw, 8)
-        val matrix = QrByteMatrix(version.dimension, version.dimension)
+        val matrix = QrByteMatrix(version.dimensionForVersion, version.dimensionForVersion)
         QrLayout.buildMatrix(dataBits, version, 0, matrix)
-        return Image(version.dimension, version.dimension) { x, y -> matrix.get(x, y) == 1 }
+        return Image(version.dimensionForVersion, version.dimensionForVersion) { x, y -> matrix.get(x, y) == 1 }
     }
 
     // ── 摆图 ────────────────────────────────────────────────────

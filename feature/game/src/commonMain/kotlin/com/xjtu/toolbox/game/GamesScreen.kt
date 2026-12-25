@@ -58,7 +58,7 @@ import com.xjtu.toolbox.ui.glass.*
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.rememberSeamlessOrigin
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior

@@ -5,10 +5,14 @@ import com.xjtu.toolbox.browser.isBrowserOneShotDownload
 import com.xjtu.toolbox.util.safeDocumentName
 import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.platform.Log
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
+import okio.IOException
 import java.io.OutputStream
 import java.util.concurrent.TimeUnit
+import kotlin.time.Clock
 
 /** 下载落点：各端把一个流存成文件并登记（手机进公共 Downloads 与下载记录，桌面进 `~/Downloads`）。 */
 interface ZyxfSaver {
@@ -38,12 +42,15 @@ object ZyxfDownloader {
 
     private const val TAG = "ZyxfDownloader"
     private const val HTML_SNIFF_BYTES = 256L
+    private const val MAX_REDIRECTS = 10
 
     private val client: OkHttpClient by lazy {
         HttpClients.base.newBuilder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
-            .followRedirects(true)
+            // 跳转自己跟（见 [open]）：OkHttp 跨站跳转时会把手写的 Cookie 头原样带过去
+            .followRedirects(false)
+            .followSslRedirects(false)
             .build()
     }
 
@@ -70,22 +77,11 @@ object ZyxfDownloader {
          * WebView 那条路拿不到元数据，只能猜，所以默认仍是 false。
          */
         trustFallbackName: Boolean = false,
+        /** 跳到别的站点时那个站点自己的 cookie（浏览器里有就给）；默认不带。 */
+        cookieFor: (url: String) -> String? = { null },
     ): Saved? {
         return try {
-            val req = Request.Builder()
-                .url(url)
-                .header("Accept", "*/*")
-                // 带上 WebView 的 UA 与 cookie：资料站不少链接要登录态，
-                // 缺了会拿到 403 或登录页 HTML —— 那种"下载成功"其实是个坏文件。
-                .apply {
-                    userAgent?.takeIf { it.isNotBlank() }?.let { header("User-Agent", it) }
-                    cookie?.takeIf { it.isNotBlank() }?.let { header("Cookie", it) }
-                    referer?.takeIf { it.isNotBlank() }?.let { header("Referer", it) }
-                }
-                .get()
-                .build()
-
-            client.newCall(req).execute().use { resp ->
+            open(url, userAgent, cookie, referer, cookieFor).use { resp ->
                 if (!resp.isSuccessful) {
                     Log.w(TAG, "download failed: HTTP ${resp.code}")
                     return null
@@ -99,7 +95,12 @@ object ZyxfDownloader {
                 val name = if (trustFallbackName && fallbackName.isNotBlank()) {
                     safeDocumentName(fallbackName)
                 } else {
-                    browserDownloadFileName(disposition, url, fallbackName.ifBlank { "download_${System.currentTimeMillis()}" }, mime)
+                    browserDownloadFileName(
+                        disposition,
+                        url,
+                        fallbackName.ifBlank { "download_${Clock.System.now().toEpochMilliseconds()}" },
+                        mime,
+                    )
                 }
                 val source = resp.body?.source() ?: return null
                 // 只窥探开头判 HTML，正文边收边写：整包 bytes() 遇到大文件会 OOM。
@@ -120,7 +121,45 @@ object ZyxfDownloader {
             null
         }
     }
+
+    /**
+     * 发请求并跟随跳转。带上 WebView 的 UA 与 cookie：资料站不少链接要登录态，缺了会拿到 403 或登录页 HTML。
+     * [cookie] 只给 [url] 那个站点；跳到别处用 [cookieFor] 现取；中间走过 https 之后再落到 http 的，一律不带。
+     */
+    internal fun open(
+        url: String,
+        userAgent: String?,
+        cookie: String?,
+        referer: String?,
+        cookieFor: (url: String) -> String? = { null },
+        http: OkHttpClient = client,
+    ): Response {
+        val first = url.toHttpUrl()
+        var target = first
+        var secured = false
+        repeat(MAX_REDIRECTS + 1) {
+            val sameSite = target.scheme == first.scheme && target.host == first.host && target.port == first.port
+            secured = secured || target.isHttps
+            val downgraded = secured && !target.isHttps
+            val request = Request.Builder().url(target).header("Accept", "*/*").apply {
+                userAgent?.takeIf { it.isNotBlank() }?.let { header("User-Agent", it) }
+                (if (downgraded) null else if (sameSite) cookie else cookieFor(target.toString()))
+                    ?.takeIf { it.isNotBlank() }?.let { header("Cookie", it) }
+                referer?.takeIf { it.isNotBlank() }?.let { header("Referer", it) }
+            }.get().build()
+            val response = http.newCall(request).execute()
+            val next = response.takeIf { it.isRedirect }?.header("Location")?.let(target::resolve) ?: return response
+            response.close()
+            target = next
+        }
+        throw IOException("跳转次数太多")
+    }
 }
 
-/** 保留资料站原调用入口，与两端浏览器使用同一判断。 */
-fun isCmsOneShotDownload(url: String): Boolean = isBrowserOneShotDownload(url)
+/** 保留资料站原调用入口，与两端浏览器使用同一判断，且只认学校站点。 */
+fun isCmsOneShotDownload(url: String): Boolean {
+    // 只认学校的站点：任意网页拼一个同样的参数，不该让 App 带着登录态替它去下载
+    val host = runCatching { url.toHttpUrl().host }.getOrNull() ?: return false
+    if (host != "xjtu.edu.cn" && !host.endsWith(".xjtu.edu.cn")) return false
+    return isBrowserOneShotDownload(url)
+}

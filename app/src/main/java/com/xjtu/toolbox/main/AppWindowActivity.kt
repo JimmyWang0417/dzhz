@@ -12,6 +12,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import com.xjtu.toolbox.nav.rememberScreenCornerPx
+import com.xjtu.toolbox.platform.LocalWindowCornerRadiusPx
+import com.xjtu.toolbox.ui.theme.ThemeRevealHost
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -79,7 +83,8 @@ abstract class AppWindowActivity : ComponentActivity() {
                 customColorHex = customColorHex,
                 customDarkColorHex = customDarkColorHex,
             ) {
-                SystemWallpaperWindow {
+                CompositionLocalProvider(LocalWindowCornerRadiusPx provides rememberScreenCornerPx()) {
+                ThemeRevealHost { SystemWallpaperWindow {
                     com.xjtu.toolbox.ui.overlay.OverlayHost {
                         ProvideCouiMenuBackdrop(isolateContent = false) { windowSource ->
                             Box(
@@ -89,6 +94,7 @@ abstract class AppWindowActivity : ComponentActivity() {
                             ) { content() }
                         }
                     }
+                } }
                 }
             }
         }

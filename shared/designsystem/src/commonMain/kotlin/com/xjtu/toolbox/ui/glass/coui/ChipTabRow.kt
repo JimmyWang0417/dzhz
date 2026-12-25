@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.input.WheelStep
 import com.xjtu.toolbox.ui.input.wheelNotches
 import kotlin.math.abs
 import kotlin.math.max
@@ -79,7 +80,6 @@ import kotlinx.coroutines.launch
 
 private val ChipMaskFade = 12.dp
 private val ChipShadowExpansion = 100.dp
-private val WheelStep = 64.dp
 private const val ChipActionVisibilityDuration = 280
 
 // 原位节点只录制绘制，裁剪负责限制子项命中；阴影在整栏共享层中回放。
@@ -131,7 +131,9 @@ fun ChipTabRow(
     reselectable: Boolean = false,
     /** 集成侧扩展：非 null 时按多选画（落在集合里的都高亮），每次点击都回调，由宿主切换；[selectedKey] 不再参与。 */
     selectedKeys: Set<Any>? = null,
-    renderers: List<CouiFloatingRenderer> = remember(items.map { it.key }) { items.map { CouiFloatingRenderer.standalone() } },
+    renderers: List<CouiFloatingRenderer> = items.map { item ->
+        key(item.key) { remember { CouiFloatingRenderer.standalone() } }
+    },
 ) {
     require(items.map { it.key }.distinct().size == items.size) { "分类项的 key 必须唯一" }
     val multi = selectedKeys != null

@@ -1,12 +1,20 @@
 package com.xjtu.toolbox.emptyroom
 
-import com.xjtu.toolbox.auth.JwxtEndpoint
-import com.xjtu.toolbox.auth.JwxtSite
-import com.xjtu.toolbox.auth.CasRequest
-import com.xjtu.toolbox.auth.toOkHttpRequest
+import kotlinx.serialization.json.JsonPrimitive
+import com.xjtu.toolbox.util.requireArr
+import com.xjtu.toolbox.util.requireObj
+import kotlinx.serialization.json.JsonObject
+import com.xjtu.toolbox.util.stringValue
+import com.xjtu.toolbox.util.intValue
+import com.xjtu.toolbox.util.booleanValue
+import com.xjtu.toolbox.util.isNull
+import com.xjtu.toolbox.util.obj
+import com.xjtu.toolbox.util.arr
+import kotlinx.serialization.json.jsonObject
 import com.xjtu.toolbox.util.redactBody
 import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.util.safeParseJsonObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.brotli.BrotliInterceptor
@@ -31,34 +39,215 @@ private val sharedClient: OkHttpClient by lazy {
         .build()
 }
 
-internal fun getRoomResponse(url: String): RoomResponse {
-    val request = Request.Builder().url(url).get().build()
-    return sharedClient.newCall(request).execute().use { response ->
-        RoomResponse(response.code, if (response.isSuccessful) response.body.string() else "")
-    }
-}
-
 class EmptyRoomApi(store: EmptyRoomStore? = null) {
-    private val cdn = RoomCdn(store)
 
+    private val cdnBaseUrl = "https://gh-release.xjtutoolbox.com/"
+
+    private val client: OkHttpClient get() = sharedClient
+
+    // 缓存：日期 → 完整 JSON 数据
+    private var cachedDate: String? = null
+    private var cachedFetchedDay: String? = null
+    private var cachedData: JsonObject? = null
+    private val cache = store
+
+    /** 教室名 → 座位数。value 为 null 表示"查过了，没有这个教室的容量数据"。 */
+    // 值可以是 null（查过但没有容量），用不了 ConcurrentHashMap；多个详情页可能并发查，整表加锁
+    private val seatCache: MutableMap<String, Int?> = java.util.Collections.synchronizedMap(LinkedHashMap())
+
+    /**
+     * 获取指定日期的空闲教室数据
+     * @param date 日期，格式 YYYY-MM-DD
+     */
+    private fun fetchDayData(date: String): JsonObject {
+        // 命中缓存
+        val today = LocalDate.now(CampusZoneId).format(DateTimeFormatter.ISO_LOCAL_DATE)
+        if (date == cachedDate && cachedFetchedDay == today && cachedData != null) {
+            return cachedData!!
+        }
+        cache?.readJson("cdn_day_$date", EmptyRoomStore.CDN_RESULT_TTL_DAYS)?.let {
+            val json = it.safeParseJsonObject()
+            cachedDate = date
+            cachedFetchedDay = today
+            cachedData = json
+            return json
+        }
+        return refreshDay(date)
+    }
+
+    /** 不看缓存重新下载这一天的表，成功后内存和磁盘都换成新的；失败、或新表里没有 [requiredCampus] 时原来的不动。 */
+    internal fun refreshDay(date: String, requiredCampus: String? = null): JsonObject {
+        val today = LocalDate.now(CampusZoneId).format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val request = Request.Builder()
+            .url("${cdnBaseUrl}?file=static/empty_room/${date}.json")
+            .get()
+            .build()
+
+        // 上游每天中午前后生成今明两天，之后删掉昨天；生成失败（如上游账号被要求 MFA）当天就是 404
+        val body = client.newCall(request).execute().use { response ->
+            if (response.code == 404) {
+                throw NoDataException(
+                    if (date > today) "明天的数据一般中午过后才生成，可以晚点再看"
+                    else "CDN 课表源今天没有更新（上游每天生成，这次没成功）"
+                )
+            }
+            if (!response.isSuccessful) {
+                throw RuntimeException("请求失败: HTTP ${response.code}")
+            }
+            response.body.string()
+        }
+
+        val json = body.safeParseJsonObject()
+        if (requiredCampus != null && json.obj(requiredCampus) == null) throw NoDataException("暂无 $requiredCampus 的数据")
+        cache?.writeJson("cdn_day_$date", body)
+        cachedDate = date
+        cachedFetchedDay = today
+        cachedData = json
+        return json
+    }
+
+    /**
+     * 查询多个教学楼的教室信息（合并结果）
+     */
     fun getEmptyRoomsMulti(
         campusName: String,
         buildingNames: Set<String>,
         date: String = LocalDate.now(CampusZoneId).format(DateTimeFormatter.ISO_LOCAL_DATE)
     ): List<RoomInfo> {
         if (buildingNames.isEmpty()) return emptyList()
-        return cdn.select(cdn.day(date, get = ::getRoomResponse), campusName, buildingNames)
+        return roomsOf(fetchDayData(date), campusName, buildingNames)
     }
 
+    /** 联网失败时的兜底：存着的那天的表不管多旧都拿出来，第二项是存下的时刻。 */
+    internal fun staleRooms(campusName: String, buildingNames: Set<String>, date: String): Pair<List<RoomInfo>, Long>? {
+        val key = "cdn_day_$date"
+        val data = cache?.readJsonAnyAge(key)?.let { runCatching { it.safeParseJsonObject() }.getOrNull() } ?: return null
+        val rooms = runCatching { roomsOf(data, campusName, buildingNames) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
+        return rooms to cache.savedAt(key)
+    }
+
+    private fun roomsOf(data: JsonObject, campusName: String, buildingNames: Set<String>): List<RoomInfo> {
+        val campusData = data.obj(campusName)
+            ?: throw NoDataException("暂无 $campusName 的数据")
+        return buildingNames.flatMap { buildingName ->
+            val buildingData = campusData.obj(buildingName) ?: return@flatMap emptyList()
+            buildingData.entries
+                .filter { (key, value) -> key != "null" && key.isNotBlank() && !value.isNull }
+                .mapNotNull { (roomName, roomJson) ->
+                    try {
+                        val obj = roomJson.jsonObject
+                        val status = obj.requireArr("status").map { it.intValue }
+                        val size = obj.get("size")?.let { if (it.isNull) 0 else it.intValue } ?: 0
+                        RoomInfo(name = roomName, size = size, status = status)
+                    } catch (_: Exception) { null }
+                }
+        }.sortedBy { it.name }
+    }
+
+    /**
+     * 查询指定校区、教学楼的教室信息
+     * @param campusName 校区名称（如 "兴庆校区"）
+     * @param buildingName 教学楼名称（如 "主楼A"）
+     * @param date 日期，格式 YYYY-MM-DD（默认今天）
+     * @return 该教学楼所有教室的信息列表
+     */
     fun getEmptyRooms(
         campusName: String,
         buildingName: String,
         date: String = LocalDate.now(CampusZoneId).format(DateTimeFormatter.ISO_LOCAL_DATE)
-    ) = cdn.select(cdn.day(date, get = ::getRoomResponse), campusName, setOf(buildingName), requireBuilding = true)
+    ): List<RoomInfo> {
+        val data = fetchDayData(date)
 
-    fun getAvailableDates() = cdn.dates()
+        val campusData = data.obj(campusName)
+            ?: throw NoDataException("暂无 $campusName 的数据")
 
-    fun getRoomSeatCount(location: String) = cdn.seatCount(location, ::getRoomResponse)
+        val buildingData = campusData.obj(buildingName)
+            ?: throw NoDataException("暂无 $campusName - $buildingName 的数据")
+
+        return buildingData.entries
+            .filter { (key, value) -> key != "null" && key.isNotBlank() && !value.isNull }
+            .mapNotNull { (roomName, roomJson) ->
+                try {
+                    val obj = roomJson.jsonObject
+                    val status = obj.requireArr("status").map { it.intValue }
+                    val size = obj.get("size")?.let { if (it.isNull) 0 else it.intValue } ?: 0
+                    RoomInfo(
+                        name = roomName,
+                        size = size,
+                        status = status
+                    )
+                } catch (_: Exception) { null }
+            }.sortedBy { it.name }
+    }
+
+    /**
+     * 获取可查询的日期列表（今天和明天）
+     */
+    fun getAvailableDates(): List<String> {
+        val today = LocalDate.now(CampusZoneId)
+        return listOf(
+            today.format(DateTimeFormatter.ISO_LOCAL_DATE),
+            today.plusDays(1).format(DateTimeFormatter.ISO_LOCAL_DATE)
+        )
+    }
+
+    /**
+     * 根据教室全名（如 "主楼A-301"）查找其座位数。
+     * 遍历所有校区→教学楼→教室，尝试匹配教室名。
+     * @return 座位数，如未找到或CDN无数据则返回 null
+     */
+    fun getRoomSeatCount(location: String): Int? {
+        if (location.isBlank()) return null
+        // 容量跟日期无关，却是从"某一天的空教室数据"里顺带读的，而那份数据一天一失效——
+        // 于是每天第一次点开详情都要重拉全校整天的数据只为取一个数字。按教室名单独缓存。
+        seatCache[location]?.let { return it }
+        cache?.readJson(EmptyRoomStore.SEAT_CACHE_KEY, EmptyRoomStore.SEAT_TTL_DAYS)?.let { raw ->
+            runCatching {
+                raw.safeParseJsonObject().entries.forEach { (k, v) ->
+                    seatCache[k] = if (v.isNull) null else v.intValue
+                }
+            }
+            if (seatCache.containsKey(location)) return seatCache[location]
+        }
+
+        val date = LocalDate.now(CampusZoneId).format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val data = try { fetchDayData(date) } catch (_: Exception) { return null }
+
+        for ((_, campusJson) in data.entries) {
+            val campusObj = try { campusJson.jsonObject } catch (_: Exception) { continue }
+            for ((buildingName, buildingJson) in campusObj.entries) {
+                val buildingObj = try { buildingJson.jsonObject } catch (_: Exception) { continue }
+                // 尝试1: location 以 "教学楼-教室号" 形式，如 "主楼A-301" → buildingName="主楼A", room="301"
+                if (location.startsWith(buildingName)) {
+                    val roomPart = location.removePrefix(buildingName).trimStart('-', ' ', '/')
+                    if (roomPart.isNotBlank() && buildingObj.containsKey(roomPart)) {
+                        val size = buildingObj.requireObj(roomPart).get("size")
+                            ?.let { if (it.isNull) null else it.intValue }
+                        if (size != null && size > 0) return rememberSeat(location, size)
+                    }
+                }
+                // 尝试2: location 直接就是 room key
+                if (buildingObj.containsKey(location)) {
+                    val size = buildingObj.requireObj(location).get("size")
+                        ?.let { if (it.isNull) null else it.intValue }
+                    if (size != null && size > 0) return rememberSeat(location, size)
+                }
+            }
+        }
+        // 查不到也记：不记的话每次点开都要再拉一次全校数据。
+        return rememberSeat(location, null)
+    }
+
+    private fun rememberSeat(location: String, size: Int?): Int? {
+        seatCache[location] = size
+        cache?.let { c ->
+            runCatching {
+                val obj = JsonObject(synchronized(seatCache) { seatCache.mapValues { (_, v) -> JsonPrimitive(v) } })
+                c.writeJson(EmptyRoomStore.SEAT_CACHE_KEY, obj.toString())
+            }
+        }
+        return size
+    }
 }
 
 
@@ -71,7 +260,7 @@ class EmptyRoomApi(store: EmptyRoomStore? = null) {
  * 不依赖 CDN 的空闲教室直连查询。
  *
  * 使用教务系统 jwxt.xjtu.edu.cn 的真实接口。
- * 必须先将账户角色切换到「学生」（移动应用学生身份下接口不可用），首次查询时检查。
+ * 必须先将账户角色切换到「学生」（移动应用学生身份下接口不可用），构造时自动完成。
  *
  * @param httpClient 已通过 JWXT 认证的 OkHttpClient（共享自 sharedClient 或 vpnClient）
  */
@@ -79,11 +268,19 @@ class EmptyRoomDirectQuery(private val httpClient: OkHttpClient, private val cac
 
     companion object {
         private const val TAG = "EmptyRoomDirect"
-        private const val JWXT_BASE = JwxtSite.ORIGIN
+
+        /** 一栋楼一天的结果存在哪个键下；断网兜底也按它读。 */
+        internal fun cacheKey(campus: String, building: String, date: String) = "direct_day_${campus}_${building}_$date"
+        private const val JWXT_BASE = "https://jwxt.xjtu.edu.cn"
+        private const val REFERER = "$JWXT_BASE/jwapp/sys/kxjas/*default/index.do"
         private const val FORM_CT = "application/x-www-form-urlencoded; charset=UTF-8"
+        // 上游 jwxt/empty_room.py 的 UUID（不可变）
+        private const val CAMPUS_CODE_API = "$JWXT_BASE/jwapp/code/83a986fc-e677-400e-99a4-c7bb39c2ca35.do"
+        private const val BUILDING_CODE_API = "$JWXT_BASE/jwapp/code/551fbcc3-cf07-4566-af1e-fc7ce272ddc1.do"
+        private const val QUERY_API = "$JWXT_BASE/jwapp/sys/kxjas/modules/kxjscx/cxkxjs.do"
         // 角色相关
-        private val USER_INFO_API = JwxtEndpoint.CURRENT_USER.url
-        private val CHANGE_ROLE_API = JwxtEndpoint.CHANGE_ROLE.url
+        private const val USER_INFO_API = "$JWXT_BASE/jwapp/sys/homeapp/api/home/currentUser.do"
+        private const val CHANGE_ROLE_API = "$JWXT_BASE/jwapp/sys/homeapp/api/home/changeAppRole.do"
 
         /** 进程内缓存：校区/教学楼代码 7 天有效（命名编号几乎不变） */
         private const val CODE_CACHE_TTL_MS = 7L * 24 * 60 * 60 * 1000
@@ -103,14 +300,26 @@ class EmptyRoomDirectQuery(private val httpClient: OkHttpClient, private val cac
                 Request.Builder()
                     .url(USER_INFO_API)
                     .header("Accept", "application/json, text/javascript, */*; q=0.01")
-                    .header("Referer", "$JWXT_BASE${JwxtSite.HOME_PATH}?av=&contextPath=/jwapp")
+                    .header("Referer", "$JWXT_BASE/jwapp/sys/homeapp/home/index.html?av=&contextPath=/jwapp")
                     .get()
                     .build()
             ).execute()
             val body = resp.body.string()
-            val studentRoleId = DirectRoomQuery.studentRoleToSelect(body) { return }
-            if (studentRoleId != null) {
-                Log.d(TAG, "switching role → 学生")
+            val json = body.safeParseJsonObject()
+            val datas = json.obj("datas") ?: return
+            val groups = datas.arr("userGroups") ?: return
+            var currentRoleName: String? = null
+            var studentRoleId: String? = null
+            groups.forEach { el ->
+                val o = el.jsonObject
+                val roleName = o.get("roleName")?.stringValue
+                val roleId = o.get("roleId")?.stringValue
+                val isCurrent = o.get("currentRole")?.takeIf { !it.isNull }?.booleanValue == true
+                if (isCurrent) currentRoleName = roleName
+                if (roleName == "学生") studentRoleId = roleId
+            }
+            if (currentRoleName != "学生" && studentRoleId != null) {
+                Log.d(TAG, "switching role $currentRoleName → 学生 ($studentRoleId)")
                 val form = okhttp3.FormBody.Builder().add("appRole", studentRoleId).build()
                 httpClient.newCall(
                     Request.Builder().url(CHANGE_ROLE_API).post(form).build()
@@ -132,9 +341,21 @@ class EmptyRoomDirectQuery(private val httpClient: OkHttpClient, private val cac
             return it
         }
         ensureRoleStudent()
-        val body = send(DirectRoomQuery.campusRequest(), "校区代码请求失败")
-        val map = DirectRoomQuery.campusCodes(body)
+        val resp = httpClient.newCall(
+            Request.Builder()
+                .url(CAMPUS_CODE_API)
+                .header("Accept", "application/json, text/javascript, */*; q=0.01")
+                .header("Content-Type", FORM_CT)
+                .header("X-Requested-With", "XMLHttpRequest")
+                .header("Referer", REFERER)
+                .post(okhttp3.FormBody.Builder().build())
+                .build()
+        ).execute()
+        if (!resp.isSuccessful) throw RuntimeException("校区代码请求失败: HTTP ${resp.code}")
+        val body = resp.body.string()
+        val map = parseCodeMap(body)
         Log.d(TAG, "campus code count=${map.size}, bodyPrefix=${body.redactBody(160)}")
+        if (map.isEmpty()) throw RuntimeException("校区代码为空")
         cache?.writeCodeMap("direct_campus_codes", map)
         cachedCampusCodes = map to System.currentTimeMillis()
         return map
@@ -150,14 +371,55 @@ class EmptyRoomDirectQuery(private val httpClient: OkHttpClient, private val cac
             return it
         }
         ensureRoleStudent()
-        val body = send(DirectRoomQuery.buildingRequest(), "教学楼代码请求失败")
-        val map = DirectRoomQuery.buildingCodes(body)
+        val resp = httpClient.newCall(
+            Request.Builder()
+                .url(BUILDING_CODE_API)
+                .header("Accept", "application/json, text/javascript, */*; q=0.01")
+                .header("Content-Type", FORM_CT)
+                .header("X-Requested-With", "XMLHttpRequest")
+                .header("Referer", REFERER)
+                .post(okhttp3.FormBody.Builder().build())
+                .build()
+        ).execute()
+        if (!resp.isSuccessful) throw RuntimeException("教学楼代码请求失败: HTTP ${resp.code}")
+        val body = resp.body.string()
+        val map = parseCodeMap(body)
         Log.d(TAG, "building code count=${map.size}, bodyPrefix=${body.redactBody(160)}")
+        if (map.isEmpty()) throw RuntimeException("教学楼代码为空")
         cache?.writeCodeMap("direct_building_codes", map)
         cachedBuildingCodes = map to System.currentTimeMillis()
         return map
     }
 
+    private fun parseCodeMap(body: String): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        try {
+            val rows = body.safeParseJsonObject()
+                .obj("datas")
+                ?.obj("code")
+                ?.arr("rows") ?: return emptyMap()
+            for (el in rows) {
+                val o = el.jsonObject
+                val name = firstString(o, "name", "NAME", "text", "label", "MC", "DM_DISPLAY") ?: continue
+                val id = firstString(o, "id", "ID", "value", "code", "DM") ?: continue
+                out[name] = id
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "parseCodeMap failed", e)
+        }
+        return out
+    }
+
+    private fun firstString(obj: JsonObject, vararg keys: String): String? {
+        for (key in keys) {
+            val el = obj.get(key)
+            if (el != null && !el.isNull) {
+                val value = el.stringValue
+                if (value.isNotBlank()) return value
+            }
+        }
+        return null
+    }
     /**
      * 单次查询：某校区某栋楼某天 [start,end] 节次的空闲教室。
      * - startTime/endTime 为 0 表示「无过滤」，返回全楼所有教室（用于得到完整教室列表）。
@@ -170,22 +432,57 @@ class EmptyRoomDirectQuery(private val httpClient: OkHttpClient, private val cac
         endTime: Int
     ): List<DirectRoomRow> {
         ensureRoleStudent()
-        val query = DirectRoomQuery.roomRequest(campusCode, buildingCode, date, startTime, endTime)
-        val body = send(query, "空闲教室查询失败")
-        Log.d(TAG, "queryRooms date=$date start=$startTime end=$endTime bodyPrefix=${body.redactBody(120)}")
-        return DirectRoomQuery.parseRooms(body)
-    }
-
-    private fun send(query: CasRequest, error: String): String {
-        val request = query.toOkHttpRequest().newBuilder().header("Content-Type", FORM_CT).build()
-        return httpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw RuntimeException("$error: HTTP ${response.code}")
-            response.body.string()
+        val form = okhttp3.FormBody.Builder()
+            .add("XXXQDM", campusCode)
+            .add("JXLDM", buildingCode)
+            .add("KXRQ", date)
+            .add("KSJC", startTime.toString())
+            .add("JSJC", endTime.toString())
+            .add("pageSize", "500")
+            .add("pageNumber", "1")
+            .build()
+        val resp = httpClient.newCall(
+            Request.Builder().url(QUERY_API)
+                .header("Accept", "application/json, text/javascript, */*; q=0.01")
+                .header("Content-Type", FORM_CT)
+                .header("X-Requested-With", "XMLHttpRequest")
+                .header("Referer", REFERER)
+                .post(form)
+                .build()
+        ).execute()
+        if (!resp.isSuccessful) throw RuntimeException("空闲教室查询失败: HTTP ${resp.code}")
+        val body = resp.body.string()
+        Log.d(TAG, "queryRooms date=$date start=$startTime end=$endTime http=${resp.code} bodyPrefix=${body.redactBody(120)}")
+        // safeParseJsonObject 会自动检测 HTML 响应并抛出友好的错误信息
+        val root = body.safeParseJsonObject()
+        val datas = root.obj("datas")
+            ?: throw RuntimeException("空闲教室查询响应缺少 datas")
+        val rows = datas.obj("cxkxjs")
+            ?.arr("rows")
+            ?: throw RuntimeException("空闲教室查询响应缺少 rows")
+        val out = ArrayList<DirectRoomRow>()
+        for (el in rows) {
+            val o = el.jsonObject
+            // 上游过滤：JASLXDM null（接口幻觉教室）/ JASMC 含「测试专用」
+            if (o.get("JASLXDM")?.isNull == true) continue
+            val name = o.get("JASMC")?.stringValue ?: continue
+            if ("测试专用" in name) continue
+            out.add(
+                DirectRoomRow(
+                    name = name,
+                    buildingName = o.get("JXLDM_DISPLAY")?.stringValue ?: "",
+                    type = o.get("JASLXDM_DISPLAY")?.stringValue,
+                    capacity = o.get("SKZWS")?.takeIf { !it.isNull }?.intValue ?: 0,
+                    examCapacity = o.get("KSZWS")?.takeIf { !it.isNull }?.intValue ?: 0,
+                    campusName = o.get("XXXQDM_DISPLAY")?.stringValue ?: ""
+                )
+            )
         }
+        return out
     }
 
     /**
-     * 全天查询：返回按教室名排序的列表，与现有 [RoomInfo] 数据结构兼容，
+     * 全天查询：返回 [Map<roomName, RoomInfo>]，与现有 [RoomInfo] 数据结构兼容，
      * 便于直接喂给已有的 UI（11 节课的 status 数组：0=空闲，1=占用）。
      *
      * 流程：先用 startTime=0/endTime=0 拿全楼所有教室（默认占用），再对 1..11 节
@@ -195,13 +492,38 @@ class EmptyRoomDirectQuery(private val httpClient: OkHttpClient, private val cac
         campusName: String,
         buildingName: String,
         date: String,
+        /** 不读缓存，查到的照样写回。 */
+        force: Boolean = false,
         progress: ((Int, Int) -> Unit)? = null
     ): List<RoomInfo> {
-        val cacheKey = "direct_day_${campusName}_${buildingName}_$date"
-        cache?.readRoomList(cacheKey, EmptyRoomStore.DIRECT_RESULT_TTL_DAYS)?.let { return it }
-        return DirectRoomQuery.collectDay(
-            campusName, buildingName, date, progress, ::getCampusCodes, ::getBuildingCodes, ::queryRooms,
-        ).also {
+        val cacheKey = cacheKey(campusName, buildingName, date)
+        if (!force) cache?.readRoomList(cacheKey, EmptyRoomStore.DIRECT_RESULT_TTL_DAYS)?.let { return it }
+        val campusCode = getCampusCodes()[campusName]
+            ?: throw NoDataException("未知校区: $campusName")
+        val buildingCode = getBuildingCodes()[buildingName]
+            ?: throw NoDataException("未知教学楼: $buildingName")
+
+        val all = queryRooms(campusCode, buildingCode, date, 0, 0)
+        val result = LinkedHashMap<String, RoomInfo>()
+        all.forEach { row ->
+            result[row.name] = RoomInfo(
+                name = row.name,
+                size = row.capacity,
+                status = MutableList(11) { 1 } // 默认全部占用
+            )
+        }
+        for (period in 1..11) {
+            progress?.invoke(period, 11)
+            val freeNow = queryRooms(campusCode, buildingCode, date, period, period)
+            freeNow.forEach { row ->
+                result[row.name]?.let { info ->
+                    val mut = info.status.toMutableList()
+                    mut[period - 1] = 0
+                    result[row.name] = info.copy(status = mut)
+                }
+            }
+        }
+        return result.values.sortedBy { it.name }.also {
             if (it.isNotEmpty()) cache?.writeRoomList(cacheKey, it)
         }
     }

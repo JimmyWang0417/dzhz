@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
@@ -11,8 +12,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.io.IOException
+import kotlin.coroutines.CoroutineContext
 
-/** Shared by CAS, its site views and isolated WebVPN clients. A failed check is terminal. */
+/** 由 CAS、站点视图及隔离 WebVPN 客户端共用；一旦校验失败即永久终止。 */
 internal class ReminderAccess(private val active: () -> Boolean) {
     private val stopped = MutableStateFlow(false)
 
@@ -35,7 +37,7 @@ internal class ReminderAccess(private val active: () -> Boolean) {
     }
 }
 
-/** No foreground restore, session publication, MFA host or credential writes in scheduler processes. */
+/** 调度进程中禁止前台恢复、发布全局会话、挂载 MFA 宿主或写回凭据。 */
 internal class ReminderSessions(
     private val vpn: WebVpnCodec? = CampusWebVpnCodec(::webVpnAesCfb128),
     private val store: AccountStore = AccountStore(),
@@ -49,48 +51,71 @@ internal class ReminderSessions(
         if (owner.isBlank() || owner == DEMO_ACCOUNT_ID) return null
         val epoch = AccountContext.switchEpoch
         return try {
-            if (!enabled() || store.activeAccountId() != owner || !enabled()) return null
-            val account = store.activeAccount() ?: return null
-            if (account.accountId != owner || account.password.isBlank() ||
-                CasGate.blockedReason(owner to account.password) != null) return null
-            val mode = networkMode()
-            val all = allSites()
-            val access = ReminderAccess {
-                context.ensureActive()
-                // The extension has its own AccountContext. The persisted account includes lastUsedAt,
-                // refreshed on reactivation, so a switch away and back also drops an old result.
-                enabled() && epoch == AccountContext.switchEpoch && store.activeAccountId() == owner &&
-                    store.activeAccount() == account
-            }
-            access.checkActive()
-            val client = clientFactory().guardedBy(access)
-            val session = try {
-                CampusSession(
-                    account, MfaCoordinator(), client,
-                    classroomClientFactory = { viaVpn ->
-                        CasClient.create(isolatedOrigins = ClassroomOrigins(if (viaVpn) checkNotNull(vpn) else null))
-                            .guardedBy(access)
-                    },
-                    gatewayCodec = vpn,
-                    allSitesViaWebVpn = all,
-                    networkMode = { mode },
-                )
-            } catch (failure: Throwable) {
-                client.close()
-                throw failure
-            }
-            try {
-                session.inSession { block(session) }.also { access.checkActive() }
-            } finally {
-                access.stop()
-                session.close()
-            }
+            val account = loadEligibleAccount(owner, enabled) ?: return null
+            runGuardedSession(context, owner, epoch, account, enabled, block)
         } catch (_: SecureStoreUnavailable) {
             context.ensureActive()
             null
         } catch (_: IOException) {
             context.ensureActive()
             null
+        }
+    }
+
+    private fun loadEligibleAccount(owner: String, enabled: () -> Boolean): Account? {
+        if (!enabled() || store.activeAccountId() != owner || !enabled()) return null
+        val account = store.activeAccount() ?: return null
+        if (account.accountId != owner || account.password.isBlank()) return null
+        return account.takeIf { CasGate.blockedReason(owner to it.password) == null }
+    }
+
+    private suspend fun <T> runGuardedSession(
+        context: CoroutineContext,
+        owner: String,
+        epoch: Long,
+        account: Account,
+        enabled: () -> Boolean,
+        block: suspend (CampusSession) -> T,
+    ): T {
+        val mode = networkMode()
+        val all = allSites()
+        val access = ReminderAccess {
+            context.ensureActive()
+            // 扩展进程拥有独立 AccountContext；持久化账号含激活时刷新的 lastUsedAt，切走再切回也会丢弃旧结果。
+            enabled() && epoch == AccountContext.switchEpoch && store.activeAccountId() == owner &&
+                store.activeAccount() == account
+        }
+        access.checkActive()
+        val session = createGuardedSession(account, access, mode, all)
+        return try {
+            session.inSession { block(session) }.also { access.checkActive() }
+        } finally {
+            access.stop()
+            session.close()
+        }
+    }
+
+    private fun createGuardedSession(
+        account: Account,
+        access: ReminderAccess,
+        mode: String,
+        all: Boolean,
+    ): CampusSession {
+        val client = clientFactory().guardedBy(access)
+        return try {
+            CampusSession(
+                account, MfaCoordinator(), client,
+                classroomClientFactory = { viaVpn ->
+                    CasClient.create(isolatedOrigins = ClassroomOrigins(if (viaVpn) checkNotNull(vpn) else null))
+                        .guardedBy(access)
+                },
+                gatewayCodec = vpn,
+                allSitesViaWebVpn = all,
+                networkMode = { mode },
+            )
+        } catch (failure: Throwable) {
+            client.close()
+            throw failure
         }
     }
 }

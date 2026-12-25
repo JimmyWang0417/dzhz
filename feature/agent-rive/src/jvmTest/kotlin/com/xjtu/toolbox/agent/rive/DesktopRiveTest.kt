@@ -63,6 +63,34 @@ class DesktopRiveTest {
     @Test
     fun `大肥鱼`() = check("pidai_whale", sided = false)
 
+    /**
+     * 在底栏和屏幕边之间跳一趟最短 360 毫秒，走过 2% 开始换姿势，剩下约 310 毫秒：要变得完，
+     * 不然落地换成另一只时身子会跳一下。
+     */
+    @Test
+    fun `底栏和边上之间姿势变得完`() = runBlocking<Unit> {
+        for (name in listOf("pidai_cat", "pidai_whale")) {
+            val player = DesktopRigPlayer(RigAsset("raw/$name.riv").file())
+            fun pose(beat: PidaiBeat, seconds: Float): ByteArray {
+                player.number(PidaiRigContract.BEAT, PidaiRigContract.code(beat).toFloat())
+                repeat((seconds * 60).toInt()) { player.advance(1 / 60f) }
+                return checkNotNull(player.draw(IntSize(144, 144)).asSkiaBitmap().readPixels())
+            }
+            fun difference(a: ByteArray, b: ByteArray) = a.indices.sumOf { kotlin.math.abs((a[it].toInt() and 255) - (b[it].toInt() and 255)).toLong() }.toDouble() / a.size
+            try {
+                pose(PidaiBeat.REST, 1f)
+                if (player.sided) player.number(PidaiRigContract.SIDE, 1f)
+                for (to in listOf(PidaiBeat.PEEK, PidaiBeat.REST)) {
+                    val landed = pose(to, 0.3f)
+                    val settled = pose(to, 1f)
+                    assertTrue(difference(landed, settled) < 0.5, "$name 变成 $to 落地时还差 ${difference(landed, settled)}")
+                }
+            } finally {
+                player.close()
+            }
+        }
+    }
+
     /** 加载好之前不报就绪；就绪之后画面上真有东西，没报失败。 */
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test

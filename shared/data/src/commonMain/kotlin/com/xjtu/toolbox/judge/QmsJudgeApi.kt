@@ -30,7 +30,7 @@ internal object QmsProtocol {
     const val TASKS_API = BASE + TASKS_PATH
     const val BUSINESS = "student-evaluation"
 
-    // The API and the isolated gateway must agree on the entire path, including the query.
+    // 业务接口与隔离网关必须对完整路径（含查询串）保持一致。
     private val idPattern = Regex("[A-Za-z0-9_~-]+(?:\\.[A-Za-z0-9_~-]+)*")
     class Endpoint(val method: String, private val prefix: String, private val suffix: String = "") {
         fun path(id: String): String {
@@ -43,7 +43,9 @@ internal object QmsProtocol {
             idPattern.matches(path.substring(prefix.length, path.length - suffix.length))
     }
 
-    val groups = listOf("DRAFT", "ENABLED").associateWith { status ->
+    /** 没评的（草稿）。 */
+    const val PENDING = "DRAFT"
+    val groups = listOf(PENDING, "ENABLED").associateWith { status ->
         Endpoint("GET", "/api/quality/tasks/", "/$BUSINESS/grouped-courses?status=$status&page=0&size=1000&tableMode=CARD")
     }
     val detail = Endpoint("GET", "/api/quality/responses/")
@@ -138,7 +140,11 @@ class QmsJudgeApi(private val site: QmsSite) {
             val before = all.size
             val errors = mutableListOf<QmsException>()
             for (status in QmsProtocol.groups.keys) {
-                val courses = try { groupedCourses(taskId, status) } catch (e: QmsException) { errors += e; continue }
+                val courses = try { groupedCourses(taskId, status) } catch (e: QmsException) {
+                    // 未评的这一半不能少：当成没有的话，页面会说全部评完，待办也跟着撤掉
+                    if (status == QmsProtocol.PENDING) throw e
+                    errors += e; continue
+                }
                 for (course in courses) {
                     val name = course["course_name"].safeStringOrNull() ?: course["primary_plan_course_name"].safeString()
                     val courseLecturers = course.arr("lecturers").orEmpty().map { it.safeString() }.filter { it.isNotBlank() }
@@ -157,7 +163,7 @@ class QmsJudgeApi(private val site: QmsSite) {
                     }
                 }
             }
-            // 一个任务两种状态都没拉到时才报错，拉到一半就先用着
+            // 已评的没拉到，先用未评的；一份都没有时才报错
             if (errors.isNotEmpty() && all.size == before) throw errors.first()
         }
         val sorted = all.values.sortedWith(compareBy<QmsQuestionnaire>({ it.courseName }, { it.lecturers.joinToString() }))
@@ -231,51 +237,75 @@ class QmsJudgeApi(private val site: QmsSite) {
             "input_answers" to JsonArray(emptyList()),
         )
         when (type) {
-            "SCORING" -> {
-                val score = maxScore(options)
-                if (subs.isEmpty()) fields["score"] = score
-                else fields["answer"] = JsonArray(subs.map { sub ->
-                    buildJsonObject {
-                        put("answer", JsonArray(emptyList()))
-                        put("question_id", sub)
-                        put("question_type", "SCORING")
-                        put("score", score)
-                    }
-                })
-            }
-            "MATRIX" -> if (best != null) {
-                val score = best.obj("options")?.get("score") ?: JsonNull
-                fields["answer"] = JsonArray(subs.map { sub ->
-                    buildJsonObject {
-                        put("answer", best["id"] ?: JsonNull)
-                        put("question_id", sub)
-                        put("question_type", "SINGLE_SELECTION")
-                        put("score", score)
-                    }
-                })
-                fields["score"] = JsonPrimitive((score.safeDoubleOrNull() ?: 0.0) * subs.size)
-            }
+            "SCORING" -> fillScoringAnswer(fields, options, subs)
+            "MATRIX" -> fillMatrixAnswer(fields, best, subs)
             "SHORT_ANSWER", "FILL_BLANK" -> {
                 fields["answer"] = JsonPrimitive(subjectiveText(options, comment))
                 if (type == "SHORT_ANSWER") fields["preset_replies"] = JsonArray(emptyList())
             }
-            "SINGLE_SELECTION", "MULTI_SELECTION" -> if (best != null) {
-                val id = best["id"] ?: JsonNull
-                val choiceOptions = best.obj("options")
-                fields["answer"] = if (type == "MULTI_SELECTION") buildJsonArray { if (id != JsonNull) add(id) } else id
-                fields["score"] = choiceOptions?.get("score") ?: JsonNull
-                if (choiceOptions?.get("star").safeBoolean()) {
-                    fields["star"] = choiceOptions?.get("starCount") ?: choiceOptions?.get("star_count") ?: JsonNull
-                }
-                val inputEnabled = options?.get("inputtedEnabled").safeBoolean() || options?.get("inputted_enabled").safeBoolean()
-                if (inputEnabled && choiceOptions?.get("inputEnabled").safeBoolean()) {
-                    fields["input_answers"] = buildJsonArray {
-                        add(buildJsonObject { put("choiceId", id); put("inputText", "") })
-                    }
-                }
-            }
+            "SINGLE_SELECTION", "MULTI_SELECTION" -> fillSelectionAnswer(fields, type, options, best)
         }
         return JsonObject(fields)
+    }
+
+    private fun fillScoringAnswer(
+        fields: MutableMap<String, JsonElement>,
+        options: JsonObject?,
+        subs: List<String>,
+    ) {
+        val score = maxScore(options)
+        if (subs.isEmpty()) {
+            fields["score"] = score
+        } else {
+            fields["answer"] = JsonArray(subs.map { sub ->
+                buildJsonObject {
+                    put("answer", JsonArray(emptyList()))
+                    put("question_id", sub)
+                    put("question_type", "SCORING")
+                    put("score", score)
+                }
+            })
+        }
+    }
+
+    private fun fillMatrixAnswer(
+        fields: MutableMap<String, JsonElement>,
+        best: JsonObject?,
+        subs: List<String>,
+    ) {
+        if (best == null) return
+        val score = best.obj("options")?.get("score") ?: JsonNull
+        fields["answer"] = JsonArray(subs.map { sub ->
+            buildJsonObject {
+                put("answer", best["id"] ?: JsonNull)
+                put("question_id", sub)
+                put("question_type", "SINGLE_SELECTION")
+                put("score", score)
+            }
+        })
+        fields["score"] = JsonPrimitive((score.safeDoubleOrNull() ?: 0.0) * subs.size)
+    }
+
+    private fun fillSelectionAnswer(
+        fields: MutableMap<String, JsonElement>,
+        type: String,
+        options: JsonObject?,
+        best: JsonObject?,
+    ) {
+        if (best == null) return
+        val id = best["id"] ?: JsonNull
+        val choiceOptions = best.obj("options")
+        fields["answer"] = if (type == "MULTI_SELECTION") buildJsonArray { if (id != JsonNull) add(id) } else id
+        fields["score"] = choiceOptions?.get("score") ?: JsonNull
+        if (choiceOptions?.get("star").safeBoolean()) {
+            fields["star"] = choiceOptions?.get("starCount") ?: choiceOptions?.get("star_count") ?: JsonNull
+        }
+        val inputEnabled = options?.get("inputtedEnabled").safeBoolean() || options?.get("inputted_enabled").safeBoolean()
+        if (inputEnabled && choiceOptions?.get("inputEnabled").safeBoolean()) {
+            fields["input_answers"] = buildJsonArray {
+                add(buildJsonObject { put("choiceId", id); put("inputText", "") })
+            }
+        }
     }
 
     /** 打分题取上限，按题目要求的小数位输出（0 位时写整数）。 */

@@ -73,9 +73,10 @@ import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.basic.*
+import com.xjtu.toolbox.ui.components.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 
 /** 编辑页正在写什么。 */
 sealed interface EditorTarget {
@@ -475,13 +476,12 @@ private fun OriginalPost(
                 }
                 MoreMenu(menu)
             }
-            if (panelUsed) CommentActionMenu(
+            if (panelUsed) ReactionMenu(
                 expanded = panel,
                 onDismiss = { panel = false },
                 reactions = discussion.reactions,
                 canReact = discussion.canReact,
                 onReact = onReact,
-                actions = emptyList(),
             )
         }
     }
@@ -800,13 +800,12 @@ private fun ReplyComposer(
                                 onToggle = { onReact(LIKE) },
                                 onLongPress = { panelUsed = true; panel = true },
                             )
-                            if (panelUsed) CommentActionMenu(
+                            if (panelUsed) ReactionMenu(
                                 expanded = panel,
                                 onDismiss = { panel = false },
                                 reactions = discussion.reactions,
                                 canReact = discussion.canReact,
                                 onReact = onReact,
-                                actions = emptyList(),
                             )
                         }
                     }

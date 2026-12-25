@@ -23,6 +23,86 @@ import io.ktor.http.URLProtocol
 import io.ktor.http.Url
 import kotlinx.coroutines.CancellationException
 
+/** 基于当前 [CampusSession] 构建教材中心数据源。 */
+internal fun CampusSession.textbooks(decode: (ByteArray) -> String): JiaocaiSource {
+    val api = JiaocaiApiCore(textbookReader(decode))
+    return object : JiaocaiSource {
+        override suspend fun search(keyword: String) = api.search(keyword)
+        override suspend fun fetchSsno(book: JiaocaiBook) = api.fetchSsno(book)
+    }
+}
+
+/** 基于当前 [CampusSession] 构建教材全文库数据源与分页加载器。 */
+internal fun CampusSession.textbookLibrary(
+    disk: Jiaocai1PageDisk,
+    unwrapVpn: (String) -> String?,
+    isCurrent: () -> Boolean,
+    decode: (ByteArray) -> String,
+): Jiaocai1Source {
+    // 同一账号会话下复用进行中的开书请求，避免重复握手。
+    val api = Jiaocai1ApiCore(
+        textbookReader(decode),
+        legacyReaderBase = Jiaocai1ApiCore.LEGACY_BASE,
+        session = this,
+    )
+    val images = TextbookImages { url, headers, cover -> fetchTextbookImage(url, headers, cover, unwrapVpn) }
+    val pages = Jiaocai1PageLoaderCore(images, disk, unwrapVpn)
+    return object : Jiaocai1Source {
+        override suspend fun classifyTree() = api.classifyTree()
+        override suspend fun search(keyword: String, field: Jiaocai1SearchField, cls: String, page: Int) =
+            api.search(keyword, field, cls, page)
+        override suspend fun openBook(ssno: String) = api.openBook(ssno)
+        override suspend fun pageBytes(handle: Jiaocai1BookHandle, page: Jiaocai1Page) =
+            inTextbookSession { pages.pageBytes(handle, page) }
+        override suspend fun coverBytes(url: String) = pages.coverBytes(url)
+        override suspend fun cachedFirstPageBytes(ssno: String) =
+            inTextbookSession { pages.cachedFirstPageBytes(ssno) }
+        override suspend fun evictBook(ssno: String) =
+            inTextbookSession { pages.evictBook(ssno) }
+        override fun prefetchWindow(handle: Jiaocai1BookHandle, center: Int) {
+            if (isCurrent()) pages.prefetchWindow(handle, center)
+        }
+        override fun closePages() = pages.closePages()
+    }
+}
+
+private suspend fun CampusSession.fetchTextbookImage(
+    url: String,
+    headers: Map<String, String>,
+    cover: Boolean,
+    unwrapVpn: (String) -> String?,
+): TextbookImage {
+    val logical = Url(unwrapVpn(url) ?: url)
+    require(logical.host.equals(Jiaocai1ApiCore.HOST, ignoreCase = true))
+    val target = if (logical.protocol == URLProtocol.HTTP && logical.port == 80) {
+        URLBuilder(logical).apply {
+            protocol = URLProtocol.HTTPS
+            port = 443
+        }.buildString()
+    } else logical.toString()
+    val response = inTextbookSession {
+        textbookRequest(CasRequest(target, headers), followRedirects = !cover, sameOriginOnly = true)
+    }
+    return TextbookImage(response.code, response.requestUrl.toString(), response.content, response.headers[HttpHeaders.Location])
+}
+
+private fun CampusSession.textbookReader(decode: (ByteArray) -> String) =
+    TextbookRequest { url, headers, form ->
+        inTextbookSession {
+            val response = textbookRequest(CasRequest(url, headers, form))
+            if (response.code !in 200..299) throw CampusHttpError(response.code)
+            decode(response.content)
+        }
+    }
+
+private suspend fun <T> CampusSession.inTextbookSession(call: suspend () -> T): T =
+    try {
+        inSession { call() }
+    } catch (switched: AccountSwitchedException) {
+        throw CancellationException("账号已切换", switched)
+    }
+
+/** 基于 [KtorAccounts] 与会话代次构建教材中心数据源。 */
 internal fun KtorAccounts.textbooks(epoch: Long, decode: (ByteArray) -> String): JiaocaiSource {
     val api = JiaocaiApiCore(textbookReader(epoch, decode))
     return object : JiaocaiSource {
@@ -31,6 +111,7 @@ internal fun KtorAccounts.textbooks(epoch: Long, decode: (ByteArray) -> String):
     }
 }
 
+/** 基于 [KtorAccounts] 与会话代次构建教材全文库数据源与分页加载器。 */
 internal fun KtorAccounts.textbookLibrary(
     epoch: Long,
     accountId: String,
@@ -38,19 +119,16 @@ internal fun KtorAccounts.textbookLibrary(
     unwrapVpn: (String) -> String?,
     decode: (ByteArray) -> String,
 ): Jiaocai1Source {
-    // All library surfaces share the same in-flight book open for this account generation.
-    val api = Jiaocai1ApiCore(textbookReader(epoch, decode),
-        legacyReaderBase = Jiaocai1ApiCore.LEGACY_BASE, session = this to epoch)
+    // 同一账号会话代次下复用进行中的开书请求，避免重复握手。
+    val api = Jiaocai1ApiCore(
+        textbookReader(epoch, decode),
+        legacyReaderBase = Jiaocai1ApiCore.LEGACY_BASE,
+        session = this to epoch,
+    )
     val images = TextbookImages { url, headers, cover ->
-        val logical = Url(unwrapVpn(url) ?: url)
-        require(logical.host.equals(Jiaocai1ApiCore.HOST, ignoreCase = true))
-        val target = if (logical.protocol == URLProtocol.HTTP && logical.port == 80) {
-            URLBuilder(logical).apply { protocol = URLProtocol.HTTPS; port = 443 }.buildString()
-        } else logical.toString()
-        val response = withTextbookAccount(epoch) { owner ->
-            owner.textbookRequest(CasRequest(target, headers), followRedirects = !cover, sameOriginOnly = true)
+        withTextbookAccount(epoch) { owner ->
+            owner.fetchTextbookImage(url, headers, cover, unwrapVpn)
         }
-        TextbookImage(response.code, response.requestUrl.toString(), response.content, response.headers[HttpHeaders.Location])
     }
     val pages = Jiaocai1PageLoaderCore(images, disk, unwrapVpn)
     return object : Jiaocai1Source {

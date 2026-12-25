@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.util.formatByteSize
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -7,7 +8,11 @@ import android.content.pm.PackageManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,17 +27,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.EventSeat
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.HowToReg
+import androidx.compose.material.icons.filled.AlternateEmail
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,6 +54,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.xjtu.toolbox.BuildConfig
@@ -56,13 +69,17 @@ import com.xjtu.toolbox.notification.LmsDeadlineScheduler
 import com.xjtu.toolbox.notification.NoticeWatchScheduler
 import com.xjtu.toolbox.notification.NoticeWatchStore
 import com.xjtu.toolbox.notification.NoticeWatchSync
+import com.xjtu.toolbox.notification.NotificationSource
 import com.xjtu.toolbox.notification.ReminderKind
-import com.xjtu.toolbox.notification.reminder
-import com.xjtu.toolbox.community.CommunityActivityKind
 import com.xjtu.toolbox.notification.ReminderStore
 import com.xjtu.toolbox.notification.ScheduleWatchScheduler
+import com.xjtu.toolbox.notification.SourceCategory
+import com.xjtu.toolbox.platform.BackHandler
+import com.xjtu.toolbox.schedule.ScheduleSource
+import com.xjtu.toolbox.ui.components.AppFilterChip
 import com.xjtu.toolbox.ui.components.ArrowPreference
 import com.xjtu.toolbox.ui.components.SwitchPreference
+import com.xjtu.toolbox.update.AppChangelog
 import com.xjtu.toolbox.update.AppUpdateInfo
 import com.xjtu.toolbox.update.AppUpdater
 import com.xjtu.toolbox.update.AutoUpdateDialog
@@ -86,7 +103,8 @@ import top.yukonga.miuix.kmp.basic.RadioButton
 import com.xjtu.toolbox.ui.components.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.xjtu.toolbox.ui.components.TextField
+import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -116,23 +134,20 @@ private class AppSettingsHost(
     private val openUri: (String) -> Unit,
 ) : MobileSettingsHost {
 
+    override val hasChannelBanner: Boolean = appChannel != null
+    override val hasSystemPalette: Boolean = true
+
     override val agentPage: (@Composable (onBack: () -> Unit) -> Unit)? get() = agentPageImpl
 
     /** 插件管理整页；只有 Android 端能加载 dex。 */
     override val pluginsPage: (@Composable (onBack: () -> Unit) -> Unit) = { onBack ->
-        com.xjtu.toolbox.plugin.PluginManagement(
-            route = com.xjtu.toolbox.nav.AppRoute.Plugins,
+        com.xjtu.toolbox.plugin.PluginsPage(
             onBack = onBack,
-            navigate = { com.xjtu.toolbox.plugin.PluginLauncher.openDetail?.invoke(it.pluginId) },
+            onOpenDetail = { id -> com.xjtu.toolbox.plugin.PluginLauncher.openDetail?.invoke(id) },
         )
     }
 
-    override val projectStoryPage: @Composable () -> Unit = {
-        com.xjtu.toolbox.termreport.ProjectStoryBody(
-            openUrl = openUri,
-            installed = remember(context) { com.xjtu.toolbox.termreport.installDate(context) },
-        ) { com.xjtu.toolbox.termreport.loadProjectStory() }
-    }
+    override val projectStoryPage: @Composable () -> Unit = { com.xjtu.toolbox.termreport.ProjectStoryBody(openUri) }
 
     override val developerOptionsEnabled: Boolean get() = com.xjtu.toolbox.dev.DemoOptions.enabled
 
@@ -146,14 +161,14 @@ private class AppSettingsHost(
     })
 
     override val versionText: String =
-        mobileVersionText(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, BuildConfig.IS_PREVIEW)
+        "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})${if (BuildConfig.IS_PREVIEW) "（预览版）" else ""}"
 
-    override val hasChannelBanner = appChannel != null
-    override val hasSystemPalette = true
+    override val scheduleSourceOptions: List<ScheduleSourceOption> =
+        ScheduleSource.entries.map { ScheduleSourceOption(it.key, it.label) }
 
     override val noticeSection: @Composable () -> Unit = { NoticeAndReminderSection(context, scope) }
     override val launcherShortcutPreference: @Composable () -> Unit = { com.xjtu.toolbox.shortcuts.LauncherShortcutPreference() }
-    override val sharedViewKitProtocol get() = com.xjtu.toolbox.sharedview.KitOneTake.protocol
+    override val transitionPreference: @Composable () -> Unit = { com.xjtu.toolbox.sharedview.SeamlessPreference() }
 
     override val dataPrivacySection: @Composable () -> Unit = { DataPrivacySection(context, scope) }
 
@@ -176,86 +191,262 @@ private class AppSettingsHost(
 
 @Composable
 private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
-    val enabledReminders = remember {
-        mutableStateMapOf<ReminderKind, Boolean>().apply {
-            mobileBackgroundCheckKinds.forEach { kind -> put(kind, ReminderStore.isEnabled(kind)) }
-            CommunityActivityKind.entries.forEach { put(it.reminder, ReminderStore.isEnabled(it.reminder)) }
+    var noticeWatchEnabled by remember { mutableStateOf(NoticeWatchStore.isEnabled()) }
+    var noticeWatchSummary by remember { mutableStateOf(NoticeWatchStore.sourceSummary()) }
+    var showNoticeSources by remember { mutableStateOf(false) }
+
+    fun applyNoticeWatch(enabled: Boolean = noticeWatchEnabled) {
+        NoticeWatchStore.setEnabled(enabled)
+        noticeWatchEnabled = enabled
+        NoticeWatchScheduler.apply(context)
+        if (!enabled) return
+        scope.launch(Dispatchers.IO) {
+            NoticeWatchSync.sync(context, notify = true, force = true)
+            withContext(Dispatchers.Main) {
+                noticeWatchSummary = NoticeWatchStore.sourceSummary()
+            }
         }
     }
 
+    var reminderLibrary by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.LIBRARY)) }
+    var reminderSchedule by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.SCHEDULE)) }
+    var reminderLms by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.LMS)) }
+    var reminderLmsMessage by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.LMS_MESSAGE)) }
+    var reminderGrade by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.GRADE)) }
+    var reminderCampusCard by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.CAMPUS_CARD)) }
+    var reminderSwipe by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.SWIPE)) }
+    var reminderReply by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.COMMUNITY_REPLY)) }
+    var reminderMention by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.COMMUNITY_MENTION)) }
+
+    /** 打开某类提醒后待补的通知权限申请；授权回调里再落盘排程。 */
+    var pendingReminder by remember { mutableStateOf<ReminderKind?>(null) }
+
     fun commitReminder(kind: ReminderKind, enabled: Boolean) {
         ReminderStore.setEnabled(kind, enabled)
-        enabledReminders[kind] = enabled
         when (kind) {
             ReminderKind.LIBRARY -> {
+                reminderLibrary = enabled
                 // 关掉就把已排的一次性任务撤了；开着时等图书馆页下次拿到预约状态再排。
                 if (!enabled) LibraryReminderScheduler.sync(context, null)
             }
-            ReminderKind.SCHEDULE -> ScheduleWatchScheduler.apply(context)
-            ReminderKind.LMS, ReminderKind.LMS_MESSAGE -> LmsDeadlineScheduler.apply(context)
-            ReminderKind.GRADE -> GradeWatchScheduler.apply(context)
-            ReminderKind.CAMPUS_CARD -> CampusCardWatchScheduler.apply(context)
-            ReminderKind.COMMUNITY_REPLY, ReminderKind.COMMUNITY_MENTION -> CommunityWatchScheduler.apply(context)
+            ReminderKind.SCHEDULE -> {
+                reminderSchedule = enabled
+                ScheduleWatchScheduler.apply(context)
+            }
+            ReminderKind.LMS, ReminderKind.LMS_MESSAGE -> {
+                if (kind == ReminderKind.LMS) reminderLms = enabled else reminderLmsMessage = enabled
+                LmsDeadlineScheduler.apply(context)
+            }
+            ReminderKind.GRADE -> {
+                reminderGrade = enabled
+                GradeWatchScheduler.apply(context)
+            }
+            ReminderKind.CAMPUS_CARD -> {
+                reminderCampusCard = enabled
+                CampusCardWatchScheduler.apply(context)
+            }
+            ReminderKind.SWIPE -> {
+                reminderSwipe = enabled
+                com.xjtu.toolbox.notification.SwipeReminders.requestSync(context)
+            }
+            ReminderKind.COMMUNITY_REPLY, ReminderKind.COMMUNITY_MENTION -> {
+                if (kind == ReminderKind.COMMUNITY_REPLY) reminderReply = enabled else reminderMention = enabled
+                CommunityWatchScheduler.apply(context)
+            }
             // 自建待办没有开关（本地扫一遍零代价，设置页也不列它），枚举里存在只为复用去重游标
             ReminderKind.SELF_TODO -> {}
         }
     }
 
-    MobileNotificationPreferences(
-        state = NoticeWatchStore.state(),
-        configured = { com.xjtu.toolbox.agent.AgentConfigStore().load().isConfigured },
-        onApply = { enabled ->
-            NoticeWatchScheduler.apply(context)
-            if (enabled) scope.launch(Dispatchers.IO) {
-                NoticeWatchSync.sync(context, notify = true, force = true)
-            }
-        },
-        labelsUseIdentity = true,
-        permissionLauncher = { result ->
-            val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission(), result)
-            val request: () -> Unit = {
-                if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
-                    result(true)
-                else launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-            request
-        },
-        dynamicSchedule = { DynamicSchedulePreference() },
-        calendar = { SystemCalendarPreference() },
-        subscribed = { kind -> enabledReminders.getValue(kind.reminder) },
-        subscribe = { kind, enabled -> commitReminder(kind.reminder, enabled) },
-        backgroundChecks = { launcher ->
-            MobileBackgroundCheckPreferences(
-                checked = { kind -> enabledReminders.getValue(kind) },
-                onCheckedChange = ::commitReminder,
-                permissionLauncher = launcher,
-                separateLmsChannels = true,
-            ) {
-                ArrowPreference(
-                    title = "提醒不准时？",
-                    summary = "在系统设置里取消省电限制",
-                    startAction = { SettingsIcon(Icons.Default.BatteryAlert, SettingsColors.Orange) },
-                    onClick = {
-                        // 只跳系统的电池优化列表，不申请 REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
-                        // 直接弹窗：那个权限要在清单里声明，且上架审核会追问用途。
-                        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                        val opened = runCatching { context.startActivity(intent) }.isSuccess
-                        if (!opened) {
-                            com.xjtu.toolbox.platform.showBriefMessage("这台设备没有电池优化设置页")
-                        }
+    val reminderPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val kind = pendingReminder ?: return@rememberLauncherForActivityResult
+        pendingReminder = null
+        commitReminder(kind, true)
+        if (!granted) {
+            com.xjtu.toolbox.platform.showBriefMessage("未授予通知权限，提醒发不出来")
+        }
+    }
+
+    /** 开提醒前先问通知权限：这几项除了发通知没有别的表现形式，没权限等于开了个寂寞。 */
+    fun applyReminder(kind: ReminderKind, enabled: Boolean) {
+        if (!enabled) {
+            commitReminder(kind, false)
+            return
+        }
+        val needAsk = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        if (needAsk) {
+            pendingReminder = kind
+            reminderPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            commitReminder(kind, true)
+        }
+    }
+
+    val noticePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        applyNoticeWatch(enabled = true)
+        if (!granted) {
+            com.xjtu.toolbox.platform.showBriefMessage("未授予通知权限，不会弹出系统通知")
+        }
+    }
+
+    SmallTitle("教务通知")
+    SettingsCard {
+        SwitchPreference(
+            title = "新通知提醒",
+            checked = noticeWatchEnabled,
+            startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Orange) },
+            onCheckedChange = { on ->
+                if (on) {
+                    val needAsk = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    if (needAsk) {
+                        noticePermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        applyNoticeWatch(enabled = true)
                     }
-                )
+                } else {
+                    applyNoticeWatch(enabled = false)
+                }
             }
+        )
+        ArrowPreference(
+            title = "推送来源",
+            summary = noticeWatchSummary,
+            startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
+            onClick = { showNoticeSources = true }
+        )
+    }
+    DynamicSchedulePreference()
+    SystemCalendarPreference()
+    SmallTitle("后台提醒")
+    SettingsCard {
+        SwitchPreference(
+            title = ReminderKind.LIBRARY.title,
+            summary = "签到快超时、暂离未返座",
+            checked = reminderLibrary,
+            startAction = { SettingsIcon(Icons.Default.EventSeat, SettingsColors.Teal) },
+            onCheckedChange = { on -> applyReminder(ReminderKind.LIBRARY, on) }
+        )
+        SwitchPreference(
+            title = ReminderKind.SCHEDULE.title,
+            summary = "调课、停课、考前 3 天",
+            checked = reminderSchedule,
+            startAction = { SettingsIcon(Icons.Default.CalendarMonth, SettingsColors.Blue) },
+            onCheckedChange = { on -> applyReminder(ReminderKind.SCHEDULE, on) }
+        )
+        SwitchPreference(
+            title = ReminderKind.SWIPE.title,
+            summary = "下课前 10 分钟查一次，没查到刷卡记录就通知",
+            checked = reminderSwipe,
+            startAction = { SettingsIcon(Icons.Default.HowToReg, SettingsColors.Green) },
+            onCheckedChange = { on -> applyReminder(ReminderKind.SWIPE, on) }
+        )
+        SwitchPreference(
+            title = ReminderKind.LMS.title,
+            summary = "作业截止前 48 小时未交",
+            checked = reminderLms,
+            startAction = { SettingsIcon(Icons.AutoMirrored.Filled.Assignment, SettingsColors.Indigo) },
+            onCheckedChange = { on -> applyReminder(ReminderKind.LMS, on) }
+        )
+        SwitchPreference(
+            title = ReminderKind.LMS_MESSAGE.title,
+            summary = "作业退回、成绩、讨论回复、公告等；各类可在系统通知设置的「学堂消息」里单独关",
+            checked = reminderLmsMessage,
+            startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Indigo) },
+            onCheckedChange = { on -> applyReminder(ReminderKind.LMS_MESSAGE, on) }
+        )
+        SwitchPreference(
+            title = ReminderKind.GRADE.title,
+            summary = "出分后推送课名，不显示分数",
+            checked = reminderGrade,
+            startAction = { SettingsIcon(Icons.Default.Star, SettingsColors.Purple) },
+            onCheckedChange = { on -> applyReminder(ReminderKind.GRADE, on) }
+        )
+        SwitchPreference(
+            title = ReminderKind.CAMPUS_CARD.title,
+            summary = "预计可用不足 3 天（或低于 30 元）时提醒充值",
+            checked = reminderCampusCard,
+            startAction = { SettingsIcon(Icons.Default.CreditCard, SettingsColors.Orange) },
+            onCheckedChange = { on -> applyReminder(ReminderKind.CAMPUS_CARD, on) }
+        )
+        ArrowPreference(
+            title = "提醒不准时？",
+            summary = "在系统设置里取消省电限制",
+            startAction = { SettingsIcon(Icons.Default.BatteryAlert, SettingsColors.Orange) },
+            onClick = {
+                // 只跳系统的电池优化列表，不申请 REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+                // 直接弹窗：那个权限要在清单里声明，且上架审核会追问用途。
+                val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                val opened = runCatching { context.startActivity(intent) }.isSuccess
+                if (!opened) {
+                    com.xjtu.toolbox.platform.showBriefMessage("这台设备没有电池优化设置页")
+                }
+            }
+        )
+    }
+
+    // 社区提醒只进消息收纳、不弹系统通知，所以不经 applyReminder 问通知权限
+    SmallTitle("社区")
+    SettingsCard {
+        SwitchPreference(
+            title = ReminderKind.COMMUNITY_REPLY.title,
+            summary = "自己发的帖子有新回复，需先登录 GitHub 账号",
+            checked = reminderReply,
+            startAction = { SettingsIcon(Icons.Default.Forum, SettingsColors.Purple) },
+            onCheckedChange = { on -> commitReminder(ReminderKind.COMMUNITY_REPLY, on) }
+        )
+        SwitchPreference(
+            title = ReminderKind.COMMUNITY_MENTION.title,
+            summary = "任意帖子或评论里 @ 了我",
+            checked = reminderMention,
+            startAction = { SettingsIcon(Icons.Default.AlternateEmail, SettingsColors.Indigo) },
+            onCheckedChange = { on -> commitReminder(ReminderKind.COMMUNITY_MENTION, on) }
+        )
+    }
+
+    NoticeSourceSheet(
+        show = showNoticeSources,
+        onDismiss = {
+            showNoticeSources = false
+            noticeWatchSummary = NoticeWatchStore.sourceSummary()
+            applyNoticeWatch()
         },
     )
 }
 
+/** 未登录态设置页复用的「数据与隐私」组，与登录态共用同一实现，默认禁止写入凭据族 store。 */
 @Composable
-private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
+internal fun AppDataPrivacySection(allowCredentials: Boolean = false) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    DataPrivacySection(context, scope, allowCredentials = allowCredentials)
+}
+
+@Composable
+private fun DataPrivacySection(
+    context: Context,
+    scope: CoroutineScope,
+    allowCredentials: Boolean = true,
+) {
+    var cacheSizeText by remember { mutableStateOf("计算中…") }
+    var showClearCacheDialog by remember { mutableStateOf(false) }
     var telemetryEnabled by remember { mutableStateOf(com.xjtu.toolbox.telemetry.TelemetryRecorder.isEnabled) }
     var crashReportEnabled by remember { mutableStateOf(com.xjtu.toolbox.error.CrashReporter.isEnabled(context)) }
+    var widgetExamPlace by remember { mutableStateOf(com.xjtu.toolbox.widget.ScheduleWidgetUpdater.showExamPlace(context)) }
 
-    var pendingExportArchive by remember { mutableStateOf<Map<String, String>?>(null) }
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            cacheSizeText = runCatching { clearableCacheBytes(context) }.map(::formatByteSize).getOrDefault("无法获取")
+        }
+    }
+
+    var pendingExportArchive by remember { mutableStateOf<Map<String, ByteArray>?>(null) }
+    val remoteHost = remember(context, allowCredentials) {
+        AppArchiveUx.createAndroidRemoteBackupHost(context, allowCredentials = allowCredentials)
+    }
 
     // 导入两步：选完文件先算合并的差异弹窗说结果；「用备份替换本机」要用户自己点进去才算镜像那一份
     var pendingImportFile by remember { mutableStateOf<File?>(null) }
@@ -271,7 +462,7 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
         pendingExportArchive = null
         if (uri != null && archive != null) {
             scope.launch(Dispatchers.IO) {
-                val dir = runCatching { AppArchiveUx.writeExportToUri(context, uri, archive) }.getOrNull()
+                val dir = runCatching { AppArchiveUx.writeExportBytesToUri(context, uri, archive) }.getOrNull()
                 withContext(Dispatchers.Main) {
                     val message = if (dir == null) {
                         "导出失败"
@@ -304,69 +495,79 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
     }
 
 
-    MobileDataPrivacySection(
-        readExamPlace = { com.xjtu.toolbox.widget.ScheduleWidgetUpdater.showExamPlace(context) },
-        writeExamPlace = { com.xjtu.toolbox.widget.ScheduleWidgetUpdater.setShowExamPlace(context, it) },
-        cacheAndDiagnostics = {
-            MobileCachePreference(
-                visit = { clear -> withContext(Dispatchers.IO) { visitAppCache(context.cacheDir.absolutePath, clear) } },
-                refresh = {
-                    com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context)
-                    com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
-                },
-            )
-            if (com.xjtu.toolbox.telemetry.TelemetryRecorder.isAvailable) {
-                SwitchPreference(
-                    title = "匿名使用统计",
-                    summary = "允许时统计活跃与版本；关闭时仅上报随机标识和暂不开启状态，不计入活跃。不含学号、账号或使用内容",
-                    checked = telemetryEnabled,
-                    startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
-                    onCheckedChange = {
-                        telemetryEnabled = it
-                        com.xjtu.toolbox.telemetry.TelemetryRecorder.setEnabled(it)
-                    }
-                )
-            }
+    SmallTitle("数据与隐私")
+    SettingsCard {
+        ArrowPreference(
+            title = "清除缓存",
+            summary = cacheSizeText,
+            startAction = { SettingsIcon(Icons.Default.Refresh, SettingsColors.BlueGray) },
+            onClick = { showClearCacheDialog = true }
+        )
+        if (com.xjtu.toolbox.telemetry.TelemetryRecorder.isAvailable) {
             SwitchPreference(
-                title = "自动上报崩溃日志",
-                summary = "匿名，已去除学号等个人信息",
-                checked = crashReportEnabled,
-                startAction = { SettingsIcon(Icons.Default.BugReport, SettingsColors.Pink) },
+                title = "匿名使用统计",
+                summary = "允许时统计活跃与版本；关闭时仅上报随机标识和暂不开启状态，不计入活跃。不含学号、账号或使用内容",
+                checked = telemetryEnabled,
+                startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
                 onCheckedChange = {
-                    crashReportEnabled = it
-                    com.xjtu.toolbox.error.CrashReporter.setEnabled(context, it)
+                    telemetryEnabled = it
+                    com.xjtu.toolbox.telemetry.TelemetryRecorder.setEnabled(it)
                 }
             )
-        },
-        archive = {
-            ArrowPreference(
-                title = "导出数据存档",
-                summary = "导出为 ZIP 压缩包（不含登录密码）",
-                startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
-                onClick = {
-                    scope.launch {
-                        val archive = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.exportArchive(context) }.getOrNull() }
-                        if (archive == null) {
-                            com.xjtu.toolbox.platform.showBriefMessage("导出失败")
-                        } else {
-                            // 内存里先握一份完整档案：用户选完目录就把同一份数据写成 zip + 目录副本
-                            pendingExportArchive = archive
-                            exportLauncher.launch("xjtu-toolbox-archive.zip")
-                        }
+        }
+        SwitchPreference(
+            title = "自动上报崩溃日志",
+            summary = "匿名，已去除学号等个人信息",
+            checked = crashReportEnabled,
+            startAction = { SettingsIcon(Icons.Default.BugReport, SettingsColors.Pink) },
+            onCheckedChange = {
+                crashReportEnabled = it
+                com.xjtu.toolbox.error.CrashReporter.setEnabled(context, it)
+            }
+        )
+        SwitchPreference(
+            title = "桌面小组件显示考场与座位号",
+            summary = "关闭时小组件仅显示考试名称与时间",
+            checked = widgetExamPlace,
+            startAction = { SettingsIcon(Icons.Default.EventSeat, SettingsColors.Teal) },
+            onCheckedChange = {
+                widgetExamPlace = it
+                com.xjtu.toolbox.widget.ScheduleWidgetUpdater.setShowExamPlace(context, it)
+            }
+        )
+        ArrowPreference(
+            title = "导出数据存档",
+            summary = "导出为 ZIP 压缩包（不含登录密码）",
+            startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
+            onClick = {
+                scope.launch {
+                    val archive = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.exportArchiveBinary(context) }.getOrNull() }
+                    if (archive == null) {
+                        com.xjtu.toolbox.platform.showBriefMessage("导出失败")
+                    } else {
+                        // 内存里先握一份完整档案：用户选完目录就把同一份数据写成 zip + 目录副本
+                        pendingExportArchive = archive
+                        exportLauncher.launch("xjtu-toolbox-archive.zip")
                     }
-                },
-            )
-            ArchiveImportPreference(
-                onClick = { importLauncher.launch(arrayOf("*/*")) },
-            )
-        },
-    )
+                }
+            },
+        )
+        ArrowPreference(
+            title = "导入数据存档",
+            summary = "从 zip 档案导入（默认不覆盖本机数据）",
+            startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
+            onClick = { importLauncher.launch(arrayOf("*/*")) },
+        )
+        com.xjtu.toolbox.archive.remote.WebDavBackupPreference(remoteHost, scope)
+    }
 
     val importFile = pendingImportFile
     if (importFile != null) {
-        LaunchedEffect(importFile) {
+        LaunchedEffect(importFile, allowCredentials) {
             val outcome = withContext(Dispatchers.IO) {
-                runCatching { AppArchiveUx.planImport(context, importFile, ArchiveImportMode.MERGE) }.getOrNull()
+                runCatching {
+                    AppArchiveUx.planImport(context, importFile, ArchiveImportMode.MERGE, allowCredentials = allowCredentials)
+                }.getOrNull()
             }
             when (outcome) {
                 is AppArchivePlanOutcome.Planned -> mergeImportPlan = outcome
@@ -391,7 +592,9 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
             onNeedMirror = {
                 if (mirrorImportPlan == null) scope.launch {
                     mirrorImportPlan = withContext(Dispatchers.IO) {
-                        runCatching { AppArchiveUx.planImport(context, importFile, ArchiveImportMode.MIRROR) }.getOrNull()
+                        runCatching {
+                            AppArchiveUx.planImport(context, importFile, ArchiveImportMode.MIRROR, allowCredentials = allowCredentials)
+                        }.getOrNull()
                     } as? AppArchivePlanOutcome.Planned
                 }
             },
@@ -416,6 +619,43 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
             },
             onCancel = closeImport,
         )
+    }
+
+    if (showClearCacheDialog) {
+        OverlayDialog(
+            show = showClearCacheDialog,
+            title = "清除缓存",
+            summary = "将清除约 $cacheSizeText 的课表、成绩等缓存，打开时重新加载；登录和下载文件不受影响。",
+            onDismissRequest = { showClearCacheDialog = false }
+        ) {
+            Row(Modifier.fillMaxWidth()) {
+                TextButton(
+                    text = "取消",
+                    onClick = { showClearCacheDialog = false },
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(20.dp))
+                TextButton(
+                    text = "确认清除",
+                    onClick = {
+                        showClearCacheDialog = false
+                        scope.launch(Dispatchers.IO) {
+                            val cleared = runCatching { clearableCacheFiles(context).forEach { it.deleteRecursively() } }.isSuccess
+                            // 重新计算实际缓存大小，刷新 UI
+                            val newSize = runCatching { clearableCacheBytes(context) }.map(::formatByteSize).getOrDefault("0 B")
+                            com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context)
+                            com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+                            withContext(Dispatchers.Main) {
+                                cacheSizeText = newSize
+                                com.xjtu.toolbox.platform.showBriefMessage(if (cleared) "缓存已清除" else "清除失败")
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary()
+                )
+            }
+        }
     }
 }
 
@@ -627,8 +867,121 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
     }
 }
 
+/**
+ * 推送来源：按分类勾选，每组可全选 / 清空；再加关键词过滤。
+ * 写法与「更新日志」等弹窗一致：内容整列滚动，高度交给弹窗自己。
+ * 选择和关键词都在关弹窗时一次写回，调用方的 [onDismiss] 随后按存储刷新摘要。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NoticeSourceSheet(
+    show: Boolean,
+    onDismiss: () -> Unit,
+) {
+    var selected by remember(show) { mutableStateOf(NoticeWatchStore.sources()) }
+    var keywords by remember(show) { mutableStateOf(NoticeWatchStore.keywordsRaw()) }
+    var aiTags by remember(show) { mutableStateOf(NoticeWatchStore.aiTagsEnabled()) }
+    val agentConfigured = remember(show) { com.xjtu.toolbox.agent.AgentConfigStore().load().isConfigured }
+    fun close() {
+        NoticeWatchStore.setSources(selected)
+        NoticeWatchStore.setKeywords(keywords)
+        NoticeWatchStore.setAiTagsEnabled(aiTags)
+        onDismiss()
+    }
+    BackHandler(enabled = show) { close() }
+    OverlayBottomSheet(
+        show = show,
+        title = "推送来源",
+        onDismissRequest = ::close,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+        ) {
+            Text(
+                (if (selected.isEmpty()) "还没选来源" else "已选 ${selected.size} 个") + " · 选得越多越费电",
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            SourceCategory.entries.forEach { category ->
+                val sources = NotificationSource.byCategory(category)
+                val all = selected.containsAll(sources)
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        category.displayName,
+                        style = MiuixTheme.textStyles.subtitle,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        if (all) "清空" else "全选",
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { selected = if (all) selected - sources.toSet() else selected + sources },
+                    )
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    sources.forEach { source ->
+                        val checked = source in selected
+                        AppFilterChip(
+                            selected = checked,
+                            onClick = { selected = if (checked) selected - source else selected + source },
+                            label = source.displayName
+                        )
+                    }
+                }
+            }
+
+            Text(
+                "只推含关键词的",
+                style = MiuixTheme.textStyles.subtitle,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 20.dp, bottom = 4.dp)
+            )
+            Text(
+                "逗号分隔，留空则全推。",
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+            TextField(
+                value = keywords,
+                onValueChange = { keywords = it },
+                label = "如：保研, 奖学金, 补考, 停电",
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            SwitchPreference(
+                title = "小岱给推送加标签",
+                summary = if (agentConfigured) "由 AI 标注通知重要性（会发送通知标题与身份信息给所选模型，消耗额度）"
+                else "需先配置小岱模型",
+                checked = aiTags && agentConfigured,
+                onCheckedChange = { aiTags = it },
+                enabled = agentConfigured,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
 /** 设置页分组卡片的外壳（与共享屏的私有 `SettingsCard` 一致）。 */
 @Composable
 private fun SettingsCard(content: @Composable () -> Unit) {
     com.xjtu.toolbox.ui.components.CouiSettingsCard(content = content)
 }
+
+/** 清缓存时保留 cacheDir 下的 updates/：已经下载好、等着安装的更新包。 */
+private fun clearableCacheFiles(context: Context): List<java.io.File> =
+    context.cacheDir.listFiles().orEmpty().filter { it.name != "updates" }
+
+private fun clearableCacheBytes(context: Context): Long =
+    clearableCacheFiles(context).sumOf { root -> root.walkTopDown().filter { it.isFile }.sumOf { it.length() } }

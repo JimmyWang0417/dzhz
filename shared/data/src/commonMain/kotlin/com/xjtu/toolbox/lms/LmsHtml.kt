@@ -4,6 +4,9 @@ import com.xjtu.toolbox.html.dom.HtmlDom
 import com.xjtu.toolbox.html.dom.HtmlElement
 import com.xjtu.toolbox.html.dom.HtmlText
 
+/** 零宽空格、软连字符：看不见，留着会让空段落不算空。 */
+private val INVISIBLE = Regex("[\u200B\u00AD]")
+
 /** 沿用正文换行规则，忽略 HTML 源码缩进，只在换行标签和块级元素后换行。 */
 fun htmlToPlainText(html: String): String {
     val blocks = setOf("br", "p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "blockquote")
@@ -23,5 +26,5 @@ fun htmlToPlainText(html: String): String {
             is HtmlElement -> stack.addLast(node to node.childNodes().iterator())
         }
     }
-    return text.lines().joinToString("\n") { it.trim() }.replace(Regex("\n{3,}"), "\n\n").trim()
+    return text.replace(INVISIBLE, "").lines().joinToString("\n") { it.trim() }.replace(Regex("\n{3,}"), "\n\n").trim()
 }

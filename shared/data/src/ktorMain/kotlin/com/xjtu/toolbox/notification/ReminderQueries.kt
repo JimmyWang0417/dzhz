@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.auth.readCard
+import com.xjtu.toolbox.auth.readScores
+
 import com.xjtu.toolbox.auth.CampusSession
 import com.xjtu.toolbox.card.CampusCardApiCore
 import com.xjtu.toolbox.jwapp.JwappApiCore

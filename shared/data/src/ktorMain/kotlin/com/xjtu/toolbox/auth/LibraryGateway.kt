@@ -6,7 +6,7 @@ import com.xjtu.toolbox.library.LibraryRequests
 import com.xjtu.toolbox.library.LibraryResponse
 import io.ktor.http.*
 
-/** Maps only the shared library contracts to the existing authenticated gateway. */
+/** 仅将共享图书馆契约映射至已鉴权的学校网关。 */
 internal class LibraryGateway(private val base: String, gatewayHost: String) {
     private val proxyOrigin = "https://$gatewayHost"
 
@@ -20,7 +20,7 @@ internal class LibraryGateway(private val base: String, gatewayHost: String) {
     }
 
     fun resolve(response: CasResponse, location: String): Url? {
-        // WebVPN may leave a service-root-relative redirect unwrapped.
+        // WebVPN 可能保留未改写的站点根相对路径重定向。
         if (LibraryRequests.canRedirect(location)) return Url(base + location)
         return response.casUrl.casResolve(location)
     }

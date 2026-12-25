@@ -187,6 +187,7 @@ enum class MobileCampusPage(val route: AppRoute) {
         demoOpenUrl: ((String) -> Unit)? = null,
         bulletinHistory: BulletinHistorySource? = null,
         openPublicCertificate: ((String) -> Unit)? = null,
+        requestSeatReminder: com.xjtu.toolbox.emptyroom.SeatReminderRequest? = null,
     ) {
         when (this) {
             STUDENT -> {
@@ -299,6 +300,7 @@ enum class MobileCampusPage(val route: AppRoute) {
                     source = rooms(), accountType = accountType(), onBack = onBack,
                     showCdnTip = hints.showRoomTip(settings, demo = demoOpenUrl != null),
                     onCdnTipRead = { settings.hasReadEmptyRoomCdnTip = true },
+                    requestSeatReminder = requestSeatReminder,
                 )
             }
             NOTICES -> NotificationScreen(

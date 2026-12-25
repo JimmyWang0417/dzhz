@@ -2,29 +2,32 @@ package com.xjtu.toolbox.settings
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class ChangelogSourceTest {
 
     @Test
-    fun `按文件格式解析条目与已知问题`() {
+    fun `按 JSON 格式解析条目与已知问题`() {
         val src = """
-            val ENTRIES = listOf(
-                "1.2.0" to VersionChangelog(
-                    items = listOf(
-                        "A" to "第一条",
-                        "B" to "第二条",
-                    ),
-                    issues = listOf(
-                        "某处仍有问题",
-                    )
-                ),
-                "1.1.0" to VersionChangelog(
-                    items = listOf(
-                        "C" to "旧条目"
-                    )
-                )
-            )
+            [
+              {
+                "version": "1.2.0",
+                "items": [
+                  ["A", "第一条"],
+                  ["B", "第二条"]
+                ],
+                "issues": [
+                  "某处仍有问题"
+                ]
+              },
+              {
+                "version": "1.1.0",
+                "items": [
+                  ["C", "旧条目"]
+                ]
+              }
+            ]
         """.trimIndent()
         val parsed = ChangelogSource.parse(src)
         assertEquals(listOf("v1.2.0", "v1.1.0"), parsed.map { it.version })
@@ -33,12 +36,26 @@ class ChangelogSourceTest {
     }
 
     @Test
-    fun `共享条目与发布格式匹配`() {
+    fun `非法 JSON 或字段不合法时 parse 返回空表且 parseVersions 抛异常`() {
+        val invalidInputs = listOf(
+            "not json",
+            """{"version": "1.0.0", "items": []}""",
+            """[{"version": "   ", "items": []}]""",
+            """[{"version": "1.0.0", "items": [["A"]]}]""",
+            """[{"version": "1.0.0", "items": [[1, "text"]]}]""",
+            """[{"version": "1.0.0", "items": [], "issues": [123]}]""",
+            """[{"version": "1.0.0", "items": [], "issues": null}]""",
+        )
+        for (invalid in invalidInputs) {
+            assertEquals(emptyList(), ChangelogSource.parse(invalid), "预期返回空表：$invalid")
+            assertFailsWith<Exception>("预期抛异常：$invalid") { ChangelogSource.parseVersions(invalid) }
+        }
+    }
+
+    @Test
+    fun `随包资源能解析出真实日志`() {
         val bundled = bundledChangelog()
-        val source = java.io.File("src/commonMain/kotlin/com/xjtu/toolbox/update/AppChangelog.kt")
-        assertEquals(ChangelogSource.parse(source.readText()), bundled)
-        assertTrue(bundled === ChangelogSource.entries)
-        assertTrue(bundled.isNotEmpty(), "缺少共享更新日志")
+        assertTrue(bundled.isNotEmpty(), "资源 content/changelog.json 没带进来或解析不出")
         assertTrue(bundled.all { it.items.isNotEmpty() }, "有条目解析成空：${bundled.filter { it.items.isEmpty() }.map { it.version }}")
     }
 }

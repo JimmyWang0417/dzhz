@@ -3,7 +3,7 @@ package com.xjtu.toolbox.library
 import com.xjtu.toolbox.html.dom.HtmlDom
 import kotlinx.io.IOException
 
-/** The seat code supplies identifiers only. Neither client follows the original QR URL. */
+/** 座位码仅用于提取标识；两端客户端均不会访问二维码原始 URL。 */
 object LibrarySeatPage {
     /** `/qavail/` 页面标题「西安交通大学图书馆图书预约系统」，座位不存在时也有。 */
     private const val PAGE_MARK = "图书馆图书预约系统"

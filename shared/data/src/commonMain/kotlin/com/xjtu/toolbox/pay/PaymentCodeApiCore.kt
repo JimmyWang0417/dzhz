@@ -27,7 +27,7 @@ internal enum class PaymentEndpoint(val url: String) {
     )
 }
 
-/** Campus card authentication stays with the account session. Never log a response or a code. */
+/** 校园卡鉴权保留在账号会话内；绝不记录响应内容或付款码。 */
 internal class PaymentCodeApiCore(
     private val authenticated: () -> Boolean,
     private val send: suspend (PaymentEndpoint, String?) -> String,
@@ -41,7 +41,9 @@ internal class PaymentCodeApiCore(
         val root = try { AppJson.parseToJsonElement(text) as? JsonObject } catch (_: IllegalArgumentException) {
             throw RuntimeException("${operation}失败，响应格式错误")
         }
-        if (root == null || (root["success"] as? JsonPrimitive)?.content?.equals("true", ignoreCase = true) != true) throw RuntimeException("${operation}失败")
+        if (root == null || (root["success"] as? JsonPrimitive)?.content?.equals("true", ignoreCase = true) != true) {
+            throw RuntimeException("${operation}失败")
+        }
         return root
     }
 

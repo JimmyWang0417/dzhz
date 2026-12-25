@@ -6,14 +6,14 @@ import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.Url
 
-/** The plain venue address is only a logical destination inside the university HTTPS proxy. */
+/** 明文场馆地址仅作为学校 HTTPS 代理内的逻辑目标地址。 */
 internal class VenueOrigins(vpn: WebVpnCodec) : IsolatedOrigins(vpn) {
     override fun accepts(url: Url): Boolean {
         if (url.user != null || url.password != null || !safePath(url.encodedPath)) return false
         if (isVenue(url)) return url.encodedPath.startsWith("/web/") || url.encodedPath == VenueEndpoint.CAPTCHA.path
         if (!url.isHttps || url.port != 443) return false
         return when (url.host.lowercase()) {
-            // Phone verification carries its state in JSON, never in a link.
+            // 手机验证状态只放在 JSON 正文中，不出现在链接里。
             XJTULogin.CAS_HOST -> acceptsCasPath(url.encodedPath) &&
                 (!url.encodedPath.startsWith("/attest/") || (url.parameters.isEmpty() && url.fragment.isEmpty()))
             CampusOAuth.HOST -> url.encodedPath.startsWith(CampusOAuth.ROOT)

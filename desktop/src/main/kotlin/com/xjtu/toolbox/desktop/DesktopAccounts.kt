@@ -3,13 +3,20 @@ package com.xjtu.toolbox.desktop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.account.AccountCleanup
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.AccountPreferences
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.account.AccountsController
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.SessionBackend
 import com.xjtu.toolbox.auth.ensureSite
+import com.xjtu.toolbox.agent.AgentConfigStore
+import com.xjtu.toolbox.agent.AgentMemory
 import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.library.LibraryLog
+import com.xjtu.toolbox.platform.dataRootDir
+import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRoot
 import java.io.File
@@ -152,7 +159,15 @@ internal class DesktopAccounts(
             auth.sessionManager.forgetAllSites()
         }
         SessionBackend.wipe(AccountContext.suffixFor(accountId))
-        if (deleteCache) wipeDesktopCaches(accountId)
+        if (deleteCache) {
+            try {
+                wipeDesktopCaches(accountId)
+            } catch (e: Throwable) {
+                // 没删成（没清干净或中途取消），账号还留着：上面放掉的会话接回来
+                if (AccountContext.activeAccountId == accountId) store.get(accountId)?.let(auth::adoptAccount)
+                throw e
+            }
+        }
 
         store.remove(accountId)
 
@@ -182,15 +197,33 @@ internal class DesktopAccounts(
     }
 
     /** 删掉这个账号在本端的本地缓存（`deleteCache = true` 那一档）。 */
-    private fun wipeDesktopCaches(accountId: String) {
-        runCatching {
-            // 旧版成绩报表页留下的缓存（页面已并入成绩查询），删账号时一并清掉
-            keyValueStore(accountScopedStoreName(LEGACY_SCORE_REPORT_STORE, accountId)).clear()
-            secureKeyValueStore(accountScopedStoreName(DesktopDownloadTaskStore.STORE_NAME, accountId)).clear()
-            secureKeyValueStore(accountScopedStoreName(DesktopJiaocai1ShelfStore.STORE_NAME, accountId)).clear()
-            // 课表族缓存（课表、考试、成绩、学堂列表等，见 desktopAccountCache）：之前漏了，删号后还留着（#1014）
-            secureKeyValueStore(accountScopedStoreName(DesktopScheduleHost.SCHEDULE_CACHE_STORE, accountId)).clear()
+    private suspend fun wipeDesktopCaches(accountId: String) {
+        val cleanup = AccountCleanup()
+        // 旧版成绩报表页留下的缓存（页面已并入成绩查询），删账号时一并清掉
+        cleanup.step { keyValueStore(accountScopedStoreName(LEGACY_SCORE_REPORT_STORE, accountId)).clear() }
+        // 下载队列、教材书架、课表族缓存（课表、考试、成绩、学堂列表等，见 desktopAccountCache）
+        for (name in listOf(DesktopDownloadTaskStore.STORE_NAME, DesktopJiaocai1ShelfStore.STORE_NAME, DesktopScheduleHost.SCHEDULE_CACHE_STORE)) {
+            cleanup.step { secureKeyValueStore(accountScopedStoreName(name, accountId)).clear() }
         }
+        val suffix = AccountContext.suffixFor(accountId)
+        // 校园卡流水、待办、小岱的任务与分享、考勤记录等：各端共用同一份名单
+        cleanup.step {
+            AccountPreferences.clearSavedData(accountId, savedIds = runCatching { store.list().map { it.accountId } }.getOrNull())
+        }
+        cleanup.step { AccountPreferences.clearSharedKeys(accountId) }
+        cleanup.step { LibraryLog.clearAccount(accountId) }
+        // 小岱的设置（含 API Key）、记忆，付款码勾选
+        for (name in listOf(AgentConfigStore.STORE, AgentConfigStore.STORE_SECURE, AgentMemory.STORE, "payment_code")) {
+            cleanup.step { secureKeyValueStore(name + suffix).clear() }
+        }
+        // 对话、附件图、手账
+        for (dir in listOf(File(dataRootDir(), "agent_sessions$suffix"), DesktopAgentImages.dir(suffix), File(dataRootDir(), "term_reports$suffix"))) {
+            cleanup.step { check(dir.deleteRecursively()) { "${dir.name} 没删干净" } }
+        }
+        cleanup.step {
+            KeyValueCustomCourseStore(secureKeyValueStore(DesktopScheduleHost.CUSTOM_COURSE_STORE)).deleteByAccount(accountId)
+        }
+        cleanup.finish()
     }
 
     private fun nowMs(): Long = System.currentTimeMillis()

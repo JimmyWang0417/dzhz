@@ -48,9 +48,34 @@ class GoScoringTest {
         assertEquals(36, result.blackArea)
         assertEquals(36, result.whiteArea)
         assertEquals(32.25, result.blackFinal, 0.001)
-        assertEquals(36.0, result.whiteFinal, 0.001)
+        assertEquals(39.75, result.whiteFinal, 0.001)
         assertEquals(Stone.WHITE, result.winner)
         assertEquals(3.75, result.margin, 0.001)
+    }
+
+    /** 19 路没有公气：前 [black] 个点归黑、其余归白。两边各自的空点够多，都是活棋。 */
+    private fun split(black: Int): ScoreResult {
+        val b = GoBoard(19)
+        for (i in 0 until 361) {
+            val x = i % 19
+            val y = i / 19
+            // 交界那一行和它的上下两行落满，其余隔一个落一个留气
+            val nearBorder = i in black - 40 until black + 40
+            if (nearBorder || (x + y) % 2 == 0) b.play(x, y, if (i < black) Stone.BLACK else Stone.WHITE)
+        }
+        return GoScoring.score(b, emptySet())
+    }
+
+    @Test
+    fun `十九路黑 184 子输四分之一子，185 子赢四分之三子`() {
+        val lose = split(184)
+        assertEquals(184, lose.blackArea)
+        assertEquals(177, lose.whiteArea)
+        assertEquals(Stone.WHITE, lose.winner)
+        assertEquals(0.25, lose.margin, 0.001)
+        val win = split(185)
+        assertEquals(Stone.BLACK, win.winner)
+        assertEquals(0.75, win.margin, 0.001)
     }
 
     @Test

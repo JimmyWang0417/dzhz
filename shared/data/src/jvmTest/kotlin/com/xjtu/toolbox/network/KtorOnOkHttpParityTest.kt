@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.network
 
+import com.xjtu.toolbox.FakeCampusProxy
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.ktor.client.request.get
@@ -26,6 +27,8 @@ import kotlin.test.assertTrue
 
 /** 差分测试：同一个 `OkHttpClient` 上，用纯 okhttp 发一次、用 Ktor 的 API 发一次，服务端看到的必须是同一个请求，客户端拿到的必须是同一个响应。 */
 class KtorOnOkHttpParityTest {
+    // 进程级的网络客户端会在这里建出来：先装好假上游，不连累同一进程里后面的登录测试
+    init { FakeCampusProxy.installFakeUpstreams() }
 
     private data class Seen(
         val method: String,

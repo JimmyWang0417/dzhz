@@ -29,7 +29,7 @@ private fun resolveUrl(base: String, href: String): String? {
     }.getOrNull()
 }
 
-/** Recognize the original list templates with the portable DOM, without a CSS engine. */
+/** 使用可移植 DOM 识别原有列表模板，无需依赖 CSS 引擎。 */
 private class NoticeListSelector(selector: String) {
     private val line = selector == "li[id^=line_u]"
     private val list = selector.removeSuffix(" > li").substringAfterLast(' ')
@@ -50,7 +50,7 @@ private class NoticeListSelector(selector: String) {
     }
 }
 
-/** A cursor belongs to one campus site. All HTTP operations are supplied by the platform client. */
+/** 游标归属于单个校内站点；所有 HTTP 请求由平台客户端提供。 */
 internal class CampusNoticeSite(private val source: NotificationSource) {
     internal data class Cursor(val page: Int, val next: String?, val first: String)
     private val cursor = MutableStateFlow<Cursor?>(null)
@@ -164,28 +164,44 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
             val url = saved.next ?: return empty
             return finishPage(document(url, fetch) ?: return failed, url, page, saved.first)
         }
-        var url = saved?.first ?: source.baseUrl
-        var doc = document(url, fetch)
-        if (page == 1 && (doc == null || extractItems(doc).isEmpty())) {
-            for (path in FALLBACK_PATHS) {
-                if (unavailable()) return failed
-                val candidate = origin + path
-                if (candidate == source.baseUrl) continue
-                val other = document(candidate, fetch) ?: continue
-                if (extractItems(other).isNotEmpty()) {
-                    url = candidate
-                    doc = other
-                    break
-                }
-            }
-        }
-        val first = url
-        var current = doc ?: return failed
+        val (firstUrl, firstDoc) = loadFirstDocument(page, saved?.first ?: source.baseUrl, unavailable, fetch)
+            ?: return failed
+        var url = firstUrl
+        var current = firstDoc
         for (n in 2..page) {
             url = findNextAbsUrl(current, url) ?: return empty
             current = document(url, fetch) ?: return failed
         }
-        return finishPage(current, url, page, first)
+        return finishPage(current, url, page, firstUrl)
+    }
+
+    @PublishedApi
+    internal inline fun loadFirstDocument(
+        page: Int,
+        initialUrl: String,
+        unavailable: () -> Boolean,
+        fetch: (String) -> String,
+    ): Pair<String, HtmlElement>? {
+        val initialDoc = document(initialUrl, fetch)
+        if (page == 1 && (initialDoc == null || extractItems(initialDoc).isEmpty())) {
+            findFallbackDocument(unavailable, fetch)?.let { return it }
+        }
+        return initialDoc?.let { initialUrl to it }
+    }
+
+    @PublishedApi
+    internal inline fun findFallbackDocument(
+        unavailable: () -> Boolean,
+        fetch: (String) -> String,
+    ): Pair<String, HtmlElement>? {
+        for (path in FALLBACK_PATHS) {
+            if (unavailable()) return null
+            val candidate = origin + path
+            if (candidate == source.baseUrl) continue
+            val other = document(candidate, fetch) ?: continue
+            if (extractItems(other).isNotEmpty()) return candidate to other
+        }
+        return null
     }
 
     private fun finishPage(doc: HtmlElement, url: String, page: Int, first: String): NotificationPage {
@@ -224,50 +240,44 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
 
     private fun parseSplitDate(text: String): LocalDate? {
         if (text.isEmpty()) return null
-
-        // 完整日期
         FULL_DATE_RE.find(text)?.let {
-            val d = parseDateSafe(it.value); if (d != todayOnCampus()) return d
+            val d = parseDateSafe(it.value)
+            if (d != todayOnCampus()) return d
         }
+        return parseYearMonthDay(text) ?: parseMonthDayYear(text) ?: parseYearThenMonthDay(text)
+    }
 
-        // YYYY-MM + DD（SOM/MEC/XSC 模式）
-        val ymMatch = YEAR_MONTH_RE.find(text)
-        if (ymMatch != null) {
-            val y = ymMatch.groupValues[1].toIntOrNull() ?: return null
-            val m = ymMatch.groupValues[2].toIntOrNull() ?: return null
-            val rest = text.removeRange(ymMatch.range).trim()
-            val d = SMALL_NUM_RE.find(rest)?.groupValues?.get(1)?.toIntOrNull()
-            if (d != null && y in 2000..2099 && m in 1..12 && d in 1..31)
-                return try { LocalDate(y, m, d) } catch (_: Exception) { null }
-        }
+    // YYYY-MM + DD（SOM/MEC/XSC 模式）
+    private fun parseYearMonthDay(text: String): LocalDate? {
+        val match = YEAR_MONTH_RE.find(text) ?: return null
+        val y = match.groupValues[1].toIntOrNull() ?: return null
+        val m = match.groupValues[2].toIntOrNull() ?: return null
+        val d = SMALL_NUM_RE.find(text.removeRange(match.range).trim())?.groupValues?.get(1)?.toIntOrNull() ?: return null
+        return safeLocalDate(y, m, d)
+    }
 
-        // MM/DD + YYYY（CLET 模式）；只有 MM-DD 时按「不会是未来日期」回推年份
-        val mdMatch = MONTH_DAY_RE.find(text)
-        if (mdMatch != null && ymMatch == null) {
-            val a = mdMatch.groupValues[1].toIntOrNull() ?: return null
-            val b = mdMatch.groupValues[2].toIntOrNull() ?: return null
-            val rest = text.removeRange(mdMatch.range).trim()
-            val yStr = YEAR_ONLY_RE.find(rest)?.groupValues?.get(1)
-            val y = yStr?.toIntOrNull()
-            if (y != null && y in 2000..2099 && a in 1..12 && b in 1..31)
-                return try { LocalDate(y, a, b) } catch (_: Exception) { null }
-            if (y == null && a in 1..12 && b in 1..31) return inferMonthDay(a, b)
-        }
+    // MM/DD + YYYY（CLET 模式）；仅有 MM-DD 时按非未来日期回推年份
+    private fun parseMonthDayYear(text: String): LocalDate? {
+        val match = MONTH_DAY_RE.find(text) ?: return null
+        val m = match.groupValues[1].toIntOrNull() ?: return null
+        val d = match.groupValues[2].toIntOrNull() ?: return null
+        val y = YEAR_ONLY_RE.find(text.removeRange(match.range).trim())?.groupValues?.get(1)?.toIntOrNull()
+        return if (y != null) safeLocalDate(y, m, d) else if (m in 1..12 && d in 1..31) inferMonthDay(m, d) else null
+    }
 
-        // YYYY + MM-DD（SAE 模式）
-        val yOnly = YEAR_ONLY_RE.find(text)
-        if (yOnly != null && ymMatch == null && mdMatch == null) {
-            val y = yOnly.groupValues[1].toIntOrNull() ?: return null
-            val mdAfter = MONTH_DAY_RE.find(text.removeRange(yOnly.range).trim())
-            if (mdAfter != null) {
-                val m = mdAfter.groupValues[1].toIntOrNull() ?: return null
-                val d = mdAfter.groupValues[2].toIntOrNull() ?: return null
-                if (y in 2000..2099 && m in 1..12 && d in 1..31)
-                    return try { LocalDate(y, m, d) } catch (_: Exception) { null }
-            }
-        }
+    // YYYY + MM-DD（SAE 模式）
+    private fun parseYearThenMonthDay(text: String): LocalDate? {
+        val yMatch = YEAR_ONLY_RE.find(text) ?: return null
+        val y = yMatch.groupValues[1].toIntOrNull() ?: return null
+        val mdMatch = MONTH_DAY_RE.find(text.removeRange(yMatch.range).trim()) ?: return null
+        val m = mdMatch.groupValues[1].toIntOrNull() ?: return null
+        val d = mdMatch.groupValues[2].toIntOrNull() ?: return null
+        return safeLocalDate(y, m, d)
+    }
 
-        return null
+    private fun safeLocalDate(y: Int, m: Int, d: Int): LocalDate? {
+        if (y !in 2000..2099 || m !in 1..12 || d !in 1..31) return null
+        return try { LocalDate(y, m, d) } catch (_: Exception) { null }
     }
 
     /** 页面只给 MM-DD 时，把「比今天晚一周以上」的日期算到去年。 */
@@ -352,7 +362,7 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
-                // Do not cache a network failure as a site without a search form.
+                // 不要将网络失败缓存为“站点不含搜索表单”。
             }
         }
         var route = action.value?.takeIf { it.isNotEmpty() }

@@ -5,7 +5,7 @@ import com.xjtu.toolbox.ss.SsActivityApi
 import com.xjtu.toolbox.ss.SsActivityDetail
 import com.xjtu.toolbox.ss.SsMyApply
 
-/** Only read endpoints are bound here. Registration and its confirmation card stay with the Android host. */
+/** 此处仅绑定只读接口；报名提交及确认卡片仍由安卓宿主承担。 */
 class SsActivityAgentQuery internal constructor(
     private val search: suspend (String, SsActivityApi.Order) -> List<SsActivity>,
     private val groupProof: suspend () -> List<SsActivity>,

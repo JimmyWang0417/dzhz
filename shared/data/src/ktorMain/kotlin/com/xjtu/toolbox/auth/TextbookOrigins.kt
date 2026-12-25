@@ -6,7 +6,7 @@ import com.xjtu.toolbox.webvpn.WebVpnCodec
 import io.ktor.http.URLProtocol
 import io.ktor.http.Url
 
-/** The textbook CAS flow is the only client allowed to visit the approved external SSO origin. */
+/** 教材 CAS 流程是唯一允许访问已登记外部超星单点登录域名的客户端。 */
 internal class TextbookOrigins(vpn: WebVpnCodec? = null) : IsolatedOrigins(vpn) {
     override fun canPost(url: Url): Boolean = when (url.host.lowercase()) {
         XJTULogin.CAS_HOST -> url.isCasOrigin() && canPostCasPath(url.encodedPath)
@@ -25,9 +25,12 @@ internal class TextbookOrigins(vpn: WebVpnCodec? = null) : IsolatedOrigins(vpn) 
     }
 
     private fun isLegacyReader(url: Url): Boolean =
-        url.user == null && url.password == null &&
-            url.protocol == URLProtocol.HTTP && url.port == legacy.port &&
-            url.host.equals(Jiaocai1ApiCore.HOST, ignoreCase = true) && url.encodedPath == Jiaocai1ApiCore.LEGACY_PATH
+        url.user == null &&
+            url.password == null &&
+            url.protocol == URLProtocol.HTTP &&
+            url.port == legacy.port &&
+            url.host.equals(Jiaocai1ApiCore.HOST, ignoreCase = true) &&
+            url.encodedPath == Jiaocai1ApiCore.LEGACY_PATH
 
     private companion object {
         val legacy = Url(Jiaocai1ApiCore.LEGACY_BASE)

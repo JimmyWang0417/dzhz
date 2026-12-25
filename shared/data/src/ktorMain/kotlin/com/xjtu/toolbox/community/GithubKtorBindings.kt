@@ -14,7 +14,7 @@ import kotlin.concurrent.Volatile
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 
-/** No campus cookies, default auth, automatic redirects or replay of mutations. */
+/** 不携带校园 Cookie 与默认鉴权，禁用自动重定向且不重放写操作。 */
 actual class GithubAuthClient(engine: HttpClientEngine) : GithubHttpTransport {
     private val http = HttpClient(engine) {
         followRedirects = false
@@ -27,12 +27,7 @@ actual class GithubAuthClient(engine: HttpClientEngine) : GithubHttpTransport {
 
     fun close() = http.close()
 
-    override suspend fun post(url: String, headers: Map<String, String>, jsonBody: String): GithubHttpResponse {
-        require(url == CommunityRepo.GRAPHQL_URL)
-        return send(url, headers, ContentType.Application.Json, jsonBody)
-    }
-
-    internal suspend fun get(url: String, headers: Map<String, String>): GithubHttpResponse {
+    internal suspend fun getRest(url: String, headers: Map<String, String>): GithubHttpResponse {
         require(url.startsWith("$GITHUB_API_BASE/"))
         require(url.none { it.isWhitespace() || it.isISOControl() || it == '\\' })
         val parsed = Url(url)
@@ -42,15 +37,24 @@ actual class GithubAuthClient(engine: HttpClientEngine) : GithubHttpTransport {
         return http.prepareGet(parsed) {
             headers.forEach { (name, value) -> header(name, value) }
         }.execute { response ->
-            val limit = 8L * 1024 * 1024
+            val limit = 2_000_000L
             val bytes = response.bodyAsChannel().readRemaining(limit + 1).readByteArray()
             if (bytes.size > limit) throw IOException("响应过大")
-            GithubHttpResponse(response.status.value, bytes.decodeToString(),
-                response.headers[HttpHeaders.RetryAfter], response.headers["X-RateLimit-Remaining"])
+            GithubHttpResponse(
+                response.status.value,
+                bytes.decodeToString(),
+                response.headers[HttpHeaders.RetryAfter],
+                response.headers["X-RateLimit-Remaining"],
+            )
         }
     }
 
-    internal suspend fun githubForm(
+    override suspend fun post(url: String, headers: Map<String, String>, jsonBody: String): GithubHttpResponse {
+        require(url == CommunityRepo.GRAPHQL_URL)
+        return send(url, headers, ContentType.Application.Json, jsonBody)
+    }
+
+    internal suspend fun postForm(
         url: String, headers: Map<String, String>, form: Map<String, String>,
     ): GithubHttpResponse {
         require(url == CommunityRepo.LOGIN_URL + "device/code" || url == CommunityRepo.LOGIN_URL + "oauth/access_token")
@@ -58,7 +62,7 @@ actual class GithubAuthClient(engine: HttpClientEngine) : GithubHttpTransport {
         return send(url, headers, ContentType.Application.FormUrlEncoded, form.toList().formUrlEncode())
     }
 
-    /** Fetch anonymously. A GitHub attachment can resolve once to its own private image URL. */
+    /** 匿名拉取；GitHub 附件允许单次跳转至其私有图片地址。 */
     suspend fun picture(url: String): ByteArray? {
         val target = pictureTarget(url) ?: return null
         val asset = if (target.host == "github.com")
@@ -75,7 +79,7 @@ actual class GithubAuthClient(engine: HttpClientEngine) : GithubHttpTransport {
                 null
             } else response.imageBytes()
         }
-        // Release the first response before starting a fresh GET with no forwarded headers.
+        // 释放首次响应后再发起不携带原请求头的全新 GET。
         return image?.let { http.prepareGet(it).execute { response -> response.imageBytes() } } ?: direct
     }
 
@@ -122,21 +126,21 @@ actual class GithubAuthClient(engine: HttpClientEngine) : GithubHttpTransport {
     }
 }
 
-internal actual suspend fun GithubAuthClient.githubForm(
-    url: String,
-    headers: Map<String, String>,
-    form: Map<String, String>,
-): GithubHttpResponse = githubForm(url, headers, form)
-
 @Volatile internal var communityClient: GithubAuthClient? = null
 
 internal actual val githubTransport = GithubHttpTransport { url, headers, body ->
     checkNotNull(communityClient).post(url, headers, body)
 }
 
-internal actual val githubRestTransport = GithubRestTransport { url, headers ->
-    checkNotNull(communityClient).get(url, headers)
-}
-
-// No legacy image storage was ever created on this platform.
+// 该平台从未创建过旧版图片存储。
 internal actual val clearLegacyGithubImages: ((String) -> Unit)? = null
+
+internal actual suspend fun GithubAuthClient.githubForm(
+    url: String,
+    headers: Map<String, String>,
+    form: Map<String, String>,
+): GithubHttpResponse = postForm(url, headers, form)
+
+internal actual val githubRestTransport = GithubRestTransport { url, headers ->
+    checkNotNull(communityClient).getRest(url, headers)
+}

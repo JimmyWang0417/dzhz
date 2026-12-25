@@ -16,8 +16,13 @@ private val client: OkHttpClient by lazy {
         .build()
 }
 
-internal actual suspend fun feedbackRequest(url: String, body: String?): Pair<Int, String> {
+internal actual suspend fun feedbackRequest(
+    url: String,
+    body: String?,
+    headers: Map<String, String>,
+): Pair<Int, String> {
     val request = Request.Builder().url(url).apply {
+        headers.forEach { (name, value) -> header(name, value) }
         if (body != null) post(body.toRequestBody(JSON))
     }.build()
     return client.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }

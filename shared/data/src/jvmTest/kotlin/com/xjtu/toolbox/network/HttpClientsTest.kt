@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.network
 
+import com.xjtu.toolbox.FakeCampusProxy
 import com.sun.net.httpserver.HttpServer
 import okhttp3.Request
 import kotlin.test.AfterTest
@@ -10,6 +11,9 @@ import java.net.InetSocketAddress
 import java.util.concurrent.ConcurrentHashMap
 
 class HttpClientsTest {
+    // 进程级的网络客户端会在这里建出来：先装好假上游，不连累同一进程里后面的登录测试
+    init { FakeCampusProxy.installFakeUpstreams() }
+
     private lateinit var server: HttpServer
     private val seen = ConcurrentHashMap<String, String>()
 

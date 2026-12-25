@@ -46,13 +46,19 @@ internal class TranscriptApiCore(
         private const val LOAD_FORM = "/api/workflow/reqform/loadForm"
         private const val LINKAGE = "/api/workflow/linkage/reqDataInputResult"
         private const val GENERATE = "/api/xjtuapi/procfiles"
-        private const val OPERATION = "/api/workflow/reqform/requestOperation"
+        internal const val OPERATION = "/api/workflow/reqform/requestOperation"
         private const val CHECK = "/api/xjtuapi/checksubmit"
         val formPaths = setOf(LOAD_FORM, LINKAGE, GENERATE, OPERATION, CHECK)
         private const val FORM_PAGE = DzpzDocuments.FORM_PAGE
         private const val FILE_DOWNLOAD = "/weaver/weaver.file.FileDownload"
-        // The workflow returns a ticketed loadlink, or the client constructs the file-ID fallback.
+        // 工作流会返回带票据的 loadlink，或由客户端按 fileId 兜底拼装下载地址。
         val readPaths = setOf(FORM_PAGE, FILE_DOWNLOAD, "/weaver/file/download")
+        private val FORWARD_FORM_FIELDS = listOf(
+            "field7249", "field7502", "field7248", "field7501", "field7247", "field7505",
+            "field7504", "field7242", "field7241", "field7240", "field-9", "field7246",
+            "field7245", "field7564", "field7244", "field7243", "field7239", "field7536",
+            "field7238", "field7237", "field7250",
+        )
     }
 
     private suspend fun post(path: String, form: List<Pair<String, String>>): String =
@@ -333,63 +339,70 @@ internal class TranscriptApiCore(
     override suspend fun reloadAndForward(
         ctx: FormContext,
         firstResult: SubmitResult,
-        typeValue: Int
+        typeValue: Int,
     ): SubmitResult {
         val userId = getUserId()
         Log.d(TAG, "reloadAndForward: requestId=${firstResult.requestId}")
-
-        // 5a: 重新加载表单（获取新的 auth 参数）
-        val loadBody = buildList {
-            add("belongTest" to "false")
-            add("f_weaver_belongto_userid" to userId)
-            add("f_weaver_belongto_usertype" to "0")
-            add("isOpenContinuationProcess" to "undefined")
-            add("isaffirmance" to "0")
-            add("needRemind" to "false")
-            add("requestid" to firstResult.requestId.toString())
-            add("saveType" to "undefined")
-            add("selectNextFlow" to "0")
-            add("sessionkey" to firstResult.sessionKey)
-        }
-
-        val loadJson = post(LOAD_FORM, loadBody).safeParseJsonObject()
+        val loadJson = post(LOAD_FORM, buildReloadBody(userId, firstResult)).safeParseJsonObject()
         val newParams = loadJson.obj("params")
         val newSubmitParams = loadJson.obj("submitParams")
         val newMaindata = loadJson.obj("maindata")
 
-        val authStr = newParams?.get("authStr")?.stringValue ?: ""
-        val authSigStr = newParams?.get("authSignatureStr")?.stringValue ?: ""
-        val newSigAttr = newParams?.get("signatureAttributesStr")?.stringValue ?: ""
-        val newSigSecret = newParams?.get("signatureSecretKey")?.stringValue ?: ""
-        val newLinkageUUID = newParams?.get("linkageUUID")?.stringValue ?: ""
-        val currentDate = newParams?.get("lastOperateDate")?.stringValue ?: ctx.defaultDate
-        val currentTime = newParams?.get("lastOperateTime")?.stringValue ?: ""
-
-        // 5b: 提交前校验
-        val checkBody = buildList {
-            add("reqid" to firstResult.requestId.toString())
-            add("wfid" to ctx.workflowId.toString())
-            add("uid" to userId)
-            add("sqrq" to ctx.defaultDate)
-            add("cjdlx" to typeValue.toString())
-        }
-
-        val checkResult = post(CHECK, checkBody).trim().ifEmpty { "1" }
+        val checkResult = post(CHECK, buildCheckBody(userId, ctx, firstResult, typeValue)).trim().ifEmpty { "1" }
         Log.d(TAG, "reloadAndForward: checksubmit=$checkResult")
 
-        // 5c: 读取表单字段值
-        fun fieldVal(fieldName: String): String {
-            return newMaindata?.obj(fieldName)?.get("value")?.stringValue ?: ""
+        if (mainField(newMaindata, "field7244").isBlank()) {
+            error("生成成绩单失败：学校系统没有返回成绩单文件")
         }
-        if (fieldVal("field7244").isBlank()) error("生成成绩单失败：学校系统没有返回成绩单文件")
+        val submitBody = buildForwardBody(userId, ctx, firstResult, newParams, newSubmitParams, newMaindata)
+        val raw = post(OPERATION, submitBody)
+        return parseForwardResult(raw, firstResult, userId)
+    }
 
+    private fun mainField(maindata: JsonObject?, name: String): String =
+        maindata?.obj(name)?.get("value")?.stringValue ?: ""
+
+    private fun buildReloadBody(userId: String, firstResult: SubmitResult): List<Pair<String, String>> = listOf(
+        "belongTest" to "false",
+        "f_weaver_belongto_userid" to userId,
+        "f_weaver_belongto_usertype" to "0",
+        "isOpenContinuationProcess" to "undefined",
+        "isaffirmance" to "0",
+        "needRemind" to "false",
+        "requestid" to firstResult.requestId.toString(),
+        "saveType" to "undefined",
+        "selectNextFlow" to "0",
+        "sessionkey" to firstResult.sessionKey,
+    )
+
+    private fun buildCheckBody(
+        userId: String,
+        ctx: FormContext,
+        firstResult: SubmitResult,
+        typeValue: Int,
+    ): List<Pair<String, String>> = listOf(
+        "reqid" to firstResult.requestId.toString(),
+        "wfid" to ctx.workflowId.toString(),
+        "uid" to userId,
+        "sqrq" to ctx.defaultDate,
+        "cjdlx" to typeValue.toString(),
+    )
+
+    private fun buildForwardBody(
+        userId: String,
+        ctx: FormContext,
+        firstResult: SubmitResult,
+        newParams: JsonObject?,
+        newSubmitParams: JsonObject?,
+        newMaindata: JsonObject?,
+    ): List<Pair<String, String>> {
+        val currentDate = newParams?.get("lastOperateDate")?.stringValue ?: ctx.defaultDate
+        val currentTime = newParams?.get("lastOperateTime")?.stringValue ?: ""
         val submitToken = newSubmitParams?.get("${userId}_${firstResult.requestId}_request_submit_token")
             ?.longValue ?: firstResult.submitToken
         val addToken = newSubmitParams?.get("${userId}_${ctx.workflowId}_addrequest_submit_token")
             ?.longValue ?: firstResult.submitToken
-
-        // 5d: 第二次提交（转发到下载节点）
-        val submitBody = buildList {
+        return buildList {
             add("formid" to "-14")
             add("isSubmitDirectNode" to "")
             add("openByDefaultBrowser" to "")
@@ -402,7 +415,7 @@ internal class TranscriptApiCore(
             add("nodeid" to "49")
             add("workflowid" to ctx.workflowId.toString())
             add("isbill" to "1")
-            add("authStr" to authStr)
+            add("authStr" to (newParams?.get("authStr")?.stringValue ?: ""))
             add("f_weaver_belongto_userid" to userId)
             add("currenttime" to currentTime)
             add("f_weaver_belongto_usertype" to "0")
@@ -422,7 +435,7 @@ internal class TranscriptApiCore(
             add("isCptwf" to "false")
             add("isovertime" to "")
             add("agentType" to "0")
-            add("authSignatureStr" to authSigStr)
+            add("authSignatureStr" to (newParams?.get("authSignatureStr")?.stringValue ?: ""))
             add("nodetype" to "0")
             add("needoutprint" to "")
             add("lastOperator" to userId)
@@ -432,7 +445,7 @@ internal class TranscriptApiCore(
             add("remindTypes" to "")
             add("fromFlowDoc" to "")
             add("RejectNodes" to "")
-            add("linkageUUID" to newLinkageUUID)
+            add("linkageUUID" to (newParams?.get("linkageUUID")?.stringValue ?: ""))
             add("billid" to (newParams?.get("billid")?.stringValue ?: ""))
             add("lastnodeid" to "")
             add("uploadType" to "")
@@ -459,28 +472,7 @@ internal class TranscriptApiCore(
             add("actiontype" to "requestOperation")
             add("isFirstSubmit" to "0")
             add("existChangeRange" to "")
-            // ── 表单字段 ──
-            add("field7249" to fieldVal("field7249"))
-            add("field7502" to fieldVal("field7502"))
-            add("field7248" to fieldVal("field7248"))
-            add("field7501" to fieldVal("field7501"))
-            add("field7247" to fieldVal("field7247"))
-            add("field7505" to fieldVal("field7505"))
-            add("field7504" to fieldVal("field7504"))
-            add("field7242" to fieldVal("field7242"))
-            add("field7241" to fieldVal("field7241"))
-            add("field7240" to fieldVal("field7240"))
-            add("field-9" to fieldVal("field-9"))
-            add("field7246" to fieldVal("field7246"))
-            add("field7245" to fieldVal("field7245"))
-            add("field7564" to fieldVal("field7564"))
-            add("field7244" to fieldVal("field7244"))
-            add("field7243" to fieldVal("field7243"))
-            add("field7239" to fieldVal("field7239"))
-            add("field7536" to fieldVal("field7536"))
-            add("field7238" to fieldVal("field7238"))
-            add("field7237" to fieldVal("field7237"))
-            add("field7250" to fieldVal("field7250"))
+            addAll(FORWARD_FORM_FIELDS.map { name -> name to mainField(newMaindata, name) })
             add("requestname" to (newMaindata?.obj("field-1")?.get("value")?.stringValue ?: ""))
             add("requestlevel" to "0")
             add("field-10" to "")
@@ -488,29 +480,31 @@ internal class TranscriptApiCore(
             add("messageType" to "-1")
             add("mainFieldUnEmptyCount" to "12")
             add("detailFieldUnEmptyCount" to "0")
-            add("signatureAttributesStr" to newSigAttr)
-            add("signatureSecretKey" to newSigSecret)
+            add("signatureAttributesStr" to (newParams?.get("signatureAttributesStr")?.stringValue ?: ""))
+            add("signatureSecretKey" to (newParams?.get("signatureSecretKey")?.stringValue ?: ""))
             add("selectNextFlow" to "0")
             add("openDataVerify" to "0")
             add("wfTestStr" to "")
         }
+    }
 
-        val submitJson = post(OPERATION, submitBody).safeParseJsonObject()
-
+    private fun parseForwardResult(
+        raw: String,
+        firstResult: SubmitResult,
+        userId: String,
+    ): SubmitResult {
+        val submitJson = raw.safeParseJsonObject()
         val data = submitJson.obj("data")
         if (data == null) {
-            // 提取详细错误信息
-            val message = submitJson.get("message")?.stringValue
-            val errorMsg = submitJson.get("errorMsg")?.stringValue
-            val tips = submitJson.get("tips")?.stringValue
-            val detail = errorMsg ?: message ?: tips ?: "未知错误"
+            val detail = submitJson.get("errorMsg")?.stringValue
+                ?: submitJson.get("message")?.stringValue
+                ?: submitJson.get("tips")?.stringValue
+                ?: "未知错误"
             Log.e(TAG, "reloadAndForward: submit failed, no data object. detail=$detail")
             error("转发失败：$detail")
         }
-
         val resultType = data.get("type")?.stringValue
         if (resultType != "SUCCESS") {
-            // 提取详细错误信息
             val msgInfo = data.obj("messageInfo")
             val errorMsg = msgInfo?.get("message")?.stringValue
                 ?: data.get("message")?.stringValue
@@ -519,7 +513,6 @@ internal class TranscriptApiCore(
             Log.e(TAG, "reloadAndForward: resultType=$resultType, errorMsg=$errorMsg")
             error("转发失败：$detail")
         }
-
         val msgInfo = data.obj("messageInfo")
         val resultInfo = data.obj("resultInfo")
         val newSessionKey = resultInfo?.get("sessionkey")?.stringValue
@@ -527,10 +520,7 @@ internal class TranscriptApiCore(
         val forwardSubmitParams = data.obj("submitParams")
         val newSubmitToken = forwardSubmitParams?.get("${userId}_${firstResult.requestId}_request_submit_token")
             ?.longValue ?: Clock.System.now().toEpochMilliseconds()
-
-        Log.d(TAG, "reloadAndForward: SUCCESS, " +
-                "nextNode=${msgInfo?.get("nextNodeNames")?.stringValue}")
-
+        Log.d(TAG, "reloadAndForward: SUCCESS, nextNode=${msgInfo?.get("nextNodeNames")?.stringValue}")
         return SubmitResult(firstResult.requestId, newSessionKey, newSubmitToken)
     }
 
@@ -604,9 +594,11 @@ internal class TranscriptApiCore(
 
     override suspend fun downloadPdf(url: String): ByteArray {
         Log.d(TAG, "downloadPdf: url=${url.redactUrl()}")
-        require(url.startsWith("$BASE/")) { "下载链接无效" }
+        // 学校返回的绝对地址可能写成 http，同一台主机统一走 https
+        val target = if (url.startsWith("http://${DzpzDocuments.HOST}/")) "https" + url.removePrefix("http") else url
+        require(target.startsWith("$BASE/")) { "下载链接无效" }
         val request = CasRequest(
-            url, headers = mapOf("Referer" to "$BASE$FORM_PAGE"), transcriptPdf = true,
+            target, headers = mapOf("Referer" to "$BASE$FORM_PAGE"), transcriptPdf = true,
         )
         return exchange(request).casUse { response ->
             if (response.code != 200) error("下载失败：HTTP ${response.code}")

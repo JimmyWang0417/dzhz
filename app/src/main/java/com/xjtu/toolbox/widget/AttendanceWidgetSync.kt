@@ -77,6 +77,9 @@ private fun syncPrefs(context: Context) = context.getSharedPreferences(PREFS, Co
  *
  * 判「欠不欠」在 `SmartArbiter.checkNeeded`（纯函数，可单测）；这里只管**怎么问**。
  * 一节课两次、无课日 0 次 —— 一周 20 节课约 40 次，比原来一轮一轮地问省了一个量级。
+ *
+ * 用户另外打开「下课前没刷上卡提醒」时，每门课下课前再多问一次（已经查到刷上了就不问），
+ * 见 `SwipeReminders`；没开的不受影响。
  */
 internal object AttendanceWidgetSync {
 
@@ -203,21 +206,9 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
         val generation = DemoOptions.generation
         if (DemoOptions.isActive()) return Result.retry()
         try {
-            return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val owner = com.xjtu.toolbox.account.AccountStore().activeAccount() ?: return@withContext Result.success()
-                // Old queued work has no account input and follows the original active-account behavior.
-                val requestedAccount = inputData.getString(KEY_REQUEST_ACCOUNT)
-                if (requestedAccount != null && requestedAccount != owner.accountId) return@withContext Result.success()
-                HeadlessSessions.manager() ?: return@withContext if (generation != DemoOptions.generation) Result.retry() else Result.success()
-                DemoOptions.normalOperation {
-                    if (owner.accountId != AccountContext.activeAccountId) Result.success()
-                    else if (generation != DemoOptions.generation) Result.retry()
-                    else attendanceCheckLock.withLock {
-                        com.xjtu.toolbox.auth.checkSessionGuard()
-                        sync(generation, owner.accountId, owner.accountType == AccountType.POSTGRADUATE)
-                    }
-                }
-            }
+            // Old queued work has no account input and follows the original active-account behavior.
+            return AttendanceCheck(applicationContext, inputData.getLong(KEY_REQUEST_TIME, Long.MAX_VALUE))
+                .run(generation, inputData.getString(KEY_REQUEST_ACCOUNT)).result
         } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
             return if (generation != DemoOptions.generation) Result.retry() else Result.success()
         } finally {
@@ -230,22 +221,54 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
             }
         }
     }
+}
 
-    private suspend fun sync(generation: Long, account: String, postgraduate: Boolean): Result {
-        val context = applicationContext
+/**
+ * 问一次学校「今天刷上了没有」，结果落盘、重画卡片。智能卡片和下课前提醒共用：同一把锁，一次只有一个在问。
+ *
+ * [requestTime] 之后已经有人问成过就不再问；要求这次一定重新问的传 `Long.MAX_VALUE`。
+ */
+internal class AttendanceCheck(private val context: Context, private val requestTime: Long) {
+
+    /** [streams] 是这次问到的今天的刷卡流水，没问到为 null；[site] 是当时的会话，接着问别的用。 */
+    class Outcome(
+        val result: androidx.work.ListenableWorker.Result,
+        val streams: List<com.xjtu.toolbox.attendance.AttendanceStream>? = null,
+        val site: SiteSession? = null,
+    )
+
+    private val done = Outcome(androidx.work.ListenableWorker.Result.success())
+    private val retry = Outcome(androidx.work.ListenableWorker.Result.retry())
+
+    suspend fun run(generation: Long, requestedAccount: String?): Outcome =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val owner = com.xjtu.toolbox.account.AccountStore().activeAccount() ?: return@withContext done
+            if (requestedAccount != null && requestedAccount != owner.accountId) return@withContext done
+            HeadlessSessions.manager() ?: return@withContext if (generation != DemoOptions.generation) retry else done
+            DemoOptions.normalOperation {
+                if (owner.accountId != AccountContext.activeAccountId) done
+                else if (generation != DemoOptions.generation) retry
+                else attendanceCheckLock.withLock {
+                    com.xjtu.toolbox.auth.checkSessionGuard()
+                    sync(generation, owner.accountId, owner.accountType == AccountType.POSTGRADUATE)
+                }
+            }
+        }
+
+    private suspend fun sync(generation: Long, account: String, postgraduate: Boolean): Outcome {
         AccountContext.restoreIfNeeded()
         // 没配账号 / 没密码就别折腾：后台没法弹登录
-        if (!HeadlessSessions.hasAccount()) return Result.success()
+        if (!HeadlessSessions.hasAccount()) return done
 
         if (alreadyChecked(account)) {
             // 上次落盘后进程可能在重画前被杀，WorkManager 会把这个任务重跑到这里：补一次重画。
             SmartWidgetUpdater.requestUpdate(context)
-            return Result.success()
+            return done
         }
         val epoch = AccountContext.switchEpoch
         fun current() = !DemoOptions.isActive() && DemoOptions.generation == generation &&
             AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == account
-        fun obsoleteResult() = if (generation != DemoOptions.generation) Result.retry() else Result.success()
+        fun obsoleteResult() = if (generation != DemoOptions.generation) retry else done
         val day = todayOnCampus().toString()
         if (!current()) return obsoleteResult()
         val site = runCatching { HeadlessSessions.site(LoginType.ATTENDANCE) }.getOrElse {
@@ -275,14 +298,14 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
         }
         // 查完立刻重画，用户下一刻看桌面就是新的
         SmartWidgetUpdater.requestUpdate(context)
-        return Result.success()
+        return Outcome(androidx.work.ListenableWorker.Result.success(), streams, site)
     }
 
     private fun alreadyChecked(account: String): Boolean {
-        val prefs = syncPrefs(applicationContext)
+        val prefs = syncPrefs(context)
         return checkSatisfied(
             prefs.getString(KEY_LAST_CHECK_ACCOUNT, null), prefs.getLong(KEY_QUERY_STARTED_AT, 0L),
-            account, inputData.getLong(KEY_REQUEST_TIME, Long.MAX_VALUE),
+            account, requestTime,
         )
     }
 
@@ -297,7 +320,7 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
         val latest = LocalSwipe.latest(streams, day, singleDay = true)
         if (latest == null && streams.any { it.effective }) return false
 
-        val editor = syncPrefs(applicationContext).edit()
+        val editor = syncPrefs(context).edit()
         if (latest != null) {
             editor.putString(KEY_SWIPE_DAY, day)
             editor.putInt(KEY_SWIPE_MINUTE, latest.minuteOfDay)

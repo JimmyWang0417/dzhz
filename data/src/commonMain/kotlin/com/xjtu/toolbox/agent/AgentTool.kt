@@ -19,6 +19,7 @@ import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.card.AppCampusCardSource
 
 import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.emptyroom.StudySeatStore
 import com.xjtu.toolbox.schedule.AppSchoolCourseSource
 import com.xjtu.toolbox.util.toKx
 import com.xjtu.toolbox.lms.agentLabel
@@ -128,6 +129,16 @@ class AgentToolRegistry(
                 else ToolApproval("允许小岱记住这条偏好？", "$key：$value\n之后每段对话都会带上它。", ToolApproval.Kind.PERSISTENT)
             }
             "app_setting" -> AgentAppSettings.approval(args)
+            "get_empty_rooms" -> when (runCatching { AgentSeatAction.of(args) }.getOrNull()) {
+                AgentSeatAction.SET -> args.argStr("room")?.trim()?.takeIf { it.isNotEmpty() }?.let { room ->
+                    val old = StudySeatStore.current(seatAccount)?.room?.takeIf { it != room }
+                    ToolApproval("允许小岱记下你坐在这间？", room + old?.let { "\n会替换现在的 $it。" }.orEmpty(), ToolApproval.Kind.LOCAL)
+                }
+                AgentSeatAction.CLEAR -> StudySeatStore.current(seatAccount)?.let {
+                    ToolApproval("允许小岱取消「我坐这儿」？", it.room, ToolApproval.Kind.LOCAL)
+                }
+                null -> null
+            }
             else -> null
         }
     }
@@ -170,9 +181,11 @@ class AgentToolRegistry(
 
         val lines = mutableListOf<String>()
         name?.let { lines.add("- 姓名：$it") }
-        if (sid.isNotBlank()) {
-            lines.add(studentIdLine(sid))
-            com.xjtu.toolbox.account.ProvinceCode.of(sid)?.let { lines.add("- 生源地：${it}省（学号省码${sid.substring(3, 5)}）") }
+        // 登录名是手机号时不当学号写进画像，也不从里面推年级和生源地
+        val enrolled = com.xjtu.toolbox.account.ProvinceCode.enrollYear(sid, com.xjtu.toolbox.util.todayOnCampus().year)
+        if (sid.isNotBlank() && !(sid.length == 11 && sid.startsWith("1"))) {
+            lines.add(studentIdLine(sid, enrolled))
+            if (enrolled != null) com.xjtu.toolbox.account.ProvinceCode.of(sid)?.let { lines.add("- 生源地：${it}省（学号省码${sid.substring(3, 5)}）") }
         }
         college?.let { lines.add("- 学院：$it") }
 
@@ -221,13 +234,12 @@ class AgentToolRegistry(
     }
 
     /** 学号一行：入学年，以及按课表缓存的当前学期算好的年级与学期。 */
-    private fun studentIdLine(sid: String): String = buildString {
-        val enrollYear = sid.getOrNull(1)?.let { a -> sid.getOrNull(2)?.let { b -> "20$a$b" } }
+    private fun studentIdLine(sid: String, enrollYear: Int?): String = buildString {
         append("- 学号：$sid")
         enrollYear?.let { append("（${it} 级，$it 年秋入学）") }
         // 年级和学期直接算好写出来，不让模型从入学年自己推（跨年、春季学期最容易推错）。
         // 以课表缓存里的当前学期代码为准，如 2025-2026-2 → 学年起始 2025、第 2 学期
-        val y = enrollYear?.toIntOrNull()
+        val y = enrollYear
         val term = cachedTermCode()?.split("-")
         val termStart = term?.getOrNull(0)?.toIntOrNull()
         val termNo = term?.getOrNull(2)?.toIntOrNull()
@@ -275,11 +287,23 @@ class AgentToolRegistry(
             notices = ::getNotifications,
             rooms = { args ->
                 val request = agentRoomRequest(args)
-                ScheduleAgentResult(getEmptyRooms(
-                    campus = args.argStr("campus"), building = args.argStr("building"),
-                    section = args.argInt("section"), date = args.argStr("date"),
-                    view = request.view, sections = request.sections, minimum = request.minimum, from = args.argStr("from"),
-                ))
+                val seat = AgentSeatAction.of(args)
+                ScheduleAgentResult(
+                    if (seat != null) {
+                        // 工具表里没画这个参数的地方（插件、演示）传过来也不写：那边没有确认弹窗
+                        if (AgentCapability.STUDY_SEAT !in host.honored) ToolReply.failed("study_seat", "not_supported")
+                        else writeStudySeat(seat, request.room, args.argStr("campus"))
+                    } else if (request.room != null) {
+                        roomStayReply(request.room!!, args.argStr("campus"), request.until)
+                    } else {
+                        getEmptyRooms(
+                            campus = args.argStr("campus"), building = args.argStr("building"),
+                            section = args.argInt("section"), date = args.argStr("date"),
+                            view = request.view, sections = request.sections, minimum = request.minimum, from = args.argStr("from"),
+                            until = request.until,
+                        )
+                    },
+                )
             },
             yellowPage = ::searchYellowPage,
             schoolCourses = ::searchSchoolCourses,

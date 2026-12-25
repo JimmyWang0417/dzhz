@@ -9,7 +9,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.Url
 import io.ktor.http.encodedPath
 
-/** Activity registration and student records share the SS session but select different roles. */
+/** 活动报名与学工档案共用学工会话，但切换不同业务角色。 */
 internal class SsOrigins(vpn: WebVpnCodec) : RestrictedCasOrigins(vpn) {
     override fun acceptsSite(url: Url): Boolean {
         if (url.fragment.isNotEmpty()) return false
@@ -38,7 +38,7 @@ internal class SsOrigins(vpn: WebVpnCodec) : RestrictedCasOrigins(vpn) {
         }
     }
 
-    // SsLogin uses the CAS transport for these forms. Never forward a role form on a 307/308.
+    // SsLogin 通过 CAS 通道提交这些表单；遇到 307/308 绝不转发角色表单。
     override fun redirectHeaders(source: Url, wireSource: Url, headers: Headers): Headers {
         if (source.toString() in loginForms) throw CasOriginRejected()
         return super.redirectHeaders(source, wireSource, headers)
@@ -68,7 +68,7 @@ internal class SsOrigins(vpn: WebVpnCodec) : RestrictedCasOrigins(vpn) {
         }
         private val image = Regex("""/(?:[a-z0-9_~-]+/)*[a-z0-9_~.-]+\.(?:jpe?g|png|gif|webp|avif)""", RegexOption.IGNORE_CASE)
 
-        /** A cover URL comes from the server. It cannot select another API or a login hop. */
+        /** 封面地址来自服务端响应，不能指向其他接口或登录跳转。 */
         fun acceptsCover(url: Url): Boolean {
             if (!url.isCasOrigin() || url.host != SsLogin.HOST || url.fragment.isNotEmpty()) return false
             if (url.encodedPath.startsWith(callbackRoot)) return false

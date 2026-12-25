@@ -12,14 +12,11 @@ import kotlin.concurrent.Volatile
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 
-/** Installed with the public client only, without school cookies, authentication or redirects. */
+/** 仅注入公共匿名客户端，不带校园 Cookie、鉴权或重定向。 */
 @Volatile
 internal var publicFeedbackClient: HttpClient? = null
 
-internal actual suspend fun feedbackRequest(url: String, body: String?): Pair<Int, String> =
-    feedbackRequest(url, body, emptyMap())
-
-internal suspend fun feedbackRequest(
+internal actual suspend fun feedbackRequest(
     url: String,
     body: String?,
     headers: Map<String, String>,

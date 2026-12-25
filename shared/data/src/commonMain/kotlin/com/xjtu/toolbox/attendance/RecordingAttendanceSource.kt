@@ -8,7 +8,7 @@ import kotlin.time.Clock
 
 data class AttendanceOwner(val accountId: String?, val postgraduate: Boolean)
 
-/** Mobile attendance and the timetable use the same per-term snapshot. */
+/** 移动端考勤与课表复用同一份按学期分片的快照。 */
 class RecordingAttendanceSource(
     private val delegate: AttendanceSource,
     private val identity: () -> AttendanceOwner,
@@ -31,7 +31,7 @@ class RecordingAttendanceSource(
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
-            // A widget cache failure must not fail the attendance page.
+            // 小组件缓存写入失败不能影响考勤页面本身。
         }
         context.ensureActive()
         return streams
@@ -67,7 +67,7 @@ class RecordingAttendanceSource(
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
-            // A cache miss or write failure must not hide a successful live query.
+            // 缓存缺失或写入失败不能遮蔽成功的在线查询结果。
         }
         currentCoroutineContext().ensureActive()
         if (epoch == AccountContext.switchEpoch) runCatching { onChanged() }

@@ -9,8 +9,10 @@ import kotlinx.serialization.json.jsonArray
 import com.xjtu.toolbox.html.dom.HtmlDom
 import com.xjtu.toolbox.html.dom.HtmlElement
 import com.xjtu.toolbox.html.dom.HtmlText
+import com.xjtu.toolbox.auth.casPlainUrl
 import com.xjtu.toolbox.auth.casResolve
 import com.xjtu.toolbox.auth.casUrlOrNull
+import com.xjtu.toolbox.webvpn.WebVpnUrl
 
 /**
  * 图书馆座位系统页面 / 接口响应的纯解析。
@@ -45,7 +47,7 @@ object LibraryPages {
         }?.attr("value"))
     }
 
-    /** Only the original form fields are posted. An unrecognized form must never clear contact details. */
+    /** 仅提交原有表单字段；无法识别的表单绝不能清空联系方式。 */
     fun campusForm(html: String, campus: LibraryCampus): Map<String, String>? {
         val elements = HtmlDom.parseDocument(html).elements()
         return CampusField.entries.associate { field ->
@@ -220,21 +222,20 @@ object LibraryPages {
         val actions = active?.actionUrls?.keys.orEmpty()
         return when (label) {
             "取消预约" -> if (active == null) ActionVerdict.DONE else ActionVerdict.NOT_DONE
-            "入馆签到" -> when {
-                active == null || "入馆签到" in actions -> ActionVerdict.NOT_DONE
-                else -> ActionVerdict.DONE
-            }
-            "中途离开" -> when {
-                "中途返回" in actions -> ActionVerdict.DONE
-                active == null || "中途离开" in actions -> ActionVerdict.NOT_DONE
-                else -> ActionVerdict.UNKNOWN
-            }
-            "中途返回" -> when {
-                active == null || "中途返回" in actions -> ActionVerdict.NOT_DONE
-                else -> ActionVerdict.DONE
-            }
+            "入馆签到" -> presenceVerdict(active, actions, "入馆签到")
+            "中途离开" -> leaveVerdict(active, actions)
+            "中途返回" -> presenceVerdict(active, actions, "中途返回")
             else -> ActionVerdict.UNKNOWN
         }
+    }
+
+    private fun presenceVerdict(active: MyBookingInfo?, actions: Set<String>, pendingLabel: String): ActionVerdict =
+        if (active == null || pendingLabel in actions) ActionVerdict.NOT_DONE else ActionVerdict.DONE
+
+    private fun leaveVerdict(active: MyBookingInfo?, actions: Set<String>): ActionVerdict = when {
+        "中途返回" in actions -> ActionVerdict.DONE
+        active == null || "中途离开" in actions -> ActionVerdict.NOT_DONE
+        else -> ActionVerdict.UNKNOWN
     }
 
     /** 模板认不出时的文本启发式：页面可能列了多条预约（含已取消），只取第一条活跃的。 */
@@ -261,67 +262,98 @@ object LibraryPages {
         return null
     }
 
-    /**
-     * 从 DOM 里找操作按钮的真实 URL。按钮多是 `href="#"` 的 JS 按钮：依次看 data-*、onclick、href，
-     * 再看 form，最后从 script 里捞。
-     */
+    private val navActionTexts = setOf(
+        "座位预约", "我预约的座位", "我预约的图书", "跨校", "提存", "典藏", "意见反馈",
+        "资料修改", "活动查询", "注销", "常见问题", "其他功能", "Toggle navigation", "首页",
+        "English version", "确认操作", "确认", "取消", "×",
+    )
+
+    /** 从 DOM 提取操作按钮真实 URL，依次扫描按钮/链接、表单与内联脚本。 */
     private fun parseActionsFromHtml(doc: HtmlElement, finalUrl: String): MutableMap<String, String> {
         val actionUrls = linkedMapOf<String, String>()
-        val navTexts = setOf("座位预约", "我预约的座位", "我预约的图书", "跨校", "提存", "典藏", "意见反馈",
-            "资料修改", "活动查询", "注销", "常见问题", "其他功能", "Toggle navigation", "首页",
-            "English version", "确认操作", "确认", "取消", "×")
-
         val base = casUrlOrNull(finalUrl)
-        fun absolute(path: String): String =
-            if (path.isBlank() || path.startsWith("#")) "" else base?.casResolve(path)?.toString().orEmpty()
-        doc.selectFirst("body")?.elements()?.filter { el ->
-            (el.tag == "a" && listOf("href", "onclick", "data-href", "data-url").any(el::hasAttr)) ||
-                (el.tag == "button" && el.hasAttr("onclick"))
-        }?.forEach { el ->
-            val text = el.text().trim()
-            if (text.isBlank() || text in navTexts || text.length > 15) return@forEach
-            if ("logout" in (el.attr("href") + el.attr("onclick")).lowercase()) return@forEach
-            val realUrl = el.attr("data-href").ifBlank { null }
-                ?: el.attr("data-url").ifBlank { null }
-                ?: el.attr("data-action").ifBlank { null }
-                ?: extractUrlFromOnclick(HtmlDom.decodeEntities(el.attr("onclick")))
-                ?: absolute(el.attr("href")).let { href ->
-                    if (href.isBlank() || href.endsWith("#") || href == "#" || "javascript:" in href) null else href
-                }
-            val label = classifyActionLabel(text) ?: return@forEach
-            if (realUrl != null) actionUrls[label] = realUrl
+        val resolve: (String) -> String = { path ->
+            when {
+                path.isBlank() || path.startsWith("#") -> ""
+                // 网关改写过的站内地址：[finalUrl] 已还原成原站，这里也要还原才对得上
+                path.startsWith("/http-") || path.startsWith("/http/") || path.startsWith("/https") ->
+                    casUrlOrNull(WebVpnUrl.GATEWAY_ORIGIN + path)?.let { casPlainUrl(it).toString() }.orEmpty()
+                else -> base?.casResolve(path)?.toString().orEmpty()
+            }
         }
-
-        doc.elements().filter { it.tag == "form" && it.hasAttr("action") }.forEach { form ->
-            val action = absolute(form.attr("action")).ifBlank { return@forEach }
-            val submitText = form.elements().firstOrNull {
-                (it.tag == "button" || it.tag == "input") && it.attr("type").equals("submit", true)
-            }?.let {
-                it.text().ifBlank { it.attr("value") }
-            } ?: return@forEach
-            val label = classifyActionLabel(submitText)
-            if (label != null && !action.endsWith("#")) actionUrls[label] = action
-        }
-
+        collectInteractiveActions(doc, resolve, actionUrls)
+        collectFormActions(doc, resolve, actionUrls)
         if (actionUrls.isEmpty() || "取消预约" !in actionUrls) {
             extractActionsFromScripts(doc).forEach { (label, url) -> actionUrls.getOrPut(label) { url } }
         }
         return actionUrls
     }
 
+    private fun collectInteractiveActions(
+        doc: HtmlElement,
+        resolve: (String) -> String,
+        actionUrls: MutableMap<String, String>,
+    ) {
+        val body = doc.selectFirst("body") ?: return
+        body.elements().filter(::isInteractiveElement).forEach { el ->
+            val text = el.text().trim()
+            if (text.isBlank() || text in navActionTexts || text.length > 15) return@forEach
+            if ("logout" in (el.attr("href") + el.attr("onclick")).lowercase()) return@forEach
+            val label = classifyActionLabel(text) ?: return@forEach
+            extractElementActionUrl(el, resolve)?.let { actionUrls[label] = it }
+        }
+    }
+
+    private fun isInteractiveElement(el: HtmlElement): Boolean =
+        (el.tag == "a" && listOf("href", "onclick", "data-href", "data-url").any(el::hasAttr)) ||
+            (el.tag == "button" && el.hasAttr("onclick"))
+
+    private fun extractElementActionUrl(el: HtmlElement, resolve: (String) -> String): String? {
+        val dataAttr = el.attr("data-href").ifBlank { null }
+            ?: el.attr("data-url").ifBlank { null }
+            ?: el.attr("data-action").ifBlank { null }
+        if (dataAttr != null) return dataAttr
+        extractUrlFromOnclick(HtmlDom.decodeEntities(el.attr("onclick")))?.let { return it }
+        val href = resolve(el.attr("href"))
+        return href.takeUnless { it.isBlank() || it.endsWith("#") || it == "#" || "javascript:" in it }
+    }
+
+    private fun collectFormActions(
+        doc: HtmlElement,
+        resolve: (String) -> String,
+        actionUrls: MutableMap<String, String>,
+    ) {
+        doc.elements().filter { it.tag == "form" && it.hasAttr("action") }.forEach { form ->
+            val action = resolve(form.attr("action")).ifBlank { return@forEach }
+            val submitText = form.elements().firstOrNull {
+                (it.tag == "button" || it.tag == "input") && it.attr("type").equals("submit", true)
+            }?.let { it.text().ifBlank { it.attr("value") } } ?: return@forEach
+            val label = classifyActionLabel(submitText)
+            if (label != null && !action.endsWith("#")) actionUrls[label] = action
+        }
+    }
+
     fun classifyActionLabel(text: String): String? = when {
         "取消" in text && "预约" in text -> "取消预约"
-        "线上签到" in text -> "入馆签到"
-        "首次入馆" in text || "入馆" in text && "离" !in text && "返" !in text -> "入馆签到"
-        "签到" in text && "回馆" !in text && "离" !in text && "返" !in text -> "入馆签到"
-        "中途离开" in text -> "中途离开"
-        "离馆" in text || "暂离" in text || "中途离" in text -> "中途离开"
-        "中途返回" in text -> "中途返回"
-        "回馆" in text || "返回签到" in text || "中途返" in text -> "中途返回"
+        isCheckInLabel(text) -> "入馆签到"
+        isLeaveLabel(text) -> "中途离开"
+        isReturnLabel(text) -> "中途返回"
         "换座" in text -> "我想换座"
         "取消" in text -> "取消预约"
         else -> null
     }
+
+    private fun isCheckInLabel(text: String): Boolean =
+        "线上签到" in text ||
+            "首次入馆" in text ||
+            ("入馆" in text && "离" !in text && "返" !in text) ||
+            ("签到" in text && "回馆" !in text && "离" !in text && "返" !in text)
+
+    private fun isLeaveLabel(text: String): Boolean =
+        "中途离开" in text || "离馆" in text || "暂离" in text || "中途离" in text
+
+    private fun isReturnLabel(text: String): Boolean =
+        "中途返回" in text || "回馆" in text || "返回签到" in text || "中途返" in text
 
     private fun extractUrlFromOnclick(onclick: String?): String? {
         if (onclick.isNullOrBlank()) return null

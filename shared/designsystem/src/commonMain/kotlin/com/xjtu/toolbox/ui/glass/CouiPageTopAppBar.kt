@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.ui.glass
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
@@ -49,6 +50,7 @@ import com.xjtu.toolbox.ui.glass.coui.TopAppBar
 import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
 import com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop
 import com.xjtu.toolbox.ui.glass.coui.rememberCouiSystemTextStyle
+import com.xjtu.toolbox.ui.input.forwardWheel
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.components.tabTitleSwipe
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -104,6 +106,8 @@ private class CouiFoldingScrollBehavior(
      * 按「挂着」而不是「报过」算：同一顶栏下切到没接上报的视图（日程周视图）时还得靠估算。
      */
     private var reporters = 0
+
+    override var wheelTarget: ScrollableState? = null
 
     override fun reporterAttached(attached: Boolean) {
         reporters = (reporters + if (attached) 1 else -1).coerceAtLeast(0)
@@ -300,7 +304,8 @@ fun CouiPageTopAppBar(
     // 页内顶栏要么都钉死、要么都折叠，同一份 behavior 不会被两种顶栏同时用。
     (scrollBehavior as? CouiFoldingScrollBehavior)?.pinned = pinned
     // 双轨滚动挂在最外层，经典与玻璃两个分支都吃到
-    val trackedModifier = Modifier.couiContentTrack(behavior?.state.takeUnless { pinned }).then(modifier)
+    val trackedModifier = Modifier.couiContentTrack(behavior?.state.takeUnless { pinned })
+        .forwardWheel { scrollBehavior?.wheelTarget }.then(modifier)
     val resolvedTitle = if (pinned) title.ifBlank { largeTitle } else largeTitle.ifBlank { title }
     val resolvedSubtitle = subtitle?.takeIf { it.isNotBlank() }
     val resolvedTitleColor = titleColor.takeOrElse { MiuixTheme.colorScheme.onSurface }

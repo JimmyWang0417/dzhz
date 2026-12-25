@@ -5,6 +5,7 @@ import com.xjtu.toolbox.emptyroom.*
 import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.schedule.XjtuTime
 import com.xjtu.toolbox.util.campusClockText
+import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.*
@@ -39,7 +40,7 @@ class RoomAgentQueries(
                 preferredCampus = { preferredCampus }, profileCampus = { profileCampus },
             ).runQuery(
                 args.argStr("campus"), args.argStr("building"), args.argInt("section"), args.argStr("date"),
-                request.view, request.sections, request.minimum, args.argStr("from"), now,
+                request.view, request.sections, request.minimum, args.argStr("from"), now, request.until,
             )
         }
     }
@@ -47,9 +48,10 @@ class RoomAgentQueries(
     suspend fun runQuery(
         campus: String?, building: String?, section: Int?, date: String?, view: String,
         sections: List<Int>, minimum: Int, from: String?, now: LocalDateTime = nowOnCampus(),
+        until: Int? = null,
     ): ScheduleAgentResult {
         val call = Call(now)
-        val text = call.getEmptyRooms(campus, building, section, date, view, sections, minimum, from)
+        val text = call.getEmptyRooms(campus, building, section, date, view, sections, minimum, from, until)
         return ScheduleAgentResult(text, call.widget)
     }
 
@@ -61,6 +63,11 @@ class RoomAgentQueries(
 
         /** 创新港的楼在课表里写作「1-2050」、在楼栋表里是「1号巨构」：纯数字补成后者，其余原样。 */
         private fun roomBuildingKey(name: String): String = if (name.isNotEmpty() && name.all { it.isDigit() }) "${name}号巨构" else name
+
+        /** 正在上的或接下来的那一节（从 0 数）；当天的课都上完了是 11。 */
+        private fun nextPeriodIndex(): Int =
+            XjtuTime.getAllTimes(XjtuTime.isSummerTime(now.month.number))
+                .firstOrNull { (_, t) -> now.hour * 60 + now.minute <= t.end.hour * 60 + t.end.minute }?.first?.minus(1) ?: 11
 
         /** 当前节次的 0 基索引；不在上课时段返回 -1。 */
         private fun currentPeriodIndex(): Int {
@@ -129,13 +136,15 @@ class RoomAgentQueries(
 
         suspend fun getEmptyRooms(
             campus: String?, building: String?, section: Int?, date: String?, view: String = "auto",
-            sections: List<Int> = emptyList(), minimum: Int = 1, from: String? = null,
+            sections: List<Int> = emptyList(), minimum: Int = 1, from: String? = null, until: Int? = null,
         ): String {
             return try {
                 val targetDate = parseToolDate(date) ?: return ToolReply.badFormat("date", "今天/明天/yyyy-MM-dd")
                 val dateStr = targetDate.toString()
                 val isToday = targetDate == now.date
                 if (view !in setOf("auto", "slots", "status", "both")) return ToolReply.badValue("view", "auto/slots/status/both")
+                if (until != null && !isToday) return ToolReply.badValue("date", "今天（until 只看今天）")
+                if (until != null && until <= now.hour * 60 + now.minute) return ToolReply.outOfRange("until", "晚于现在")
 
                 // 起点：给了 from 就用它；校区、楼、起点都没给时用此刻位置
                 val fromKey = from?.trim()?.takeIf { it.isNotEmpty() }
@@ -219,20 +228,24 @@ class RoomAgentQueries(
                 if (allRooms.isEmpty()) return basis + ToolReply.empty("empty_rooms_data; date: $dateStr; campus: $targetCampus")
 
                 fun walkOf(r: com.xjtu.toolbox.emptyroom.RoomInfo) = walk[queried.firstOrNull { r.name.startsWith(it) } ?: roomBuildingKey(CampusMaps.buildingOf(r.name))]
-                val from0 = if (isToday) (nowSection - 1).coerceAtLeast(0) else 0
+                // 课间、午休按下一节算；末节课后没有下一节，谁也不靠前
+                val from0 = if (isToday) nextPeriodIndex() else 0
                 fun freeRun(r: com.xjtu.toolbox.emptyroom.RoomInfo) = r.status.drop(from0).takeWhile { it == 0 }.size
                 val selected = allRooms.freeFor(section, sections, minimum)
+                    .filter { until == null || RoomStay.of(it.status, now).lastsUntil(until) }
                     .sortedWith(compareBy<com.xjtu.toolbox.emptyroom.RoomInfo> { walkOf(it) ?: Int.MAX_VALUE }.thenByDescending { freeRun(it) })
                 if (selected.isEmpty()) return basis + ToolReply.empty(
                     "empty_rooms; date: $dateStr; campus: $targetCampus" +
                         (building?.let { "; building: $it" } ?: "") +
-                        (section?.let { "; section: $it" } ?: "")
+                        (section?.let { "; section: $it" } ?: "") +
+                        (until?.let { "; until: ${minuteOfDayText(it)}" } ?: "")
                 )
 
                 val cond = buildString {
                     append(targetCampus)
                     building?.let { append(" $it") }
                     section?.let { append(" 第${it}节") }
+                    until?.let { append(" 能坐到${minuteOfDayText(it)}") }
                     append(" $dateStr")
                     if (timetable.direct) append(" · 教务直连")
                 }
@@ -252,6 +265,10 @@ class RoomAgentQueries(
                     shown.forEach { r ->
                         val freeSlots = r.status.mapIndexedNotNull { i, s -> if (s == 0) i + 1 else null }
                         append("${r.name}｜${r.size} 座｜空闲节次 ${freeSlots.joinToString(",")}")
+                        if (isToday) {
+                            val stay = RoomStay.of(r.status, now)
+                            append("｜${if (stay == RoomStay.Unknown) stay.text else "按课表${stay.text}"}")
+                        }
                         walkOf(r)?.let { append("｜步行约 $it 分钟") }
                         append('\n')
                     }

@@ -9,7 +9,7 @@ import com.xjtu.toolbox.auth.XJTULogin
 import com.xjtu.toolbox.auth.toOkHttpRequest
 import kotlinx.coroutines.CancellationException
 
-/** OkHttp binding for the shared coupon protocol. */
+/** 共享餐券协议的 OkHttp 绑定实现。 */
 class CouponApi(private val site: SiteSession) {
     private val epoch = AccountContext.switchEpoch
     private val api = CouponApiCore(

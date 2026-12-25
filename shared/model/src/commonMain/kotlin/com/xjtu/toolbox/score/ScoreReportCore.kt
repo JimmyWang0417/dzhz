@@ -63,28 +63,38 @@ class ScoreReportCore(private val get: suspend (url: String) -> String) {
         internal fun termCodeFromHeading(text: String): String? {
             // 暑假重修、补考也会出成绩，标题可能只写「暑假」不带「学期」两个字。
             // 和成绩页（教务接口）的学期代码对齐：暑假 = 4（见 XjtuTime.displayTerm）
-            Regex("""(\d{4})\s*-\s*(\d{4})\s*学年\s*暑假""").find(text)?.let {
+            SUMMER_RE.find(text)?.let {
                 return "${it.groupValues[1]}-${it.groupValues[2]}-4"
             }
-            val m = Regex("""(\d{4})\s*-\s*(\d{4})\s*学年\s*(.*?)\s*学期""").find(text) ?: return null
+            val m = TERM_RE.find(text) ?: return null
             val y1 = m.groupValues[1]
             val y2 = m.groupValues[2]
             val label = m.groupValues[3]
-            val cnNumMap = mapOf("一" to 1, "二" to 2, "三" to 3, "四" to 4)
-            val no = label.toIntOrNull()
-                ?: Regex("第\\s*(\\d)").find(label)?.groupValues?.get(1)?.toIntOrNull()
-                ?: Regex("第\\s*([一二三四])").find(label)?.groupValues?.get(1)?.let { cnNumMap[it] }
-                ?: when {
-                    "秋" in label -> 1
-                    "春" in label -> 2
-                    "夏" in label || "暑" in label || "小" in label || "短" in label -> 3
-                    else -> null
-                }
+            val no = parseTermNumber(label)
             return when {
                 no != null -> "$y1-$y2-$no"
                 label.isNotBlank() -> "$y1-$y2-$label"
                 else -> null
             }
         }
+
+        private fun parseTermNumber(label: String): Int? =
+            label.toIntOrNull()
+                ?: DIGIT_TERM_RE.find(label)?.groupValues?.get(1)?.toIntOrNull()
+                ?: CN_TERM_RE.find(label)?.groupValues?.get(1)?.let { CN_NUM_MAP[it] }
+                ?: seasonTermNumber(label)
+
+        private fun seasonTermNumber(label: String): Int? = when {
+            "秋" in label -> 1
+            "春" in label -> 2
+            "夏" in label || "暑" in label || "小" in label || "短" in label -> 3
+            else -> null
+        }
+
+        private val CN_NUM_MAP = mapOf("一" to 1, "二" to 2, "三" to 3, "四" to 4)
+        private val SUMMER_RE = Regex("""(\d{4})\s*-\s*(\d{4})\s*学年\s*暑假""")
+        private val TERM_RE = Regex("""(\d{4})\s*-\s*(\d{4})\s*学年\s*(.*?)\s*学期""")
+        private val DIGIT_TERM_RE = Regex("""第\s*(\d)""")
+        private val CN_TERM_RE = Regex("""第\s*([一二三四])""")
     }
 }

@@ -48,6 +48,10 @@ class QmsFakeUpstream {
 
     val taskListCalls = AtomicInteger(0)
     val groupedCourseCalls = AtomicInteger(0)
+
+    /** 这一种状态的分组课程回 503（另一种照常）；null = 都正常。 */
+    @Volatile
+    var failStatus: String? = null
     val detailCalls = AtomicInteger(0)
     val submitCalls = AtomicInteger(0)
 
@@ -76,7 +80,8 @@ class QmsFakeUpstream {
             }
             path == "/api/quality/tasks/$TASK_ID/student-evaluation/grouped-courses" -> {
                 groupedCourseCalls.incrementAndGet()
-                respondJson(exchange, groupedCoursesJson(param(query, "status").orEmpty()))
+                val wanted = param(query, "status").orEmpty()
+                if (wanted == failStatus) respond(exchange, 503, "application/json; charset=utf-8", """{"message":"服务繁忙"}""") else respondJson(exchange, groupedCoursesJson(wanted))
             }
             path.startsWith("/api/quality/responses/") && exchange.requestMethod == "GET" -> {
                 detailCalls.incrementAndGet()

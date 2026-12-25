@@ -14,6 +14,8 @@ import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.CouponLogin
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.MfaCoordinator
+import com.xjtu.toolbox.auth.readCoupon
+import com.xjtu.toolbox.auth.readCouponImage
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond

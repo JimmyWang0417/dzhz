@@ -9,6 +9,14 @@ object ArchiveRegistry {
 
     enum class Ttl { TERM, DAY, WEEK, FOREVER, NONE, UNKNOWN }
 
+    enum class SyncClass { CORE_SYNC, OPTIONAL_HEAVY, PROFILE_SLOT, DEVICE_LOCAL, REBUILDABLE, EXCLUDED }
+
+    enum class DeviceFormFactor(val slotId: String) {
+        MOBILE_COMPACT("mobile-compact"),
+        TABLET_WIDE("tablet-wide"),
+        DESKTOP_WEB("desktop-web"),
+    }
+
     data class Entry(
         val scope: Scope,
         val carrier: Carrier,
@@ -17,13 +25,67 @@ object ArchiveRegistry {
         val excluded: Boolean = false,
         val ttl: Ttl = Ttl.UNKNOWN,
         val rebuildable: Boolean = false,
+        val syncClass: SyncClass = when {
+            credential || excluded -> SyncClass.EXCLUDED
+            rebuildable -> SyncClass.REBUILDABLE
+            else -> SyncClass.CORE_SYNC
+        },
     )
 
     /** 凭据族前缀：`cookies_*` / `sites_*` / `agent_config_secure*`。 */
     private val credentialPrefixes = listOf("cookies_", "sites_", "agent_config_secure", "community_images_")
 
+    const val WEBDAV_CREDENTIALS_STORE = "webdav_credentials"
+    const val WEBDAV_SYNC_STORE = "webdav_sync"
+    const val WRITTEN_AT_STORE = "archive_written_at"
+
     /** 端内私有、永不进档案。 */
-    private val excludedNames = setOf("data_cache_meta", "serve", "agent_config_fallback")
+    private val excludedNames = setOf(
+        "data_cache_meta",
+        "serve",
+        "agent_config_fallback",
+        WEBDAV_CREDENTIALS_STORE,
+        WEBDAV_SYNC_STORE,
+        WRITTEN_AT_STORE,
+    )
+
+    private val appSettingsProfileSlotKeys = setOf(
+        "home_cards_layout",
+        "home_layout",
+        "bottom_bar_tabs",
+        "default_tab",
+        "nav_bar_style",
+    )
+
+    private val appSettingsOptionalHeavyKeys = setOf(
+        "home_wallpaper_image",
+        "hero_image_data",
+        "home_background_image",
+    )
+
+    private val appSettingsDeviceLocalKeys = setOf(
+        "dynamic_color",
+        "reduced_effects",
+        "home_liquid_refraction",
+        "seamless_transition",
+        "browser_follow_dark",
+        "show_channel_banner",
+        "eula_accepted_version",
+        "home_plugin_group_added_v2",
+        "home_background_mode",
+        "home_background_blur",
+        "home_widget_material",
+        "last_seen_changelog_version",
+        "last_run_version",
+        "last_auto_update_check_at",
+        "update_channel",
+        "update_track",
+        "receive_preview_updates",
+        "account_type",
+        "empty_room_cdn_tip",
+        "site_usage",
+        "recent_site_keys",
+    )
 
     /**
      * 值语义是「字符串集合」的键：`store 名（base） → 键名`，键名以 `*` 结尾 = 前缀匹配。
@@ -60,6 +122,11 @@ object ArchiveRegistry {
         put("xjtu_cookies", Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true))
         put("github_community", Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true))
         put("serve", Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true, excluded = true))
+        put(WEBDAV_CREDENTIALS_STORE, Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true, excluded = true))
+        put(WEBDAV_SYNC_STORE, Entry(Scope.GLOBAL, Carrier.PLAIN_KV, excluded = true))
+        put(WRITTEN_AT_STORE, Entry(Scope.GLOBAL, Carrier.PLAIN_KV, excluded = true, syncClass = SyncClass.EXCLUDED))
+        // 后续自定义/混搭主题包预留，路径 `global/files/themes/<themeId>/theme.json` 及旁侧图片/字体。
+        put("themes", Entry(Scope.GLOBAL, Carrier.FILES, syncClass = SyncClass.OPTIONAL_HEAVY))
 
         put("library_favorites", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
         put("venue_favorites", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
@@ -67,25 +134,26 @@ object ArchiveRegistry {
         put("bulletin_store", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
         put("feedback", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
         put("games", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
-        put("haptics_prefs", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
+        put("haptics_prefs", Entry(Scope.GLOBAL, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
+        put("privacy_veil_prefs", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
         put("jiaocai1_reader_prefs", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
-        put("feature_hints", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
-        put("tips", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
+        put("feature_hints", Entry(Scope.GLOBAL, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
+        put("tips", Entry(Scope.GLOBAL, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
         // payment_code：Android/web 走 plain，桌面走 secure（跨端分歧）；按 Android 基准记 plain。
         put("payment_code", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
-        put("home_usage", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
-        put("home_stats_cursor", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
+        put("home_usage", Entry(Scope.GLOBAL, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
+        put("home_stats_cursor", Entry(Scope.GLOBAL, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
         put("pidai_appearance", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
         put("pidai_proactive", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
-        put("crash_reporter", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
-        put("onboarding", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
-        put("notice_watch", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
-        put("reminder_watch", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
-        put("session_keepalive", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
-        put("campus_probe", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
-        put("lms_downloads", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
-        put("schedule_widget_prefs", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
-        put("notice_widget_cache", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
+        put("crash_reporter", Entry(Scope.GLOBAL, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
+        put("onboarding", Entry(Scope.GLOBAL, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
+        put("notice_watch", Entry(Scope.GLOBAL, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
+        put("reminder_watch", Entry(Scope.GLOBAL, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
+        put("session_keepalive", Entry(Scope.GLOBAL, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
+        put("campus_probe", Entry(Scope.GLOBAL, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
+        put("lms_downloads", Entry(Scope.GLOBAL, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
+        put("schedule_widget_prefs", Entry(Scope.GLOBAL, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
+        put("notice_widget_cache", Entry(Scope.GLOBAL, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
         // 端内私有：换包判据 install_stamp。
         put("data_cache_meta", Entry(Scope.GLOBAL, Carrier.PLAIN_KV, excluded = true))
         // Room 三张表：档案里是行数组，Android = Room，桌面 = secure，web = plain —— 记 Android 基准 ROOM_ROWS。
@@ -107,7 +175,7 @@ object ArchiveRegistry {
         put("agent_config_fallback", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV, excluded = true))
         put("pidai_card_visibility", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
         put("agent_memory", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
-        put("agent_sessions", Entry(Scope.ACCOUNT, Carrier.FILES))
+        put("agent_sessions", Entry(Scope.ACCOUNT, Carrier.FILES, syncClass = SyncClass.OPTIONAL_HEAVY))
         put("empty_room_cache", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV, rebuildable = true))
         put("campus_card", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         put("campus_card_data_cache", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
@@ -130,10 +198,26 @@ object ArchiveRegistry {
         put("major_history", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         put("lms_submit_log", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         put("lms_due", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
+        // 自定义头像，文件相对路径 `profile/avatar_custom.jpg`。
+        put("profile_avatar", Entry(Scope.ACCOUNT, Carrier.FILES, syncClass = SyncClass.OPTIONAL_HEAVY))
     }
 
     /** 查分类；没登记的名字默认按全局 plain KV 对待（不猜、不拦）。 */
     fun entryFor(base: String): Entry = table[base] ?: Entry(Scope.GLOBAL, Carrier.PLAIN_KV)
+
+    /** 按店名（base）与键名返回同步分层。 */
+    fun syncClassForKey(base: String, key: String): SyncClass {
+        if (isExcluded(base) || isCredential(base)) return SyncClass.EXCLUDED
+        if (base == "app_settings") {
+            return when {
+                key in appSettingsProfileSlotKeys -> SyncClass.PROFILE_SLOT
+                key in appSettingsOptionalHeavyKeys -> SyncClass.OPTIONAL_HEAVY
+                key in appSettingsDeviceLocalKeys || key.startsWith("update_notice_") -> SyncClass.DEVICE_LOCAL
+                else -> SyncClass.CORE_SYNC
+            }
+        }
+        return entryFor(base).syncClass
+    }
 
     /** 是否凭据族：默认不进档案，除非显式开关。 */
     fun isCredential(base: String): Boolean =

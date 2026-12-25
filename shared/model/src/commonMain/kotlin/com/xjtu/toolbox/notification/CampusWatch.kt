@@ -4,7 +4,7 @@ import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.platform.DeferredTask
 import kotlinx.coroutines.ensureActive
 
-/** Work identifiers are stable across process death. No credentials or owner names enter the system queue. */
+/** 任务标识跨进程重启保持稳定；凭据与所有者名称绝不进入系统队列。 */
 enum class CampusWatch(val kind: ReminderKind, val taskId: Int, val intervalHours: Long, val noticeId: Int) {
     GRADES(ReminderKind.GRADE, 4, 6, 3102),
     BALANCE(ReminderKind.CAMPUS_CARD, 5, 4, 3103),
@@ -24,7 +24,7 @@ enum class CampusWatch(val kind: ReminderKind, val taskId: Int, val intervalHour
         taskId, workName, intervalHours * 3600000, enabled && eligible(account),
     )
 
-    /** Recheck ownership and switch revision on both sides of the network suspension. */
+    /** 在网络挂起前后均重新校验账号归属与切换代次。 */
     suspend fun <T, R> check(
         active: () -> Boolean,
         query: suspend () -> T,

@@ -42,7 +42,7 @@ internal fun sportsAuthFailure(text: String): Boolean {
         info in setOf("获取登录信息失败", "登录信息失效")
 }
 
-/** Unlike the old score decoder, sports endpoints also return arrays and direct legacy objects. */
+/** 与旧成绩解码器不同，体育接口也可能返回数组或直接返回旧版对象。 */
 internal fun decodeSportsResponse(text: String, requireAcknowledgement: Boolean = false, keepEnvelope: Boolean = false): JsonElement {
     val decoded = FitnessWire.decryptPayload(text.trim())
     val root = decoded ?: Json.parseToJsonElement(text)

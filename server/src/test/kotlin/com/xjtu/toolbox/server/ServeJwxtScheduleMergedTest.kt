@@ -39,7 +39,7 @@ class ServeJwxtScheduleMergedTest {
             assertNoIdentity(response.body(), "GET $JWXT_SCHEDULE_PATH?merged=1", IDENTITY)
 
             val data = envelopeData(response)
-            assertEquals(setOf("term", "count", "courses", "changes"), data.keys)
+            assertEquals(setOf("term", "count", "courses", "changes", "changesMissing"), data.keys)
             assertEquals(JwxtFakeUpstream.TERM_NEW, data.optString("term"), "省略 ?term= ⇒ 当前学期")
 
             // 排课原样是 3 行（夹具三行），合并后是 4 条：调课把第 5 周从原行挖走 + 多出一条新教室

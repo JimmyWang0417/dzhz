@@ -12,7 +12,7 @@ import kotlinx.io.readByteArray
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
-/** Derived images use the existing on-disk layout and book-level trimming policy. */
+/** 派生页面图片沿用既有磁盘布局与按书籍粒度的裁剪策略。 */
 internal class Jiaocai1PageDisk(
     private val root: suspend () -> Path,
     private val lastModified: (Path) -> Long,

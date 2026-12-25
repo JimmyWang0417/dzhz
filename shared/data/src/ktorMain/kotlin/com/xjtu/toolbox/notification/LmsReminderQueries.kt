@@ -2,6 +2,7 @@ package com.xjtu.toolbox.notification
 
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.CampusSession
+import com.xjtu.toolbox.auth.requestLms
 import com.xjtu.toolbox.lms.LMS_SITE_URL
 import com.xjtu.toolbox.lms.LMS_TODOS_PATH
 import com.xjtu.toolbox.lms.LmsIndexProfile

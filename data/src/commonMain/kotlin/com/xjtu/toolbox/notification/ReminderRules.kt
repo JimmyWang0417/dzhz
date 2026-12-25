@@ -5,7 +5,9 @@ import com.xjtu.toolbox.lms.LmsNotification
 import com.xjtu.toolbox.lms.LmsNotificationGroups
 import com.xjtu.toolbox.lms.remaining
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.schedule.ExamCountdown
 import com.xjtu.toolbox.schedule.ExamItem
+import kotlinx.datetime.LocalDateTime
 import kotlin.math.abs
 import kotlin.math.roundToLong
 import kotlin.time.Duration.Companion.hours
@@ -79,6 +81,20 @@ object ReminderRules {
 
     /** 考试的去重 id：课程名 + 日期，改期算新的一场。 */
     fun examId(exam: ExamItem) = "${exam.courseName}|${exam.examDate}"
+
+    /** 该提醒的考试：[EXAM_AHEAD_DAYS] 天内、没考完、没提醒过的都算，不只最近那一场（一天考两门时另一场也要提醒）。 */
+    fun dueExams(exams: List<ExamItem>, now: LocalDateTime, seen: (id: String) -> Boolean): List<ExamCountdown.Next> =
+        ExamCountdown.upcoming(exams, now).filter { it.daysLeft <= EXAM_AHEAD_DAYS && !seen(examId(it.exam)) }
+
+    /** 一轮只发一条（考试提醒共用一个通知位，分开发会互相覆盖）；没有该提醒的返回 null。 */
+    fun examMessage(due: List<ExamCountdown.Next>): ReminderMessage? {
+        val first = due.firstOrNull() ?: return null
+        if (due.size == 1) {
+            return ReminderMessage(ReminderMessage.EXAM, "${first.exam.courseName}${first.label}", examDetail(first.exam), AppRoute.Schedule)
+        }
+        val lines = due.map { "${it.exam.courseName}：${examDetail(it.exam)}" }
+        return ReminderMessage(ReminderMessage.EXAM, "${due.size} 场考试临近，最近一场${first.label}", lines.first(), AppRoute.Schedule, lines = lines)
+    }
 
     fun examDetail(exam: ExamItem): String = listOfNotNull(
         exam.examDate.takeIf { it.isNotBlank() },

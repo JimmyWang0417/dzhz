@@ -5,7 +5,7 @@ import com.xjtu.toolbox.auth.SiteSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** SiteSession supplies the per-account transport for the shared fitness score source. */
+/** 由 SiteSession 为共享体测数据源提供按账号隔离的传输层。 */
 class FitnessApi(private val site: SiteSession) : FitnessSource {
     private val source = FitnessScoreSource { path, fields, legacy ->
         val referer = site.localToken["referer_url"] ?: FitnessProtocol.H5_HOME_URL

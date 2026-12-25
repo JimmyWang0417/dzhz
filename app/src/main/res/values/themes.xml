@@ -7,6 +7,13 @@
         <item name="android:windowBackground">#FFF0F1F3</item>
     </style>
 
+    <!-- 盖在桌面上的确认框：窗口本身透明，变暗和进退场由对话框自己画 -->
+    <style name="Theme.XJTUToolBox.Dialog">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
     <!-- 启动 Activity：系统 SplashScreen 的样式，启动屏结束后沿用应用主题 -->
     <style name="Theme.XJTUToolBox.Splash">
         <item name="android:windowSplashScreenBackground">@android:color/white</item>

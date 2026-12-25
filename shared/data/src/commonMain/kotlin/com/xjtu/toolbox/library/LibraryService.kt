@@ -36,8 +36,7 @@ class LibraryService private constructor(
         authExpired: () -> SessionExpiredException = { SessionExpiredException("图书馆") },
     ) : this(exchange, onMyPage, authExpired, Mutex())
 
-    /** qspace selects the floor in the server session. All readers sharing that session must
-     * serialize with the foreground qspace → qseat sequence, including booking operations. */
+    /** qspace 会在服务端会话中记录所选楼层；共享该会话的全部读取与预约操作都必须串行执行。 */
     fun silentReader(): LibraryService = LibraryService(
         exchange = { request ->
             require(request.mode == LibraryRequest.Mode.READ || request.mode == LibraryRequest.Mode.IMAGE)
@@ -391,81 +390,56 @@ class LibraryService private constructor(
 
     suspend fun getSeats(areaCode: String): SeatResult = floorSelection.withLock {
         require(LibraryRequests.identifier.matches(areaCode))
-        val response: LibraryResponse
-        val body: String
-        try {
-            // The site stores the selected floor in session state. Mirror the browser's
-            // HAR sequence: qspace(floor) -> qseat(area).
+        val (response, body) = try {
+            // 站点将选中楼层保存在会话态中，按浏览器请求顺序先查 qspace 再查 qseat。
             loadFloorContext(areaCode)
-            val floorCode = floorCodeOf(areaCode)
-            // 走会话的 fetch：命中登录页会自动重认证并重放，
-            // 仍失败则抛会话失效异常（[SessionExpiredException]；由共享的 LibraryScreen 捕获触发静默重登）。
-            val (resp, respBody) = executeWithReAuth(
-                LibraryRequests.seats(areaCode, floorCode)
-            )
-            response = resp
-            body = respBody
-
+            executeWithReAuth(LibraryRequests.seats(areaCode, floorCodeOf(areaCode)))
         } catch (e: SessionExpiredException) {
-            throw e   // 透传给 UI 层做静默重登，不要降级成普通错误
+            throw e
         } catch (e: IOException) {
             e.rethrowIfInterrupted()
             Log.e(TAG, "getSeats network error", e)
             return SeatResult.Error(com.xjtu.toolbox.error.FriendlyError.of(e, "加载座位"))
         } catch (e: Exception) {
             e.rethrowIfInterrupted()
-            // 解析/响应异常（如 loadFloorContext 抛出的非 JSON），别伪装成网络问题
             Log.e(TAG, "getSeats failed", e)
             return SeatResult.Error(com.xjtu.toolbox.error.FriendlyError.of(e, "加载座位信息"))
         }
+        return parseSeatsResponse(response, body)
+    }
 
+    private fun parseSeatsResponse(response: LibraryResponse, body: String): SeatResult {
         val finalUrl = response.url
         Log.d(TAG, "qseat: code=${response.code}, url=${finalUrl.redactUrl()}, len=${body.length}")
-
-        if (isRedirectedToLogin(body, finalUrl))
-            return SeatResult.AuthError("认证已失效")
-        if (!response.isSuccessful || body.length < 10)
-            return SeatResult.Error("服务器返回异常")
-
-        // 若服务器没返回 JSON（错误页/登录页），说明这次查询没拿到数据
-        val contentType = response.header("Content-Type")?.lowercase() ?: ""
+        if (isRedirectedToLogin(body, finalUrl)) return SeatResult.AuthError("认证已失效")
+        if (!response.isSuccessful || body.length < 10) return SeatResult.Error("服务器返回异常")
         if (!looksLikeJson(body)) {
-            Log.e(TAG, "qseat did not return JSON. ContentType=$contentType, body preview: ${body.redactBody(500)}")
+            Log.e(TAG, "qseat did not return JSON. body preview: ${body.redactBody(500)}")
             return SeatResult.Error(unexpectedPage("图书馆", response, body))
         }
+        return decodeSeatsJson(body)
+    }
 
-        try {
-            val json = AppJson.parseToJsonElement(body).jsonObject
-
-            // 解析 scount（全局区域统计）
-            val statsMap = parseAreaStats(json["scount"] as? JsonObject)
-            cachedAreaStats = filterScount(statsMap, knownAreaCodes()).ifEmpty { cachedAreaStats }
-            Log.d(TAG, "scount: ${cachedAreaStats.size} areas open")
-
-            // 解析 seat 对象
-            val seatObj = json["seat"] as? JsonObject
-            if (seatObj == null || seatObj.isEmpty()) {
-                return SeatResult.Success(emptyList(), cachedAreaStats)
-            }
-
-            val seatList = mutableListOf<SeatInfo>()
-            for ((seatId, value) in seatObj) {
-                // 认不出的值当 -1（既不等于 0，也就不是空位）
-                val status = value.safeInt(-1)
-                seatList.add(SeatInfo(seatId, status == 0))
-            }
-
-            seatList.sortWith(compareBy<SeatInfo>(
+    private fun decodeSeatsJson(body: String): SeatResult = try {
+        val json = AppJson.parseToJsonElement(body).jsonObject
+        val statsMap = parseAreaStats(json["scount"] as? JsonObject)
+        cachedAreaStats = filterScount(statsMap, knownAreaCodes()).ifEmpty { cachedAreaStats }
+        val seatObj = json["seat"] as? JsonObject
+        if (seatObj.isNullOrEmpty()) return SeatResult.Success(emptyList(), cachedAreaStats)
+        val seatList = seatObj.entries.map { (seatId, value) ->
+            // 无法识别的状态值按 -1 处理（非空位）。
+            SeatInfo(seatId, value.safeInt(-1) == 0)
+        }.sortedWith(
+            compareBy<SeatInfo>(
                 { it.seatId.firstOrNull { c -> c.isLetter() } ?: ' ' },
-                { it.seatId.filter { c -> c.isDigit() }.toIntOrNull() ?: 0 }
-            ))
-
-            Log.d(TAG, "seats: ${seatList.size} total, ${seatList.count { it.available }} avail")
-            return SeatResult.Success(seatList, cachedAreaStats)
-        } catch (e: IllegalArgumentException) {
-            Log.e(TAG, "JSON parse error", e)
-            return SeatResult.Error("座位数据格式异常，请稍后再试")
-        }
+                { it.seatId.filter { c -> c.isDigit() }.toIntOrNull() ?: 0 },
+            ),
+        )
+        Log.d(TAG, "seats: ${seatList.size} total, ${seatList.count { it.available }} avail")
+        SeatResult.Success(seatList, cachedAreaStats)
+    } catch (e: IllegalArgumentException) {
+        Log.e(TAG, "JSON parse error", e)
+        SeatResult.Error("座位数据格式异常，请稍后再试")
     }
 
     // ── 平面图 ──
@@ -522,46 +496,53 @@ class LibraryService private constructor(
      */
     suspend fun bookSeat(seatId: String, areaCode: String, autoSwap: Boolean = true): BookResult = floorSelection.withLock {
         val request = LibraryRequests.seatChange(seatId, areaCode) ?: return BookResult(false, "座位标识无效")
-        val response: LibraryResponse
-        val html: String
-        try {
-            val (resp, respBody) = executeWithReAuth(request)
-            response = resp
-            html = respBody
-
+        val (response, html) = try {
+            val sent = executeWithReAuth(request)
+            bookingLanding(sent.first)?.let { return verifyBookingLanding(seatId, it) }
+            sent.first to bookingReply(sent.first, sent.second)
         } catch (e: SessionExpiredException) {
             return BookResult(false, "登录状态已失效，请退出图书馆页面后重新进入")
         } catch (e: Exception) {
             e.rethrowIfInterrupted()
             return BookResult(false, com.xjtu.toolbox.error.FriendlyError.of(e, "预约"))
         }
-
-        val finalUrl = response.url
-        val landing = when {
-            response.isSuccessful && bookingPage(finalUrl) -> finalUrl
-            response.code in 301..303 -> response.header("Location")?.takeIf(::bookingPage)
-            else -> null
+        if (autoSwap && hasExistingBookingPrompt(html)) {
+            Log.d(TAG, "bookSeat: existing booking detected, using /updateseat/ endpoint")
+            return swapSeatLocked(seatId, areaCode)
         }
-        if (landing != null) {
-            val booking = fetchMyBooking()
-            if (LibraryPages.sameSeat(booking.getOrNull()?.seatId.orEmpty(), seatId)) {
-                return BookResult(true, "✓ 座位 $seatId 预约成功！", landing)
-            }
-            return BookResult(false, "预约请求已发出，暂未确认座位，请以「我的预约」为准", landing)
-        }
+        return BookResult(false, parseBookingFailure(html, response), response.url)
+    }
 
-        // 已有预约时，使用 /updateseat/ 端点直接换座（HAR 验证的真实流程）
-        if (autoSwap) {
-            val bodyText = HtmlDom.parseBody(html).text()
-            if ("已有预约" in bodyText || "已预约" in bodyText || "换座" in bodyText
-                || "已经预约" in bodyText || "存在预约" in bodyText) {
-                Log.d(TAG, "bookSeat: existing booking detected, using /updateseat/ endpoint")
-                return swapSeatLocked(seatId, areaCode)
-            }
-        }
+    private fun bookingLanding(response: LibraryResponse): String? = when {
+        response.isSuccessful && bookingPage(response.url) -> response.url
+        response.code in 301..303 -> response.header("Location")?.takeIf(::bookingPage)
+        else -> null
+    }
 
-        val reason = parseBookingFailure(html, response)
-        return BookResult(false, reason, finalUrl)
+    /** 学校把原因写在跳转后的页面上时，去那一页读；跳去登录页按会话失效处理。 */
+    private suspend fun bookingReply(response: LibraryResponse, html: String): String {
+        if (response.code !in 301..303) return html
+        val location = response.header("Location") ?: return html
+        if (isRedirectedToLogin("", location)) throw authExpired()
+        val path = location.removePrefix(BASE_URL)
+        return if (LibraryRequests.isPage(path)) executeWithReAuth(LibraryRequests.page(path)).second else html
+    }
+
+    private suspend fun verifyBookingLanding(seatId: String, landing: String): BookResult {
+        val booking = fetchMyBooking()
+        return if (LibraryPages.sameSeat(booking.getOrNull()?.seatId.orEmpty(), seatId)) {
+            BookResult(true, "✓ 座位 $seatId 预约成功！", landing)
+        } else if (booking.isFailure) {
+            // 学校已经跳到「我的预约」，只是复核没查到：按已提交处理，别让人以为没约上又去约一个
+            BookResult(true, "已提交预约，请以「我的预约」为准", landing, verified = false)
+        } else {
+            BookResult(false, "预约请求已发出，暂未确认座位，请以「我的预约」为准", landing)
+        }
+    }
+
+    private fun hasExistingBookingPrompt(html: String): Boolean {
+        val bodyText = HtmlDom.parseBody(html).text()
+        return EXISTING_BOOKING_MARKERS.any { it in bodyText }
     }
 
     /**
@@ -708,6 +689,8 @@ class LibraryService private constructor(
         }
     }
 }
+
+private val EXISTING_BOOKING_MARKERS = listOf("已有预约", "已预约", "换座", "已经预约", "存在预约")
 
 private fun Exception.rethrowIfInterrupted() {
     if (this is CancellationException || this is AccountSwitchedException) throw this

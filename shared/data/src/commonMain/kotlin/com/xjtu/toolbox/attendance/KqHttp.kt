@@ -36,19 +36,7 @@ internal object KqHttp {
                     lastError = RuntimeException("考勤系统响应异常 (HTTP $code)")
                     return@repeat
                 }
-                val json = body.safeParseJsonObject()
-                val apiCode = json.get("code")?.takeIf { !it.isNull }?.let {
-                    try { it.intValue } catch (_: Exception) { null }
-                }
-                // executeWithReAuth 已按站点规则处理过期并重放；这里只兜底 peek 漏掉的 4001。
-                if (apiCode == 4001) throw AuthExpiredException(site.siteName)
-                if (apiCode != null && apiCode != 0) {
-                    val msg = json.get("message")?.takeIf { !it.isNull }?.stringValue
-                        ?.ifBlank { null } ?: "考勤接口返回 code=$apiCode"
-                    throw RuntimeException(msg)
-                }
-                if (code in 200..299) return json
-                throw RuntimeException("考勤接口请求失败 (HTTP $code)")
+                return parseResponse(site.siteName, code, body)
             } catch (e: AuthExpiredException) {
                 throw e
             } catch (e: IOException) {
@@ -59,6 +47,22 @@ internal object KqHttp {
             }
         }
         throw lastError ?: RuntimeException("考勤系统请求失败")
+    }
+
+    private fun parseResponse(siteName: String, code: Int, body: String): JsonObject {
+        val json = body.safeParseJsonObject()
+        val apiCode = json.get("code")?.takeIf { !it.isNull }?.let {
+            try { it.intValue } catch (_: Exception) { null }
+        }
+        // executeWithReAuth 已按站点规则处理过期并重放；这里只兜底 peek 漏掉的 4001。
+        if (apiCode == 4001) throw AuthExpiredException(siteName)
+        if (apiCode != null && apiCode != 0) {
+            val msg = json.get("message")?.takeIf { !it.isNull }?.stringValue
+                ?.ifBlank { null } ?: "考勤接口返回 code=$apiCode"
+            throw RuntimeException(msg)
+        }
+        if (code in 200..299) return json
+        throw RuntimeException("考勤接口请求失败 (HTTP $code)")
     }
 
     fun first(obj: JsonObject, vararg keys: String): JsonElement? =

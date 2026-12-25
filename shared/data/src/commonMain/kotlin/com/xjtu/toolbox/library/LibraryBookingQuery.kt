@@ -7,7 +7,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-/** A failed lookup must not count as proof that a booking was cancelled. */
+/** 查询失败绝不能当作预约已取消的证据。 */
 object LibraryBookingQuery {
     class Page(val html: String, val finalUrl: String)
 
@@ -37,7 +37,7 @@ object LibraryBookingQuery {
                 try {
                     onRecognized(page.html, page.finalUrl, booking)
                 } catch (e: Exception) {
-                    // Failure to retain history cannot invalidate the school's response.
+                    // 保存历史记录失败不能使学校接口的有效响应失效。
                     if (e is CancellationException || e is AccountSwitchedException || e is SessionExpiredFailure) throw e
                 }
                 return Result.success(booking)

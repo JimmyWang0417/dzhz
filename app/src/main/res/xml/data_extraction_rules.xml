@@ -1,66 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
-    <!-- path 可带 *；sharedpref 写文件名（可带或不带 .xml），file 是 filesDir 下的路径。
-         数据库（学号、日程、书架）和 files 目录（屁岱会话与照片、头像、页面缓存）整块不备份；
-         SharedPreferences 只留外观、收藏这类换机想带走的，凭据、令牌、聊天记忆、待办、收纳都排除。 -->
+    <!-- 只列换机想带走的：外观、收藏、小游戏战绩、阅读器设置。写了 include 就只备份列出的这几个文件，
+         数据库、files 目录和其余偏好（凭据、令牌、聊天记忆、校园卡、待办、收纳、WebDAV 凭据与配置、写入时间戳……）都不备份，新加的存储默认也不备份。
+         path 是精确文件名，不支持通配符。图书馆的 library_favorites 里还有学号和常坐的座位，不列。这里不要再写 exclude：没被 include 盖住的 exclude 会让打包时的 lint 报错。
+         两段内容要一致。 -->
     <cloud-backup>
-        <exclude domain="database" path="."/>
-        <exclude domain="file" path="."/>
-        <exclude domain="sharedpref" path="xjtu_credentials*"/>
-        <exclude domain="sharedpref" path="xjtu_accounts*"/>
-        <exclude domain="sharedpref" path="xjtu_cookies*"/>
-        <exclude domain="sharedpref" path="xjtu_vpn_cookies*"/>
-        <exclude domain="sharedpref" path="cookies_normal*"/>
-        <exclude domain="sharedpref" path="cookies_webvpn*"/>
-        <exclude domain="sharedpref" path="sites_*"/>
-        <exclude domain="sharedpref" path="agent_config*"/>
-        <exclude domain="sharedpref" path="agent_memory*"/>
-        <exclude domain="sharedpref" path="campus_probe*"/>
-        <exclude domain="sharedpref" path="github_community*"/>
-        <exclude domain="sharedpref" path="campus_card*"/>
-        <exclude domain="sharedpref" path="payment_code*"/>
-        <exclude domain="sharedpref" path="inbox*"/>
-        <exclude domain="sharedpref" path="exam_change_watch.xml"/>
-        <exclude domain="sharedpref" path="self_todos*"/>
-        <exclude domain="sharedpref" path="score_cursor*"/>
-        <exclude domain="sharedpref" path="empty_room_cache*"/>
-        <exclude domain="sharedpref" path="notice_watch*"/>
-        <exclude domain="sharedpref" path="notice_widget_cache*"/>
-        <exclude domain="sharedpref" path="data_cache*"/>
-        <exclude domain="sharedpref" path="crash_reporter*"/>
-        <exclude domain="sharedpref" path="feedback*"/>
-        <exclude domain="sharedpref" path="telemetry*"/>
-        <!-- 剪贴板校园链接：存的是上一次提醒过的目标地址（可能带路径 / 参数）与开关，
-             页面承诺「只在本机」，既不跟云备份也不跟换机迁移走 -->
-        <exclude domain="sharedpref" path="school_link_clipboard.xml"/>
+        <include domain="sharedpref" path="app_settings.xml"/>
+        <include domain="sharedpref" path="schedule_widget_prefs.xml"/>
+        <include domain="sharedpref" path="haptics_prefs.xml"/>
+        <include domain="sharedpref" path="pidai_appearance.xml"/>
+        <include domain="sharedpref" path="venue_favorites.xml"/>
+        <include domain="sharedpref" path="official_service_favorites.xml"/>
+        <include domain="sharedpref" path="games.xml"/>
+        <include domain="sharedpref" path="jiaocai1_reader_prefs.xml"/>
     </cloud-backup>
     <device-transfer>
-        <exclude domain="database" path="."/>
-        <exclude domain="file" path="."/>
-        <exclude domain="sharedpref" path="xjtu_credentials*"/>
-        <exclude domain="sharedpref" path="xjtu_accounts*"/>
-        <exclude domain="sharedpref" path="xjtu_cookies*"/>
-        <exclude domain="sharedpref" path="xjtu_vpn_cookies*"/>
-        <exclude domain="sharedpref" path="cookies_normal*"/>
-        <exclude domain="sharedpref" path="cookies_webvpn*"/>
-        <exclude domain="sharedpref" path="sites_*"/>
-        <exclude domain="sharedpref" path="agent_config*"/>
-        <exclude domain="sharedpref" path="agent_memory*"/>
-        <exclude domain="sharedpref" path="campus_probe*"/>
-        <exclude domain="sharedpref" path="github_community*"/>
-        <exclude domain="sharedpref" path="campus_card*"/>
-        <exclude domain="sharedpref" path="payment_code*"/>
-        <exclude domain="sharedpref" path="inbox*"/>
-        <exclude domain="sharedpref" path="exam_change_watch.xml"/>
-        <exclude domain="sharedpref" path="self_todos*"/>
-        <exclude domain="sharedpref" path="score_cursor*"/>
-        <exclude domain="sharedpref" path="empty_room_cache*"/>
-        <exclude domain="sharedpref" path="notice_watch*"/>
-        <exclude domain="sharedpref" path="notice_widget_cache*"/>
-        <exclude domain="sharedpref" path="data_cache*"/>
-        <exclude domain="sharedpref" path="crash_reporter*"/>
-        <exclude domain="sharedpref" path="feedback*"/>
-        <exclude domain="sharedpref" path="telemetry*"/>
-        <exclude domain="sharedpref" path="school_link_clipboard.xml"/>
+        <include domain="sharedpref" path="app_settings.xml"/>
+        <include domain="sharedpref" path="schedule_widget_prefs.xml"/>
+        <include domain="sharedpref" path="haptics_prefs.xml"/>
+        <include domain="sharedpref" path="pidai_appearance.xml"/>
+        <include domain="sharedpref" path="venue_favorites.xml"/>
+        <include domain="sharedpref" path="official_service_favorites.xml"/>
+        <include domain="sharedpref" path="games.xml"/>
+        <include domain="sharedpref" path="jiaocai1_reader_prefs.xml"/>
     </device-transfer>
 </data-extraction-rules>

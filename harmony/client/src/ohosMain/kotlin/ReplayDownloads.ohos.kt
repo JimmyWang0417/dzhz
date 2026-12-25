@@ -140,32 +140,38 @@ private fun replayStore(partition: String) = keyValueStore("lms_replays_$partiti
 
 internal suspend fun clearReplayDownloads(accountId: String) = withContext(Dispatchers.IO) {
     val partition = replayPartition(accountId)
-    replayStore(partition).clear()
-    val database = ReplayRdb(partition)
-    try {
-        database.begin()
+    val cleanup = com.xjtu.toolbox.account.AccountCleanup()
+    cleanup.step { replayStore(partition).erasePartition() }
+    cleanup.step {
+        val database = ReplayRdb(partition)
         try {
-            database.execute("DROP TABLE IF EXISTS tasks")
-            database.execute("DROP TABLE IF EXISTS replay_meta")
-            database.commit()
-        } catch (failure: Throwable) {
-            database.rollback()
-            throw failure
-        }
-    } finally { database.close() }
-    val root = Path(replayRoot(partition))
-    val fs = SystemFileSystem
-    if (fs.exists(root)) {
-        for (entry in fs.list(root)) {
-            if (fs.metadataOrNull(entry)?.isDirectory == true) {
-                fs.list(entry).filter { replayFileName(it.name) }.forEach { fs.delete(it, mustExist = false) }
-                if (fs.list(entry).isEmpty()) fs.delete(entry, mustExist = false)
-            } else if (replayFileName(entry.name)) {
-                fs.delete(entry, mustExist = false)
+            database.begin()
+            try {
+                database.execute("DROP TABLE IF EXISTS tasks")
+                database.execute("DROP TABLE IF EXISTS replay_meta")
+                database.commit()
+            } catch (failure: Throwable) {
+                database.rollback()
+                throw failure
             }
-        }
-        if (fs.list(root).isEmpty()) fs.delete(root, mustExist = false)
+        } finally { database.close() }
     }
+    cleanup.step {
+        val root = Path(replayRoot(partition))
+        val fs = SystemFileSystem
+        if (fs.exists(root)) {
+            for (entry in fs.list(root)) {
+                if (fs.metadataOrNull(entry)?.isDirectory == true) {
+                    fs.list(entry).filter { replayFileName(it.name) }.forEach { fs.delete(it, mustExist = false) }
+                    if (fs.list(entry).isEmpty()) fs.delete(entry, mustExist = false)
+                } else if (replayFileName(entry.name)) {
+                    fs.delete(entry, mustExist = false)
+                }
+            }
+            if (fs.list(root).isEmpty()) fs.delete(root, mustExist = false)
+        }
+    }
+    cleanup.finish()
 }
 
 private fun replayFileName(name: String) = name.removeSuffix(".part.tag").removeSuffix(".part").endsWith(".mp4")

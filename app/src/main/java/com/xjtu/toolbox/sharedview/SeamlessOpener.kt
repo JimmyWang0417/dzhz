@@ -27,6 +27,8 @@ internal class SeamlessOpener(
     private val loginState: AppLoginState,
     /** 用户放到底栏上的页面：调用方会切过去，不该另起一个独立窗口。 */
     private val onBar: (AppRoute) -> Boolean,
+    /** 真的开了独立窗口：调用方自己的账（首页的常用功能次数）在这里记。 */
+    private val onStandalone: (AppRoute) -> Unit = {},
 ) {
     /** 能走独立窗口就走；否则调 [fallback]（调用方自己的路由或浮层）。 */
     fun open(route: AppRoute, source: SeamlessCardSource?, fallback: (AppRoute) -> Unit) {
@@ -38,7 +40,10 @@ internal class SeamlessOpener(
         KitOneTake.openPage(
             activity, route, source,
             // 独立窗口不经 AppRouter.open：学期总结、会话预热的账在这里记
-            onStarted = { recordStandaloneOpen(CredentialStore(context), route) },
+            onStarted = {
+                recordStandaloneOpen(CredentialStore(context), route)
+                onStandalone(route)
+            },
         ) { fallback(route) }
     }
 

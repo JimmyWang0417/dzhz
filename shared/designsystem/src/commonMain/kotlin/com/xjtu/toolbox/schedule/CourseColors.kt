@@ -24,7 +24,7 @@ import com.xjtu.toolbox.ui.components.hsvComponents
 import com.xjtu.toolbox.util.singletonState
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
+import com.xjtu.toolbox.ui.components.TextField
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**

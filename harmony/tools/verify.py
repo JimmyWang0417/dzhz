@@ -112,10 +112,11 @@ def verify_phone_libraries(hap, module, abi):
             raise ValueError(f"wrong ELF architecture in {path}")
 
 
-CONTENT_ASSETS = ("campus-guide.md",)
+CONTENT_ASSETS = ("campus-guide.md", "changelog.json", "library-plans.json")
 TERMREPORT_ASSETS = (
     "report.css", "report.js", "farewell.css", "scenes.css",
     "star-chart.css", "star-lot.css", "year-moments.css", "year.css",
+    "project-story-snapshot.json",
 )
 
 

@@ -14,6 +14,8 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -88,11 +90,24 @@ object AgentLocation {
     }
 
     /** 当前位置 (纬度, 经度)；没授权、定位关了、15 秒内没定到返回 null。两分钟内的上次位置直接用。 */
-    @android.annotation.SuppressLint("MissingPermission")
     suspend fun current(context: Context): Pair<Double, Double>? {
-        if (!ensurePermission(context)) return null
+        val asked = refusals
+        // 排队时前一个刚被拒绝：用户已经答过，不再弹第二次
+        return lock.withLock { if (refusals != asked) null else locate(context) }
+    }
+
+    /** 被拒绝（没授权、没打开定位）过几次。 */
+    @Volatile
+    private var refusals = 0
+
+    /** 同一轮里几个工具会一起来要位置：等授权、等打开定位的回音只有一格，得一个一个来。 */
+    private val lock = Mutex()
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private suspend fun locate(context: Context): Pair<Double, Double>? {
+        if (!ensurePermission(context)) { refusals++; return null }
         val lm = context.getSystemService(LocationManager::class.java) ?: return null
-        if (!ensureEnabled(context, lm)) return null
+        if (!ensureEnabled(context, lm)) { refusals++; return null }
         val providers = enabledProviders(lm)
         val now = System.currentTimeMillis()
         providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }

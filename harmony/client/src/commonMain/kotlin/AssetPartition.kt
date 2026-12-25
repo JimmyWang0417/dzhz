@@ -4,12 +4,14 @@ import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.agent.SecureAgentConfig
 import com.xjtu.toolbox.community.SecureGithubSession
 
+internal const val WEBDAV_CREDENTIALS_STORE = "webdav_credentials"
+
 /** A fixed store name prefixes aliases and Asset group labels. Never derive it from a user. */
 internal class AssetPartition(private val name: String, legacyFallbackName: String?) {
     init {
         require(legacyFallbackName == null)
         require(name == AccountStore.FILE_NAME || name == SecureGithubSession.STORE_NAME ||
-            name == SecureAgentConfig.STORE_NAME)
+            name == SecureAgentConfig.STORE_NAME || name == WEBDAV_CREDENTIALS_STORE)
     }
 
     // Preserve existing campus aliases byte for byte.
@@ -19,6 +21,7 @@ internal class AssetPartition(private val name: String, legacyFallbackName: Stri
         AccountStore.FILE_NAME -> AccountStore.isStorageKey(key)
         SecureGithubSession.STORE_NAME -> SecureGithubSession.isStorageKey(key)
         SecureAgentConfig.STORE_NAME -> SecureAgentConfig.isStorageKey(key)
+        WEBDAV_CREDENTIALS_STORE -> key == "username" || key == "password"
         else -> false
     }
 

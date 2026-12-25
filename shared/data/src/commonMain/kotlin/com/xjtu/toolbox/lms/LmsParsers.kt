@@ -121,11 +121,6 @@ internal fun extractCourseSummary(obj: JsonObject): LmsCourseSummary {
     val instructors = obj.get("instructors").safeArray().mapNotNull { elem ->
         elem.safeObject()?.let { LmsInstructor(it.get("id").safeInt(), it.get("name").safeStringOrNull() ?: "") }
     }
-    val ay = obj.get("academic_year").safeObject()
-    val sem = obj.get("semester").safeObject()
-    val dept = obj.get("department").safeObject()
-    val attrs = obj.get("course_attributes").safeObject()
-
     return LmsCourseSummary(
         id = obj.get("id").safeInt(),
         name = obj.get("name").safeStringOrNull() ?: "",
@@ -135,31 +130,39 @@ internal fun extractCourseSummary(obj: JsonObject): LmsCourseSummary {
         compulsory = obj.get("compulsory").safeBoolean(),
         startDate = obj.get("start_date").safeStringOrNull(),
         endDate = obj.get("end_date").safeStringOrNull(),
-        academicYear = LmsAcademicYear(
-            id = ay?.get("id").safeInt() ?: 0,
-            code = ay?.get("code").safeStringOrNull() ?: "",
-            name = ay?.get("name").safeStringOrNull() ?: "",
-            sort = ay?.get("sort").safeInt() ?: 0
-        ),
-        semester = LmsSemester(
-            id = sem?.get("id").safeInt() ?: 0,
-            code = sem?.get("code").safeStringOrNull() ?: "",
-            name = sem?.get("name").safeStringOrNull(),
-            realName = sem?.get("real_name").safeStringOrNull(),
-            sort = sem?.get("sort").safeInt() ?: 0
-        ),
-        department = LmsDepartment(
-            id = dept?.get("id").safeInt() ?: 0,
-            name = dept?.get("name").safeStringOrNull() ?: ""
-        ),
+        academicYear = parseAcademicYear(obj.get("academic_year").safeObject()),
+        semester = parseSemester(obj.get("semester").safeObject()),
+        department = parseDepartment(obj.get("department").safeObject()),
         instructors = instructors,
-        courseAttributes = LmsCourseAttributes(
-            published = attrs?.get("published").safeBoolean() ?: false,
-            studentCount = attrs?.get("student_count").safeInt() ?: 0,
-            teachingClassName = attrs?.get("teaching_class_name").safeStringOrNull() ?: ""
-        )
+        courseAttributes = parseCourseAttributes(obj.get("course_attributes").safeObject()),
     )
 }
+
+private fun parseAcademicYear(ay: JsonObject?): LmsAcademicYear = LmsAcademicYear(
+    id = ay?.get("id").safeInt(),
+    code = ay?.get("code").safeStringOrNull() ?: "",
+    name = ay?.get("name").safeStringOrNull() ?: "",
+    sort = ay?.get("sort").safeInt(),
+)
+
+private fun parseSemester(sem: JsonObject?): LmsSemester = LmsSemester(
+    id = sem?.get("id").safeInt(),
+    code = sem?.get("code").safeStringOrNull() ?: "",
+    name = sem?.get("name").safeStringOrNull(),
+    realName = sem?.get("real_name").safeStringOrNull(),
+    sort = sem?.get("sort").safeInt(),
+)
+
+private fun parseDepartment(dept: JsonObject?): LmsDepartment = LmsDepartment(
+    id = dept?.get("id").safeInt(),
+    name = dept?.get("name").safeStringOrNull() ?: "",
+)
+
+private fun parseCourseAttributes(attrs: JsonObject?): LmsCourseAttributes = LmsCourseAttributes(
+    published = attrs?.get("published").safeBoolean(),
+    studentCount = attrs?.get("student_count").safeInt(),
+    teachingClassName = attrs?.get("teaching_class_name").safeStringOrNull() ?: "",
+)
 
 internal fun extractActivityBrief(obj: JsonObject): LmsActivity {
     return LmsActivity(
@@ -185,82 +188,75 @@ internal fun extractActivityBrief(obj: JsonObject): LmsActivity {
 
 internal fun extractSubmissionList(data: JsonObject, baseUrl: String = LMS_SITE_URL): LmsSubmissionListResponse {
     val items = data.get("list").safeArray().mapNotNull { elem ->
-        try {
-            val obj = elem.jsonObject
-            val uploads = obj.get("uploads").safeArray().mapNotNull { u ->
-                try { extractUpload(u.jsonObject, baseUrl) } catch (_: Exception) { null }
-            }
-            val createdBy = obj.get("created_by").safeObject()
-            val sc = obj.get("submission_correct").safeObject()
-            val scUploads = sc?.get("uploads").safeArray()?.mapNotNull { u ->
-                try { extractUpload(u.jsonObject, baseUrl) } catch (_: Exception) { null }
-            } ?: emptyList()
-
-            LmsSubmissionItem(
-                id = obj.get("id").safeInt(),
-                activityId = obj.get("activity_id").safeInt(),
-                studentId = obj.get("student_id").safeInt(),
-                groupId = obj.get("group_id").safeInt(),
-                canRetract = obj.get("can_retract").safeBoolean(),
-                comment = obj.get("comment").safeStringOrNull() ?: "",
-                createdAt = obj.get("created_at").safeStringOrNull(),
-                createdBy = LmsSubmissionCreator(
-                    id = createdBy?.get("id").safeInt() ?: 0,
-                    name = createdBy?.get("name").safeStringOrNull() ?: "",
-                    userNo = (createdBy?.get("user_no").safeStringOrNull() ?: createdBy?.get("userNo").safeStringOrNull()) ?: ""
-                ),
-                instructorComment = obj.get("instructor_comment").safeStringOrNull() ?: "",
-                isLatestVersion = obj.get("is_latest_version").safeBoolean(),
-                isResubmitted = obj.get("is_resubmitted").safeBoolean(),
-                isRedo = obj.get("is_redo").safeBoolean(),
-                mode = obj.get("mode").safeStringOrNull() ?: "",
-                status = obj.get("status").safeStringOrNull() ?: "",
-                isDraft = obj.get("is_draft").safeBoolean(),
-                score = obj.get("score").safeStringOrNull(),
-                finalScore = obj.get("final_score").safeStringOrNull(),
-                scoreAt = obj.get("score_at").safeStringOrNull(),
-                submittedAt = obj.get("submitted_at").safeStringOrNull(),
-                submitByInstructor = obj.get("submit_by_instructor").safeBoolean(),
-                submissionCorrect = LmsSubmissionCorrect(
-                    id = sc?.get("id").safeInt() ?: 0,
-                    comment = sc?.get("comment").safeStringOrNull() ?: "",
-                    instructorScore = sc?.get("instructor_score").safeStringOrNull(),
-                    score = sc?.get("score").safeStringOrNull(),
-                    updatedAt = sc?.get("updated_at").safeStringOrNull() ?: "",
-                    uploads = scUploads
-                ),
-                updatedAt = obj.get("updated_at").safeStringOrNull(),
-                content = obj.get("content").safeStringOrNull() ?: "",
-                uploads = uploads
-            )
-        } catch (e: Exception) {
-            Log.w(LMS_API_LOG_TAG, "extractSubmissionList: skip bad item", e)
-            null
-        }
+        parseSubmissionItemOrNull(elem, baseUrl)
     }
+    return LmsSubmissionListResponse(list = items, uploads = extractUploads(data, baseUrl))
+}
 
-    val topUploads = data.get("uploads").safeArray().mapNotNull { u ->
+private fun parseSubmissionItemOrNull(elem: JsonElement, baseUrl: String): LmsSubmissionItem? = try {
+    val obj = elem.jsonObject
+    LmsSubmissionItem(
+        id = obj.get("id").safeInt(),
+        activityId = obj.get("activity_id").safeInt(),
+        studentId = obj.get("student_id").safeInt(),
+        groupId = obj.get("group_id").safeInt(),
+        canRetract = obj.get("can_retract").safeBoolean(),
+        comment = obj.get("comment").safeStringOrNull() ?: "",
+        createdAt = obj.get("created_at").safeStringOrNull(),
+        createdBy = parseSubmissionCreator(obj.get("created_by").safeObject()),
+        instructorComment = obj.get("instructor_comment").safeStringOrNull() ?: "",
+        isLatestVersion = obj.get("is_latest_version").safeBoolean(),
+        isResubmitted = obj.get("is_resubmitted").safeBoolean(),
+        isRedo = obj.get("is_redo").safeBoolean(),
+        mode = obj.get("mode").safeStringOrNull() ?: "",
+        status = obj.get("status").safeStringOrNull() ?: "",
+        isDraft = obj.get("is_draft").safeBoolean(),
+        score = obj.get("score").safeStringOrNull(),
+        finalScore = obj.get("final_score").safeStringOrNull(),
+        scoreAt = obj.get("score_at").safeStringOrNull(),
+        submittedAt = obj.get("submitted_at").safeStringOrNull(),
+        submitByInstructor = obj.get("submit_by_instructor").safeBoolean(),
+        submissionCorrect = parseSubmissionCorrect(obj.get("submission_correct").safeObject(), baseUrl),
+        updatedAt = obj.get("updated_at").safeStringOrNull(),
+        content = obj.get("content").safeStringOrNull() ?: "",
+        uploads = extractUploads(obj, baseUrl),
+    )
+} catch (e: Exception) {
+    Log.w(LMS_API_LOG_TAG, "extractSubmissionList: skip bad item", e)
+    null
+}
+
+private fun extractUploads(owner: JsonObject?, baseUrl: String): List<LmsUpload> =
+    owner?.get("uploads").safeArray().mapNotNull { u ->
         try { extractUpload(u.jsonObject, baseUrl) } catch (_: Exception) { null }
     }
 
-    return LmsSubmissionListResponse(list = items, uploads = topUploads)
-}
+private fun parseSubmissionCreator(createdBy: JsonObject?): LmsSubmissionCreator = LmsSubmissionCreator(
+    id = createdBy?.get("id").safeInt(),
+    name = createdBy?.get("name").safeStringOrNull() ?: "",
+    userNo = createdBy?.get("user_no").safeStringOrNull() ?: createdBy?.get("userNo").safeStringOrNull() ?: "",
+)
+
+private fun parseSubmissionCorrect(sc: JsonObject?, baseUrl: String): LmsSubmissionCorrect = LmsSubmissionCorrect(
+    id = sc?.get("id").safeInt(),
+    comment = sc?.get("comment").safeStringOrNull() ?: "",
+    instructorScore = sc?.get("instructor_score").safeStringOrNull(),
+    score = sc?.get("score").safeStringOrNull(),
+    updatedAt = sc?.get("updated_at").safeStringOrNull() ?: "",
+    uploads = extractUploads(sc, baseUrl),
+)
 
 internal fun extractNotification(o: JsonObject): LmsNotification {
     val p = o.get("payload").safeObject()
     val type = o.get("type").safeStringOrNull().orEmpty()
     val group = LmsNotificationGroups.of(type)
-    fun positiveId(key: String) = p?.get(key)?.safeInt()?.takeIf { it > 0 }
     val courseName = p?.get("course_name").safeStringOrNull().orEmpty()
     // #826 的公告路由以是否有课程名为准，不能仅凭附带的 course_id 改变公告已读接口。
-    val courseId = if (group == LmsNotificationGroups.BULLETIN && courseName.isBlank()) 0 else positiveId("course_id") ?: 0
-    // payload 可能同时含多种 id。按新站分组决定目标，缺少对应 id 则只打开课程。
-    val (activityId, activityType, titleKey) = when (group) {
-        LmsNotificationGroups.HOMEWORK -> Triple(positiveId("homework_id"), LmsActivityType.HOMEWORK, "homework_title")
-        LmsNotificationGroups.EXAM -> Triple(positiveId("exam_id")?.let(::lmsExamActivityId), LmsActivityType.EXAM, "exam_title")
-        LmsNotificationGroups.BULLETIN -> Triple(null, LmsActivityType.UNKNOWN, "bulletin_title")
-        else -> Triple(positiveId("activity_id"), LmsActivityType.fromString(p?.get("activity_type").safeStringOrNull().orEmpty()), "activity_title")
-    }
+    val courseId = if (group == LmsNotificationGroups.BULLETIN && courseName.isBlank()) 0 else positiveId(p, "course_id") ?: 0
+    val (activityId, activityType, titleKey) = resolveNotificationTarget(group, p)
+    val bulletinId = if (group == LmsNotificationGroups.BULLETIN && (courseName.isBlank() || courseId > 0)) {
+        positiveId(p, "bulletin_id")
+    } else null
     return LmsNotification(
         id = o.get("id").safeStringOrNull().orEmpty(),
         type = type,
@@ -270,12 +266,33 @@ internal fun extractNotification(o: JsonObject): LmsNotification {
         courseName = courseName,
         activityId = activityId,
         activityType = activityType,
-        bulletinId = if (group == LmsNotificationGroups.BULLETIN && (courseName.isBlank() || courseId > 0)) positiveId("bulletin_id") else null,
+        bulletinId = bulletinId,
         title = (p?.get(titleKey).safeStringOrNull() ?: p?.get("activity_title").safeStringOrNull()).orEmpty(),
-        deadline = p?.get("submit_closed_time").safeStringOrNull() ?: p?.get("deadline").safeStringOrNull() ?: p?.get("end_time").safeStringOrNull(),
-        score = p?.get("score")?.takeUnless { it.isNull }?.let { it.safeStringOrNull() },
+        deadline = extractNotificationDeadline(p),
+        score = p?.get("score")?.takeUnless { it.isNull }?.safeStringOrNull(),
     )
 }
+
+private fun positiveId(payload: JsonObject?, key: String): Int? =
+    payload?.get(key)?.safeInt()?.takeIf { it > 0 }
+
+// payload 可能同时含多种 id，按新站分组决定目标，缺少对应 id 则只打开课程。
+private fun resolveNotificationTarget(group: LmsNotificationGroup, p: JsonObject?): Triple<Int?, LmsActivityType, String> =
+    when (group) {
+        LmsNotificationGroups.HOMEWORK -> Triple(positiveId(p, "homework_id"), LmsActivityType.HOMEWORK, "homework_title")
+        LmsNotificationGroups.EXAM -> Triple(positiveId(p, "exam_id")?.let(::lmsExamActivityId), LmsActivityType.EXAM, "exam_title")
+        LmsNotificationGroups.BULLETIN -> Triple(null, LmsActivityType.UNKNOWN, "bulletin_title")
+        else -> Triple(
+            positiveId(p, "activity_id"),
+            LmsActivityType.fromString(p?.get("activity_type").safeStringOrNull().orEmpty()),
+            "activity_title",
+        )
+    }
+
+private fun extractNotificationDeadline(p: JsonObject?): String? =
+    p?.get("submit_closed_time").safeStringOrNull()
+        ?: p?.get("deadline").safeStringOrNull()
+        ?: p?.get("end_time").safeStringOrNull()
 
 /** 讨论区一条主题的解析（公开给单测；`LmsApi.getForumTopics` 用它）。 */
 internal fun extractForumTopic(obj: JsonObject, categoryId: Int, baseUrl: String = LMS_SITE_URL): LmsForumTopic {

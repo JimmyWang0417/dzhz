@@ -3,7 +3,6 @@ package com.xjtu.toolbox.ui.glass.coui
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shader
-import com.kyant.backdrop.RuntimeShader
 import com.kyant.backdrop.asComposeShader
 
 /** 独立轮廓预设；Menu 保留既有菜单分布，Dialog/Button 对应原厂 ShadowEdge Drawable。 */
@@ -16,11 +15,13 @@ enum class CouiContourStyle { Menu, Dialog, Button }
  */
 class CouiContour(private val floating: Boolean = false, private val style: CouiContourStyle = CouiContourStyle.Menu) {
     init { require(!floating || style == CouiContourStyle.Menu) { "浮动轮廓不可同时使用 Drawable 预设" } }
-    private val shader = RuntimeShader(if (floating) couiFloatingContourShader() else CouiContourShader)
+    // 每次取用前重设全部 uniform，全进程共用一份程序（见 CouiShaderCache）
+    private val shader = CouiShaderCache.get(if (floating) couiFloatingContourShader() else CouiContourShader)
 
+    // 尺寸没变时不重算这两组参数；程序是共用的，uniform 仍然每次都设
     private var nativeParameters: NativeParameters? = null
-    private var lastSurface = Color.Unspecified
-    private var lastEffectAlpha = Float.NaN
+    private var nativeEdge = FloatArray(0)
+    private var nativeGlow = FloatArray(0)
 
     fun shader(
         size: Size,
@@ -38,14 +39,8 @@ class CouiContour(private val floating: Boolean = false, private val style: Coui
         require(innerGlowAlpha.isFinite() && innerGlowAlpha in 0f..1f) { "内晕透明度必须为 0 到 1 的有限值" }
         require(lineAlpha.isFinite() && lineAlpha in 0f..1f) { "描边透明度必须为 0 到 1 的有限值" }
         require(effectAlpha.isFinite() && effectAlpha in 0f..1f) { "光效透明度必须为 0 到 1 的有限值" }
-        if (lastSurface != surfaceColor) {
-            shader.setFloatUniform("uSurfaceColor", surfaceColor.red, surfaceColor.green, surfaceColor.blue, surfaceColor.alpha)
-            lastSurface = surfaceColor
-        }
-        if (lastEffectAlpha != effectAlpha) {
-            shader.setFloatUniform("uEffectAlpha", effectAlpha)
-            lastEffectAlpha = effectAlpha
-        }
+        shader.setFloatUniform("uSurfaceColor", surfaceColor.red, surfaceColor.green, surfaceColor.blue, surfaceColor.alpha)
+        shader.setFloatUniform("uEffectAlpha", effectAlpha)
         if (floating) {
             val halfWidth = size.width.coerceAtLeast(1f) * 0.5f
             val halfHeight = size.height.coerceAtLeast(1f) * 0.5f
@@ -73,24 +68,22 @@ class CouiContour(private val floating: Boolean = false, private val style: Coui
             } else {
                 val width = size.width.coerceAtLeast(1f)
                 val height = size.height.coerceAtLeast(1f)
-                val previous = nativeParameters
-                if (previous == null || previous.size != size || previous.density != density ||
-                    previous.radius != radiusPx || previous.weight != cornerWeight || previous.inner != innerGlowAlpha ||
-                    previous.line != lineAlpha || previous.width != lineWidthPx) {
-                    nativeParameters = NativeParameters(size, density, radiusPx, cornerWeight, innerGlowAlpha, lineAlpha, lineWidthPx)
-                    shader.setFloatUniform("u_commonArray", floatArrayOf(width / 2f, height / 2f, 0f, 0f,
-                        width / 2f, height / 2f, radiusPx.coerceAtMost(size.minDimension / 2f), cornerWeight))
-                    shader.setFloatUniform("u_edgeArray", shadowEdgeArray(width, height, density, lineWidthPx,
-                        lineAlpha, style == CouiContourStyle.Button))
-                    shader.setFloatUniform("u_shadowArray", shadowGlowArray(width, height, density, innerGlowAlpha))
+                val parameters = NativeParameters(size, density, innerGlowAlpha, lineAlpha, lineWidthPx)
+                if (nativeParameters != parameters) {
+                    nativeParameters = parameters
+                    nativeEdge = shadowEdgeArray(width, height, density, lineWidthPx, lineAlpha, style == CouiContourStyle.Button)
+                    nativeGlow = shadowGlowArray(width, height, density, innerGlowAlpha)
                 }
+                shader.setFloatUniform("u_commonArray", floatArrayOf(width / 2f, height / 2f, 0f, 0f,
+                    width / 2f, height / 2f, radiusPx.coerceAtMost(size.minDimension / 2f), cornerWeight))
+                shader.setFloatUniform("u_edgeArray", nativeEdge)
+                shader.setFloatUniform("u_shadowArray", nativeGlow)
             }
         }
         return shader.asComposeShader()
     }
 
-    private data class NativeParameters(val size: Size, val density: Float, val radius: Float,
-        val weight: Float, val inner: Float, val line: Float, val width: Float)
+    private data class NativeParameters(val size: Size, val density: Float, val inner: Float, val line: Float, val width: Float)
 }
 
 private const val CouiContourShader = CouiMaterialShaderFunctions + CouiContourShaderFunctions + """
@@ -111,20 +104,16 @@ private const val CouiContourShader = CouiMaterialShaderFunctions + CouiContourS
         if (uNativeShadowEdge > 0.5) {
             float coverage = shadowEdgeCoverage(rectData, d);
             if (coverage < EFFECT_PARAM_THRESHOLD) return half4(0.0);
-            half4 color = half4(blendMenuInnerGlow(rectData, surface, d, fragCoord));
+            half4 color = half4(blendMenuInnerGlow(rectData, surface, d, fragCoord, 0.0));
             if (dot(rectData.pos, rectData.pos) >= EPS) {
-                color = blendEdge(rectData, color, half4(1.0), d, 1.0);
+                color = blendEdge(rectData, color, half4(1.0), d, 0.0);
             }
             return mix(surface, color, uEffectAlpha) * coverage;
         }
-        half4 color = half4(blendMenuInnerGlow(rectData, surface, d, fragCoord));
+        half4 color = half4(blendMenuInnerGlow(rectData, surface, d, fragCoord, 0.0));
         // 小尺寸窗口中心可能进入描边带, 此处没有周长方向, 避免原公式 normalize(0)。
         if (dot(rectData.pos, rectData.pos) >= EPS) {
-            // 直边保留菜单原有描边分布, 仅在最外侧圆角段淡出, 不从中心重复衰减。
-            // 零圆角也保留一个像素的淡出带, 避免 smoothstep 的两端重合。
-            float fadeStart = max(rectData.halfSize.x - max(rectData.coner, 1.0), rectData.halfSize.x * 0.5);
-            float lineFade = smoothstep(rectData.halfSize.x, fadeStart, abs(rectData.pos.x));
-            color = blendEdge(rectData, color, surface, d, lineFade);
+            color = blendEdge(rectData, color, surface, d, max(rectData.coner, 1.0));
         }
         // 将提亮量装入白光 SrcOver 覆盖率, 避免亮后景暗边或白色半透明表面的描边被限幅吃掉。
         float3 light = max(color.rgb - surface.rgb, float3(0.0)) / max(float3(1.0) - surface.rgb, float3(EPS));

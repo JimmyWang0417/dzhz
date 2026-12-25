@@ -16,6 +16,7 @@ import com.xjtu.toolbox.profile.*
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.ss.SsActivityEndpoint
 import com.xjtu.toolbox.ss.SsActivityRequest
+import com.xjtu.toolbox.ss.KtorSsProfileSite
 import com.xjtu.toolbox.ss.SsProfileApi
 import com.xjtu.toolbox.inbox.SchoolInboxEndpoint
 import com.xjtu.toolbox.lms.LmsLogin
@@ -312,7 +313,7 @@ class CampusSessionTest {
                 else -> error("Unexpected fixture request")
             }
         }) { session ->
-            val source = AppIclassfaceSource(IclassfaceSite { session.checkinRecords(it, false) })
+            val source = AppIclassfaceSource(object : IclassfaceSite({ session.checkinRecords(it, false) }) {})
             val expected = CheckinRecord("Fixture & Test", "S01", "08:05", "Room 3", "Card")
             assertEquals(listOf(expected), source.fetchRecords(day))
             assertTrue(source.fetchRecords(day).isEmpty())
@@ -1253,7 +1254,7 @@ class CampusSessionTest {
             }
         })
         try {
-            val loaded = SsProfileApi(SsProfileSite(client)).load(SsProfileApi.Part.entries)
+            val loaded = SsProfileApi(KtorSsProfileSite(client)).load(SsProfileApi.Part.entries)
             assertEquals("synthetic", loaded.values.single().single().single().value)
         } finally { client.close() }
     }
@@ -1454,7 +1455,7 @@ class CampusSessionTest {
                 else -> error("unexpected target")
             }
         }) { session ->
-            val source = QmsJudgeSource(QmsSite { session.qms(it, interactive = true) })
+            val source = QmsJudgeSource(object : QmsSite({ session.qms(it, interactive = true) }) {})
             assertTrue(source.load().first.isEmpty())
             assertEquals(2, logins)
             assertFailsWith<AuthExpiredException> { source.load() }
@@ -1557,7 +1558,7 @@ class CampusSessionTest {
                 else -> error("unexpected target")
             }
         }) { session ->
-            val source = QmsJudgeSource(QmsSite { session.qms(it, interactive = true) })
+            val source = QmsJudgeSource(object : QmsSite({ session.qms(it, interactive = true) }) {})
             assertFailsWith<AuthExpiredException> { source.judge(item) }
             assertEquals(1, submits)
             assertFailsWith<AuthExpiredException> { source.undo(item) }

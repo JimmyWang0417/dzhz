@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.account
 
 import com.xjtu.toolbox.auth.casHeader
+import com.xjtu.toolbox.auth.venueRequest
+
 import com.xjtu.toolbox.venue.AppVenueSourceCore
 import com.xjtu.toolbox.venue.VenueApiCore
 import com.xjtu.toolbox.venue.VenueResponse
@@ -15,7 +17,7 @@ internal fun KtorAccounts.venues(epoch: Long, decode: (ByteArray) -> String): Ve
                 VenueResponse(response.code, decode(response.content), response.casHeader(HttpHeaders.ContentType).orEmpty())
             }
         },
-        // A write never retries in a new session. The account generation is checked by withAccount.
+        // 写操作绝不在新会话中重试；账号代次由 withAccount 统一校验。
         loginEpoch = { AccountContext.switchEpoch },
         decodeGbk = decode,
     ))

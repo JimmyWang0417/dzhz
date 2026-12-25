@@ -5,6 +5,7 @@ import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.account.KtorScores
 import com.xjtu.toolbox.attendance.attendance
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.auth.helloProfile
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
 import com.xjtu.toolbox.hello.MajorHistoryStore
 import com.xjtu.toolbox.home.HomeStat
@@ -192,9 +193,11 @@ private const val YEAR_REPORTS = "year_reports"
 private fun reportStore(prefix: String, account: String?) = keyValueStore(prefix + AccountContext.suffixFor(account))
 
 internal fun clearReportArchives(account: String) {
-    reportStore(TERM_REPORTS, account).clear()
-    reportStore(YEAR_REPORTS, account).clear()
-    MajorHistoryStore.clear(account)
+    val cleanup = com.xjtu.toolbox.account.AccountCleanup()
+    cleanup.step { reportStore(TERM_REPORTS, account).erasePartition() }
+    cleanup.step { reportStore(YEAR_REPORTS, account).erasePartition() }
+    cleanup.step { MajorHistoryStore.clear(account) }
+    cleanup.finish()
 }
 
 private class PhoneReportDocuments(

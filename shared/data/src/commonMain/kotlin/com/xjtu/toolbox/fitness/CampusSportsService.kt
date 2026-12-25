@@ -9,7 +9,7 @@ import com.xjtu.toolbox.html.dom.HtmlDom
 import com.xjtu.toolbox.html.dom.HtmlElement
 import com.xjtu.toolbox.html.dom.HtmlText
 
-/** Endpoints/fields are taken from the school's h5xajt bundles and fitness/homepage pages. */
+/** 接口地址与字段取自学校 h5xajt 前端包及 fitness/homepage 页面。 */
 internal class CampusSportsService(private val transport: CampusSportsTransport) : CampusSportsSource {
 
     private val writes = Mutex()
@@ -100,7 +100,7 @@ internal class CampusSportsService(private val transport: CampusSportsTransport)
     }
 
     override suspend fun runTerms(records: Boolean): List<SportsTerm> {
-        // The XJTU score and A/B record pages share the legacy term IDs.
+        // 交大成绩页与 A/B 记录页共用旧版学期 ID。
         val data = transport.read(FitnessEndpoint.TERMS)
         return data.sportsList().mapIndexed { index, term ->
             SportsTerm(term.sportsText("id"), term.sportsText("name"), index == 0)
@@ -118,7 +118,7 @@ internal class CampusSportsService(private val transport: CampusSportsTransport)
 
     override suspend fun runRecords(termId: String, page: Int): SportsRunRecords {
         require(termId.isNotBlank() && page > 0)
-        // scoretab_xajt.html returns complete month/day groups, with no page parameter.
+        // scoretab_xajt.html 一次返回完整月/日分组，不接受分页参数。
         if (page > 1) return SportsRunRecords(emptyList(), emptyList(), page, false)
         val rows = SportsRunKind.entries.flatMap { kind ->
             val result = transport.read(FitnessEndpoint.TERM_DETAILS, "term_id" to termId,

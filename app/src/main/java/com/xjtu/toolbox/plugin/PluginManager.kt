@@ -48,9 +48,12 @@ internal class PendingPluginInstall(
     val tempPackage: File,
     val inspected: InspectedPackage,
     val sizeBytes: Long,
-    override val previousRecord: PluginRecord?,
-) : PluginInstallReview {
-    override val manifest: PluginManifest get() = inspected.runtime
+    val oldVersionName: String?,
+    val isUpdate: Boolean,
+    val startsEnabled: Boolean,
+    val previousRecord: PluginRecord?,
+) {
+    val manifest: PluginManifest get() = inspected.runtime
 }
 
 /** 打开插件页需要的那几样。 */
@@ -143,14 +146,25 @@ internal class PluginManager private constructor(private val appContext: Context
     /** 校验已经在缓存里的插件包（文件选择器复制来的，或市场下载的）；失败会删掉 [temp]。 */
     suspend fun inspectFile(temp: File): PendingPluginInstall = withContext(Dispatchers.IO) {
         try {
-            require(temp.length() in 1..MAX_PLUGIN_DOWNLOAD_BYTES) {
+            require(temp.length() in 1..(MAX_PACKAGE_BYTES + 8L * 1024 * 1024)) {
                 "插件包为空，或者大得离谱"
             }
 
             val inspected = PluginPackages.inspect(temp)
             val manifest = inspected.runtime
+            require(manifest.minAppVersionCode <= BuildConfig.VERSION_CODE) {
+                "这个插件要求 App 版本 ${manifest.minAppVersionCode}+，当前 ${BuildConfig.VERSION_CODE}"
+            }
+
             val existing = currentRecords().firstOrNull { it.id == manifest.id }
-            manifest.requireInstallable(BuildConfig.VERSION_CODE, inspected.signerSha256, existing)
+            if (existing != null) {
+                require(existing.signerSha256.isNotBlank() && existing.signerSha256 == inspected.signerSha256) {
+                    "更新必须使用与已安装版本相同的签名密钥"
+                }
+                require(manifest.versionCode > existing.versionCode) {
+                    "新版本 versionCode 必须大于已装的 ${existing.versionCode}"
+                }
+            }
 
             // dex 插件才需要检查入口类；web 插件不加载代码
             if (manifest.type == "dex") {
@@ -169,6 +183,9 @@ internal class PluginManager private constructor(private val appContext: Context
                 tempPackage = temp,
                 inspected = inspected,
                 sizeBytes = temp.length(),
+                oldVersionName = existing?.versionName,
+                isUpdate = existing != null,
+                startsEnabled = pluginShouldStartEnabled(manifest, existing),
                 previousRecord = existing,
             )
         } catch (t: Throwable) {
@@ -185,11 +202,9 @@ internal class PluginManager private constructor(private val appContext: Context
         val manifest = pending.manifest
         val existingRecords = currentRecords()
         // The install dialog's consent applies only to the version and permissions it inspected.
-        try {
-            pending.requireCurrent(existingRecords)
-        } catch (failure: IllegalStateException) {
+        if (existingRecords.firstOrNull { it.id == manifest.id } != pending.previousRecord) {
             cancel(pending)
-            throw failure
+            error("插件状态已变化，请重新选择安装包并确认。")
         }
         val pluginDir = File(PluginRegistry.root(appContext), manifest.id).apply { mkdirs() }
         val target = File(pluginDir, manifest.versionCode.toString())
@@ -207,7 +222,18 @@ internal class PluginManager private constructor(private val appContext: Context
             runCatching { pending.tempPackage.delete() }
         }
 
-        val record = pending.installRecord(pending.inspected.signerSha256, System.currentTimeMillis())
+        val record = PluginRecord(
+            id = manifest.id,
+            versionCode = manifest.versionCode,
+            versionName = manifest.version,
+            root = "${manifest.id}/${manifest.versionCode}",
+            apk = manifest.dexApk,
+            signerSha256 = pending.inspected.signerSha256,
+            enabled = pending.startsEnabled,
+            toolsEnabled = false,
+            installedAt = System.currentTimeMillis(),
+            manifest = manifest,
+        )
         val next = existingRecords.filterNot { it.id == record.id } + record
         PluginRegistry.write(appContext, next)
         publishRecords(existingRecords, next, record.id)
@@ -502,4 +528,13 @@ internal class PluginManager private constructor(private val appContext: Context
             instance ?: PluginManager(context.applicationContext).also { instance = it }
         }
     }
+}
+
+/** New UI extensions opt in; updates inherit only the same target, and type changes opt out. */
+internal fun pluginShouldStartEnabled(manifest: PluginManifest, previous: PluginRecord?): Boolean = when {
+    manifest.isWebUi -> previous?.manifest?.isWebUi == true &&
+        previous.manifest.webUiTarget == manifest.webUiTarget && previous.enabled
+    previous?.manifest?.isWebUi == true -> false
+    // 更新沿用原来的开关：停用过的不因为更新又开起来
+    else -> previous?.enabled ?: true
 }

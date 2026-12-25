@@ -197,6 +197,19 @@ export function isPrivacyWindowActive(context: common.UIAbilityContext): boolean
   }
 }
 
+export function isSafeExternalUrl(url: string): boolean {
+  if (typeof url !== 'string' || url.length === 0 || url.length > 8192) return false
+  if (/[\s\\\x00-\x1f\x7f]/.test(url)) return false
+  const match = /^https?:\/\/([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*)(?::([1-9][0-9]{0,4}))?(?:[/?#].*)?$/i.exec(url)
+  if (!match) return false
+  const port = match[2]
+  if (port !== undefined && port.length > 0) {
+    const num = Number(port)
+    if (!Number.isSafeInteger(num) || num < 1 || num > 65535) return false
+  }
+  return true
+}
+
 export async function deviceOperation(context: common.UIAbilityContext, op: string, value: string): Promise<string> {
   if (op === 'deviceHaptic') {
     await haptic(value)
@@ -212,9 +225,24 @@ export async function deviceOperation(context: common.UIAbilityContext, op: stri
       return 'unavailable'
     }
   }
+  if (op === 'deviceExternalBrowser') {
+    if (!isSafeExternalUrl(value)) return 'invalid'
+    try {
+      // Explicit browsable viewData Want targets system browsers instead of looping back into App Linking.
+      await context.startAbility({
+        action: 'ohos.want.action.viewData',
+        entities: ['entity.system.browsable'],
+        uri: value,
+      })
+      return 'ok'
+    } catch (_) {
+      return 'unavailable'
+    }
+  }
   // The bridge can dispatch the next command before a window promise resolves.
   // Serialize updates so a delayed release never wins over the next acquisition.
   windowQueue = windowQueue.then((): Promise<string> => updateWindow(context, op, value))
     .catch((): string => 'unavailable')
   return windowQueue
 }
+

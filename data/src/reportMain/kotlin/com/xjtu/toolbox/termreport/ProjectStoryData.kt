@@ -87,7 +87,14 @@ internal fun parseProjectStory(text: String?): ProjectStory? {
     }
 }
 
-/** 线上、上次缓存与源码快照中选择最新的有效数据。 */
+private val bundledSnapshot: ProjectStory? by lazy {
+    parseProjectStory(runCatching { reportAsset("project-story-snapshot.json") }.getOrNull())
+}
+
+/** 随包带的「关于岱宗盒子」快照；不是 internal：App 里的演示报告（TermReportDemo）跨模块读它。 */
+fun bundledProjectStory(): ProjectStory? = bundledSnapshot
+
+/** 线上、上次缓存与随包快照中选择最新的有效数据。 */
 internal suspend fun resolveProjectStory(
     store: KeyValueStore,
     refresh: Boolean,
@@ -102,7 +109,7 @@ internal suspend fun resolveProjectStory(
     } else null
     val current = parseProjectStory(online)
     val cached = parseProjectStory(store.getString("json"))
-    val bundled = parseProjectStory(PROJECT_STORY_SNAPSHOT)
+    val bundled = bundledProjectStory()
     val latest = listOfNotNull(current, cached, bundled).maxByOrNull { LocalDate.parse(it.date) }
     if (current != null && latest === current) store.putString("json", online)
     return latest

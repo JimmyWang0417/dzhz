@@ -27,6 +27,7 @@ import com.xjtu.toolbox.schedule.HolidayApi
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleDiff
 import com.xjtu.toolbox.schedule.attendanceMarksOf
+import com.xjtu.toolbox.schedule.scheduleDiffStore
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.CampusZoneId
 import com.xjtu.toolbox.util.RequestCodes
@@ -120,18 +121,8 @@ object SmartWidgetUpdater {
                 balance = "¥%.2f".format(demo.student.cardInfo.balance), exam = ExamCountdown.next(demo.currentSchedule().exams))
         }
         // 后台自查问到的那条刷卡 + 上次问的时刻：卡片据此说「已刷卡 · 待结算」「08:05 查过」
-        val foreground = runCatching {
-            val active = com.xjtu.toolbox.account.AccountStore().activeAccount()
-            if (active == null || active.accountId != com.xjtu.toolbox.account.AccountContext.activeAccountId) null
-            else com.xjtu.toolbox.attendance.AttendanceRecordStore.swipeForWidget(
-                com.xjtu.toolbox.attendance.AttendanceOwner(active.accountId, active.accountType == com.xjtu.toolbox.auth.AccountType.POSTGRADUATE),
-                nowMs,
-            )
-        }.getOrNull()
-        val backgroundAt = runCatching { AttendanceWidgetSync.lastCheckAt(context) }.getOrDefault(0L)
-        val swipe = if (foreground != null && foreground.startedAt > backgroundAt) foreground.swipe()
-            else runCatching { AttendanceWidgetSync.todaySwipe(context, today) }.getOrNull()
-        val lastCheck = maxOf(backgroundAt, foreground?.checkedAt ?: 0L)
+        val swipe = runCatching { AttendanceWidgetSync.todaySwipe(context, today) }.getOrNull()
+        val lastCheck = runCatching { AttendanceWidgetSync.lastCheckAt(context) }.getOrDefault(0L)
 
         val cardPrefs = runCatching { CampusCardCache.cardPrefs(context) }.getOrNull()
         val balanceRaw = cardPrefs?.getFloat("card_balance_cache", -1f) ?: -1f
@@ -158,7 +149,8 @@ object SmartWidgetUpdater {
             holiday = holiday,
             nextClass = schedule?.next,
             scheduleSynced = schedule?.synced == true,
-            scheduleDiff = runCatching { ScheduleDiff.pendingForWidget(com.xjtu.toolbox.account.AccountContext.activeAccountId) }.getOrNull(),
+            scheduleDiff = runCatching { ScheduleDiff.pending(scheduleDiffStore()) }.getOrNull(),
+            studySeat = runCatching { com.xjtu.toolbox.emptyroom.StudySeatStore.current() }.getOrNull(),
         ).withCachedStatus(
             checkedAt = lastCheck,
             card = BalanceCard(balanceRaw, spend, cacheTime = balanceAt),
@@ -193,9 +185,7 @@ object SmartWidgetUpdater {
             com.xjtu.toolbox.account.AccountContext.activeAccountType ==
                 com.xjtu.toolbox.auth.AccountType.POSTGRADUATE,
         )
-        val shard = if (account == null) AttendanceRecordStore.load(postgraduate, termCode, null)
-            else AttendanceRecordStore.loadForWidget(postgraduate, termCode, account)
-        if (shard == null) return null
+        val shard = AttendanceRecordStore.load(postgraduate, termCode, account) ?: return null
         return attendanceMarksOf(shard.records)
     }
 
@@ -338,14 +328,14 @@ object SmartWidgetUpdater {
      * 块里的一个键按下去做什么。
      *
      * 两种：**动作键**发广播给现成的后台 Worker（不打开 App）、**导航键**带路由启动 App。
+     * 「取消预约」误触代价大，先弹确认框（[SeatCancelActivity]），确认了才发广播。
      * 请求码按「实例 + 位置」分开 —— `PendingIntent` 判等不看 extras，共用请求码会让后画的
      * 把先画的意图覆盖掉。
      */
-    private fun keyIntent(context: Context, widgetId: Int, slot: Int, key: SmartKey): PendingIntent = when (key) {
-        is SeatKey -> PendingIntent.getBroadcast(
-            context, requestCode(widgetId, slot),
+    internal fun keyIntent(context: Context, widgetId: Int, slot: Int, key: SmartKey): PendingIntent = when (key) {
+        is SeatKey -> {
             // 和通知栏上的签到按钮（ReminderNotifier.librarySignAction）带同样几样：接收端缺账号或模式就直接不办
-            Intent(context, LibraryActionReceiver::class.java)
+            val action = Intent(context, LibraryActionReceiver::class.java)
                 .setAction(LibraryActionReceiver.INTENT_ACTION)
                 .putExtra(LibraryReminderWorker.KEY_ACTION, key.action)
                 .putExtra(
@@ -354,9 +344,15 @@ object SmartWidgetUpdater {
                         ?: runCatching { com.xjtu.toolbox.account.AccountStore().activeAccountId() }.getOrNull(),
                 )
                 .putExtra(LibraryActionReceiver.KEY_MODE, com.xjtu.toolbox.dev.DemoOptions.modeToken)
-                .putExtra(LibraryActionReceiver.KEY_DEMO, com.xjtu.toolbox.dev.DemoOptions.isActive()),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+                .putExtra(LibraryActionReceiver.KEY_DEMO, com.xjtu.toolbox.dev.DemoOptions.isActive())
+            val code = requestCode(widgetId, slot)
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            if (key.kind == SmartKeyKind.CANCEL) {
+                PendingIntent.getActivity(context, code, SeatCancelActivity.intent(context, action), flags)
+            } else {
+                PendingIntent.getBroadcast(context, code, action, flags)
+            }
+        }
         is NavKey -> contentIntent(context, widgetId, key.route, slot)
     }
 

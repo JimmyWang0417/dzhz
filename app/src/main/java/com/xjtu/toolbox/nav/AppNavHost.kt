@@ -512,6 +512,24 @@ private class PageEnv(
                 },
                 vpn = WebVpnUtil, openVpn = onOpenWithWebVpn,
                 demoOpenUrl = if (demo != null) ({ url -> openPublicUrl(context, url) }) else null,
+                requestSeatReminder = if (demo != null || destination != MobileCampusPage.EMPTY_ROOM) null else run {
+                    var onPermission by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+                    val permission = androidx.activity.compose.rememberLauncherForActivityResult(
+                        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+                    ) {
+                        onPermission?.invoke(com.xjtu.toolbox.notification.NoticeNotifier.canPost(context))
+                        onPermission = null
+                    }
+                    remember(permission, context) {
+                        com.xjtu.toolbox.emptyroom.SeatReminderRequest { onResult ->
+                            if (com.xjtu.toolbox.notification.NoticeNotifier.canPost(context)) onResult(true)
+                            else {
+                                onPermission = onResult
+                                permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        }
+                    }
+                },
             )
         },
         downloads = { route ->
@@ -788,6 +806,7 @@ private class PageEnv(
                 openDeveloperPage = com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage,
                 onDeveloperPageOpened = { com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false },
                 store = remember { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) },
+                dataPrivacySection = { com.xjtu.toolbox.settings.AppDataPrivacySection(allowCredentials = false) },
             ) {
                 rememberAppSettingsHost(
                     credentialStore = credentialStore,

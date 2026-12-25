@@ -73,8 +73,13 @@ internal class ReplayRdb(partition: String, lifetime: Job? = null, collection: B
 internal fun collectionStore(name: String, path: String, retainCorrupt: Boolean):
     com.xjtu.toolbox.platform.KeyValueStore {
     val format = com.xjtu.toolbox.platform.CollectionRows.layout(name)
-        ?: return com.xjtu.toolbox.platform.FileStore(path, retainCorrupt)
-    val legacy = com.xjtu.toolbox.platform.FileStore(path, retainCorrupt)
+        ?: return com.xjtu.toolbox.platform.FileStore(path, retainCorrupt, storeName = name)
+    val legacy = com.xjtu.toolbox.platform.FileStore(path, retainCorrupt, storeName = name, notifyObserver = false)
     val partition = com.xjtu.toolbox.auth.casSha256(name.encodeToByteArray()).toHexString()
-    return RowDocuments(ReplayRdb(partition, collection = true), legacy, format)
+    val onWrite: (() -> Unit)? = if (com.xjtu.toolbox.platform.isWrittenAtExcludedStore(name)) {
+        null
+    } else {
+        { com.xjtu.toolbox.platform.notifyKeyValueStoreWrite(name) }
+    }
+    return RowDocuments(ReplayRdb(partition, collection = true), legacy, format).withWriteObserver(onWrite)
 }

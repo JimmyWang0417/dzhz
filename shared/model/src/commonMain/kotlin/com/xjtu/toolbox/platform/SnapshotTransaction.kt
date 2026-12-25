@@ -4,6 +4,8 @@ package com.xjtu.toolbox.platform
 interface RowSnapshotStore : ProcessSnapshotStore {
     fun <T> withRowCommit(commit: () -> Unit, block: () -> T): T
     fun hasPendingChange(key: String): Boolean
+    /** Atomically reads and clears whether a deferred write should notify observers outside locks. */
+    fun consumePendingWrite(): Boolean = false
 }
 
 /** The caller serializes local access. A nested edit joins the outer snapshot. */
@@ -24,6 +26,8 @@ class SnapshotTransaction(
             if (active) loadLocked()
             return cached ?: initial().also { cached = it }
         }
+
+    fun peekData(): Map<String, String>? = cached
 
     private fun loadLocked() {
         if (original != null) return

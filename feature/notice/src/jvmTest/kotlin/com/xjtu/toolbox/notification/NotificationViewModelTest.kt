@@ -145,4 +145,28 @@ class NotificationViewModelTest {
             return MergedNotificationPage(searchItems, emptySet(), false)
         }
     }
+
+    @Test fun failedNextPageCanBeRetried() = runTest(dispatcher) {
+        var offline = false
+        val source = object : NoticeSource {
+            override suspend fun page(source: NotificationSource, page: Int): NotificationPage = error("用不到")
+            override suspend fun merged(sources: List<NotificationSource>, page: Int) =
+                if (offline) MergedNotificationPage(emptyList(), sources.toSet(), false)
+                else MergedNotificationPage(listOf(Notification("第 $page 页", "https://example.invalid/$page", sources.first())), emptySet(), true)
+            override suspend fun search(sources: List<NotificationSource>, keyword: String) = MergedNotificationPage(emptyList(), emptySet(), false)
+        }
+        val vm = NotificationViewModel(source, preferences).also { store.put("notices", it) }
+        runCurrent()
+        offline = true
+        vm.loadMore()
+        runCurrent()
+        assertEquals(true, vm.loadMoreFailed)
+        assertEquals(true, vm.hasMorePages)
+        assertEquals(1, vm.notifications.size)
+
+        offline = false
+        vm.retryLoadMore()
+        runCurrent()
+        assertEquals(listOf("第 1 页", "第 2 页"), vm.notifications.map { it.title })
+    }
 }

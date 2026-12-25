@@ -11,8 +11,14 @@ class RowDocuments(
     private val legacy: KeyValueStore,
     private val format: (String) -> Format?,
 ) : ProcessSnapshotStore, CollectionRows.Store, KeyValueStore by legacy {
+    @kotlin.concurrent.Volatile
+    private var onWrite: (() -> Unit)? = null
+
+    fun withWriteObserver(observer: (() -> Unit)?): RowDocuments = apply { onWrite = observer }
+
     private var inside = false
     private var initialized = false
+    private var txMutated = false
     private var transactionFailure: Throwable? = null
     // API 17 cursors use a separate reader. Remember only successful writes for the
     // duration of the outer transaction, including deletions (path mapped to null).
@@ -23,6 +29,16 @@ class RowDocuments(
         var cleared = false
     }
     private var changes: Changes? = null
+
+    private fun consumeLegacyPending(): Boolean =
+        (legacy as? RowSnapshotStore)?.consumePendingWrite() == true
+
+    private fun notifyAfterLegacyWrite() {
+        val shouldNotify = synchronizedBlock(db) {
+            if (inside) false else consumeLegacyPending()
+        }
+        if (shouldNotify) onWrite?.invoke()
+    }
 
     private fun createSchema() {
         db.execute("CREATE TABLE IF NOT EXISTS documents(k TEXT PRIMARY KEY, stamp TEXT NOT NULL)")
@@ -40,43 +56,58 @@ class RowDocuments(
         }
     }
 
-    private fun <T> transaction(mixed: Boolean = false, block: () -> T): T = synchronizedBlock(db) {
-        if (inside) {
+    private fun <T> transaction(
+        mixed: Boolean = false,
+        notify: Boolean = true,
+        block: () -> T,
+    ): T {
+        var shouldNotify = false
+        val result = synchronizedBlock(db) {
+            if (inside) {
+                try {
+                    return@synchronizedBlock block()
+                } catch (failure: Throwable) {
+                    if (transactionFailure == null) transactionFailure = failure
+                    throw failure
+                }
+            }
+            val separateReader = !db.readsOwnWrites
+            // Publish only empty schema before the first separate read. All data and
+            // migration markers still commit or roll back together under the writer lock.
+            if (!initialized && separateReader) createSchema()
+            db.begin()
+            var committed = false
+            inside = true
+            txMutated = false
             try {
-                return@synchronizedBlock block()
-            } catch (failure: Throwable) {
-                if (transactionFailure == null) transactionFailure = failure
-                throw failure
+                if (separateReader) changes = Changes()
+                if (!initialized && !separateReader) createSchema()
+                fun commit() {
+                    transactionFailure?.let { throw it }
+                    db.commit()
+                    committed = true
+                    initialized = true
+                }
+                if (mixed && legacy is RowSnapshotStore) legacy.withRowCommit(::commit, block)
+                else block().also { commit() }
+            } catch (e: Throwable) {
+                if (!committed) {
+                    try { db.rollback() } catch (failure: Throwable) { e.addSuppressed(failure) }
+                }
+                throw e
+            } finally {
+                val legacyMutated = consumeLegacyPending()
+                if (notify && committed && (txMutated || legacyMutated)) {
+                    shouldNotify = true
+                }
+                txMutated = false
+                changes = null
+                inside = false
+                transactionFailure = null
             }
         }
-        val separateReader = !db.readsOwnWrites
-        // Publish only empty schema before the first separate read. All data and
-        // migration markers still commit or roll back together under the writer lock.
-        if (!initialized && separateReader) createSchema()
-        db.begin()
-        var committed = false
-        inside = true
-        try {
-            if (separateReader) changes = Changes()
-            if (!initialized && !separateReader) createSchema()
-            fun commit() {
-                transactionFailure?.let { throw it }
-                db.commit()
-                committed = true
-                initialized = true
-            }
-            if (mixed && legacy is RowSnapshotStore) legacy.withRowCommit(::commit, block)
-            else block().also { commit() }
-        } catch (e: Throwable) {
-            if (!committed) {
-                try { db.rollback() } catch (failure: Throwable) { e.addSuppressed(failure) }
-            }
-            throw e
-        } finally {
-            changes = null
-            inside = false
-            transactionFailure = null
-        }
+        if (shouldNotify) onWrite?.invoke()
+        return result
     }
 
     private fun rows(key: String): Map<String, String> {
@@ -134,9 +165,9 @@ class RowDocuments(
             else -> CollectionRows.split(if (type == Format.TIMED) value.substringAfter('\n') else value)
         }
         val old = rows(key)
-        for (p in old.keys - next.keys) setEntry(key, p, null)
-        for ((p, v) in next) if (old[p] != v) setEntry(key, p, v)
-        if (stamp(key) != prefix) setStamp(key, prefix)
+        for (p in old.keys - next.keys) { setEntry(key, p, null); txMutated = true }
+        for ((p, v) in next) if (old[p] != v) { setEntry(key, p, v); txMutated = true }
+        if (stamp(key) != prefix) { setStamp(key, prefix); txMutated = true }
     }
 
     private fun migrate(key: String, type: Format): String? {
@@ -167,7 +198,10 @@ class RowDocuments(
             return existing
         }
         if (safe == null) return null
+        val prevMutated = txMutated
         write(key, safe, type)
+        // Pure legacy-to-RDB format migration on read is not a logical data change.
+        txMutated = prevMutated
         // A separate reader sees the committed base plus the successful write plan.
         // Transaction-bound cursors read the actual inserted rows here.
         val marker = checkNotNull(stamp(key))
@@ -230,6 +264,7 @@ class RowDocuments(
                     entriesChanged = true
                     if (p.isEmpty()) rootChanged = true
                     setEntry(key, p, value)
+                    txMutated = true
                 },
                 readStamp = { check(active); stamp },
                 writeStamp = {
@@ -249,7 +284,7 @@ class RowDocuments(
                         type == Format.TIMED -> requireNotNull(stamp).toString()
                         else -> "+"
                     }
-                    if (next != marker) setStamp(key, next)
+                    if (next != marker) { setStamp(key, next); txMutated = true }
                 }
                 if (entriesChanged && isActivitySnapshot(key, type)) {
                     stamp(key)?.takeUnless { it == "-" }?.let { scrubStoredSnapshot(key, type, it) }
@@ -275,10 +310,35 @@ class RowDocuments(
         Format.TIMED -> marker + "\n" + CollectionRows.join(rows(key))
     }
     override fun putString(key: String, value: String?) {
-        val type = format(key) ?: return legacy.putStringDurably(key, value)
+        val type = format(key)
+        if (type == null) {
+            legacy.putStringDurably(key, value)
+            notifyAfterLegacyWrite()
+            return
+        }
         transaction { write(key, value?.let { cleanSnapshot(key, type, it) }, type) }
     }
     override fun putStringDurably(key: String, value: String?) = putString(key, value)
+    override fun putBoolean(key: String, value: Boolean) {
+        legacy.putBoolean(key, value)
+        notifyAfterLegacyWrite()
+    }
+    override fun putInt(key: String, value: Int) {
+        legacy.putInt(key, value)
+        notifyAfterLegacyWrite()
+    }
+    override fun putLong(key: String, value: Long) {
+        legacy.putLong(key, value)
+        notifyAfterLegacyWrite()
+    }
+    override fun putFloat(key: String, value: Float) {
+        legacy.putFloat(key, value)
+        notifyAfterLegacyWrite()
+    }
+    override fun putStringSet(key: String, value: Set<String>) {
+        legacy.putStringSet(key, value)
+        notifyAfterLegacyWrite()
+    }
     override fun keysForEviction(): Set<String> = withFreshSnapshot { keys() + legacy.keysForEviction() }
     override fun evictCachedValue(key: String) = withFreshSnapshot {
         format(key)?.let { write(key, null, it) }
@@ -302,23 +362,35 @@ class RowDocuments(
     }
     // Delegating to the old file alone would leave migrated rows behind, and
     // calling clear() would neither unlink legacy files nor survive a corrupt file.
-    override fun erasePartition() = synchronizedBlock(db) {
-        check(!inside) { "Cannot erase partition inside an active transaction" }
-        transaction {
-            db.execute("DELETE FROM entries")
-            db.execute("UPDATE documents SET stamp='-'")
-            db.execute("DELETE FROM activity_sanitization")
-            changes?.apply {
-                cleared = true
-                paths.clear()
-                sanitized.clear()
-                for (key in stamps.keys.toList()) stamps[key] = "-"
+    override fun erasePartition() {
+        var shouldNotify = false
+        synchronizedBlock(db) {
+            check(!inside) { "Cannot erase partition inside an active transaction" }
+            val hadRows = transaction(notify = false) {
+                val hasAny = db.query("SELECT 1 FROM entries LIMIT 1") { 1 }.isNotEmpty() ||
+                    db.query("SELECT 1 FROM documents WHERE stamp<>'-' LIMIT 1") { 1 }.isNotEmpty() ||
+                    db.query("SELECT 1 FROM activity_sanitization LIMIT 1") { 1 }.isNotEmpty()
+                db.execute("DELETE FROM entries")
+                db.execute("UPDATE documents SET stamp='-'")
+                db.execute("DELETE FROM activity_sanitization")
+                changes?.apply {
+                    cleared = true
+                    paths.clear()
+                    sanitized.clear()
+                    for (key in stamps.keys.toList()) stamps[key] = "-"
+                }
+                hasAny
             }
+            legacy.erasePartition()
+            shouldNotify = hadRows || consumeLegacyPending()
         }
-        legacy.erasePartition()
+        if (shouldNotify) onWrite?.invoke()
     }
 
     override fun clear() = withFreshSnapshot {
+        val hasRows = db.query("SELECT 1 FROM entries LIMIT 1") { 1 }.isNotEmpty() ||
+            db.query("SELECT 1 FROM documents WHERE stamp<>'-' LIMIT 1") { 1 }.isNotEmpty()
+        if (hasRows) txMutated = true
         db.execute("DELETE FROM entries")
         db.execute("UPDATE documents SET stamp='-'")
         changes?.apply {

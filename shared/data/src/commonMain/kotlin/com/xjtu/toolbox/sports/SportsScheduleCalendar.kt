@@ -11,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 
-/** Uses 日程's per-term first Monday, including cached historical terms. */
+/** 使用日程中各学期的首个周一（含已缓存的历史学期）。 */
 class SportsScheduleCalendar(
     private val cache: ScheduleCacheStore,
     private val source: suspend () -> JwxtScheduleSource,
@@ -37,7 +37,7 @@ class SportsScheduleCalendar(
     }
 }
 
-internal fun sportsScheduleTerm(name: String): String? {
+fun sportsScheduleTerm(name: String): String? {
     val years = Regex("""20\d{2}""").findAll(name).map { it.value }.toList()
     if (years.size != 2 || years[1].toInt() != years[0].toInt() + 1) return null
     val semester = when {

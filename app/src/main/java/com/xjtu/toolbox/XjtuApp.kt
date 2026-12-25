@@ -121,6 +121,11 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         com.xjtu.toolbox.inbox.SelfTodoHooks.onChanged = { account, before, after ->
             com.xjtu.toolbox.inbox.SelfTodoReminders.sync(this, account, before, after)
         }
+        // 空闲教室「我坐这儿」：规则和存储在 :shared:model，排闹钟、发通知在这边
+        com.xjtu.toolbox.emptyroom.StudySeatHooks.apply {
+            canRemind = { com.xjtu.toolbox.notification.ReminderNotifier.canPost(this@XjtuApp) }
+            onChanged = { com.xjtu.toolbox.notification.StudySeatReminders.requestSync(this@XjtuApp) }
+        }
         // 小游戏全服榜的服务端地址（构建期可覆盖，见 app/build.gradle.kts；空串 = 不出现排行榜）
         com.xjtu.toolbox.game.board.LeaderboardApi.install(BuildConfig.LEADERBOARD_BASE_URL)
         CampusProbe.init(this)
@@ -145,6 +150,8 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.refresh(this@XjtuApp)
             com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
             com.xjtu.toolbox.notification.LibraryCountdownNotifier.syncFromStore(this@XjtuApp)
+            com.xjtu.toolbox.notification.StudySeatReminders.sync(this@XjtuApp)
+            com.xjtu.toolbox.notification.SwipeReminders.sync(this@XjtuApp)
             com.xjtu.toolbox.notification.NoticeWatchScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.notification.ScheduleWatchScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.notification.LmsDeadlineScheduler.apply(this@XjtuApp)
@@ -153,6 +160,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             com.xjtu.toolbox.notification.CampusCardWatchScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.notification.CommunityWatchScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.agent.PidaiJobScheduler.apply(this@XjtuApp)
+            com.xjtu.toolbox.archive.WebDavSyncScheduler.apply(this@XjtuApp)
         }
     }
 }

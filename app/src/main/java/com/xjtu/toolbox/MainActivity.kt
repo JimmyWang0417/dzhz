@@ -115,7 +115,9 @@ class MainActivity : AppWindowActivity() {
             override fun onPreDraw(): Boolean = isAppReady.also { if (it) content.viewTreeObserver.removeOnPreDrawListener(this) }
         })
         // 换了版本时 restoredState 是 null：和冷启动一样消费启动意图
-        if (restoredState == null) consumeLaunchIntent(intent)
+        // 从最近任务回来时系统把上一次的 intent 原样再给一遍：外部链接、分享当时已经处理过，不重放
+        val replayed = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (restoredState == null) consumeLaunchIntent(intent.takeUnless { replayed && !isInternalLaunchIntent(it) })
         installPidai(this) // 首帧前读入，免得底栏先闪默认形象
 
         setWindowContent {

@@ -3,7 +3,7 @@ package com.xjtu.toolbox.notification
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
-/** List pages preserve each source's entries. Search results collapse identical links. */
+/** 列表页保留各来源条目；搜索结果按相同链接去重合并。 */
 object NoticeResults {
     fun merge(
         results: List<Pair<NotificationSource, Result<NotificationPage>>>,

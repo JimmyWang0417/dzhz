@@ -14,30 +14,42 @@ internal val mobileAccounts by lazy {
         onOwnerChanged = ::revokeLocalReminders,
         vpn = CampusWebVpnCodec(::webVpnAesCfb128),
         deleteData = { account ->
-            com.xjtu.toolbox.profile.StudentInfoCache.publicStore(account).clear()
-            com.xjtu.toolbox.widget.BalanceCardStore(account).clear()
-            com.xjtu.toolbox.home.HomeRefreshState.clearAccount(account)
-            clearPhoneInbox(account)
-            com.xjtu.toolbox.social.FriendTimetables.clearAccount(account)
-            com.xjtu.toolbox.notification.ReminderState().clearLmsAccount(account)
-            com.xjtu.toolbox.notification.withExamReminderCacheCleared(account) {
-                com.xjtu.toolbox.schedule.PrivateScheduleStorage.clearAccount(account)
+            val cleanup = com.xjtu.toolbox.account.AccountCleanup()
+            val suffix = com.xjtu.toolbox.account.AccountContext.suffixFor(account)
+            cleanup.step { com.xjtu.toolbox.profile.StudentInfoCache.publicStore(account).erasePartition() }
+            cleanup.step { com.xjtu.toolbox.widget.BalanceCardStore(account).clear() }
+            cleanup.step { com.xjtu.toolbox.home.HomeRefreshState.clearAccount(account) }
+            cleanup.step { clearPhoneInbox(account) }
+            cleanup.step { localReminderReceipts(account).erasePartition() }
+            cleanup.step { com.xjtu.toolbox.social.FriendTimetables.clearAccount(account) }
+            cleanup.step { com.xjtu.toolbox.notification.ReminderState().clearLmsAccount(account) }
+            cleanup.step {
+                com.xjtu.toolbox.notification.withExamReminderCacheCleared(account) {
+                    com.xjtu.toolbox.schedule.PrivateScheduleStorage.clearAccount(account)
+                }
             }
-            clearScheduleBrowse(account)
-            clearSmartCard(account)
-            com.xjtu.toolbox.schedule.CalendarSyncIds.clearAccount(account)
-            clearProfileAvatarFiles(account)
-            deleteAgentAccountFiles(account)
-            agentMemoryStore(account).clear()
-            com.xjtu.toolbox.agent.SecureAgentConfig().clear(account)
-            speechPreferences(account).clear()
-            clearReportArchives(account)
-            com.xjtu.toolbox.zyxf.clearDownloadHistory(account)
-            clearReplayDownloads(account)
-            com.xjtu.toolbox.library.LibraryLog.clearAccount(account)
-            com.xjtu.toolbox.util.LmsSubmitLog.clearAccount(account)
-            textbookDisk(account).clearPartition()
-            clearOfficialServicesCache(account)
+            cleanup.step { clearScheduleBrowse(account) }
+            cleanup.step { clearSmartCard(account) }
+            cleanup.step { com.xjtu.toolbox.emptyroom.StudySeatStore.clear(account) }
+            cleanup.step { com.xjtu.toolbox.platform.keyValueStore("study_seat$suffix").erasePartition() }
+            cleanup.step { com.xjtu.toolbox.schedule.CalendarSyncIds.clearAccount(account) }
+            cleanup.step { clearProfileAvatarFiles(account) }
+            cleanup.step { deleteAgentAccountFiles(account) }
+            cleanup.step { agentMemoryStore(account).erasePartition() }
+            cleanup.step { com.xjtu.toolbox.agent.SecureAgentConfig().clear(account) }
+            cleanup.step { speechPreferences(account).erasePartition() }
+            cleanup.step { ocrPreferences(account).erasePartition() }
+            cleanup.step { com.xjtu.toolbox.platform.keyValueStore("pidai_tasks$suffix").erasePartition() }
+            cleanup.step { com.xjtu.toolbox.platform.keyValueStore("pidai_budget$suffix").erasePartition() }
+            cleanup.step { clearReportArchives(account) }
+            cleanup.step { com.xjtu.toolbox.zyxf.clearDownloadHistory(account) }
+            cleanup.step { clearReplayDownloads(account) }
+            cleanup.step { com.xjtu.toolbox.library.LibraryLog.clearAccount(account) }
+            cleanup.step { com.xjtu.toolbox.util.LmsSubmitLog.clearAccount(account) }
+            cleanup.step { textbookDisk(account).clearPartition() }
+            cleanup.step { clearOfficialServicesCache(account) }
+            cleanup.step { clearSwipeReminderAccount(account) }
+            cleanup.finish()
         },
     )
 }

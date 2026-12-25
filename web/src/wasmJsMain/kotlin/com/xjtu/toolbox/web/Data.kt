@@ -3,9 +3,8 @@
 package com.xjtu.toolbox.web
 
 import io.ktor.client.plugins.HttpResponseValidator
-import io.ktor.client.plugins.defaultRequest
+import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.http.HttpStatusCode
-import io.ktor.client.request.header
 import io.ktor.http.HttpHeaders
 import com.xjtu.toolbox.core.net.createToolboxClient
 import com.xjtu.toolbox.util.decodeUrlComponentOrNull
@@ -85,9 +84,8 @@ fun browserSearchParam(name: String): String? {
 /** 复用 :core 的客户端工厂。 */
 fun toolboxWebClient(token: ServeTokenHolder = serveToken): HttpClient =
     createToolboxClient().config {
-        defaultRequest {
-            token.token?.let { header(HttpHeaders.Authorization, "Bearer $it") }
-        }
+        // 访问令牌只给自己这台 serve：社区等请求直接去第三方站点，不带它
+        install(serveTokenPlugin(token))
         HttpResponseValidator {
             validateResponse { response ->
                 if (response.status == HttpStatusCode.Unauthorized &&
@@ -98,6 +96,19 @@ fun toolboxWebClient(token: ServeTokenHolder = serveToken): HttpClient =
             }
         }
     }
+
+private fun serveTokenPlugin(holder: ServeTokenHolder) = createClientPlugin("ServeToken") {
+    onRequest { request, _ ->
+        val token = holder.token ?: return@onRequest
+        if (isServeOrigin(request.url.buildString(), kotlinx.browser.window.location.origin)) {
+            request.headers[HttpHeaders.Authorization] = "Bearer $token"
+        }
+    }
+}
+
+/** [url] 是不是发给 [origin] 这个站点的；相对地址算是。 */
+internal fun isServeOrigin(url: String, origin: String): Boolean =
+    !url.contains("://") || url == origin || url.startsWith("$origin/") || url.startsWith("$origin?")
 
 /** 业务接口回 401 时通知页面根部跳登录页；会话接口和探测接口自己处理 401，不算在内。 */
 object WebAuthEvents {

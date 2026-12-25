@@ -1250,12 +1250,14 @@ struct Index {
           if (!this.controllerReady || !this.pageVisible || command.value !== '') throw new Error('无法访问更新服务')
           response = await marketUpdate(this.context(), command.op === 'marketUpdate')
           break
-        case 'external':
-          if (!/^https?:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*(:[0-9]{1,5})?([/?#][^\s\\]*)?$/i.test(command.value)) {
-            throw new Error('网址无效')
+        case 'external': {
+          const result = await deviceOperation(this.context(), 'deviceExternalBrowser', command.value)
+          if (result !== 'ok') {
+            if (command.id !== 0) native.receive(command.id, 0, result === 'invalid' ? '网址无效' : '无法打开外部浏览器')
+            return
           }
-          await this.context().openLink(command.value)
           break
+        }
         case 'gameSurface':
           this.displayGame(JSON.parse(command.value) as GameArea)
           return

@@ -3,19 +3,27 @@
 package com.xjtu.toolbox.harmony
 
 import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import platform.posix.ENOENT
 import platform.posix.O_NOFOLLOW
 import platform.posix.O_RDONLY
 import platform.posix.SEEK_END
+import platform.posix.S_IFMT
+import platform.posix.S_IFREG
 import platform.posix.close
+import platform.posix.errno
 import platform.posix.fdopen
 import platform.posix.fread
 import platform.posix.fseek
 import platform.posix.ftell
+import platform.posix.lstat
 import platform.posix.open
 import platform.posix.rewind
 import platform.posix.fclose
@@ -25,6 +33,7 @@ import platform.posix.fopen
 import platform.posix.fsync
 import platform.posix.fwrite
 import platform.posix.rename
+import platform.posix.stat
 import platform.posix.unlink
 import kotlin.uuid.Uuid
 
@@ -112,3 +121,11 @@ private fun writeStage(path: String, bytes: ByteArray, opened: () -> Unit) {
         check(fclose(file) == 0)
     }
 }
+
+internal fun privateFileExists(path: String): Boolean = memScoped {
+    val info = alloc<stat>()
+    lstat(path, info.ptr) == 0 && (info.st_mode.toUInt() and S_IFMT.toUInt()) == S_IFREG.toUInt()
+}
+
+internal fun removePrivateFile(path: String): Boolean = unlink(path) == 0 || errno == ENOENT
+

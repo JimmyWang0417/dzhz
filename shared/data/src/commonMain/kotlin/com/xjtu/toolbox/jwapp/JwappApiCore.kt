@@ -110,29 +110,11 @@ class JwappApiCore(private val request: JwappRequest) {
         val msg = root.get("msg").safeString("服务器错误 ($resultCode)")
         val dataEl = root.get("data")
         if (resultCode != 200 || dataEl == null || dataEl.isNull || !dataEl.isObject) {
-            Log.w(TAG, "scoreDetail empty/fail code=$resultCode")
-            if (resultCode == 200 || resultCode == 401 || resultCode == 404 || isNoScoreDetailMessage(msg)) {
-                throw NoScoreDetailException(msg.ifBlank { "该课程暂无分项成绩" })
-            }
-            throw RuntimeException(msg)
+            throwDetailFailure(resultCode, msg)
         }
 
         val data = dataEl.jsonObject
-
-        val itemEl = data.get("itemList")
-        val items = if (itemEl == null || itemEl.isNull || !itemEl.isArray) {
-            emptyList()
-        } else itemEl.jsonArray.map { el ->
-            val item = el.jsonObject
-            val percentStr = item.get("itemPercent").safeString("0")
-            val percent = percentStr.trimEnd('%').toDoubleOrNull()?.let { it / 100.0 } ?: 0.0
-            ScoreDetailItem(
-                itemName = item.get("itemName").safeString(),
-                itemPercent = percent,
-                itemScore = item.get("itemScore").safeString(),
-                itemScoreValue = item.get("itemScore").safeString().toDoubleOrNull()
-            )
-        }
+        val items = parseDetailItems(data.get("itemList"))
 
         val rawScore = data.get("score").safeString()
         val serverGpa = data.get("gpa").safeDouble()
@@ -169,5 +151,28 @@ class JwappApiCore(private val request: JwappRequest) {
     suspend fun getTermList(): List<Pair<String, String>> {
         val allGrades = getGrade(null)
         return allGrades.map { it.termCode to it.termName }
+    }
+
+    private fun throwDetailFailure(resultCode: Int, msg: String): Nothing {
+        Log.w(TAG, "scoreDetail empty/fail code=$resultCode")
+        if (resultCode == 200 || resultCode == 401 || resultCode == 404 || isNoScoreDetailMessage(msg)) {
+            throw NoScoreDetailException(msg.ifBlank { "该课程暂无分项成绩" })
+        }
+        throw RuntimeException(msg)
+    }
+
+    private fun parseDetailItems(itemEl: kotlinx.serialization.json.JsonElement?): List<ScoreDetailItem> {
+        if (itemEl == null || itemEl.isNull || !itemEl.isArray) return emptyList()
+        return itemEl.jsonArray.map { el ->
+            val item = el.jsonObject
+            val percentStr = item.get("itemPercent").safeString("0")
+            val percent = percentStr.trimEnd('%').toDoubleOrNull()?.let { it / 100.0 } ?: 0.0
+            ScoreDetailItem(
+                itemName = item.get("itemName").safeString(),
+                itemPercent = percent,
+                itemScore = item.get("itemScore").safeString(),
+                itemScoreValue = item.get("itemScore").safeString().toDoubleOrNull(),
+            )
+        }
     }
 }

@@ -286,8 +286,26 @@
             </intent-filter>
         </activity>
 
+        <!-- 智能卡片「取消预约」的确认框：透明窗口，单独一个任务，关掉后回到桌面而不是 App -->
+        <activity
+            android:name=".widget.SeatCancelActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
+            android:theme="@style/Theme.XJTUToolBox.Dialog" />
+
         <receiver
             android:name=".notification.LibraryActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".notification.StudySeatReminderReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".notification.SwipeReminderReceiver"
             android:exported="false" />
 
         <receiver

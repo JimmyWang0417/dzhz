@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.auth.casSha256
 import com.xjtu.toolbox.media.DownloadBodyPlan
 import com.xjtu.toolbox.media.DownloadByteRange
 import com.xjtu.toolbox.media.DownloadEngine
@@ -8,7 +9,6 @@ import com.xjtu.toolbox.media.DownloadRequest
 import com.xjtu.toolbox.media.copyDownloadChunks
 import com.xjtu.toolbox.media.downloadTimeout
 import com.xjtu.toolbox.media.readDownloadBlock
-import com.xjtu.toolbox.auth.casSha256
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
@@ -19,10 +19,11 @@ import io.ktor.http.URLBuilder
 import io.ktor.http.URLProtocol
 import io.ktor.http.Url
 import io.ktor.http.takeFrom
+import io.ktor.utils.io.ByteReadChannel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -35,7 +36,7 @@ import kotlinx.io.readByteArray
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
-// A new login can create another queue before the old session finishes closing its sink.
+// 新会话可能在旧会话尚未关闭文件句柄时重建队列，这里按文件路径串行化写入。
 private object ReplayWriters {
     private class Slot(val mutex: Mutex = Mutex(), var users: Int = 0)
     private val guard = Mutex()
@@ -53,7 +54,7 @@ private object ReplayWriters {
     }
 }
 
-/** The queue stores only a replay key. Resolve it in the current session before each attempt. */
+/** 队列仅持久化回放任务键，每次传输前都在当前会话中重新解析签名地址。 */
 internal class LmsReplayTransfer(
     private val client: HttpClient,
     private val resolve: suspend (String) -> String,
@@ -65,55 +66,91 @@ internal class LmsReplayTransfer(
         onProgress: suspend (Long, Long) -> Unit,
     ): DownloadOutcome = ReplayWriters.use(request.filePath) { transfer(request, onProgress) }
 
+    private data class TransferPaths(val filePath: String, val output: Path, val partial: Path, val tag: Path)
+
+    private data class ResumeState(val existing: Long, val validator: String?)
+
     private suspend fun transfer(
         request: DownloadRequest,
         onProgress: suspend (Long, Long) -> Unit,
     ): DownloadOutcome {
         requirePath(request.filePath)
-        val output = Path(request.filePath)
-        val partial = Path("${request.filePath}.part")
-        val tag = Path("${request.filePath}.part.tag")
-        val completed = files.metadataOrNull(output)?.takeIf { it.isRegularFile }?.size ?: 0L
+        val paths = TransferPaths(
+            filePath = request.filePath,
+            output = Path(request.filePath),
+            partial = Path("${request.filePath}.part"),
+            tag = Path("${request.filePath}.part.tag"),
+        )
+        val completed = files.metadataOrNull(paths.output)?.takeIf { it.isRegularFile }?.size ?: 0L
         if (request.expectedSize > 0L && completed == request.expectedSize) {
             return DownloadOutcome(completed, completed)
         }
-        // Keep an unverified output untouched until the replacement is ready. Only .part can resume.
+        // 在新文件完整就绪前绝不覆盖未校验的正式文件，仅 .part 参与续传。
         var resolved = resolveMedia(request.url)
         var refreshed = false
         var restarted = false
         while (true) {
-            requirePath(request.filePath)
-            val length = files.metadataOrNull(partial)?.size ?: 0L
-            val validator = if (length > 0) readValidator(tag) else null
-            val existing = if (validator != null) length else 0L
-            try {
-                val outcome = requestMedia(resolved, request.filePath, DownloadByteRange.requestHeaders(existing, validator)) {
-                    if (it.status.value == 401 || it.status.value == 403) throw SignatureRejected()
-                    receive(it, request.filePath, partial, tag, existing, validator, onProgress)
-                }
-                if (outcome != null) {
-                    requirePath(request.filePath)
-                    files.atomicMove(partial, output)
-                    runCatching { files.delete(tag) }
-                    return outcome
-                }
-                if (restarted) break
-                discardLocked(request.filePath)
-                restarted = true
-            } catch (_: SignatureRejected) {
+            val state = readResumeState(paths)
+            val attempt = runTransferAttempt(resolved, paths, state, onProgress)
+            if (attempt is AttemptResult.Done) return attempt.outcome
+            if (attempt is AttemptResult.RefreshSignature) {
                 if (refreshed) throw IOException("回放地址已失效，可以继续下载")
-                requirePath(request.filePath)
+                requirePath(paths.filePath)
                 resolved = resolveMedia(request.url)
                 refreshed = true
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                // Some Ktor exceptions include a signed URL in the message. Persist only a safe error.
-                currentCoroutineContext().ensureActive()
-                throw IOException("回放下载未完成，可以继续下载")
+                continue
             }
+            if (restarted) break
+            discardLocked(paths.filePath)
+            restarted = true
         }
         throw IOException("服务器返回的续传内容和本地对不上")
+    }
+
+    private sealed interface AttemptResult {
+        data class Done(val outcome: DownloadOutcome) : AttemptResult
+        data object Restart : AttemptResult
+        data object RefreshSignature : AttemptResult
+    }
+
+    private suspend fun readResumeState(paths: TransferPaths): ResumeState {
+        requirePath(paths.filePath)
+        val length = files.metadataOrNull(paths.partial)?.size ?: 0L
+        val validator = if (length > 0L) readValidator(paths.tag) else null
+        return ResumeState(existing = if (validator != null) length else 0L, validator = validator)
+    }
+
+    private suspend fun runTransferAttempt(
+        resolved: Url,
+        paths: TransferPaths,
+        state: ResumeState,
+        onProgress: suspend (Long, Long) -> Unit,
+    ): AttemptResult = try {
+        val range = DownloadByteRange.requestHeaders(state.existing, state.validator)
+        val outcome = requestMedia(resolved, paths.filePath, range) { response ->
+            if (response.status.value == 401 || response.status.value == 403) throw SignatureRejected()
+            receive(response, paths, state, onProgress)
+        }
+        if (outcome == null) {
+            AttemptResult.Restart
+        } else {
+            commitPartialFile(paths)
+            AttemptResult.Done(outcome)
+        }
+    } catch (_: SignatureRejected) {
+        AttemptResult.RefreshSignature
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (_: Exception) {
+        // 部分 Ktor 异常信息包含签名 URL，对外统一抛出不含地址的提示。
+        currentCoroutineContext().ensureActive()
+        throw IOException("回放下载未完成，可以继续下载")
+    }
+
+    private suspend fun commitPartialFile(paths: TransferPaths) {
+        requirePath(paths.filePath)
+        files.atomicMove(paths.partial, paths.output)
+        runCatching { files.delete(paths.tag) }
     }
 
     private class SignatureRejected : Exception()
@@ -148,74 +185,115 @@ internal class LmsReplayTransfer(
 
     private suspend fun receive(
         response: HttpResponse,
-        filePath: String,
-        partial: Path,
-        tag: Path,
-        existing: Long,
-        oldTag: String?,
+        paths: TransferPaths,
+        state: ResumeState,
         progress: suspend (Long, Long) -> Unit,
     ): DownloadOutcome? {
+        ensureIdentityEncoding(response)
+        val etag = response.headers[HttpHeaders.ETag]?.takeIf(entityTag::matches)
+        val lastModified = response.headers[HttpHeaders.LastModified]?.takeIf(httpDate::matches)
+        val plan = DownloadByteRange.response(
+            response.status.value,
+            state.existing,
+            response.headers[HttpHeaders.ContentRange],
+            response.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: -1L,
+            etag,
+            lastModified,
+        )
+        return when (plan) {
+            DownloadBodyPlan.Restart -> null
+            DownloadBodyPlan.HttpError -> throw IOException("回放下载失败")
+            is DownloadBodyPlan.Complete -> resolveCompleted(plan, etag, lastModified, state.validator)
+            is DownloadBodyPlan.Write -> writePlannedBody(response, paths, state.validator, plan, progress)
+        }
+    }
+
+    private fun ensureIdentityEncoding(response: HttpResponse) {
         val contentEncoding = response.headers[HttpHeaders.ContentEncoding]
         if (contentEncoding != null && !contentEncoding.equals("identity", true)) {
             throw IOException("回放响应编码不受支持")
         }
-        val etag = response.headers[HttpHeaders.ETag]?.takeIf(entityTag::matches)
-        val lastModified = response.headers[HttpHeaders.LastModified]?.takeIf(httpDate::matches)
-        val plan = DownloadByteRange.response(
-            response.status.value, existing,
-            response.headers[HttpHeaders.ContentRange],
-            response.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: -1L,
-            etag, lastModified,
-        )
-        when (plan) {
-            DownloadBodyPlan.Restart -> return null
-            DownloadBodyPlan.HttpError -> throw IOException("回放下载失败")
-            is DownloadBodyPlan.Complete -> {
-                // A 416 with the same length alone cannot identify the representation.
-                if ((etag ?: lastModified) != oldTag) return null
-                return DownloadOutcome(plan.size, plan.size)
-            }
-            is DownloadBodyPlan.Write -> {
-                if (plan.start > 0 && plan.validator != oldTag) return null
-                val mime = response.headers[HttpHeaders.ContentType]?.substringBefore(';')?.trim()
-                if (mime?.startsWith("text/", true) == true || mime.equals("application/json", true)) {
-                    throw IOException("学校未返回视频")
-                }
-                val channel = response.bodyAsChannel()
-                val prefix = if (plan.start == 0L) channel.readDownloadBlock(12L) else byteArrayOf()
-                if (plan.start == 0L && !prefix.isMp4Header()) throw IOException("学校未返回视频")
-                val expected = plan.expectedBodyBytes.takeIf { it >= 0 }
-                if (expected != null && prefix.size > expected) throw IOException("回放长度不符")
+    }
 
-                // Drop the previous tag before truncating. A crash can only force a clean restart.
-                requirePath(filePath)
-                files.delete(tag, mustExist = false)
-                var downloaded = plan.start
-                files.sink(partial, append = plan.start > 0L).buffered().use { sink ->
-                    (plan.validator ?: oldTag?.takeIf { plan.start > 0L })?.let { nextTag ->
-                        files.sink(tag).buffered().use { it.write(nextTag.encodeToByteArray()) }
-                    }
+    private fun resolveCompleted(
+        plan: DownloadBodyPlan.Complete,
+        etag: String?,
+        lastModified: String?,
+        oldTag: String?,
+    ): DownloadOutcome? {
+        // 仅靠 416 返回相同长度无法确认是同一资源版本。
+        return if ((etag ?: lastModified) == oldTag) DownloadOutcome(plan.size, plan.size) else null
+    }
+
+    private suspend fun writePlannedBody(
+        response: HttpResponse,
+        paths: TransferPaths,
+        oldTag: String?,
+        plan: DownloadBodyPlan.Write,
+        progress: suspend (Long, Long) -> Unit,
+    ): DownloadOutcome? {
+        if (plan.start > 0 && plan.validator != oldTag) return null
+        rejectNonVideoMime(response)
+        val channel = response.bodyAsChannel()
+        val prefix = readAndVerifyPrefix(channel, plan)
+        // 截断前先删除旧校验标签，避免崩溃后误续传错配内容。
+        requirePath(paths.filePath)
+        files.delete(paths.tag, mustExist = false)
+        val downloaded = streamIntoPartial(paths, plan, oldTag, prefix, channel, progress)
+        if (downloaded <= 0 || (plan.total >= 0 && plan.total != downloaded)) {
+            throw IOException("回放下载不完整")
+        }
+        return DownloadOutcome(downloaded, downloaded)
+    }
+
+    private fun rejectNonVideoMime(response: HttpResponse) {
+        val mime = response.headers[HttpHeaders.ContentType]?.substringBefore(';')?.trim()
+        if (mime?.startsWith("text/", true) == true || mime.equals("application/json", true)) {
+            throw IOException("学校未返回视频")
+        }
+    }
+
+    private suspend fun readAndVerifyPrefix(channel: ByteReadChannel, plan: DownloadBodyPlan.Write): ByteArray {
+        val prefix = if (plan.start == 0L) channel.readDownloadBlock(12L) else byteArrayOf()
+        if (plan.start == 0L && !prefix.isMp4Header()) throw IOException("学校未返回视频")
+        val expected = plan.expectedBodyBytes.takeIf { it >= 0 }
+        if (expected != null && prefix.size > expected) throw IOException("回放长度不符")
+        return prefix
+    }
+
+    private suspend fun streamIntoPartial(
+        paths: TransferPaths,
+        plan: DownloadBodyPlan.Write,
+        oldTag: String?,
+        prefix: ByteArray,
+        channel: ByteReadChannel,
+        progress: suspend (Long, Long) -> Unit,
+    ): Long {
+        val expected = plan.expectedBodyBytes.takeIf { it >= 0 }
+        var downloaded = plan.start
+        files.sink(paths.partial, append = plan.start > 0L).buffered().use { sink ->
+            persistValidatorTag(paths.tag, plan, oldTag)
+            progress(downloaded, plan.total)
+            requirePath(paths.filePath)
+            sink.write(prefix)
+            downloaded += prefix.size
+            var lastProgress = TimeSource.Monotonic.markNow()
+            channel.copyDownloadChunks(expected?.minus(prefix.size)) { bytes, _ ->
+                requirePath(paths.filePath)
+                sink.write(bytes)
+                downloaded += bytes.size
+                if (lastProgress.elapsedNow() >= 500.milliseconds) {
                     progress(downloaded, plan.total)
-                    requirePath(filePath)
-                    sink.write(prefix)
-                    downloaded += prefix.size
-                    var lastProgress = TimeSource.Monotonic.markNow()
-                    channel.copyDownloadChunks(expected?.minus(prefix.size)) { bytes, _ ->
-                        requirePath(filePath)
-                        sink.write(bytes)
-                        downloaded += bytes.size
-                        if (lastProgress.elapsedNow() >= 500.milliseconds) {
-                            progress(downloaded, plan.total)
-                            lastProgress = TimeSource.Monotonic.markNow()
-                        }
-                    }
+                    lastProgress = TimeSource.Monotonic.markNow()
                 }
-                if (downloaded <= 0 || (plan.total >= 0 && plan.total != downloaded)) {
-                    throw IOException("回放下载不完整")
-                }
-                return DownloadOutcome(downloaded, downloaded)
             }
         }
+        return downloaded
+    }
+
+    private fun persistValidatorTag(tag: Path, plan: DownloadBodyPlan.Write, oldTag: String?) {
+        val nextTag = plan.validator ?: oldTag?.takeIf { plan.start > 0L } ?: return
+        files.sink(tag).buffered().use { it.write(nextTag.encodeToByteArray()) }
     }
 
     private suspend fun <T : Any> requestMedia(
@@ -245,16 +323,20 @@ internal class LmsReplayTransfer(
             }
             val location = redirect ?: return result
             require(location.none { it <= ' ' || it.isISOControl() || it == '\\' })
-            target = mediaUrl(URLBuilder(target).apply {
-                parameters.clear()
-                fragment = ""
-            }.takeFrom(location).build().toString())
+            target = resolveRedirectTarget(target, location)
         }
         throw IOException("回放跳转次数过多")
     }
+
+    private fun resolveRedirectTarget(target: Url, location: String): Url = mediaUrl(
+        URLBuilder(target).apply {
+            parameters.clear()
+            fragment = ""
+        }.takeFrom(location).build().toString(),
+    )
 }
 
-/** Task storage contains no media address, query, or original file key. */
+/** 任务存储不包含媒体地址、查询串或原始文件键。 */
 internal fun lmsReplayTaskKey(activityId: Int, video: LmsReplayVideo): String? {
     val url = video.fileDownloadUrl ?: return null
     if (activityId <= 0) return null
@@ -275,7 +357,9 @@ internal suspend fun resolveReplayDownload(key: String, detail: suspend (Int) ->
     check(replay.id == activity)
     return (replay.replayVideos + replay.liveReplayVideos)
         .filter { lmsReplayTaskKey(activity, it) == key }
-        .mapNotNull { it.fileDownloadUrl }.distinct().singleOrNull()
+        .mapNotNull { it.fileDownloadUrl }
+        .distinct()
+        .singleOrNull()
         ?: error("原课堂回放已不可用")
 }
 
@@ -296,8 +380,14 @@ private fun mediaUrl(raw: String): Url {
         "回放地址无效"
     }
     val url = runCatching { Url(raw) }.getOrNull()
-    require(url != null && url.protocol == URLProtocol.HTTPS && url.port == 443 &&
-        url.user == null && url.password == null && url.host.any(Char::isLetter) && '.' in url.host &&
-        !url.host.endsWith(".local", true)) { "回放地址无效" }
-    return url
+    val valid = url != null &&
+        url.protocol == URLProtocol.HTTPS &&
+        url.port == 443 &&
+        url.user == null &&
+        url.password == null &&
+        url.host.any(Char::isLetter) &&
+        '.' in url.host &&
+        !url.host.endsWith(".local", true)
+    require(valid) { "回放地址无效" }
+    return requireNotNull(url)
 }

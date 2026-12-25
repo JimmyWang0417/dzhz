@@ -49,6 +49,7 @@ class LmsLearningRecordsTest {
         assertFailsWith<IllegalStateException> { parseCoursewareQuizzes(json("""{"quizzes":[{"id":0}]}""")) }
         assertFailsWith<IllegalStateException> { parseRecentCourses(json("[{}]")) }
     }
+
     @Test fun onlyFixedReadEndpointsAreRequested() = runTest {
         val requests = mutableListOf<String>()
         val api = LmsLearningRecordsApi {
@@ -71,5 +72,4 @@ class LmsLearningRecordsTest {
             "api/online-videos/7/unplayed-segments",
         ), requests)
     }
-
 }

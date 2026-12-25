@@ -1,26 +1,35 @@
 package com.xjtu.toolbox.ss
 
 import com.xjtu.toolbox.account.KtorAccounts
+import com.xjtu.toolbox.auth.CasClient
+import com.xjtu.toolbox.auth.CasRequest
+import com.xjtu.toolbox.auth.CasResponse
+import com.xjtu.toolbox.auth.activityCall
+import com.xjtu.toolbox.auth.activityCover
 
-actual abstract class SsActivitySite internal constructor() {
-    internal abstract suspend fun activityCallImpl(query: SsActivityRequest): Pair<Int, String>
-    internal abstract suspend fun activityCoverImpl(url: String, referer: String): ByteArray?
-}
+actual abstract class SsActivitySite internal constructor(
+    internal val accounts: KtorAccounts,
+    internal val epoch: Long,
+    internal val interactive: Boolean = true,
+)
 
-internal fun SsActivitySite(
+internal class KtorSsActivitySite(
     accounts: KtorAccounts,
     epoch: Long,
     interactive: Boolean = true,
-): SsActivitySite = object : SsActivitySite() {
-    override suspend fun activityCallImpl(query: SsActivityRequest) =
-        accounts.withAccount(epoch) { it.activityCall(query, interactive) }
-
-    override suspend fun activityCoverImpl(url: String, referer: String) =
-        accounts.withAccount(epoch) { it.activityCover(url, referer) }
-}
+) : SsActivitySite(accounts, epoch, interactive)
 
 internal actual suspend fun SsActivitySite.activityCall(query: SsActivityRequest): Pair<Int, String> =
-    activityCallImpl(query)
+    accounts.withAccount(epoch) { it.activityCall(query, interactive) }
 
 internal actual suspend fun SsActivitySite.activityCover(url: String, referer: String): ByteArray? =
-    activityCoverImpl(url, referer)
+    accounts.withAccount(epoch) { it.activityCover(url, referer) }
+
+actual abstract class SsProfileSite internal constructor(
+    internal val client: CasClient,
+)
+
+internal class KtorSsProfileSite(client: CasClient) : SsProfileSite(client)
+
+internal actual suspend fun SsProfileSite.profileCall(request: CasRequest): CasResponse =
+    client.exchange(request, followRedirects = true)

@@ -2,8 +2,7 @@
 """汇总项目的公开数据（提交、Star、issue、讨论区、发版），给学期总结的「关于岱宗盒子」页用。
 
 用法（在仓库根目录、完整 git 历史下）：
-  GITHUB_TOKEN=... python3 .github/scripts/project_story.py out.json
-  GITHUB_TOKEN=... python3 .github/scripts/project_story.py --kotlin data/src/reportMain/kotlin/com/xjtu/toolbox/termreport/ProjectStorySnapshot.kt
+  GITHUB_TOKEN=... python3 .github/scripts/project_story.py data/src/commonMain/resources/termreport/project-story-snapshot.json
 
 讨论区只有 GraphQL 能拿，必须带 token；本地可用 `GITHUB_TOKEN=$(gh auth token)`。
 时间一律换成北京时间。
@@ -140,35 +139,15 @@ def build():
     return story
 
 
-KOTLIN = '''package com.xjtu.toolbox.termreport
-
-/**
- * 「关于岱宗盒子」的数据快照，截至 {date}（北京时间）。线上有更新的就用线上那份（见 [ProjectStory]）。
- *
- * 更新：在仓库根目录跑
- * `GITHUB_TOKEN=$(gh auth token) python3 .github/scripts/project_story.py --kotlin {path}`
- *
- * 不是 internal：App 里的演示报告（TermReportDemo）跨模块读它。
- */
-const val PROJECT_STORY_SNAPSHOT = """{json}"""
-'''
-
-
 def main():
     args = sys.argv[1:]
-    if not args:
+    if len(args) != 1:
         print(__doc__, file=sys.stderr)
         return 2
     story = build()
     text = json.dumps(story, ensure_ascii=False, separators=(",", ":"))
-    if args[0] == "--kotlin":
-        path = args[1]
-        body = KOTLIN.replace("{date}", story["date"]).replace("{path}", path).replace("{json}", text.replace("$", "${'$'}"))
-        with open(path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(body)
-    else:
-        with open(args[0], "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
+    with open(args[0], "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
     print(f"stars={len(story['stars'])} issues={story['issues']} discussions={story['discussions']} "
           f"coders={len(story['coders'])} askers={len(story['askers'])} talkers={len(story['talkers'])}")
     return 0

@@ -46,6 +46,7 @@ import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.schedule.CourseColorPickerDialog
 import com.xjtu.toolbox.schedule.CourseColors
 import com.xjtu.toolbox.schedule.TermWeeks
+import com.xjtu.toolbox.ui.components.AppWheelPicker
 import com.xjtu.toolbox.ui.components.AppDatePickerDialog
 import com.xjtu.toolbox.ui.components.AppDropdownPreference
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
@@ -65,12 +66,11 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.NumberPicker
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
+import com.xjtu.toolbox.ui.components.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 import top.yukonga.miuix.kmp.window.WindowBottomSheet
 import com.xjtu.toolbox.ui.overlay.MorphDialog
 
@@ -191,9 +191,9 @@ internal fun AddTodoSheet(termStart: LocalDate?, onDismiss: () -> Unit) {
                                     Modifier.fillMaxWidth().padding(horizontal = 48.dp).padding(bottom = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    WheelNumber(hour, 0..23, { hour = it }, Modifier.weight(1f))
+                                    AppWheelPicker(hour, { hour = it }, 0..23, "小时", Modifier.weight(1f))
                                     Text(":", style = MiuixTheme.textStyles.title3, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                                    WheelNumber(minute, 0..59, { minute = it }, Modifier.weight(1f))
+                                    AppWheelPicker(minute, { minute = it }, 0..59, "分钟", Modifier.weight(1f))
                                 }
                             }
                         }
@@ -385,10 +385,12 @@ private fun DueEditor(
                 color = MiuixTheme.colorScheme.onSurface,
                 modifier = Modifier.width(52.dp),
             )
-            WheelNumber(
+            AppWheelPicker(
                 value = hour,
+                onValueChange = onHour,
                 range = 0..23,
-                onValue = onHour,
+                label = "小时",
+                enabled = enabled,
                 modifier = Modifier.weight(1f).alpha(if (enabled) 1f else 0f),
             )
             Text(
@@ -397,10 +399,12 @@ private fun DueEditor(
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.padding(horizontal = 2.dp),
             )
-            WheelNumber(
+            AppWheelPicker(
                 value = minute,
+                onValueChange = onMinute,
                 range = 0..59,
-                onValue = onMinute,
+                label = "分钟",
+                enabled = enabled,
                 modifier = Modifier.weight(1f).alpha(if (enabled) 1f else 0f),
             )
         }
@@ -634,23 +638,4 @@ private fun SheetCard(content: @Composable ColumnScope.() -> Unit) {
     ) {
         Column(content = content)
     }
-}
-
-/** 时 / 分轮盘：和日程面板一样用 miuix 的 NumberPicker，转一圈到底。 */
-@Composable
-private fun WheelNumber(
-    value: Int,
-    range: IntRange,
-    onValue: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    NumberPicker(
-        value = value.coerceIn(range),
-        onValueChange = onValue,
-        modifier = modifier,
-        range = range,
-        label = { formatTwoDigits(it) },
-        wrapAround = true,
-        visibleItemCount = 3,
-    )
 }

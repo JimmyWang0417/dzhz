@@ -3,8 +3,13 @@ package com.xjtu.toolbox.library
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntSize
+import com.xjtu.toolbox.platform.readBundledText
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlin.concurrent.Volatile
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -14,7 +19,8 @@ import kotlin.math.sin
 
 /**
  * 一个区域的重绘标注（字段说明见 docs/library-plan.md）。坐标都是学校底图的原始像素，和 `qseatuist` 的座位矩形同一套。
- * 数据在 tools/library-plan/ 下每区一份 JSON，由 tools/gen-library-plan.py 打包进 [PLAN_MAP_SOURCES]。
+ * 数据在 tools/library-plan/ 下每区一份 JSON，由 tools/gen-library-plan.py 打包进 `content/library-plans.json`，
+ * 区域名单生成在 [PLAN_MAP_AREAS]。
  */
 @Serializable
 internal class PlanMap(
@@ -99,19 +105,41 @@ internal class PlanPoi(
     val label: String? = null,
 )
 
+private const val LIBRARY_PLANS_FILE = "library-plans.json"
 private val planJson = Json { ignoreUnknownKeys = true }
-private val parsedMaps = HashMap<String, PlanMap?>()
+private val planMutex = Mutex()
+private var rawSources: JsonObject? = null
+private val parsedMaps = HashMap<String, PlanMap>()
 
-internal fun planMapOf(area: String): PlanMap? = parsedMaps.getOrPut(area) {
-    PLAN_MAP_SOURCES[area]?.let { runCatching { planJson.decodeFromString(PlanMap.serializer(), it) }.getOrNull() }
+@Volatile
+private var cachedMaps: Map<String, PlanMap> = emptyMap()
+
+internal fun hasPlanMap(area: String): Boolean = area in PLAN_MAP_AREAS
+
+internal fun cachedPlanMapOf(area: String): PlanMap? = cachedMaps[area]
+
+/** 首次用到时从随包资源读 `library-plans.json`，按区域解析并缓存；读取失败不记，下次可重试。 */
+internal suspend fun loadPlanMap(area: String): PlanMap? {
+    if (area !in PLAN_MAP_AREAS) return null
+    cachedMaps[area]?.let { return it }
+    return planMutex.withLock {
+        parsedMaps[area]?.let { return@withLock it }
+        val sources = rawSources ?: (planJson.parseToJsonElement(readBundledText(LIBRARY_PLANS_FILE)) as JsonObject)
+            .also { rawSources = it }
+        val element = sources[area] ?: return@withLock null
+        val map = runCatching { planJson.decodeFromJsonElement(PlanMap.serializer(), element) }.getOrNull()
+            ?: return@withLock null
+        parsedMaps[area] = map
+        cachedMaps = parsedMaps.toMap()
+        map
+    }
 }
 
 /**
  * 区域有标注、且和学校当前的底图对得上才重绘；否则返回 null，调用方退回原图。
  * 对不上的情形：学校换了底图（尺寸变了），或座位落在标注房间外面太多（布局改了）。标注里有坐标不全的形状也退回原图。
  */
-internal fun planSceneOf(area: String, layout: SeatLayout, images: PlanImages?): PlanScene? {
-    val map = planMapOf(area) ?: return null
+internal fun planSceneOf(map: PlanMap, layout: SeatLayout, images: PlanImages?): PlanScene? {
     if (!(map.tables + map.objects).all { it.isValid }) return null
     if (images != null && (images.origWidth != map.w || images.origHeight != map.h)) return null
     val seats = layout.seats.filter { it.width > 0f && it.height > 0f }
@@ -126,6 +154,9 @@ internal fun planSceneOf(area: String, layout: SeatLayout, images: PlanImages?):
     val compact = PlanCompact.compact(aligned.map, aligned.seats, seatUnit(aligned.seats))
     return PlanScene(compact.map, compact.seats)
 }
+
+internal suspend fun loadPlanScene(area: String, layout: SeatLayout, images: PlanImages?): PlanScene? =
+    loadPlanMap(area)?.let { planSceneOf(it, layout, images) }
 
 /** 座位的中位边长：各种尺寸（线宽、缩放分层、对齐容差）都以它为单位。 */
 private fun seatUnit(seats: List<PlanSeat>): Float = seats.map { min(it.width, it.height) }.sorted()[seats.size / 2]

@@ -107,6 +107,7 @@ class AgentRunner(
         private fun messagesForProvider(messages: List<JsonElement>, config: AgentConfig): JsonArray {
             val drop = buildSet {
                 add(AgentAnthropicFormat.NATIVE_KEY)
+                add(AgentAnthropicFormat.SEARCHED_KEY)
                 add(AgentToolDeck.DISCOVERY_KEY)
                 add(SYNTHETIC_KEY)
                 if (config.provider == AgentConfig.PROVIDER_OPENAI) add("reasoning_content")
@@ -238,7 +239,16 @@ class AgentRunner(
                         tainted = true
                         if (text.startsWith("$EXTERNAL_OPEN\"web_search\"")) searched += ToolCallContext.urlsIn(text)
                     }
-                    role == "user" && ToolReply.EXTERNAL_DATA in text -> tainted = true
+                    role == "user" && (ToolReply.EXTERNAL_DATA in text || ToolReply.EXTERNAL_DATA_BELOW in text) -> tainted = true
+                    // 用户自己写在消息里的网址就是让打开的，不用再问；带着页面内容的不算
+                    role == "user" -> if (!isSyntheticUser(m) && AgentAnnex.PAGE_CONTENT !in text && AgentAnnex.SNAPSHOT !in text) {
+                        searched += ToolCallContext.urlsIn(text)
+                    }
+                    // 模型在服务端搜的结果不走工具消息
+                    role == "assistant" -> AgentAnthropicFormat.searchedUrls(m)?.let {
+                        tainted = true
+                        searched += it
+                    }
                 }
             }
             return ToolCallContext(tainted, searched)
@@ -530,7 +540,7 @@ class AgentRunner(
             // 这一批每个调用读到的图，按调用顺序收（各自的格子里取，不经共用缓冲）
             val roundImages = ArrayList<String>()
             val prefetched = if (displayBatch) emptyMap()
-                else prefetchParallel(sr.toolCalls, deck, surfaced, attached, native, toolCallCount, prefetchJobs, callContext(messages))
+                else prefetchParallel(sr.toolCalls, deck, surfaced, attached, native, toolCallCount, prefetchJobs, callContext(messages + assistantMsg))
             try {
             for ((callIndex, tc) in sr.toolCalls.withIndex()) {
                 activeCallIndex = callIndex
@@ -565,7 +575,7 @@ class AgentRunner(
                 com.xjtu.toolbox.auth.checkSessionGuard()
                 // 出网 / 持久写入先问用户（见 AgentTools.approvalFor）；不同意或没人能问就不执行
                 val gate = if (call.early == null && pre == null && name !in LOCAL_TOOLS)
-                    tools.approvalFor(name, args, callContext(messages + toolResults)) else null
+                    tools.approvalFor(name, args, callContext(messages + assistantMsg + toolResults)) else null
                 val refused = gate?.let { approval ->
                     when {
                         approve == null -> "status: not_executed; reason: needs_user_approval; 这里没有用户能确认，这件事做不了，告诉用户到对话里再提"

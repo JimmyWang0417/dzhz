@@ -124,7 +124,13 @@ class LmsAttachmentWireTest {
                     consumed += chunk.size
                 }
                 val saved = streamLmsAttachment(url, download, readLms = {
-                    client.exchange(CasRequest(it), sameOriginOnly = true, lmsDownload = download)
+                    client.exchange(
+                        CasRequest(it),
+                        sameOriginOnly = true,
+                        streamHook = com.xjtu.toolbox.auth.CasStreamHook { _, response ->
+                            download.receive(response, mayBeLogin = true)
+                        },
+                    )
                 }, anonymous = anonymous)
                 assertEquals(bytes.size, consumed)
                 assertEquals(LmsSavedAttachment(bytes.size.toLong(), "application/pdf"), saved)

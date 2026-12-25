@@ -112,13 +112,18 @@ object ExamCountdown {
      *
      * 按 [phaseOf] 判断：今天下午已经考完的那一场会被跳过，横幅和气泡直接指向下一场。
      */
-    fun next(exams: List<ExamItem>, now: LocalDateTime): Next? {
+    fun next(exams: List<ExamItem>, now: LocalDateTime): Next? = upcoming(exams, now).firstOrNull()
+
+    /**
+     * 还没考完的考试，先考的在前。同一天的按开考时刻排（教务给的是倒序，只比日期会取到当天晚的那场），
+     * 时刻解析不出的排在当天最后。
+     */
+    fun upcoming(exams: List<ExamItem>, now: LocalDateTime): List<Next> {
         val today = now.date
-        return exams.asSequence()
+        return exams
             .filter { phaseOf(it, now) != ExamPhase.ENDED }
-            .mapNotNull { e -> parseDate(e.examDate)?.let { e to it } }
-            .minByOrNull { it.second }
-            ?.let { (e, d) -> Next(e, d, (d.toEpochDays() - today.toEpochDays()).toInt()) }
+            .mapNotNull { e -> parseDate(e.examDate)?.let { Next(e, it, (it.toEpochDays() - today.toEpochDays()).toInt()) } }
+            .sortedWith(compareBy<Next> { it.date }.thenBy(nullsLast()) { startTimeOf(it.exam) })
     }
 
     /**

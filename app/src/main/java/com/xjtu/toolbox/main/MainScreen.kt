@@ -530,7 +530,7 @@ private fun rememberPidaiActions(
     // 点小岱：带上当前页打开；并让它在首屏说句闲话（闲话气泡收掉，正事气泡保留）
     val onTap: () -> Unit = tap@{
         if (!router.canOpen(AppRoute.Agent)) return@tap
-        haptics.tick()
+        haptics.click()
         pidaiStage.tap(openPidai)
         if (ProactiveBubbleHost.message?.id == ProactiveRules.CHATTER_ID) ProactiveBubbleHost.clear()
         // 有卡片时说在输入框里（打开要等截图，所以在 openPidai 里说），没有卡片的两种情况说在小岱页首屏
@@ -545,12 +545,12 @@ private fun rememberPidaiActions(
         if (tab.id == BottomTab.PIDAI.name) {
             // 底栏上的小岱格是去那一页；已经在那儿就当戳了它一下
             if (selectedBarTab().core == BottomTab.PIDAI) onTap() else {
-                haptics.tick()
+                haptics.click()
                 ProactiveBubbleHost.clear()
                 tabs.selectedId = tab.id
             }
         } else {
-            if (tab.id != selectedBarTab().id) haptics.tick()
+            if (tab.id != selectedBarTab().id) haptics.click()
             ProactiveBubbleHost.clear()
             tabs.selectedId = tab.id
         }
@@ -893,8 +893,8 @@ internal fun CoursesTab(
         wallpaperEditor = if (demo == null) { courses, week, onDismiss ->
             com.xjtu.toolbox.schedule.ScheduleWallpaperEditor(courses, week, onDismiss)
         } else null,
-        systemCalendarPanel = if (demo == null) { onIcs, onDismiss ->
-            com.xjtu.toolbox.settings.SystemCalendarPanel(onIcs, onDismiss)
+        systemCalendarPanel = if (demo == null) { onIcs, onExport, onDismiss ->
+            com.xjtu.toolbox.settings.SystemCalendarAndroidExtras(onIcs, onExport, onDismiss)
         } else null,
     )
 }

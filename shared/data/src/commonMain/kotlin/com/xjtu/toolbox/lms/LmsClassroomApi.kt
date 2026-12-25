@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 
-/** Shared read-only requests. The caller binds each operation to its active account. */
+/** 共享的只读课堂互动请求，由调用方将每次操作绑定到当前激活账号。 */
 internal class LmsClassroomApi(
     private val get: suspend (String) -> JsonElement,
     private val userId: suspend () -> Int?,
@@ -68,25 +68,38 @@ internal fun parseClassroomItems(
     courseId: Int,
     rollcalls: Boolean = false,
     global: Boolean = false,
-): List<LmsClassroomItem> {
-    val key = if (rollcalls) "rollcalls" else "interactions"
-    val root = value as? JsonObject
-    val data = root?.get("data")
-    val rows = value as? JsonArray ?: root?.get(key) as? JsonArray ?: data as? JsonArray
-        ?: (data as? JsonObject)?.get(key) as? JsonArray ?: root?.get("items") as? JsonArray
+): List<LmsClassroomItem> = classroomRows(value, if (rollcalls) "rollcalls" else "interactions")
+    .mapNotNull { element -> parseClassroomRow(element, courseId, rollcalls, global) }
+
+private fun classroomRows(value: JsonElement, key: String): JsonArray {
+    if (value is JsonArray) return value
+    val root = value as? JsonObject ?: malformedClassroom()
+    val data = root["data"]
+    return root[key] as? JsonArray
+        ?: data as? JsonArray
+        ?: (data as? JsonObject)?.get(key) as? JsonArray
+        ?: root["items"] as? JsonArray
         ?: malformedClassroom()
-    return rows.mapNotNull { element ->
-        val row = element as? JsonObject ?: malformedClassroom()
-        val detail = row[if (rollcalls) "rollcall" else "interaction"] as? JsonObject ?: row
-        val owner = row["course_id"] ?: detail["course_id"] ?: (row["course"] as? JsonObject)?.get("id")
-        if (owner != null || global) {
-            val id = (owner as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 } ?: malformedClassroom()
-            if (id != courseId) return@mapNotNull null
-        }
-        val title = detail.text("title", "name")
-        val time = detail.text("start_time", "started_at", "created_at", "created_time")
-        val status = classroomStatus(row.text("status", "attendance_status", "state"))
-        if (title == null && time == null && status == null) malformedClassroom()
-        LmsClassroomItem(title ?: if (rollcalls) "签到" else "课堂互动", time, status)
-    }
+}
+
+private fun parseClassroomRow(
+    element: JsonElement,
+    courseId: Int,
+    rollcalls: Boolean,
+    global: Boolean,
+): LmsClassroomItem? {
+    val row = element as? JsonObject ?: malformedClassroom()
+    val detail = row[if (rollcalls) "rollcall" else "interaction"] as? JsonObject ?: row
+    val owner = row["course_id"] ?: detail["course_id"] ?: (row["course"] as? JsonObject)?.get("id")
+    if ((owner != null || global) && !matchesCourseOwner(owner, courseId)) return null
+    val title = detail.text("title", "name")
+    val time = detail.text("start_time", "started_at", "created_at", "created_time")
+    val status = classroomStatus(row.text("status", "attendance_status", "state"))
+    if (title == null && time == null && status == null) malformedClassroom()
+    return LmsClassroomItem(title ?: if (rollcalls) "签到" else "课堂互动", time, status)
+}
+
+private fun matchesCourseOwner(owner: JsonElement?, courseId: Int): Boolean {
+    val id = (owner as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 } ?: malformedClassroom()
+    return id == courseId
 }

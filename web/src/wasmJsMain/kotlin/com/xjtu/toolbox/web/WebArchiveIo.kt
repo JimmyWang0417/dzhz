@@ -2,7 +2,11 @@
 
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.archive.ArchivePaths
+import com.xjtu.toolbox.platform.base64UrlDecode
+import com.xjtu.toolbox.platform.base64UrlEncode
 import com.xjtu.toolbox.util.AppJson
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -14,6 +18,186 @@ internal object WebArchiveIo {
 
     /** 下载的文件名（与 `:app` 一致）。 */
     const val DEFAULT_FILE_NAME = "xjtu-toolbox-archive.zip"
+
+    const val MAX_ZIP_ENTRIES = 2_000
+    const val MAX_ZIP_TOTAL_BYTES = 64 * 1024 * 1024
+
+    private const val EOCD_SIG = 0x06054b50L
+    private const val CD_SIG = 0x02014b50L
+    private const val EOCD_MIN_SIZE = 22
+    private const val CD_HEADER_SIZE = 46
+    private const val MAX_COMMENT_SIZE = 65535
+
+    private val CRC_TABLE = IntArray(256) { i ->
+        var c = i
+        repeat(8) { c = if (c and 1 != 0) 0xEDB88320.toInt() xor (c ushr 1) else c ushr 1 }
+        c
+    }
+
+    /** 纯 Kotlin CRC32 + STORE(method=0) ZIP32 编码（零依赖、固定 mtime=0，字节确定性）。 */
+    fun zipBytes(entries: Map<String, ByteArray>): ByteArray {
+        require(entries.size <= 0xFFFF) { "压缩包条目数超出 ZIP32 上限" }
+        val local = LeBuf()
+        val cd = LeBuf()
+        var offset = 0L
+        entries.forEach { (name, data) ->
+            require(ArchivePaths.isSafeRelativePath(name)) { "档案包含非法路径：$name" }
+            val nameBytes = name.encodeToByteArray()
+            require(nameBytes.size <= 0xFFFF) { "文件名过长：$name" }
+            val size = data.size.toLong()
+            require(offset + 30L + nameBytes.size + size <= 0xFFFFFFFFL) { "压缩包超出 ZIP32 上限" }
+            val crc = crc32(data)
+            val lOff = offset.toInt()
+            local.u32(0x04034b50).u16(20).u16(0x0800).u16(0).u16(0).u16(0x0021)
+                .u32(crc).u32(data.size).u32(data.size).u16(nameBytes.size).u16(0)
+                .bytes(nameBytes).bytes(data)
+            cd.u32(0x02014b50).u16(20).u16(20).u16(0x0800).u16(0).u16(0).u16(0x0021)
+                .u32(crc).u32(data.size).u32(data.size).u16(nameBytes.size).u16(0).u16(0).u16(0).u16(0)
+                .u32(0).u32(lOff).bytes(nameBytes)
+            offset += 30L + nameBytes.size + size
+        }
+        val cdBytes = cd.toByteArray()
+        require(offset + cdBytes.size + 22L <= 0xFFFFFFFFL) { "压缩包超出 ZIP32 上限" }
+        val out = LeBuf()
+        out.bytes(local.toByteArray()).bytes(cdBytes)
+        out.u32(0x06054b50).u16(0).u16(0).u16(entries.size).u16(entries.size)
+            .u32(cdBytes.size).u32(offset.toInt()).u16(0)
+        return out.toByteArray()
+    }
+
+    /** 异步有界解压（STORE 与 DEFLATE 均支持，复用浏览器 `DecompressionStream` 并校验安全路径、长度与 CRC32）。 */
+    suspend fun unzipBytes(
+        zipBytes: ByteArray,
+        maxEntries: Int = MAX_ZIP_ENTRIES,
+        maxTotalBytes: Int = MAX_ZIP_TOTAL_BYTES,
+    ): Result<Map<String, ByteArray>> {
+        if (zipBytes.isEmpty()) return Result.failure(IllegalArgumentException("压缩包是空的"))
+        val expected = runCatching { parseCentralDirectory(zipBytes, maxEntries) }.getOrElse {
+            return Result.failure(it)
+        }
+        val deferred = CompletableDeferred<String>()
+        unzipZipBase64Async(base64UrlEncode(zipBytes), maxEntries, maxTotalBytes) { payload ->
+            if (!deferred.isCompleted) deferred.complete(payload)
+        }
+        val decoded = decodeUnzipPayload(deferred.await()).getOrElse {
+            return Result.failure(it)
+        }
+        return runCatching {
+            verifyDecodedEntries(expected, decoded)
+            decoded
+        }
+    }
+
+    internal fun decodeUnzipPayload(payload: String): Result<Map<String, ByteArray>> = runCatching {
+        val obj = AppJson.parseToJsonElement(payload) as? JsonObject ?: error("解压结果不是 JSON")
+        (obj["error"] as? JsonPrimitive)?.content?.let { error(it) }
+        val rawEntries = obj["entries"] as? JsonObject ?: error("压缩包里没有条目")
+        val out = linkedMapOf<String, ByteArray>()
+        rawEntries.forEach { (name, value) ->
+            require(ArchivePaths.isSafeRelativePath(name)) { "压缩包包含非法路径：$name" }
+            val b64 = (value as? JsonPrimitive)?.content ?: error("条目格式无效：$name")
+            out[name] = base64UrlDecode(b64) ?: error("条目解码失败：$name")
+        }
+        out
+    }
+
+    private data class CdEntry(
+        val crc32: Long,
+        val compressedSize: Long,
+        val uncompressedSize: Long,
+    )
+
+    private fun u16(b: ByteArray, off: Int): Int =
+        (b[off].toInt() and 0xFF) or ((b[off + 1].toInt() and 0xFF) shl 8)
+
+    private fun u32(b: ByteArray, off: Int): Long =
+        u16(b, off).toLong() or (u16(b, off + 2).toLong() shl 16)
+
+    private fun findEocd(zipBytes: ByteArray): Int {
+        val lowest = maxOf(0, zipBytes.size - EOCD_MIN_SIZE - MAX_COMMENT_SIZE)
+        for (i in zipBytes.size - EOCD_MIN_SIZE downTo lowest) {
+            if (u32(zipBytes, i) == EOCD_SIG && u16(zipBytes, i + 20) == zipBytes.size - i - EOCD_MIN_SIZE) {
+                return i
+            }
+        }
+        throw IllegalArgumentException("压缩包缺少有效的目录结尾")
+    }
+
+    private fun parseCentralDirectory(zipBytes: ByteArray, maxEntries: Int): Map<String, CdEntry> {
+        val eocd = findEocd(zipBytes)
+        val count = u16(zipBytes, eocd + 10)
+        val cdOffsetLong = u32(zipBytes, eocd + 16)
+        val cdSizeLong = u32(zipBytes, eocd + 12)
+        val cdValid = u32(zipBytes, eocd + 4) == 0L &&
+            u16(zipBytes, eocd + 8) == count &&
+            count <= maxEntries &&
+            cdOffsetLong <= eocd.toLong() &&
+            cdOffsetLong + cdSizeLong == eocd.toLong()
+        require(cdValid) { "压缩包目录超限或损坏" }
+
+        val entries = linkedMapOf<String, CdEntry>()
+        var off = cdOffsetLong.toInt()
+        repeat(count) {
+            val (name, recordLen, entry) = readCentralEntry(zipBytes, off, eocd)
+            off += recordLen
+            if (name.endsWith('/')) {
+                require(entry.compressedSize == 0L && entry.uncompressedSize == 0L) { "压缩包目录条目异常：$name" }
+                return@repeat
+            }
+            require(ArchivePaths.isSafeRelativePath(name)) { "压缩包包含非法路径：$name" }
+            require(name !in entries) { "压缩包包含重名条目：$name" }
+            entries[name] = entry
+        }
+        require(off == eocd) { "压缩包目录长度不匹配" }
+        return entries
+    }
+
+    private fun readCentralEntry(zipBytes: ByteArray, off: Int, eocd: Int): Triple<String, Int, CdEntry> {
+        require(off <= eocd - CD_HEADER_SIZE && u32(zipBytes, off) == CD_SIG) { "压缩包目录项损坏" }
+        val crc = u32(zipBytes, off + 16)
+        val compressedSize = u32(zipBytes, off + 20)
+        val uncompressedSize = u32(zipBytes, off + 24)
+        val nameLen = u16(zipBytes, off + 28)
+        val recordLen = CD_HEADER_SIZE + nameLen + u16(zipBytes, off + 30) + u16(zipBytes, off + 32)
+        require(nameLen > 0 && recordLen <= eocd - off) { "压缩包目录头不支持" }
+        val name = try {
+            zipBytes.decodeToString(off + CD_HEADER_SIZE, off + CD_HEADER_SIZE + nameLen, throwOnInvalidSequence = true)
+        } catch (e: CharacterCodingException) {
+            throw IllegalArgumentException("压缩包文件名编码无效", e)
+        }
+        return Triple(name, recordLen, CdEntry(crc, compressedSize, uncompressedSize))
+    }
+
+    private fun verifyDecodedEntries(expected: Map<String, CdEntry>, decoded: Map<String, ByteArray>) {
+        require(decoded.size == expected.size) { "压缩包条目数与目录不一致" }
+        decoded.forEach { (name, data) ->
+            val entry = expected[name] ?: throw IllegalArgumentException("压缩包目录缺少条目：$name")
+            require(data.size.toLong() == entry.uncompressedSize) { "压缩包条目长度校验失败：$name" }
+            val actualCrc = crc32(data).toLong() and 0xFFFFFFFFL
+            require(actualCrc == entry.crc32) { "压缩包条目 CRC32 校验失败：$name" }
+        }
+    }
+
+    private fun crc32(data: ByteArray): Int {
+        var c = -1
+        for (b in data) c = CRC_TABLE[(c xor b.toInt()) and 0xFF] xor (c ushr 8)
+        return c xor -1
+    }
+
+    private class LeBuf {
+        private var buf = ByteArray(256)
+        private var len = 0
+        private fun grow(add: Int) {
+            if (len + add <= buf.size) return
+            var n = buf.size * 2
+            while (n < len + add) n *= 2
+            buf = buf.copyOf(n)
+        }
+        fun u16(v: Int) = apply { grow(2); buf[len++] = v.toByte(); buf[len++] = (v ushr 8).toByte() }
+        fun u32(v: Int) = apply { u16(v); u16(v ushr 16) }
+        fun bytes(b: ByteArray) = apply { grow(b.size); b.copyInto(buf, len); len += b.size }
+        fun toByteArray(): ByteArray = buf.copyOf(len)
+    }
 
     /** 档案字节映射 → 浏览器下载（同步：把映射交给 JS 那一侧组装 zip 并点一次下载锚点）。 */
     fun download(entries: Map<String, String>, fileName: String = DEFAULT_FILE_NAME) {
@@ -205,3 +389,43 @@ external fun downloadZip(fileName: String, entriesJson: String)
 """
 )
 external fun pickArchiveFile(accept: String, onPicked: (String, String) -> Unit)
+
+/** 异步有界解压 Base64URL ZIP（STORE/DEFLATE，逐块统计解压总字节防 zip bomb）。 */
+@JsFun(
+    """
+(b,me,mt,cb)=>{(async()=>{
+const n=b.replace(/-/g,'+').replace(/_/g,'/');
+const r=atob(n+'='.repeat((4-n.length%4)%4));
+const u=new Uint8Array(r.length);
+for(let i=0;i<r.length;i++)u[i]=r.charCodeAt(i);
+const v=new DataView(u.buffer);let e=-1;
+for(let i=u.length-22;i>=Math.max(0,u.length-65557);i--)
+if(v.getUint32(i,true)===0x06054b50&&v.getUint16(i+20,true)===u.length-i-22){e=i;break;}
+if(e<0)throw Error('非ZIP');
+const cnt=v.getUint16(e+10,true),cd=v.getUint32(e+16,true);
+if(v.getUint32(e+4,true)||v.getUint16(e+8,true)!==cnt||cnt>me||cd>e||cd+v.getUint32(e+12,true)!==e)throw Error('目录超限或损坏');
+const dec=new TextDecoder('utf-8',{fatal:true}),out=Object.create(null);
+const enc=a=>{let s='';for(let i=0;i<a.length;i+=32768)s+=String.fromCharCode.apply(null,a.subarray(i,i+32768));return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/g,'');};
+let o=cd,tot=0;
+for(let k=0;k<cnt;k++){
+if(o+46>e||v.getUint32(o,true)!==0x02014b50)throw Error('目录项坏');
+const fl=v.getUint16(o+8,true),m=v.getUint16(o+10,true),cs=v.getUint32(o+20,true),nl=v.getUint16(o+28,true);
+const ex=46+nl+v.getUint16(o+30,true)+v.getUint16(o+32,true),lo=v.getUint32(o+42,true);
+if((fl&~0x080e)||(m&&m!==8)||!nl||o+ex>e)throw Error('头不支持');
+const nm=dec.decode(u.subarray(o+46,o+46+nl));o+=ex;
+if(lo+30>cd||v.getUint32(lo,true)!==0x04034b50)throw Error('本地头坏');
+const at=lo+30+v.getUint16(lo+26,true)+v.getUint16(lo+28,true);
+if(at>cd||cs>cd-at)throw Error('越界');
+if(nm.endsWith('/')){if(cs)throw Error('目录异常');continue;}
+if(Object.prototype.hasOwnProperty.call(out,nm))throw Error('重名');
+let pl=u.subarray(at,at+cs);
+if(!m){tot+=pl.length;if(tot>mt)throw Error('超限');}else{
+const rd=new Blob([pl]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(),ch=[];let ln=0;
+for(;;){const q=await rd.read();if(q.done)break;tot+=q.value.length;ln+=q.value.length;if(tot>mt){try{await rd.cancel();}catch(_){}throw Error('超限');}ch.push(q.value);}
+pl=new Uint8Array(ln);let p=0;for(const c of ch){pl.set(c,p);p+=c.length;}}
+out[nm]=enc(pl);}
+cb(JSON.stringify({entries:out}));
+})().catch(x=>cb(JSON.stringify({error:String(x&&x.message||x)})));}
+"""
+)
+external fun unzipZipBase64Async(b64: String, maxEntries: Int, maxTotal: Int, onDone: (String) -> Unit)

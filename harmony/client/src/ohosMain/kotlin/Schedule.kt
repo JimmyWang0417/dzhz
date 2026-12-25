@@ -94,6 +94,12 @@ internal class PhoneScheduleHost(
     }
 
     override fun systemCalendarChanges() = PhoneCalendar.changes.map { Unit }
+    override fun onSystemCalendarChanged() {
+        if (isCurrent()) {
+            PhoneCalendar.changes.value++
+            Host.post("updateForms", "schedule")
+        }
+    }
     internal suspend fun visitCache(clear: Boolean): Long {
         val directory = appCacheDirectory()
         val owned = com.xjtu.toolbox.settings.cacheOwnerFilter(

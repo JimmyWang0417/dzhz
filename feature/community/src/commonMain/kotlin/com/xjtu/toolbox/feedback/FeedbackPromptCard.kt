@@ -22,13 +22,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
+import com.xjtu.toolbox.ui.components.TextField
 import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -191,11 +192,16 @@ fun FeedbackPromptSheet(
         }
     }
 }
-/** 「这人到底用了多少」的估算：逐键读 `home_usage` 那份存储（键名不能改）。 */
+/** 「这人到底用了多少」的估算：逐键读 `home_usage` 那份存储（旧键是早年的计数，路由 id 是现在记的）。 */
 private fun usageCount(): Int {
     val store = keyValueStore("home_usage")
-    return TRACKED_KEYS.sumOf { store.getInt(it, 0) }
+    return (TRACKED_KEYS + TRACKED_ROUTES).distinct().sumOf { store.getInt(it, 0) }
 }
+
+private val TRACKED_ROUTES = listOf(
+    AppRoute.JwappScore, AppRoute.CampusCard, AppRoute.Library, AppRoute.EmptyRoom,
+    AppRoute.Lms(), AppRoute.Attendance, AppRoute.Agent, AppRoute.Schedule,
+).map { it.id }
 
 // 只是用来估算"这人用了多少"，不需要跟服务列表严格同步
 private val TRACKED_KEYS = listOf(

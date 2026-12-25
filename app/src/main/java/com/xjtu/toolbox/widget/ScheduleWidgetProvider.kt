@@ -122,7 +122,11 @@ object ScheduleWidgetUpdater {
             }
         )
         // 智能卡片也按课表挑场景，课表一变跟着重画
-        if (refreshSmartWidget) SmartWidgetUpdater.requestUpdate(context)
+        if (refreshSmartWidget) {
+            SmartWidgetUpdater.requestUpdate(context)
+            // 下课前提醒也按课表排唤醒
+            com.xjtu.toolbox.notification.SwipeReminders.requestSync(context)
+        }
         StackWidgetUpdater.requestUpdate(context)
     }
 

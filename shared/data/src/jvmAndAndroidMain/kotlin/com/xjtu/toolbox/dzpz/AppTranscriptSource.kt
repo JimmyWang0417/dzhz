@@ -2,6 +2,6 @@ package com.xjtu.toolbox.dzpz
 
 import com.xjtu.toolbox.auth.SiteSession
 
-/** Android and desktop entry to the shared electronic transcript workflow. */
+/** Android 与桌面端接入共享电子成绩单工作流的入口。 */
 class AppTranscriptSource(site: SiteSession, accountEpoch: Long? = null) :
     TranscriptSource by TranscriptApi(site, accountEpoch)

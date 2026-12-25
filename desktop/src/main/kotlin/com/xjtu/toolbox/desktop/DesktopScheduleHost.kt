@@ -87,8 +87,15 @@ internal class DesktopScheduleHost(private val auth: DesktopAuth) : ScheduleHost
         val ext = if (mimeType == "text/calendar") "ics" else "txt"
         val name = if (fileName.endsWith(".$ext", ignoreCase = true)) fileName else "$fileName.$ext"
         val saved = DesktopFileDialogs.saveBytes("导出日历", name, content.toByteArray(Charsets.UTF_8))
-        showBriefMessage(if (saved != null) "已导出到 ${saved.path}" else "没有导出：保存框取消了")
-        return saved != null
+        val file = saved.getOrNull()
+        showBriefMessage(
+            when {
+                saved.isFailure -> "导出失败：文件写不进去，换个位置或文件名再试"
+                file != null -> "已导出到 ${file.path}"
+                else -> "已取消导出"
+            },
+        )
+        return file != null
     }
 
     /**

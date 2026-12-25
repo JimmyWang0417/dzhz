@@ -78,11 +78,20 @@ class DzpzFakeUpstream {
     /** 打开之后 `isRefresh` 那一枪不给 `field7564`，只给 `field7244`（预览文档 id） */
     var downloadInfoFallback = false
 
+    /** 下一次访问这条路径回 401，模拟会话过期；只生效一次。 */
+    @Volatile var expireOnce: String? = null
+
     // ── 路由 ─────────────────────────────────────────────────────
 
     fun handle(exchange: HttpExchange) {
         val path = exchange.requestURI.path
         val query = exchange.requestURI.query.orEmpty()
+        if (path == expireOnce) {
+            expireOnce = null
+            exchange.sendResponseHeaders(401, -1)
+            exchange.close()
+            return
+        }
         when {
             path == LOGIN_PATH -> handleLoginEntry(exchange, query)
             path == OS_INFO_PATH -> {

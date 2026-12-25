@@ -21,7 +21,7 @@ class FitnessLogin(
         launch = null
         lastLaunch = null
         launch = FitnessLoginFlow { client.casCall(it) }.finish(response)
-        // Keep the historical JVM accessor, but never use a different login's result for this site.
+        // 保留历史 JVM 访问器，但绝不使用其他站点登录的结果。
         lastLaunch = launch
     }
 

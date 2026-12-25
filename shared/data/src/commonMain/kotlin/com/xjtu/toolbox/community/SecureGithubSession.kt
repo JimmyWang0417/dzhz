@@ -54,9 +54,15 @@ class SecureGithubSession internal constructor(private val store: KeyValueStore)
     fun token(): String? = tokenFor(_viewer.value)
 
     override suspend fun get(path: String): GithubHttpResponse {
-        val owner = synchronizedBlock(lock) { _viewer.value }
-        return githubRestTransport.getAs(tokenFor(owner), path) {
-            if (owner != null) signOutIfCurrent(owner)
+        val bound = synchronizedBlock(lock) { _viewer.value }
+        val activeToken = tokenFor(bound)
+        return githubRestTransport.getAs(activeToken, path) {
+            synchronizedBlock(lock) {
+                if (bound != null && _viewer.value == bound) {
+                    val current = store.getString(KEY_TOKEN)
+                    if (current != null && current == activeToken) clearLocked()
+                }
+            }
         }
     }
 
@@ -66,7 +72,7 @@ class SecureGithubSession internal constructor(private val store: KeyValueStore)
         else store.getString(KEY_TOKEN)?.takeIf { it.isNotBlank() }
     }
 
-    /** The process singleton can outlive a device unlock. Check the vault before reusing its UI. */
+    /** 进程单例可能比设备解锁态更长寿，复用界面前需先核对安全库状态。 */
     internal fun canReopen(): Boolean = synchronizedBlock(lock) {
         storedLogin() == _viewer.value?.login
     }
@@ -81,8 +87,7 @@ class SecureGithubSession internal constructor(private val store: KeyValueStore)
         synchronizedBlock(lock) {
             caller.ensureActive()
             check(loginAttempt == request)
-            // The login key commits the pair. A partial write must never associate a new token
-            // with an old login, including after an interrupted process restart.
+            // 由 login 键统一提交这一对数据；即使写入中途重启，也不得将新令牌关联到旧用户名。
             store.remove(KEY_LOGIN)
             try {
                 store.putStringDurably(KEY_TOKEN, accessToken.accessToken)
@@ -125,7 +130,7 @@ class SecureGithubSession internal constructor(private val store: KeyValueStore)
 
         @Volatile private var instance: SecureGithubSession? = null
 
-        /** A locked vault must not prevent loading the other home cards or erase credentials. */
+        /** 安全库上锁时不得阻塞其他首页卡片加载，也不得擦除既有凭据。 */
         fun available(): GithubSession? = try {
             val cached = instance
             if (cached == null) get() else cached.takeIf { it.canReopen() }
@@ -134,7 +139,7 @@ class SecureGithubSession internal constructor(private val store: KeyValueStore)
         }
 
         /** 进程级单例：两个界面必须拿到同一份登录态。 */
-        fun get(): GithubSession = instance ?: synchronizedBlock(this) {
+        fun get(): SecureGithubSession = instance ?: synchronizedBlock(this) {
             instance ?: SecureGithubSession(secureKeyValueStore(STORE_NAME)).also { instance = it }
         }
     }

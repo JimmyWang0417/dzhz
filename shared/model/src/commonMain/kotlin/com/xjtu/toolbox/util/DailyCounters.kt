@@ -35,7 +35,8 @@ class DailyCounters(private val storeName: String) {
 
     private companion object {
         const val KEY = "counts"
-        const val KEEP_DAYS = 400
+        // 年度手账到次年 12 月 25 日还能重算，要用到前一年 1 月的记录
+        const val KEEP_DAYS = 760
         val lock = Any()
     }
 }

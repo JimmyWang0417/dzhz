@@ -235,7 +235,7 @@ fun ArrowPreference(
     )
 }
 
-/** 开关行：标题 + 可选摘要 + 可选图标 + 右侧 MIUIX 开关。 */
+/** 开关行：标题 + 可选摘要 + 可选图标 + 右侧开关。等联网结果时传 [loading]，整行和开关都点不动。 */
 @Composable
 fun SwitchPreference(
     title: String,
@@ -245,6 +245,7 @@ fun SwitchPreference(
     summary: String? = null,
     startAction: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
+    loading: Boolean = false,
 ) {
     CouiPreferenceItem(
         title = title,
@@ -252,11 +253,13 @@ fun SwitchPreference(
         summary = summary,
         icon = startAction,
         enabled = enabled,
-        onClick = if (enabled) ({ onCheckedChange(!checked) }) else null,
+        onClick = if (enabled && !loading) ({ onCheckedChange(!checked) }) else null,
         trailing = {
             Switch(
                 checked = checked,
-                onCheckedChange = if (enabled) onCheckedChange else null,
+                onCheckedChange = onCheckedChange,
+                enabled = enabled,
+                loading = loading,
             )
         },
     )

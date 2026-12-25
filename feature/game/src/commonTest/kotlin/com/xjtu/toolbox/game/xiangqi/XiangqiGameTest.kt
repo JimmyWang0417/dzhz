@@ -4,10 +4,13 @@ import com.xjtu.toolbox.game.xiangqi.engine.EndReason
 import com.xjtu.toolbox.game.xiangqi.engine.Side
 import com.xjtu.toolbox.game.xiangqi.engine.XiangqiGame
 import com.xjtu.toolbox.game.xiangqi.engine.XiangqiStatus
+import com.xjtu.toolbox.game.xiangqi.rules.Board
 import com.xjtu.toolbox.game.xiangqi.rules.Piece
 import com.xjtu.toolbox.game.xiangqi.rules.Position
+import com.xjtu.toolbox.game.xiangqi.rules.Zobrist
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlin.test.Test
 
@@ -124,5 +127,39 @@ class XiangqiGameTest {
             assertTrue(g.move(pos(5, 2), pos(4, 2)))
         }
         assertEquals(XiangqiStatus.Over(Side.BLACK, EndReason.PERPETUAL_CHECK), g.status())
+    }
+
+    @Test
+    fun `Zobrist 哈希确定且对行棋方、兵种和坐标敏感`() {
+        val board = Board().apply { clear() }
+        val emptyRed = board.getZobrist(true)
+        val emptyBlack = board.getZobrist(false)
+        assertEquals(emptyRed, board.getZobrist(true))
+        assertNotEquals(emptyRed, emptyBlack)
+
+        board.setPieceByPosition(0, 0, Piece.WJU)
+        val wju00 = board.getZobrist(true)
+        assertNotEquals(emptyRed, wju00)
+
+        board.setPieceByPosition(0, 0, Piece.BJU)
+        val bju00 = board.getZobrist(true)
+        assertNotEquals(wju00, bju00)
+
+        board.clear()
+        board.setPieceByPosition(1, 0, Piece.WJU)
+        val wju10 = board.getZobrist(true)
+        assertNotEquals(wju00, wju10)
+
+        board.clear()
+        board.setPieceByPosition(0, 1, Piece.WJU)
+        val wju01 = board.getZobrist(true)
+        assertNotEquals(wju00, wju01)
+        assertNotEquals(wju10, wju01)
+
+        // 直接传 board 数组也与 Board.getZobrist 一致（按 [y][x] 排布）
+        val raw = Array(Board.BOARD_PIECE_HEIGHT) { IntArray(Board.BOARD_PIECE_WIDTH) }
+        raw[1][0] = Piece.WJU
+        assertEquals(wju01, Zobrist.getZobristFromBoard(raw, true))
+        assertNotEquals(wju01, Zobrist.getZobristFromBoard(raw, false))
     }
 }

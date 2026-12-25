@@ -2,7 +2,7 @@ package com.xjtu.toolbox.webvpn
 
 import io.ktor.http.Url
 
-/** Per browser instance. A login redirect must never resubmit a form or consume the final destination. */
+/** 每个浏览器实例独立一份；登录跳转绝不能重提表单或提前消费最终目标地址。 */
 class BrowserContinuation(
     then: String,
     private val canContinue: (String) -> Boolean,
@@ -27,7 +27,7 @@ class BrowserContinuation(
         loading = url.substringBefore('#')
     }
 
-    /** An SPA can replace the fragment before PageEnd. Keep the full URL for destination checks. */
+    /** SPA 可能在 PageEnd 前替换 fragment，需保留完整 URL 用于目标校验。 */
     fun isLoadingDocument(url: String): Boolean = loading == url.substringBefore('#')
 
     fun fail(url: String) {
@@ -36,7 +36,7 @@ class BrowserContinuation(
 
     fun awaitsDestination(url: String) = next != null && canContinue(url)
 
-    /** Only a successful finish of the current main document may consume the pending link. */
+    /** 仅当当前主文档成功加载完成时，才消费待续链接。 */
     fun finish(url: String, allowGatewayLogin: Boolean = false): String? {
         if (!isLoadingDocument(url)) return null
         loading = null

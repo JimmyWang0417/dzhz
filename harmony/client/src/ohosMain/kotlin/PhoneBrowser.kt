@@ -448,3 +448,21 @@ internal class PhoneBrowser(
 
     fun actionUrl(vpn: WebVpnCodec): String? = if (runWindow == null) browserPublicActionUrl(actionLocation, vpn) else null
 }
+
+/** Explicitly opens an http/https URL in an external system browser (#1123, #1205). */
+internal suspend fun openExternalBrowser(url: String): Boolean {
+    if (!ExternalBrowserUrl.isAllowed(url)) {
+        showBriefMessage("网址无效")
+        return false
+    }
+    return try {
+        val reply = Host.call("external", url)
+        reply.isEmpty() || reply == "ok"
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (error: HostError) {
+        showBriefMessage(error.message ?: "无法打开外部浏览器")
+        false
+    }
+}
+

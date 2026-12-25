@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.ui.components.AppWheelPicker
 import com.xjtu.toolbox.ui.components.TextLinkDefaults
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.util.WEEKDAY_CHARS_ZH
@@ -15,11 +16,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
+import com.xjtu.toolbox.ui.components.TextField
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -646,10 +647,10 @@ private fun TimeWheels(
 ) {
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(0.7f), verticalAlignment = Alignment.CenterVertically) {
-            WheelNumberPicker(
+            AppWheelPicker(
                 value = hour,
-                valueRange = hourRange,
-                formatter = { formatTwoDigits(it) },
+                range = hourRange,
+                label = "小时",
                 onValueChange = onHour,
                 modifier = Modifier.weight(1f)
             )
@@ -660,10 +661,10 @@ private fun TimeWheels(
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.padding(horizontal = 2.dp)
             )
-            WheelNumberPicker(
+            AppWheelPicker(
                 value = minute,
-                valueRange = minuteRange,
-                formatter = { formatTwoDigits(it) },
+                range = minuteRange,
+                label = "分钟",
                 onValueChange = onMinute,
                 modifier = Modifier.weight(1f)
             )
@@ -688,25 +689,6 @@ private fun WeekPresetChip(text: String, selected: Boolean, modifier: Modifier, 
             )
         }
     }
-}
-
-@Composable
-private fun WheelNumberPicker(
-    value: Int,
-    valueRange: IntRange,
-    formatter: (Int) -> String,
-    onValueChange: (Int) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    top.yukonga.miuix.kmp.basic.NumberPicker(
-        value = value.coerceIn(valueRange),
-        onValueChange = onValueChange,
-        modifier = modifier,
-        range = valueRange,
-        label = formatter,
-        wrapAround = true,
-        visibleItemCount = 3
-    )
 }
 
 @Composable

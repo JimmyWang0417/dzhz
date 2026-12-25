@@ -10,7 +10,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.time.Clock
 
-/** Device flow shared by the OkHttp and Ktor clients. */
+/** 由 OkHttp 与 Ktor 客户端共用的 GitHub 设备授权流程。 */
 class GithubOAuthDeviceAuthRepository(
     private val client: GithubAuthClient,
     clientId: String,
@@ -76,20 +76,8 @@ class GithubOAuthDeviceAuthRepository(
         val interval: Int = MINIMUM_INTERVAL_SECONDS
     ) {
         fun toDomain(nowEpochMillis: Long, expectedHost: String): GithubDeviceAuthorization {
-            val verificationUrl = runCatching { Url(verificationUri) }.getOrNull()
-            if (
-                deviceCode.length !in 20..255 ||
-                deviceCode.any(Char::isWhitespace) ||
-                userCode.length !in 4..32 ||
-                userCode.any(Char::isWhitespace) ||
-                !verificationUri.startsWith("https://", ignoreCase = true) || verificationUrl == null ||
-                verificationUrl.protocol != URLProtocol.HTTPS || verificationUrl.port != 443 ||
-                verificationUrl.user != null || verificationUrl.password != null ||
-                verificationUri.any { it.isWhitespace() || it.isISOControl() || it == '\\' } ||
-                !isTrustedVerificationHost(verificationUrl.host.lowercase(), expectedHost.lowercase()) ||
-                expiresIn !in 60..86_400 ||
-                interval !in 1..300
-            ) {
+            val verificationUrl = validateVerificationUrl(verificationUri, expectedHost)
+            if (!hasValidCodes() || expiresIn !in 60..86_400 || interval !in 1..300) {
                 throw GithubDeviceFlowProtocolException("invalid_device_response")
             }
             return GithubDeviceAuthorization(
@@ -100,6 +88,10 @@ class GithubOAuthDeviceAuthRepository(
                 intervalSeconds = interval.coerceAtLeast(MINIMUM_INTERVAL_SECONDS)
             )
         }
+
+        private fun hasValidCodes(): Boolean =
+            deviceCode.length in 20..255 && deviceCode.none(Char::isWhitespace) &&
+                userCode.length in 4..32 && userCode.none(Char::isWhitespace)
     }
 
     @Serializable
@@ -149,12 +141,18 @@ class GithubOAuthDeviceAuthRepository(
         val DEFAULT_SCOPES = emptySet<String>()
         val LOCAL_TEST_HOSTS = setOf("localhost", "127.0.0.1")
 
-        /**
-         * MockWebServer may expose either loopback spelling depending on the
-         * JDK/network stack. Treat those two spellings as the same host only
-         * for local test endpoints; production OAuth hosts still require an
-         * exact match with the configured GitHub login host.
-         */
+        fun validateVerificationUrl(raw: String, expectedHost: String): Url {
+            val clean = raw.startsWith("https://", ignoreCase = true) &&
+                raw.none { it.isWhitespace() || it.isISOControl() || it == '\\' }
+            val url = if (clean) runCatching { Url(raw) }.getOrNull() else null
+            val valid = url != null && url.protocol == URLProtocol.HTTPS && url.port == 443 &&
+                url.user == null && url.password == null &&
+                isTrustedVerificationHost(url.host.lowercase(), expectedHost.lowercase())
+            if (!valid) throw GithubDeviceFlowProtocolException("invalid_device_response")
+            return url
+        }
+
+        /** 本地测试桩可能返回 localhost 或 127.0.0.1；生产环境仍要求与配置域名精确一致。 */
         fun isTrustedVerificationHost(actual: String, expected: String): Boolean =
             actual == expected || (actual in LOCAL_TEST_HOSTS && expected in LOCAL_TEST_HOSTS)
 

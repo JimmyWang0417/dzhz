@@ -10,7 +10,17 @@ internal object ReportFillKey {
 }
 
 /** [UNAVAILABLE]：学校那边就没有这块（如新考勤系统里没有这个学期），记下来以后不再拉、也不提示去加载。 */
-enum class FillState { WAITING, RUNNING, DONE, SKIPPED, UNAVAILABLE, FAILED }
+enum class FillState {
+    WAITING, RUNNING, DONE, SKIPPED,
+    /** 学校明确没有，记下来以后不再问。 */
+    UNAVAILABLE,
+    /** 查到了，只是暂时还没有（成绩没出、体测没录）：下次照样再问。 */
+    EMPTY,
+    FAILED;
+
+    /** 问到了学校的答复，不管有没有东西；其余都是没取到。 */
+    val answered get() = this == DONE || this == UNAVAILABLE || this == EMPTY
+}
 
 internal val unavailableStore get() = com.xjtu.toolbox.platform.keyValueStore("term_report_unavailable")
 internal fun unavailableKey(account: String?, code: String, key: String) = "${account.orEmpty()}|$code|$key"

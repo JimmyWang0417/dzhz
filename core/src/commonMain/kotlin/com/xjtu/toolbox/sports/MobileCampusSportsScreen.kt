@@ -374,7 +374,7 @@ private fun SportsConfirmationDialog(vm: CampusSportsViewModel) {
                 Text(selected.detail.course.name)
                 if (!favorite) {
                     Text(selected.detail.buttonDescription.ifBlank { "确认办理该课程？" }, style = MiuixTheme.textStyles.body2)
-                    if (selected.detail.requiresPassCode) TextField(
+                    if (selected.detail.requiresPassCode) com.xjtu.toolbox.ui.components.TextField(
                         value = passCode, onValueChange = { passCode = it }, label = "课程口令",
                         singleLine = true, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(),
                     )

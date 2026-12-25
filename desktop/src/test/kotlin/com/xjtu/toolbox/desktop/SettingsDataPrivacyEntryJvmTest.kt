@@ -1,0 +1,274 @@
+package com.xjtu.toolbox.desktop
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Density
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.xjtu.toolbox.demo.rememberGuestSettingsHost
+import com.xjtu.toolbox.demo.withDemoCapabilities
+import com.xjtu.toolbox.platform.dataRootOverride
+import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.platform.wipeSecureStore
+import com.xjtu.toolbox.settings.ChangelogEntry
+import com.xjtu.toolbox.settings.ScheduleSourceOption
+import com.xjtu.toolbox.settings.SettingsHost
+import com.xjtu.toolbox.settings.SettingsRow
+import com.xjtu.toolbox.settings.SettingsScreen
+import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.ui.LocalIsWideLayout
+import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
+import java.nio.file.Files
+import javax.swing.SwingUtilities
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+import top.yukonga.miuix.kmp.basic.Text
+
+/** 验证一级「数据与隐私」组、未登录态透传与演示态隔离（#1236）。 */
+@OptIn(ExperimentalComposeUiApi::class)
+class SettingsDataPrivacyEntryJvmTest {
+
+    private val sentinel = "测试数据隐私占位项"
+
+    private fun withTempStore(block: (SettingsStore) -> Unit) {
+        val root = Files.createTempDirectory("xjtu-settings-privacy-test").toFile()
+        dataRootOverride = root
+        wipeSecureStore(SettingsStore.APP_SETTINGS_FILE)
+        try {
+            block(SettingsStore(secureKeyValueStore(SettingsStore.APP_SETTINGS_FILE)))
+        } finally {
+            wipeSecureStore(SettingsStore.APP_SETTINGS_FILE)
+            dataRootOverride = null
+            root.deleteRecursively()
+        }
+    }
+
+    private fun fakeHost(
+        dataPrivacySection: (@Composable () -> Unit)? = { Text(sentinel) },
+        developerPage: (@Composable (onBack: () -> Unit) -> Unit)? = null,
+        developerOptionsEnabled: Boolean = false,
+    ): SettingsHost = object : SettingsHost {
+        override val versionText = "v0.0.0-test"
+        override val honoredRows = setOf(SettingsRow.DARK_MODE, SettingsRow.NAV_STYLE)
+        override val changelog = emptyList<ChangelogEntry>()
+        override val scheduleSourceOptions = emptyList<ScheduleSourceOption>()
+        override val noticeSection: (@Composable () -> Unit)? = null
+        override val dataPrivacySection = dataPrivacySection
+        override val updateSection: (@Composable () -> Unit)? = null
+        override val onNetworkModeChanged: (() -> Unit)? = null
+        override val onOpenUrl: (String) -> Unit = {}
+        override val developerPage = developerPage
+        override val developerOptionsEnabled = developerOptionsEnabled
+    }
+
+    private fun flatten(node: SemanticsNode): List<SemanticsNode> =
+        listOf(node) + node.children.flatMap(::flatten)
+
+    private fun nodes(scene: ImageComposeScene): List<SemanticsNode> =
+        scene.semanticsOwners.flatMap {
+            flatten(it.rootSemanticsNode) + flatten(it.unmergedRootSemanticsNode)
+        }
+
+    private fun SemanticsNode.texts(): List<String> =
+        config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+
+    private fun hasText(scene: ImageComposeScene, text: String): Boolean =
+        nodes(scene).any { n -> n.texts().any { text in it } }
+
+    private fun textTop(scene: ImageComposeScene, exact: String): Float? =
+        nodes(scene).firstOrNull { exact in it.texts() }?.boundsInRoot?.top
+
+    private fun click(scene: ImageComposeScene, label: String): Boolean {
+        val target = scene.semanticsOwners.flatMap { flatten(it.rootSemanticsNode) }.firstOrNull {
+            it.config.getOrNull(SemanticsActions.OnClick) != null && label in it.texts()
+        } ?: return false
+        return target.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke() ?: false
+    }
+
+    private fun runScene(
+        frames: Int = 8,
+        width: Int = 520,
+        wide: Boolean = false,
+        onFrame: ((Int, ImageComposeScene) -> Unit)? = null,
+        content: @Composable () -> Unit,
+    ) {
+        val owner = object : ViewModelStoreOwner {
+            override val viewModelStore = ViewModelStore()
+        }
+        val scene = onEdt {
+            ImageComposeScene(width = width, height = 900, density = Density(1f)) {
+                CompositionLocalProvider(
+                    LocalViewModelStoreOwner provides owner,
+                    LocalIsWideLayout provides wide,
+                ) {
+                    XJTUToolBoxTheme(darkModeOverride = "light") { content() }
+                }
+            }
+        }
+        try {
+            onEdt { scene.render(0L) }
+            repeat(frames) { i ->
+                Thread.sleep(100)
+                onEdt {
+                    onFrame?.invoke(i, scene)
+                    scene.render((i + 1) * 150_000_000L)
+                }
+            }
+        } finally {
+            onEdt { scene.close() }
+        }
+    }
+
+    private fun openGroupAndCheck(
+        store: SettingsStore,
+        host: SettingsHost,
+        group: String,
+    ): Pair<Boolean, Boolean> {
+        var clicked = false
+        var hasSentinel = false
+        var hasVersion = false
+        runScene(
+            frames = 14,
+            onFrame = { frame, scene ->
+                if (frame >= 2 && !clicked) clicked = click(scene, group)
+                else if (clicked && frame >= 10) {
+                    hasSentinel = hasText(scene, sentinel)
+                    hasVersion = hasText(scene, "版本号")
+                }
+            },
+        ) {
+            SettingsScreen(store = store, host = host, onBack = {})
+        }
+        assertTrue(clicked, "未点到设置组「$group」")
+        return hasSentinel to hasVersion
+    }
+
+    @Test
+    fun `SettingsScreen 将数据与隐私作为独立一级组且关于内不再渲染该内容`() = withTempStore { store ->
+        val host = fakeHost(developerPage = { _ -> }, developerOptionsEnabled = true)
+        var privacyTop: Float? = null
+        var aboutTop: Float? = null
+        var devTop: Float? = null
+        runScene(
+            frames = 4,
+            onFrame = { frame, scene ->
+                if (frame == 2) {
+                    privacyTop = textTop(scene, "数据与隐私")
+                    aboutTop = textTop(scene, "关于")
+                    devTop = textTop(scene, "开发者选项")
+                }
+            },
+        ) {
+            SettingsScreen(store = store, host = host, onBack = {})
+        }
+        val p = assertNotNull(privacyTop, "缺少一级「数据与隐私」")
+        val a = assertNotNull(aboutTop, "缺少「关于」")
+        val d = assertNotNull(devTop, "缺少「开发者选项」")
+        assertTrue(p < a && a < d, "组顺序应为 数据与隐私 < 关于 < 开发者选项，实际 $p/$a/$d")
+
+        val (privacyHasSentinel, privacyHasVersion) = openGroupAndCheck(store, host, "数据与隐私")
+        assertTrue(privacyHasSentinel, "「数据与隐私」应渲染 dataPrivacySection")
+        assertFalse(privacyHasVersion, "「数据与隐私」不应渲染版本号")
+
+        val (aboutHasSentinel, aboutHasVersion) = openGroupAndCheck(store, host, "关于")
+        assertTrue(aboutHasVersion, "「关于」应保留版本号")
+        assertFalse(aboutHasSentinel, "「关于」不应再渲染 dataPrivacySection")
+    }
+
+    @Test
+    fun `dataPrivacySection 为空或经过 withDemoCapabilities 后省略数据与隐私组`() = withTempStore { store ->
+        val demoHost = fakeHost().withDemoCapabilities()
+        assertNull(demoHost.dataPrivacySection, "withDemoCapabilities 必须隔离 dataPrivacySection")
+
+        var privacyShown = false
+        var aboutShown = false
+        runScene(
+            frames = 4,
+            onFrame = { frame, scene ->
+                if (frame == 2) {
+                    privacyShown = hasText(scene, "数据与隐私")
+                    aboutShown = hasText(scene, "关于")
+                }
+            },
+        ) {
+            SettingsScreen(store = store, host = demoHost, onBack = {})
+        }
+        assertFalse(privacyShown, "dataPrivacySection 为 null 时应省略「数据与隐私」")
+        assertTrue(aboutShown, "「关于」应保留")
+    }
+
+    @Test
+    fun `rememberGuestSettingsHost 保留传入的 dataPrivacySection 而演示态隔离为 null`() {
+        val customSection: @Composable () -> Unit = { Text(sentinel) }
+        var defaultGuest: SettingsHost? = null
+        var guestWithSection: SettingsHost? = null
+        var demoFromGuest: SettingsHost? = null
+
+        runScene(frames = 2) {
+            defaultGuest = rememberGuestSettingsHost("v1.0")
+            guestWithSection = rememberGuestSettingsHost("v1.0", dataPrivacySection = customSection)
+            demoFromGuest = guestWithSection?.withDemoCapabilities()
+        }
+
+        assertNull(assertNotNull(defaultGuest).dataPrivacySection)
+        assertSame(customSection, assertNotNull(guestWithSection).dataPrivacySection)
+        assertNull(assertNotNull(demoFromGuest).dataPrivacySection)
+    }
+
+    @Test
+    fun `移除数据与隐私组后窄屏与宽屏均保持打开关于`() = withTempStore { store ->
+        listOf(false, true).forEach { wide ->
+            var showPrivacy by mutableStateOf(true)
+            var clicked = false
+            var keptAbout = false
+            runScene(
+                frames = 14,
+                width = if (wide) 900 else 520,
+                wide = wide,
+                onFrame = { frame, scene ->
+                    if (frame >= 2 && !clicked) clicked = click(scene, "关于")
+                    else if (frame == 7) showPrivacy = false
+                    else if (frame >= 11) keptAbout = hasText(scene, "版本号") && !hasText(scene, sentinel)
+                },
+            ) {
+                val section: (@Composable () -> Unit)? = if (showPrivacy) ({ Text(sentinel) }) else null
+                SettingsScreen(
+                    store = store,
+                    host = fakeHost(dataPrivacySection = section, developerPage = { _ -> }, developerOptionsEnabled = true),
+                    onBack = {},
+                )
+            }
+            assertTrue(clicked, "wide=$wide 未点到「关于」")
+            assertTrue(keptAbout, "wide=$wide 移除「数据与隐私」后应仍停留在「关于」")
+        }
+    }
+}
+
+private fun <T> onEdt(block: () -> T): T {
+    var result: T? = null
+    var failure: Throwable? = null
+    SwingUtilities.invokeAndWait {
+        try {
+            result = block()
+        } catch (t: Throwable) {
+            failure = t
+        }
+    }
+    failure?.let { throw it }
+    @Suppress("UNCHECKED_CAST")
+    return result as T
+}

@@ -196,6 +196,7 @@ class DesktopAgentJvmTest {
                 com.xjtu.toolbox.agent.AgentCapability.SS_ACTIVITY,
                 com.xjtu.toolbox.agent.AgentCapability.OPEN_PAGE,
                 com.xjtu.toolbox.agent.AgentCapability.PAGE_CONTEXT,
+                com.xjtu.toolbox.agent.AgentCapability.STUDY_SEAT,
             ),
             host.honored,
         )
@@ -304,25 +305,25 @@ class DesktopAgentJvmTest {
         val secureFile = File(root, "agent_config_secure${AccountContext.safeSuffix()}.properties")
 
         secureFile.parentFile?.mkdirs()
-        secureFile.writeText("api_key=sk-fake-legacy-plaintext\n")
-        assertEquals("sk-fake-legacy-plaintext", newHost().loadConfig().apiKey, "老明文必须原样读得回来")
+        secureFile.writeText("api_key=test-legacy-plaintext\n")
+        assertEquals("test-legacy-plaintext", newHost().loadConfig().apiKey, "老明文必须原样读得回来")
 
         // 显式不给保护器：newHost() 用的是本平台那一个（Windows 上是 DPAPI），盘上就成了信封。
         DesktopAgentHost(DesktopAuth(), protector = null)
-            .saveConfig(AgentConfig(apiKey = "sk-fake-desktop-001", model = "fixture-model"))
+            .saveConfig(AgentConfig(apiKey = "test-desktop-001", model = "fixture-model"))
         val plainText = secureFile.readText()
         assertTrue(plainText.contains("api_key"), "键名一字未改：$plainText")
-        assertTrue(plainText.contains("sk-fake-desktop-001"), "本机没有保护器 ⇒ 与今天逐字相同：$plainText")
-        assertEquals("sk-fake-desktop-001", newHost().loadConfig().apiKey)
+        assertTrue(plainText.contains("test-desktop-001"), "本机没有保护器 ⇒ 与今天逐字相同：$plainText")
+        assertEquals("test-desktop-001", newHost().loadConfig().apiKey)
 
         DesktopAgentHost(DesktopAuth(), FixtureSecretProtector())
-            .saveConfig(AgentConfig(apiKey = "sk-fake-desktop-002", model = "fixture-model"))
+            .saveConfig(AgentConfig(apiKey = "test-desktop-002", model = "fixture-model"))
         val sealedText = secureFile.readText()
         // ⚠️ `Properties` 会把值里的冒号转义成 `\:`（文件层面的事，读回来还是冒号）⇒ 只断言前缀
         assertTrue(sealedText.contains("xjtu-sealed"), "有保护器时盘上应当是信封：$sealedText")
-        assertFalse(sealedText.contains("sk-fake-desktop-002"), "有保护器时盘上不许留明文：$sealedText")
+        assertFalse(sealedText.contains("test-desktop-002"), "有保护器时盘上不许留明文：$sealedText")
         assertEquals(
-            "sk-fake-desktop-002",
+            "test-desktop-002",
             DesktopAgentHost(DesktopAuth(), FixtureSecretProtector()).loadConfig().apiKey,
             "同一个保护器要读得回来（前缀与 id 都对得上才解）",
         )

@@ -3,7 +3,7 @@ package com.xjtu.toolbox.agent
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.json.*
 
-/** One Chat Completions SSE data line. Tool execution and retry policy belong to the caller. */
+/** 单条 Chat Completions SSE 数据行；工具执行与重试策略交由调用方负责。 */
 class ChatCompletionFrame private constructor(
     val done: Boolean = false,
     val error: String? = null,
@@ -31,7 +31,7 @@ class ChatCompletionFrame private constructor(
                 val detail = message.orEmpty() + (code?.let { "（$it）" } ?: "")
                 return ChatCompletionFrame(error = detail.ifBlank { "未知错误" })
             }
-            // Usage may arrive separately with an empty choices array after finish_reason.
+            // usage 可能在 finish_reason 之后随空 choices 数组单独到达。
             val usage = event["usage"] as? JsonObject
             val choice = (event["choices"] as? JsonArray)?.firstOrNull() as? JsonObject
             val delta = choice?.get("delta") as? JsonObject

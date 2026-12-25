@@ -14,7 +14,7 @@ import io.ktor.utils.io.readRemaining
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 
-/** Only the engine is shared with other services. A custom catalog never gets campus cookies. */
+/** 仅与其他服务共享引擎；自定义目录绝不会拿到校园 Cookie。 */
 internal class KtorPluginCatalog(engine: HttpClientEngine, read: () -> String?, write: (String) -> Unit) {
     private val client = HttpClient(engine) {
         followRedirects = false
@@ -49,12 +49,12 @@ internal class KtorPluginCatalog(engine: HttpClientEngine, read: () -> String?, 
     suspend fun download(entry: MarketEntry): ByteArray = entry.downloadVerified(
         fetch = { url, limit -> fetchArchive(Url(url), limit) },
         digest = { casSha256(it).toHex() },
-        discard = { /* In-memory archive has no file to remove. */ },
+        discard = { /* 内存归档无磁盘文件需要清理。 */ },
     )
 
     private suspend fun fetchArchive(initial: Url, limit: Long): ByteArray {
         var target = initial
-        // Release assets can redirect to a CDN. Check each hop before issuing another GET.
+        // 发布资源可能重定向到 CDN；发起下一次 GET 前先校验每一跳地址。
         repeat(6) {
             require(target.protocol == URLProtocol.HTTPS && target.host.isNotBlank() &&
                 target.user == null && target.password == null) { "插件下载地址无效" }

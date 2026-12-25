@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.archive
 
+import android.content.Context
 import java.io.File
 
 /**
@@ -45,6 +46,18 @@ object AppArchiveImport {
         is AppArchivePlanOutcome.Failed -> ArchiveImportOutcome.Failed(planned.reason)
     }
 
+    /** 跑一次二进制档案默认档导入（含自定义头像）。 */
+    fun runBytes(
+        archive: File,
+        entries: Map<String, ByteArray>,
+        ledger: File,
+        targetOf: (ArchiveManifest) -> ArchiveImportTarget,
+    ): ArchiveImportOutcome = when (val planned = planBytes(archive, entries, ArchiveImportMode.MERGE, ledger, targetOf)) {
+        is AppArchivePlanOutcome.Planned -> apply(planned)
+        is AppArchivePlanOutcome.AlreadyImported -> ArchiveImportOutcome.AlreadyImported(planned.archive, planned.identity)
+        is AppArchivePlanOutcome.Failed -> ArchiveImportOutcome.Failed(planned.reason)
+    }
+
     /** 第一步：算差异，**端内一个字节不动**。拿到的 [AppArchivePlanOutcome.Planned] 给用户看，确认后交给 [apply]。 */
     fun plan(
         archive: File,
@@ -52,8 +65,83 @@ object AppArchiveImport {
         mode: ArchiveImportMode,
         ledger: File,
         targetOf: (ArchiveManifest) -> ArchiveImportTarget,
+        allowCredentials: Boolean = true,
+    ): AppArchivePlanOutcome = planWithSource(
+        archive = archive,
+        source = archiveSourceOf(entries),
+        mode = mode,
+        ledger = ledger,
+        allowCredentials = allowCredentials,
+        precheckRows = { checkRows(entries) },
+        targetOf = targetOf,
+    )
+
+    /** 二进制档案第一步：支持自定义头像等二进制条目，其余与 [plan] 一致。 */
+    fun planBytes(
+        archive: File,
+        entries: Map<String, ByteArray>,
+        mode: ArchiveImportMode,
+        ledger: File,
+        targetOf: (ArchiveManifest) -> ArchiveImportTarget,
+        allowCredentials: Boolean = true,
+    ): AppArchivePlanOutcome = planWithSource(
+        archive = archive,
+        source = archiveSourceOfBytes(entries),
+        mode = mode,
+        ledger = ledger,
+        allowCredentials = allowCredentials,
+        precheckRows = { checkRowsBytes(entries) },
+        targetOf = targetOf,
+    )
+
+    /** 远端 ZIP 预览：走 [ArchiveIo.unzipBytes] 有界解压与路径校验，不改本地数据也不查本地已导入清单。 */
+    fun planZipBytes(
+        context: Context,
+        zipBytes: ByteArray,
+        mode: ArchiveImportMode,
+        allowCredentials: Boolean = true,
+    ): ArchivePlanOutcome = planZipBytesWithAccounts(context, zipBytes, mode, allowCredentials).first
+
+    /** 远端 ZIP 预览并带回档案账号列表，避免落地阶段重复解压。 */
+    internal fun planZipBytesWithAccounts(
+        context: Context,
+        zipBytes: ByteArray,
+        mode: ArchiveImportMode,
+        allowCredentials: Boolean = true,
+    ): Pair<ArchivePlanOutcome, List<String>> {
+        if (zipBytes.isEmpty()) return ArchivePlanOutcome.Failed("压缩包是空的") to emptyList()
+        val entries = runCatching { ArchiveIo.unzipBytes(zipBytes) }.getOrElse {
+            return ArchivePlanOutcome.Failed("压缩包读不出来：${it.message ?: it::class.simpleName}") to emptyList()
+        }
+        val source = archiveSourceOfBytes(entries)
+        val validated = StoreArchive.inspect(source)
+        if (validated is ArchiveInspection.Failed) return ArchivePlanOutcome.Failed(validated.reason) to emptyList()
+        val manifest = (validated as ArchiveInspection.Ok).manifest
+        checkRowsBytes(entries)?.let { return ArchivePlanOutcome.Failed(it) to emptyList() }
+        val accountIds = manifest.accounts.map { it.accountId }
+        val target = AppArchiveImportTarget.of(context, archiveAccountIds = accountIds)
+        return StoreArchive.plan(source, target, mode, allowCredentials) to accountIds
+    }
+
+    /** 远端计划落地：复用 [AppArchiveImportTarget.of]。 */
+    fun applyPlan(
+        context: Context,
+        plan: ArchiveImportPlan,
+        archiveAccountIds: List<String> = emptyList(),
+    ): ImportResult = StoreArchive.apply(
+        plan,
+        AppArchiveImportTarget.of(context, archiveAccountIds = archiveAccountIds),
+    )
+
+    private fun planWithSource(
+        archive: File,
+        source: ArchiveSource,
+        mode: ArchiveImportMode,
+        ledger: File,
+        allowCredentials: Boolean,
+        precheckRows: () -> String?,
+        targetOf: (ArchiveManifest) -> ArchiveImportTarget,
     ): AppArchivePlanOutcome {
-        val source = archiveSourceOf(entries)
         val validated = StoreArchive.inspect(source)
         if (validated is ArchiveInspection.Failed) return AppArchivePlanOutcome.Failed(validated.reason)
         val manifest = (validated as ArchiveInspection.Ok).manifest
@@ -61,10 +149,10 @@ object AppArchiveImport {
         val identity = identityOf(manifest)
         if (alreadyImported(ledger, archive, identity)) return AppArchivePlanOutcome.AlreadyImported(archive, identity)
 
-        checkRows(entries)?.let { return AppArchivePlanOutcome.Failed(it) }
+        precheckRows()?.let { return AppArchivePlanOutcome.Failed(it) }
 
         val target = targetOf(manifest)
-        return when (val planned = StoreArchive.plan(source, target, mode)) {
+        return when (val planned = StoreArchive.plan(source, target, mode, allowCredentials)) {
             is ArchivePlanOutcome.Failed -> AppArchivePlanOutcome.Failed(planned.reason)
             is ArchivePlanOutcome.Ok -> AppArchivePlanOutcome.Planned(archive, identity, planned.plan, target, ledger)
         }
@@ -90,6 +178,19 @@ object AppArchiveImport {
             val (relPath, _) = ArchivePaths.parseFilePath(path) ?: return@forEach
             val failure = runCatching { RoomArchiveFamilies.checkRows(relPath, content) }.exceptionOrNull()
                 ?: return@forEach
+            return "$path 解不开：${failure.message ?: failure::class.simpleName}"
+        }
+        return null
+    }
+
+    private fun checkRowsBytes(entries: Map<String, ByteArray>): String? {
+        entries.forEach { (path, bytes) ->
+            val (relPath, _) = ArchivePaths.parseFilePath(path) ?: return@forEach
+            if (ArchiveBinaryPaths.isBinaryRelPath(relPath)) return@forEach
+            val failure = runCatching {
+                val content = bytes.decodeToString(throwOnInvalidSequence = true)
+                RoomArchiveFamilies.checkRows(relPath, content)
+            }.exceptionOrNull() ?: return@forEach
             return "$path 解不开：${failure.message ?: failure::class.simpleName}"
         }
         return null

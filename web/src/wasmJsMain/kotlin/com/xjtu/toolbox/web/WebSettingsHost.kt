@@ -14,11 +14,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveImportMode
+import com.xjtu.toolbox.archive.remote.WebDavBackupPreference
+import io.ktor.client.HttpClient
 import com.xjtu.toolbox.settings.ChangelogEntry
 import com.xjtu.toolbox.settings.ScheduleSourceOption
 import com.xjtu.toolbox.settings.SettingsColors
@@ -40,6 +48,7 @@ internal class WebSettingsHost(
     private val archive: WebArchiveActions,
     /** serve 形态下日程有考勤角标（取数在 serve），那一行才有意义。 */
     private val serveMode: Boolean = false,
+    private val apiClient: HttpClient? = null,
 ) : SettingsHost {
 
     override val versionText: String = "Web 构建（wasm）"
@@ -64,8 +73,15 @@ internal class WebSettingsHost(
     /** 「通知与提醒」整组：浏览器里没有系统通知排程这一档 ⇒ 整组不画。 */
     override val noticeSection: (@Composable () -> Unit)? = null
 
-    /** 「数据与隐私」整组：两行归档动作（导出 / 导入数据存档）。 */
-    override val dataPrivacySection: (@Composable () -> Unit)? = { WebDataPrivacySection(archive) }
+    /** 「数据与隐私」整组：两行归档动作（导出 / 导入数据存档）与 WebDAV 云端备份。 */
+    override val dataPrivacySection: (@Composable () -> Unit)? = {
+        WebDataPrivacySection(
+            archive = archive,
+            serveMode = serveMode,
+            apiClient = apiClient,
+            allowCredentials = true,
+        )
+    }
 
     /** 「更新」整组：本端的更新就是服务端换一份 dist（刷新一次页面） ⇒ 整组不画。 */
     override val updateSection: (@Composable () -> Unit)? = null
@@ -81,9 +97,39 @@ internal class WebSettingsHost(
     override val onOpenUrl: (String) -> Unit = { openInNewTab(it) }
 }
 
-/** 「数据与隐私」组（接上）：两行归档动作 + 一行结果文本。 */
+/** 「数据与隐私」组（接上）：两行归档动作 + WebDAV 云端备份 + 一行结果文本；未登录态默认禁止写入凭据族 store。 */
 @Composable
-private fun WebDataPrivacySection(archive: WebArchiveActions) {
+internal fun WebDataPrivacySection(
+    archive: WebArchiveActions,
+    serveMode: Boolean = false,
+    apiClient: HttpClient? = null,
+    allowCredentials: Boolean = false,
+) {
+    val scope = rememberCoroutineScope()
+    val remoteHost = remember(serveMode, apiClient, scope, allowCredentials) {
+        if (serveMode && apiClient != null) {
+            createServeRemoteBackupHost(apiClient, scope = scope, allowCredentials = allowCredentials)
+        } else {
+            WebArchiveHost.createWebRemoteBackupHost(allowCredentials = allowCredentials)
+        }
+    }
+    var refreshError by remember(remoteHost) { mutableStateOf<String?>(null) }
+    var failedRevision by remember(remoteHost) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(remoteHost) {
+        if (remoteHost is ServeRemoteBackupHost) {
+            refreshError = null
+            failedRevision = null
+            remoteHost.refreshConfig().onFailure { err ->
+                refreshError = "读取服务端同步配置失败：${err.message?.takeIf { it.isNotBlank() } ?: "请检查 serve 连接"}"
+                failedRevision = remoteHost.configRevision
+            }
+        }
+    }
+    val visibleRefreshError = if (remoteHost is ServeRemoteBackupHost && failedRevision == remoteHost.configRevision) {
+        refreshError
+    } else {
+        null
+    }
     SmallTitle("数据与隐私")
     WebSettingsCard {
         ArrowPreference(
@@ -98,9 +144,18 @@ private fun WebDataPrivacySection(archive: WebArchiveActions) {
             startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
             onClick = {
                 archive.mode = ArchiveImportMode.MERGE
-                archive.choose()
+                archive.choose(allowCredentials = allowCredentials)
             },
         )
+        WebDavBackupPreference(remoteHost, scope)
+        visibleRefreshError?.let {
+            Text(
+                it,
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
         archive.status?.let {
             Text(
                 it,

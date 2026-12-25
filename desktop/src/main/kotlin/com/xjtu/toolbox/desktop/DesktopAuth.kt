@@ -140,6 +140,9 @@ class DesktopAuth(
         if (loginState is LoginUiState.Failed) loginState = LoginUiState.Idle
     }
     /** 冷启动静默恢复：有落盘账号就直接进主界面，不经过登录页。 */
+    /** 下次 [restore] 会恢复哪个账号；只看不登。 */
+    internal fun savedAccountId(): String? = accountStore.activeAccount()?.accountId ?: credentials.load()?.first
+
     fun restore() {
         if (loggedIn) return
         // 1) 多账号：账号表里有激活账号就直接切进去

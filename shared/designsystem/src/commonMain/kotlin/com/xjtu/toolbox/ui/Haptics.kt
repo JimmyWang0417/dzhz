@@ -17,7 +17,10 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.ui.components.SwitchPreference
 import top.yukonga.miuix.kmp.basic.Icon
 
-/** 触感反馈。 */
+/*
+ * 触感反馈。一下操作只震一次：`combinedClickable`（[com.xjtu.toolbox.ui.input.appCombinedClickable]）的长按自带一次，
+ * 回调里不要再震；切到另一格由外壳震，底栏自己只管按住滑过每一格。
+ */
 
 private const val PREFS_NAME = "haptics_prefs"
 private const val KEY_ENABLED = "enabled"
@@ -62,6 +65,13 @@ internal abstract class SemanticHaptics : HapticsController {
     override fun success() = play(HapticFeel.SUCCESS)
     override fun error() = play(HapticFeel.ERROR)
 }
+
+/**
+ * 此刻让不让震：设置里的「触感反馈」开着，手机也没静音。每次要震之前现问。
+ * [rememberHaptics] 和 `LocalHapticFeedback`（长按、拖动、miuix 控件走它）都先过这一道。
+ */
+@Composable
+internal expect fun rememberHapticsAllowed(): () -> Boolean
 
 /** Compose 入口：`val haptics = rememberHaptics()`，页面里只调 [HapticsController] 的语义化方法。 */
 @Composable

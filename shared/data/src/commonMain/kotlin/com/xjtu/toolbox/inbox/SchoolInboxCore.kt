@@ -46,6 +46,7 @@ internal interface SchoolInboxStorage {
     fun post(items: List<InboxItem>, account: String?)
     fun setSchoolFetchedAt(at: Long, account: String?)
     fun setTodos(category: String, items: List<InboxItem>, account: String?)
+    fun todos(category: String, account: String?): List<InboxItem>
 }
 
 private object SharedSchoolInboxStorage : SchoolInboxStorage {
@@ -54,6 +55,7 @@ private object SharedSchoolInboxStorage : SchoolInboxStorage {
     override fun setSchoolFetchedAt(at: Long, account: String?) = InboxStore.setSchoolFetchedAt(at, account)
     override fun setTodos(category: String, items: List<InboxItem>, account: String?) =
         InboxStore.setTodos(category, items, account)
+    override fun todos(category: String, account: String?) = InboxStore.load(account).todos[category].orEmpty()
 }
 
 /** 学校收纳读写共用 [InboxStore] 的账号分区。传输由发起刷新时的会话提供。 */
@@ -90,7 +92,7 @@ class SchoolInboxCore internal constructor(
     ) {
         refreshPart("messages") {
             val root = get(transport, SchoolInboxEndpoint.MESSAGES)
-            // A business error must not suppress a retry for the next 30 minutes.
+            // 业务报错不应在接下来的 30 分钟内抑制重试。
             if (root["data"] !is JsonArray && root.obj("data")?.arr("list") == null) {
                 throw IOException("学校消息响应不对")
             }
@@ -102,12 +104,17 @@ class SchoolInboxCore internal constructor(
         }
         refreshTodos(transport, account, publishIfCurrent)
         val bookings = listOf(SchoolInboxEndpoint.BOOKINGS to "预约中心", SchoolInboxEndpoint.BUS to "校车")
-            .map { (endpoint, name) -> refreshPart(name) { bookingTodo(get(transport, endpoint), name) } }
+            .map { (endpoint, name) -> name to refreshPart(name) { bookingTodo(get(transport, endpoint), name) } }
         currentCoroutineContext().ensureActive()
-        // 任一路的成功空结果也参与整类替换；两路都失败才保留原来的预约待办。
-        if (bookings.any { it.isSuccess }) {
-            val todos = bookings.mapNotNull { it.getOrNull() }
-            publish(publishIfCurrent) { store.setTodos(InboxCategories.BOOKING, todos, account) }
+        // 成功的空结果照样替换；失败的那一路留着上次的，不然没用掉的预约会被当成办完
+        if (bookings.any { it.second.isSuccess }) {
+            publish(publishIfCurrent) {
+                val before = store.todos(InboxCategories.BOOKING, account)
+                val todos = bookings.mapNotNull { (name, result) ->
+                    if (result.isSuccess) result.getOrNull() else before.firstOrNull { it.id == bookingId(name) }
+                }
+                store.setTodos(InboxCategories.BOOKING, todos, account)
+            }
         }
     }
 
@@ -219,6 +226,8 @@ class SchoolInboxCore internal constructor(
         }
     }
 
+    private fun bookingId(name: String) = "booking:$name"
+
     /** 预约记录只报数量，文案口径与 `:feature:notice` 的 `OwnInbox.todo(...)` 一致。 */
     private fun bookingTodo(root: JsonObject, name: String): InboxItem? {
         // 没有 data 是业务错误，不是「没有预约」：抛出去保留上次的（#1028）
@@ -226,7 +235,7 @@ class SchoolInboxCore internal constructor(
         val total = data.safeGet("total").safeInt()
         if (total <= 0) return null
         return InboxItem(
-            id = "booking:$name",
+            id = bookingId(name),
             category = InboxCategories.BOOKING,
             source = name,
             title = "$name 有 $total 个待使用的预约",

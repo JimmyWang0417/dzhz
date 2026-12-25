@@ -32,8 +32,8 @@ import kotlin.time.Clock
 
 internal data class VenueResponse(val code: Int, val body: String, val contentType: String = "")
 
-internal class VenueClosedNoticeException(message: String) : RuntimeException(message), UserFacingFailure
-
+/** 还没到能预订的时间、当天不开放：学校给了原因就带出来，不当成「没有时段」。 */
+internal class VenueClosedFailure(message: String) : RuntimeException(message), UserFacingFailure
 
 /**
  * 体育场馆预约 API（202.117.17.144:8080，接口都在 `/web/` 下）。
@@ -55,7 +55,7 @@ internal class VenueApiCore(
     private val loginEpoch: () -> Long,
     private val decodeGbk: (ByteArray) -> String,
     private val noticeError: (String) -> RuntimeException = ::RuntimeException,
-    private val closedError: (String) -> RuntimeException = ::VenueClosedNoticeException,
+    private val closedError: (String) -> RuntimeException = ::VenueClosedFailure,
 ) {
 
     companion object {

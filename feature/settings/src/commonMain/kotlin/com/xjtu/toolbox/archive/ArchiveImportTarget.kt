@@ -15,6 +15,15 @@ interface ArchiveImportTarget {
     /** 写一个 `files/` 条目（相对路径 = `files/` 之下的路径，目录名不带 suffix）。 */
     fun putFile(suffix: String, relPath: String, content: String)
 
+    /** 二进制 `files/` 条目在本端的相对路径；返回 null 表示本端不接收该条目（跳过并计数）。 */
+    fun binaryFileRelPath(relPath: String): String? = null
+
+    /** 本端 `files/` 里这个二进制相对路径的现状；不存在 ⇒ null。 */
+    fun readBinaryFile(suffix: String, relPath: String): ByteArray? = null
+
+    /** 写一个二进制 `files/` 条目（原始字节，不经 UTF-8 编解码）。 */
+    fun putBinaryFile(suffix: String, relPath: String, bytes: ByteArray) {}
+
     /**
      * **键名归一**：档案里这条 `files/` 相对路径在本端要落成的端内相对路径；默认原样。
      *
@@ -49,6 +58,21 @@ interface ArchiveImportTarget {
 
     /** 删掉端内一条 `files/`；默认 `false` = 这一端不删（保守口径：拿不准就留着）。 */
     fun removeFile(suffix: String, relPath: String): Boolean = false
+
+    fun supportsRowFamily(relPath: String): Boolean = true
+
+    /**
+     * 行族当前落在哪个账号分区（桌面：当前绑定 / 活动账号，默认分区 = 空串）。
+     * 回滚日志记下它，撤销时分区对不上就拒绝；默认 null = 这一端行族不按账号分区，不校验。
+     */
+    fun rowAccountPartition(): String? = null
+
+    fun applyRowFile(suffix: String, relPath: String, content: String): Boolean {
+        putFile(suffix, relPath, content)
+        return true
+    }
+
+    fun deleteRowFile(suffix: String, relPath: String): Boolean = removeFile(suffix, relPath)
 
     /**
      * 行族（[ArchiveRowFamilies.Family]）落地：[add] 的行追加（本端重新分配自增主键），[replace] 的行按业务身份

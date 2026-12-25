@@ -19,7 +19,10 @@ import com.xjtu.toolbox.dev.DemoOptions
 import com.xjtu.toolbox.home.HomeStatsRefresher
 import com.xjtu.toolbox.library.AppLibrarySession
 import com.xjtu.toolbox.library.LibraryApi
+import com.xjtu.toolbox.library.LibraryPages
+import com.xjtu.toolbox.library.LibrarySeatFact
 import com.xjtu.toolbox.library.LibraryStatus
+import com.xjtu.toolbox.library.seatFact
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,7 +35,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "LibraryAction"
 
-/** 通知上的「签到」按钮（#204）：后台现查预约拿最新链接再签，不打开 App。 */
+/** 是不是签到类动作（入馆签到、返座签到）；桌面卡片还会发来离座、取消预约。 */
+internal fun isLibrarySign(action: String): Boolean =
+    action == LibraryReminderWorker.ACTION_CHECK_IN || action == LibraryReminderWorker.ACTION_RETURN
+
+/** 进度和结果文案里怎么称呼这个动作。 */
+internal fun libraryActionVerb(action: String): String = when {
+    isLibrarySign(action) -> "签到"
+    action == "中途离开" -> "离座"
+    else -> action
+}
+
+/** 通知上的「签到」按钮（#204）和桌面卡片上的座位键：后台现查预约拿最新链接再签，不打开 App。 */
 class LibraryActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != INTENT_ACTION) return
@@ -50,9 +64,9 @@ class LibraryActionReceiver : BroadcastReceiver() {
                 ReminderNotifier.notifyLibrary(context, account, action, null, status = "无网络，稍后重试")
                 return@publishIfCurrent
             }
-            ReminderNotifier.notifyLibrary(context, account, action, null, status = "正在签到…", withAction = false)
+            ReminderNotifier.notifyLibrary(context, account, action, null, status = "正在${libraryActionVerb(action)}…", withAction = false)
             fun restore() = DemoOptions.publishIfCurrent(generation) {
-                if (isActionCurrent(mode, account)) ReminderNotifier.notifyLibrary(context, account, action, null, status = NOT_SENT)
+                if (isActionCurrent(mode, account)) ReminderNotifier.notifyLibrary(context, account, action, null, status = notSent(action))
             }
             runCatching { WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
                 UNIQUE_WORK,
@@ -62,6 +76,7 @@ class LibraryActionReceiver : BroadcastReceiver() {
                         .putString(LibraryReminderWorker.KEY_ACTION, action)
                         .putString(KEY_ACCOUNT, account)
                         .putString(KEY_MODE, mode)
+                        .putString(KEY_SEAT, intent.getStringExtra(KEY_SEAT))
                         .build())
                     .build(),
             ).result }.onSuccess { result ->
@@ -81,6 +96,8 @@ class LibraryActionReceiver : BroadcastReceiver() {
         internal const val KEY_ACCOUNT = "library_action_account"
         internal const val KEY_MODE = "library_action_mode"
         internal const val KEY_DEMO = "library_action_demo"
+        /** 用户确认时看到的座位号；没有就不核对。 */
+        internal const val KEY_SEAT = "library_action_seat"
         private const val UNIQUE_WORK = "library_notification_action"
     }
 }
@@ -109,7 +126,7 @@ class LibraryActionWorker(
             }
         }
         if (!isActionCurrent(mode, account)) return Result.success()
-        HeadlessSessions.manager() ?: return Result.success().also { restoreButton(NOT_SENT) }
+        HeadlessSessions.manager() ?: return Result.success().also { restoreButton(notSent(action)) }
         val current = DemoOptions.captureNormalSession()
         fun ownsAction() = current() && AccountContext.activeAccountId == account && isActionCurrent(mode, account)
         // OkHttp 的阻塞读不响应协程取消（客户端无 callTimeout，重登还会多发请求），放到进程级作用域里跑：
@@ -122,9 +139,9 @@ class LibraryActionWorker(
         }
         val outcome = try {
             withTimeoutOrNull(TIMEOUT_MS) { job.await() }
-                ?: Outcome.Failed("签到超时，可能已生效，请打开 App 确认")
+                ?: Outcome.Failed("${libraryActionVerb(action)}超时，可能已生效，请打开 App 确认")
         } catch (_: StaleSessionOperation) {
-            restoreButton(NOT_SENT)
+            restoreButton(notSent(action))
             return Result.success()
         } catch (e: CancellationException) {
             // Worker 被系统取消时一并取消（尚在排队的不再发请求）
@@ -146,11 +163,15 @@ class LibraryActionWorker(
             if (current()) LibraryStatus.publish(applicationContext, booking, account)
         }
         val site = HeadlessSessions.site(LoginType.LIBRARY)
-        if (site == null) Outcome.Failed("登录需要验证，请打开 App 签到")
+        if (site == null) Outcome.Failed("登录需要验证，请打开 App ${libraryActionVerb(action)}")
         else withContext(Dispatchers.IO) {
             val api = LibraryApi(AppLibrarySession(site))
             val booking = api.fetchMyBooking().getOrThrow()
             val url = booking?.actionUrls?.get(action)
+            blockedReason(action, inputData.getString(LibraryActionReceiver.KEY_SEAT), booking.seatFact(at = 0L), url != null)?.let {
+                publish(booking)
+                return@withContext Outcome.Failed(it)
+            }
             if (url == null) {
                 publish(booking)
                 return@withContext Outcome.Done
@@ -158,14 +179,16 @@ class LibraryActionWorker(
             com.xjtu.toolbox.auth.checkSessionGuard()
             val result = api.executeAction(url)
             val after = api.fetchMyBooking().onSuccess(::publish)
-            if (result.success && after.getOrNull()?.actionUrls?.containsKey(action) != true) Outcome.Done
-            else Outcome.Failed(result.message.ifBlank { "签到未生效" })
+            // 提交了但没查到结果：不能当成功把通知撤掉
+            if (result.success && !result.verified && after.isFailure) Outcome.Failed("已提交，没能确认结果，请打开 App 查看")
+            else if (result.success && after.getOrNull()?.actionUrls?.containsKey(action) != true) Outcome.Done
+            else Outcome.Failed(result.message.ifBlank { "${libraryActionVerb(action)}未生效" })
         }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.w(TAG, "通知签到失败", e)
-        Outcome.Failed("签到失败，请稍后重试")
+        Log.w(TAG, "座位动作失败", e)
+        Outcome.Failed("${libraryActionVerb(action)}失败，请稍后重试")
     }
 
     private companion object {
@@ -175,7 +198,19 @@ class LibraryActionWorker(
     }
 }
 
-private const val NOT_SENT = "签到没有发出，请重试"
+/**
+ * 现查到的预约和用户以为的对不上，不能照做；null = 可以继续。
+ * [seat] 是用户确认时看到的座位号，[now] 是刚查到的预约，[available] 是学校这会儿给不给这个动作。
+ */
+internal fun blockedReason(action: String, seat: String?, now: LibrarySeatFact?, available: Boolean): String? = when {
+    now?.active != true -> null
+    seat != null && !LibraryPages.sameSeat(seat, now.seat) -> "预约已变为 ${now.seat}，请打开 App 确认"
+    // 签到类没有按钮就是已经签过了；取消预约没有按钮而预约还在，是没取消成
+    !available && !isLibrarySign(action) -> "现在不能${libraryActionVerb(action)}，请打开 App 查看"
+    else -> null
+}
+
+private fun notSent(action: String) = "${libraryActionVerb(action)}没有发出，请重试"
 
 private fun isActionCurrent(mode: String, account: String): Boolean =
     !DemoOptions.isActive() && DemoOptions.modeToken == mode && AccountStore().activeAccountId() == account

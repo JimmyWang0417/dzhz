@@ -22,10 +22,12 @@ import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
 import com.xjtu.toolbox.archive.archiveFileBackend
 import com.xjtu.toolbox.archive.archiveSourceOf
+import com.xjtu.toolbox.archive.archiveSourceOfBytes
 import com.xjtu.toolbox.archive.archiveStoreBackend
 import com.xjtu.toolbox.desktop.DesktopScheduleHost
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.platform.WrittenAtKeyValueStore
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import java.io.File
 
@@ -49,7 +51,13 @@ class DesktopArchiveImportTarget(
     private val dataRoot: File? = archiveDataRootOrNull(),
     /** 墙上时钟（重建旧档案里裸数组的 `at` 用）。 */
     private val now: () -> Long = { System.currentTimeMillis() },
+    /** 绑定的账号：非空时账号分区的行族读写都用它，不再每次读 [AccountContext.activeAccountId]（延后导入期间登出 / 换号不会串区）。 */
+    private val boundAccountId: String? = null,
 ) : ArchiveImportTarget {
+
+    private fun scopedAccountId(): String? = boundAccountId ?: AccountContext.activeAccountId
+
+    override fun rowAccountPartition(): String = scopedAccountId().orEmpty()
 
     override fun readStore(rawName: String): StoreSnapshot? {
         val snapshot = storeBackend.readStore(rawName) ?: return null
@@ -62,17 +70,7 @@ class DesktopArchiveImportTarget(
     }
 
     override fun putKey(rawName: String, key: String, value: StoreValue, at: Long?) {
-        val store = storeOf(rawName)
-        when (value) {
-            is StoreValue.S -> store.putString(key, value.v)
-            is StoreValue.B -> store.putBoolean(key, value.v)
-            is StoreValue.I -> store.putInt(key, value.v)
-            is StoreValue.L -> store.putString(key, value.v.toString())
-            is StoreValue.F -> store.putString(key, value.v.toString())
-            is StoreValue.SetValue -> store.putStringSet(key, value.v.toSet())
-        }
-        // `at` 落在旁挂键上（档案里那份时间戳就是从这里来的）
-        if (at != null) store.putString(key + ArchiveCodec.WRITTEN_AT_SUFFIX, at.toString())
+        putValueAndTimestamp(storeOf(rawName), key, value, at)
     }
 
     override fun readFile(suffix: String, relPath: String): String? {
@@ -80,7 +78,7 @@ class DesktopArchiveImportTarget(
         // 文件层那条「本端有 ⇒ 保持不变」对 KV 载体一样成立。
         scoreReportValue(suffix, relPath)?.let { return it }
         // 行族：本端现有的行（共享层拿它逐行比对）
-        if (suffix.isEmpty()) ArchiveRowFamilies.of(relPath)?.let { return DesktopArchiveRows.rowsOf(it, storeOf) }
+        if (suffix.isEmpty()) ArchiveRowFamilies.of(relPath)?.let { return DesktopArchiveRows.rowsOf(it, storeOf, scopedAccountId()) }
         return files?.read(suffix, relPath)
     }
 
@@ -90,7 +88,7 @@ class DesktopArchiveImportTarget(
      */
     override fun fileRelPath(suffix: String, accountId: String?, relPath: String): String? {
         if (ArchiveScoreReport.isFamily(relPath)) {
-            val studentId = ArchiveScoreReport.studentIdOf(suffix, accountId ?: activeAccountId()) ?: return null
+            val studentId = ArchiveScoreReport.studentIdOf(suffix, accountId ?: boundAccountId?.takeIf { it.isNotBlank() } ?: activeAccountId()) ?: return null
             return ArchiveScoreReport.endRelPath(studentId)
         }
         // 桌面能落地的族只有三类（B-9）：`agent_sessions/`、课表缓存 `schedule/`、三族行数组。
@@ -114,7 +112,7 @@ class DesktopArchiveImportTarget(
     override fun putFile(suffix: String, relPath: String, content: String) {
         // 成绩缓存那一族并回它自己的店（不归键值店 / 也不落成文件）
         if (landScoreReport(suffix, relPath, content)) return
-        if (DesktopArchiveRows.write(suffix, relPath, content, storeOf = storeOf)) return
+        if (DesktopArchiveRows.write(suffix, relPath, content, storeOf = storeOf, accountId = scopedAccountId())) return
         // 课表缓存族（B-9）：`files/schedule/<key>.json` → `schedule_cache<suffix>` 店的 `<key>` 键，
         // 侧挂时间戳用导入时刻（这一族是缓存，年龄丢了只是「重拉一次」，不丢用户数据）。
         if (landScheduleCache(suffix, relPath, content)) return
@@ -127,6 +125,16 @@ class DesktopArchiveImportTarget(
         ArchiveIo.writeFile(target, content.toByteArray(Charsets.UTF_8))
     }
 
+    override fun applyRowFile(suffix: String, relPath: String, content: String): Boolean =
+        DesktopArchiveRows.write(suffix, relPath, content, storeOf = storeOf, accountId = scopedAccountId())
+
+    override fun deleteRowFile(suffix: String, relPath: String): Boolean {
+        if (suffix.isNotEmpty()) return false
+        val family = ArchiveRowFamilies.of(relPath) ?: return false
+        storeOf(DesktopArchiveRows.storeName(family, scopedAccountId())).remove(family.key)
+        return true
+    }
+
     /**
      * 删键（镜像档）：桌面店就是一份 `.properties`，[KeyValueStore.remove] 就是删掉；
      * 连着侧挂时间戳一起删，回滚时 [putKey] 会把两者一起放回去。
@@ -135,8 +143,14 @@ class DesktopArchiveImportTarget(
      */
     override fun removeKey(rawName: String, key: String): Boolean = runCatching {
         val store = storeOf(rawName)
-        store.remove(key)
-        store.remove(key + ArchiveCodec.WRITTEN_AT_SUFFIX)
+        if (store is WrittenAtKeyValueStore) {
+            store.removeWithWrittenAt(key)
+        } else {
+            synchronized(store) {
+                store.remove(key)
+                store.remove(key + ArchiveCodec.WRITTEN_AT_SUFFIX)
+            }
+        }
         true
     }.getOrDefault(false)
 
@@ -221,9 +235,37 @@ class DesktopArchiveImportTarget(
     private fun landScheduleCache(suffix: String, relPath: String, content: String): Boolean {
         val key = scheduleCacheKey(relPath) ?: return false
         val store = storeOf(scheduleCacheStoreName(suffix))
-        store.putString(key, content)
-        store.putString(key + ArchiveCodec.WRITTEN_AT_SUFFIX, now().toString())
+        putValueAndTimestamp(store, key, StoreValue.S(content), now())
         return true
+    }
+
+    private fun putValueAndTimestamp(store: KeyValueStore, key: String, value: StoreValue, at: Long?) {
+        if (store is WrittenAtKeyValueStore) {
+            store.putWithWrittenAt(key, value.encodeForJvm(), at)
+            return
+        }
+        // 非 JvmFileKeyValueStore 的包装或测试替身（排除时间戳的 ProtectedKeyValueStore 等）保留按类型写入语义。
+        synchronized(store) {
+            when (value) {
+                is StoreValue.S -> store.putString(key, value.v)
+                is StoreValue.B -> store.putBoolean(key, value.v)
+                is StoreValue.I -> store.putInt(key, value.v)
+                is StoreValue.L -> store.putString(key, value.v.toString())
+                is StoreValue.F -> store.putString(key, value.v.toString())
+                is StoreValue.SetValue -> store.putStringSet(key, value.v.toSet())
+            }
+            val atKey = key + ArchiveCodec.WRITTEN_AT_SUFFIX
+            if (at != null) store.putString(atKey, at.toString()) else store.remove(atKey)
+        }
+    }
+
+    private fun StoreValue.encodeForJvm(): String = when (this) {
+        is StoreValue.S -> v
+        is StoreValue.B -> v.toString()
+        is StoreValue.I -> v.toString()
+        is StoreValue.L -> v.toString()
+        is StoreValue.F -> v.toString()
+        is StoreValue.SetValue -> v.joinToString("\u0000")
     }
 
     /** `schedule/<key>.json` → `<key>`；成绩那一族 / 不是这一族 / 名字 unsafe ⇒ null。 */
@@ -306,6 +348,7 @@ object DesktopArchiveImport {
         source: ArchiveSource,
         target: ArchiveImportTarget,
         mode: ArchiveImportMode = ArchiveImportMode.MERGE,
+        allowCredentials: Boolean = true,
     ): DesktopArchivePlanOutcome {
         val validated = StoreArchive.inspect(source)
         if (validated is ArchiveInspection.Failed) return DesktopArchivePlanOutcome.Failed(validated.reason)
@@ -316,11 +359,34 @@ object DesktopArchiveImport {
             return DesktopArchivePlanOutcome.AlreadyImported(archive, identity)
         }
 
-        return when (val planned = StoreArchive.plan(source, target, mode)) {
+        return when (val planned = StoreArchive.plan(source, target, mode, allowCredentials)) {
             is ArchivePlanOutcome.Failed -> DesktopArchivePlanOutcome.Failed(planned.reason)
             is ArchivePlanOutcome.Ok -> DesktopArchivePlanOutcome.Planned(archive, identity, planned.plan, target)
         }
     }
+
+    /** 远端 ZIP 预览：走 [ArchiveIo.unzipBytes] 有界解压与路径校验，端内零改动。 */
+    fun planZipBytes(
+        zipBytes: ByteArray,
+        mode: ArchiveImportMode = ArchiveImportMode.MERGE,
+        target: ArchiveImportTarget = DesktopArchiveImportTarget(),
+        allowCredentials: Boolean = true,
+    ): ArchivePlanOutcome {
+        if (zipBytes.isEmpty()) return ArchivePlanOutcome.Failed("压缩包是空的")
+        val entries = runCatching { ArchiveIo.unzipBytes(zipBytes) }.getOrElse {
+            return ArchivePlanOutcome.Failed("压缩包读不出来：${it.message ?: it::class.simpleName}")
+        }
+        val source = archiveSourceOfBytes(entries)
+        val validated = StoreArchive.inspect(source)
+        if (validated is ArchiveInspection.Failed) return ArchivePlanOutcome.Failed(validated.reason)
+        return StoreArchive.plan(source, target, mode, allowCredentials)
+    }
+
+    /** 远端计划落地：复用 [StoreArchive.apply]。 */
+    fun applyPlan(
+        plan: ArchiveImportPlan,
+        target: ArchiveImportTarget = DesktopArchiveImportTarget(),
+    ): ImportResult = StoreArchive.apply(plan, target)
 
     /** 第二步：一次性落地 + 落标记（镜像档失败已整体回滚，这里只要把原因抬上去、不写标记）。 */
     fun apply(planned: DesktopArchivePlanOutcome.Planned): DesktopImportOutcome =

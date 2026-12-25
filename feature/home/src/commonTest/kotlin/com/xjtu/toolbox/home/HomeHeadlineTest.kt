@@ -2,7 +2,9 @@ package com.xjtu.toolbox.home
 
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.BulletinLevel
+import com.xjtu.toolbox.emptyroom.StudySeat
 import com.xjtu.toolbox.inbox.InboxItem
+import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.util.CampusTimeZone
 import kotlinx.datetime.LocalDateTime
@@ -39,7 +41,12 @@ class HomeHeadlineTest {
         notices: List<Bulletin> = emptyList(),
         hint: String? = null,
         tip: Boolean = true,
-    ) = HomeHeadlines.of(scheduled, todos, exam, notices, hint, tip, now)
+        seat: StudySeat? = null,
+    ) = HomeHeadlines.of(scheduled, todos, exam, notices, hint, tip, now, seat)
+
+    /** 今天标的教室，[until] 是下一节有课的时刻。 */
+    private fun seat(until: Int?, date: String = "2026-10-12", known: Boolean = true) =
+        StudySeat("主楼A-101", date, scheduleKnown = known, untilMinute = until)
 
     @Test
     fun `大卡给最先到的那一件`() {
@@ -49,6 +56,40 @@ class HomeHeadlineTest {
         assertEquals("线性代数", byExam.lead?.title)
         assertEquals("主楼B-205 · 座 37", byExam.lead?.detail)
         assertEquals("开考", byExam.lead?.timeCaption)
+    }
+
+    @Test
+    fun `自习的教室先有课就上大卡，点开去空闲教室`() {
+        val lead = assertNotNull(of(seat = seat(12 * 60)).lead)
+        assertEquals("主楼A-101", lead.title)
+        assertEquals("12:00" to "有课", lead.timeLabel to lead.timeCaption)
+        assertEquals("2小时后", lead.eta)
+        assertEquals(AppRoute.EmptyRoom, lead.route)
+        assertEquals("主楼A-101", of(nothing, seat = seat(16 * 60 + 10)).lead?.title, "自己没课时也显示")
+    }
+
+    @Test
+    fun `自己的课、待办、考试更早时教室不占大卡`() {
+        assertEquals("大学物理", of(seat = seat(16 * 60 + 10)).lead?.title)
+        assertEquals("大学物理", of(seat = seat(14 * 60)).lead?.title, "同时开始也是自己的课")
+        val noon = todo("中午交", LocalDateTime(2026, 10, 12, 11, 30))
+        val byTodo = of(todos = listOf(noon), seat = seat(12 * 60))
+        assertEquals("中午交", byTodo.lead?.title)
+        assertEquals("线性代数", of(exam = exam(LocalDateTime(2026, 10, 12, 11, 0)), seat = seat(12 * 60)).lead?.title)
+        // 教室占了大卡，待办照样在小行里，不会丢
+        val bySeat = of(todos = listOf(noon), seat = seat(11 * 60 + 10))
+        assertEquals("主楼A-101", bySeat.lead?.title)
+        assertEquals("中午交", assertIs<HeadItem.Todo>(bySeat.line).item.id)
+    }
+
+    @Test
+    fun `后面没课、没课表、过期的教室不显示，登录提示也不让`() {
+        assertNull(of(nothing, seat = seat(null)).lead)
+        assertNull(of(nothing, seat = seat(null, known = false)).lead)
+        assertNull(of(nothing, seat = seat(10 * 60)).lead, "到点了")
+        assertNull(of(nothing, seat = seat(12 * 60, date = "2026-10-11")).lead, "昨天标的")
+        val missing = HomeNextUp(icon = HomeHero.MISSING_ICON, title = "课表还没同步")
+        assertEquals("课表还没同步", of(missing, seat = seat(12 * 60)).lead?.title)
     }
 
     @Test

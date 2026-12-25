@@ -32,7 +32,7 @@ private fun HttpResponse.requireSuccess() {
     })
 }
 
-/** Only local functions advertised on this exact request, never server-side or previous tools. */
+/** 仅放行本次请求显式声明的本地函数，不接受服务端工具或历史工具。 */
 private fun JsonObject.declaredFunctions(format: String): Set<String> {
     val tools = this["tools"] as? JsonArray ?: return emptySet()
     if (this["tool_choice"] == JsonPrimitive("none")) return emptySet()
@@ -60,7 +60,7 @@ private fun AgentStreamResult.hasDeclaredCalls(declared: Set<String>): Boolean {
     }
 }
 
-/** Use the account-bound, no-redirect client. Never retry or dispatch tool requests here. */
+/** 使用绑定账号且禁用重定向的客户端；此处绝不重试或分发工具调用。 */
 internal class KtorAgentWire(
     private val chatClient: HttpClient,
     private val current: () -> Boolean,
@@ -136,8 +136,7 @@ internal class KtorAgentWire(
                 error("模型服务中断，请核对模型和接口设置")
             }
             requireCurrent()
-            // Chat-compatible services can finish an actual function call with "stop".
-            // Never expose partial calls from a cutoff, refusal or aborted stream.
+            // 兼容接口可能以 stop 结束真实函数调用；绝不暴露截断、拒答或中断流中的半成品调用。
             if (result.finishReason == "tool_calls" ||
                 (result.finishReason == "stop" && result.toolCalls.isNotEmpty())) {
                 check((result.finishReason == "tool_calls" || config.effectiveApiFormat == AgentConfig.API_CHAT) &&
@@ -146,7 +145,7 @@ internal class KtorAgentWire(
                 return@execute result
             }
             if (result.content.isEmpty() && result.finishReason == "stop") error("没有收到正文，请检查模型和接口格式")
-            // Keep opaque native blocks only when the runner needs them for this tool round.
+            // 仅当本轮工具调用需要时保留不透明的原生内容块。
             AgentStreamResult(result.content, result.reasoningContent, emptyList(), result.finishReason, result.totalTokens)
         }
     }

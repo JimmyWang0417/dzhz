@@ -22,21 +22,27 @@ internal class LmsMessageApi(
     suspend fun courseBulletins(courseId: Int) =
         read(LmsPath.BULLETINS.path(courseId)).requireArr("bulletins").mapNotNull { it.safeObject()?.let { row -> extractBulletin(row, courseId) } }
 
-    /** A detail lookup is read-only. The shared page decides when to send a receipt. */
+    /** 详情查询仅做只读拉取；何时发送已读回执由共享页面决定。 */
     suspend fun bulletinDetail(id: Int, courseId: Int, baseUrl: String = LMS_SITE_URL): LmsBulletin? {
         if (id <= 0 || courseId < 0) return null
-        if (courseId > 0) {
-            return read(LmsPath.BULLETINS.path(courseId)).requireArr("bulletins").firstNotNullOfOrNull { item ->
-                val row = item.safeObject() ?: return@firstNotNullOfOrNull null
-                if (row["id"].safeIntOrNull() != id || ("course_id" in row && row["course_id"].safeIntOrNull() != courseId)) null
-                else extractBulletin(row, courseId, baseUrl)
-            }
+        return if (courseId > 0) courseBulletinDetail(id, courseId, baseUrl)
+        else orgBulletinDetail(id, baseUrl)
+    }
+
+    private suspend fun courseBulletinDetail(id: Int, courseId: Int, baseUrl: String): LmsBulletin? =
+        read(LmsPath.BULLETINS.path(courseId)).requireArr("bulletins").firstNotNullOfOrNull { item ->
+            val row = item.safeObject() ?: return@firstNotNullOfOrNull null
+            if (row["id"].safeIntOrNull() != id || (!row["course_id"].isNull && row["course_id"].safeIntOrNull() != courseId)) null
+            else extractBulletin(row, courseId, baseUrl)
         }
+
+    private suspend fun orgBulletinDetail(id: Int, baseUrl: String): LmsBulletin? {
         val row = read(LmsPath.ORG_BULLETIN_DETAIL.path(id))
-        if (row["id"].safeIntOrNull() != id ||
-            ("course_id" in row && !row["course_id"].isNull && row["course_id"].safeIntOrNull() != 0) ||
-            row["title"].safeStringOrNull().isNullOrBlank() || row["content"].safeStringOrNull() == null
-        ) return null
+        val wrongCourse = "course_id" in row && !row["course_id"].isNull && row["course_id"].safeIntOrNull() != 0
+        if (row["id"].safeIntOrNull() != id || wrongCourse || row["title"].safeStringOrNull().isNullOrBlank()) {
+            return null
+        }
+        if (row["content"].safeStringOrNull() == null) return null
         return extractBulletin(row, 0, baseUrl)
     }
 
@@ -47,7 +53,10 @@ internal class LmsMessageApi(
         val path = "${bulletinPath(org)}?page=$page&page_size=$LMS_MESSAGE_PAGE_SIZE&conditions=$conditions"
         return read(path).requireArr("bulletins").map {
             val row = it.jsonObject
-            extractBulletin(row, if (org) 0 else row["course_id"].safeInt())
+            val courseId = if (org) 0 else row["course_id"].safeInt()
+            // 0 代表全校公告：课程公告缺编号时混进去，会把同号的全校公告标成已读
+            check(org || courseId > 0) { "课程公告缺少有效的课程编号" }
+            extractBulletin(row, courseId)
         }
     }
 
@@ -70,7 +79,8 @@ internal class LmsMessageApi(
         val path = if (bulletin.courseId == 0) {
             LmsPath.READ_ORG.path(bulletin.id)
         } else {
-            val org = organization()?.takeIf { it > 0 } ?: return false
+            // 机构编号拿不到时是 0，照样发给学堂，由它决定认不认
+            val org = organization() ?: return false
             "${LmsPath.READ_COURSE.path(bulletin.id)}?${LmsPath.ORG_ID}=$org"
         }
         return post(Read(path)) in 200..299

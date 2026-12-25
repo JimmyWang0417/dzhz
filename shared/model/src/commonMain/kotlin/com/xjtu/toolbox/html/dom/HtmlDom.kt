@@ -318,6 +318,8 @@ object HtmlDom {
         private fun closeTo(tag: String): Boolean {
             val idx = stack.indexOfLast { it.tag == tag }
             if (idx <= 0) return false
+            // 单元格里多写的 </div> 之类关不到表格外面去，否则后面的正文会跑出容器
+            if (tag !in TABLE_TAGS && stack.indexOfLast { it.tag == "table" || it.tag == "td" || it.tag == "th" } > idx) return false
             while (stack.size > idx) stack.removeAt(stack.size - 1)
             return true
         }
@@ -424,6 +426,8 @@ object HtmlDom {
         return k
     }
 
+    private val TABLE_TAGS = setOf("table", "thead", "tbody", "tfoot", "tr", "td", "th", "caption", "body", "html")
+
     private val NAMED_ENTITIES = mapOf(
         "amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to "\u00A0",
         "ensp" to "\u2002", "emsp" to "\u2003", "thinsp" to "\u2009", "ldquo" to "\u201C", "rdquo" to "\u201D",
@@ -465,6 +469,29 @@ object HtmlDom {
         "upsilon" to "\u03C5", "phi" to "\u03C6", "chi" to "\u03C7", "psi" to "\u03C8", "omega" to "\u03C9",
     )
 
+    /** 其余 HTML 4 实体，多是公式符号。必须带分号才认：`?a=1&sub=2` 这种网址不能被改掉。 */
+    private val STRICT_ENTITIES = mapOf(
+        "thetasym" to "\u03D1", "upsih" to "\u03D2", "piv" to "\u03D6",
+        "forall" to "\u2200", "part" to "\u2202", "exist" to "\u2203", "empty" to "\u2205", "nabla" to "\u2207",
+        "isin" to "\u2208", "notin" to "\u2209", "ni" to "\u220B", "prod" to "\u220F", "sum" to "\u2211",
+        "lowast" to "\u2217", "radic" to "\u221A", "prop" to "\u221D", "ang" to "\u2220", "and" to "\u2227",
+        "or" to "\u2228", "cap" to "\u2229", "cup" to "\u222A", "int" to "\u222B", "there4" to "\u2234",
+        "sim" to "\u223C", "cong" to "\u2245", "asymp" to "\u2248", "sub" to "\u2282", "sup" to "\u2283",
+        "nsub" to "\u2284", "sube" to "\u2286", "supe" to "\u2287", "oplus" to "\u2295", "otimes" to "\u2297",
+        "perp" to "\u22A5", "sdot" to "\u22C5", "harr" to "\u2194", "crarr" to "\u21B5", "lArr" to "\u21D0",
+        "uArr" to "\u21D1", "rArr" to "\u21D2", "dArr" to "\u21D3", "hArr" to "\u21D4",
+        "lceil" to "\u2308", "rceil" to "\u2309", "lfloor" to "\u230A", "rfloor" to "\u230B",
+        "lang" to "\u27E8", "rang" to "\u27E9", "loz" to "\u25CA", "spades" to "\u2660", "clubs" to "\u2663",
+        "hearts" to "\u2665", "diams" to "\u2666", "oline" to "\u203E", "frasl" to "\u2044", "weierp" to "\u2118",
+        "image" to "\u2111", "real" to "\u211C", "alefsym" to "\u2135",
+        "iexcl" to "\u00A1", "curren" to "\u00A4", "brvbar" to "\u00A6", "uml" to "\u00A8", "ordf" to "\u00AA",
+        "not" to "\u00AC", "shy" to "\u00AD", "macr" to "\u00AF", "acute" to "\u00B4", "cedil" to "\u00B8",
+        "ordm" to "\u00BA", "iquest" to "\u00BF", "fnof" to "\u0192", "circ" to "\u02C6", "tilde" to "\u02DC",
+        "OElig" to "\u0152", "oelig" to "\u0153", "Scaron" to "\u0160", "scaron" to "\u0161", "Yuml" to "\u0178",
+        "zwnj" to "\u200C", "zwj" to "\u200D", "lrm" to "\u200E", "rlm" to "\u200F",
+        "sbquo" to "\u201A", "bdquo" to "\u201E", "dagger" to "\u2020", "Dagger" to "\u2021",
+    )
+
     private val ENTITY = Regex("&(#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z][a-zA-Z0-9]{1,31});?")
 
     fun decodeEntities(s: String): String {
@@ -474,7 +501,7 @@ object HtmlDom {
             when {
                 body.startsWith("#x") || body.startsWith("#X") -> codePoint(body.substring(2).toIntOrNull(16)) ?: m.value
                 body.startsWith("#") -> codePoint(body.substring(1).toIntOrNull()) ?: m.value
-                else -> NAMED_ENTITIES[body] ?: m.value
+                else -> NAMED_ENTITIES[body] ?: STRICT_ENTITIES[body]?.takeIf { m.value.endsWith(';') } ?: m.value
             }
         }
     }

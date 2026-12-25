@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.card
 
 
+import com.xjtu.toolbox.ui.effect.PrivacyKind
+import com.xjtu.toolbox.ui.effect.PrivateContent
 import com.xjtu.toolbox.ui.components.TextLinkDefaults
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -84,7 +86,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 import com.xjtu.toolbox.nav.AppRoute
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
@@ -166,7 +168,10 @@ fun CampusCardScreen(
     val transactions = vm.transactions
     val cardInfo = vm.cardInfo
     val stats = vm.stats
-    val todaySummary = remember(transactions) { todaySummaryOf(transactions) }
+    // 选的范围不含今天（上月、上学期）时，这段流水说不出今天刷没刷
+    val todaySummary = remember(transactions, vm.shown) {
+        todaySummaryOf(transactions).takeIf { vm.shown.let { it == null || it.end >= com.xjtu.toolbox.util.todayOnCampus() } }
+    }
 
     // 选项卡: 0=概览 1=流水 2=分析
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -476,7 +481,8 @@ private fun OverviewTab(
     cardInfo: CardInfo?,
     monthlyStats: List<MonthlyStats>,
     recentTransactions: List<Transaction>,
-    today: TodaySpendSummary,
+    /** null = 选的范围不含今天，说不出今天刷了多少。 */
+    today: TodaySpendSummary?,
     dailyRate: Double?,
     activeCampusDays: Int,
     rangeStart: LocalDate,
@@ -566,7 +572,7 @@ private fun rememberBalanceMeshVertices(accent: Color): Pair<List<List<Color>>, 
 }
 
 @Composable
-private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today: TodaySpendSummary) {
+private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today: TodaySpendSummary?) {
     // 浅色卡：余额和图标用主题色，其余文字用常规的正文 / 次要文字颜色
     val accent = MiuixTheme.colorScheme.primary
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -594,20 +600,22 @@ private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today:
                         Text("校园卡余额", style = MiuixTheme.textStyles.body2,
                             color = secondary)
                         Spacer(Modifier.height(6.dp))
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text("¥", style = MiuixTheme.textStyles.title4,
-                                fontWeight = FontWeight.Medium,
-                                color = accent,
-                                modifier = Modifier.padding(bottom = 4.dp))
-                            Spacer(Modifier.width(2.dp))
-                            // 进页面时从 0 滚到余额，刷新后从旧值滚到新值
-                            com.xjtu.toolbox.ui.components.RollingNumberText(
-                                value = info.balance,
-                                format = { money2(it) },
-                                style = MiuixTheme.textStyles.title1,
-                                fontWeight = FontWeight.Bold,
-                                color = accent,
-                            )
+                        PrivateContent(PrivacyKind.AMOUNTS, "校园卡余额", color = accent) {
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text("¥", style = MiuixTheme.textStyles.title4,
+                                    fontWeight = FontWeight.Medium,
+                                    color = accent,
+                                    modifier = Modifier.padding(bottom = 4.dp))
+                                Spacer(Modifier.width(2.dp))
+                                // 进页面时从 0 滚到余额，刷新后从旧值滚到新值
+                                com.xjtu.toolbox.ui.components.RollingNumberText(
+                                    value = info.balance,
+                                    format = { money2(it) },
+                                    style = MiuixTheme.textStyles.title1,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent,
+                                )
+                            }
                         }
                     }
                     Surface(shape = CircleShape,
@@ -625,8 +633,10 @@ private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today:
                 val pending = if (info.pendingAmount > 0) "待入账 ¥" + money2(info.pendingAmount) else null
                 listOfNotNull(pending, identity.ifBlank { null }).joinToString("　").takeIf { it.isNotEmpty() }?.let {
                     Spacer(Modifier.height(4.dp))
-                    Text(it, style = MiuixTheme.textStyles.footnote1, color = secondary,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    PrivateContent(PrivacyKind.IDENTITY, "姓名与一卡通号", color = secondary) {
+                        Text(it, style = MiuixTheme.textStyles.footnote1, color = secondary,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 if (info.lostFlag || info.frozenFlag) {
                     val error = MiuixTheme.colorScheme.error
@@ -668,8 +678,10 @@ private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today:
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                Spacer(Modifier.height(16.dp))
-                TodayMealsStrip(today, secondary)
+                if (today != null) {
+                    Spacer(Modifier.height(16.dp))
+                    TodayMealsStrip(today, secondary)
+                }
             }
         }
     }
@@ -936,9 +948,10 @@ private fun TransactionItem(tx: Transaction) {
                     style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold,
                     color = if (isExpense) MiuixTheme.colorScheme.error
                     else MiuixTheme.colorScheme.primary)
-                Text("余额 ¥" + money2(tx.balance),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f))
+                val faint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f)
+                PrivateContent(PrivacyKind.AMOUNTS, "交易后余额", color = faint) {
+                    Text("余额 ¥" + money2(tx.balance), style = MiuixTheme.textStyles.footnote1, color = faint)
+                }
             }
         }
 }
@@ -1345,7 +1358,8 @@ private fun SpendingInsightsCard(
                             Icon(icon, null, modifier = Modifier.size(15.dp), tint = tint)
                         }
                         Spacer(Modifier.width(12.dp))
-                        Text(text, style = MiuixTheme.textStyles.body2)
+                        if (text.startsWith("余额")) PrivateContent(PrivacyKind.AMOUNTS, "余额") { Text(text, style = MiuixTheme.textStyles.body2) }
+                        else Text(text, style = MiuixTheme.textStyles.body2)
                     }
                 }
             }

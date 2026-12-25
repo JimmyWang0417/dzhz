@@ -7,7 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Mobile seat operations use one service so area metadata and campus changes stay together. */
+/** 移动端座位操作共用同一服务实例，确保区域元数据与校区切换保持一致。 */
 class MobileLibrarySource(
     private val service: LibraryService,
     private val restoreScope: CoroutineScope,

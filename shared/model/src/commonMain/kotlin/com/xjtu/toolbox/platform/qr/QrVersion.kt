@@ -21,6 +21,10 @@ internal class QrVersion(
 
     fun ecBlocksForLevel(ecLevel: QrErrorCorrectionLevel): QrEcBlocks = ecBlocks[ecLevel.ordinal]
 
+    /** 数据码字数 = 总码字数 − 纠错码字数。 */
+    fun numDataCodewords(ecLevel: QrErrorCorrectionLevel): Int =
+        totalCodewords - ecBlocksForLevel(ecLevel).totalEcCodewords
+
     /** 功能图案（定位/校正/时序/格式/版本信息占掉的那些格子）—— `BitMatrixParser` 读数据时跳过它们。 */
     fun buildFunctionPattern(): QrBitMatrix {
         val dimension = dimensionForVersion
@@ -57,379 +61,86 @@ internal class QrVersion(
 
     companion object {
 
-        /** 版本 7~40 的版本信息码（BCH(18,6) 编出来的 18 位），`decodeVersionInformation` 查它。 */
-        private val VERSION_DECODE_INFO = intArrayOf(
-            0x07C94, 0x085BC, 0x09A99, 0x0A4D3, 0x0BBF6,
-            0x0C762, 0x0D847, 0x0E60D, 0x0F928, 0x10B78,
-            0x1145D, 0x12A17, 0x13532, 0x149A6, 0x15683,
-            0x168C9, 0x177EC, 0x18EC4, 0x191E1, 0x1AFAB,
-            0x1B08E, 0x1CC1A, 0x1D33F, 0x1ED75, 0x1F250,
-            0x209D5, 0x216F0, 0x228BA, 0x2379F, 0x24B0B,
-            0x2542E, 0x26A64, 0x27541, 0x28C69,
-        )
+        /** 版本 7..40 的版本信息码（BCH(18,6)，多项式 `0x1f25`）。 */
+        private fun versionDecodeInfo(version: Int): Int {
+            val shifted = version shl 12
+            var d = shifted
+            for (b in 5 downTo 0) {
+                val bit = d ushr b + 12
+                if (bit and 1 != 0) {
+                    val mask = 0x1f25 shl b
+                    d = d xor mask
+                }
+            }
+            return shifted or d
+        }
 
+        /**
+         * 版本 1..40 的紧凑定义：`校正图案中心|L|M|Q|H`。
+         * 每档纠错参数为 `每块纠错字数,块数1,数据字数1[,块数2]`（第二组数据字数恒为 `数据字数1 + 1`）。
+         */
         private val VERSIONS: Array<QrVersion> = arrayOf(
-            // 版本 1
-            QrVersion(
-                versionNumber = 1,
-                alignmentPatternCenters = intArrayOf(),
-                QrEcBlocks(7, QrEcb(1, 19)), // L
-                QrEcBlocks(10, QrEcb(1, 16)), // M
-                QrEcBlocks(13, QrEcb(1, 13)), // Q
-                QrEcBlocks(17, QrEcb(1, 9)), // H
-            ),
-            // 版本 2
-            QrVersion(
-                versionNumber = 2,
-                alignmentPatternCenters = intArrayOf(6, 18),
-                QrEcBlocks(10, QrEcb(1, 34)), // L
-                QrEcBlocks(16, QrEcb(1, 28)), // M
-                QrEcBlocks(22, QrEcb(1, 22)), // Q
-                QrEcBlocks(28, QrEcb(1, 16)), // H
-            ),
-            // 版本 3
-            QrVersion(
-                versionNumber = 3,
-                alignmentPatternCenters = intArrayOf(6, 22),
-                QrEcBlocks(15, QrEcb(1, 55)), // L
-                QrEcBlocks(26, QrEcb(1, 44)), // M
-                QrEcBlocks(18, QrEcb(2, 17)), // Q
-                QrEcBlocks(22, QrEcb(2, 13)), // H
-            ),
-            // 版本 4
-            QrVersion(
-                versionNumber = 4,
-                alignmentPatternCenters = intArrayOf(6, 26),
-                QrEcBlocks(20, QrEcb(1, 80)), // L
-                QrEcBlocks(18, QrEcb(2, 32)), // M
-                QrEcBlocks(26, QrEcb(2, 24)), // Q
-                QrEcBlocks(16, QrEcb(4, 9)), // H
-            ),
-            // 版本 5
-            QrVersion(
-                versionNumber = 5,
-                alignmentPatternCenters = intArrayOf(6, 30),
-                QrEcBlocks(26, QrEcb(1, 108)), // L
-                QrEcBlocks(24, QrEcb(2, 43)), // M
-                QrEcBlocks(18, QrEcb(2, 15), QrEcb(2, 16)), // Q
-                QrEcBlocks(22, QrEcb(2, 11), QrEcb(2, 12)), // H
-            ),
-            // 版本 6
-            QrVersion(
-                versionNumber = 6,
-                alignmentPatternCenters = intArrayOf(6, 34),
-                QrEcBlocks(18, QrEcb(2, 68)), // L
-                QrEcBlocks(16, QrEcb(4, 27)), // M
-                QrEcBlocks(24, QrEcb(4, 19)), // Q
-                QrEcBlocks(28, QrEcb(4, 15)), // H
-            ),
-            // 版本 7
-            QrVersion(
-                versionNumber = 7,
-                alignmentPatternCenters = intArrayOf(6, 22, 38),
-                QrEcBlocks(20, QrEcb(2, 78)), // L
-                QrEcBlocks(18, QrEcb(4, 31)), // M
-                QrEcBlocks(18, QrEcb(2, 14), QrEcb(4, 15)), // Q
-                QrEcBlocks(26, QrEcb(4, 13), QrEcb(1, 14)), // H
-            ),
-            // 版本 8
-            QrVersion(
-                versionNumber = 8,
-                alignmentPatternCenters = intArrayOf(6, 24, 42),
-                QrEcBlocks(24, QrEcb(2, 97)), // L
-                QrEcBlocks(22, QrEcb(2, 38), QrEcb(2, 39)), // M
-                QrEcBlocks(22, QrEcb(4, 18), QrEcb(2, 19)), // Q
-                QrEcBlocks(26, QrEcb(4, 14), QrEcb(2, 15)), // H
-            ),
-            // 版本 9
-            QrVersion(
-                versionNumber = 9,
-                alignmentPatternCenters = intArrayOf(6, 26, 46),
-                QrEcBlocks(30, QrEcb(2, 116)), // L
-                QrEcBlocks(22, QrEcb(3, 36), QrEcb(2, 37)), // M
-                QrEcBlocks(20, QrEcb(4, 16), QrEcb(4, 17)), // Q
-                QrEcBlocks(24, QrEcb(4, 12), QrEcb(4, 13)), // H
-            ),
-            // 版本 10
-            QrVersion(
-                versionNumber = 10,
-                alignmentPatternCenters = intArrayOf(6, 28, 50),
-                QrEcBlocks(18, QrEcb(2, 68), QrEcb(2, 69)), // L
-                QrEcBlocks(26, QrEcb(4, 43), QrEcb(1, 44)), // M
-                QrEcBlocks(24, QrEcb(6, 19), QrEcb(2, 20)), // Q
-                QrEcBlocks(28, QrEcb(6, 15), QrEcb(2, 16)), // H
-            ),
-            // 版本 11
-            QrVersion(
-                versionNumber = 11,
-                alignmentPatternCenters = intArrayOf(6, 30, 54),
-                QrEcBlocks(20, QrEcb(4, 81)), // L
-                QrEcBlocks(30, QrEcb(1, 50), QrEcb(4, 51)), // M
-                QrEcBlocks(28, QrEcb(4, 22), QrEcb(4, 23)), // Q
-                QrEcBlocks(24, QrEcb(3, 12), QrEcb(8, 13)), // H
-            ),
-            // 版本 12
-            QrVersion(
-                versionNumber = 12,
-                alignmentPatternCenters = intArrayOf(6, 32, 58),
-                QrEcBlocks(24, QrEcb(2, 92), QrEcb(2, 93)), // L
-                QrEcBlocks(22, QrEcb(6, 36), QrEcb(2, 37)), // M
-                QrEcBlocks(26, QrEcb(4, 20), QrEcb(6, 21)), // Q
-                QrEcBlocks(28, QrEcb(7, 14), QrEcb(4, 15)), // H
-            ),
-            // 版本 13
-            QrVersion(
-                versionNumber = 13,
-                alignmentPatternCenters = intArrayOf(6, 34, 62),
-                QrEcBlocks(26, QrEcb(4, 107)), // L
-                QrEcBlocks(22, QrEcb(8, 37), QrEcb(1, 38)), // M
-                QrEcBlocks(24, QrEcb(8, 20), QrEcb(4, 21)), // Q
-                QrEcBlocks(22, QrEcb(12, 11), QrEcb(4, 12)), // H
-            ),
-            // 版本 14
-            QrVersion(
-                versionNumber = 14,
-                alignmentPatternCenters = intArrayOf(6, 26, 46, 66),
-                QrEcBlocks(30, QrEcb(3, 115), QrEcb(1, 116)), // L
-                QrEcBlocks(24, QrEcb(4, 40), QrEcb(5, 41)), // M
-                QrEcBlocks(20, QrEcb(11, 16), QrEcb(5, 17)), // Q
-                QrEcBlocks(24, QrEcb(11, 12), QrEcb(5, 13)), // H
-            ),
-            // 版本 15
-            QrVersion(
-                versionNumber = 15,
-                alignmentPatternCenters = intArrayOf(6, 26, 48, 70),
-                QrEcBlocks(22, QrEcb(5, 87), QrEcb(1, 88)), // L
-                QrEcBlocks(24, QrEcb(5, 41), QrEcb(5, 42)), // M
-                QrEcBlocks(30, QrEcb(5, 24), QrEcb(7, 25)), // Q
-                QrEcBlocks(24, QrEcb(11, 12), QrEcb(7, 13)), // H
-            ),
-            // 版本 16
-            QrVersion(
-                versionNumber = 16,
-                alignmentPatternCenters = intArrayOf(6, 26, 50, 74),
-                QrEcBlocks(24, QrEcb(5, 98), QrEcb(1, 99)), // L
-                QrEcBlocks(28, QrEcb(7, 45), QrEcb(3, 46)), // M
-                QrEcBlocks(24, QrEcb(15, 19), QrEcb(2, 20)), // Q
-                QrEcBlocks(30, QrEcb(3, 15), QrEcb(13, 16)), // H
-            ),
-            // 版本 17
-            QrVersion(
-                versionNumber = 17,
-                alignmentPatternCenters = intArrayOf(6, 30, 54, 78),
-                QrEcBlocks(28, QrEcb(1, 107), QrEcb(5, 108)), // L
-                QrEcBlocks(28, QrEcb(10, 46), QrEcb(1, 47)), // M
-                QrEcBlocks(28, QrEcb(1, 22), QrEcb(15, 23)), // Q
-                QrEcBlocks(28, QrEcb(2, 14), QrEcb(17, 15)), // H
-            ),
-            // 版本 18
-            QrVersion(
-                versionNumber = 18,
-                alignmentPatternCenters = intArrayOf(6, 30, 56, 82),
-                QrEcBlocks(30, QrEcb(5, 120), QrEcb(1, 121)), // L
-                QrEcBlocks(26, QrEcb(9, 43), QrEcb(4, 44)), // M
-                QrEcBlocks(28, QrEcb(17, 22), QrEcb(1, 23)), // Q
-                QrEcBlocks(28, QrEcb(2, 14), QrEcb(19, 15)), // H
-            ),
-            // 版本 19
-            QrVersion(
-                versionNumber = 19,
-                alignmentPatternCenters = intArrayOf(6, 30, 58, 86),
-                QrEcBlocks(28, QrEcb(3, 113), QrEcb(4, 114)), // L
-                QrEcBlocks(26, QrEcb(3, 44), QrEcb(11, 45)), // M
-                QrEcBlocks(26, QrEcb(17, 21), QrEcb(4, 22)), // Q
-                QrEcBlocks(26, QrEcb(9, 13), QrEcb(16, 14)), // H
-            ),
-            // 版本 20
-            QrVersion(
-                versionNumber = 20,
-                alignmentPatternCenters = intArrayOf(6, 34, 62, 90),
-                QrEcBlocks(28, QrEcb(3, 107), QrEcb(5, 108)), // L
-                QrEcBlocks(26, QrEcb(3, 41), QrEcb(13, 42)), // M
-                QrEcBlocks(30, QrEcb(15, 24), QrEcb(5, 25)), // Q
-                QrEcBlocks(28, QrEcb(15, 15), QrEcb(10, 16)), // H
-            ),
-            // 版本 21
-            QrVersion(
-                versionNumber = 21,
-                alignmentPatternCenters = intArrayOf(6, 28, 50, 72, 94),
-                QrEcBlocks(28, QrEcb(4, 116), QrEcb(4, 117)), // L
-                QrEcBlocks(26, QrEcb(17, 42)), // M
-                QrEcBlocks(28, QrEcb(17, 22), QrEcb(6, 23)), // Q
-                QrEcBlocks(30, QrEcb(19, 16), QrEcb(6, 17)), // H
-            ),
-            // 版本 22
-            QrVersion(
-                versionNumber = 22,
-                alignmentPatternCenters = intArrayOf(6, 26, 50, 74, 98),
-                QrEcBlocks(28, QrEcb(2, 111), QrEcb(7, 112)), // L
-                QrEcBlocks(28, QrEcb(17, 46)), // M
-                QrEcBlocks(30, QrEcb(7, 24), QrEcb(16, 25)), // Q
-                QrEcBlocks(24, QrEcb(34, 13)), // H
-            ),
-            // 版本 23
-            QrVersion(
-                versionNumber = 23,
-                alignmentPatternCenters = intArrayOf(6, 30, 54, 78, 102),
-                QrEcBlocks(30, QrEcb(4, 121), QrEcb(5, 122)), // L
-                QrEcBlocks(28, QrEcb(4, 47), QrEcb(14, 48)), // M
-                QrEcBlocks(30, QrEcb(11, 24), QrEcb(14, 25)), // Q
-                QrEcBlocks(30, QrEcb(16, 15), QrEcb(14, 16)), // H
-            ),
-            // 版本 24
-            QrVersion(
-                versionNumber = 24,
-                alignmentPatternCenters = intArrayOf(6, 28, 54, 80, 106),
-                QrEcBlocks(30, QrEcb(6, 117), QrEcb(4, 118)), // L
-                QrEcBlocks(28, QrEcb(6, 45), QrEcb(14, 46)), // M
-                QrEcBlocks(30, QrEcb(11, 24), QrEcb(16, 25)), // Q
-                QrEcBlocks(30, QrEcb(30, 16), QrEcb(2, 17)), // H
-            ),
-            // 版本 25
-            QrVersion(
-                versionNumber = 25,
-                alignmentPatternCenters = intArrayOf(6, 32, 58, 84, 110),
-                QrEcBlocks(26, QrEcb(8, 106), QrEcb(4, 107)), // L
-                QrEcBlocks(28, QrEcb(8, 47), QrEcb(13, 48)), // M
-                QrEcBlocks(30, QrEcb(7, 24), QrEcb(22, 25)), // Q
-                QrEcBlocks(30, QrEcb(22, 15), QrEcb(13, 16)), // H
-            ),
-            // 版本 26
-            QrVersion(
-                versionNumber = 26,
-                alignmentPatternCenters = intArrayOf(6, 30, 58, 86, 114),
-                QrEcBlocks(28, QrEcb(10, 114), QrEcb(2, 115)), // L
-                QrEcBlocks(28, QrEcb(19, 46), QrEcb(4, 47)), // M
-                QrEcBlocks(28, QrEcb(28, 22), QrEcb(6, 23)), // Q
-                QrEcBlocks(30, QrEcb(33, 16), QrEcb(4, 17)), // H
-            ),
-            // 版本 27
-            QrVersion(
-                versionNumber = 27,
-                alignmentPatternCenters = intArrayOf(6, 34, 62, 90, 118),
-                QrEcBlocks(30, QrEcb(8, 122), QrEcb(4, 123)), // L
-                QrEcBlocks(28, QrEcb(22, 45), QrEcb(3, 46)), // M
-                QrEcBlocks(30, QrEcb(8, 23), QrEcb(26, 24)), // Q
-                QrEcBlocks(30, QrEcb(12, 15), QrEcb(28, 16)), // H
-            ),
-            // 版本 28
-            QrVersion(
-                versionNumber = 28,
-                alignmentPatternCenters = intArrayOf(6, 26, 50, 74, 98, 122),
-                QrEcBlocks(30, QrEcb(3, 117), QrEcb(10, 118)), // L
-                QrEcBlocks(28, QrEcb(3, 45), QrEcb(23, 46)), // M
-                QrEcBlocks(30, QrEcb(4, 24), QrEcb(31, 25)), // Q
-                QrEcBlocks(30, QrEcb(11, 15), QrEcb(31, 16)), // H
-            ),
-            // 版本 29
-            QrVersion(
-                versionNumber = 29,
-                alignmentPatternCenters = intArrayOf(6, 30, 54, 78, 102, 126),
-                QrEcBlocks(30, QrEcb(7, 116), QrEcb(7, 117)), // L
-                QrEcBlocks(28, QrEcb(21, 45), QrEcb(7, 46)), // M
-                QrEcBlocks(30, QrEcb(1, 23), QrEcb(37, 24)), // Q
-                QrEcBlocks(30, QrEcb(19, 15), QrEcb(26, 16)), // H
-            ),
-            // 版本 30
-            QrVersion(
-                versionNumber = 30,
-                alignmentPatternCenters = intArrayOf(6, 26, 52, 78, 104, 130),
-                QrEcBlocks(30, QrEcb(5, 115), QrEcb(10, 116)), // L
-                QrEcBlocks(28, QrEcb(19, 47), QrEcb(10, 48)), // M
-                QrEcBlocks(30, QrEcb(15, 24), QrEcb(25, 25)), // Q
-                QrEcBlocks(30, QrEcb(23, 15), QrEcb(25, 16)), // H
-            ),
-            // 版本 31
-            QrVersion(
-                versionNumber = 31,
-                alignmentPatternCenters = intArrayOf(6, 30, 56, 82, 108, 134),
-                QrEcBlocks(30, QrEcb(13, 115), QrEcb(3, 116)), // L
-                QrEcBlocks(28, QrEcb(2, 46), QrEcb(29, 47)), // M
-                QrEcBlocks(30, QrEcb(42, 24), QrEcb(1, 25)), // Q
-                QrEcBlocks(30, QrEcb(23, 15), QrEcb(28, 16)), // H
-            ),
-            // 版本 32
-            QrVersion(
-                versionNumber = 32,
-                alignmentPatternCenters = intArrayOf(6, 34, 60, 86, 112, 138),
-                QrEcBlocks(30, QrEcb(17, 115)), // L
-                QrEcBlocks(28, QrEcb(10, 46), QrEcb(23, 47)), // M
-                QrEcBlocks(30, QrEcb(10, 24), QrEcb(35, 25)), // Q
-                QrEcBlocks(30, QrEcb(19, 15), QrEcb(35, 16)), // H
-            ),
-            // 版本 33
-            QrVersion(
-                versionNumber = 33,
-                alignmentPatternCenters = intArrayOf(6, 30, 58, 86, 114, 142),
-                QrEcBlocks(30, QrEcb(17, 115), QrEcb(1, 116)), // L
-                QrEcBlocks(28, QrEcb(14, 46), QrEcb(21, 47)), // M
-                QrEcBlocks(30, QrEcb(29, 24), QrEcb(19, 25)), // Q
-                QrEcBlocks(30, QrEcb(11, 15), QrEcb(46, 16)), // H
-            ),
-            // 版本 34
-            QrVersion(
-                versionNumber = 34,
-                alignmentPatternCenters = intArrayOf(6, 34, 62, 90, 118, 146),
-                QrEcBlocks(30, QrEcb(13, 115), QrEcb(6, 116)), // L
-                QrEcBlocks(28, QrEcb(14, 46), QrEcb(23, 47)), // M
-                QrEcBlocks(30, QrEcb(44, 24), QrEcb(7, 25)), // Q
-                QrEcBlocks(30, QrEcb(59, 16), QrEcb(1, 17)), // H
-            ),
-            // 版本 35
-            QrVersion(
-                versionNumber = 35,
-                alignmentPatternCenters = intArrayOf(6, 30, 54, 78, 102, 126, 150),
-                QrEcBlocks(30, QrEcb(12, 121), QrEcb(7, 122)), // L
-                QrEcBlocks(28, QrEcb(12, 47), QrEcb(26, 48)), // M
-                QrEcBlocks(30, QrEcb(39, 24), QrEcb(14, 25)), // Q
-                QrEcBlocks(30, QrEcb(22, 15), QrEcb(41, 16)), // H
-            ),
-            // 版本 36
-            QrVersion(
-                versionNumber = 36,
-                alignmentPatternCenters = intArrayOf(6, 24, 50, 76, 102, 128, 154),
-                QrEcBlocks(30, QrEcb(6, 121), QrEcb(14, 122)), // L
-                QrEcBlocks(28, QrEcb(6, 47), QrEcb(34, 48)), // M
-                QrEcBlocks(30, QrEcb(46, 24), QrEcb(10, 25)), // Q
-                QrEcBlocks(30, QrEcb(2, 15), QrEcb(64, 16)), // H
-            ),
-            // 版本 37
-            QrVersion(
-                versionNumber = 37,
-                alignmentPatternCenters = intArrayOf(6, 28, 54, 80, 106, 132, 158),
-                QrEcBlocks(30, QrEcb(17, 122), QrEcb(4, 123)), // L
-                QrEcBlocks(28, QrEcb(29, 46), QrEcb(14, 47)), // M
-                QrEcBlocks(30, QrEcb(49, 24), QrEcb(10, 25)), // Q
-                QrEcBlocks(30, QrEcb(24, 15), QrEcb(46, 16)), // H
-            ),
-            // 版本 38
-            QrVersion(
-                versionNumber = 38,
-                alignmentPatternCenters = intArrayOf(6, 32, 58, 84, 110, 136, 162),
-                QrEcBlocks(30, QrEcb(4, 122), QrEcb(18, 123)), // L
-                QrEcBlocks(28, QrEcb(13, 46), QrEcb(32, 47)), // M
-                QrEcBlocks(30, QrEcb(48, 24), QrEcb(14, 25)), // Q
-                QrEcBlocks(30, QrEcb(42, 15), QrEcb(32, 16)), // H
-            ),
-            // 版本 39
-            QrVersion(
-                versionNumber = 39,
-                alignmentPatternCenters = intArrayOf(6, 26, 54, 82, 110, 138, 166),
-                QrEcBlocks(30, QrEcb(20, 117), QrEcb(4, 118)), // L
-                QrEcBlocks(28, QrEcb(40, 47), QrEcb(7, 48)), // M
-                QrEcBlocks(30, QrEcb(43, 24), QrEcb(22, 25)), // Q
-                QrEcBlocks(30, QrEcb(10, 15), QrEcb(67, 16)), // H
-            ),
-            // 版本 40
-            QrVersion(
-                versionNumber = 40,
-                alignmentPatternCenters = intArrayOf(6, 30, 58, 86, 114, 142, 170),
-                QrEcBlocks(30, QrEcb(19, 118), QrEcb(6, 119)), // L
-                QrEcBlocks(28, QrEcb(18, 47), QrEcb(31, 48)), // M
-                QrEcBlocks(30, QrEcb(34, 24), QrEcb(34, 25)), // Q
-                QrEcBlocks(30, QrEcb(20, 15), QrEcb(61, 16)), // H
-            ),
-        )
+            "|7,1,19|10,1,16|13,1,13|17,1,9", // v1
+            "6,18|10,1,34|16,1,28|22,1,22|28,1,16", // v2
+            "6,22|15,1,55|26,1,44|18,2,17|22,2,13", // v3
+            "6,26|20,1,80|18,2,32|26,2,24|16,4,9", // v4
+            "6,30|26,1,108|24,2,43|18,2,15,2|22,2,11,2", // v5
+            "6,34|18,2,68|16,4,27|24,4,19|28,4,15", // v6
+            "6,22,38|20,2,78|18,4,31|18,2,14,4|26,4,13,1", // v7
+            "6,24,42|24,2,97|22,2,38,2|22,4,18,2|26,4,14,2", // v8
+            "6,26,46|30,2,116|22,3,36,2|20,4,16,4|24,4,12,4", // v9
+            "6,28,50|18,2,68,2|26,4,43,1|24,6,19,2|28,6,15,2", // v10
+            "6,30,54|20,4,81|30,1,50,4|28,4,22,4|24,3,12,8", // v11
+            "6,32,58|24,2,92,2|22,6,36,2|26,4,20,6|28,7,14,4", // v12
+            "6,34,62|26,4,107|22,8,37,1|24,8,20,4|22,12,11,4", // v13
+            "6,26,46,66|30,3,115,1|24,4,40,5|20,11,16,5|24,11,12,5", // v14
+            "6,26,48,70|22,5,87,1|24,5,41,5|30,5,24,7|24,11,12,7", // v15
+            "6,26,50,74|24,5,98,1|28,7,45,3|24,15,19,2|30,3,15,13", // v16
+            "6,30,54,78|28,1,107,5|28,10,46,1|28,1,22,15|28,2,14,17", // v17
+            "6,30,56,82|30,5,120,1|26,9,43,4|28,17,22,1|28,2,14,19", // v18
+            "6,30,58,86|28,3,113,4|26,3,44,11|26,17,21,4|26,9,13,16", // v19
+            "6,34,62,90|28,3,107,5|26,3,41,13|30,15,24,5|28,15,15,10", // v20
+            "6,28,50,72,94|28,4,116,4|26,17,42|28,17,22,6|30,19,16,6", // v21
+            "6,26,50,74,98|28,2,111,7|28,17,46|30,7,24,16|24,34,13", // v22
+            "6,30,54,78,102|30,4,121,5|28,4,47,14|30,11,24,14|30,16,15,14", // v23
+            "6,28,54,80,106|30,6,117,4|28,6,45,14|30,11,24,16|30,30,16,2", // v24
+            "6,32,58,84,110|26,8,106,4|28,8,47,13|30,7,24,22|30,22,15,13", // v25
+            "6,30,58,86,114|28,10,114,2|28,19,46,4|28,28,22,6|30,33,16,4", // v26
+            "6,34,62,90,118|30,8,122,4|28,22,45,3|30,8,23,26|30,12,15,28", // v27
+            "6,26,50,74,98,122|30,3,117,10|28,3,45,23|30,4,24,31|30,11,15,31", // v28
+            "6,30,54,78,102,126|30,7,116,7|28,21,45,7|30,1,23,37|30,19,15,26", // v29
+            "6,26,52,78,104,130|30,5,115,10|28,19,47,10|30,15,24,25|30,23,15,25", // v30
+            "6,30,56,82,108,134|30,13,115,3|28,2,46,29|30,42,24,1|30,23,15,28", // v31
+            "6,34,60,86,112,138|30,17,115|28,10,46,23|30,10,24,35|30,19,15,35", // v32
+            "6,30,58,86,114,142|30,17,115,1|28,14,46,21|30,29,24,19|30,11,15,46", // v33
+            "6,34,62,90,118,146|30,13,115,6|28,14,46,23|30,44,24,7|30,59,16,1", // v34
+            "6,30,54,78,102,126,150|30,12,121,7|28,12,47,26|30,39,24,14|30,22,15,41", // v35
+            "6,24,50,76,102,128,154|30,6,121,14|28,6,47,34|30,46,24,10|30,2,15,64", // v36
+            "6,28,54,80,106,132,158|30,17,122,4|28,29,46,14|30,49,24,10|30,24,15,46", // v37
+            "6,32,58,84,110,136,162|30,4,122,18|28,13,46,32|30,48,24,14|30,42,15,32", // v38
+            "6,26,54,82,110,138,166|30,20,117,4|28,40,47,7|30,43,24,22|30,10,15,67", // v39
+            "6,30,58,86,114,142,170|30,19,118,6|28,18,47,31|30,34,24,34|30,20,15,61", // v40
+        ).let { rows ->
+            Array(rows.size) { index ->
+                val parts = rows[index].split('|')
+                val centers = if (parts[0].isEmpty()) {
+                    IntArray(0)
+                } else {
+                    parts[0].split(',').map { it.toInt() }.toIntArray()
+                }
+                val ecBlocks = Array(4) { level ->
+                    val nums = parts[level + 1].split(',').map { it.toInt() }
+                    if (nums.size == 3) {
+                        QrEcBlocks(nums[0], QrEcb(nums[1], nums[2]))
+                    } else {
+                        QrEcBlocks(nums[0], QrEcb(nums[1], nums[2]), QrEcb(nums[3], nums[2] + 1))
+                    }
+                }
+                QrVersion(index + 1, centers, *ecBlocks)
+            }
+        }
+
+        val all: List<QrVersion> = VERSIONS.asList()
 
         fun getVersionForNumber(versionNumber: Int): QrVersion {
             require(versionNumber in 1..40)
@@ -450,13 +161,13 @@ internal class QrVersion(
         fun decodeVersionInformation(versionBits: Int): QrVersion? {
             var bestDifference = Int.MAX_VALUE
             var bestVersion = 0
-            for (i in VERSION_DECODE_INFO.indices) {
-                val targetVersion = VERSION_DECODE_INFO[i]
+            for (version in 7..40) {
+                val targetVersion = versionDecodeInfo(version)
                 // 正好相等就收工
-                if (targetVersion == versionBits) return getVersionForNumber(i + 7)
+                if (targetVersion == versionBits) return getVersionForNumber(version)
                 val bitsDifference = QrFormatInformation.numBitsDiffering(versionBits, targetVersion)
                 if (bitsDifference < bestDifference) {
-                    bestVersion = i + 7
+                    bestVersion = version
                     bestDifference = bitsDifference
                 }
             }

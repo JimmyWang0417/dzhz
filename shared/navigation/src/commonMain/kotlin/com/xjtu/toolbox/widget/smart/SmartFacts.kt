@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.widget.smart
 
+import com.xjtu.toolbox.emptyroom.StudySeat
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.library.LibrarySeatFact
 import com.xjtu.toolbox.schedule.ExamCountdown
@@ -62,6 +63,8 @@ data class SmartFacts(
     val scheduleDiff: String? = null,
     /** 教务通知有新的话的一句钩子（`教务处 · 新通知`）。 */
     val notice: String? = null,
+    /** 用户标记的「我坐这儿」：现在坐在哪间教室、能坐到几点。卡片还没用上。 */
+    val studySeat: StudySeat? = null,
 ) {
     /** epoch millis → 当天的「距 00:00 的分钟」。 */
     fun minuteOf(ms: Long): Int {

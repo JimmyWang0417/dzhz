@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.lms
 
-/** The same numeric path slots build APK requests and constrain gateway destinations. */
+/** 同一套数字路径槽位同时用于构造业务请求与收紧网关白名单。 */
 internal enum class LmsPath(private val template: String, val receipt: Boolean = false) {
     ACTIVITIES("api/courses/{id}/activities"),
     EXAMS("api/courses/{id}/exams"),

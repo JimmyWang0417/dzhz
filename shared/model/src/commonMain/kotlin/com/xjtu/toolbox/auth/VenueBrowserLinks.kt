@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.auth
 
-/** Logical addresses before choosing direct access or the university gateway. */
+/** 选择直连或学校网关之前的逻辑地址。 */
 object VenueBrowserLinks {
     const val BASE = "http://202.117.17.144:8080"
     const val WEB = "$BASE/web"

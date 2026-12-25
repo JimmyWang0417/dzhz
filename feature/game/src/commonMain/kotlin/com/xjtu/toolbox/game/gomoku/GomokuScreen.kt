@@ -134,9 +134,13 @@ fun GomokuScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
     }
 
 
+    // 一局只记一次战绩：终局后悔棋再走完，还是同一局
+    var recorded by remember { mutableStateOf(false) }
+
     fun recordIfFinished(outcome: GomokuOutcome) {
+        if (outcome == GomokuOutcome.ONGOING || recorded) return
+        recorded = true
         if (mode != GomokuMode.AI) {
-            if (outcome == GomokuOutcome.ONGOING) return
             // 同屏双人没有「AI 对手」，胜负记在 local 档，谁赢都算一场，不区分西交上交。
             if (outcome != GomokuOutcome.DRAW) {
                 GameStore.recordResult(GameIds.GOMOKU, "local", GameResult.WIN)
@@ -199,6 +203,7 @@ fun GomokuScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
 
     fun resetGame() {
         generation++
+        recorded = false
         ui = GomokuUiState()
         taunt = null
         // 执上交时西交（AI）先手：重开后得让它走第一手，否则谁都下不了
@@ -226,8 +231,8 @@ fun GomokuScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
     fun undo() {
         if (ui.thinking) return
         val board = ui.board
-        // 人机模式悔棋要把 AI 那步也一起撤掉，不然等于玩家白送一步给自己。
-        val steps = if (mode == GomokuMode.AI && ui.outcome == GomokuOutcome.ONGOING) 2 else 1
+        val playerStone = if (playerIsXjtu) GOMOKU_XJTU else GOMOKU_SJTU
+        val steps = gomokuUndoSteps(mode == GomokuMode.AI, ui.toMove == playerStone)
         var undone = 0
         repeat(steps) { if (board.undoLast() != null) undone++ }
         if (undone == 0) return
@@ -492,6 +497,7 @@ private class GomokuOnlineMatch {
         board = GomokuBoard()
         toMove = GOMOKU_XJTU
         outcome = GomokuOutcome.ONGOING
+        recorded = false
         disconnectedReason = null
         pendingDrawFromPeer = false
         session = s
@@ -502,8 +508,12 @@ private class GomokuOnlineMatch {
         session = null
     }
 
+    private var recorded = false
+
     fun recordIfFinished(o: GomokuOutcome) {
-        if (o == GomokuOutcome.ONGOING) return
+        if (o == GomokuOutcome.ONGOING || recorded) return
+        recorded = true
+        pendingDrawFromPeer = false
         val iWon = (o == GomokuOutcome.XJTU_WIN && myStone == GOMOKU_XJTU) ||
             (o == GomokuOutcome.SJTU_WIN && myStone == GOMOKU_SJTU)
         val result = when {
@@ -544,8 +554,9 @@ private class GomokuOnlineMatch {
                     outcome = o
                     recordIfFinished(o)
                 }
-                OnlineGameEvent.DrawRequested -> pendingDrawFromPeer = true
-                is OnlineGameEvent.DrawAnswered -> if (ev.accepted) {
+                // 已经分出胜负的不再谈和
+                OnlineGameEvent.DrawRequested -> if (outcome == GomokuOutcome.ONGOING) pendingDrawFromPeer = true
+                is OnlineGameEvent.DrawAnswered -> if (ev.accepted && outcome == GomokuOutcome.ONGOING) {
                     outcome = GomokuOutcome.DRAW
                     recordIfFinished(GomokuOutcome.DRAW)
                 }
@@ -632,7 +643,7 @@ private fun GomokuOnlineSection(
             else -> "等待对方落子…"
         }
         GameHint(hint, color = if (disconnectedReason != null) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        if (online.pendingDrawFromPeer) {
+        if (online.pendingDrawFromPeer && online.outcome == GomokuOutcome.ONGOING) {
             Row(
                 Modifier
                     .fillMaxWidth()

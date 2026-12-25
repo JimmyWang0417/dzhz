@@ -18,6 +18,7 @@ import com.xjtu.toolbox.schedule.ScheduleCapability
 import com.xjtu.toolbox.schedule.ScheduleHost
 import com.xjtu.toolbox.schedule.ScheduleLogin
 import com.xjtu.toolbox.schedule.ScheduleSession
+import com.xjtu.toolbox.schedule.ScheduleChangesMissing
 import com.xjtu.toolbox.schedule.ServedSchedule
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.lms.LmsDue
@@ -162,10 +163,11 @@ internal class WebScheduleSession(private val webSource: WebScheduleSource) : Sc
         source: JwxtScheduleSource,
         termCode: String,
         userInitiated: Boolean,
-    ): ServedSchedule = ServedSchedule(
-        courses = source.schedule(termCode).courses,
-        sourceKey = SettingsStore.SCHEDULE_SOURCE_JWXT,
-    )
+    ): ServedSchedule {
+        val result = source.schedule(termCode)
+        if (result.changesMissing) throw ScheduleChangesMissing(result.courses)
+        return ServedSchedule(courses = result.courses, sourceKey = SettingsStore.SCHEDULE_SOURCE_JWXT)
+    }
 }
 
 /** 节假日那一格：serve 形态从 `/api/calendar/holidays` 取并落进课表缓存；campus-api 没有这条端点，只读缓存。 */

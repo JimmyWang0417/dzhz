@@ -5,18 +5,32 @@ import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
+import com.xjtu.toolbox.campusmap.CampusMaps
 import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.emptyroom.CAMPUS_BUILDINGS
 import com.xjtu.toolbox.emptyroom.EmptyRoomApi
 import com.xjtu.toolbox.emptyroom.EmptyRoomDirectQuery
 import com.xjtu.toolbox.emptyroom.EmptyRoomStore
 import com.xjtu.toolbox.emptyroom.LiveRoomApi
+import com.xjtu.toolbox.emptyroom.RoomInfo
+import com.xjtu.toolbox.emptyroom.RoomStay
+import com.xjtu.toolbox.emptyroom.RoomTimetable
+import com.xjtu.toolbox.emptyroom.StudySeatHooks
+import com.xjtu.toolbox.emptyroom.StudySeatRules
+import com.xjtu.toolbox.emptyroom.StudySeatStore
+import com.xjtu.toolbox.emptyroom.lastsUntil
+import com.xjtu.toolbox.emptyroom.text
 import com.xjtu.toolbox.faculty.FacultyApi
 import com.xjtu.toolbox.schedule.CustomCourseStore
 import com.xjtu.toolbox.schedule.JwxtScheduleApi
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import com.xjtu.toolbox.schedule.XjtuTime
+import com.xjtu.toolbox.util.minuteOfDayText
+import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.toJavaTime
 import com.xjtu.toolbox.yellowpage.YellowPageSource
+import kotlinx.datetime.number
 import java.time.LocalDate
 
 /**
@@ -231,12 +245,12 @@ abstract class CampusAgentTools(
 
     protected suspend fun getEmptyRooms(
         campus: String?, building: String?, section: Int?, date: String?, view: String = "auto",
-        sections: List<Int> = emptyList(), minimum: Int = 1, from: String? = null,
+        sections: List<Int> = emptyList(), minimum: Int = 1, from: String? = null, until: Int? = null,
     ): String {
         val result = RoomAgentQueries(
             timetable = { campusKey, buildings, day, direct ->
                 demo?.let {
-                    com.xjtu.toolbox.emptyroom.RoomTimetable(
+                    RoomTimetable(
                         it.emptyRooms.rooms(campusKey, buildings, day, false, false) { _, _ -> }, false,
                     )
                 } ?: com.xjtu.toolbox.emptyroom.queryRoomTimetable(
@@ -255,9 +269,116 @@ abstract class CampusAgentTools(
             liveUnavailable = { lastSiteError()?.javaClass?.simpleName ?: "未登录" },
             here = ::here, preferredCampus = ::preferredCampus, profileCampus = ::profileCampus,
             sourcePref = emptyRoomSourcePref(),
-        ).runQuery(campus, building, section, date, view, sections, minimum, from)
+        ).runQuery(campus, building, section, date, view, sections, minimum, from, until = until)
         result.widget?.let { pendingWidgets.emitWidget(it) }
-        return result.text
+        return mySeatLine() + result.text
+    }
+
+    /** 某天这些楼的课表：先 CDN，拿不到直连教务（用户选了直查就直接直连）。 */
+    private suspend fun roomTimetable(campus: String, buildings: Set<String>, date: String): RoomTimetable =
+        demo?.let { RoomTimetable(it.emptyRooms.rooms(campus, buildings, date, false, false) { _, _ -> }, false) }
+            ?: com.xjtu.toolbox.emptyroom.queryRoomTimetable(
+                campus, buildings, date, EmptyRoomApi(emptyRoomStore), preferDirect = emptyRoomSourcePref() == "direct",
+            ) {
+                val directClient = ensureSite(LoginType.JWXT)?.client ?: error("教务登录失败")
+                EmptyRoomDirectQuery(directClient, emptyRoomStore)
+            }
+
+    /** 创新港的楼在课表里写作「1-2050」、在楼栋表里是「1号巨构」：纯数字补成后者，其余原样。 */
+    private fun roomBuildingKey(name: String): String =
+        if (name.isNotEmpty() && name.all { it.isDigit() }) "${name}号巨构" else name
+
+    /** 模型常写"兴庆""创新港"，补成 [CAMPUS_BUILDINGS] 的键。 */
+    private fun normalizeCampus(campus: String?): String {
+        val c = campus?.trim().orEmpty()
+        if (c.isEmpty()) return "兴庆校区"
+        if (c in CAMPUS_BUILDINGS) return c
+        return CAMPUS_BUILDINGS.keys.firstOrNull { it.startsWith(c.removeSuffix("校区")) } ?: c
+    }
+
+    /** 当前节次的 0 基索引；不在上课时段返回 -1。 */
+    private fun currentPeriodIndex(now: kotlinx.datetime.LocalDateTime): Int {
+        val isSummer = XjtuTime.isSummerTime(now.month.number)
+        val nowMinute = now.hour * 60 + now.minute
+        val section = (1..11).firstOrNull { s ->
+            val ct = XjtuTime.getClassTime(s, isSummer) ?: return@firstOrNull false
+            nowMinute in (ct.start.hour * 60 + ct.start.minute)..(ct.end.hour * 60 + ct.end.minute)
+        }
+        return (section ?: 0) - 1
+    }
+
+    /** 「我坐这儿」记在哪个账号名下；演示账号单独一份。 */
+    protected val seatAccount: String? get() = if (demo != null) demo.login.accountId else com.xjtu.toolbox.account.AccountContext.activeAccountId
+
+    private fun mySeatLine(): String =
+        StudySeatStore.current(seatAccount)?.let { "my_seat: ${it.room}（${stayText(it.stay)}）\n" }.orEmpty()
+
+    private fun stayText(stay: RoomStay) = if (stay == RoomStay.Unknown) stay.text else "按课表${stay.text}"
+
+    /** 按教室名在今天的课表里找这一间；找不到时 [reply] 是给模型的原因。 */
+    private class RoomLookup(val room: RoomInfo? = null, val reply: String = "")
+
+    private suspend fun lookUpRoom(name: String, campus: String?): RoomLookup {
+        // 「主楼A403」「主楼A-403教室」都认
+        fun key(s: String) = s.filterNot { it == '-' || it == '－' || it.isWhitespace() }.removeSuffix("教室").lowercase()
+        val wanted = key(name)
+        val given = campus?.trim()?.takeIf { it.isNotEmpty() }?.let(::normalizeCampus)
+        val exact = roomBuildingKey(CampusMaps.buildingOf(name))
+        val places = CAMPUS_BUILDINGS.filterKeys { given == null || it == given }
+            .flatMap { (c, buildings) -> buildings.map { c to it } }
+        val (roomCampus, building) = places.firstOrNull { it.second == exact }
+            ?: places.filter { wanted.startsWith(key(it.second)) }.maxByOrNull { it.second.length }
+            ?: return RoomLookup(reply = ToolReply.notFound("building", exact))
+        val day = nowOnCampus().date
+        val rooms = try {
+            roomTimetable(roomCampus, setOf(building), day.toString()).rooms
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return RoomLookup(reply = ToolReply.failed("get_empty_rooms", "课表查询失败：${e.message}"))
+        }
+        // 查的时候正好过了零点：手上是昨天的课表，不能拿来算今天
+        if (nowOnCampus().date != day) return RoomLookup(reply = ToolReply.failed("get_empty_rooms", "date_changed"))
+        val room = rooms.firstOrNull { key(it.name) == wanted }
+            ?: return RoomLookup(reply = ToolReply.notFound("room", name, rooms.map { it.name }.take(20)))
+        return RoomLookup(room)
+    }
+
+    /** 只问一间：今天能坐到几点。正在上课的也照实说。 */
+    protected suspend fun roomStayReply(name: String, campus: String?, until: Int? = null): String {
+        val found = lookUpRoom(name, campus)
+        val room = found.room ?: return mySeatLine() + found.reply
+        val now = nowOnCampus()
+        pendingWidgets.emitWidget(RoomWidget("${room.name} ${now.date}", listOf(room), currentPeriodIndex(now), display = WidgetDisplay(view = "slots")))
+        val free = room.status.mapIndexedNotNull { i, s -> if (s == 0) i + 1 else null }
+        val stay = RoomStay.of(room.status, now)
+        val asked = until?.let { "｜${if (stay.lastsUntil(it)) "能" else "不能"}一直坐到 ${minuteOfDayText(it)}" }.orEmpty()
+        return mySeatLine() + "${room.name}｜${room.size} 座｜今天空闲节次 ${free.joinToString(",").ifEmpty { "无" }}｜${stayText(stay)}$asked"
+    }
+
+    /** 记下 / 取消「我坐这儿」。要用户先点头，见 [AgentTools.approvalFor]。 */
+    protected suspend fun writeStudySeat(action: AgentSeatAction, name: String?, campus: String?): String {
+        // 查课表要等网络，期间切了账号就不能写到新账号名下
+        val account = seatAccount
+        if (action == AgentSeatAction.CLEAR) {
+            val seat = StudySeatStore.clear(account) ?: return ToolReply.empty("my_seat")
+            return "ok: cleared; room: ${seat.room}"
+        }
+        if (name.isNullOrBlank()) return ToolReply.missing("room")
+        val found = lookUpRoom(name, campus)
+        val room = found.room ?: return found.reply
+        if (seatAccount != account) return ToolReply.failed("study_seat", "account_changed")
+        val canRemind = demo == null && StudySeatHooks.canRemind()
+        val seat = StudySeatRules.mark(room.name, room.status, nowOnCampus(), remind = canRemind)
+            ?: return ToolReply.failed("study_seat", "按课表 ${room.name} 这会儿有课")
+        StudySeatStore.mark(seat, account)
+        val reminder = when {
+            seat.untilMinute == null -> "none"
+            seat.reminded -> "none（离上课不到 ${StudySeatRules.LEAD_MIN} 分钟）"
+            canRemind -> minuteOfDayText(seat.untilMinute!! - StudySeatRules.LEAD_MIN)
+            else -> "unavailable（这台设备发不了提醒或没给通知权限）"
+        }
+        return "ok: marked; room: ${seat.room}; ${stayText(seat.stay)}; reminder: $reminder"
     }
 }
 

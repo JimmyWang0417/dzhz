@@ -31,7 +31,7 @@ class CampusCardLogin(
             "https://ncard.xjtu.edu.cn/berserker-base/redirect?type=login&loginFrom=h5&synAccessSource=h5"
         const val BASE_URL = "https://$HOST"
         internal const val TOKEN_URL = "$BASE_URL/berserker-auth/oauth/token"
-        /** OAuth2 client Basic Auth: mobile_service_platform:mobile_service_platform_secret */
+        /** OAuth2 客户端 Basic 鉴权凭据：mobile_service_platform:mobile_service_platform_secret */
         private const val TOKEN_BASIC_AUTH = "Basic bW9iaWxlX3NlcnZpY2VfcGxhdGZvcm06bW9iaWxlX3NlcnZpY2VfcGxhdGZvcm1fc2VjcmV0"
         internal const val USER_URL = "$BASE_URL/berserker-base/user?synAccessSource=h5"
         internal fun isTokenAuthorization(value: String) = value == TOKEN_BASIC_AUTH

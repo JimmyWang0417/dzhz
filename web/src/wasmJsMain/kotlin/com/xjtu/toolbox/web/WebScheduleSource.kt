@@ -72,9 +72,8 @@ internal class WebScheduleSource(
     override suspend fun termStart(term: String): TermStartData {
         val code = term.trim()
         val now = currentTerm()
-        // 见类 KDoc：`/api/jwxt/term-start` 只答当前学期（`?term=` 非当前学期两个后端都会
-        // 把当前学期的开学日当成它答回来）⇒ 静默错答不如抛错。
-        if (code.isNotEmpty() && code != now) {
+        // serve 按 `?term=` 查哪个学期就答哪个；campus-api 不认，会把当前学期的开学日当成它答回来 ⇒ 静默错答不如抛错。
+        if (!serve && code.isNotEmpty() && code != now) {
             throw UnsupportedOperationException(
                 "网页版只能查看当前学期（$now）",
             )

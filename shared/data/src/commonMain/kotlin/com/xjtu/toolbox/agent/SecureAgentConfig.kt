@@ -6,7 +6,7 @@ import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import kotlinx.serialization.json.Json
 
-/** Publishes the existing settings schema and credentials together, with no plain backing file. */
+/** 将现有设置结构与凭据合并发布，不保留明文后备文件。 */
 internal class SecureAgentConfig(
     private val open: () -> KeyValueStore = { secureKeyValueStore(STORE_NAME) },
 ) {
@@ -30,7 +30,7 @@ internal class SecureAgentConfig(
     fun load(accountId: String): AgentConfig? = synchronizedBlock(lock) {
         val key = storageKey(accountId)
         val saved = open().getString(key) ?: return@synchronizedBlock null
-        // Never include serialized settings in an exception or UI diagnostic.
+        // 绝不把序列化后的设置内容放进异常或界面诊断信息。
         val fields = try {
             Json.decodeFromString<Map<String, String>>(saved)
         } catch (_: IllegalArgumentException) {
@@ -47,7 +47,7 @@ internal class SecureAgentConfig(
     fun save(accountId: String, config: AgentConfig) = synchronizedBlock(lock) {
         require(config.provider in AgentConfig.PROVIDERS)
         val key = storageKey(accountId)
-        // Speech and OCR preferences have their own account stores. Preserve all other non-default fields.
+        // 语音与本机 OCR 偏好使用独立账号存储，保留其余全部非默认字段。
         if (config.copy(voiceInputEnabled = true, offlineVoice = false, offlineOcr = false) == AgentConfig()) {
             open().remove(key)
             return@synchronizedBlock
@@ -60,7 +60,7 @@ internal class SecureAgentConfig(
         check(vault.getString(key) == encoded) { "模型配置保存未确认" }
     }
 
-    /** Temporary projection for AgentConfigStore. Only its string and boolean fields are used. */
+    /** 供 AgentConfigStore 使用的临时投影，仅读取其中的字符串与布尔字段。 */
     private class Snapshot(val fields: MutableMap<String, String>) : KeyValueStore {
         fun codec() = AgentConfigStore({ this }, { this }, { "" })
         override fun getString(key: String) = fields[key]

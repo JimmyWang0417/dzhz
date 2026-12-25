@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.network
 
+import com.xjtu.toolbox.FakeCampusProxy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -13,6 +14,9 @@ import kotlin.test.assertTrue
 
 /** #874：服务器慢慢吐数据时每次读都不超时，整体超时要能打断阻塞读。 */
 class CancellingCallsTest {
+    // 进程级的网络客户端会在这里建出来：先装好假上游，不连累同一进程里后面的登录测试
+    init { FakeCampusProxy.installFakeUpstreams() }
+
     @Test
     fun timeoutInterruptsBlockingRead() {
         ServerSocket(0).use { server ->

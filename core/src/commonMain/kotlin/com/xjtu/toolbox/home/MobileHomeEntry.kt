@@ -135,6 +135,7 @@ fun rememberMobileHome(
     formatBalance: (Float) -> String = { formatFixed(it, 2) },
     channelBadge: HomeChannelBadge? = null,
     statusLine: HomeStatusLine? = null,
+    studySeatAccount: String? = if (demo) com.xjtu.toolbox.account.DEMO_ACCOUNT_ID else inboxAccountId,
 ): HomeHost {
     val servicesNow = rememberUpdatedState(pluginServices)
     val todayNow = rememberUpdatedState(today)
@@ -148,6 +149,7 @@ fun rememberMobileHome(
     val gapNow = rememberUpdatedState(schedule.freeGap)
     val dndNow = rememberUpdatedState(classDndEnabled)
     val inboxNow = rememberUpdatedState(if (demo) null else rememberMobileInboxSummary(inboxAccountId))
+    val seatAccountNow = rememberUpdatedState(studySeatAccount)
     val statsNow = rememberUpdatedState(stats)
     val glancesNow = rememberUpdatedState(remember(showGlances, card, stats, formatBalance) {
         MobileHomeSummary.glances(showGlances, card.balance, card.dailyRate, stats, card.hasBalance, formatBalance)
@@ -186,6 +188,7 @@ fun rememberMobileHome(
             override val audience get() = audienceNow.value
             override val greetingName get() = greetingNow.value
             override val weekNumber get() = weekNow.value
+            override val studySeatAccount get() = seatAccountNow.value
             override val nextUp get() = if (demo) nextNow.value else
                 withHomeHints(nextNow.value, mealNow.value, gapNow.value, dndNow.value())
             override val inbox get() = inboxNow.value

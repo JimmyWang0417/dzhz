@@ -10,6 +10,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -163,4 +164,14 @@ class PidaiMotionTest {
     }
 
     private class Layer(override val size: Size) : GraphicsLayerScope by GraphicsLayerScope()
+
+    /** 底栏和边上之间：一动身就换姿势，剩下的路够它变完；拖着来回晃一点不换。 */
+    @Test fun theBodyTurnsAsSoonAsTheTripStarts() {
+        val bound = PidaiBound(toEdge = false)
+        bound.follow(0.01f); assertFalse(bound.toEdge)
+        bound.follow(0.1f); assertTrue(bound.toEdge)
+        bound.follow(0.6f); bound.follow(0.59f); assertTrue(bound.toEdge)
+        bound.follow(0.5f); assertFalse(bound.toEdge)
+        bound.follow(0f); assertFalse(bound.toEdge)
+    }
 }

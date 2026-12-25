@@ -70,7 +70,7 @@ object AttendanceRecordStore {
         }
     }
 
-    /** A paginated term query proves presence, never absence. Only a single-day read can clear today's swipe. */
+    /** 分页学期查询只能证明有刷卡记录，只有单日查询才能清空今日刷卡状态。 */
     fun recordSwipe(owner: AttendanceOwner, from: String, to: String, startedAt: Long, streams: List<AttendanceStream>): Boolean {
         val id = owner.accountId?.takeIf(String::isNotEmpty) ?: return false
         val day = campusDateTimeOf(startedAt).date.toString()
@@ -80,16 +80,32 @@ object AttendanceRecordStore {
         if (latest == null && (!singleDay || streams.any { it.effective })) return false
         val prefs = store(owner.postgraduate, id)
         return prefs.withFreshSnapshot {
-            val old = prefs.getString(LAST_SWIPE)?.let { raw ->
-                runCatching { AppJson.decodeFromString<SwipeSnapshot>(raw) }.getOrNull()
-            }
-            if (old != null && old.startedAt >= startedAt) return@withFreshSnapshot false
-            if (!singleDay && old?.minute != null && campusDateTimeOf(old.startedAt).date.toString() == day &&
-                old.minute > (latest?.minuteOfDay ?: -1)) return@withFreshSnapshot false
+            val old = readSwipeSnapshot(prefs)
+            if (shouldSkipSwipe(old, day, startedAt, singleDay, latest)) return@withFreshSnapshot false
             val next = SwipeSnapshot(startedAt, latest?.minuteOfDay, latest?.location.orEmpty(), singleDay)
             prefs.putString(LAST_SWIPE, AppJson.encodeToString(next))
             true
         }
+    }
+
+    private fun readSwipeSnapshot(prefs: com.xjtu.toolbox.platform.KeyValueStore): SwipeSnapshot? =
+        prefs.getString(LAST_SWIPE)?.let { raw ->
+            runCatching { AppJson.decodeFromString<SwipeSnapshot>(raw) }.getOrNull()
+        }
+
+    private fun shouldSkipSwipe(
+        old: SwipeSnapshot?,
+        day: String,
+        startedAt: Long,
+        singleDay: Boolean,
+        latest: LocalSwipe?,
+    ): Boolean {
+        if (old == null) return false
+        if (old.startedAt >= startedAt) return true
+        return !singleDay &&
+            old.minute != null &&
+            campusDateTimeOf(old.startedAt).date.toString() == day &&
+            old.minute > (latest?.minuteOfDay ?: -1)
     }
 
     fun load(

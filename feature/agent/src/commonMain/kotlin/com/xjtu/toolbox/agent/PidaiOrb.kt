@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.ui.effect.StreamingText
 import com.xjtu.toolbox.ui.overlay.elementAnchor
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -151,12 +152,15 @@ fun PidaiOrb(
     val figure = remember(plain, style.cast, style.shape) { if (plain) PLAIN_FIGURE else figureOf(style) }
     // 脚底在占的方块里的高度：站在栏上时按它对齐，落地以它为支点
     val feetInBox = 0.5f + figure.feet / PERCH_BOX
+    val sink = PERCH_BOX * (1f - feetInBox)
     Box(
         modifier
             .offset { IntOffset(motion.walkX.roundToInt(), 0) }
+            // 报出去的位置和身子总差同样的一截（下面的 [sink]）：侧栏那只和别处那只换手时才对得上
+            .then(if (inRail) Modifier.padding(top = 12.dp, bottom = 16.dp).offset(y = -sink) else Modifier)
             .then(if (anchor != null) Modifier.elementAnchor(anchor) else Modifier)
             .onGloballyPositioned { onBoundsChange(it.boundsInRoot()) }
-            .then(if (inRail) Modifier.padding(top = 12.dp, bottom = 16.dp) else Modifier.offset(y = PERCH_BOX * (1f - feetInBox)))
+            .offset(y = sink)
             .size(PERCH_BOX),
         contentAlignment = Alignment.Center,
     ) {
@@ -348,7 +352,7 @@ private fun VoiceCapsule(phase: VoicePhase, armed: Boolean, level: () -> Float) 
             if (transcribing) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     TranscribingDots(accent)
-                    Text("正在转成文字…", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface)
+                    StreamingText("正在转成文字…", style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.Medium), color = MiuixTheme.colorScheme.onSurface)
                 }
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {

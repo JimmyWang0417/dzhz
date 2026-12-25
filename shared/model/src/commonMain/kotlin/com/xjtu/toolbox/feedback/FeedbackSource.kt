@@ -19,7 +19,7 @@ interface FeedbackSource {
         version: String? = null,
     )
 
-    /** 表单提交才有可选的机型、系统信息。预览结果不写入来源或配置。 */
+    /** 表单提交才携带可选的机型与系统信息；预览结果不写入来源或配置。 */
     suspend fun submitForm(
         ticket: String, category: String, form: FeedbackFormPayload, anonId: String,
     ) = submit(ticket, category, form.content, "", anonId)

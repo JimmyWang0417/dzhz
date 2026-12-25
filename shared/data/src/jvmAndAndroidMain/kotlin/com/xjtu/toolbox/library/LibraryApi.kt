@@ -6,7 +6,7 @@ import okhttp3.FormBody
 import okhttp3.Request
 import okhttp3.Response
 
-/** Adapts the existing OkHttp session to the library service shared with Harmony. */
+/** 将现有 OkHttp 会话适配至共享图书馆服务核心。 */
 class LibraryApi(private val session: LibrarySession) {
     val service = LibraryService(::exchange, session::onMyPage) { session.authExpired("图书馆") }
 

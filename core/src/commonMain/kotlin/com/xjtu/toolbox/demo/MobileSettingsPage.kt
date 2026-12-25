@@ -18,12 +18,14 @@ fun MobileSettingsPage(
     onAppearanceChanged: () -> Unit = {},
     openDeveloperPage: Boolean = false,
     onDeveloperPageOpened: () -> Unit = {},
+    dataPrivacySection: (@Composable () -> Unit)? = null,
     fullHost: @Composable () -> SettingsHost,
 ) {
     val guest = usesGuestSettings(hasCredentials, demo)
     key(guest, demo) {
-        val host = if (guest) guestOptions(rememberGuestSettingsHost("v$versionName", onAppearanceChanged))
-            else fullHost()
+        val host = if (guest) {
+            guestOptions(rememberGuestSettingsHost("v$versionName", onAppearanceChanged, dataPrivacySection = dataPrivacySection))
+        } else fullHost()
         SettingsScreen(
             store = store, host = host, onBack = onBack,
             openDeveloperPage = openDeveloperPage, onDeveloperPageOpened = onDeveloperPageOpened,
@@ -32,17 +34,21 @@ fun MobileSettingsPage(
 }
 
 @Composable
-fun rememberGuestSettingsHost(version: String, onAppearanceChanged: () -> Unit = {}): SettingsHost {
+fun rememberGuestSettingsHost(
+    version: String,
+    onAppearanceChanged: () -> Unit = {},
+    dataPrivacySection: (@Composable () -> Unit)? = null,
+): SettingsHost {
     val uri = LocalUriHandler.current
     val notify by rememberUpdatedState(onAppearanceChanged)
-    return remember(version, uri) {
+    return remember(version, uri, dataPrivacySection) {
         object : SettingsHost {
             override val versionText = version
             override val honoredRows = setOf(SettingsRow.DARK_MODE, SettingsRow.DYNAMIC_COLOR, SettingsRow.NAV_STYLE)
             override val changelog = emptyList<ChangelogEntry>()
             override val scheduleSourceOptions = emptyList<ScheduleSourceOption>()
             override val noticeSection = null
-            override val dataPrivacySection = null
+            override val dataPrivacySection = dataPrivacySection
             override val updateSection = null
             override val onNetworkModeChanged = null
             override val onOpenUrl: (String) -> Unit = { uri.openUri(it) }

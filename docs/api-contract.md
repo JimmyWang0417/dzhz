@@ -97,6 +97,7 @@
 | `accounts` | `GET` · `POST switch` · `add` · `delete` · `password` | 多账号；四个写端点要求 HTTPS，明文下回 `403` |
 | `agent` | `GET/POST config` · `POST models` · `GET/POST sessions` · `GET sessions/{id}` · `POST sessions/{id}/rename\|delete` · `GET memory` · `POST memory/forget\|clear` · `POST chat` · `POST stop` · `GET status` | 小岱，见下文 |
 | `demo-agent` | 同 `agent` | 演示模式的小岱：演示账号的假数据与独立的会话、记忆 |
+| `sync` | `GET/POST/DELETE config` · `POST test` · `POST run` · `POST undo` · `GET profiles` · `POST copy-profile` | WebDAV 自动同步代理（均在令牌闸门内）；`GET/POST config` 永不返回原始密码（只返回 `hasPassword`），`POST config` 拦截公网明文 HTTP，`DELETE config` 清空配置/凭据/基线 |
 
 逐字段形状以 `server/src/main/kotlin/.../*Routes.kt` 和 `server/src/test` 的契约测试为准。
 

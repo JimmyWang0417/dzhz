@@ -84,8 +84,21 @@ object HomeSignals {
         val startAt: java.time.LocalDateTime,
     )
 
-    val refresh = MobileHomeRefresh()
+    /** 首页下拉刷新正在跑（#950）：首页的下拉圈据此转、停。 */
+    var pullRefreshing by singletonState { mutableStateOf(false) }
 
-    fun requestRefresh(force: Boolean, from: com.xjtu.toolbox.nav.AppRoute? = null) =
-        refresh.request(force, from)
+    /**
+     * 首页刷新请求，[com.xjtu.toolbox.main] 里的 MainSessionRefresh 收：
+     * [force] = 用户下拉，不管各源的有效期都重取；[from] = 刚从这一页回到首页（#951），只让这一页对应的卡过期。
+     */
+    data class RefreshRequest(val seq: Int, val force: Boolean, val from: com.xjtu.toolbox.nav.AppRoute?)
+
+    var refreshRequest by singletonState { mutableStateOf<RefreshRequest?>(null) }
+    private var refreshSeq = 0
+
+    fun requestRefresh(force: Boolean, from: com.xjtu.toolbox.nav.AppRoute? = null) {
+        if (force) pullRefreshing = true
+        // 收的那头只看得到最新一条：下拉那次还没跑完就又来一条时，把「下拉」带上，不然圈没人收、刷新也丢了
+        refreshRequest = RefreshRequest(++refreshSeq, force || pullRefreshing, from)
+    }
 }
