@@ -11,9 +11,14 @@ object AccountPreferences {
         "payment_code", "self_todos", "schedule_unscheduled",
         // 以下是之前漏掉的（#1027）：校园卡完整流水快照（最长一年的商户与金额）、小岱分享、学业进度的抵扣确认
         "campus_card_data_cache", "agent_shares", "degree",
+        // 小岱的定时任务、解读结果、用量、卡片上点过的记录
+        "pidai_tasks", "agent_insight", "agent_usage", "agent_plan_added", "agent_post_published", "agent_activity_confirm",
+        "notice_picks", "notification_sources", "widget_balance",
+        // 自习座位、转专业记录、图书馆与作业记录
+        "study_seat", "major_history", "library_log", "lms_due", "lms_submit_log",
     )
 
-    private val losslessNames = setOf("schedule_diff", "attendance_records_ug", "attendance_records_pg", "score_cursor")
+    private val losslessNames = setOf("schedule_diff", "attendance_records_ug", "attendance_records_pg", "score_cursor", "widget_balance")
 
     /** 课程名称与自选配色共用同一个保留策略。 */
     fun stores(name: String, accountId: String): List<String> {
@@ -34,6 +39,18 @@ object AccountPreferences {
         if (name + legacy in current || savedIds == null ||
             savedIds.any { it != accountId && AccountContext.suffixFor(it) == legacy }) return current
         return current + (name + legacy)
+    }
+
+    /**
+     * 几个账号共用一份、键名后缀是账号的存储里，删掉这个账号的键：
+     * 图书馆的上次座位、校区、楼层，好友课表。
+     */
+    fun clearSharedKeys(accountId: String) {
+        val suffix = AccountContext.suffixFor(accountId)
+        for (name in listOf("library_favorites", "friend_timetables")) {
+            val store = keyValueStore(name)
+            store.keys().filter { it.endsWith(suffix) }.forEach(store::remove)
+        }
     }
 
     fun clearSavedData(accountId: String, keep: Set<String> = emptySet(), savedIds: Collection<String>? = null) {

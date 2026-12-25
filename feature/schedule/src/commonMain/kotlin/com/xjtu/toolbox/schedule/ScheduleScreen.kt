@@ -391,7 +391,8 @@ private fun rememberScheduleData(s: ScheduleScreenState, campusNow: kotlinx.date
     // 考勤状态（周视图角标 + 今日已上课文字状态共用）：默认开、旁路加载，课表先出、考勤后补。
     val attendanceBadgeEnabled = ScheduleCapability.ATTENDANCE in host.honored && host.attendanceBadgeEnabled
     var attendanceState by remember { mutableStateOf<AttendanceLoadState?>(null) }
-    LaunchedEffect(attendanceBadgeEnabled, vm.selectedTermCode, vm.startOfTerm, vm.totalWeeks) {
+    // 键里带账号：两个账号的学期、开学日往往一样，不带的话换了账号还留着上一个人的考勤
+    LaunchedEffect(attendanceBadgeEnabled, vm.accountId, vm.selectedTermCode, vm.startOfTerm, vm.totalWeeks) {
         val links = host.courseLinks
         if (!attendanceBadgeEnabled || links == null) {
             attendanceState = null

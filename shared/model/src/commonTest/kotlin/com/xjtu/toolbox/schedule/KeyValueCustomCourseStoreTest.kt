@@ -45,6 +45,21 @@ class KeyValueCustomCourseStoreTest {
     }
 
     @Test
+    fun deletingAnAccountAlsoCleansTheKeptOriginal() = runTest {
+        val prefs = MapPrefs()
+        val store = KeyValueCustomCourseStore(prefs)
+        store.insert(course("高数（假）"))
+        store.insert(course("别人的（假）").copy(accountId = "b"))
+        prefs.putString(KeyValueCustomCourseStore.KEY, prefs.getString(KeyValueCustomCourseStore.KEY)!!.removeSuffix("]") + ",{\"courseName\":42}]")
+
+        store.deleteByAccount("a")
+
+        val kept = prefs.getString(KeyValueCustomCourseStore.BROKEN_KEY)!!
+        assertEquals(false, "高数（假）" in kept)
+        assertEquals(true, "别人的（假）" in kept && "42" in kept, "别的账号的和认不出的要留着")
+    }
+
+    @Test
     fun wholeFileUnreadableIsBackedUpBeforeFirstWrite() = runTest {
         val prefs = MapPrefs()
         val store = KeyValueCustomCourseStore(prefs)

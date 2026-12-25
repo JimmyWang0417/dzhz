@@ -21,16 +21,16 @@ import java.io.File
  */
 internal object DesktopFileDialogs {
 
-    /** 「保存」：弹保存框，把 [bytes] 写成 [suggestedName]（用户可以改名、换目录）；返回写成的文件。 */
-    fun saveBytes(title: String, suggestedName: String, bytes: ByteArray): File? {
+    /** 「保存」：弹保存框，把 [bytes] 写成 [suggestedName]（用户可以改名、换目录）；返回写成的文件，取消是 null，写不进去是失败。 */
+    fun saveBytes(title: String, suggestedName: String, bytes: ByteArray): Result<File?> {
         val dialog = FileDialog(null as Frame?, title, FileDialog.SAVE).apply { file = suggestedName }
         dialog.isVisible = true
-        val name = dialog.file ?: return null
+        val name = dialog.file ?: return Result.success(null)
         val target = File(dialog.directory, name)
         return runCatching {
             target.writeBytes(bytes)
             target
-        }.getOrNull()
+        }
     }
 
     /**

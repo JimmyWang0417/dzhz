@@ -38,12 +38,12 @@ private object WebStoreBackend : ArchiveStoreBackend {
     }
 }
 
-/** web：`b`/`i`/`set`(逗号) 反推，其余是 `s`（与 `KeyValueStore.wasmJs.kt` 一致）。 */
+/**
+ * web：本端存的全是字符串，`b`/`i` 反推，其余是 `s`。
+ * 带逗号的不猜成集合：整份 JSON 也带逗号，当集合写进档案会去重、排序，再也拼不回来。真集合由 `StoreArchive` 按声明还原。
+ */
 private fun inferValue(raw: String): StoreValue {
     raw.toBooleanStrictOrNull()?.let { return StoreValue.B(it) }
-    raw.toIntOrNull()?.let { return StoreValue.I(it) }
-    if (raw.contains(',')) {
-        return StoreValue.SetValue(raw.split(',').mapNotNull { it.trim().takeIf(String::isNotEmpty) })
-    }
+    raw.toIntOrNull()?.takeIf { it.toString() == raw }?.let { return StoreValue.I(it) }
     return StoreValue.S(raw)
 }

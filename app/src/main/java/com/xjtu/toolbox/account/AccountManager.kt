@@ -490,10 +490,18 @@ class AccountManager(
         }
         for (name in ACCOUNT_PREFS) {
             if (name != "library_log" && "prefs:$name" !in keep) {
-                val prefs = recordPreferences(app, name + suffix)
-                if (name in RECORD_PREFS) check(prefs.edit().clear().commit()) { "清理账号记录失败" }
-                else runCatching { prefs.edit().clear().commit() }
+                // 有几个店名的后缀规则不同（见 AccountPreferences.stores），两种都清
+                for (key in (AccountPreferences.stores(name, accountId) + (name + suffix)).distinct()) {
+                    val prefs = recordPreferences(app, key)
+                    if (name in RECORD_PREFS) check(prefs.edit().clear().commit()) { "清理账号记录失败" }
+                    else runCatching { prefs.edit().clear().commit() }
+                }
             }
+        }
+        // 共用存储里带这个账号后缀的键；加号失败回退（keep 非空）时原来就有数据，不动
+        if (keep.isEmpty()) {
+            val library = app.getSharedPreferences("library_favorites", Context.MODE_PRIVATE)
+            library.edit().apply { library.all.keys.filter { it.endsWith(suffix) }.forEach(::remove) }.commit()
         }
         // 加密的 Agent 配置（API Key）：文件不存在就别为了清它去创建
         val secureName = "agent_config_secure$suffix"
@@ -533,11 +541,13 @@ class AccountManager(
             }
             val stored = runCatching { recordPreferenceNames() }.getOrNull()
             for (name in ACCOUNT_PREFS) {
-                if (name in RECORD_PREFS && (stored == null || name + suffix in stored)) {
+                // 有几个店名的后缀规则不同（见 AccountPreferences.stores），两种都看
+                val keys = (AccountPreferences.stores(name, accountId) + (name + suffix)).distinct()
+                if (name in RECORD_PREFS && (stored == null || keys.any { it in stored })) {
                     add("prefs:$name")
                     continue
                 }
-                if (runCatching { app.getSharedPreferences(name + suffix, Context.MODE_PRIVATE).all.isNotEmpty() }
+                if (runCatching { keys.any { app.getSharedPreferences(it, Context.MODE_PRIVATE).all.isNotEmpty() } }
                         .getOrDefault(true)) add("prefs:$name")
             }
             if (File(app.applicationInfo.dataDir, "shared_prefs/agent_config_secure$suffix.xml").exists()) add("secure")
@@ -573,7 +583,7 @@ class AccountManager(
 
         private fun friendKeys(suffix: String) = listOf("list$suffix", "overlay$suffix")
 
-        private fun accountFileNames(suffix: String) = listOf("agent_sessions$suffix", "agent_images$suffix",
+        private fun accountFileNames(suffix: String) = listOf("agent_sessions$suffix", "agent_images$suffix", "term_reports$suffix",
             "avatar$suffix.jpg", "avatar$suffix.url", "avatar_custom$suffix.jpg")
 
         private val RECORD_PREFS = setOf(
@@ -581,15 +591,9 @@ class AccountManager(
             "attendance_records_ug", "attendance_records_pg", "inbox", "self_todos",
         )
 
-        /** 按账号后缀存放的 store 名。各 Store 自己拼后缀，改名要同步这里。 */
-        private val ACCOUNT_PREFS = listOf(
-            "campus_card", "score_cursor", "attendance_watch", "course_colors", "schedule_diff",
-            "empty_room_cache", "study_seat", "agent_config", "library_seat_fact",
-            "agent_memory", "schedule_source", "schedule_changes", "dorm_power",
-            "payment_code", "schedule_unscheduled",
-            // 以下是之前漏掉的（#1027）：校园卡完整流水快照（最长一年的商户与金额）、小岱分享、学业进度的抵扣确认
-            "campus_card_data_cache", "agent_shares", "degree",
-        ) + RECORD_PREFS
+        /** 按账号后缀存放的 store 名：各端共用的在 [AccountPreferences.names]，这里只补安卓自己的。各 Store 自己拼后缀，改名要同步。 */
+        private val ACCOUNT_PREFS =
+            (AccountPreferences.names + listOf("library_seat_fact", "library_status", "course_colors_seen") + RECORD_PREFS).distinct()
     }
 }
 

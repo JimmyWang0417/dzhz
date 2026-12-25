@@ -197,6 +197,8 @@ internal fun clearServeAccountCaches() {
     runCatching { keyValueStore(WebScheduleHost.SCHEDULE_CACHE_STORE).clear() }
     runCatching { scheduleDiffStore().clear() }
     runCatching { InboxStore.clearAccount(AccountContext.activeAccountId) }
+    // 付款码勾的加餐券：留着会把上一个人的勾选同步到新账号
+    runCatching { keyValueStore("payment_code" + AccountContext.safeSuffix()).clear() }
     serveIdentityGeneration++
 }
 

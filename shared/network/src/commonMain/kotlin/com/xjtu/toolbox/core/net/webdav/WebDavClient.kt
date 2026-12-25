@@ -5,6 +5,7 @@ import com.xjtu.toolbox.core.net.webdav.WebDavClientSupport.applyAuth
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareRequest
 import io.ktor.client.request.setBody
@@ -52,6 +53,9 @@ fun createWebDavHttpClient(engine: HttpClientEngine = toolboxEngine()): HttpClie
             socketTimeoutMillis = 30_000
         }
     }
+
+/** 传整份备份允许的总时长：几十 MB 走校园网上行，一分钟传不完。断流另有 30 秒的收发超时管。 */
+private const val TRANSFER_TIMEOUT_MS = 15 * 60_000L
 
 /** 极简 KMP WebDAV 客户端：探测、元数据、逐级建目录上传与流式有界下载。 */
 class WebDavClient internal constructor(
@@ -122,6 +126,7 @@ class WebDavClient internal constructor(
             val url = WebDavUrlPolicy.buildFileUrl(t.base, t.remoteDir, t.fileName)
             client.prepareRequest(url) {
                 method = HttpMethod.Put
+                timeout { requestTimeoutMillis = TRANSFER_TIMEOUT_MS }
                 applyAuth(t)
                 setBody(ByteArrayContent(bytes, ContentType.Application.Zip))
             }.execute { resp ->
@@ -139,6 +144,7 @@ class WebDavClient internal constructor(
             val url = WebDavUrlPolicy.buildFileUrl(t.base, t.remoteDir, t.fileName)
             client.prepareRequest(url) {
                 method = HttpMethod.Get
+                timeout { requestTimeoutMillis = TRANSFER_TIMEOUT_MS }
                 applyAuth(t)
             }.execute { resp ->
                 WebDavClientSupport.guardStatus(resp.status)

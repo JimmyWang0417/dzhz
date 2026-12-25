@@ -382,11 +382,10 @@ fun BrowserScreen(
     val saveHttpDownload = rememberUpdatedState { url: String, fallbackName: String, userAgent: String? ->
         if (policy?.active?.invoke() == false) return@rememberUpdatedState
         if (!url.startsWith("http://") && !url.startsWith("https://")) return@rememberUpdatedState
-        val cookie = runCatching {
-            if (demoProfile) webViewRef?.let { androidx.webkit.WebViewCompat.getProfile(it).cookieManager.getCookie(url) }
-            else CookieManager.getInstance().getCookie(url)
-        }.getOrNull()
+        val cookies = if (demoProfile) webViewRef?.let { androidx.webkit.WebViewCompat.getProfile(it).cookieManager } else CookieManager.getInstance()
+        val cookie = runCatching { cookies?.getCookie(url) }.getOrNull()
         val referer = currentUrlState.value.ifBlank { url }
+        val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
         scope.launch {
             if (policy?.active?.invoke() == false) return@launch
             com.xjtu.toolbox.platform.showBriefMessage("开始下载 ${fallbackName.ifBlank { "文件" }}")
@@ -399,6 +398,13 @@ fun BrowserScreen(
                     userAgent = userAgent,
                     cookie = cookie,
                     referer = referer,
+                    cookieFor = { target ->
+                        // 下载途中换了账号：不拿新账号的登录态接着下
+                        if (com.xjtu.toolbox.account.AccountContext.switchEpoch != epoch || policy?.active?.invoke() == false) {
+                            throw java.io.IOException("账号已切换")
+                        }
+                        runCatching { cookies?.getCookie(target) }.getOrNull()
+                    },
                 )
             }
             com.xjtu.toolbox.platform.showBriefMessage(if (ok != null) "已保存 ${ok.name}" else "下载失败")

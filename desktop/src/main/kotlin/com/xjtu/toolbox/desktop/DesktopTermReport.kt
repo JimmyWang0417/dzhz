@@ -45,6 +45,7 @@ import com.xjtu.toolbox.termreport.MISSING_LABEL_KEYS
 import com.xjtu.toolbox.termreport.TermDataFill
 import com.xjtu.toolbox.termreport.TermMajorRecord
 import com.xjtu.toolbox.termreport.TermReportEnv
+import com.xjtu.toolbox.termreport.TermReportMeta
 import com.xjtu.toolbox.termreport.TermReportStore
 import com.xjtu.toolbox.termreport.TermStatus
 import com.xjtu.toolbox.termreport.loadTermReport
@@ -153,7 +154,16 @@ internal fun DesktopTermReportScreen(auth: DesktopAuth, onBack: () -> Unit) {
                 steps = emptyList()
                 val report = loadTermReport(env, term)
                 val html = report.toHtml(topInsetPx = 64, bottomInsetPx = 44)
-                withContext(Dispatchers.IO) { TermReportStore.save(env, term.code, html) }
+                val keptOld = withContext(Dispatchers.IO) {
+                    // 有数据没取到、又比存着的那份缺得多：只给看，不覆盖原来的存档
+                    val lacking = report.missing.map { it.first }
+                    val keep = TermReportMeta.keepsOld(TermReportStore.load(env, term.code) != null, TermReportStore.meta(env, term.code), lacking, progress)
+                    if (!keep) {
+                        TermReportStore.save(env, term.code, html, TermReportMeta(title = termLabel(term.code), updatedAt = System.currentTimeMillis(), missing = lacking))
+                    }
+                    keep
+                }
+                if (keptOld) com.xjtu.toolbox.platform.showBriefMessage("部分数据没有取到，原来的存档已保留")
                 missing = report.missing.map { it.first }.filter { MISSING_LABEL_KEYS[it] != null }
                 saved = TermReportStore.codes(env)
                 open(term, term.code, html)
@@ -210,6 +220,7 @@ internal fun DesktopTermReportScreen(auth: DesktopAuth, onBack: () -> Unit) {
                     FillState.DONE -> "完成 ${step.note}"
                     FillState.SKIPPED -> "跳过 ${step.note}"
                     FillState.UNAVAILABLE -> "学校没有这块 ${step.note}"
+                    FillState.EMPTY -> "暂时没有 ${step.note}"
                     FillState.FAILED -> "失败 ${step.note}"
                 },
                 color = Color.White.copy(alpha = 0.85f),
@@ -232,8 +243,13 @@ internal fun DesktopTermReportScreen(auth: DesktopAuth, onBack: () -> Unit) {
                     Text("重新打开", color = MiuixTheme.colorScheme.onPrimary)
                 }
                 TextButton(text = "保存为 HTML 文件", onClick = {
-                    val file = DesktopFileDialogs.saveBytes("保存学期总结", "term-report-${o.code}.html", o.html.toByteArray(Charsets.UTF_8))
-                    com.xjtu.toolbox.platform.showBriefMessage(if (file != null) "已保存到 ${file.path}" else "没有保存")
+                    val saving = DesktopFileDialogs.saveBytes("保存学期总结", "term-report-${o.code}.html", o.html.toByteArray(Charsets.UTF_8))
+                    com.xjtu.toolbox.platform.showBriefMessage(
+                        when {
+                            saving.isFailure -> "保存失败：文件写不进去，换个位置或文件名再试"
+                            else -> saving.getOrNull()?.let { "已保存到 ${it.path}" } ?: "已取消保存"
+                        },
+                    )
                 })
             }
         }

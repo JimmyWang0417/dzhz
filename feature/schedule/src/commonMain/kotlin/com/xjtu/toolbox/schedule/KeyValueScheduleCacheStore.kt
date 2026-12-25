@@ -12,10 +12,8 @@ class KeyValueScheduleCacheStore(
 
     override fun readJson(key: String, ttlMs: Long): String? {
         val age = ageMsOfJson(key) ?: return null
-        if (ttlMs != NEVER && age > ttlMs) {
-            dropJson(key)
-            return null
-        }
+        // 过期的不删：断网时的兜底（[readJsonStale]）还要读它，下次取到新的自然盖掉
+        if (ttlMs != NEVER && age > ttlMs) return null
         return store.getString(key)
     }
 

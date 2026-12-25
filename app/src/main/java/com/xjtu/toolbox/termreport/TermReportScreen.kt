@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.termreport
 
 import androidx.compose.ui.input.pointer.pointerInput
+import com.xjtu.toolbox.util.recoverFromRendererGone
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.platform.keyValueStore
 import androidx.compose.material.icons.filled.Info
@@ -240,6 +241,7 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                 }
                 val filler = if (fillMissing || pendingFill != null) TermDataFill(env, term) else null
                 val plan = pendingFill ?: filler?.plan().orEmpty()
+                var filled = plan
                 if (filler != null && plan.isNotEmpty()) {
                     var steps = plan
                     fillSteps = steps
@@ -257,6 +259,7 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                     job.join() // 点了「跳过」只取消这个子任务，这里照常往下生成
                     fillJob = null
                     fillSteps = null
+                    filled = steps
                     // 回来补拉没成，下面会因为这块还缺着而静默返回：先说一声为什么
                     if (pendingFill != null) steps.firstOrNull()?.takeIf { it.state != FillState.DONE }
                         ?.let { showBriefMessage("体测没补上：${it.note.ifBlank { "已跳过" }}") }
@@ -267,8 +270,13 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                         (AccountContext.activeAccountId != account || r.missing.any { it.second == pendingSource })
                     ) return@launch
                     val html = r.toHtml(topInsetPx = htmlTopInset, bottomInsetPx = htmlBottomInset, logoDataUri = TermReportExport.logoDataUri(context))
+                    val missing = r.missing.map { it.first }
+                    val keepOld = archive && pendingSource == null && withContext(Dispatchers.IO) {
+                        TermReportMeta.keepsOld(TermReportStore.load(env, term.code) != null, TermReportStore.meta(env, term.code), missing, filled)
+                    }
+                    if (keepOld) showBriefMessage("部分数据没有取到，原来的存档已保留")
                     // 自动补全仅更新这次查看的报告，避免用不完整的缓存覆盖原存档。
-                    if (archive && pendingSource == null) {
+                    if (archive && pendingSource == null && !keepOld) {
                         val meta = TermReportMeta(
                             title = r.mainTitle().name,
                             summary = buildList {
@@ -279,6 +287,7 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                             updatedAt = System.currentTimeMillis(),
                             // 只看这份报告真正用到的成绩缓存（后台记下的「已出分」不一定已经进了缓存）
                             gradesComplete = runCatching { TermReportGrades.progress(env, account, term, includeRecorded = false).complete }.getOrDefault(false),
+                            missing = missing,
                         )
                         withContext(Dispatchers.IO) { TermReportStore.save(env, term.code, html, meta) }
                     }
@@ -337,6 +346,7 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
             try {
                 val filler = YearDataFill(env, year)
                 val plan = filler.plan()
+                var filled = plan
                 if (plan.isNotEmpty()) {
                     var steps = plan
                     fillSteps = steps
@@ -354,13 +364,18 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                     job.join()
                     fillJob = null
                     fillSteps = null
+                    filled = steps
                 }
                 runCatching {
                     if (switched()) return@launch
                     val r = loadYearReport(env, year)
                     val html = r.toHtml(htmlTopInset, htmlBottomInset, TermReportExport.logoDataUri(context))
                     if (switched()) return@launch
-                    if (archive) withContext(Dispatchers.IO) { YearReportStore.save(env, startAccount, year, html) }
+                    // 有数据没取到时不覆盖已有的那份：缓存清过之后，盖掉就补不回来了
+                    val incomplete = YearDataFill.incomplete(filled)
+                    val keepOld = archive && incomplete && withContext(Dispatchers.IO) { YearReportStore.load(env, year) != null }
+                    if (keepOld) showBriefMessage("部分数据没有取到，原来的存档已保留")
+                    else if (archive) withContext(Dispatchers.IO) { YearReportStore.save(env, startAccount, year, html) }
                     Viewing(html, null, null, emptyList(), archive, year = year)
                 }.onSuccess {
                     if (switched()) return@onSuccess
@@ -432,6 +447,7 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                         onNavigate(route)
                     }
                 },
+                onRendererGone = ::closeReport,
             )
         } else if (viewedCode != null && busy) {
             Column(Modifier.align(Alignment.Center).padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -819,6 +835,8 @@ private fun ReportViewer(
     busy: Boolean,
     onRefresh: () -> Unit,
     onLoad: (AppRoute) -> Unit,
+    /** 页面的渲染进程没了：这份 WebView 不能再用，关掉报告。 */
+    onRendererGone: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -878,6 +896,12 @@ private fun ReportViewer(
                         settings.textZoom = 100
                         // 报告里的链接（去 GitHub 点星）交给浏览器，不在报告里跳走
                         webViewClient = object : android.webkit.WebViewClient() {
+                            // 不接这一条，渲染进程被系统回收时整个 App 会跟着退出
+                            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                                webView = null
+                                return view.recoverFromRendererGone(onRendererGone)
+                            }
+
                             override fun onPageFinished(view: WebView, url: String?) {
                                 view.evaluateJavascript(
                                     "typeof window.__setPrivate==='function'&&typeof window.__slideParts==='function'",
@@ -913,7 +937,7 @@ private fun ReportViewer(
                         keyValueStore("term_report_ui").putString(introKey, "1")
                     }
                 },
-                onRelease = { it.destroy() },
+                onRelease = { runCatching { it.destroy() } },
                 modifier = Modifier.fillMaxSize(),
             )
             // 截图期间吃掉所有触摸：手一滑就会把别的页、翻页中间那一帧截进去

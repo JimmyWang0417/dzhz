@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import com.xjtu.toolbox.util.safeStringOrNull
 import kotlinx.serialization.json.jsonArray
 
 /** 「自建日程那张表」这条缝 —— 读写收成一组动作，怎么存由各端自己定。 */
@@ -117,6 +120,11 @@ class KeyValueCustomCourseStore(private val store: KeyValueStore) : CustomCourse
 
     override suspend fun deleteByAccount(accountId: String) = lock.withLock {
         write(all().filterNot { it.accountId == accountId })
+        // 另存的那份读不全的原文里，认得出是这个账号的也删掉
+        val broken = store.getString(BROKEN_KEY) ?: return@withLock
+        val elements = runCatching { AppJson.parseToJsonElement(broken).jsonArray }.getOrNull() ?: return@withLock
+        val rest = elements.filterNot { (it as? JsonObject)?.get("accountId").safeStringOrNull() == accountId }
+        if (rest.size != elements.size) store.putStringDurably(BROKEN_KEY, if (rest.isEmpty()) null else JsonArray(rest).toString())
     }
 
     private fun byTerm(accountId: String, termCode: String): List<CustomCourse> =

@@ -237,6 +237,39 @@ class DesktopAccountsJvmTest {
     }
 
     @Test
+    fun `删账号带 deleteCache：小岱、待办、自建日程、手账都清掉，别的账号不动`() = runBlocking {
+        seed(account("2210000001"), account("2210000002"))
+        val accounts = DesktopAccounts(DesktopAuth())
+        accounts.switchTo("2210000002")
+        val plain = listOf("self_todos", "pidai_tasks", "agent_insight", "library_log")
+        val secure = listOf("agent_memory", "agent_config_secure", "payment_code")
+        val courses = com.xjtu.toolbox.schedule.KeyValueCustomCourseStore(secureKeyValueStore(DesktopScheduleHost.CUSTOM_COURSE_STORE))
+        val ids = listOf("2210000001", "2210000002")
+        for (id in ids) {
+            plain.forEach { keyValueStore("${it}_$id").putString("k", "v") }
+            secure.forEach { secureKeyValueStore("${it}_$id").putString("k", "v") }
+            keyValueStore("friend_timetables").putString("list_$id", "[]")
+            keyValueStore("library_favorites").putString("seat_last_booked_$id", "east|south2|056")
+            for (dir in listOf("agent_sessions_$id", "term_reports_$id")) File(dataRoot, dir).apply { mkdirs() }.resolve("a.json").writeText("{}")
+            courses.insert(com.xjtu.toolbox.schedule.CustomCourse(
+                courseName = "组会", weekBits = "1", dayOfWeek = 1, startSection = 1, endSection = 1, termCode = "2026-2027-1", accountId = id,
+            ))
+        }
+
+        accounts.removeAccount("2210000001", deleteCache = true)
+
+        suspend fun left(id: String) = plain.filter { keyValueStore("${it}_$id").getString("k") != null } +
+            secure.filter { secureKeyValueStore("${it}_$id").getString("k") != null } +
+            listOf("agent_sessions_$id", "term_reports_$id").filter { File(dataRoot, it).exists() } +
+            listOfNotNull(keyValueStore("friend_timetables").getString("list_$id"), keyValueStore("library_favorites").getString("seat_last_booked_$id")) +
+            courses.getAll(id).map { it.courseName }
+        assertEquals(emptyList(), left("2210000001"))
+        assertEquals(plain.size + secure.size + 5, left("2210000002").size)
+        com.xjtu.toolbox.account.AccountPreferences.clearSharedKeys("2210000002")
+        plain.forEach { keyValueStore("${it}_2210000002").clear() }
+    }
+
+    @Test
     fun `改密码：落盘，并且当前账号同步到会话内核`() = runBlocking {
         seed(account("2210000001"), account("2210000002"))
         val auth = DesktopAuth()

@@ -143,20 +143,18 @@ class AppArchiveAvatarAndWebDavRulesTest {
     }
 
     @Test
-    fun `data_extraction_rules 精确排除 webdav 文件且无通配符`() {
+    fun `data_extraction_rules 不备份 webdav 文件且无通配符`() {
         val xml = DocumentBuilderFactory.newInstance().newDocumentBuilder()
             .parse(File("src/main/res/xml/data_extraction_rules.xml"))
             .documentElement
         listOf("cloud-backup", "device-transfer").forEach { section ->
             val paths = xml.childElements(section).flatMap { block ->
-                block.childElements("exclude")
-                    .filter { it.getAttribute("domain") == "sharedpref" }
-                    .map { it.getAttribute("path") }
+                block.childElements("include").map { it.getAttribute("path") }
             }
-            assertTrue("$section 缺 webdav_credentials.xml", "webdav_credentials.xml" in paths)
-            assertTrue("$section 缺 webdav_sync.xml", "webdav_sync.xml" in paths)
-            paths.filter { it.startsWith("webdav_") }.forEach { p ->
-                assertFalse("$section 禁止通配符：$p", '*' in p || '?' in p)
+            // 只备份列出的文件：名单非空、没有 webdav，也没有盖住整个目录的写法
+            assertTrue("$section 要有 include 名单", paths.isNotEmpty())
+            paths.forEach { p ->
+                assertFalse("$section 不该备份 $p", p.startsWith("webdav") || p == "." || '*' in p || '?' in p)
             }
         }
     }

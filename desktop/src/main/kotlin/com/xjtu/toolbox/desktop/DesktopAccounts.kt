@@ -4,12 +4,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.AccountPreferences
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.account.AccountsController
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.SessionBackend
 import com.xjtu.toolbox.auth.ensureSite
+import com.xjtu.toolbox.agent.AgentConfigStore
+import com.xjtu.toolbox.agent.AgentMemory
 import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.library.LibraryLog
+import com.xjtu.toolbox.platform.dataRootDir
+import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRoot
 import java.io.File
@@ -151,7 +157,10 @@ internal class DesktopAccounts(
             auth.sessionManager.forgetAllSites()
         }
         SessionBackend.wipe(AccountContext.suffixFor(accountId))
-        if (deleteCache) wipeDesktopCaches(accountId)
+        if (deleteCache) {
+            wipeDesktopCaches(accountId)
+            runCatching { KeyValueCustomCourseStore(secureKeyValueStore(DesktopScheduleHost.CUSTOM_COURSE_STORE)).deleteByAccount(accountId) }
+        }
 
         store.remove(accountId)
 
@@ -189,6 +198,21 @@ internal class DesktopAccounts(
             secureKeyValueStore(accountScopedStoreName(DesktopJiaocai1ShelfStore.STORE_NAME, accountId)).clear()
             // 课表族缓存（课表、考试、成绩、学堂列表等，见 desktopAccountCache）：之前漏了，删号后还留着（#1014）
             secureKeyValueStore(accountScopedStoreName(DesktopScheduleHost.SCHEDULE_CACHE_STORE, accountId)).clear()
+        }
+        val suffix = AccountContext.suffixFor(accountId)
+        // 校园卡流水、待办、小岱的任务与分享、考勤记录等：各端共用同一份名单
+        runCatching {
+            AccountPreferences.clearSavedData(accountId, savedIds = runCatching { store.list().map { it.accountId } }.getOrNull())
+        }
+        runCatching { AccountPreferences.clearSharedKeys(accountId) }
+        LibraryLog.clearAccount(accountId)
+        // 小岱的设置（含 API Key）、记忆，付款码勾选
+        for (name in listOf(AgentConfigStore.STORE, AgentConfigStore.STORE_SECURE, AgentMemory.STORE, "payment_code")) {
+            runCatching { secureKeyValueStore(name + suffix).clear() }
+        }
+        // 对话、附件图、手账
+        for (dir in listOf(File(dataRootDir(), "agent_sessions$suffix"), DesktopAgentImages.dir(suffix), File(dataRootDir(), "term_reports$suffix"))) {
+            runCatching { dir.deleteRecursively() }
         }
     }
 
