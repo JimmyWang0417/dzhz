@@ -59,6 +59,21 @@ interface ArchiveImportTarget {
     /** 删掉端内一条 `files/`；默认 `false` = 这一端不删（保守口径：拿不准就留着）。 */
     fun removeFile(suffix: String, relPath: String): Boolean = false
 
+    fun supportsRowFamily(relPath: String): Boolean = true
+
+    /**
+     * 行族当前落在哪个账号分区（桌面：当前绑定 / 活动账号，默认分区 = 空串）。
+     * 回滚日志记下它，撤销时分区对不上就拒绝；默认 null = 这一端行族不按账号分区，不校验。
+     */
+    fun rowAccountPartition(): String? = null
+
+    fun applyRowFile(suffix: String, relPath: String, content: String): Boolean {
+        putFile(suffix, relPath, content)
+        return true
+    }
+
+    fun deleteRowFile(suffix: String, relPath: String): Boolean = removeFile(suffix, relPath)
+
     /**
      * 行族（[ArchiveRowFamilies.Family]）落地：[add] 的行追加（本端重新分配自增主键），[replace] 的行按业务身份
      * 换掉本端那一行（保留本端主键），**一次写完**。返回撤销这一笔要用的记录，[undoRows] 认它。

@@ -16,9 +16,14 @@ import com.xjtu.toolbox.archive.ArchiveImportMode
 import com.xjtu.toolbox.archive.ArchiveImportPlan
 import com.xjtu.toolbox.archive.ArchivePlanOutcome
 import com.xjtu.toolbox.archive.ArchiveRegistry
+import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
+import com.xjtu.toolbox.archive.ArchiveImportTarget
+import com.xjtu.toolbox.archive.ArchiveBinaryFile
 import com.xjtu.toolbox.archive.ExportOptions
 import com.xjtu.toolbox.archive.ImportResult
+import com.xjtu.toolbox.archive.RowsUndo
 import com.xjtu.toolbox.archive.StoreArchive
+import com.xjtu.toolbox.archive.StoreValue
 import com.xjtu.toolbox.archive.archiveSourceOf
 import com.xjtu.toolbox.archive.archiveDataRoot
 import com.xjtu.toolbox.archive.archiveFileBackend
@@ -27,13 +32,23 @@ import com.xjtu.toolbox.archive.remote.RemoteBackupChannel
 import com.xjtu.toolbox.archive.remote.RemoteBackupHost
 import com.xjtu.toolbox.archive.remote.WebDavBackupChannel
 import com.xjtu.toolbox.archive.remote.WebDavSyncStore
+import com.xjtu.toolbox.archive.ArchiveSyncZipCodec
+import com.xjtu.toolbox.archive.FileSyncBaselineStorage
+import com.xjtu.toolbox.archive.FileSyncRollbackStorage
+import com.xjtu.toolbox.archive.sync.SyncOptions
+import com.xjtu.toolbox.archive.sync.SyncSnapshotProvider
+import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
+import com.xjtu.toolbox.archive.sync.WebDavSyncTransport
+import com.xjtu.toolbox.core.net.webdav.WebDavClient
 import com.xjtu.toolbox.desktop.DesktopBuildConfig
 import com.xjtu.toolbox.desktop.DesktopScheduleHost
 import com.xjtu.toolbox.desktop.accountScopedStoreName
 import com.xjtu.toolbox.desktop.jiaocai1.DesktopJiaocai1ShelfStore
 import com.xjtu.toolbox.desktop.media.DesktopDownloadTaskStore
+import com.xjtu.toolbox.platform.AnonymousId
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.StoreWriteGate
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRoot
 import com.xjtu.toolbox.platform.secureKeyValueStore
@@ -42,6 +57,7 @@ import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
 
 /** 桌面端的档案宿主装配：数据根扫描 + 一次性导入的闸门 + 导出到目录/zip。 */
 object DesktopArchiveHost {
@@ -59,6 +75,12 @@ object DesktopArchiveHost {
     const val EXPORT_DIR = "export"
 
     private const val TAG = "DesktopArchive"
+    private const val BASELINE_FILE = "sync_baseline.json"
+    private const val PIN_TTL_MS = 120_000L
+    private const val ROLLBACK_PATH = "sync_rollback/patches.json"
+
+    @Volatile
+    private var cachedSyncEngine: UnifiedSyncEngine? = null
 
     /** 两个匿名档：未登录 / 登出中间态在档案里也占目录。 */
     private val ANONYMOUS_SUFFIXES = listOf("default", "_")
@@ -186,19 +208,50 @@ object DesktopArchiveHost {
         exportArchiveBinary(now = now, storeOf = storeOf, accountId = accountId),
     )
 
+    /** 创建与非导出配置仓/加密凭据仓绑定的桌面 [WebDavSyncStore]。 */
+    internal fun createDesktopSyncStore(): WebDavSyncStore = WebDavSyncStore(
+        configStore = keyValueStore(ArchiveRegistry.WEBDAV_SYNC_STORE),
+        credentialStore = secureKeyValueStore(ArchiveRegistry.WEBDAV_CREDENTIALS_STORE),
+    )
+
+    /** 进程内共享的桌面统一同步引擎，保证后台服务与手动操作共用同一把 Mutex。 */
+    internal fun sharedDesktopSyncEngine(syncStore: WebDavSyncStore = createDesktopSyncStore()): UnifiedSyncEngine {
+        cachedSyncEngine?.let { return it }
+        return synchronized(this) {
+            cachedSyncEngine ?: createDesktopSyncEngine(syncStore).also { cachedSyncEngine = it }
+        }
+    }
+
+    /** 构建桌面端 [UnifiedSyncEngine]；默认 `onOutcome` 留空，避免与 `performSyncNow` 重复记账。 */
+    fun createDesktopSyncEngine(syncStore: WebDavSyncStore): UnifiedSyncEngine {
+        val root = dataRoot()
+        return UnifiedSyncEngine(
+            formFactor = DeviceFormFactor.DESKTOP_WEB,
+            deviceId = AnonymousId.get(),
+            transport = WebDavSyncTransport(WebDavClient()),
+            loadConfig = { syncStore.toWebDavConfig() },
+            loadOptions = { syncStore.loadAutoSyncState().options },
+            provider = desktopSnapshotProvider(),
+            zipCodec = ArchiveSyncZipCodec,
+            baselineStorage = FileSyncBaselineStorage(File(root, BASELINE_FILE)) { StoreWriteGate.allowsWrites },
+            rollbackStorage = FileSyncRollbackStorage(File(root, ROLLBACK_PATH)) { StoreWriteGate.allowsWrites },
+        )
+    }
+
     /** 构建桌面端 WebDAV 远端备份宿主。 */
     fun createDesktopRemoteBackupHost(allowCredentials: Boolean = true): RemoteBackupHost {
-        val syncStore = WebDavSyncStore(
-            configStore = keyValueStore(ArchiveRegistry.WEBDAV_SYNC_STORE),
-            credentialStore = secureKeyValueStore(ArchiveRegistry.WEBDAV_CREDENTIALS_STORE),
-        )
+        val syncStore = createDesktopSyncStore()
         val backupChannel = WebDavBackupChannel(syncStore)
+        val engine = sharedDesktopSyncEngine(syncStore)
         return object : RemoteBackupHost {
             override val store: WebDavSyncStore = syncStore
             override val channel: RemoteBackupChannel = backupChannel
             override val platformNotice: String =
                 "桌面端默认要求公网地址使用 HTTPS；仅局域网/本机可信内网允许明文 HTTP。"
             override val persistCredentialsSupported: Boolean = true
+            override val syncEngine: UnifiedSyncEngine = engine
+            override val formFactor: DeviceFormFactor = DeviceFormFactor.DESKTOP_WEB
+            override val supportsWifiOnlyConstraint: Boolean = false
 
             override suspend fun exportArchiveZip(): Result<ByteArray> = withContext(Dispatchers.IO) {
                 try {
@@ -219,7 +272,105 @@ object DesktopArchiveHost {
                 withContext(Dispatchers.IO) {
                     DesktopArchiveImport.applyPlan(plan)
                 }
+
+            override fun onAutoSyncConfigChanged(options: SyncOptions) {
+                DesktopAutoSyncService.refreshActive()
+            }
+
+            override fun onUserLocalDataChanged() {
+                DesktopAutoSyncService.markDirtyActive()
+            }
         }
+    }
+
+    private fun desktopSnapshotProvider(): SyncSnapshotProvider = object : SyncSnapshotProvider {
+        override val createdBy: String = DesktopArchiveHost.createdBy
+        override val appVersion: String = DesktopArchiveHost.appVersion
+        override val supportsBinaryFiles: Boolean = false
+
+        /** 本轮同步在取快照时钉住的账号；回写目标绑定它，落地前再核对（切号 / 删号 ⇒ 中止）。 */
+        @Volatile private var pinnedAccountId: String? = null
+        @Volatile private var pinnedAtMs: Long = 0L
+
+        private fun snapshot(): ExportSnapshot {
+            val account = AccountContext.activeAccountId
+            pinnedAccountId = account
+            pinnedAtMs = System.currentTimeMillis()
+            return collectExportSnapshot(
+                now = { Clock.System.now().toEpochMilliseconds() },
+                storeOf = { secureKeyValueStore(it) },
+                accountId = account,
+            )
+        }
+
+        override fun accounts(): List<ArchiveAccount> = snapshot().accounts
+
+        override fun readStores(): List<StoreSnapshot> = snapshot().stores
+
+        override fun readFiles(): List<ArchiveFile> = snapshot().files
+
+        override fun readBinaryFiles(): List<ArchiveBinaryFile> = emptyList()
+
+        override fun importTarget(): ArchiveImportTarget {
+            // 钉住只对刚取过快照的这一轮同步有效；撤销 / 单独预览等没有快照的调用按当下账号绑定。
+            val pinned = if (System.currentTimeMillis() - pinnedAtMs <= PIN_TTL_MS) pinnedAccountId else AccountContext.activeAccountId
+            val delegate = DesktopArchiveImportTarget(boundAccountId = pinned?.takeIf { it.isNotBlank() })
+            return if (StoreWriteGate.allowsWrites) {
+                SyncSuppressedArchiveImportTarget(AccountPinnedArchiveImportTarget(delegate, pinned) { AccountContext.activeAccountId })
+            } else {
+                ReadOnlyArchiveImportTarget(delegate)
+            }
+        }
+    }
+
+    /** 每次写入前核对当前账号仍是快照时钉住的那个；切号 / 删号后不再往别的账号分区落数据。 */
+    internal class AccountPinnedArchiveImportTarget(
+        private val delegate: ArchiveImportTarget,
+        private val pinned: String?,
+        private val currentAccount: () -> String?,
+    ) : ArchiveImportTarget by delegate {
+        private fun check() {
+            val now = currentAccount()?.takeIf { it.isNotBlank() }
+            if (now != pinned?.takeIf { it.isNotBlank() }) error("账号已变更，已中止本次同步写回")
+        }
+        /** 引擎在发布前复查分区：取当前账号（而不是钉住的），切号才会被发现。 */
+        override fun rowAccountPartition(): String? = currentAccount().orEmpty()
+        override fun putKey(rawName: String, key: String, value: StoreValue, at: Long?) { check(); delegate.putKey(rawName, key, value, at) }
+        override fun putFile(suffix: String, relPath: String, content: String) { check(); delegate.putFile(suffix, relPath, content) }
+        override fun putBinaryFile(suffix: String, relPath: String, bytes: ByteArray) { check(); delegate.putBinaryFile(suffix, relPath, bytes) }
+        override fun applyRowFile(suffix: String, relPath: String, content: String): Boolean { check(); return delegate.applyRowFile(suffix, relPath, content) }
+        override fun deleteRowFile(suffix: String, relPath: String): Boolean { check(); return delegate.deleteRowFile(suffix, relPath) }
+        override fun removeKey(rawName: String, key: String): Boolean { check(); return delegate.removeKey(rawName, key) }
+        override fun removeFile(suffix: String, relPath: String): Boolean { check(); return delegate.removeFile(suffix, relPath) }
+        override fun writeRows(relPath: String, add: List<JsonObject>, replace: List<JsonObject>): RowsUndo { check(); return delegate.writeRows(relPath, add, replace) }
+        override fun undoRows(relPath: String, undo: RowsUndo): Boolean { check(); return delegate.undoRows(relPath, undo) }
+    }
+
+    private class ReadOnlyArchiveImportTarget(private val delegate: ArchiveImportTarget) : ArchiveImportTarget {
+        override fun readStore(rawName: String): StoreSnapshot? = delegate.readStore(rawName)
+        override fun readFile(suffix: String, relPath: String): String? = delegate.readFile(suffix, relPath)
+        override fun binaryFileRelPath(relPath: String): String? = delegate.binaryFileRelPath(relPath)
+        override fun readBinaryFile(suffix: String, relPath: String): ByteArray? = delegate.readBinaryFile(suffix, relPath)
+        override fun fileRelPath(suffix: String, accountId: String?, relPath: String): String? =
+            delegate.fileRelPath(suffix, accountId, relPath)
+        override fun fileContent(suffix: String, accountId: String?, relPath: String, content: String): String? =
+            delegate.fileContent(suffix, accountId, relPath, content)
+        override fun listFiles(suffix: String, family: String): List<String> = delegate.listFiles(suffix, family)
+        override fun supportsRowFamily(relPath: String): Boolean = delegate.supportsRowFamily(relPath)
+        override fun rowAccountPartition(): String? = delegate.rowAccountPartition()
+        override fun putKey(rawName: String, key: String, value: StoreValue, at: Long?) =
+            error("当前为只读模式，已禁止写入")
+        override fun putFile(suffix: String, relPath: String, content: String) =
+            error("当前为只读模式，已禁止写入")
+        override fun putBinaryFile(suffix: String, relPath: String, bytes: ByteArray) =
+            error("当前为只读模式，已禁止写入")
+        override fun applyRowFile(suffix: String, relPath: String, content: String): Boolean = false
+        override fun deleteRowFile(suffix: String, relPath: String): Boolean = false
+        override fun removeKey(rawName: String, key: String): Boolean = false
+        override fun removeFile(suffix: String, relPath: String): Boolean = false
+        override fun writeRows(relPath: String, add: List<JsonObject>, replace: List<JsonObject>): RowsUndo =
+            error("当前为只读模式，已禁止写入")
+        override fun undoRows(relPath: String, undo: RowsUndo): Boolean = false
     }
 
     private data class ExportSnapshot(
@@ -251,7 +402,8 @@ object DesktopArchiveHost {
         return ExportSnapshot(
             accounts = accounts,
             stores = stores.filterNot { it.rawName in fileFamilyStores },
-            files = readFiles(archiveFileBackend(), suffixes) + readRowFiles(storeOf, accountId) +
+            files = readFiles(archiveFileBackend(), suffixes) +
+                readRowFiles(storeOf, accountId, accounts.map { it.accountId }) +
                 readScoreFiles(accounts.map { it.accountId }, now = now),
         )
     }
@@ -260,7 +412,8 @@ object DesktopArchiveHost {
     fun readRowFiles(
         storeOf: (String) -> KeyValueStore = { secureKeyValueStore(it) },
         accountId: String? = AccountContext.activeAccountId,
-    ): List<ArchiveFile> = DesktopArchiveRows.filesOf(storeOf, accountId)
+        accountIds: List<String> = emptyList(),
+    ): List<ArchiveFile> = DesktopArchiveRows.filesOf(storeOf, accountId, accountIds)
 
     /**
      * 「成绩缓存」那一族：端内是键值店 `score_report<账号后缀>` 的 `score_report_<学号>`
@@ -354,7 +507,7 @@ object DesktopArchiveHost {
         DesktopArchiveImport.apply(planned)
 
     /** 导入的触发点（`Main.kt` 启动时调一次，设置页那一行也走它）：有档案才跑，没有就静默返回 `null`。 */
-    fun maybeImportPendingArchive(): PendingArchive? {
+    fun maybeImportPendingArchive(accountId: String? = null): PendingArchive? {
         val path = pendingArchives().firstOrNull() ?: return null
         val entries = runCatching { ArchiveIo.read(path) }.getOrElse {
             Log.w(TAG, "待导入档案 ${path.name} 读不出来：${it.message ?: it::class.simpleName}（端内零变化）")
@@ -367,7 +520,11 @@ object DesktopArchiveHost {
                 Log.w(TAG, "待导入档案 ${path.name} 不可用：${check.reason}（端内零变化）")
                 DesktopImportOutcome.Failed(check.reason)
             }
-            is ArchiveCheck.Ok -> DesktopArchiveImport.run(path, entries)
+            is ArchiveCheck.Ok -> DesktopArchiveImport.run(
+                path,
+                entries,
+                DesktopArchiveImportTarget(boundAccountId = accountId),
+            )
         }
         return PendingArchive(path, check, outcome)
     }

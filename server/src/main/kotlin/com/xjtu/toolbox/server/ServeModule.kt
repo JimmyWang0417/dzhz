@@ -27,6 +27,7 @@ fun Application.serveModule(
     session: ServeSession,
     agent: ServeAgent = ServeAgent.forServe(session),
     startedAtMillis: Long = System.currentTimeMillis(),
+    syncHost: ServeSyncHost? = null,
 ) {
     // 出网 JSON 用 ApiJson（AppJson + explicitNulls，理由见那里的 KDoc）
     install(ContentNegotiation) { json(ApiJson) }
@@ -87,6 +88,7 @@ fun Application.serveModule(
             // 屁岱：`POST /api/agent/chat` 是 SSE；不要求已登录，没配 key 是 409。
             agentRoutes(agent)
             agentRoutes(ServeAgent.forDemo(session), "demo-agent")
+            syncRoutes(syncHost ?: DefaultServeSyncHost())
 
             // 过了闸门、但还没实现这个端点 ⇒ 404（信封，中文短句）。
             // 尾卡选择器 + handle（不带方法）：GET/POST/… 全收 —— 没实现的端点不该在方法上给差别待遇。
@@ -106,7 +108,8 @@ fun serveServer(
     session: ServeSession,
     agent: ServeAgent = ServeAgent.forServe(session),
     startedAtMillis: Long = System.currentTimeMillis(),
+    syncHost: ServeSyncHost? = null,
 ): EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration> =
     embeddedServer(CIO, port = config.port, host = config.host) {
-        serveModule(config, accessToken, session, agent, startedAtMillis)
+        serveModule(config, accessToken, session, agent, startedAtMillis, syncHost)
     }

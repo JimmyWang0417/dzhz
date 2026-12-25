@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.archive.sync.SyncTrigger
 import com.xjtu.toolbox.feedback.FeedbackApi
 import com.xjtu.toolbox.network.CampusDirectProxySelector
 import com.xjtu.toolbox.platform.InstanceLock
@@ -9,6 +10,13 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import kotlin.system.exitProcess
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /** `./gradlew :server:run --args="--port 18234 --dist web/build/dist/wasmJs/productionExecutable"` —— serve 模式的入口（无窗口；浏览器打开它打印的那个地址即可）。 */
 fun main(args: Array<String>) = runServe(args, ::launchServer)
@@ -60,28 +68,54 @@ private fun launchServer(config: ServeConfig) {
     val token = AccessToken.loadOrCreate()
     ServeFeedback.install()
     val session = ServeSession()
+    val syncHost = DefaultServeSyncHost()
+    val syncScope = if (lock.isOwner) startAutoSyncLoop(syncHost) else null
     val tls = config.tls
-    if (tls == null) {
-        printStartupBanner(config, token)
-        serveServer(config, token, session).start(wait = true)
-    } else {
-        // ── HTTPS（--https）：证书先在手再起监听；路径不存在绝不悄悄起明文 ──
-        val material = try {
-            ServeTls.prepare(tls, config.host)
-        } catch (e: ServeTlsException) {
-            System.err.println("开不了 HTTPS：${e.message}")
-            exitProcess(2)
+    try {
+        if (tls == null) {
+            printStartupBanner(config, token)
+            serveServer(config, token, session, syncHost = syncHost).start(wait = true)
+        } else {
+            // ── HTTPS（--https）：证书先在手再起监听；路径不存在绝不悄悄起明文 ──
+            val material = try {
+                ServeTls.prepare(tls, config.host)
+            } catch (e: ServeTlsException) {
+                System.err.println("开不了 HTTPS：${e.message}")
+                exitProcess(2)
+            }
+            val https = try {
+                ServeHttps.start(config, token, session, material.context, syncHost = syncHost)
+            } catch (e: IOException) {
+                System.err.println("绑不上 HTTPS 端口 https://${config.host}:${config.port}：${e.message}")
+                exitProcess(2)
+            }
+            printStartupBanner(config, token, httpsPort = https.port, tls = material)
+            // 阻塞主线程直到进程结束（Ctrl+C）：两个监听都守着各自的线程，CIO 自己注册了关停钩子。
+            CountDownLatch(1).await()
         }
-        val https = try {
-            ServeHttps.start(config, token, session, material.context)
-        } catch (e: IOException) {
-            System.err.println("绑不上 HTTPS 端口 https://${config.host}:${config.port}：${e.message}")
-            exitProcess(2)
-        }
-        printStartupBanner(config, token, httpsPort = https.port, tls = material)
-        // 阻塞主线程直到进程结束（Ctrl+C）：两个监听都守着各自的线程，CIO 自己注册了关停钩子。
-        CountDownLatch(1).await()
+    } finally {
+        syncScope?.cancel()
     }
+}
+
+private const val AUTO_SYNC_TICK_MS = 60_000L
+
+private fun startAutoSyncLoop(syncHost: ServeSyncHost): CoroutineScope {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    Runtime.getRuntime().addShutdownHook(Thread { scope.cancel() })
+    scope.launch {
+        while (isActive) {
+            delay(AUTO_SYNC_TICK_MS)
+            if (!StoreWriteGate.allowsWrites) continue
+            val auto = runCatching { syncHost.getConfig().autoSync }.getOrNull() ?: continue
+            if (!auto.enabled || !auto.tested || auto.pausedAuth || auto.intervalMinutes <= 0) continue
+            val dueAt = auto.lastAtMs + auto.intervalMinutes * 60_000L
+            if (System.currentTimeMillis() >= dueAt) {
+                runCatching { syncHost.runSync(SyncTrigger.AUTO_BACKGROUND, force = false) }
+            }
+        }
+    }
+    return scope
 }
 
 private val HELP_FLAGS = setOf("-h", "--help")

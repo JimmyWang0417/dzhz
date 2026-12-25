@@ -23,6 +23,9 @@ internal class WebArchiveImportTarget(
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : ArchiveImportTarget {
 
+    override fun supportsRowFamily(relPath: String): Boolean =
+        relPath == "courses/custom_courses.json"
+
     override fun readStore(rawName: String): StoreSnapshot? = archiveStoreBackend().readStore(rawName)
 
     override fun putKey(rawName: String, key: String, value: StoreValue, at: Long?) {
@@ -35,7 +38,8 @@ internal class WebArchiveImportTarget(
             is StoreValue.F -> store.putString(key, value.v.toString())
             is StoreValue.SetValue -> store.putStringSet(key, value.v.toSet())
         }
-        if (at != null) store.putString(key + ArchiveCodec.WRITTEN_AT_SUFFIX, at.toString())
+        val writtenAtKey = key + ArchiveCodec.WRITTEN_AT_SUFFIX
+        if (at != null) store.putString(writtenAtKey, at.toString()) else store.remove(writtenAtKey)
     }
 
     /**
@@ -71,6 +75,9 @@ internal class WebArchiveImportTarget(
         }
         WebArchiveRows.write(suffix, relPath, content, storeOf = storeOf)
     }
+
+    override fun deleteRowFile(suffix: String, relPath: String): Boolean =
+        WebArchiveRows.delete(suffix, relPath, storeOf = storeOf)
 
     /**
      * 形状归一：web 端内是 `{"at","grades"}`，旧档案里的裸数组用导入时刻重建 `at`。

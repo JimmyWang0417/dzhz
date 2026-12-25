@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.awt.ComposeWindow
@@ -14,6 +15,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.xjtu.toolbox.desktop.archive.DesktopAutoSyncService
 import com.xjtu.toolbox.desktop.media.openWithSystemProgram
 import com.xjtu.toolbox.desktop.notify.DesktopReminderService
 import com.xjtu.toolbox.nav.AppRoute
@@ -33,9 +35,11 @@ import com.xjtu.toolbox.platform.StoreWriteGate
 import com.xjtu.toolbox.ui.glass.coui.DesktopGraphics
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.awt.Desktop
 import java.net.URI
 import java.util.concurrent.Executors
@@ -80,7 +84,7 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
     // 写者实例才接激活命令、才跑提醒：只读实例去写会话文件正是单实例锁要防的事。
     val quitRequested = mutableStateOf(false)
     var pendingRoute by mutableStateOf(deepLink)
-    if (lock.isOwner) {
+    val autoSync: DesktopAutoSyncService? = if (lock.isOwner) {
         val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         DesktopActivation.serve(
             appScope,
@@ -89,6 +93,9 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
             onOpen = { pendingRoute = it },
         )
         DesktopReminderService(auth, appScope).start()
+        DesktopAutoSyncService(appScope)
+    } else {
+        null
     }
     // macOS 的 `xjtu://` 不走命令行参数，而是 Apple Event 送进已在运行的那个进程（见 DesktopOpenUri）。
     // 写者直接跳；只读实例（`open -n` 之类多开出来的）把它转给写者，自己不碰存储。
@@ -109,20 +116,18 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
 
     // 启动时只跑一次的事放在组合之外：写在 application {} 里每次重组都会再跑
     // 只读实例不导入：键值写入会被写闸静默丢掉，导入标记却照样记下，之后这份存档就再也不导了（#1014）
-    // 档案里下载记录、教材书架按当前账号落盘：导入期间先认上账号，不然会写进「没有账号」的那一份，登录后看不到。
+    // 档案里下载记录、教材书架按当前账号落盘：无已保存账号时延后到登录后再导，避免写进 <store>default。
     // 只认账号、不登录：登录留给界面，那时用的是导入后的网络设置；上次停在演示账号的也不会被登录成真账号
-    val archiveError = if (lock.isOwner) {
+    val initialArchiveImport = if (lock.isOwner) {
         val account = runCatching { auth.savedAccountId() }
             .onFailure { com.xjtu.toolbox.platform.Log.w("Main", "导入前读不出账号", it) }.getOrNull()
-        com.xjtu.toolbox.account.AccountContext.activeAccountId = account
-        try {
-            runCatching { DesktopArchiveHost.maybeImportPendingArchive() }.exceptionOrNull()
-        } finally {
-            com.xjtu.toolbox.account.AccountContext.activeAccountId = null
-        }
+        runPendingArchiveImportForAccount(account)
     } else {
-        null
+        ArchiveImportAttempt(attempted = true)
     }
+    // 启动导入完成后再开启自动同步，避免竞态访问存储或 AccountContext.activeAccountId；
+    // 导入被推迟（还没登录）时同样要等延后导入跑完，由导入的所有者在完成时再 start。
+    if (initialArchiveImport.attempted) autoSync?.start()
     DesktopFeedback.install()
     // 小游戏全服榜：桌面没有 BuildConfig，直接用正式环境（公开地址，不是密钥）
     com.xjtu.toolbox.game.board.LeaderboardApi.install(com.xjtu.toolbox.game.board.LeaderboardApi.DEFAULT_BASE_URL)
@@ -131,8 +136,53 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
     val initialSize = initialWindowSize()
 
     application {
-        // 安装器 / 托盘请这一端退出：先把窗口关掉再退
-        LaunchedEffect(quitRequested.value) { if (quitRequested.value) exitApplication() }
+        val coroutineScope = rememberCoroutineScope()
+        var archiveImportDone by remember { mutableStateOf(!lock.isOwner || initialArchiveImport.attempted) }
+        var archiveError by remember { mutableStateOf(initialArchiveImport.error) }
+        var deferredImportStarted by remember { mutableStateOf(false) }
+        LaunchedEffect(auth.loggedIn) {
+            if (lock.isOwner && !archiveImportDone && !deferredImportStarted && auth.loggedIn) {
+                val account = com.xjtu.toolbox.account.AccountContext.activeAccountId
+                    ?: runCatching { auth.savedAccountId() }
+                        .onFailure { com.xjtu.toolbox.platform.Log.w("Main", "导入前读不出账号", it) }
+                        .getOrNull()
+                // 真正交给导入所有者（应用级作用域）之后才标记已启动；登录作用域在此之前被取消（登出）⇒ 仍是待办，下次登录重试
+                // 先标记再启动：回调（可能把它复位为待办）先于这里的赋值执行时不会被覆盖；没真正启动则撤回
+                deferredImportStarted = true
+                val launched = launchDeferredArchiveImport(
+                        coroutineScope, account,
+                        accountLock = auth.accountSwitchLock,
+                        accountStillKnown = { id -> auth.accountStore.get(id) != null },
+                    ) { attempt ->
+                        if (attempt.accountRemoved) {
+                            // 账号已被移除：存档保持待办，下次登录别的账号再试，不开同步
+                            deferredImportStarted = false
+                            return@launchDeferredArchiveImport
+                        }
+                        if (attempt.attempted) archiveError = attempt.error
+                        archiveImportDone = true
+                        // start() 自带启动拉取，此时导入已完成，不会与导入竞态
+                        autoSync?.start()
+                    }
+                if (launched == null) deferredImportStarted = false
+            }
+        }
+        val shuttingDown = remember { mutableStateOf(false) }
+        val shutdownAndExit: () -> Unit = {
+            if (!shuttingDown.value) {
+                shuttingDown.value = true
+                if (autoSync == null) {
+                    exitApplication()
+                } else {
+                    coroutineScope.launch {
+                        autoSync.flushOnShutdown()
+                        exitApplication()
+                    }
+                }
+            }
+        }
+        // 安装器 / 托盘请这一端退出：先有界补刷脏同步，再把窗口关掉退出
+        LaunchedEffect(quitRequested.value) { if (quitRequested.value) shutdownAndExit() }
         val owner = remember {
             object : ViewModelStoreOwner {
                 override val viewModelStore = ViewModelStore()
@@ -147,7 +197,7 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
             isMinimized = startInBackground && deepLink == null,
         )
         Window(
-            onCloseRequest = ::exitApplication,
+            onCloseRequest = shutdownAndExit,
             // 只读那一档在窗口标题上也要看得出来（横幅可能被滚走，标题栏一直在）
             title = "岱宗盒子" + if (readOnlyReason == null) "" else "（只读）",
             state = windowState,
@@ -218,5 +268,68 @@ internal fun openInBrowser(url: String) {
             Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(url), null)
         }
         showBriefMessage("没能打开浏览器，链接已复制，请粘贴到浏览器打开")
+    }
+}
+
+internal data class ArchiveImportAttempt(
+    val attempted: Boolean,
+    val imported: Boolean = false,
+    val error: Throwable? = null,
+    /** 延后导入等到锁时，捕获的账号已被移除：什么都没写、不标记，存档仍是待办。 */
+    val accountRemoved: Boolean = false,
+)
+
+/**
+ * 仅在已知账号非空时执行待导入存档合并；导入目标绑定调用时捕获的账号，
+ * 不临时改写进程级 `AccountContext.activeAccountId`。
+ */
+internal fun runPendingArchiveImportForAccount(
+    accountId: String?,
+    // 区分「没有待导入存档」与「有存档在等账号」：前者无需等登录，照常开自动同步
+    hasPendingArchive: () -> Boolean = {
+        runCatching { DesktopArchiveHost.pendingArchives().isNotEmpty() }.getOrDefault(true)
+    },
+    importBlock: (String) -> com.xjtu.toolbox.desktop.archive.PendingArchive? = { account ->
+        DesktopArchiveHost.maybeImportPendingArchive(account)
+    },
+): ArchiveImportAttempt {
+    if (accountId.isNullOrBlank()) return ArchiveImportAttempt(attempted = !hasPendingArchive())
+    // 导入目标绑定启动时捕获的账号，不去改进程级 AccountContext，期间登出 / 换号也不会串区。
+    val result = runCatching { importBlock(accountId) }
+    return ArchiveImportAttempt(
+        attempted = true,
+        imported = result.getOrNull()?.outcome is com.xjtu.toolbox.desktop.archive.DesktopImportOutcome.Imported,
+        error = result.exceptionOrNull(),
+    )
+}
+
+/**
+ * 延后导入的所有者：在应用级 [scope]（不随登录态取消）里跑导入，**导入完成后**才回调 [onComplete]
+ * （标记完成 / 开自动同步）。账号为空 ⇒ 不启动、返回 null，调用方保持待办状态下次登录重试。
+ */
+internal fun launchDeferredArchiveImport(
+    scope: kotlinx.coroutines.CoroutineScope,
+    accountId: String?,
+    /** 与账号切换 / 删除共用的互斥锁：持锁期间核对账号仍在并落地，删除与导入不会交错。 */
+    accountLock: kotlinx.coroutines.sync.Mutex? = null,
+    accountStillKnown: (String) -> Boolean = { true },
+    ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+    importBlock: (String) -> com.xjtu.toolbox.desktop.archive.PendingArchive? = { account ->
+        DesktopArchiveHost.maybeImportPendingArchive(account)
+    },
+    onComplete: (ArchiveImportAttempt) -> Unit,
+): kotlinx.coroutines.Job? {
+    if (accountId.isNullOrBlank()) return null
+    return scope.launch(ioDispatcher) {
+        val attempt = if (accountLock == null) {
+            runPendingArchiveImportForAccount(accountId, importBlock = importBlock)
+        } else {
+            accountLock.withLock {
+                // 用户已删号（含清本地数据）⇒ 不再把存档恢复回该账号的分区，也不写已导入标记
+                if (!accountStillKnown(accountId)) ArchiveImportAttempt(attempted = false, accountRemoved = true)
+                else runPendingArchiveImportForAccount(accountId, importBlock = importBlock)
+            }
+        }
+        onComplete(attempt)
     }
 }

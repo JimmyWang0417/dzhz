@@ -109,7 +109,7 @@ class AppArchiveAvatarAndWebDavRulesTest {
         val prefs = mutableMapOf<String, InMemorySharedPreferences>()
         val prefsOf: (String) -> InMemorySharedPreferences = { prefs.getOrPut(it) { InMemorySharedPreferences() } }
         val writer = AndroidArchiveFileWriter(filesRoot, cacheRoot, noopRoom)
-        val target = AppArchiveImportTarget(prefsOf, AndroidPrefsBackend(prefsOf) { prefs.keys.sorted() }, writer, noopRoom)
+        val target = AppArchiveImportTarget(prefsOf, AndroidPrefsBackend(prefsOf = prefsOf, namesOf = { prefs.keys.sorted() }), writer, noopRoom)
         val outcome = AppArchiveImport.runBytes(File(sandbox, "backup.zip"), unzipped, File(sandbox, "imported.txt")) { target }
         assertTrue("$outcome", outcome is ArchiveImportOutcome.Imported)
         assertArrayEquals(SAMPLE_JPG, writer.readBinary("_2253415556", AVATAR_REL))
@@ -148,13 +148,22 @@ class AppArchiveAvatarAndWebDavRulesTest {
             .parse(File("src/main/res/xml/data_extraction_rules.xml"))
             .documentElement
         listOf("cloud-backup", "device-transfer").forEach { section ->
-            val paths = xml.childElements(section).flatMap { block ->
+            val blocks = xml.childElements(section)
+            assertTrue("$section 应存在", blocks.isNotEmpty())
+            assertTrue(
+                "$section 使用 include 白名单时不应混入 exclude",
+                blocks.flatMap { it.childElements("exclude") }.isEmpty(),
+            )
+            val paths = blocks.flatMap { block ->
                 block.childElements("include").map { it.getAttribute("path") }
             }
-            // 只备份列出的文件：名单非空、没有 webdav，也没有盖住整个目录的写法
+            // 只备份列出的文件：名单非空、没有 webdav 与 archive_written_at，也没有盖住整个目录的写法
             assertTrue("$section 要有 include 名单", paths.isNotEmpty())
             paths.forEach { p ->
-                assertFalse("$section 不该备份 $p", p.startsWith("webdav") || p == "." || '*' in p || '?' in p)
+                assertFalse(
+                    "$section 不该备份 $p",
+                    p.startsWith("webdav") || p.startsWith("archive_written_at") || p == "." || '*' in p || '?' in p,
+                )
             }
         }
     }

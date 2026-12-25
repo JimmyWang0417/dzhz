@@ -480,12 +480,22 @@ class AccountManager(
         if ("files:agent_sessions$suffix" !in keep) {
             cleanup.step { writeSessionIndex(File(app.filesDir, "agent_sessions$suffix/index.json"), null) }
         }
-        if ("prefs:library_log" !in keep) cleanup.step { LibraryLog.clearAccount(accountId) }
+        if ("prefs:library_log" !in keep) {
+            // clearAccount 已在 AndroidKeyValueStore.clear 的同一把锁里连时间戳一起清；这里不再补清，免得误删并发新写入的时间戳
+            cleanup.step { LibraryLog.clearAccount(accountId) }
+        }
         // 好友课表由所有账号共用一个 store，只能移除对应的两个键。
         cleanup.step {
             val friends = recordPreferences(app, "friend_timetables").edit()
-            for (key in friendKeys(suffix)) if ("friend:$key" !in keep) friends.remove(key)
-            check(friends.commit()) { "清理好友课表失败" }
+            val doomedFriends = friendKeys(suffix).filter { "friend:$it" !in keep }
+            for (key in doomedFriends) friends.remove(key)
+            // 提交与时间戳清理放进同一把锁，避免并发写入的新值被误删时间戳
+            com.xjtu.toolbox.platform.AndroidWrittenAtStore.withLock {
+                check(friends.commit()) { "清理好友课表失败" }
+                runCatching {
+                    doomedFriends.forEach { com.xjtu.toolbox.platform.AndroidWrittenAtStore.remove(app, "friend_timetables", it) }
+                }
+            }
         }
         // Removing login/cache data does not establish the outcome of a school request.
         for (name in accountFileNames(suffix)) {
@@ -495,12 +505,36 @@ class AccountManager(
             if (name != "library_log" && "prefs:$name" !in keep) {
                 // 有几个店名的后缀规则不同（见 AccountPreferences.stores），两种都清
                 for (key in (AccountPreferences.stores(name, accountId) + (name + suffix)).distinct()) {
-                    cleanup.step { check(recordPreferences(app, key).edit().clear().commit()) { "清理账号记录失败" } }
+                    cleanup.step {
+                        val prefs = recordPreferences(app, key)
+                        com.xjtu.toolbox.platform.AndroidWrittenAtStore.withLock {
+                            if (name in RECORD_PREFS) {
+                                check(prefs.edit().clear().commit()) { "清理账号记录失败" }
+                                runCatching { com.xjtu.toolbox.platform.AndroidWrittenAtStore.clearStore(app, key) }
+                            } else if (runCatching { prefs.edit().clear().commit() }.getOrDefault(false)) {
+                                // 提交失败或抛异常时保留时间戳，避免重启后数据丢失对应的写入时间
+                                runCatching { com.xjtu.toolbox.platform.AndroidWrittenAtStore.clearStore(app, key) }
+                            }
+                        }
+                    }
                 }
             }
         }
         // 共用存储里带这个账号后缀的键；加号失败回退（keep 非空）时原来就有数据，不动
-        if (keep.isEmpty()) cleanup.step { AccountPreferences.clearSharedKeys(accountId) }
+        if (keep.isEmpty()) {
+            cleanup.step {
+                val library = app.getSharedPreferences("library_favorites", Context.MODE_PRIVATE)
+                val doomed = library.all.keys.filter { it.endsWith(suffix) }
+                com.xjtu.toolbox.platform.AndroidWrittenAtStore.withLock {
+                    if (library.edit().apply { doomed.forEach(::remove) }.commit()) {
+                        runCatching {
+                            doomed.forEach { com.xjtu.toolbox.platform.AndroidWrittenAtStore.remove(app, "library_favorites", it) }
+                        }
+                    }
+                }
+            }
+            cleanup.step { AccountPreferences.clearSharedKeys(accountId) }
+        }
         // 加密的 Agent 配置（API Key）：文件不存在就别为了清它去创建
         val secureName = "agent_config_secure$suffix"
         if ("secure" !in keep && File(app.applicationInfo.dataDir, "shared_prefs/$secureName.xml").exists()) {

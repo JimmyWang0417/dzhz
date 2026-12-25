@@ -262,9 +262,14 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     // Offline samples use the same sidebar and routes as a Serve-backed installation.
     val pageMode = backend ?: ApiMode.SERVE
     val visibleRouteIds = remember(pageMode, demo) { WebSupport.visibleRouteIds(pageMode == ApiMode.SERVE, demo != null) }
-    val settingsHost = remember(guestSettings, pageMode, serveAuthorized, forced, options, demo) {
+    val settingsHost = remember(guestSettings, pageMode, serveAuthorized, forced, options, demo, client) {
         val host = if (demo == null && pageMode == ApiMode.SERVE && !serveAuthorized) guestSettings
-        else WebSettingsHost(notifyShellAppearance, archiveActions, serveMode = pageMode == ApiMode.SERVE)
+        else WebSettingsHost(
+            notifyShellAppearance,
+            archiveActions,
+            serveMode = pageMode == ApiMode.SERVE,
+            apiClient = client.takeIf { demo == null },
+        )
         host.withDeveloperOptions(options, forced).let { if (demo != null) it.withDemoCapabilities() else it }
     }
 

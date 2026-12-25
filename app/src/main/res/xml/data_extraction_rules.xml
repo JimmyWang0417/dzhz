@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <!-- 只列换机想带走的：外观、收藏、小游戏战绩、阅读器设置。写了 include 就只备份列出的这几个文件，
-         数据库、files 目录和其余偏好（凭据、令牌、聊天记忆、校园卡、待办、收纳……）都不备份，新加的存储默认也不备份。
+         数据库、files 目录和其余偏好（凭据、令牌、聊天记忆、校园卡、待办、收纳、WebDAV 凭据与配置、写入时间戳……）都不备份，新加的存储默认也不备份。
          path 是精确文件名，不支持通配符。图书馆的 library_favorites 里还有学号和常坐的座位，不列。这里不要再写 exclude：没被 include 盖住的 exclude 会让打包时的 lint 报错。
          两段内容要一致。 -->
     <cloud-backup>

@@ -70,21 +70,62 @@ class AppArchiveImportTest {
     }
 
     @Test
-    fun `Android 侧已有的键一律本端胜（端内没有 writtenAt）`() {
-        val local = Prefs()
-        local.of("schedule_cache_2253415556").edit().putString("schedule_current_term", "2026-2027-1").commit()
-        val entries = archiveOf(
+    fun `Android 侧有 writtenAt 时较新者胜 任一侧缺 writtenAt 时本端胜`() {
+        // 1) 本端 writtenAt 更旧 → 档案覆盖并更新 writtenAt
+        val olderLocal = Prefs()
+        olderLocal.of("schedule_cache_2253415556").edit().putString("schedule_current_term", "2026-2027-1").commit()
+        olderLocal.recordAt("schedule_cache_2253415556", "schedule_current_term", FIXED_NOW - 10)
+        val entriesNewer = archiveOf(
             StoreSnapshot(
                 "schedule_cache_2253415556",
                 mapOf("schedule_current_term" to StoreValue.S("2027-2028-1")),
-                mapOf("schedule_current_term" to FIXED_NOW + 1),
+                mapOf("schedule_current_term" to FIXED_NOW + 10),
             ),
         )
+        val winArchive = importInto(olderLocal, entriesNewer)
+        assertEquals(ImportResult.Ok(keysWritten = 1, keysKept = 0, filesWritten = 0), (winArchive as ArchiveImportOutcome.Imported).result)
+        assertEquals("2027-2028-1", olderLocal.of("schedule_cache_2253415556").getString("schedule_current_term", null))
+        assertEquals(FIXED_NOW + 10, olderLocal.writtenAtOf("schedule_cache_2253415556")["schedule_current_term"])
 
-        val outcome = importInto(local, entries)
+        // 2) 本端 writtenAt 更新 → 本端胜
+        val newerLocal = Prefs()
+        newerLocal.of("schedule_cache_2253415556").edit().putString("schedule_current_term", "2026-2027-1").commit()
+        newerLocal.recordAt("schedule_cache_2253415556", "schedule_current_term", FIXED_NOW + 100)
+        val winLocal = importInto(newerLocal, entriesNewer)
+        assertEquals(ImportResult.Ok(keysWritten = 0, keysKept = 1, filesWritten = 0), (winLocal as ArchiveImportOutcome.Imported).result)
+        assertEquals("2026-2027-1", newerLocal.of("schedule_cache_2253415556").getString("schedule_current_term", null))
+        assertEquals(FIXED_NOW + 100, newerLocal.writtenAtOf("schedule_cache_2253415556")["schedule_current_term"])
 
-        assertEquals(ImportResult.Ok(keysWritten = 0, keysKept = 1, filesWritten = 0), (outcome as ArchiveImportOutcome.Imported).result)
-        assertEquals("2026-2027-1", local.of("schedule_cache_2253415556").getString("schedule_current_term", null))
+        // 3) 本端缺 writtenAt → 本端胜（即使档案带较新 at）
+        val missingLocalAt = Prefs()
+        missingLocalAt.of("schedule_cache_2253415556").edit().putString("schedule_current_term", "2026-2027-1").commit()
+        val keepLocal = importInto(missingLocalAt, entriesNewer)
+        assertEquals(ImportResult.Ok(keysWritten = 0, keysKept = 1, filesWritten = 0), (keepLocal as ArchiveImportOutcome.Imported).result)
+        assertEquals("2026-2027-1", missingLocalAt.of("schedule_cache_2253415556").getString("schedule_current_term", null))
+
+        // 4) 档案缺 writtenAt → 本端胜（即使本端带 writtenAt）
+        val missingArchiveAt = Prefs()
+        missingArchiveAt.of("schedule_cache_2253415556").edit().putString("schedule_current_term", "2026-2027-1").commit()
+        missingArchiveAt.recordAt("schedule_cache_2253415556", "schedule_current_term", FIXED_NOW - 10)
+        val entriesNoAt = archiveOf(
+            StoreSnapshot("schedule_cache_2253415556", mapOf("schedule_current_term" to StoreValue.S("2027-2028-1"))),
+        )
+        val keepLocalNoAt = importInto(missingArchiveAt, entriesNoAt)
+        assertEquals(ImportResult.Ok(keysWritten = 0, keysKept = 1, filesWritten = 0), (keepLocalNoAt as ArchiveImportOutcome.Imported).result)
+        assertEquals("2026-2027-1", missingArchiveAt.of("schedule_cache_2253415556").getString("schedule_current_term", null))
+
+        // 5) putKey(..., at = null) 会清除旧 writtenAt，避免回滚残留
+        val target = AppArchiveImportTarget(
+            prefsOf = { olderLocal.of(it) },
+            storeBackend = olderLocal.backend,
+            files = null,
+            recordWrittenAt = { s, k, at -> olderLocal.recordAt(s, k, at) },
+            removeWrittenAt = { s, k -> olderLocal.removeAt(s, k) },
+        )
+        target.putKey("schedule_cache_2253415556", "schedule_current_term", StoreValue.S("restored"), null)
+        assertNull(olderLocal.writtenAtOf("schedule_cache_2253415556")["schedule_current_term"])
+        assertTrue(target.removeKey("schedule_cache_2253415556", "schedule_current_term"))
+        assertNull(olderLocal.of("schedule_cache_2253415556").getString("schedule_current_term", null))
     }
 
 
@@ -239,6 +280,138 @@ class AppArchiveImportTest {
         assertEquals("只有 b 是新的", 1, room.added.getValue(RoomArchiveFamilies.DOWNLOAD_TASKS_REL).size)
     }
 
+    @Test
+    fun `AppArchiveImportTarget applyRowFile 与 deleteRowFile 走行写侧且拒绝非行族或带后缀路径`() {
+        val prefs = Prefs()
+        val room = RecordingRoomRows()
+        val target = AppArchiveImportTarget(
+            prefsOf = { prefs.of(it) },
+            storeBackend = prefs.backend,
+            files = null,
+            rows = room,
+        )
+        assertTrue(target.supportsRowFamily(RoomArchiveFamilies.CUSTOM_COURSES_REL))
+        assertFalse(target.supportsRowFamily("agent_sessions/index.json"))
+        assertFalse(target.applyRowFile("_2253415556", RoomArchiveFamilies.JIAOCAI_SHELF_REL, "[]"))
+        assertFalse(target.applyRowFile("", "agent_sessions/index.json", "[]"))
+        assertTrue(target.applyRowFile("", RoomArchiveFamilies.JIAOCAI_SHELF_REL, """[{"ssno":"S-1"}]"""))
+        assertEquals("""[{"ssno":"S-1"}]""", room.applied[RoomArchiveFamilies.JIAOCAI_SHELF_REL])
+        assertFalse(target.deleteRowFile("_2253415556", RoomArchiveFamilies.JIAOCAI_SHELF_REL))
+        assertTrue(target.deleteRowFile("", RoomArchiveFamilies.JIAOCAI_SHELF_REL))
+        assertEquals(listOf(RoomArchiveFamilies.JIAOCAI_SHELF_REL), room.deleted)
+
+        val noRoomTarget = AppArchiveImportTarget(
+            prefsOf = { prefs.of(it) },
+            storeBackend = prefs.backend,
+            files = null,
+            rows = null,
+        )
+        assertFalse(noRoomTarget.supportsRowFamily(RoomArchiveFamilies.JIAOCAI_SHELF_REL))
+        assertFalse(noRoomTarget.applyRowFile("", RoomArchiveFamilies.JIAOCAI_SHELF_REL, "[]"))
+        assertFalse(noRoomTarget.deleteRowFile("", RoomArchiveFamilies.JIAOCAI_SHELF_REL))
+    }
+
+    @Test
+    fun `putKey 与 removeKey 在 AndroidWrittenAtStore 锁内提交并更新时间戳，提交失败不动时间戳`() {
+        val backing = InMemorySharedPreferences()
+        val writtenAt = mutableMapOf<String, Long>()
+        var failCommit = false
+        val wrapped = object : SharedPreferences by backing {
+            override fun edit(): SharedPreferences.Editor {
+                val inner = backing.edit()
+                return object : SharedPreferences.Editor by inner {
+                    override fun putString(key: String, value: String?): SharedPreferences.Editor {
+                        inner.putString(key, value)
+                        return this
+                    }
+                    override fun remove(key: String): SharedPreferences.Editor {
+                        inner.remove(key)
+                        return this
+                    }
+                    override fun commit(): Boolean {
+                        assertTrue(
+                            "commit 必须在 AndroidWrittenAtStore.withLock 内执行",
+                            otherThreadBlockedOnWrittenAtLock(),
+                        )
+                        return if (failCommit) false else inner.commit()
+                    }
+                }
+            }
+        }
+        val lockHeldDuringRecord = mutableListOf<Boolean>()
+        val target = AppArchiveImportTarget(
+            prefsOf = { wrapped },
+            storeBackend = Prefs().backend,
+            files = null,
+            recordWrittenAt = { _, k, at ->
+                // 若锁已被 putKey 持有，另一线程在此时无法进入 withLock。
+                lockHeldDuringRecord += otherThreadBlockedOnWrittenAtLock()
+                writtenAt[k] = at
+            },
+            removeWrittenAt = { _, k ->
+                lockHeldDuringRecord += otherThreadBlockedOnWrittenAtLock()
+                writtenAt.remove(k)
+            },
+        )
+        target.putKey("app_settings", "theme", StoreValue.S("dark"), 100L)
+        assertEquals(100L, writtenAt["theme"])
+        target.putKey("app_settings", "theme", StoreValue.S("light"), null)
+        assertNull(writtenAt["theme"])
+        target.putKey("app_settings", "theme", StoreValue.S("dark"), 200L)
+        assertTrue(target.removeKey("app_settings", "theme"))
+        assertNull(writtenAt["theme"])
+        assertTrue("record/remove 期间应持续持有 AndroidWrittenAtStore.withLock", lockHeldDuringRecord.all { it })
+
+        // commit 失败时不更新也不清除时间戳
+        backing.edit().putString("theme", "dark").commit()
+        writtenAt["theme"] = 300L
+        failCommit = true
+        val failed = runCatching { target.putKey("app_settings", "theme", StoreValue.S("broken"), 400L) }.exceptionOrNull()
+        assertTrue(failed is IllegalStateException)
+        assertEquals(300L, writtenAt["theme"])
+        assertFalse(target.removeKey("app_settings", "theme"))
+        assertEquals(300L, writtenAt["theme"])
+    }
+
+    @Test
+    fun `AppArchiveImportTarget 将 readFile 读到的行族快照透传为 expectedBefore 且消费一次即清空`() {
+        val prefs = Prefs()
+        val room = RecordingRoomRows(
+            local = mutableMapOf(RoomArchiveFamilies.JIAOCAI_SHELF_REL to """[{"ssno":"S-1"}]"""),
+        )
+        val files = AndroidArchiveFileWriter(newTempDir("xjtu-snap"), null, room)
+        val target = AppArchiveImportTarget(
+            prefsOf = { prefs.of(it) },
+            storeBackend = prefs.backend,
+            files = files,
+            rows = room,
+        )
+        assertEquals("""[{"ssno":"S-1"}]""", target.readFile("", RoomArchiveFamilies.JIAOCAI_SHELF_REL))
+        assertTrue(target.applyRowFile("", RoomArchiveFamilies.JIAOCAI_SHELF_REL, """[{"ssno":"S-1"},{"ssno":"S-2"}]"""))
+        assertEquals(listOf(true to """[{"ssno":"S-1"}]"""), room.applyExpected)
+
+        // 未先 readFile 时不再复用旧快照
+        assertTrue(target.applyRowFile("", RoomArchiveFamilies.JIAOCAI_SHELF_REL, """[{"ssno":"S-3"}]"""))
+        assertEquals(listOf(true to """[{"ssno":"S-1"}]""", false to null), room.applyExpected)
+
+        // 空表（readFile 返回 null）也应显式传递 hasExpected=true, expectedBefore=null
+        room.local.remove(RoomArchiveFamilies.JIAOCAI_SHELF_REL)
+        assertNull(target.readFile("", RoomArchiveFamilies.JIAOCAI_SHELF_REL))
+        assertTrue(target.deleteRowFile("", RoomArchiveFamilies.JIAOCAI_SHELF_REL))
+        assertEquals(listOf(true to null), room.deleteExpected)
+    }
+
+    private fun otherThreadBlockedOnWrittenAtLock(): Boolean {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val t = Thread {
+            com.xjtu.toolbox.platform.AndroidWrittenAtStore.withLock {
+                entered.countDown()
+            }
+        }.apply { isDaemon = true }
+        t.start()
+        return !entered.await(40, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+
     // ── files 层：两族真文件 ────────────────────────────────────────────────
 
     @Test
@@ -328,7 +501,14 @@ class AppArchiveImportTest {
         rows: RoomRowWriter? = null,
     ): ArchiveImportOutcome =
         AppArchiveImport.run(archive, entries, ledgerOf(archive)) {
-            AppArchiveImportTarget(prefsOf = { name -> prefs.of(name) }, storeBackend = prefs.backend, files = files, rows = rows)
+            AppArchiveImportTarget(
+                prefsOf = { name -> prefs.of(name) },
+                storeBackend = prefs.backend,
+                files = files,
+                rows = rows,
+                recordWrittenAt = { storeName, key, atMs -> prefs.recordAt(storeName, key, atMs) },
+                removeWrittenAt = { storeName, key -> prefs.removeAt(storeName, key) },
+            )
         }
 
     /** 测试用的已导入清单：跟着档案走，同一份档案两次导入共用一份。 */
@@ -364,12 +544,27 @@ class AppArchiveImportTest {
 private class Prefs {
 
     private val stores = mutableMapOf<String, InMemorySharedPreferences>()
+    private val writtenAt = mutableMapOf<String, MutableMap<String, Long>>()
 
     fun of(name: String): InMemorySharedPreferences = stores.getOrPut(name) { InMemorySharedPreferences() }
 
-    /** 读侧现状：与宿主同一个 [AndroidPrefsBackend]（`prefs.all` ⇒ 带类型的键值）。 */
+    fun recordAt(storeName: String, key: String, atMs: Long) {
+        writtenAt.getOrPut(storeName) { mutableMapOf() }[key] = atMs
+    }
+
+    fun removeAt(storeName: String, key: String) {
+        writtenAt[storeName]?.remove(key)
+    }
+
+    fun writtenAtOf(storeName: String): Map<String, Long> = writtenAt[storeName]?.toMap().orEmpty()
+
+    /** 读侧现状：与宿主同一个 [AndroidPrefsBackend]（`prefs.all` ⇒ 带类型的键值，旁挂时间戳）。 */
     val backend: ArchiveStoreBackend
-        get() = AndroidPrefsBackend(prefsOf = ::of, namesOf = { stores.keys.sorted() })
+        get() = AndroidPrefsBackend(
+            prefsOf = ::of,
+            namesOf = { stores.keys.sorted() },
+            writtenAtOf = ::writtenAtOf,
+        )
 
     /** 端内现状的快照。 */
     fun snapshot(): Map<String, Map<String, Any?>> =
@@ -377,9 +572,13 @@ private class Prefs {
 }
 
 /** Room 三表那一半的记账实现（真 DAO 要真 SQLite，`:app:testDebugUnitTest` 里没有） */
-private class RecordingRoomRows(private val local: MutableMap<String, String> = mutableMapOf()) : RoomRowWriter {
+private class RecordingRoomRows(val local: MutableMap<String, String> = mutableMapOf()) : RoomRowWriter {
 
     val added = mutableMapOf<String, List<kotlinx.serialization.json.JsonObject>>()
+    val applied = mutableMapOf<String, String>()
+    val deleted = mutableListOf<String>()
+    val applyExpected = mutableListOf<Pair<Boolean, String?>>()
+    val deleteExpected = mutableListOf<Pair<Boolean, String?>>()
 
     override fun read(relPath: String): String? = local[relPath]
 
@@ -393,6 +592,34 @@ private class RecordingRoomRows(private val local: MutableMap<String, String> = 
     }
 
     override fun undoRows(relPath: String, undo: RowsUndo): Boolean = true
+
+    override fun applyRowFile(relPath: String, content: String): Boolean {
+        applyExpected += false to null
+        applied[relPath] = content
+        local[relPath] = content
+        return true
+    }
+
+    override fun applyRowFile(relPath: String, content: String, expectedBefore: String?): Boolean {
+        applyExpected += true to expectedBefore
+        applied[relPath] = content
+        local[relPath] = content
+        return true
+    }
+
+    override fun deleteRowFile(relPath: String): Boolean {
+        deleteExpected += false to null
+        deleted += relPath
+        local.remove(relPath)
+        return true
+    }
+
+    override fun deleteRowFile(relPath: String, expectedBefore: String?): Boolean {
+        deleteExpected += true to expectedBefore
+        deleted += relPath
+        local.remove(relPath)
+        return true
+    }
 }
 
 /** `:app` 单测没有真 `Context`，把 `AndroidKeyValueStore` 的同一串调用架在 `InMemorySharedPreferences` 上。 */

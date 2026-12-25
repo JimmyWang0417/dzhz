@@ -24,12 +24,21 @@ import com.xjtu.toolbox.archive.StoreValue
 import com.xjtu.toolbox.archive.archiveSourceOf
 import com.xjtu.toolbox.archive.archiveSourceOfBytes
 import com.xjtu.toolbox.archive.archiveStoreBackend
+import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.remote.RemoteBackupChannel
 import com.xjtu.toolbox.archive.remote.RemoteBackupHost
 import com.xjtu.toolbox.archive.remote.WebDavBackupChannel
 import com.xjtu.toolbox.archive.remote.WebDavSyncStore
+import com.xjtu.toolbox.archive.sync.SyncBaseline
+import com.xjtu.toolbox.archive.sync.SyncBaselineStorage
+import com.xjtu.toolbox.archive.sync.SyncRollbackStorage
+import com.xjtu.toolbox.archive.sync.SyncSnapshotProvider
+import com.xjtu.toolbox.archive.sync.SyncZipCodec
+import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
+import com.xjtu.toolbox.core.net.webdav.WebDavClient
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.util.AppJson
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
@@ -116,17 +125,42 @@ internal object WebArchiveHost {
         target: ArchiveImportTarget = WebArchiveImportTarget(),
     ): ImportResult = StoreArchive.apply(plan, target)
 
-    /** 构建网页端 WebDAV 远端备份宿主（凭据仅存内存，绝不落 `localStorage`）。 */
+    private const val AUTO_SYNC_ENABLED_KEY = "auto_sync_enabled"
+
+    /** 构建网页端 WebDAV 远端备份宿主（凭据、同步基线与 auto_sync_enabled 仅存内存，绝不落 `localStorage`）。 */
     fun createWebRemoteBackupHost(
         configStore: KeyValueStore = keyValueStore(ArchiveRegistry.WEBDAV_SYNC_STORE),
         credentialStore: KeyValueStore = InMemoryKeyValueStore(),
         allowCredentials: Boolean = true,
     ): RemoteBackupHost {
-        val syncStore = WebDavSyncStore(configStore = configStore, credentialStore = credentialStore)
+        val scopedConfigStore = SessionScopedKeysStore(
+            persistent = configStore,
+            sessionKeys = setOf(AUTO_SYNC_ENABLED_KEY),
+        )
+        val syncStore = WebDavSyncStore(configStore = scopedConfigStore, credentialStore = credentialStore)
         val backupChannel = WebDavBackupChannel(syncStore)
+        val baselineMem = InMemoryKeyValueStore()
+        val rollbackMem = InMemoryKeyValueStore()
+        val engine = UnifiedSyncEngine(
+            formFactor = DeviceFormFactor.DESKTOP_WEB,
+            deviceId = "web-browser",
+            client = WebDavClient(),
+            loadConfig = { syncStore.toWebDavConfig() },
+            loadOptions = { syncStore.loadAutoSyncState().options.copy(syncSessions = false) },
+            provider = WebSyncSnapshotProvider,
+            zipCodec = WebSyncZipCodec,
+            baselineStorage = InMemoryBaselineStorage(baselineMem),
+            rollbackStorage = InMemoryRollbackStorage(rollbackMem),
+            // WebDavSyncOperations.performSyncNow 会统一写回结果，避免失败计数翻倍。
+            onOutcome = {},
+        )
         return object : RemoteBackupHost {
             override val store: WebDavSyncStore = syncStore
             override val channel: RemoteBackupChannel = backupChannel
+            override val syncEngine: UnifiedSyncEngine = engine
+            override val formFactor: DeviceFormFactor = DeviceFormFactor.DESKTOP_WEB
+            override val supportsWifiOnlyConstraint: Boolean = false
+            override val supportsSessionSyncToggle: Boolean = false
             override val platformNotice: String =
                 "网页版直连 WebDAV 受浏览器 CORS、HTTPS/localhost 与 Mixed Content 限制（需服务端放行跨域头），密码仅本次会话有效；小岱对话记录保存在 serve 后端，不随网页版本地存档导出。"
             override val persistCredentialsSupported: Boolean = false
@@ -144,6 +178,39 @@ internal object WebArchiveHost {
 
             override suspend fun applyRemotePlan(plan: ArchiveImportPlan): ImportResult = applyPlan(plan)
         }
+    }
+
+    internal object WebSyncSnapshotProvider : SyncSnapshotProvider {
+        override val createdBy: String = CREATED_BY
+        override val appVersion: String = APP_VERSION
+        override val supportsBinaryFiles: Boolean = false
+        override val supportsSessions: Boolean = false
+        override fun accounts() = emptyList<com.xjtu.toolbox.archive.ArchiveAccount>()
+        override fun readStores(): List<StoreSnapshot> =
+            readStores(archiveStoreBackend()).filterNot { it.rawName == ArchiveScoreReport.WEB_STORE }
+        override fun readFiles(): List<ArchiveFile> =
+            WebArchiveRows.filesOf() + listOfNotNull(scoreFileOf(readStores(archiveStoreBackend())))
+        override fun readBinaryFiles() = emptyList<com.xjtu.toolbox.archive.ArchiveBinaryFile>()
+        override fun importTarget(): ArchiveImportTarget = WebArchiveImportTarget()
+    }
+
+    private object WebSyncZipCodec : SyncZipCodec {
+        override fun encode(entries: Map<String, ByteArray>): ByteArray = WebArchiveIo.zipBytes(entries)
+        override suspend fun decode(bytes: ByteArray): Map<String, ByteArray> = WebArchiveIo.unzipBytes(bytes).getOrThrow()
+    }
+
+    private class InMemoryBaselineStorage(private val store: KeyValueStore) : SyncBaselineStorage {
+        override fun load(destinationKey: String): SyncBaseline? =
+            store.getString(destinationKey)?.let { runCatching { AppJson.decodeFromString<SyncBaseline>(it) }.getOrNull() }
+        override fun save(destinationKey: String, baseline: SyncBaseline) {
+            store.putString(destinationKey, AppJson.encodeToString(baseline))
+        }
+        override fun clear(destinationKey: String) { store.remove(destinationKey) }
+    }
+
+    private class InMemoryRollbackStorage(private val store: KeyValueStore) : SyncRollbackStorage {
+        override fun loadAll(): String? = store.getString("patches")
+        override fun saveAll(json: String) { store.putString("patches", json) }
     }
 
     private fun isLandedFilePath(path: String): Boolean {
@@ -270,6 +337,62 @@ internal class InMemoryKeyValueStore : KeyValueStore {
     override fun contains(key: String): Boolean = key in data
     override fun keys(): Set<String> = data.keys.toSet()
     override fun clear() { data.clear() }
+}
+
+/** 将指定键限定在当前会话内存，其余键透传到底层持久存储（用于静态 Web 的 `auto_sync_enabled`）。 */
+private class SessionScopedKeysStore(
+    private val persistent: KeyValueStore,
+    private val sessionKeys: Set<String>,
+    private val session: KeyValueStore = InMemoryKeyValueStore(),
+) : KeyValueStore {
+    init {
+        sessionKeys.forEach { key ->
+            if (persistent.contains(key)) persistent.remove(key)
+        }
+    }
+
+    private fun storeFor(key: String): KeyValueStore = if (key in sessionKeys) session else persistent
+
+    override fun getString(key: String): String? = storeFor(key).getString(key)
+    override fun putString(key: String, value: String?) = storeFor(key).putString(key, value)
+    override fun putStringDurably(key: String, value: String?) = storeFor(key).putStringDurably(key, value)
+    override fun getBoolean(key: String, default: Boolean): Boolean = storeFor(key).getBoolean(key, default)
+    override fun putBoolean(key: String, value: Boolean) = storeFor(key).putBoolean(key, value)
+    override fun getInt(key: String, default: Int): Int = storeFor(key).getInt(key, default)
+    override fun putInt(key: String, value: Int) = storeFor(key).putInt(key, value)
+    override fun getLong(key: String, default: Long): Long = storeFor(key).getLong(key, default)
+    override fun putLong(key: String, value: Long) = storeFor(key).putLong(key, value)
+    override fun getFloat(key: String, default: Float): Float = storeFor(key).getFloat(key, default)
+    override fun putFloat(key: String, value: Float) = storeFor(key).putFloat(key, value)
+    override fun getStringSet(key: String): Set<String>? = storeFor(key).getStringSet(key)
+    override fun putStringSet(key: String, value: Set<String>) = storeFor(key).putStringSet(key, value)
+    override fun keysForEviction(): Set<String> = (persistent.keysForEviction() - sessionKeys) + session.keysForEviction()
+    override fun evictCachedValue(key: String) {
+        if (key in sessionKeys) {
+            session.evictCachedValue(key)
+            if (persistent.contains(key)) persistent.evictCachedValue(key)
+        } else {
+            persistent.evictCachedValue(key)
+        }
+    }
+    override fun remove(key: String) {
+        if (key in sessionKeys) {
+            session.remove(key)
+            if (persistent.contains(key)) persistent.remove(key)
+        } else {
+            persistent.remove(key)
+        }
+    }
+    override fun contains(key: String): Boolean = storeFor(key).contains(key)
+    override fun keys(): Set<String> = (persistent.keys() - sessionKeys) + session.keys()
+    override fun clear() {
+        session.clear()
+        persistent.clear()
+    }
+    override fun erasePartition() {
+        session.erasePartition()
+        persistent.erasePartition()
+    }
 }
 
 /** 一份档案自校验的结果。 */

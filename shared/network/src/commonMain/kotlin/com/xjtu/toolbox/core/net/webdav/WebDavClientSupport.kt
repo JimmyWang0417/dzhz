@@ -97,7 +97,11 @@ internal object WebDavClientSupport {
 
     suspend fun ensureDir(client: HttpClient, t: WebDavTarget) {
         if (t.remoteDir.isEmpty()) return
-        val segments = t.remoteDir.split('/')
+        ensureDirSegments(client, t, t.remoteDir.split('/'))
+    }
+
+    suspend fun ensureDirSegments(client: HttpClient, t: WebDavTarget, segments: List<String>) {
+        if (segments.isEmpty()) return
         if (targetDirExists(client, t, segments)) return
         for (index in segments.indices) {
             createDirSegment(client, t, segments.subList(0, index + 1))

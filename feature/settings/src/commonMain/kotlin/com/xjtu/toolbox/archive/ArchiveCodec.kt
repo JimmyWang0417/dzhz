@@ -174,6 +174,7 @@ object ArchiveCodec {
                 val ms = when (v) {
                     is StoreValue.S -> v.v.toLongOrNull()
                     is StoreValue.L -> v.v
+                    is StoreValue.I -> v.v.toLong()
                     else -> null
                 }
                 if (ms != null) writtenAt[base] = ms

@@ -318,6 +318,36 @@ data class HomeLayout(val groups: List<HomeGroup> = emptyList()) {
         )
     }
 
+    /**
+     * 把 [stored] 里这一端不显示的卡片（路由不在 [shown] 里）带回这份布局：
+     * - 留在原来的组里、保持原尺寸：原位置还空着就放回原位，被挪进来的卡片占了才取组里第一个空位；
+     * - 若原组在当前布局里缺失（例如在别的端上因只含本端不可见卡片而被当成空组删掉），
+     *   按原有 `id`/`title`/`colorHex` 重建组壳并保住这些隐藏卡片。
+     */
+    fun keepingHiddenRoutes(stored: HomeLayout, shown: Set<String>): HomeLayout {
+        val have = groups.flatMapTo(HashSet()) { g -> g.tiles.map { it.id } }
+        // 若删组时 removeGroupKeepingLast 已把某隐藏路由迁入别的组（生成了新 id），不能再按旧 id 把它复原出第二份。
+        val haveRoutes = groups.flatMapTo(HashSet()) { g -> g.tiles.map { it.routeId } }
+        return stored.groups.withIndex().fold(this) { acc, (index, group) ->
+            val hidden = group.tiles.filter { it.routeId !in shown && it.id !in have && it.routeId !in haveRoutes }
+            if (hidden.isEmpty()) return@fold acc
+            if (acc.group(group.id) == null) {
+                val restored = HomeGroup(id = group.id, title = group.title, colorHex = group.colorHex, tiles = hidden)
+                val insertAt = insertGroupIndex(acc.groups, stored.groups, index)
+                val nextGroups = acc.groups.toMutableList().apply { add(insertAt, restored) }
+                return@fold acc.copy(groups = nextGroups)
+            }
+            hidden.fold(acc) { next, tile ->
+                val target = next.group(group.id) ?: return@fold next
+                if (target.tiles.none { HomeGridMath.overlaps(it, tile) }) {
+                    next.replaceGroup(target.copy(tiles = target.tiles + tile))
+                } else {
+                    next.addTile(group.id, tile.routeId, tile.id, tile.w, tile.h)
+                }
+            }
+        }
+    }
+
     /** 组里所有块是否都不重叠（自检与单测用）。 */
     fun isConsistent(): Boolean = groups.all { group ->
         group.tiles.indices.all { i ->
@@ -326,6 +356,19 @@ data class HomeLayout(val groups: List<HomeGroup> = emptyList()) {
             }
         }
     }
+}
+
+private fun insertGroupIndex(current: List<HomeGroup>, storedGroups: List<HomeGroup>, storedIndex: Int): Int {
+    val currentIds = current.mapTo(HashSet()) { it.id }
+    for (i in storedIndex - 1 downTo 0) {
+        val prevId = storedGroups[i].id
+        if (prevId in currentIds) return current.indexOfFirst { it.id == prevId } + 1
+    }
+    for (i in storedIndex + 1 until storedGroups.size) {
+        val nextId = storedGroups[i].id
+        if (nextId in currentIds) return current.indexOfFirst { it.id == nextId }
+    }
+    return current.size
 }
 
 

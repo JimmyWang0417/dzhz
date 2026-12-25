@@ -102,4 +102,67 @@ class ArchiveRegistryTest {
             assertTrue(exported.containsKey("global/stores/app_settings.json"))
         }
     }
+
+    @Test
+    fun `WRITTEN_AT_STORE 永不进档案且 syncClassForKey 分层正确`() {
+        val writtenAt = assertNotNull(ArchiveRegistry.allEntries()[ArchiveRegistry.WRITTEN_AT_STORE])
+        assertEquals(ArchiveRegistry.Scope.GLOBAL, writtenAt.scope)
+        assertEquals(ArchiveRegistry.Carrier.PLAIN_KV, writtenAt.carrier)
+        assertTrue(writtenAt.excluded)
+        assertEquals(ArchiveRegistry.SyncClass.EXCLUDED, writtenAt.syncClass)
+        assertTrue(ArchiveRegistry.isExcluded(ArchiveRegistry.WRITTEN_AT_STORE))
+
+        assertEquals("mobile-compact", ArchiveRegistry.DeviceFormFactor.MOBILE_COMPACT.slotId)
+        assertEquals("tablet-wide", ArchiveRegistry.DeviceFormFactor.TABLET_WIDE.slotId)
+        assertEquals("desktop-web", ArchiveRegistry.DeviceFormFactor.DESKTOP_WEB.slotId)
+
+        assertEquals(ArchiveRegistry.SyncClass.OPTIONAL_HEAVY, ArchiveRegistry.syncClassForKey("agent_sessions", "index"))
+        assertEquals(ArchiveRegistry.SyncClass.OPTIONAL_HEAVY, ArchiveRegistry.syncClassForKey("profile_avatar", "a"))
+        assertEquals(ArchiveRegistry.SyncClass.OPTIONAL_HEAVY, ArchiveRegistry.syncClassForKey("themes", "t"))
+
+        listOf(
+            "home_usage", "home_stats_cursor", "onboarding", "tips", "feature_hints",
+            "haptics_prefs", "crash_reporter", "notice_watch", "reminder_watch",
+            "session_keepalive", "campus_probe", "schedule_widget_prefs",
+            "notice_widget_cache", "lms_downloads",
+        ).forEach { store ->
+            assertEquals(ArchiveRegistry.SyncClass.DEVICE_LOCAL, ArchiveRegistry.syncClassForKey(store, "k"), store)
+        }
+
+        listOf("download_tasks", "empty_room_cache", "schedule_cache").forEach { store ->
+            assertEquals(ArchiveRegistry.SyncClass.REBUILDABLE, ArchiveRegistry.syncClassForKey(store, "k"), store)
+        }
+
+        listOf(
+            "xjtu_credentials", "cookies_normal", "agent_config_secure",
+            ArchiveRegistry.WEBDAV_CREDENTIALS_STORE, ArchiveRegistry.WEBDAV_SYNC_STORE, ArchiveRegistry.WRITTEN_AT_STORE,
+        ).forEach { store ->
+            assertEquals(ArchiveRegistry.SyncClass.EXCLUDED, ArchiveRegistry.syncClassForKey(store, "k"), store)
+        }
+
+        listOf("self_todos", "course_colors", "custom_courses", "jiaocai1_shelf", "agent_memory", "agent_config").forEach { store ->
+            assertEquals(ArchiveRegistry.SyncClass.CORE_SYNC, ArchiveRegistry.syncClassForKey(store, "k"), store)
+        }
+
+        listOf("home_cards_layout", "home_layout", "bottom_bar_tabs", "default_tab", "nav_bar_style").forEach { k ->
+            assertEquals(ArchiveRegistry.SyncClass.PROFILE_SLOT, ArchiveRegistry.syncClassForKey("app_settings", k), k)
+        }
+        listOf("home_wallpaper_image", "hero_image_data", "home_background_image").forEach { k ->
+            assertEquals(ArchiveRegistry.SyncClass.OPTIONAL_HEAVY, ArchiveRegistry.syncClassForKey("app_settings", k), k)
+        }
+        listOf(
+            "dynamic_color", "reduced_effects", "home_liquid_refraction", "seamless_transition",
+            "browser_follow_dark", "show_channel_banner", "eula_accepted_version",
+            "home_plugin_group_added_v2", "home_background_mode", "home_background_blur",
+            "home_widget_material", "last_seen_changelog_version", "last_run_version",
+            "last_auto_update_check_at", "update_channel", "update_track",
+            "receive_preview_updates", "account_type", "empty_room_cdn_tip",
+            "site_usage", "recent_site_keys", "update_notice_500",
+        ).forEach { k ->
+            assertEquals(ArchiveRegistry.SyncClass.DEVICE_LOCAL, ArchiveRegistry.syncClassForKey("app_settings", k), k)
+        }
+        listOf("dark_mode", "skin_id", "custom_color_hex", "hero_background", "home_background", "schedule_start_week", "show_quick_actions").forEach { k ->
+            assertEquals(ArchiveRegistry.SyncClass.CORE_SYNC, ArchiveRegistry.syncClassForKey("app_settings", k), k)
+        }
+    }
 }

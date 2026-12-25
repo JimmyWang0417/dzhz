@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.archive.remote
 
+import com.xjtu.toolbox.archive.sync.SyncTrigger
+import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
 import com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -38,6 +40,7 @@ internal class PreviewGuard {
 internal suspend fun performConnectionTest(
     channel: RemoteBackupChannel,
     configSnapshot: WebDavConfig? = null,
+    store: WebDavSyncStore? = null,
 ): BackupStatus {
     val result = if (channel is WebDavBackupChannel && configSnapshot != null) {
         channel.testConnection(configSnapshot)
@@ -45,7 +48,12 @@ internal suspend fun performConnectionTest(
         channel.testConnection()
     }
     return result.fold(
-        onSuccess = { BackupStatus(formatRemoteMeta(it), BackupStatusTone.SUCCESS) },
+        onSuccess = { meta ->
+            if (store != null && (configSnapshot == null || isSameDestination(store.load(), configSnapshot))) {
+                store.markConnectionTested(configSnapshot ?: store.toWebDavConfig())
+            }
+            BackupStatus(formatRemoteMeta(meta), BackupStatusTone.SUCCESS)
+        },
         onFailure = { BackupStatus("连接未成功：${errorTextOf(it)}", BackupStatusTone.DANGER) },
     )
 }
@@ -57,6 +65,15 @@ internal suspend fun performUpload(
     configSnapshot: WebDavConfig = host.store.toWebDavConfig(),
     channel: RemoteBackupChannel = host.channel,
 ): BackupStatus {
+    if (host.proxySyncActions != null) {
+        onProgress("正在通过服务端执行同步…")
+        return performSyncNow(host, SyncTrigger.MANUAL_UPLOAD, force = false, onChanged = onConfigChanged)
+    }
+    if (host.syncEngine != null) {
+        // 引擎端的 syncNow 为双向对账，可能直接改写本地且绕过导入预览/自动同步开关；
+        // 因此不再提供仅上传入口，请使用「立即同步」或「拉取恢复」。
+        return BackupStatus("请使用「立即同步」或「拉取恢复」（带预览）", BackupStatusTone.INFO)
+    }
     val bytes = host.exportArchiveZip().getOrElse {
         return BackupStatus("导出存档未完成：${errorTextOf(it)}", BackupStatusTone.DANGER)
     }
@@ -90,11 +107,12 @@ internal suspend fun performPull(
     onArchiveDownloaded: suspend (ByteArray) -> String?,
     onProgress: (String) -> Unit,
     configSnapshot: WebDavConfig? = null,
+    syncEngine: UnifiedSyncEngine? = null,
 ): BackupStatus? {
-    val result = if (channel is WebDavBackupChannel && configSnapshot != null) {
-        channel.downloadArchive(configSnapshot)
-    } else {
-        channel.downloadArchive()
+    val result = when {
+        syncEngine != null -> syncEngine.downloadForPreview()
+        channel is WebDavBackupChannel && configSnapshot != null -> channel.downloadArchive(configSnapshot)
+        else -> channel.downloadArchive()
     }
     val bytes = result.getOrElse {
         return BackupStatus("拉取未完成：${errorTextOf(it)}", BackupStatusTone.DANGER)
