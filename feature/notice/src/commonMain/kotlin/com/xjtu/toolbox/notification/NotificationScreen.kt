@@ -61,7 +61,7 @@ fun NotificationScreen(
 ) {
     // 与 :app 同一个 ViewModel（只是取数换成了端口）；两端都用 androidx.lifecycle 的
     // `viewModel { }`（:core 里是 JetBrains 版，同 API、同版本）。演示传自己的偏好，键要分开，否则桌面端会复用普通模式那份。
-    val vm: NotificationViewModel = viewModel(key = "notifications" + (if (preferences != null) "_demo" else "") + com.xjtu.toolbox.account.AccountContext.safeSuffix()) { if (preferences == null) NotificationViewModel(source) else NotificationViewModel(source, preferences) }
+    val vm: NotificationViewModel = viewModel(key = "notifications" + (if (preferences != null) "_demo" else "") + com.xjtu.toolbox.account.AccountContext.safeSuffix()) { if (preferences == null) NotificationViewModel(source, pages = com.xjtu.toolbox.cache.savedPages(source)) else NotificationViewModel(source, preferences) }
     val notifications = vm.notifications
     val searching = vm.searching
     var showSourceSheet by remember { mutableStateOf(false) }
@@ -140,6 +140,8 @@ fun NotificationScreen(
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         subtitle = when {
+            // 只在没更新成功时说；正在更新时来源照常显示
+            vm.savedAt != null && (vm.errorMessage != null || vm.skippedSourceNotice != null) -> com.xjtu.toolbox.cache.savedSubtitle(vm.savedAt, updating = false)
             sources.isEmpty() -> "还没选来源"
             sources.size <= 2 -> sources.joinToString("、") { it.displayName }
             else -> sources.take(2).joinToString("、") { it.displayName } + " 等 ${sources.size} 个来源"

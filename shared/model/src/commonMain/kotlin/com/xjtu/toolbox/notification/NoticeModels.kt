@@ -7,6 +7,7 @@ import com.xjtu.toolbox.util.todayOnCampus
 
 // ==================== 数据类 ====================
 
+@kotlinx.serialization.Serializable
 data class Notification(
     val title: String,
     val link: String,

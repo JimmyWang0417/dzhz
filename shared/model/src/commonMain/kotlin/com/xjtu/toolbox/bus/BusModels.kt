@@ -4,6 +4,7 @@ import io.github.xjtudzhz.pinyin.matchesSearch
 import kotlinx.datetime.LocalDate
 
 /** 校车（`xjbus.xjtu.edu.cn`）的数据模型。上游响应里的乘客名单有意不建模，见 `BusApi`。 */
+@kotlinx.serialization.Serializable
 data class BusStop(
     val name: String,
     /** 上游多数站点没有时间，只有发车站和个别站点有。 */
@@ -12,6 +13,7 @@ data class BusStop(
     val remark: String = "",
 )
 
+@kotlinx.serialization.Serializable
 data class BusRun(
     val lineName: String,
     /** 发车时间 `HH:mm`。 */

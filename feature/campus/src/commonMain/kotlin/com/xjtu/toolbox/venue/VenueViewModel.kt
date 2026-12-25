@@ -32,6 +32,7 @@ internal sealed interface VenueEvent {
 internal class VenueViewModel(
     /** 本端的取数 + 收藏实现（Android = `AppVenueSource`，Web = `CampusVenueApi`）。 */
     private val source: VenueSource,
+    private val pages: com.xjtu.toolbox.cache.SavedPages? = null,
 ) : ViewModel() {
     private val eventChannel = Channel<VenueEvent>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
@@ -40,6 +41,9 @@ internal class VenueViewModel(
 
     var venues by mutableStateOf<List<Venue>>(emptyList()); private set
     var venueLoading by mutableStateOf(true); private set
+    /** 正显示着上次的场馆列表、订单，各是什么时候的。空闲时段不存：看着空着的可能早被订了。 */
+    var venuesSavedAt by mutableStateOf<Long?>(null); private set
+    var ordersSavedAt by mutableStateOf<Long?>(null); private set
     var venueRefreshing by mutableStateOf(false); private set
     var venueError by mutableStateOf<String?>(null); private set
     var favoriteIds by mutableStateOf<Set<Int>>(emptySet()); private set
@@ -87,7 +91,13 @@ internal class VenueViewModel(
         venueError = null
         viewModelScope.launch {
             try {
+                if (venues.isEmpty()) pages?.read<List<Venue>>(VENUES_PAGE)?.takeIf { it.value.isNotEmpty() }?.let { last ->
+                    venues = last.value
+                    venuesSavedAt = last.at
+                }
                 venues = source.venues()
+                venuesSavedAt = null
+                pages?.write(VENUES_PAGE, venues)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -322,10 +332,16 @@ internal class VenueViewModel(
         ordersError = null
         viewModelScope.launch {
             try {
+                if (orders == null) pages?.read<List<OrderInfo>>(ORDERS_PAGE)?.takeIf { it.value.isNotEmpty() }?.let { last ->
+                    orders = last.value
+                    ordersSavedAt = last.at
+                }
                 val result = source.orders(page = page, pageSize = 20)
+                ordersSavedAt = null
                 orders = if (reset) result.orders else (orders.orEmpty() + result.orders).distinctBy { it.orderId }
                 nextOrderPage = result.page + 1
                 ordersHasMore = result.hasMore
+                if (reset) pages?.write(ORDERS_PAGE, result.orders)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -343,7 +359,7 @@ internal class VenueViewModel(
     private var ordersStale = false
 
     fun loadOrdersOnce() {
-        if (orders == null && !ordersLoading) loadOrders(reset = true)
+        if ((orders == null || ordersSavedAt != null) && !ordersLoading) loadOrders(reset = true)
     }
 
     fun cancelOrder(order: OrderInfo) {
@@ -369,3 +385,6 @@ internal class VenueViewModel(
         }
     }
 }
+
+private const val VENUES_PAGE = "venues"
+private const val ORDERS_PAGE = "venue_orders"

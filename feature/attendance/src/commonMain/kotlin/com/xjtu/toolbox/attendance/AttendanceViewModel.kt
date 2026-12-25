@@ -3,6 +3,7 @@ package com.xjtu.toolbox.attendance
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.xjtu.toolbox.cache.SavedPages
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.util.LatestRequest
@@ -13,6 +14,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+
+/** 存在本机、下次打开先显示的那一份（学校当前学期）。 */
+@Serializable
+internal data class SavedAttendance(
+    val studentName: String,
+    val terms: List<TermInfo>,
+    val termBh: String,
+    val records: List<AttendanceWaterRecord>,
+    val streams: List<AttendanceStream>,
+    val stats: List<CourseAttendanceStat>,
+)
 
 data class AttendanceUiState(
     val studentName: String = "",
@@ -32,6 +45,8 @@ data class AttendanceUiState(
     val loading: Boolean = true,
     val refreshing: Boolean = false,
     val error: String? = null,
+    /** 正显示着上次存下来的那份，它是什么时候的；取到新的就清掉。 */
+    val savedAt: Long? = null,
 ) {
     val termName: String? get() = terms.firstOrNull { it.bh == termBh }?.name
     val menuTermBh: String get() = switchingTo ?: termBh
@@ -46,6 +61,7 @@ sealed interface AttendanceEvent {
 class AttendanceViewModel(
     private val source: AttendanceSource,
     private val saved: SavedStateHandle,
+    private val pages: SavedPages? = null,
 ) : ViewModel() {
 
     private val mutable = MutableStateFlow(AttendanceUiState())
@@ -54,6 +70,9 @@ class AttendanceViewModel(
     val events = eventChannel.receiveAsFlow()
     private val requests = LatestRequest(viewModelScope)
     private var savedTerm: String = saved[TERM_KEY] ?: ""
+
+    /** 学校当前的学期；只存它的，翻去看的旧学期不存。 */
+    private var currentTerm: String? = null
 
     init { load() }
 
@@ -65,9 +84,11 @@ class AttendanceViewModel(
 
     fun load(fromPull: Boolean = false, term: String = mutable.value.menuTermBh.ifBlank { savedTerm }) {
         val switching = mutable.value.loaded && term != mutable.value.termBh
+        // 正显示着上次那份、没有另选学期：还按打开时那样查，不然学校换了新学期会一直停在旧的
+        val asked = if (mutable.value.savedAt != null && !switching) savedTerm else term
         mutable.update {
             it.copy(
-                loading = !it.loaded,
+                loading = !it.loaded || it.savedAt != null,
                 refreshing = it.loaded && (fromPull || switching),
                 switchingTo = term.takeIf { switching },
                 error = null,
@@ -75,11 +96,17 @@ class AttendanceViewModel(
         }
         requests.restart {
             try {
-                val next = fetch(term)
+                if (!mutable.value.loaded) showSaved(asked)
+                val next = fetch(asked)
                 if (!isCurrent) return@restart
+                if (asked.isBlank()) currentTerm = next.termBh
                 savedTerm = next.termBh
                 saved[TERM_KEY] = next.termBh
                 mutable.value = next
+                // 打卡流水没取到的那次不存：不然下次打开会以为没刷过卡
+                if (next.termBh == currentTerm && next.streamsError == null) {
+                    pages?.write(PAGE_KEY, SavedAttendance(next.studentName, next.terms, next.termBh, next.records, next.streams, next.stats))
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -98,6 +125,18 @@ class AttendanceViewModel(
                 }
             }
         }
+    }
+
+    /** 先把上次的摆出来，新的到了整份换掉。指定了学期 [bh] 时，存的正好是它才摆。 */
+    private suspend fun LatestRequest.Round.showSaved(bh: String) {
+        val last = pages?.read<SavedAttendance>(PAGE_KEY) ?: return
+        val page = last.value
+        if (!isCurrent || bh.isNotBlank() && bh != page.termBh) return
+        currentTerm = page.termBh
+        mutable.value = AttendanceUiState(
+            studentName = page.studentName, terms = page.terms, termBh = page.termBh, records = page.records,
+            streams = page.streams, stats = page.stats, loaded = true, loading = true, savedAt = last.at,
+        )
     }
 
     /** 只重拉打卡流水（它单独失败时），不动另外两栏。 */
@@ -158,5 +197,6 @@ class AttendanceViewModel(
 
     private companion object {
         const val TERM_KEY = "termBh"
+        const val PAGE_KEY = "attendance"
     }
 }

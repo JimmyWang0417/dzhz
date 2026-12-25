@@ -1,7 +1,9 @@
 package com.xjtu.toolbox.attendance
 
 import androidx.lifecycle.SavedStateHandle
+import com.xjtu.toolbox.cache.SavedPages
 import com.xjtu.toolbox.error.SessionExpiredFailure
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -142,6 +144,61 @@ class AttendanceViewModelTest {
         assertEquals("777", state.termBh)
         assertNull(state.switchingTo)
         assertEquals("777", source.recordsCalls.last())
+    }
+
+    /** 第二次打开：先是上次的，标着是什么时候的；新的到了整份换掉。 */
+    @Test
+    fun `先显示上次的，再换成新的`() = runBlocking {
+        val pages = SavedPages(MemoryCache())
+        AttendanceViewModel(FakeAttendanceSource(), SavedStateHandle(), pages).state.first { it.loaded }
+        waitUntil { pages.read<SavedAttendance>("attendance") != null }
+
+        val gate = CompletableDeferred<Unit>()
+        val source = FakeAttendanceSource().apply { gates["646"] = gate }
+        val vm = AttendanceViewModel(source, SavedStateHandle(), pages)
+        val old = vm.state.first { it.loaded }
+        assertNotNull(old.savedAt); assertEquals(1, old.records.size); assertTrue(old.loading)
+        gate.complete(Unit)
+        val fresh = vm.state.first { !it.loading }
+        assertNull(fresh.savedAt); assertEquals("646", fresh.termBh)
+    }
+
+    @Test
+    fun `更新失败时留着上次的，翻看的旧学期不存`() = runBlocking {
+        val pages = SavedPages(MemoryCache())
+        val first = AttendanceViewModel(FakeAttendanceSource(), SavedStateHandle(), pages)
+        waitUntil { pages.read<SavedAttendance>("attendance") != null }
+        first.selectTerm("999")
+        first.state.first { it.termBh == "999" }
+        assertEquals("646", pages.read<SavedAttendance>("attendance")?.value?.termBh)
+
+        val source = FakeAttendanceSource().apply { failRecordsFor += "646" }
+        val vm = AttendanceViewModel(source, SavedStateHandle(), pages)
+        val state = vm.state.first { !it.loading }
+        assertTrue(state.loaded); assertNotNull(state.savedAt); assertNull(state.error)
+    }
+
+    /** 系统回收后恢复：记着的学期正好是存的那份就先摆出来，是别的学期就不拿它顶。 */
+    @Test
+    fun `恢复到某个学期时，只摆同一学期的`() = runBlocking {
+        val pages = SavedPages(MemoryCache())
+        AttendanceViewModel(FakeAttendanceSource(), SavedStateHandle(), pages)
+        waitUntil { pages.read<SavedAttendance>("attendance") != null }
+        suspend fun reopen(bh: String) = AttendanceViewModel(FakeAttendanceSource().apply { failRecordsFor += bh }, SavedStateHandle(mapOf("termBh" to bh)), pages)
+            .state.first { !it.loading }
+        assertNotNull(reopen("646").savedAt)
+        assertTrue(!reopen("999").loaded)
+    }
+
+    private suspend fun waitUntil(ready: suspend () -> Boolean) = kotlinx.coroutines.withTimeout(5_000) { while (!ready()) kotlinx.coroutines.delay(5) }
+
+    private class MemoryCache : ScheduleCacheStore {
+        private val values = java.util.concurrent.ConcurrentHashMap<String, String>()
+        override fun readJson(key: String, ttlMs: Long) = values[key]
+        override fun writeJson(key: String, json: String) { values[key] = json }
+        override fun readJsonStale(key: String) = values[key]
+        override fun dropJson(key: String) { values.remove(key) }
+        override fun ageMsOfJson(key: String): Long? = if (values.containsKey(key)) 60_000L else null
     }
 
     private class FakeAttendanceSource : AttendanceSource {

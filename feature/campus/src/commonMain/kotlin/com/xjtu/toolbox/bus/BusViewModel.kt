@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.xjtu.toolbox.cache.SavedPages
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -12,12 +13,18 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
+import kotlinx.serialization.Serializable
+import kotlin.time.Clock
 
-/** 余量一直在变，不做缓存：切日期、下拉都现查。 */
+/** 余量一直在变，切日期、下拉都现查。班次变得少：先显示上次的，里面的座位数抹掉，等现查的来了再显示。 */
 internal class BusViewModel(
     private val source: BusSource,
     today: LocalDate = todayOnCampus(),
+    private val pages: SavedPages? = null,
 ) : ViewModel() {
+    /** 正显示着上次的班次（没有座位数），它是什么时候的。 */
+    var savedAt by mutableStateOf<Long?>(null); private set
+
     var dates: List<LocalDate> by mutableStateOf(datesFrom(today)); private set
 
     private fun datesFrom(day: LocalDate) = List(DAY_COUNT) { day.plus(DatePeriod(days = it)) }
@@ -33,6 +40,7 @@ internal class BusViewModel(
         if (wasToday || date !in dates) {
             date = today
             runs = null
+            savedAt = null
             load()
         }
     }
@@ -62,6 +70,7 @@ internal class BusViewModel(
         if (value == date) return
         date = value
         runs = null
+        savedAt = null
         load()
     }
 
@@ -72,7 +81,9 @@ internal class BusViewModel(
         val target = date
         job = viewModelScope.launch {
             try {
+                if (runs == null) showSaved(target)
                 val loaded = source.runs(target)
+                savedAt = null
                 loaded.forEach { if (it.category.isNotEmpty()) lineCategories[it.lineName] = it.category }
                 // 明后天的班次上游常常还没打分类标签：按线路名补上已知的分类，补不上就拿线路名当分类，
                 // 不然这两天整排筛选都不出来
@@ -83,6 +94,7 @@ internal class BusViewModel(
                 // 兴庆班车不是天天有：换天后选中的分类可能没了，别留一个空列表
                 if (category !in categories) category = null
                 isLoading = false
+                remember(target, runs.orEmpty())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -92,7 +104,28 @@ internal class BusViewModel(
         }
     }
 
+    private suspend fun showSaved(target: LocalDate) {
+        val saved = pages?.read<Map<String, SavedDay>>(PAGE_KEY)?.value?.get(target.toString()) ?: return
+        if (date != target) return
+        saved.runs.forEach { if (it.category != it.lineName) lineCategories[it.lineName] = it.category }
+        runs = saved.runs.map { it.copy(seats = 0, usedSeats = 0) }
+        if (category !in categories) category = null
+        savedAt = saved.at
+    }
+
+    /** 只留今天起的几天。 */
+    private suspend fun remember(target: LocalDate, value: List<BusRun>) {
+        val keep = dates.mapTo(HashSet()) { it.toString() }
+        val old = pages?.read<Map<String, SavedDay>>(PAGE_KEY)?.value.orEmpty()
+        pages?.write(PAGE_KEY, old.filterKeys { it in keep } + (target.toString() to SavedDay(value, Clock.System.now().toEpochMilliseconds())))
+    }
+
+    /** 几天存在一起，各记各的时间：刷新今天不会让明天那份显得也是新的。 */
+    @Serializable
+    private data class SavedDay(val runs: List<BusRun>, val at: Long)
+
     private companion object {
+        const val PAGE_KEY = "bus"
         const val DAY_COUNT = 3
     }
 }

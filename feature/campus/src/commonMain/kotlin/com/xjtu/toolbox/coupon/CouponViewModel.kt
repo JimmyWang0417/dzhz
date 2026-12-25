@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.xjtu.toolbox.cache.SavedPages
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import kotlinx.coroutines.CancellationException
@@ -17,12 +18,16 @@ import kotlinx.coroutines.launch
 /** 加餐券：按分类分页，领取；换分类时取消上一个分类还没回来的请求。 */
 internal class CouponViewModel(
     private val source: CouponSource,
+    private val pages: SavedPages? = null,
     /**
      * 首页摘要回写（值 + 说明 + 待处理张数）：Android = `HomeStats.push(appContext, AppRoute.Coupon, …)`；
      * 桌面/Web 没有那份首页摘要⇒ 默认空实现。张数只在「待领」「待用」两类都查过时才给，否则 null。
      */
     private val onSummary: (summary: String, detail: String?, count: Int?) -> Unit = { _, _, _ -> },
 ) : ViewModel() {
+    /** 正显示着这一类上次的第一页，它是什么时候的。券可能已经用掉或领走，这时不能领、不翻页。 */
+    var savedAt by mutableStateOf<Long?>(null); private set
+
     private val authExpiredChannel = Channel<Unit>(Channel.CONFLATED)
     val authExpired = authExpiredChannel.receiveAsFlow()
 
@@ -52,6 +57,7 @@ internal class CouponViewModel(
         if (value == filter) return
         filter = value
         records = emptyList()
+        savedAt = null
         total = 0
         load()
     }
@@ -62,7 +68,7 @@ internal class CouponViewModel(
     }
 
     fun loadMore() {
-        if (isLoadingMore || isReloading) return
+        if (isLoadingMore || isReloading || savedAt != null) return
         load(page = page + 1, append = true)
     }
 
@@ -77,12 +83,21 @@ internal class CouponViewModel(
         // 先建后启动：协程同步跑完时 job 也已经指向它，收尾的「是不是当前请求」判断才可靠
         val current = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
+                if (!append && records.isEmpty()) pages?.read<List<CouponRecord>>(PAGE_KEY + filter.name)?.let { last ->
+                    records = last.value
+                    total = last.value.size
+                    savedAt = last.at
+                }
                 val data = source.queryCoupons(filter = filter, page = page, pageSize = 20)
                 this@CouponViewModel.page = page
+                savedAt = null
                 records = if (append) records + data.records else data.records
                 // 翻到空页就是到底了：总数偏大时不按总数接着翻，不然会一直请求
                 total = if (append && data.records.isEmpty()) records.size else data.total
-                if (!append) pushHomeStat(filter, data.total)
+                if (!append) {
+                    pushHomeStat(filter, data.total)
+                    pages?.write(PAGE_KEY + filter.name, data.records)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -122,7 +137,7 @@ internal class CouponViewModel(
 
     fun receive(coupon: CouponRecord) {
         val id = coupon.showCardId
-        if (id.isBlank() || id in receivingIds) return
+        if (id.isBlank() || id in receivingIds || savedAt != null) return
         receivingIds = receivingIds + id
         statusMessage = null
         viewModelScope.launch {
@@ -145,3 +160,5 @@ internal class CouponViewModel(
         }
     }
 }
+
+private const val PAGE_KEY = "coupon_"

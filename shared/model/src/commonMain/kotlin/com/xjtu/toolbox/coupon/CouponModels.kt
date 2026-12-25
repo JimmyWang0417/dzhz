@@ -23,6 +23,7 @@ enum class CouponFilter(
     EXPIRED("已过期", "", "1", "2", "暂无已过期加餐券")
 }
 
+@kotlinx.serialization.Serializable
 data class CouponRecord(
     val sendId: String,
     val showCardId: String,

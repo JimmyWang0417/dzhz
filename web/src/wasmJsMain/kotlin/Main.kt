@@ -17,6 +17,9 @@ import com.xjtu.toolbox.web.ToolboxWebApp
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
+    com.xjtu.toolbox.cache.SavedPagesHost.open = {
+        com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore(com.xjtu.toolbox.platform.keyValueStore("schedule_cache"))
+    }
     installPidaiRive()
     PidaiAppearanceHost.load() // 首帧前读入，免得先闪默认形象
     ComposeViewport(viewportContainerId = "composeApp") {

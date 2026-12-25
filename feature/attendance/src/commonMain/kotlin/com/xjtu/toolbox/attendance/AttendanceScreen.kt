@@ -81,6 +81,8 @@ import kotlinx.datetime.plus
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import com.xjtu.toolbox.util.CampusTimeZone
+import com.xjtu.toolbox.cache.savedPages
+import com.xjtu.toolbox.cache.savedSubtitle
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.nav.AppRoute
@@ -103,7 +105,7 @@ fun AttendanceScreen(
 ) {
     val authExpiry = LocalAuthExpiry.current
     val vm: AttendanceViewModel = viewModel(key = "attendance") {
-        AttendanceViewModel(source, savedState())
+        AttendanceViewModel(source, savedState(), savedPages(source))
     }
     val state by vm.state.collectAsStateWithLifecycle()
 
@@ -123,7 +125,7 @@ fun AttendanceScreen(
     PageScaffold(
         title = "考勤",
         // 副标题是页面上这份数据的学期（只读）；切换在右上角，没切成功之前这里不变
-        subtitle = state.termName,
+        subtitle = savedSubtitle(state.savedAt, updating = state.loading, normal = state.termName),
         onBack = onBack,
         // 大标题下面挂一排分段胶囊（#888）；页面放在 App 底栏上时也在顶栏下沿，不在底部叠两排
         bottomContent = {
@@ -172,7 +174,7 @@ fun AttendanceScreen(
                 FullPageState(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = page.top)
-                ) { com.xjtu.toolbox.ui.components.SkeletonList(Modifier.fillMaxSize(), rows = 6, rowHeight = 88.dp) }
+                ) { com.xjtu.toolbox.ui.components.SkeletonList(Modifier.fillMaxSize(), rows = 6, rowHeight = 88.dp, slowMessage = "正在查考勤…") }
             }
             !state.loaded -> {
                 FullPageState(

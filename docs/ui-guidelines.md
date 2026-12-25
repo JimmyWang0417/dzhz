@@ -131,7 +131,8 @@
 
 | 情况 | 用什么 | 说明 |
 | --- | --- | --- |
-| 在加载 | `LoadingState`；列表首次加载用 `SkeletonList` | 按钮里、列表底部的小圈仍用 `CircularProgressIndicator`，写明 `size` |
+| 在加载 | `LoadingState`；列表首次加载用 `SkeletonList`，过 1.5 秒自动换成加载动画，`slowMessage` 写在做什么 | 按钮里、列表底部的小圈仍用 `CircularProgressIndicator`，写明 `size` |
+| 打开过的页 | `savedPages(source)` 先读上次的、再取新的，副标题用 `savedSubtitle` | 只存旧了也不误事的；座位、余量、付款码不存，能操作的按钮等取到新的再给；演示数据源实现 `DemoData` |
 | 是空的 | `EmptyState` | 是筛选把结果筛没了，就在 `action` 里给「查看全部」 |
 | 出错了 | `ErrorState` | `title` 说哪一步失败，`message` 说原因；第二个操作放 `secondaryAction`，用 `TextLink` |
 | 还没开放 | `ClosedState` | 不用红色、不催重试。学校回的话像「未开放」「未到预约时间」时，`ErrorState` 会自动换成它（见 `isClosedNotice`） |

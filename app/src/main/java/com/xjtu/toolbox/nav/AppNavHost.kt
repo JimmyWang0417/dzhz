@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.DisposableEffect
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -400,11 +401,27 @@ private inline fun <reified T : AppRoute> NavEntryBuilder.page(
     }
 }
 
+/** 正在进场、退场的页。先显示上次内容的页等它空了再把内容放上来（见 [com.xjtu.toolbox.cache.SavedPagesHost.awaitSettled]）。 */
+private val settlingPages = androidx.compose.runtime.mutableStateListOf<() -> Boolean>()
+
+private suspend fun awaitPagesSettled() {
+    // 最长等一秒：动画出了岔子也不能一直不给内容
+    kotlinx.coroutines.withTimeoutOrNull(1_000) {
+        androidx.compose.runtime.snapshotFlow { settlingPages.any { it() } }.first { !it }
+    }
+}
+
 @Composable
 private fun SettlingGate(content: @Composable () -> Unit) {
     val navScope = LocalNavTransitionScope.current
     // relativeDepth < 0：这一页正在进场或退场；被上面的页盖住（> 0）不算
     val settling by remember(navScope) { derivedStateOf { navScope.relativeDepth < -0.001f } }
+    androidx.compose.runtime.DisposableEffect(navScope) {
+        val page = { settling }
+        settlingPages += page
+        com.xjtu.toolbox.cache.SavedPagesHost.awaitSettled = ::awaitPagesSettled
+        onDispose { settlingPages -= page }
+    }
     // 转场开始、落定时只换信号里的值，不换 Local 的值：后者会让这一页所有子组合（插槽、列表项）整体重跑
     val outerEnter = com.xjtu.toolbox.ui.components.LocalEnterAnimations.current
     val enter = remember(navScope, outerEnter) {

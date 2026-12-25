@@ -45,6 +45,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Spacer
+import com.xjtu.toolbox.ui.skin.LocalSkinTone
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -544,7 +547,8 @@ fun SkeletonBlock(
 ) {
     val own = if (phase == null) rememberLoopPhase(SKELETON_PERIOD_MS) else null
     val shinePhase = phase ?: own!!
-    val base = AppInsetColor
+    // 用着主题时灰块带一点主题色，不是一片冷灰
+    val base = LocalSkinTone.current?.accent?.let { lerp(AppInsetColor, it, 0.12f) } ?: AppInsetColor
     Box(
         modifier.drawWithCache {
             val r = CornerRadius(cornerRadius.toPx())
@@ -620,12 +624,36 @@ fun SkeletonList(
     modifier: Modifier = Modifier,
     rows: Int = 6,
     rowHeight: Dp = 72.dp,
+    /** 等久了配的一句「正在查考勤…」；null 用默认的。 */
+    slowMessage: String? = null,
 ) {
+    // 灰块说的是「马上就来」，等久了就不像了：换成加载动画（用着主题就是主题的），说明在做什么
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(SKELETON_SLOW_MS); slow = true }
+    val fade by animateFloatAsState(if (slow) 0f else 1f, tween(320), label = "skeletonFade")
+    Box(modifier) {
+        // 灰块撤走后高度还占着：放在列表里的不会塌成一条
+        if (fade > 0f) SkeletonRows(Modifier.graphicsLayer { alpha = fade }, rows, rowHeight)
+        else Spacer(Modifier.fillMaxWidth().height((rowHeight + SKELETON_GAP) * rows - SKELETON_GAP + SKELETON_EDGE * 2))
+        if (slow) Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
+            if (slowMessage == null) LoadingState(compact = true) else LoadingState(slowMessage, compact = true)
+        }
+    }
+}
+
+private val SKELETON_GAP = 10.dp
+private val SKELETON_EDGE = 12.dp
+
+/** 灰块最多放这么久。GitHub 的 Primer 和安卓的 ContentLoadingProgressBar 都是一秒上下以后换说法。 */
+private const val SKELETON_SLOW_MS = 1_500L
+
+@Composable
+private fun SkeletonRows(modifier: Modifier, rows: Int, rowHeight: Dp) {
     // 整组一个相位：几块的高光本来就同步扫，不必每块各起一个循环
     val phase = rememberLoopPhase(SKELETON_PERIOD_MS)
     androidx.compose.foundation.layout.Column(
-        modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+        modifier.padding(horizontal = 16.dp, vertical = SKELETON_EDGE),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(SKELETON_GAP),
     ) {
         repeat(rows) { i ->
             SkeletonBlock(

@@ -45,11 +45,18 @@ internal sealed interface SportsPage {
         val start: LocalDate? = null, val calendarError: String? = null, val scoreError: String? = null) : SportsPage
 }
 
+/** 乐跑默认学期的成绩和记录：先显示上次的。选课名额一直在变，不存。 */
+@kotlinx.serialization.Serializable
+internal data class SavedRun(val terms: List<SportsTerm>, val term: String, val score: SportsInformation?,
+    val records: SportsRunRecords?, val start: LocalDate?)
+
 internal data class SportsPageState(
     val data: SportsPage? = null,
     val loading: Boolean = false,
     val error: String? = null,
     val loadingMore: Boolean = false,
+    /** 正显示着上次存下来的那份，它是什么时候的。 */
+    val savedAt: Long? = null,
 )
 
 internal data class SportsConfirmation(val detail: SportsCourseDetail, val action: SportsCourseAction)
@@ -59,6 +66,7 @@ internal class CampusSportsViewModel(
     private val writeStore: SportsWriteStore = SportsWriteStore(),
     /** 入学那一年（档案里的年级）；乐跑学期只列这一学年以后的（#940），不知道就不筛。 */
     private val enrollYear: () -> Int? = { null },
+    private val savedPages: com.xjtu.toolbox.cache.SavedPages? = null,
     private val termStart: suspend (SportsTerm) -> LocalDate? = { null },
 ) : ViewModel() {
     private val pages = mutableStateMapOf<SportsDestination, SportsPageState>()
@@ -163,7 +171,7 @@ internal class CampusSportsViewModel(
         if (target == SportsDestination.Home || target == SportsDestination.Fitness || target == SportsDestination.Standards) return
         val key = cacheKey(target)
         val old = pages[key] ?: SportsPageState()
-        if (old.loading || (!refresh && old.data != null)) return
+        if (old.loading || (!refresh && old.data != null && old.savedAt == null)) return
         val epoch = dataEpoch
         val requestSource = source
         val pending = pendingWrite
@@ -171,8 +179,16 @@ internal class CampusSportsViewModel(
         if (refresh) reviewedDestination = null
         pages[key] = old.copy(loading = true, error = null)
         viewModelScope.launch {
+            var shown = old
             try {
-                val data = fetch(target, old.data, requestSource)
+                if (target == SportsDestination.Run() && old.data == null) savedPages?.read<SavedRun>(RUN_PAGE)?.let { last ->
+                    if (epoch != dataEpoch) return@let
+                    val run = last.value
+                    // 接着加载：正在更新的这一轮不因为已经有东西显示就停
+                    shown = SportsPageState(SportsPage.Run(run.terms, run.term, run.score, run.records, start = run.start), savedAt = last.at)
+                    pages[key] = shown.copy(loading = true)
+                }
+                val data = fetch(target, shown.data, requestSource)
                 if (epoch != dataEpoch) return@launch
                 val complete = data !is SportsPage.Run ||
                     data.scoreError == null && data.recordsError == null && data.calendarError == null
@@ -184,20 +200,28 @@ internal class CampusSportsViewModel(
                 else if (refresh && reviewable && destination == target && complete && pending.canReview(target, data)) {
                     reviewedDestination = target
                 }
-                pages[key] = SportsPageState(data)
+                // 成绩、记录没取全就还留着上次那份：时间也留着，不当成刚取到的
+                val last = shown.data as? SportsPage.Run
+                val stillSaved = data is SportsPage.Run && last != null &&
+                    data.score === last.score && data.records === last.records
+                pages[key] = SportsPageState(data, savedAt = shown.savedAt.takeIf { stillSaved })
                 if (refresh && destination == target && complete) {
                     // A detail refresh alone cannot resolve an uncertain write: reload its parent lists too.
                     dataEpoch++
                     pages.keys.filter { it != key }.forEach { pages.remove(it) }
                     showBriefMessage("已刷新学校数据")
                 }
+                // 存盘会让出线程，放在页面状态都换好之后
+                if (target == SportsDestination.Run() && complete && data is SportsPage.Run) {
+                    savedPages?.write(RUN_PAGE, SavedRun(data.terms, data.term, data.score, data.records, data.start))
+                }
             } catch (e: CancellationException) {
-                if (epoch == dataEpoch) pages[key] = old
+                if (epoch == dataEpoch) pages[key] = shown
                 throw e
             } catch (e: Exception) {
                 if (epoch == dataEpoch) {
                     failure(e)
-                    pages[key] = old.copy(error = FriendlyError.of(e, "加载校园体育"))
+                    pages[key] = shown.copy(error = FriendlyError.of(e, "加载校园体育"))
                 }
             }
         }
@@ -277,7 +301,7 @@ internal class CampusSportsViewModel(
         val old = pages[key] ?: return
         val page = old.data as? SportsPage.Run ?: return
         val records = page.records ?: return
-        if (old.loading || busy || !records.hasMore) return
+        if (old.loading || busy || old.savedAt != null || !records.hasMore) return
         val epoch = dataEpoch
         val requestSource = source
         pages[key] = old.copy(loading = true, loadingMore = true, error = null)
@@ -421,3 +445,5 @@ internal class CampusSportsViewModel(
         if (error is SessionExpiredFailure) authExpired = true
     }
 }
+
+private const val RUN_PAGE = "sports_run"

@@ -146,6 +146,43 @@ class NotificationViewModelTest {
         }
     }
 
+    /** 换来源后还没读到本机那份时，屏上是上一组的：这时滑到底不翻页，两组不混。 */
+    @Test fun switchingSourcesDoesNotPageTheOldList() = runTest(dispatcher) {
+        val source = FakeNotices()
+        val vm = NotificationViewModel(source, preferences, pages = com.xjtu.toolbox.cache.SavedPages(MemoryCache(), dispatcher = dispatcher))
+            .also { store.put("notices", it) }
+        runCurrent()
+        vm.selectSources(setOf(NotificationSource.EE))
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        repeat(20) { vm.loadMore(); dispatcher.scheduler.runCurrent() }
+        assertEquals(setOf(NotificationSource.EE), vm.notifications.map { it.source }.toSet())
+    }
+
+    /** 断网重试几次，显示的还是本机存的那份：时间一直标着，也不接着翻页。 */
+    @Test fun savedNoticesKeepTheirTimeAcrossFailedRetries() = runTest(dispatcher) {
+        val pages = com.xjtu.toolbox.cache.SavedPages(MemoryCache(), dispatcher = dispatcher)
+        NotificationViewModel(FakeNotices(), preferences, pages = pages).also { store.put("notices", it) }
+        runCurrent()
+        store.clear()
+        val vm = NotificationViewModel(FakeNotices(fail = true), preferences, pages = pages).also { store.put("notices", it) }
+        repeat(3) {
+            runCurrent()
+            assertEquals(1, vm.notifications.size)
+            assertNotNull(vm.savedAt)
+            assertNotNull(vm.errorMessage)
+            vm.refresh()
+        }
+    }
+
+    private class MemoryCache : com.xjtu.toolbox.schedule.ScheduleCacheStore {
+        private val values = java.util.concurrent.ConcurrentHashMap<String, String>()
+        override fun readJson(key: String, ttlMs: Long) = values[key]
+        override fun writeJson(key: String, json: String) { values[key] = json }
+        override fun readJsonStale(key: String) = values[key]
+        override fun dropJson(key: String) { values.remove(key) }
+        override fun ageMsOfJson(key: String): Long? = if (values.containsKey(key)) 60_000L else null
+    }
+
     @Test fun failedNextPageCanBeRetried() = runTest(dispatcher) {
         var offline = false
         val source = object : NoticeSource {

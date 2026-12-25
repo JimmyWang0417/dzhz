@@ -6,7 +6,7 @@ import com.xjtu.toolbox.bus.BusStop
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 
-object DemoBusSource : BusSource {
+object DemoBusSource : BusSource, com.xjtu.toolbox.cache.DemoData {
     override suspend fun runs(date: LocalDate): List<BusRun> {
         val demand = date.dayOfWeek.ordinal
         val outbound = run("1号线", "创新港班车", 45, 30 + demand, listOf(
