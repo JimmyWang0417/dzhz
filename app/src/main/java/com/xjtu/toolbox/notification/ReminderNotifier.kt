@@ -59,13 +59,14 @@ internal object ReminderNotifier {
         requestCode = RequestCodes.REMINDER_LIBRARY,
         channel = AppNotificationChannels.CHANNEL_REMINDER,
         icon = R.drawable.ic_notification_seat,
-        title = "图书馆座位要$action",
+        title = if (isLibrarySign(action)) "图书馆座位要$action" else "图书馆座位 · $action",
         text = status ?: buildString {
             seat?.takeIf { it.isNotBlank() }?.let { append("座位 $it · ") }
             append(if (action == "入馆签到") "超时没签到今天就不能再线上预约了" else "还没返座，记得回去签一下")
         },
         route = AppRoute.Library,
-        actions = if (withAction) listOf(librarySignAction(context, owner, action, demoScript)) else emptyList(),
+        // 离座、取消预约（来自桌面卡片）没办成时不给按钮：点通知进图书馆页再操作
+        actions = if (withAction && isLibrarySign(action)) listOf(librarySignAction(context, owner, action, demoScript)) else emptyList(),
         demoScript = demoScript,
     ).also { posted ->
         // 记下这条通知属于谁：撤下时按它记录，切号后进演示不会把 A 的通知算到 B 头上

@@ -328,14 +328,14 @@ object SmartWidgetUpdater {
      * 块里的一个键按下去做什么。
      *
      * 两种：**动作键**发广播给现成的后台 Worker（不打开 App）、**导航键**带路由启动 App。
+     * 「取消预约」误触代价大，先弹确认框（[SeatCancelActivity]），确认了才发广播。
      * 请求码按「实例 + 位置」分开 —— `PendingIntent` 判等不看 extras，共用请求码会让后画的
      * 把先画的意图覆盖掉。
      */
-    private fun keyIntent(context: Context, widgetId: Int, slot: Int, key: SmartKey): PendingIntent = when (key) {
-        is SeatKey -> PendingIntent.getBroadcast(
-            context, requestCode(widgetId, slot),
+    internal fun keyIntent(context: Context, widgetId: Int, slot: Int, key: SmartKey): PendingIntent = when (key) {
+        is SeatKey -> {
             // 和通知栏上的签到按钮（ReminderNotifier.librarySignAction）带同样几样：接收端缺账号或模式就直接不办
-            Intent(context, LibraryActionReceiver::class.java)
+            val action = Intent(context, LibraryActionReceiver::class.java)
                 .setAction(LibraryActionReceiver.INTENT_ACTION)
                 .putExtra(LibraryReminderWorker.KEY_ACTION, key.action)
                 .putExtra(
@@ -344,9 +344,15 @@ object SmartWidgetUpdater {
                         ?: runCatching { com.xjtu.toolbox.account.AccountStore().activeAccountId() }.getOrNull(),
                 )
                 .putExtra(LibraryActionReceiver.KEY_MODE, com.xjtu.toolbox.dev.DemoOptions.modeToken)
-                .putExtra(LibraryActionReceiver.KEY_DEMO, com.xjtu.toolbox.dev.DemoOptions.isActive()),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+                .putExtra(LibraryActionReceiver.KEY_DEMO, com.xjtu.toolbox.dev.DemoOptions.isActive())
+            val code = requestCode(widgetId, slot)
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            if (key.kind == SmartKeyKind.CANCEL) {
+                PendingIntent.getActivity(context, code, SeatCancelActivity.intent(context, action), flags)
+            } else {
+                PendingIntent.getBroadcast(context, code, action, flags)
+            }
+        }
         is NavKey -> contentIntent(context, widgetId, key.route, slot)
     }
 

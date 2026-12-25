@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.notification.LibraryReminderWorker
 import com.xjtu.toolbox.notification.ReminderNotifier
+import com.xjtu.toolbox.notification.libraryActionVerb
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.components.ArrowPreference
 import com.xjtu.toolbox.ui.components.CouiSettingsCard
@@ -75,10 +76,11 @@ internal object DemoNotificationScript {
         if (!DemoOptions.isActive() || mode != DemoOptions.modeToken) return pending.finish()
         val generation = DemoOptions.generation
         val run = ++libraryRun
-        show("正在签到…")
+        val verb = libraryActionVerb(action)
+        show("正在$verb…")
         // 延迟回调只动本轮的剧本通知：退出演示或又发了新一轮签到 / 返座通知就作废，真实提醒不受影响
         fun current(block: () -> Unit) = DemoOptions.publishIfCurrent(generation) { if (run == libraryRun) block() }
-        main.postDelayed({ current { show("签到成功") } }, 1_500)
+        main.postDelayed({ current { show("${verb}成功") } }, 1_500)
         main.postDelayed({
             current { ReminderNotifier.cancelDemoLibrary(app) }
             pending.finish()
