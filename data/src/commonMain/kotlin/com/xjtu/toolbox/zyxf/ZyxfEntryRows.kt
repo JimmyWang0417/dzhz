@@ -63,9 +63,15 @@ import com.xjtu.toolbox.ui.overlay.PreviewMenu
 import com.xjtu.toolbox.ui.overlay.previewMenuAnchor
 import com.xjtu.toolbox.ui.overlay.rememberPreviewMenu
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.xjtu.toolbox.util.formatTwoDigits
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
+
+internal fun zyxfUploadedAt(millis: Long, zone: TimeZone = TimeZone.currentSystemDefault()): String {
+    val local = Instant.fromEpochMilliseconds(millis).toLocalDateTime(zone)
+    return "${local.date} ${formatTwoDigits(local.hour)}:${formatTwoDigits(local.minute)}"
+}
 
 /** 长按一项能做的事；哪些能做由页面按这一端的本事给，null 的不列。 */
 internal class ZyxfEntryActions(
@@ -115,7 +121,7 @@ private fun ZyxfEntryPreview(entry: ZyxfApi.Entry, location: String) {
         val facts = listOfNotNull(
             if (entry.isFolder) "文件夹" else extTone(entry.ext).second.ifBlank { "文件" },
             entry.sizeText.takeIf { it.isNotBlank() },
-            entry.createdAt.takeIf { it > 0 }?.let { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date(it)) + " 上传" },
+            entry.createdAt.takeIf { it > 0 }?.let { zyxfUploadedAt(it) + " 上传" },
         ).joinToString(" · ")
         Text(facts, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         entry.path.ifBlank { location }.takeIf { it.isNotBlank() }?.let {

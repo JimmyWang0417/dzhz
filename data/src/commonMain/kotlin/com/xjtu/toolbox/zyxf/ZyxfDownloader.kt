@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.zyxf
 
+import com.xjtu.toolbox.browser.browserDownloadFileName
+import com.xjtu.toolbox.browser.isBrowserOneShotDownload
+import com.xjtu.toolbox.util.safeDocumentName
 import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.platform.Log
 import okhttp3.OkHttpClient
@@ -7,7 +10,6 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.io.OutputStream
-import java.net.URLDecoder
 import java.util.concurrent.TimeUnit
 
 /** 下载落点：各端把一个流存成文件并登记（手机进公共 Downloads 与下载记录，桌面进 `~/Downloads`）。 */
@@ -79,7 +81,7 @@ object ZyxfDownloader {
         return try {
             open(url, userAgent, cookie, referer, cookieFor).use { resp ->
                 if (!resp.isSuccessful) {
-                    Log.w(TAG, "download failed: HTTP ${resp.code} $url")
+                    Log.w(TAG, "download failed: HTTP ${resp.code}")
                     return null
                 }
                 val disposition = resp.header("Content-Disposition")
@@ -89,9 +91,9 @@ object ZyxfDownloader {
                     .orEmpty()
 
                 val name = if (trustFallbackName && fallbackName.isNotBlank()) {
-                    fallbackName.sanitized()
+                    safeDocumentName(fallbackName)
                 } else {
-                    fileNameOf(disposition, url, fallbackName)
+                    browserDownloadFileName(disposition, url, fallbackName.ifBlank { "download_${System.currentTimeMillis()}" }, mime)
                 }
                 val source = resp.body?.source() ?: return null
                 // 只窥探开头判 HTML，正文边收边写：整包 bytes() 遇到大文件会 OOM。
@@ -99,20 +101,19 @@ object ZyxfDownloader {
                 val head = source.peek().readByteArray(minOf(source.buffer.size, HTML_SNIFF_BYTES))
                 // 验证码页 / 挑战页也是 200。存成「附件.docx」用户只会看到打不开。
                 if (isHtmlDisguisedAsFile(mime, disposition, head)) {
-                    Log.w(TAG, "refusing html body as file: $url")
+                    Log.w(TAG, "refusing html body as file")
                     return null
                 }
 
                 saver.save(name, mime) { out -> source.inputStream().copyTo(out) }
-                    ?.also { Log.d(TAG, "downloaded name=$name mime=$mime") }
+                    ?.also { Log.d(TAG, "downloaded file") }
                     ?.let { Saved(name, it) }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "download error: $url", e)
+            Log.w(TAG, "download error: ${e::class.simpleName}")
             null
         }
     }
-
     /**
      * 发请求并跟随跳转。带上 WebView 的 UA 与 cookie：资料站不少链接要登录态，缺了会拿到 403 或登录页 HTML。
      * [cookie] 只给 [url] 那个站点；跳到别处用 [cookieFor] 现取；中间走过 https 之后再落到 http 的，一律不带。
@@ -145,88 +146,12 @@ object ZyxfDownloader {
         }
         throw java.io.IOException("跳转次数太多")
     }
-
-    /**
-     * 定文件名，优先级：`Content-Disposition` → URL 末段 → 调用方兜底。
-     *
-     * `filename*=UTF-8''%E4%B8%AD%E6%96%87.pdf`（RFC 5987）要先解百分号编码，
-     * 否则中文名会存成一串 %E4%B8%AD。
-     */
-    private fun fileNameOf(disposition: String?, url: String, fallback: String): String {
-        disposition?.let { d ->
-            Regex("""filename\*\s*=\s*UTF-8''([^;]+)""", RegexOption.IGNORE_CASE)
-                .find(d)?.groupValues?.get(1)?.let { raw ->
-                    runCatching { URLDecoder.decode(raw.trim(), "UTF-8") }
-                        .getOrNull()?.takeIf { it.isNotBlank() }?.let { return it.sanitized() }
-                }
-            Regex("""filename\s*=\s*"?([^";]+)"?""", RegexOption.IGNORE_CASE)
-                .find(d)?.groupValues?.get(1)?.trim()
-                ?.takeIf { it.isNotBlank() }?.let { return it.repairEncoding().sanitized() }
-        }
-        url.substringAfterLast('/').substringBefore('?')
-            .takeIf { it.isNotBlank() }
-            ?.let { raw ->
-                val decoded = runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
-                return decoded.sanitized()
-            }
-        return fallback.ifBlank { "download_${System.currentTimeMillis()}" }.sanitized()
-    }
-
-    /**
-     * 修复响应头里的中文名。
-     *
-     * HTTP 头按规范是 ISO-8859-1，服务端直接塞 UTF-8 字节时，解析方会逐字节当 latin-1
-     * 解出来，于是「第二章」变成「ç¬¬äºç« 」。把字符按 latin-1 写回字节再按 UTF-8 读，
-     * 就能还原。顺带处理百分号编码。
-     *
-     * 只在"还原后确实是合法 UTF-8 且含非 ASCII"时才采用——否则本来就正常的
-     * 纯英文名会被这一步改坏。
-     */
-    private fun String.repairEncoding(): String {
-        val percentDecoded = if ('%' in this) {
-            runCatching { URLDecoder.decode(this, "UTF-8") }.getOrDefault(this)
-        } else {
-            this
-        }
-        if (percentDecoded.none { it.code in 0x80..0xFF }) return percentDecoded
-        val bytes = percentDecoded.map { it.code.toByte() }.toByteArray()
-        val utf8 = runCatching { bytes.toString(Charsets.UTF_8) }.getOrNull() ?: return percentDecoded
-        // 解码失败时 UTF-8 会填充 U+FFFD；出现它就说明原文不是被误读的 UTF-8。
-        return if ('\uFFFD' in utf8) percentDecoded else utf8
-    }
-
-    private fun String.sanitized(): String =
-        replace(Regex("""[\\/:*?"<>|]"""), "_").trim().ifBlank { "download" }
 }
 
-internal fun isHtmlDisguisedAsFile(
-    mime: String,
-    disposition: String?,
-    bytes: ByteArray,
-): Boolean {
-    val disp = disposition.orEmpty()
-    if (disp.contains("attachment", ignoreCase = true) ||
-        disp.contains("filename", ignoreCase = true)
-    ) {
-        return false
-    }
-    if (mime.contains("text/html", ignoreCase = true) ||
-        mime.contains("application/xhtml", ignoreCase = true)
-    ) {
-        return true
-    }
-    val head = bytes.decodeToString(endIndex = minOf(bytes.size, 256)).trimStart()
-        .lowercase()
-    return head.startsWith("<!doctype html") || head.startsWith("<html")
-}
-
-/** 教务处 CMS：验证码通过后会给 download.jsp 加上一次性 codeValue。 */
+/** 保留资料站原调用入口，与两端浏览器使用同一判断，并限制仅学校站点触发。 */
 fun isCmsOneShotDownload(url: String): Boolean {
     // 只认学校的站点：任意网页拼一个同样的参数，不该让 App 带着登录态替它去下载
     val host = runCatching { url.toHttpUrl().host }.getOrNull() ?: return false
     if (host != "xjtu.edu.cn" && !host.endsWith(".xjtu.edu.cn")) return false
-    val query = url.substringAfter('?', "").lowercase()
-    if ("codevalue=" !in query) return false
-    val path = url.substringBefore('?').lowercase()
-    return "download.jsp" in path || "downloadattach" in query
+    return isBrowserOneShotDownload(url)
 }

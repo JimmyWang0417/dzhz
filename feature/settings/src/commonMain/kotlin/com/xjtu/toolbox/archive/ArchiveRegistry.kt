@@ -110,6 +110,8 @@ object ArchiveRegistry {
         "schedule_diff" to setOf("snap*"),
         // 未排课的忽略记录，键带学期（`dismissed_<term>`）
         "schedule_unscheduled" to setOf("dismissed_*"),
+        // 考试提醒记录按账号分（`seen_exam_<账号>`）；学堂游标同样是集合
+        "reminder_watch" to setOf("seen_exam_*", "cursor_lms*"),
     )
 
     private val table: Map<String, Entry> = buildMap {

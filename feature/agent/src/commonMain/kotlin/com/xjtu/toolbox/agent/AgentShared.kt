@@ -15,6 +15,8 @@ fun agentToolLabel(name: String): String = when (name) {
     "present_result"        -> "整理结果卡片…"
     "tool_search"           -> "查找可用工具…"
     "call_tool"             -> "调用工具…"
+    "get_campus_bus"        -> "查询校车…"
+    "get_degree_progress"   -> "查询学业进度…"
     "get_calendar"          -> "查询时间与校历…"
     "get_schedule"          -> "查询课表…"
     "get_exam_schedule"     -> "查询考试安排…"
@@ -53,6 +55,7 @@ fun agentToolLabel(name: String): String = when (name) {
     "find_faculty"          -> "查询教师…"
     "preference"            -> "读取 / 修改偏好…"
     "advisor_contact"       -> "查辅导员联系方式…"
+    "student_info"          -> "查询学籍信息…"
     "app_setting"           -> "读取 / 修改设置…"
     "open_page"             -> "打开页面…"
     "calculate"             -> "计算…"
@@ -82,6 +85,19 @@ fun agentFindPage(name: String): com.xjtu.toolbox.home.AppService? {
         ?: pages.firstOrNull { it.title in q || q in it.title }
 }
 
+/** Resolve only entries in the shared service directory, with the host's availability check. */
+suspend fun agentOpenPage(
+    page: String?,
+    canOpen: (AppRoute) -> Boolean = { true },
+    rejection: String = "chat_not_visible",
+    navigate: suspend (AppRoute) -> Boolean,
+): String {
+    if (page.isNullOrBlank()) return ToolReply.missing("page")
+    val target = agentFindPage(page)?.takeIf { canOpen(it.route) }
+        ?: return ToolReply.notFound("page", page, agentOpenablePages.filter { canOpen(it.route) }.map { it.title })
+    return if (navigate(target.route)) "ok: opened; page: ${target.title}" else ToolReply.failed("open_page", rejection)
+}
+
 /** 选中的查询结果对应的页面入口。 */
 fun agentNavSuggestions(shownTools: List<String>): List<Pair<String, String>> =
     shownTools.mapNotNull { toolName ->
@@ -97,6 +113,7 @@ fun agentNavSuggestions(shownTools: List<String>): List<Pair<String, String>> =
             "get_notifications"                 -> "通知公告"   to AppRoute.Notification
             "search_yellow_page"                -> "校园黄页"   to AppRoute.YellowPage
             "get_campus_bus"                    -> "校车查询"   to AppRoute.CampusBus
+            "activity"                          -> "第二课堂"   to AppRoute.SsActivity
             "get_degree_progress"               -> "学业进度"   to AppRoute.DegreeProgress
             "get_library"                       -> "图书馆"     to AppRoute.Library
             "get_venue_slots"                   -> "场馆预订"   to AppRoute.Venue

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.card.todayCardFloat
+import com.xjtu.toolbox.zyxf.download
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap

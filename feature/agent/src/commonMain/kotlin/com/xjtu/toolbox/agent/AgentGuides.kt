@@ -23,21 +23,25 @@ val APP_GUIDE: String by lazy {
         append("- Android 阅读文章和图片：在微信等应用的「分享」里选「小岱收纳」，链接、文字和图片先收进分享材料，预览确认后发给小岱；在任意应用里选中文字后点「小岱」，选中的是网页链接会直接准备阅读草稿，否则把文字填进输入框；在相册里选「使用其他方式打开 → 小岱」可直接识别图片，每次最多 4 张图片。\n")
         append("- 日程页支持手动添加、编辑和删除自建日程，也可让小岱按明确要求添加；有截止时间、不占时段的事项记进「消息 → 待办」（收纳页右上角 ＋ 手建，可挑颜色、标重要程度）。\n")
         append("- 我的：账号管理（切换或添加账号）、下载管理（课件和回放），右上角是扫一扫。在读证明、学籍证明、学信网材料在首页「证明材料」里，学业进度、成绩单也在首页。我的 → 设置：外观（主题、首页内容、底栏）、通用（连接模式、课表来源等）、通知与提醒（Android）、小岱、关于（更新日志、清除缓存、崩溃上报、导出/导入数据存档）。校园账号凭据保存在本机；对话和工具结果会发给用户配置的模型服务，MCP 调用会把确认的参数发给对应服务。\n")
-        append("功能目录（名称：说明）：\n")
-        AppServices.all.forEach { s ->
-            append("- ").append(s.title).append("：").append(s.subtitle)
-            when (s.audience) {
-                AccountType.UNDERGRADUATE -> append("（本科生）")
-                AccountType.POSTGRADUATE -> append("（研究生）")
-                else -> {}
-            }
-            if (!s.showOnHome) append("（首页不单列，全局搜索可达）")
-            append('\n')
-            s.features.forEach { append("  · ").append(it).append('\n') }
-        }
-        append("- 选课、缴学费不在 App 里，要去学校对应系统；交作业在「思源」的作业详情里点「去提交作业」，会打开学堂官方的提交页，提交本身在官方页面里完成。\n")
-        // 和首页小贴士同一份：用户问「是不是 bug」「有什么隐藏功能」时口径一致
-        append("小贴士与常见问题（全集在「我的 → 小贴士」，首页没有公告时每天出一条）：\n")
-        Tips.all.forEach { append("- [").append(it.kind.label).append("] ").append(it.title).append("：").append(it.body).append('\n') }
+        appendServiceDirectory()
     }
+}
+
+internal fun StringBuilder.appendServiceDirectory() {
+    append("功能目录（名称：说明）：\n")
+    AppServices.all.forEach { s ->
+        append("- ").append(s.title).append("：").append(s.subtitle)
+        when (s.audience) {
+            AccountType.UNDERGRADUATE -> append("（本科生）")
+            AccountType.POSTGRADUATE -> append("（研究生）")
+            else -> {}
+        }
+        if (!s.showOnHome) append("（首页不单列，全局搜索可达）")
+        append('\n')
+        s.features.forEach { append("  · ").append(it).append('\n') }
+    }
+    append("- 选课、缴学费不在 App 里，要去学校对应系统；交作业在「思源」的作业详情里点「去提交作业」，会打开学堂官方的提交页，提交本身在官方页面里完成。\n")
+    // 和首页小贴士同一份：用户问「是不是 bug」「有什么隐藏功能」时口径一致
+    append("小贴士与常见问题（全集在「我的 → 小贴士」，首页没有公告时每天出一条）：\n")
+    Tips.all.forEach { append("- [").append(it.kind.label).append("] ").append(it.title).append("：").append(it.body).append('\n') }
 }

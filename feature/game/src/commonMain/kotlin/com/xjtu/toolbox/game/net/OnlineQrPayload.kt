@@ -24,6 +24,7 @@ data class OnlineQrPayload(
     val game: String = "",
     val ble: BleInfo? = null,
     val token: String = "",
+    val nearLinkRevision: Int? = null,
 ) {
     @Serializable
     data class BleInfo(val serviceUuid: String = "")

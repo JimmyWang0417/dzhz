@@ -1547,18 +1547,7 @@ internal fun campusLoadTarget(url: String, viaGateway: Boolean): String {
 }
 
 /** Sports module launches put session identifiers in the query; downstream actions must not forward them. */
-internal fun browserActionUrl(url: String): String {
-    val shareable = shareableUrl(url, WebVpnUtil)
-    val parsed = shareable.toHttpUrlOrNull() ?: return shareable
-    if (parsed.host != "tyxylp.xjtu.edu.cn" ||
-        (!parsed.encodedPath.startsWith("/bdlp_h5_fitness_test/") && !parsed.encodedPath.startsWith("/v3/index.php/"))) {
-        return shareable
-    }
-    val builder = parsed.newBuilder()
-    listOf("timestamp", "nonce", "uid", "card_id", "login_type", "school_id", "student_num", "user_type", "token", "sign")
-        .forEach { key -> builder.removeAllQueryParameters(key) }
-    return builder.build().toString()
-}
+internal fun browserActionUrl(url: String): String = browserActionUrl(url, WebVpnUtil)
 
 /** 读当前页显示的文字。多取一些留给 [com.xjtu.toolbox.agent.AgentForward.webPage] 判断是否截断。 */
 private const val PAGE_TEXT_JS = "document.body ? document.body.innerText.slice(0, 20000) : ''"

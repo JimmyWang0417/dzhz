@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.notification
 
-import com.xjtu.toolbox.inbox.InboxRules
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.SelfTodo
 import com.xjtu.toolbox.inbox.SelfTodoRules
@@ -27,16 +26,15 @@ object SelfTodoReminderRules {
      * 推过的不再排：reminderAt 对「该提醒的时刻已过」的待办返回「此刻」，不拦的话改个颜色就再推一遍。
      */
     fun pendingAt(state: ReminderState, todo: SelfTodo, now: Long): Long? =
-        if (state.hasSeen(ReminderKind.SELF_TODO, todo.id)) null else SelfTodoRules.reminderAt(todo, now)
+        if (state.hasSeen(ReminderKind.SELF_TODO, todo.id)) null else SelfTodoReminderPlan.pendingAt(todo, now)
 
     /** 通知内容。重要程度是用户对「收纳里那条」的标注，标过的在标题前带一句。 */
     fun message(todo: SelfTodo, account: String?): ReminderMessage {
-        val level = InboxRules.importanceOf(InboxStore.load(account), SelfTodoRules.inboxId(todo.id))
-        val prefix = InboxRules.importanceLabel(level)?.let { "$it · " }.orEmpty()
+        val message = SelfTodoReminderPlan.message(todo, InboxStore.load(account))
         return ReminderMessage(
             tag = ReminderMessage.TODO,
-            title = "待办：$prefix${todo.title}",
-            text = SelfTodoRules.dueText(todo)?.let { "截止 $it" } ?: "快截止了",
+            title = message.title,
+            text = message.text,
             route = AppRoute.Inbox,
             key = "self_todo:${todo.id}",
         )

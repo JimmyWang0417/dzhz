@@ -19,7 +19,13 @@ import kotlin.uuid.Uuid
 
 /** 先清快照，再删除账号及其缓存，期间阻止后台考试检查向该账号的收纳补写消息。 */
 suspend fun <T> withExamReminderCacheCleared(account: String, remove: suspend () -> T): T =
-    ExamChangeTracker().withCacheCleared(account, remove)
+    ExamChangeTracker().withCacheCleared(account) {
+        ReminderState().clearExamAndBalance(account)
+        GradeCursorStore.clearAccount(account)
+        // 键里带着学号和 GitHub 用户名，不删会留在本机
+        CommunityWatch().clearAccount(account)
+        remove()
+    }
 
 /** 提醒基线由后台检查独占，日程页等展示缓存的读写不会推进它。 */
 internal class ExamChangeTracker(
@@ -126,7 +132,7 @@ internal class ExamChangeTracker(
         }
     }
 
-    private fun termKeyPrefix(account: String?): String = "${AccountContext.suffixFor(account)}/term_"
+    private fun termKeyPrefix(account: String?): String = "${AccountContext.scheduleSuffix(account)}/term_"
 
     private companion object {
         val requests = Mutex()

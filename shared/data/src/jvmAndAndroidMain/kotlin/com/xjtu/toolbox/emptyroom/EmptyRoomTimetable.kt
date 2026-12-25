@@ -4,8 +4,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
-data class RoomTimetable(val rooms: List<RoomInfo>, val direct: Boolean, val skippedBuildings: List<String> = emptyList())
-
 /** CDN 失败自动直连，教学楼查询最多同时两路。 */
 suspend fun queryRoomTimetable(
     campus: String, buildings: Set<String>, date: String, api: EmptyRoomApi,

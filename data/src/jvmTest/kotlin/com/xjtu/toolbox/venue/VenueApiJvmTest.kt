@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.venue
 
+import com.xjtu.toolbox.FakeCampusProxy
 import com.xjtu.toolbox.auth.withSiteLogin
 import com.xjtu.toolbox.auth.VenueLogin
 import com.xjtu.toolbox.auth.VenueSession
@@ -34,6 +35,7 @@ import com.xjtu.toolbox.venue.VenueFakeUpstream.Companion.VENUE_F_NAME
 import com.xjtu.toolbox.venue.VenueFakeUpstream.Companion.VENUE_GBK_ADDRESS
 import com.xjtu.toolbox.venue.VenueFakeUpstream.Companion.VENUE_GBK_ID
 import com.xjtu.toolbox.venue.VenueFakeUpstream.Companion.VENUE_GBK_NAME
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -44,6 +46,11 @@ import kotlinx.coroutines.runBlocking
 
 /** 体育场馆取数的字段级口径：对着 `:testkit` 的 [VenueFakeUpstream] 夹具逐字段读。 */
 class VenueApiJvmTest {
+
+    @BeforeTest
+    fun installFakeUpstreams() {
+        FakeCampusProxy.installFakeUpstreams()
+    }
 
     /** 场馆列表：第一页正好 8 条 ⇒ 客户端必须再要一页；第二页 2 条 ⇒ 停（共两枪）。 */
     @Test

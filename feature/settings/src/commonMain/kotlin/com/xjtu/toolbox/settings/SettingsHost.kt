@@ -6,6 +6,10 @@ import com.xjtu.toolbox.home.BottomBarRules
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.nav.AppRoute
 
+/** 设置页显示和长按复制共用同一个版本标识。预览标记由构建变体提供。 */
+fun mobileVersionText(name: String, code: Int, preview: Boolean): String =
+    "v$name ($code)" + if (preview) "（预览版）" else ""
+
 /** 设置页里那些只有某些端才真会照着办的行。 */
 enum class SettingsRow {
     /** 深色模式（`:app` 的 `AppearanceSettings` / 桌面外壳都按它切主题）。 */

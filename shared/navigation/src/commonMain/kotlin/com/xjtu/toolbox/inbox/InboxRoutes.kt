@@ -1,6 +1,18 @@
 package com.xjtu.toolbox.inbox
 
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.notification.NoticePresentation
+
+fun NoticePresentation.notificationRoute(): AppRoute =
+    singleLink?.let { AppRoute.Browser(it) } ?: AppRoute.Notification
+
+/** 仅供已验证的系统通知点击调用。打开汇总列表不代表读过每条公告。 */
+fun AppRoute.acknowledgeNotification(account: String? = AccountContext.activeAccountId) {
+    val ids = (this as? AppRoute.Browser)?.url?.takeIf { it.isNotBlank() }
+        ?.let { listOf("notice:$it") }.orEmpty()
+    InboxStore.acknowledge(ids, InboxCategories.ofRoute(this), account)
+}
 
 /**
  * 从系统通知点进这个页面，就等于看过这一类收纳内容；没有对应的返回 null。

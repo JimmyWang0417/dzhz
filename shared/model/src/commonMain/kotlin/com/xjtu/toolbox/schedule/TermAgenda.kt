@@ -57,6 +57,7 @@ class TermAgenda(
             custom: CustomCourseStore?,
             accountId: String?,
             holidays: Map<LocalDate, String> = emptyMap(),
+            rememberCourseNames: Boolean = true,
         ): TermAgenda? {
             val term = ScheduleCache.readCurrentTerm(cache) ?: return null
             val own = if (custom == null || accountId.isNullOrBlank()) emptyList()
@@ -67,7 +68,18 @@ class TermAgenda(
             } catch (_: Exception) {
                 emptyList()
             }
-            val school = ScheduleCache.readCourses(cache, term)
+            return fromCache(cache, term, own, holidays, rememberCourseNames)
+        }
+
+        /** 已订阅自建课程的页面可直接传入当前快照，避免再查询一次。 */
+        fun fromCache(
+            cache: ScheduleCacheStore,
+            term: String,
+            own: List<CourseItem>,
+            holidays: Map<LocalDate, String>,
+            rememberCourseNames: Boolean = true,
+        ): TermAgenda {
+            val school = ScheduleCache.readCourses(cache, term, rememberCourseNames)
             val courses = school.orEmpty() + own
             val start = ScheduleCache.readStartDate(cache, term)
             // 考试周常排在最后一个教学周之后：算进学期，考试那几天不写成「假期中」

@@ -37,6 +37,7 @@ import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.showsBeforeLogin as sharedShowsBeforeLogin
 import com.xjtu.toolbox.ui.components.BackButton
 import com.xjtu.toolbox.ui.components.LocalPageVisible
 import com.xjtu.toolbox.ui.components.ThemedLoader
@@ -161,11 +162,8 @@ internal fun LoginGate(
  * - 有缓存的页面（课表、成绩）直接画上次的内容；
  * - 教材例外：离线能看的只有书架，联网时仍先登录再检索。
  */
-internal fun AppRoute.showsBeforeLogin(hasCredentials: Boolean, online: Boolean): Boolean = when {
-    !hasCredentials -> usableWithoutAccount
-    loginType == LoginType.JIAOCAI && online -> false
-    else -> offlineCapable
-}
+internal fun AppRoute.showsBeforeLogin(hasCredentials: Boolean, online: Boolean): Boolean =
+    sharedShowsBeforeLogin(hasCredentials, online)
 
 /**
  * 付款码覆盖层。它盖在当前页上、不进返回栈，也就不经过页面注册处的门禁：这里自己套一层，

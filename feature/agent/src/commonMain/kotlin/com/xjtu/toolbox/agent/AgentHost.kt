@@ -201,6 +201,8 @@ interface AgentVoiceInput {
     /** 录音中的实时音量 0..1（倾听动画与波形用）；不在录时为 0。 */
     val level: Float get() = 0f
 
+    val autoSendTranscript: Boolean get() = true
+
     /** 录音中则停下、用 [apiKey] 识别，文字交给 [onText]；空闲则开始录。识别中点了不理。 */
     fun toggle(apiKey: String, onText: (String) -> Unit)
 

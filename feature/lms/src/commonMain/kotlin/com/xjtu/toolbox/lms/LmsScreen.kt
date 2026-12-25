@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.ui.glass.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -346,6 +347,25 @@ private val LmsPage.stateKey: String get() = when (this) {
 // ════════════════════════════════════════
 //  入口
 // ════════════════════════════════════════
+
+internal suspend fun openLmsWeb(
+    url: String,
+    warmUp: suspend () -> Unit,
+    navigate: (AppRoute) -> Unit,
+    current: () -> Boolean = { true },
+) {
+    if (!current()) return
+    try {
+        warmUp()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        // The official page can still ask for sign-in. Do not log session details.
+        Log.w("Lms", "web SSO warm-up failed")
+    }
+    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+    if (current()) navigate(AppRoute.Browser(url))
+}
 
 @Composable
 fun LmsScreen(
@@ -729,8 +749,28 @@ internal fun activityTypeVisual(type: LmsActivityType): Pair<ImageVector, Color>
 }
 internal fun downloadToast(result: LmsDownloadResult): String = when (result) {
     LmsDownloadResult.Ok -> "已保存到下载"
+    LmsDownloadResult.SavedWithoutRecord -> "文件已保存，但未能写入下载记录"
     LmsDownloadResult.Forbidden -> "活动已结束，学堂已关闭下载"
     LmsDownloadResult.Failed -> "下载失败"
+}
+internal fun LmsSource.downloadToast(result: LmsDownloadResult, marked: Boolean = false): String = when (result) {
+    LmsDownloadResult.Ok -> when {
+        chooseDownloadLocation -> if (marked) "批改版已保存到所选位置" else "已保存到所选位置"
+        marked -> "批改版已保存到下载管理"
+        else -> "已保存到下载"
+    }
+    LmsDownloadResult.SavedWithoutRecord -> "文件已保存，但未能写入下载记录"
+    LmsDownloadResult.Forbidden -> "活动已结束，学堂已关闭下载"
+    LmsDownloadResult.Failed -> if (marked) "批改版下载失败" else "下载失败"
+}
+internal fun LmsSource.canBatch(type: LmsActivityType): Boolean =
+    type == LmsActivityType.MATERIAL || type == LmsActivityType.HOMEWORK || type == LmsActivityType.LESSON ||
+        (type == LmsActivityType.LECTURE_LIVE && supportsVideoQueue)
+
+internal fun LmsSource.batchDestination(course: String? = null): String = when {
+    chooseDownloadLocation -> if (course == null) "逐份选择附件保存位置" else "附件已保存到所选位置"
+    course == null -> "存到「${publicPathLabel()}课程名/」"
+    else -> "在「${publicPathLabel()}${LmsBatchDownload.sanitize(course)}」"
 }
 
 /** 没有播放器槽位时的说明页（桌面端）。 */

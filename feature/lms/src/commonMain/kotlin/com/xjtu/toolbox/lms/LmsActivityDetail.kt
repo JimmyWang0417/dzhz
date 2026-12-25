@@ -1025,6 +1025,7 @@ private fun SubmissionCard(
                                     showBriefMessage(
                                         when (result) {
                                             LmsDownloadResult.Ok -> "批改版已保存到下载管理"
+                                            LmsDownloadResult.SavedWithoutRecord -> "批改版已保存，但未能写入下载记录"
                                             LmsDownloadResult.Forbidden -> "活动已结束，学堂已关闭下载"
                                             LmsDownloadResult.Failed -> "批改版下载失败"
                                         }

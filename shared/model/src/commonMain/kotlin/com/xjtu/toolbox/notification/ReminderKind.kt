@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.community.CommunityActivityKind
+
 /**
  * 后台提醒。学校那几项互相独立，各自一个开关，也各自一份去重游标。
  *
@@ -40,3 +42,10 @@ enum class ReminderKind(val key: String, val title: String, val defaultEnabled: 
     /** 下课前还没查到这节课的刷卡记录（#1227）。要在后台登录考勤系统，和同组几项一样默认关。 */
     SWIPE("swipe", "下课前没刷上卡提醒"),
 }
+
+/** 两项社区提醒各对应一个 [ReminderKind]，开关和去重游标都存在 ReminderState。 */
+val CommunityActivityKind.reminder: ReminderKind
+    get() = when (this) {
+        CommunityActivityKind.REPLY -> ReminderKind.COMMUNITY_REPLY
+        CommunityActivityKind.MENTION -> ReminderKind.COMMUNITY_MENTION
+    }

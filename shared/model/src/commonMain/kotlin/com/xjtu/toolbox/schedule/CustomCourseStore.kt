@@ -3,17 +3,21 @@ package com.xjtu.toolbox.schedule
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.AppJson
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import com.xjtu.toolbox.util.safeStringOrNull
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 
 /** 「自建日程那张表」这条缝 —— 读写收成一组动作，怎么存由各端自己定。 */
 interface CustomCourseStore {
@@ -84,6 +88,58 @@ class KeyValueCustomCourseStore(private val store: KeyValueStore) : CustomCourse
         val id = (rows.maxOfOrNull { it.id } ?: 0L) + 1
         write(rows + course.copy(id = id))
         id
+    }
+
+    // Import previews must fail on unreadable rows without invoking normal read recovery.
+    private fun strictSnapshot(): Pair<JsonArray, List<CustomCourse>> {
+        val raw = store.getString(KEY)?.let { AppJson.parseToJsonElement(it).jsonArray } ?: JsonArray(emptyList())
+        return raw to raw.map { AppJson.decodeFromJsonElement<CustomCourse>(it) }
+    }
+
+    suspend fun snapshotForAppend(accountId: String): List<CustomCourse> = lock.withLock {
+        strictSnapshot().second.filter { it.accountId == accountId }
+    }
+
+    suspend fun appendIfUnchanged(
+        accountId: String,
+        expected: List<CustomCourse>,
+        additions: List<CustomCourse>,
+        current: () -> Boolean,
+    ) = importIfUnchanged(accountId, expected, additions, emptyList(), current)
+
+    /** Apply a reviewed batch atomically. Replacement IDs come from the local preview, never the file. */
+    suspend fun importIfUnchanged(
+        accountId: String,
+        expected: List<CustomCourse>,
+        additions: List<CustomCourse>,
+        replacements: List<CustomCourse>,
+        current: () -> Boolean,
+    ) = lock.withLock {
+        require(additions.isNotEmpty() || replacements.isNotEmpty())
+        require(additions.all { it.accountId == accountId && it.id == 0L })
+        require(replacements.all { it.accountId == accountId && it.id > 0L })
+        val context = currentCoroutineContext()
+        val updates = replacements.associateBy { it.id }
+        require(updates.size == replacements.size)
+        check(current())
+        context.ensureActive()
+        val (raw, rows) = strictSnapshot()
+        check(rows.filter { it.accountId == accountId }.sortedBy { it.id } == expected.sortedBy { it.id })
+        val targets = rows.filter { it.id in updates }
+        check(targets.all { it.accountId == accountId } && targets.map { it.id }.toSet() == updates.keys &&
+            targets.size == updates.size) { "自建日程归属冲突" }
+        var id = maxOf(0L, rows.maxOfOrNull { it.id } ?: 0L)
+        check(id <= Long.MAX_VALUE - additions.size)
+        val retained = raw.mapIndexed { i, row ->
+            val update = updates[rows[i].id] ?: return@mapIndexed row
+            JsonObject(row.jsonObject + AppJson.encodeToJsonElement(update).jsonObject + ("id" to row.jsonObject.getValue("id")))
+        }
+        val merged = JsonArray(retained + additions.map { AppJson.encodeToJsonElement(it.copy(id = ++id)) })
+        val text = merged.toString()
+        check(current())
+        context.ensureActive()
+        store.putStringDurably(KEY, text)
+        version.value++
     }
 
     override suspend fun saveTogether(

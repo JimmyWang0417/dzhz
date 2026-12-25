@@ -131,8 +131,9 @@ internal val EDITORIAL_RADIUS = 24.dp
 /** 教学周超过这个数就不显示（假期或学期没对上）。 */
 internal const val MAX_TEACHING_WEEK = 25
 
-/** `¥42.50` —— 自己拼两位小数。 */
+/** `¥42.50` / `¥-1.00` —— 自己拼两位小数（兼容负余额）。 */
 internal fun yuanText(value: Float): String {
-    val cents = (value * 100 + 0.5).toLong()
-    return "¥${cents / 100}.${(cents % 100).toString().padStart(2, '0')}"
+    val cents = kotlin.math.round(kotlin.math.abs(value.toDouble()) * 100.0).toLong()
+    val sign = if (value < 0f && cents > 0L) "-" else ""
+    return "¥$sign${cents / 100}.${(cents % 100).toString().padStart(2, '0')}"
 }

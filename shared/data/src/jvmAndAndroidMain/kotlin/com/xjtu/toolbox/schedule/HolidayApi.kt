@@ -7,10 +7,12 @@ import java.util.concurrent.TimeUnit
 
 /** 移动端共享节假日日历的 JVM 传输实现。 */
 object HolidayApi {
-    private val client = HttpClients.base.newBuilder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
-        .build()
+    private val client by lazy {
+        HttpClients.base.newBuilder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .build()
+    }
 
     private val calendar = HolidayCalendar { url ->
         client.newCall(Request.Builder().url(url).build()).execute().use { response ->

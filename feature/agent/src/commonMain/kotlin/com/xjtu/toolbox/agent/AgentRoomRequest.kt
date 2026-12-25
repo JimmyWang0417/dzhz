@@ -25,6 +25,8 @@ enum class AgentSeatAction { SET, CLEAR;
 }
 
 fun agentRoomRequest(args: JsonObject): AgentRoomRequest {
+    // argStr treats objects and arrays as absent, which would silently query today.
+    args["date"]?.let { require(it == JsonNull || it is JsonPrimitive && it.isString) { "日期须为今天、明天或 yyyy-MM-dd" } }
     val display = args["display"] as? JsonObject
     fun value(key: String) = args[key] ?: display?.get(key)
     val sections = value("sections")?.let { raw ->

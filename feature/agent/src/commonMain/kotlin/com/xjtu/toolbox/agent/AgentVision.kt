@@ -98,6 +98,19 @@ object AgentVision {
         }
     }
 
+    /** Build a request from visible chat bubbles when a host does not send the runner's hidden context. */
+    fun visibleChatHistory(messages: List<ChatMessage>, withImages: Boolean): MutableList<JsonElement> =
+        messages.mapNotNullTo(mutableListOf<JsonElement>()) { message ->
+            if (message.localOnly || message.isToolCall || message.role !in setOf("user", "assistant")) return@mapNotNullTo null
+            val images = if (withImages && message.role == "user") message.images.take(MAX_IMAGES_PER_MESSAGE)
+            else emptyList()
+            if (message.content.isBlank() && images.isEmpty()) return@mapNotNullTo null
+            buildJsonObject {
+                put("role", message.role)
+                put("content", userContent(message.content, images))
+            }
+        }.also(::pruneOldImages)
+
     /**
      * 发给服务商的那一份：把历史里的图片路径换成 `image_url`（[resolve] 读文件转 data URI）。
      * 文件已经不在（清了缓存、换了设备）就换成一句说明，不让模型对着空气找图。没有图片路径的消息原样返回。

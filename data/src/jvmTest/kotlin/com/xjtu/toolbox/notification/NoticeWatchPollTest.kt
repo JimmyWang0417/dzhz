@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.FakeCampusProxy
 import com.xjtu.toolbox.platform.KeyValueStore
 import kotlinx.datetime.LocalDate
 import okhttp3.OkHttpClient
@@ -29,6 +30,7 @@ class NoticeWatchPollTest {
     }
 
     @Test fun `爬虫抓不到页面时算这个来源失败，不推进水位也不建基线`() {
+        FakeCampusProxy.installFakeUpstreams()
         // 普通 IOException 不会进域名失败缓存，不影响同进程里别的测试
         val offline = OkHttpClient.Builder()
             .addInterceptor { throw java.io.IOException("synthetic offline") }

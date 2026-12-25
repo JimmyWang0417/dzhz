@@ -245,6 +245,8 @@ data class LmsActivity(
 
 sealed class LmsDownloadResult {
     data object Ok : LmsDownloadResult()
+    /** 系统已完成文件写入，但下载管理没有登记成功。 */
+    data object SavedWithoutRecord : LmsDownloadResult()
     data object Forbidden : LmsDownloadResult()
     data object Failed : LmsDownloadResult()
 }

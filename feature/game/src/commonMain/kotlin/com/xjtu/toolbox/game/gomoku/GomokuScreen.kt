@@ -599,7 +599,8 @@ private fun GomokuOnlineSection(
     val board = online.board
     val toMove = online.toMove
     val outcome = online.outcome
-    val disconnectedReason = online.disconnectedReason
+    // 分出胜负后对方退出不算断开：结果要留在屏上
+    val disconnectedReason = online.disconnectedReason.takeIf { online.outcome == GomokuOutcome.ONGOING }
 
     fun onCellTap(row: Int, col: Int) {
         if (online.outcome != GomokuOutcome.ONGOING || online.toMove != myStone || disconnectedReason != null) return

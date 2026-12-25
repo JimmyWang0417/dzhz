@@ -357,6 +357,11 @@ object SelfTodoStore {
 
     private fun nowMs() = Clock.System.now().toEpochMilliseconds()
 
+    fun reminderSnapshot(account: String?): List<SelfTodo> = synchronizedBlock(lock) {
+        val raw = prefs(account).getString("data") ?: return@synchronizedBlock emptyList()
+        AppJson.decodeFromString<List<SelfTodo>>(raw)
+    }
+
     fun all(account: String? = AccountContext.activeAccountId): List<SelfTodo> = synchronizedBlock(lock) {
         prefs(account).getString("data")
             ?.let { runCatching { AppJson.decodeFromString<List<SelfTodo>>(it) }.getOrNull() }

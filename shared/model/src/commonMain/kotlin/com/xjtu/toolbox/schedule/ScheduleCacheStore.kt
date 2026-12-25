@@ -2,6 +2,9 @@ package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.util.AppJson
 
+/** Address-free service listings in the account's private cache. */
+const val OFFICIAL_DIRECTORY_INDEX = "official_directory_index_v1"
+
 /** 「课表族落盘缓存」这条缝：原始 JSON 字符串 + TTL 两个动作，别的一律不管。 */
 interface ScheduleCacheStore {
 

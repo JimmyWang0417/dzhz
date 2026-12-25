@@ -390,6 +390,8 @@ class AgentRunner(
                 }
             }
 
+            (tools as? ToolResultReview)?.beforeSend(messages)
+            com.xjtu.toolbox.auth.checkSessionGuard()
             val partialContent = StringBuilder()
             val response = try {
                 kotlinx.coroutines.withContext(serverToolListener) {
@@ -548,6 +550,8 @@ class AgentRunner(
                         else -> null
                     }
                 }
+                // Waiting for approval can outlive the account or conversation that requested it.
+                if (gate != null) com.xjtu.toolbox.auth.checkSessionGuard()
                 executingCall = true
                 // 顺序执行的这次也有自己的产出格子：被停止的上一个调用在后台收尾时，卡片和图落在它自己的格子里，
                 // 不会混进这一次（以及下一轮）的结果

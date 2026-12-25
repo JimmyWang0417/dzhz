@@ -9,6 +9,7 @@ import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.ProcessSnapshotStore
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.datetime.DateTimeUnit
@@ -16,13 +17,16 @@ import kotlinx.datetime.minus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 
 class CampusCardReminderTest {
 
-    private class MemoryStore : KeyValueStore {
+    private open class MemoryStore : KeyValueStore {
         private val map = mutableMapOf<String, Any>()
         override fun getString(key: String): String? = map[key] as? String
         override fun putString(key: String, value: String?) {
@@ -132,6 +136,106 @@ class CampusCardReminderTest {
             ReminderRules.CampusCardDecision.RESET,
             ReminderRules.campusCardDecision(balance = 120.0, runwayDays = 6, alreadyNotified = true),
         )
+    }
+
+    @Test fun sharedCheckReadsExistingKeysAndDistinguishesMissingFromEmptyHistory() {
+        val store = MemoryStore()
+        val a = "card-shared-fixture-a"
+        val b = "card-shared-fixture-b"
+        val kind = ReminderKind.CAMPUS_CARD
+        fun check(owner: String, amount: Double, rows: List<Transaction>?) =
+            CampusCardReminder(ReminderState(store)).check(amount, 0.0, rows, owner)
+        fun clear() = listOf(a, b).forEach { InboxStore.clearAccount(it) }
+        clear()
+        try {
+            store.putBoolean("enabled_campus_card", true)
+            store.putString("seen_campus_card", "low:$a")
+            val spending = recentSpends()
+            assertNull(check(a, 50.0, null))
+            assertNull(check(a, -1.0, spending))
+            assertNull(check(a, 50.0, spending))
+            assertTrue(InboxStore.load(a).messages.isEmpty())
+            val reminder = assertNotNull(check(b, 30.0, emptyList()))
+            assertEquals(AppRoute.CampusCard, reminder.route)
+            val row = InboxStore.load(b).messages.single()
+            assertEquals(row.title, reminder.title)
+            assertEquals(row.body, reminder.text)
+            assertTrue(reminder.text.contains("¥30.00"))
+            assertNull(check(a, 50.0, emptyList()))
+            assertEquals("low:$b", store.getString("seen_campus_card"))
+            assertNotNull(check(a, 50.0, spending))
+            // 同一份旧键也能阻止原 Android 入口重复投递。
+            val host = FakeHost(a)
+            ReminderChecks(host, ReminderState(store)).checkCampusCardBalance(10.0)
+            assertEquals(0, host.deliveryAttempts)
+            ReminderState(store).setEnabled(kind, false)
+            assertNull(store.getString("seen_campus_card"))
+            assertNull(check(a, 10.0, emptyList()))
+            ReminderState(store).setEnabled(kind, true)
+            assertNotNull(check(a, 10.0, emptyList()))
+            assertEquals(2, InboxStore.load(a).messages.size)
+        } finally { clear() }
+    }
+
+    @Test fun onlyRealTransitionsAdvanceGenerationIncludingCommunityAndDefaultOnGrade() {
+        val store = MemoryStore()
+        val state = ReminderState(store)
+        for (kind in listOf(ReminderKind.CAMPUS_CARD, ReminderKind.GRADE, ReminderKind.COMMUNITY_MENTION)) {
+            assertEquals(0, state.generation(kind))
+            state.setEnabled(kind, kind.defaultEnabled)
+            assertEquals(0, state.generation(kind))
+            state.setEnabled(kind, !kind.defaultEnabled)
+            state.setEnabled(kind, !kind.defaultEnabled)
+            assertEquals(1, ReminderState(store).generation(kind))
+            state.setEnabled(kind, kind.defaultEnabled)
+            assertEquals(2, state.generation(kind))
+        }
+        assertEquals(0, state.generation(ReminderKind.COMMUNITY_REPLY))
+        val kind = ReminderKind.CAMPUS_CARD
+        state.setEnabled(kind, true)
+        val old = state.generation(kind)
+        state.setEnabled(kind, false)
+        state.setEnabled(kind, true)
+        val id = "low:test"
+        assertNull(state.recordCampusCardCheck(id, 10.0, null, old) { error("stale check") })
+        state.markSeen(kind, listOf(id))
+        assertNull(CampusCardReminder(state).check(100.0, 0.0, emptyList(), "test", old))
+        assertTrue(state.hasSeen(kind, id))
+        assertNull(CampusCardReminder(state).check(100.0, 0.0, emptyList(), "test", state.generation(kind)))
+        assertFalse(state.hasSeen(kind, id))
+    }
+
+    @Test fun persistedSwitchIsRecheckedWithCursorAndPostingFailureDoesNotAdvanceIt() {
+        val store = object : MemoryStore(), ProcessSnapshotStore {
+            var active = false
+            var persistedEnabled = false
+            override fun <T> withFreshSnapshot(block: () -> T): T {
+                check(!active)
+                active = true
+                try {
+                    putBoolean("enabled_campus_card", persistedEnabled)
+                    return block()
+                } finally { active = false }
+            }
+        }
+        val state = ReminderState(store)
+        val kind = ReminderKind.CAMPUS_CARD
+        val id = "low:fixture"
+        store.persistedEnabled = true
+        assertTrue(state.isEnabled(kind))
+        store.persistedEnabled = false
+        assertNull(state.recordCampusCardCheck(id, 10.0, null) { error("setting disabled") })
+        store.persistedEnabled = true
+        assertFailsWith<IllegalStateException> {
+            state.recordCampusCardCheck(id, 10.0, null) { error("storage unavailable") }
+        }
+        assertFalse(state.hasSeen(kind, id))
+        val message = ReminderMessage(ReminderMessage.CAMPUS_CARD, "测试", "余额", AppRoute.CampusCard)
+        assertEquals(message, state.recordCampusCardCheck(id, 10.0, null) {
+            assertTrue(store.active)
+            message
+        })
+        assertNull(ReminderState(store).recordCampusCardCheck(id, 10.0, null) { error("duplicate") })
     }
 
     @Test

@@ -24,6 +24,11 @@ import com.xjtu.toolbox.lms.agentTimeText
 import com.xjtu.toolbox.lms.dueRaw
 import com.xjtu.toolbox.lms.lmsAgentTime
 import com.xjtu.toolbox.lms.lmsInstant
+import com.xjtu.toolbox.zyxf.breadcrumb
+import com.xjtu.toolbox.zyxf.download
+import com.xjtu.toolbox.zyxf.listFolder
+import com.xjtu.toolbox.zyxf.readBytes
+import com.xjtu.toolbox.zyxf.search
 
 import com.xjtu.toolbox.fitness.orderedFitnessYears
 import com.xjtu.toolbox.fitness.pickFitnessYear
@@ -567,16 +572,7 @@ class AgentToolRegistry(
         val saved = runCatching {
             env.customCourses.getByTerm(com.xjtu.toolbox.account.AccountContext.activeAccountId ?: "", termCode)
         }.getOrDefault(emptyList())
-        val events = all.withoutSaved(saved, startDate.toKx())
-        val lines = (0 until days).flatMap { offset ->
-            val day = from.plusDays(offset.toLong())
-            com.xjtu.toolbox.schedule.calendarSlicesOn(day.toKx(), events).map { slice ->
-                val time = if (slice.allDay) "全天" else com.xjtu.toolbox.util.minuteOfDayText(slice.startMinute) +
-                    if (slice.endMinute > slice.startMinute) "–" + com.xjtu.toolbox.util.minuteOfDayText(slice.endMinute) else ""
-                listOfNotNull(slice.event.title, "$day $time", slice.event.location.ifBlank { null }).joinToString("｜")
-            }
-        }
-        return if (lines.isEmpty()) "" else "系统日历：\n" + lines.joinToString("\n")
+        return com.xjtu.toolbox.agent.systemCalendarNote(from.toKx(), days, startDate.toKx(), all, saved)
     }
 
     private suspend fun getAttendance(limit: Int): String {
@@ -1369,22 +1365,12 @@ class AgentToolRegistry(
     private suspend fun lmsSource(): com.xjtu.toolbox.lms.LmsSource? =
         demo?.lms ?: ensureSite(LoginType.LMS)?.let { com.xjtu.toolbox.lms.AppLmsSource(it) }
 
-    /** 模型指名的思源课程与活动：id 优先，名称模糊。 */
-    private class LmsRef(val course: String?, val courseId: Int?, val activity: String?, val activityId: Int?)
-
-    private fun JsonObject.lmsRef() = LmsRef(argStr("course"), argInt("course_id"), argStr("activity"), argInt("activity_id"))
-
     /** 课程列表拿到手顺便落盘，日程里配思源课时读的就是这份。 */
     private suspend fun lmsCourses(source: com.xjtu.toolbox.lms.LmsSource): List<com.xjtu.toolbox.lms.LmsCourseSummary> =
         source.myCourses().also { courses ->
             // 请求失败也会得到空表（见 LmsApi.getMyCourses），空表不覆盖缓存
             if (demo == null && courses.isNotEmpty()) runCatching { com.xjtu.toolbox.lms.StoreLmsCache(dataCache).writeCourses(courses) }
         }
-
-    private sealed interface LmsCourseHit {
-        class Ok(val course: com.xjtu.toolbox.lms.LmsCourseSummary, val note: String?) : LmsCourseHit
-        class Error(val reply: String) : LmsCourseHit
-    }
 
     private suspend fun findLmsCourse(source: com.xjtu.toolbox.lms.LmsSource, ref: LmsRef): LmsCourseHit {
         if (ref.course.isNullOrBlank() && (ref.courseId ?: 0) <= 0) return LmsCourseHit.Error(ToolReply.missing("course"))
@@ -1398,11 +1384,6 @@ class AgentToolRegistry(
             com.xjtu.toolbox.lms.LmsCourseMatch.NotFound ->
                 LmsCourseHit.Error(ToolReply.notFound("course", ref.courseId?.takeIf { it > 0 }?.toString() ?: ref.course.orEmpty()))
         }
-    }
-
-    private sealed interface LmsActivityHit {
-        class Ok(val activity: com.xjtu.toolbox.lms.LmsActivity) : LmsActivityHit
-        class Error(val reply: String) : LmsActivityHit
     }
 
     /** 活动：id 优先（测试的 id 为负，与页面一致）；名称完全相同优先，其次互相包含，仍不止一个时返回候选。 */

@@ -1,0 +1,79 @@
+package com.xjtu.toolbox.agent
+
+import com.xjtu.toolbox.auth.*
+import com.xjtu.toolbox.demo.DemoLmsSource
+import com.xjtu.toolbox.lms.*
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.*
+import kotlin.test.*
+import kotlin.time.Clock
+
+class LmsAgentQueriesTest {
+    private val activity = LmsActivity(id = 12, courseId = 3, title = "课堂练习", type = LmsActivityType.HOMEWORK,
+        description = "<b>说明内容</b> https://example.invalid/?signature=SECRET",
+        submissionList = LmsSubmissionListResponse(listOf(LmsSubmissionItem(
+            content = "//example.invalid/document?token=SECRET",
+            instructorComment = """<a href="https://example.invalid/?signature=SECRET">反馈</a>"""))),
+        uploads = listOf(LmsUpload(id = 4, name = "作业.pdf",
+            downloadUrl = "https://example.invalid/?signature=SECRET", previewUrl = "private-preview")))
+    private var owner = true
+    private var reads = 0
+    private var changeAccount = false
+    private val source = object : LmsSource by DemoLmsSource(Clock.System) {
+        override suspend fun myCourses(): List<LmsCourseSummary> {
+            reads++
+            if (changeAccount) owner = false
+            return listOf(LmsCourseSummary(id = 3, name = "测试课堂"))
+        }
+        override suspend fun courseOutline(courseId: Int): LmsCourseOutline {
+            reads++
+            return LmsCourseOutline(listOf(activity), homeworkSubmitted = mapOf(12 to false))
+        }
+        override suspend fun activityDetail(activityId: Int, brief: LmsActivity?): LmsActivity {
+            reads++
+            return activity
+        }
+        override suspend fun todos() = emptyList<LmsTodo>()
+        override suspend fun uploadBytes(upload: LmsUpload): ByteArray? = fail("unexpected download")
+        override suspend fun markNotificationsRead(): Boolean = fail("unexpected receipt")
+        override suspend fun submitLocally(activityId: Int): LmsActivity = fail("unexpected submission")
+    }
+    private val query = LmsAgentQueries(source, null, { emptyList() })
+    private val args = buildJsonObject { put("course_id", 3); put("activity_id", 12) }
+
+    @Test fun courseListAndActivitiesUseTheSameReader() = runTest {
+        assertContains(query.query("get_lms", buildJsonObject {}).text, "测试课堂")
+        val result = query.query("get_lms", args)
+        assertContains(result.text, "课堂练习")
+        assertContains(result.text, "未交")
+        assertContains(query.query("get_lms", buildJsonObject { put("scope", "assignments") }).text, "思源待交")
+    }
+
+    @Test fun detailsContainMetadataButNoSignedAddress() = runTest {
+        val result = query.query("get_lms_activity", args)
+        assertContains(result.text, "说明内容")
+        assertContains(result.text, "反馈")
+        assertContains(result.text, "作业.pdf")
+        assertIs<LmsFileWidget>(result.widget)
+        for (s in listOf(result.text, result.widget.toString())) {
+            assertFalse("SECRET" in s)
+            assertFalse("private-preview" in s)
+        }
+        assertEquals(3, reads)
+    }
+
+    @Test fun metadataDoesNotOpenFiles() = runTest {
+        assertFailsWith<IllegalArgumentException> {
+            query.query("get_lms_activity", buildJsonObject { put("file", "4") })
+        }
+        assertEquals(0, reads)
+    }
+
+    @Test fun accountChangeStopsBeforeCourseOutline() = runTest {
+        changeAccount = true
+        assertFailsWith<StaleSessionOperation> {
+            withSessionGuard({ owner }) { query.query("get_lms_activity", args) }
+        }
+        assertEquals(1, reads)
+    }
+}

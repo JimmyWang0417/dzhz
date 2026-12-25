@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.desktop
 
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.zyxf.download
 import com.xjtu.toolbox.agent.AgentCapability
 import com.xjtu.toolbox.agent.AgentConfig
 import com.xjtu.toolbox.agent.AgentConfigStore

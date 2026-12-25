@@ -1,18 +1,20 @@
 package com.xjtu.toolbox.lms
 
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.platform.synchronizedBlock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -67,103 +69,181 @@ object LmsBatchDownload {
             val cancelled: Boolean,
             /** 详情没拉到的活动数：它们的附件根本没进清单，断网时别报成「没有可下载的文件」（#1008）。 */
             val detailFailed: Int = 0,
+            val unrecorded: Int = 0,
+            val videosFailed: Int = 0,
         ) : State
     }
 
-    private val _state = MutableStateFlow<State>(State.Idle)
-    val state: StateFlow<State> = _state.asStateFlow()
-
     // wasm 没有 `Dispatchers.IO`：编排在 Default 上跑，阻塞 IO 由端口实现各自包。
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var job: Job? = null
-
-    val isRunning: Boolean get() = job?.isActive == true
-
-    fun cancel() { job?.cancel() }
-
-    fun dismiss() { if (!isRunning) _state.value = State.Idle }
+    private val queue = Queue(CoroutineScope(SupervisorJob() + Dispatchers.Default))
+    val state: StateFlow<State> get() = queue.state
+    val isRunning: Boolean get() = queue.isRunning
+    fun cancel() = queue.cancel()
+    fun dismiss() = queue.dismiss()
 
     fun start(
         source: LmsSource,
         courseName: String,
         activities: List<LmsActivity>,
         options: Options,
-    ) {
-        if (isRunning || activities.isEmpty()) return
-        job = scope.launch {
-            val course = sanitize(courseName)
-            var cancelled = false
-            var ok = 0
-            var failed = 0
-            var forbidden = 0
-            var videos = 0
-            var detailFailed = 0
-            try {
-                // ① 收集
-                val files = mutableListOf<LmsDownloadJob>()
-                val videoJobs = mutableListOf<Pair<LmsActivity, List<LmsReplayVideo>>>()
-                activities.forEachIndexed { i, brief ->
-                    if (!isActive) return@forEachIndexed
-                    _state.value = State.Collecting(courseName, i, activities.size, brief.title)
-                    val detail = try {
-                        source.activityDetail(brief.id, brief)
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w(TAG, "detail ${brief.id} failed", e)
-                        detailFailed++
-                        return@forEachIndexed
-                    }
-                    val folder = if (options.perActivityFolder) "$course/${sanitize(detail.title)}" else course
-                    collect(detail, folder, options, files)
-                    if (options.replays && detail.type == LmsActivityType.LESSON && source.supportsVideoQueue) {
-                        val downloadable = detail.replayVideos.filter { it.fileDownloadUrl != null }
-                        if (downloadable.isNotEmpty()) videoJobs += detail to downloadable
-                    }
-                }
+    ) = queue.start(source, courseName, activities, options)
 
-                // 同一个文件夹里重名的加序号，免得后一个把前一个顶掉（系统会自动改名成 xx (1)，但登记的记录会乱）
-                val unique = dedupe(files)
+    internal class Queue(private val scope: CoroutineScope) {
+        private val progress = MutableStateFlow<State>(State.Idle)
+        val state: StateFlow<State> = progress.asStateFlow()
+        private val serial = Mutex()
+        private var job: Job? = null
+        val isRunning: Boolean get() = synchronizedBlock(this) { job?.isCancelled == false }
 
-                // ② 下载附件
-                var done = 0
-                val total = unique.size
-                _state.value = State.Downloading(courseName, 0, total, 0, "")
-                val gate = Semaphore(CONCURRENCY)
-                val lock = Mutex()
-                coroutineScope {
-                    unique.map { f ->
-                        async {
-                            gate.withPermit {
-                                if (!isActive) return@withPermit
-                                _state.update { s -> if (s is State.Downloading) s.copy(current = f.name) else s }
-                                val r = source.saveDownload(f)
-                                lock.withLock {
-                                    done++
-                                    when (r) {
-                                        LmsDownloadResult.Ok -> ok++
-                                        LmsDownloadResult.Forbidden -> { forbidden++; failed++ }
-                                        LmsDownloadResult.Failed -> failed++
-                                    }
-                                    _state.value = State.Downloading(courseName, done, total, failed, f.name)
-                                }
+        fun cancel() {
+            synchronizedBlock(this) { job }?.cancel()
+        }
+
+        fun dismiss() = synchronizedBlock(this) {
+            if (job == null) progress.value = State.Idle
+        }
+
+        fun start(source: LmsSource, courseName: String, activities: List<LmsActivity>, options: Options) {
+            if (activities.isEmpty()) return
+            val next = synchronizedBlock(this) {
+                if (job?.isCancelled == false) return@synchronizedBlock null
+                var result = State.Finished(courseName, 0, 0, 0, 0, cancelled = true)
+                // 旧任务收到取消后仍可能在收尾。后继等它释放选择器，进度只认最新任务。
+                val task = scope.launch(start = CoroutineStart.LAZY) {
+                    val owner = coroutineContext[Job]
+                    serial.withLock {
+                        runBatch(source, courseName, activities, options) { step ->
+                            synchronizedBlock(this@Queue) {
+                                if (step is State.Finished) result = step
+                                else if (owner === job) progress.value = step
                             }
                         }
-                    }.awaitAll()
+                    }
                 }
-
-                // ③ 回放交给本端的下载队列
-                videoJobs.forEach { (act, list) ->
-                    runCatching {
-                        source.queueReplayVideos(courseName, act.title, act.id, list)
-                    }.onSuccess { videos += it }
-                        .onFailure { Log.w(TAG, "enqueue replay ${act.id} failed", it) }
+                job = task
+                progress.value = State.Collecting(courseName, 0, activities.size, activities.first().title)
+                task.invokeOnCompletion {
+                    synchronizedBlock(this) {
+                        if (job === task) {
+                            job = null
+                            progress.value = result
+                        }
+                    }
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                cancelled = true
-            } finally {
-                _state.value = State.Finished(courseName, ok, failed, forbidden, videos, cancelled, detailFailed)
+                task
             }
+            next?.start()
+        }
+    }
+
+    private suspend fun runBatch(
+        source: LmsSource,
+        courseName: String,
+        activities: List<LmsActivity>,
+        options: Options,
+        publish: (State) -> Unit,
+    ) {
+        val course = sanitize(courseName)
+        var cancelled = false
+        var ok = 0
+        var failed = 0
+        var forbidden = 0
+        var videos = 0
+        var detailFailed = 0
+        var videosFailed = 0
+        var unrecorded = 0
+        try {
+            // ① 收集
+            val files = mutableListOf<LmsDownloadJob>()
+            val videoJobs = mutableListOf<Pair<LmsActivity, List<LmsReplayVideo>>>()
+            activities.forEachIndexed { i, brief ->
+                kotlin.coroutines.coroutineContext.ensureActive()
+                publish(State.Collecting(courseName, i, activities.size, brief.title))
+                val detail = try {
+                    source.activityDetail(brief.id, brief)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "detail ${brief.id} failed", e)
+                    detailFailed++
+                    return@forEachIndexed
+                }
+                val folder = when {
+                    source.chooseDownloadLocation -> ""
+                    options.perActivityFolder -> "$course/${sanitize(detail.title)}"
+                    else -> course
+                }
+                collect(detail, folder, options, files)
+                if (options.replays && source.supportsVideoQueue) {
+                    val recordings = when (detail.type) {
+                        LmsActivityType.LESSON -> detail.replayVideos
+                        LmsActivityType.LECTURE_LIVE -> detail.liveReplayVideos
+                        else -> emptyList()
+                    }
+                    val keys = mutableSetOf<String>()
+                    val downloadable = recordings.filter { source.replayQueueKey(detail.id, it)?.let(keys::add) == true }
+                    if (downloadable.isNotEmpty()) videoJobs += detail to downloadable
+                }
+            }
+
+            // 同一个文件夹里重名的加序号，免得后一个把前一个顶掉（系统会自动改名成 xx (1)，但登记的记录会乱）
+            val unique = dedupe(files)
+
+            // ② 下载附件
+            var done = 0
+            val total = unique.size
+            publish(State.Downloading(courseName, 0, total, 0, ""))
+            val lock = Mutex()
+            suspend fun save(f: LmsDownloadJob) {
+                kotlin.coroutines.coroutineContext.ensureActive()
+                lock.withLock { publish(State.Downloading(courseName, done, total, failed, f.name)) }
+                val r = try {
+                    source.saveDownload(f)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    LmsDownloadResult.Failed
+                }
+                lock.withLock {
+                    done++
+                    when (r) {
+                        LmsDownloadResult.Ok -> ok++
+                        LmsDownloadResult.SavedWithoutRecord -> { ok++; unrecorded++ }
+                        LmsDownloadResult.Forbidden -> { forbidden++; failed++ }
+                        LmsDownloadResult.Failed -> failed++
+                    }
+                    publish(State.Downloading(courseName, done, total, failed, f.name))
+                }
+            }
+            if (source.chooseDownloadLocation) {
+                for (f in unique) save(f)
+            } else {
+                val gate = Semaphore(CONCURRENCY)
+                coroutineScope {
+                    unique.map { f -> async { gate.withPermit { save(f) } } }.awaitAll()
+                }
+            }
+
+            // ③ 回放交给本端的下载队列
+            videoJobs.forEach { (act, list) ->
+                kotlin.coroutines.coroutineContext.ensureActive()
+                try {
+                    val queued = source.queueReplayVideos(courseName, act.title, act.id, list).coerceIn(0, list.size)
+                    videos += queued
+                    videosFailed += list.size - queued
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    videosFailed += list.size
+                    Log.w(TAG, "enqueue replay ${act.id} failed", e)
+                }
+            }
+            kotlin.coroutines.coroutineContext.ensureActive()
+        } catch (e: CancellationException) {
+            cancelled = true
+            throw e
+        } finally {
+            publish(State.Finished(courseName, ok, failed, forbidden, videos, cancelled, detailFailed, unrecorded, videosFailed))
         }
     }
 

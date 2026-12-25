@@ -2,6 +2,7 @@ package com.xjtu.toolbox.inbox
 
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
+import com.xjtu.toolbox.platform.withFreshSnapshot
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -439,13 +440,21 @@ object InboxStore {
     fun load(account: String? = AccountContext.activeAccountId): InboxData =
         synchronizedBlock(lock) { loadLocked(account) }
 
+    /** A launcher process can outlive the window that last edited the inbox. */
+    fun readForWidget(account: String?): InboxData = synchronizedBlock(lock) {
+        val store = prefs(account)
+        store.withFreshSnapshot { decode(store.getString("data")) }
+    }
+
+    private fun decode(raw: String?) = raw
+        ?.let { runCatching { AppJson.decodeFromString<InboxData>(it) }.getOrNull() }
+        ?.let { InboxRules.migrate(it, Clock.System.now().toEpochMilliseconds()) }
+        ?: InboxData()
+
     private fun loadLocked(account: String?): InboxData {
         val key = AccountContext.suffixFor(account)
         cached?.let { (k, d) -> if (k == key) return d }
-        val data = prefs(account).getString("data")
-            ?.let { runCatching { AppJson.decodeFromString<InboxData>(it) }.getOrNull() }
-            ?.let { InboxRules.migrate(it, Clock.System.now().toEpochMilliseconds()) }
-            ?: InboxData()
+        val data = decode(prefs(account).getString("data"))
         cached = key to data
         return data
     }
@@ -484,8 +493,12 @@ object InboxStore {
     fun post(item: InboxItem, account: String? = AccountContext.activeAccountId) = post(listOf(item), account)
 
     /** 后台提醒等到收纳真正写入后才推进自己的待投递记录。 */
-    fun postDurably(item: InboxItem, account: String?) =
-        update(account, durable = true) { InboxRules.merge(it, listOf(item), Clock.System.now().toEpochMilliseconds()) }
+    fun postDurably(item: InboxItem, account: String?) = postDurably(listOf(item), account)
+
+    fun postDurably(items: List<InboxItem>, account: String?) {
+        if (items.isEmpty()) return
+        update(account, durable = true) { InboxRules.merge(it, items, Clock.System.now().toEpochMilliseconds()) }
+    }
 
     /** 整类替换：[items] 里没有的该类旧消息删掉，其余照常合并。给公告这种「当前有效的全集」用。 */
     fun replace(category: String, items: List<InboxItem>, account: String? = AccountContext.activeAccountId) {
@@ -498,6 +511,9 @@ object InboxStore {
 
     fun setTodos(category: String, items: List<InboxItem>, account: String? = AccountContext.activeAccountId) =
         update(account) { InboxRules.replaceTodos(it, category, items, Clock.System.now().toEpochMilliseconds()) }
+
+    fun setTodosDurably(category: String, items: List<InboxItem>, account: String?) =
+        update(account, durable = true) { InboxRules.replaceTodos(it, category, items, Clock.System.now().toEpochMilliseconds()) }
 
     fun markRead(ids: Collection<String>) {
         if (ids.isEmpty()) return
@@ -539,9 +555,13 @@ object InboxStore {
     fun markBubbled(id: String) = update(AccountContext.activeAccountId) { it.copy(bubbled = it.bubbled + id) }
 
     /** 在收纳以外看过了（点了小岱气泡等）：对应消息标已读、待办标已看。见 [InboxRules.acknowledge]。 */
-    fun acknowledge(ids: Collection<String> = emptyList(), category: String? = null) {
+    fun acknowledge(
+        ids: Collection<String> = emptyList(),
+        category: String? = null,
+        account: String? = AccountContext.activeAccountId,
+    ) {
         if (ids.isEmpty() && category == null) return
-        update(AccountContext.activeAccountId) { InboxRules.acknowledge(it, ids, category, Clock.System.now().toEpochMilliseconds()) }
+        update(account) { InboxRules.acknowledge(it, ids, category, Clock.System.now().toEpochMilliseconds()) }
     }
 
     fun setEnabled(category: String, enabled: Boolean) =

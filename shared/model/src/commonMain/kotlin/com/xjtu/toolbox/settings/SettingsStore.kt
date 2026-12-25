@@ -25,6 +25,9 @@ object HomeSettingsOverlay {
 
 /** 设置页那些偏好的读写。 */
 class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTINGS_FILE)) {
+    var hasReadEmptyRoomCdnTip: Boolean
+        get() = store.getBoolean(KEY_EMPTY_ROOM_CDN_TIP, false)
+        set(value) = store.putBoolean(KEY_EMPTY_ROOM_CDN_TIP, value)
 
     /** 界面风格：[NAV_STYLE_FLOATING] 玻璃（默认），[NAV_STYLE_CLASSIC] 经典。 */
     var navBarStyle: String
@@ -255,8 +258,14 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
 
     /** 桌面 / 网页是否同意过当前版本的用户协议（版本号与 `:app` 的 `CredentialStore.CURRENT_EULA_VERSION` 同步）。 */
     var eulaAccepted: Boolean
-        get() = store.getInt(KEY_EULA_VERSION, 0) >= EULA_VERSION
+        get() = acceptedEulaVersion >= EULA_VERSION
         set(value) = store.putInt(KEY_EULA_VERSION, if (value) EULA_VERSION else 0)
+
+    internal val hasAcceptedAnyEula: Boolean
+        get() = acceptedEulaVersion > 0
+
+    private val acceptedEulaVersion: Int
+        get() = store.getInt(KEY_EULA_VERSION, 0)
 
     /** 当前学期课表从哪个系统拉，取值见 `ScheduleSource.key`。 */
     var scheduleSource: String
@@ -279,6 +288,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         }
         /** 非敏感的应用设置（外观、协议、更新……），普通 SharedPreferences。 */
         const val APP_SETTINGS_FILE = "app_settings"
+        private const val KEY_EMPTY_ROOM_CDN_TIP = "empty_room_cdn_tip"
         const val HOME_LAYOUT_CLASSIC = "classic"
         const val HOME_LAYOUT_CARDS = "cards"
 
@@ -341,6 +351,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         const val TAB_PIDAI = "PIDAI"
         const val TAB_TOOLS = "TOOLS"
         const val TAB_PROFILE = "PROFILE"
+        const val MAX_PINNED_QUICK_ROUTES = 8
 
         /** 规范化落点：与任何一端的 tab id 都无关，各端自己映射（见 [defaultTab]）。 */
         const val TAB_KEY_HOME = "home"

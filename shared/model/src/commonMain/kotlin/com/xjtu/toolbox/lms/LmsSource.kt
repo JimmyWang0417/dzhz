@@ -107,6 +107,9 @@ interface LmsSource {
 
     /** 本端能不能把附件落下来（[uploadBytes] 的图片预览与 [saveDownload] 的下载那一整档）。 */
     val supportsDownload: Boolean get() = true
+
+    /** 附件由用户逐份另存时，不能拼接预设目录或并发弹出多个选择器。 */
+    val chooseDownloadLocation: Boolean get() = false
     val supportsImagePreview: Boolean get() = supportsDownload
 
     /** 本端能不能拿到作业的提交记录（详情里的 `submissionList`）。 */
@@ -126,6 +129,13 @@ interface LmsSource {
      */
     suspend fun replayDownloadStates(activityId: Int): Map<String, String> = emptyMap()
 
+    /** Key used by this queue for the same replay across signed URL changes. */
+    fun replayQueueKey(activityId: Int, video: LmsReplayVideo): String? =
+        video.fileDownloadUrl?.let(::replayDownloadKey)
+
+    /** Local queues can publish changes without polling the task store. */
+    val replayQueueChanges: kotlinx.coroutines.flow.Flow<Unit>? get() = null
+
     /** 「下载到哪儿」的展示用前缀（批下对话框与结果卡上那句话要它），各端给各自的真实位置。 */
     fun publicPathLabel(): String
 }
@@ -141,7 +151,11 @@ data class LmsDownloadJob(
     val folder: String,
     val upload: LmsUpload? = null,
     val url: String? = null,
-)
+) {
+    /** 批量下载可能改名或加序号，附件卡仍以学堂里的原名和大小查找。 */
+    fun originalUploadName(savedAs: String): String? =
+        (upload?.name ?: name).takeIf { it != savedAs && it.isNotBlank() && it.none(Char::isISOControl) }
+}
 
 /** 课程列表 / 活动列表的落盘缓存缝。 */
 interface LmsCacheStore {

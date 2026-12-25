@@ -51,6 +51,7 @@ data class ChatMessage(
     val toolError: String? = null,
     /** 随这条用户消息悄悄发给模型的上下文来自哪（如「学业进度」）；非空时气泡上方标出来。 */
     val contextLabel: String? = null,
+    val localOnly: Boolean = false,
 )
 
 /**

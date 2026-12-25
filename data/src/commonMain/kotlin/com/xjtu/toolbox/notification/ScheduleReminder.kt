@@ -1,0 +1,179 @@
+package com.xjtu.toolbox.notification
+
+import com.xjtu.toolbox.error.AccountSwitchedFailure
+import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.inbox.OwnInbox
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.platform.withFreshSnapshot
+import com.xjtu.toolbox.schedule.ExamCountdown
+import com.xjtu.toolbox.schedule.ExamItem
+import com.xjtu.toolbox.schedule.JwxtScheduleSource
+import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import com.xjtu.toolbox.schedule.ScheduleDiff
+import com.xjtu.toolbox.schedule.ServedSchedule
+import com.xjtu.toolbox.schedule.scheduleDiffStore
+import com.xjtu.toolbox.util.CampusTimeZone
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.withLock
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+/** null 表示该项取数失败，不能当成停课或撤销考试。 */
+data class ScheduleReminderReading(
+    val term: String,
+    val schedule: ServedSchedule?,
+    val exams: List<ExamItem>?,
+)
+
+class ScheduleReminder(
+    private val state: ReminderState = ReminderState(),
+    private val clock: () -> Instant = { Clock.System.now() },
+) {
+    companion object {
+        private const val TAG = "ScheduleReminder"
+
+        private suspend fun <T> optional(label: String, fetch: suspend () -> T): T? = try {
+            fetch().also { currentCoroutineContext().ensureActive() }
+        } catch (e: Exception) {
+            if (e is CancellationException || e is AccountSwitchedFailure) throw e
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "$label 拉取失败")
+            null
+        }
+
+        /** 后台会话只读完两张表，释放会话后由宿主重新核对归属，再发布。 */
+        suspend fun read(
+            source: JwxtScheduleSource,
+            schedule: suspend (String) -> ServedSchedule,
+        ): ScheduleReminderReading {
+            val term = source.currentTerm()
+            require(term.isNotBlank())
+            val courses = optionalReminderRead("课表") { schedule(term) }
+            val exams = optionalReminderRead("考试表") { source.examSchedule(term) }
+            return ScheduleReminderReading(term, courses, exams)
+        }
+    }
+
+    /** 异步通知宿主拿到待发送列表，按系统回执调用 [delivered] 或 [undelivered]。 */
+    suspend fun check(
+        reading: ScheduleReminderReading,
+        owner: String,
+        cache: ScheduleCacheStore,
+        current: () -> Boolean,
+        holidays: () -> Map<LocalDate, String> = { emptyMap() },
+        scheduleChanged: () -> Unit = {},
+        examsChanged: () -> Unit = {},
+    ): List<ReminderMessage> {
+        if (owner.isBlank() || reading.term.isBlank() || !current() || !state.isEnabled(ReminderKind.SCHEDULE)) {
+            return emptyList()
+        }
+        val messages = mutableListOf<ReminderMessage>()
+        runChecks(
+            reading.term, owner, { cache }, current, holidays,
+            schedule = { reading.schedule }, exams = { reading.exams },
+            publish = { if (current()) it() }, send = { messages += it },
+            scheduleChanged = scheduleChanged, examsChanged = examsChanged,
+            retryScheduleFailure = false,
+        )
+        return if (current()) messages else emptyList()
+    }
+
+    fun delivered(message: ReminderMessage) {
+        if (message.tag == ReminderMessage.EXAM && message.key != message.tag) {
+            state.markExamDelivered(message.key)
+        }
+    }
+
+    fun undelivered(message: ReminderMessage, owner: String?) {
+        if (message.tag != ReminderMessage.SCHEDULE) return
+        val prefs = scheduleDiffStore(owner)
+        prefs.withFreshSnapshot { ScheduleDiff.setPending(prefs, message.text) }
+    }
+
+    /** 同步投递端按原顺序边取边发。课表异常留到考试检查结束后再交给原调度器。 */
+    internal suspend fun runChecks(
+        term: String,
+        account: String?,
+        cache: () -> ScheduleCacheStore,
+        current: () -> Boolean,
+        holidays: () -> Map<LocalDate, String>,
+        schedule: suspend () -> ServedSchedule?,
+        exams: suspend () -> List<ExamItem>?,
+        publish: (() -> Unit) -> Unit,
+        send: (ReminderMessage) -> Unit,
+        scheduleChanged: () -> Unit,
+        examsChanged: () -> Unit,
+        retryScheduleFailure: Boolean,
+    ) {
+        currentCoroutineContext().ensureActive()
+        if (!current()) return
+        val scheduleError = try {
+            val served = schedule()
+            currentCoroutineContext().ensureActive()
+            if (served != null && served.courses.isNotEmpty() && current()) {
+                val store = cache()
+                ScheduleCache.courseWriteMutex.withLock {
+                    if (current() && term == ScheduleCache.readCurrentTerm(store) &&
+                        ScheduleCache.readRawCourses(store, term, Long.MAX_VALUE) != served.courses) {
+                        ScheduleCache.storeFreshCourses(store, term, served.courses, holidays())
+                    }
+                }
+                publish {
+                    if (!current()) return@publish
+                    val prefs = scheduleDiffStore(account)
+                    val summary = prefs.withFreshSnapshot {
+                        ScheduleDiff.summarize(ScheduleDiff.diffAndStore(prefs, term, served.courses, served.sourceKey))
+                    } ?: return@publish
+                    InboxStore.post(OwnInbox.scheduleChange(summary), account)
+                    send(ReminderMessage(ReminderMessage.SCHEDULE, "课表有变动", summary, AppRoute.Schedule))
+                    scheduleChanged()
+                }
+            }
+            null
+        } catch (e: Exception) {
+            if (e is CancellationException || e is AccountSwitchedFailure) throw e
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "课表检查失败，考试照常查")
+            e
+        }
+        if (!current()) return
+        ExamChangeTracker().check(
+            account = account,
+            term = term,
+            isCurrent = current,
+            publishIfCurrent = publish,
+            now = { clock().toLocalDateTime(CampusTimeZone) },
+            fetch = { optional("考试表", exams) },
+            post = { InboxStore.postDurably(OwnInbox.examChange(it.id, it.lines.joinToString("\n"), clock()), account) },
+            deliver = {
+                send(ReminderMessage(
+                    ReminderMessage.EXAM_CHANGE, "考试安排有变", it.lines.first(), AppRoute.Schedule, lines = it.lines,
+                ))
+            },
+            onExams = { items ->
+                val store = cache()
+                val cached = ScheduleCache.readExams(store, term)
+                if (cached != items && (items.isNotEmpty() || cached == null)) {
+                    ScheduleCache.writeExams(store, term, items)
+                    examsChanged()
+                }
+                val now = clock().toLocalDateTime(CampusTimeZone)
+                val seen = state.seenExams(account)
+                val due = ReminderRules.dueExams(items, now) { it in seen }
+                if (due.isNotEmpty()) {
+                    val receipt = state.pendingExamKey(account, due.map { ReminderRules.examId(it.exam) })
+                    // 新到期的才发，但正文写全这几天没考的：同一个通知位，只写新的会把之前提醒过、还没考的那场顶掉
+                    val message = if (receipt != null) ReminderRules.examMessage(ReminderRules.dueExams(items, now) { false }) else null
+                    if (message != null && receipt != null) send(message.copy(key = receipt))
+                }
+            },
+        )
+        if (retryScheduleFailure && scheduleError != null) throw scheduleError
+    }
+}

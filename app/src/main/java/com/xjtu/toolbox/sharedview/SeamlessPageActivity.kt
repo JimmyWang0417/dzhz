@@ -227,7 +227,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
         com.xjtu.toolbox.ui.components.LocalReducedEffects provides reducedEffects,
     ) {
         // 全应用唯一的 MFA 弹窗 / 排行榜弹窗，在独立窗口里也要有（页面里补登录会用到）。
-        MfaDialogHost(loginState.sessionManager)
+        MfaDialogHost(loginState.sessionManager?.mfaCoordinator)
         LeaderboardHost()
 
         val deps = remember(router, loginState, credentialStore) {
