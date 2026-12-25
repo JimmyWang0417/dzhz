@@ -113,3 +113,68 @@ ZIP 只读取单磁盘 ZIP32 中未加密的存储和 Deflate 条目。读取使
 1. **Phase 1（最小闭环）**：定义 `plugin-api-v3` 纯数据接口 + 鸿蒙 `libjsvm.so` 沙箱执行器 + `cap.storage` / `cap.reminder` + `UiCountdownNode`，先跑通 **插件模板** 与 **番茄钟** 两款真实插件。
 2. **Phase 2（高频工具与小岱工具）**：补齐 `cap.http`、`cap.file_export`、`cap.secure_storage`、`cap.calendar_draft`、`cap.agent_tool`，接入 **彭康资料库**、**计算器**、**小组约时间** 与 **教材助手**（先声明式批注，后笔记页）。
 3. **Phase 3（强网络与系统增强）**：补齐 `cap.http_wifi_bind` + `cap.wifi_info`（或先以 KMP 内置模块在真机验收 `OH_NetConn_BindSocket` 与 `reportNetConnected`），整合 **校园网登录**（含桌面卡片与 `xjtu://` DeepLink）。
+
+### 三、基于现有底座的最小改动清单（不推倒重来，不新建仓库）
+
+核对当前分支已有代码：`shared/model`（`PluginModels.kt`）、`shared/network`（`MarketIndex.kt`）、`shared/data`（`PluginInspection.kt` / `PluginArchiveStore.kt` / `PluginCrypto`）和 `core`（`MobilePluginHost.kt` / `PluginHostBindings.kt` / `MobilePluginsPage.kt`）均已在 `commonMain` 就位；`plugin/api/PluginUi.kt` 除 `@JvmOverloads` 外已无平台依赖，`PluginContext` 13 个成员中已有 11 个是纯基本类型 / JSON。因此落地只需动 **5 处增量改动**：
+
+1. **`PluginUi` 与 `PluginUiRenderer` 下沉公共层**：将 `PluginUi.kt` 25 种节点移入 KMP 公共层（新增 `UiCountdownNode`），Android 保留原 `plugin/api/` v2 签名与二进制兼容；将 `app/.../PluginUiRenderer.kt` 迁至 `core/commonMain`，三端共用同一份 Compose/MIUIX 渲染器。
+2. **清单与市场增量字段（保持 `schema = 1`）**：`PluginPackageManifest` 增加可选 `js: PluginJsPart?` 并放行 `type == "js"`；`MarketEntry` 增加可选 `artifacts: List<MarketArtifact>`，顶层继续指向旧 Android DEX。
+3. **跨端 `PluginContext` 最小替换**：沿用现有 `schoolTool`、`currentUserProfile`、`siteRequest`、`openPackageFile`、`notify`、`toast`、`log`、`scheduleTimer`、`cancelTimer` 同名同 JSON 契约；仅把 `dataDir()` 替换为接入 `PluginHostBindings.Session` 的 `readState/writeState`，移除 `applicationContext` 并按需补充跨端 Capability RPC。
+4. **仅新增 1 个薄 JS 执行器（`expect/actual`）**：`core` 新增 `PluginJsRuntime` + `PluginJsSession`；鸿蒙新增 `jsvm_bridge.cpp`（`libjsvm.so`）+ `PluginJsRuntime.ohos.kt` 并在 `PluginHost.ohos.kt` 放开 `type == "js"`；iOS 新增 `PluginJsRuntime.ios.kt`（`JavaScriptCore`）。现有验签、注册表与安装页全部复用。
+5. **仓库体系维持现状（暂不新建仓库）**：协议源码继续留在 `xjtu-dzhz/dzhz`，市场索引留在 `xjtu-dzhz/dzhz-server`，双产物构建模板与 `package.py --js` 留在 `xjtu-dzhz/dzhz-plugin-template`，各插件保持独立仓库与独立 TOFU 私钥；仅在跨端插件超过 ~10–15 个、需发版本化 Maven/Gradle 插件时再评估拆出 `dzhz-plugin-sdk`。
+
+---
+
+### 四、跨端能力接口表（Capability & Host Interface Matrix）
+
+所有跨端能力均通过统一异步纯数据 RPC（`__host_invoke(cap, method, argsJson) -> resultJson`）调用，必需能力写入 `requiredCapabilities[]`，可选能力写入 `optionalCapabilities[]`：
+
+| 能力 ID | 授权级别 | Kotlin SDK 调用 | JS 桥 RPC 方法 | Android 实现 | HarmonyOS 实现 | iOS 实现 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `core.ui` | 必选默认 | `render()` / `onAction()` / `invalidate()` / `UiCountdownNode` | 宿主调 `__plugin_render` / `__plugin_action(sessionId, seq, ...)` | Compose / MIUIX | Compose / MIUIX | Compose / MIUIX |
+| `core.meta` | 必选默认 | `nowMs()`、`platform`、`isDarkTheme`、`primaryColor`、`toast()`、`log()`、`openPackageFile()` | `meta.info` / `meta.toast` / `meta.readPkgFile` | 宿主状态 + 包目录 | 宿主状态 + `PluginArchive` | 宿主状态 + 沙箱包目录 |
+| `cap.storage` | 默认隔离 | `storage.read/write/remove/keys`（原子写，限额 1 MB） | `storage.get/set/del/list` | `AtomicFile` 私有目录 | `PluginHostBindings` 原子文件 | `FileManager` 原子写 |
+| `cap.secure_storage` | 需确认 | `secureStorage.get/put/remove`（按插件 ID 隔离） | `secure.get/set/del` | `AndroidKeyStore` AES-GCM | `AssetStore.ohos.kt`（`OH_Asset_*`） | Keychain Services |
+| `cap.http` | 需域名白名单 | `http.request(method, url, headers, body, range?)` | `http.request` | Ktor / OkHttp | Ktor / `libcurl` | Ktor Darwin |
+| `cap.cas_site` | 需站点声明 | `siteRequest(siteId, method, url, headers, body)` | `cas.request` | 现有 `casSites[]` 会话代理 | 共享 CAS 会话（隔离 Cookie） | 共享 CAS 会话 |
+| `cap.http_wifi_bind` | 需确认 / 可降级 | `wifiHttp.request(...)`、`wifiHttp.reportValidated()` | `wifiHttp.request` / `wifiHttp.validate` | `Network.openConnection(NO_PROXY)` + `reportNetworkConnectivity` | `OH_NetConn_GetAllNets` + `libcurl` `OH_NetConn_BindSocket` + `reportNetConnected` | 降级默认路由 / 仅提示 |
+| `cap.wifi_info` | 需确认 / 可降级 | `wifi.currentSsid(): String?` | `wifi.ssid` | `WifiManager` | `GET_WIFI_INFO` + `wifiManager.getLinkedInfo()` | `NEHotspotNetwork` |
+| `cap.reminder` | 可选降级 | `reminder.sync(next, completed, dismiss)` | `reminder.sync` | `AlarmManager` + 通知渠道 | `PluginNotice.ets`（`reminderAgentManager`） | `UNUserNotificationCenter` |
+| `cap.focus_quiet` | 可选降级 | `quiet.setFocusUntilMs(untilMs)` | `quiet.setUntil` | `AutoDndScheduler` / 应用内静默 | `PluginQuietRequests`（应用内静默） | 应用内静默 |
+| `cap.file_export` | 用户确认 | `files.export(name, mime, bytesOrCacheId)` | `files.export` | `MediaStore` / SAF | `StagedExport.ohos.kt` | `UIDocumentPicker` |
+| `cap.clipboard` | 用户确认 | `clipboard.copy(text)` | `clipboard.copy` | `ClipboardManager` | `pasteboard` | `UIPasteboard` |
+| `cap.calendar_draft` | 用户确认 | `calendar.openDraft(title, startMs, endMs, location)` | `calendar.openDraft` | `Intent.ACTION_INSERT` | `openEventEditPage` | `EKEventEditViewController` |
+| `cap.school_tool` | 只读授权 | `schoolTool(name, argsJson)`、`userProfile()` | `school.tool` / `school.profile` | 19 个白名单工具 + Hello 缓存 | 复用共享 `shared` 只读工具 | 复用共享 `shared` 只读工具 |
+| `cap.agent_tool` | 清单声明 | 实现 `PluginToolV3.execute(argsJson)` | 宿主调 `__plugin_tool(name, argsJson)` | 小岱工具注册 | 小岱工具注册 | 小岱工具注册 |
+| `cap.reader_extension` | 声明式（L1） | 清单内声明 `readerAnnotations` / `readerAssistant` | 无需 JS，宿主直接解析清单 | 阅读器直接消费 | 阅读器直接消费 | 阅读器直接消费 |
+
+---
+
+### 五、JS 执行提速与性能红线（方案 3 提速版）
+
+实测/架构瓶颈主要在“Kotlin/JS 冷启动解析”和“高频跨桥全量传树”，而非 JS 本身算力（鸿蒙 `libjsvm.so` 底层为 V8、iOS `JSC` 为 Nitro，均享有系统级引擎加速）。落实时按以下 **4 条提速措施** 控住性能：
+
+1. **字节码缓存（CodeCache）与独立工作线程**：鸿蒙侧在安装或首次加载时通过 `OH_JSVM_CreateCodeCache` 缓存编译产物，按 `(pluginId, versionCode, engineVersion)` 建键落盘，目标二次冷启动 `< 15 ms`；所有 JS 调用固定在后台工作线程执行，绝不阻塞主线程 Compose 渲染。
+2. **高频 UI 原生托管与防乱序**：倒计时类高频刷新改走 **`UiCountdownNode`** 由宿主原生按帧/按秒绘制；`UiFieldNode` 由原生控件管住中文输入法组合态和光标，防抖回传并附带 `sessionId + seq` 丢弃过期回包。
+3. **重操作全下沉原生 Capability**：网络请求、加解密（HMAC/SHA/AES）、PDF 分片读取与缓存、大文件导出全部在宿主原生侧完成，跨 JS 桥只传轻量参数与结果，不传大 `ByteArray`。
+4. **产物体积瘦身 + 协议对语言解耦**：Kotlin/JS 构建开启 ES Module + tree-shaking / minify；同时桥接契约只认单文件 `plugin.mjs`，允许新作者直接写轻量 **TypeScript**（产物体积 5–20 KB，零 Android SDK 依赖）。每插件独立隔离上下文并设单次执行超时（如 `200 ms`）与堆上限，异常时可熔断重载。
+
+> 注：未采用 Wasm（Kotlin/Wasm 依赖 WasmGC 且 iOS 禁止三方 JIT，轻量独立引擎难以兼顾）及 Luau（标准库过于精简，缺少 `JSON`、`Promise/async`、`URL`、日期与生态库，宿主桥接维护成本过高）。
+
+---
+
+### 六、待选项（Open Decisions）
+
+以下决策点待三端维护者与插件作者在原型验证阶段共同拍板：
+
+| 编号 | 议题 | 候选方案 | 当前倾向与取舍点 |
+| --- | --- | --- | --- |
+| **O1** | **插件编写语言定位** | **A.** Kotlin/JS 为主，同时开放原生 TypeScript 写 `plugin.mjs`<br>**B.** 仅官方支持 Kotlin/JS（统一用一份源码产 DEX + JS） | 倾向 **A**：老插件走 Kotlin/JS 复用代码，新轻插件允许 TS 降低开发门槛并缩小包体；需多维护一份极简 TS 类型声明（`.d.ts`） |
+| **O2** | **Android 端是否也接入 JS 引擎** | **A.** Android 仅保持 DEX，JS 仅给鸿蒙 / iOS<br>**B.** Android 后续也接入 QuickJS / JSVM，支持纯 TS 的 `js-v1` 插件全端运行 | 短期 **A**（改动最小、不增 APK 体积）；若开放纯 TS 插件（O1 选 A），中期需 **B** 否则纯 TS 插件在 Android 上无法安装 |
+| **O3** | **计算器等重 JVM 库插件迁移路线** | **A.** 替换 `EvalEx`/`BigDecimal` 为跨端库（如 `bignum`/`decimal.js`）走 Kotlin/JS<br>**B.** 试点 3B TeaVM 从 JVM 字节码转 JS<br>**C.** 作者改用纯 TS + `decimal.js` 重写计算页 | 建议先小样对比 **A** 与 **B** 的算例精度回归与包体大小，精度不过关绝不上线 |
+| **O4** | **校园网登录的鸿蒙落地形态** | **A.** 先以 KMP 编译期内置模块在鸿蒙真机验证 `OH_NetConn_BindSocket` + `reportNetConnected` + 桌面卡片<br>**B.** 直接等 `cap.http_wifi_bind` + `cap.wifi_info` 就绪后作为 JS 插件发布 | 倾向 **先 A 后 B**：网络网卡绑定与 Captive Portal 解除必须先真机验通，再抽象成稳定的跨端能力桥 |
+| **O5** | **教材助手批注能力接入时机** | **A.** 独立于 JS 引擎，优先让鸿蒙阅读器直接消费清单里的声明式 `readerAnnotations` / `readerAssistant`（L1）<br>**B.** 等 JS 运行时就绪后与笔记页、`read_textbook_page` 一起接入 | 倾向 **A**：投入极小、零动态代码风险，可立即解锁手写笔色板与伴读入口 |
+| **O6** | **番茄钟鸿蒙增强与锁机取舍** | **A.** 明确放弃企业 ACL 硬锁机（`ScreenTimeGuardKit`），由鸿蒙壳补充 `onBackground` 切出分心检测 + 桌面卡片 + 引导系统专注模式<br>**B.** 等待未来挂靠企业开发者主体申请 `MANAGE_SCREEN_TIME_GUARD` | 现阶段只能 **A**（开源未签名自签 HAP 无法签出企业受限 ACL）；架构上可预留可选 `cap.screen_guard` 探测位 |
+| **O7** | **SDK 仓库与分发方式** | **A.** 继续留在 `xjtu-dzhz/dzhz` + `sync-api` 同步，不新建仓库<br>**B.** 单拆 `xjtu-dzhz/dzhz-plugin-sdk` 发布 Maven/Gradle 插件 | 现阶段 **A**；跨端插件超过 ~10–15 个或构建胶水复杂化后再切 **B** |
+| **O8** | **市场目录演进与商店分发边界** | **A.** 维持 `schema = 1` + 可选 `artifacts[]`；仅在非商店自签/开源渠道启用 `js-v1`，商店渠道按华为 3.13 / Apple 2.5.2 审核口径开关<br>**B.** 升 `schema = 2` 另建新端目录 | 倾向 **A**：零破坏旧版 Android，同时保留按分发渠道独立开关 JS 插件执行的能力以规避上架审核风险 |
