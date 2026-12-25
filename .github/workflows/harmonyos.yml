@@ -2,6 +2,17 @@ name: HarmonyOS Packaging
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_hapstore:
+        description: "Opt-in: run HAP Store publish job after packaging (default false; never runs on PRs)"
+        required: false
+        type: boolean
+        default: false
+      hapstore_dry_run:
+        description: "When publish_hapstore is true, run offline dry-run checks without uploading to HAP Store (default true)"
+        required: false
+        type: boolean
+        default: true
   workflow_call:
     inputs:
       app_version:
@@ -10,6 +21,17 @@ on:
       app_version_code:
         required: true
         type: string
+      publish_hapstore:
+        required: false
+        type: boolean
+        default: false
+      hapstore_dry_run:
+        required: false
+        type: boolean
+        default: true
+    secrets:
+      HAPSTORE_API_KEY:
+        required: false
   push:
     branches: [feat/harmonyos, 'feat/harmonyos/**']
   pull_request:
@@ -39,7 +61,7 @@ permissions:
 
 concurrency:
   group: harmonyos-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !(github.event_name == 'workflow_dispatch' && inputs.publish_hapstore == true) }}
 
 jobs:
   test:
@@ -110,7 +132,7 @@ jobs:
             ~/.cache/dzhz-cpf/*.tar.gz
             ~/.ohpm/cache
             harmony/.deps/*.jar
-          key: harmony-linux-${{ hashFiles('harmony/**/oh-package-lock.json5', 'harmony/tools/build.sh', 'harmony/tools/sdk.sh', 'harmony/tools/sources.sh', 'harmony/gradle.properties', 'harmony/client/build.gradle.kts') }}
+          key: harmony-linux-${{ hashFiles('harmony/**/oh-package-lock.json5', 'harmony/tools/build.sh', 'harmony/tools/sdk.sh', 'harmony/tools/sources.sh', 'harmony/gradle.properties', 'harmony/client/build.gradle.kts', 'harmony/client/c_export_entry_points.txt') }}
       - name: Compile Kotlin/Native, package and validate the unsigned HAP
         run: harmony/tools/build.sh --skip-tests "$ABI"
       - name: Record the checked-out source and workflow run
@@ -143,4 +165,61 @@ jobs:
         with:
           name: harmony-log-${{ env.ABI }}-${{ github.sha }}
           path: harmony/build/logs/${{ env.ABI }}.log
+          retention-days: 14
+
+  publish-hapstore:
+    needs: hap
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call') &&
+      inputs.publish_hapstore == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ABI: arm64-v8a
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download verified unsigned HAP artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dzhz-harmony-${{ env.ABI }}-unsigned-${{ github.sha }}
+          path: harmony/build/artifacts/${{ env.ABI }}
+      - name: Verify downloaded HAP checksums
+        run: |
+          cd "harmony/build/artifacts/$ABI"
+          sha256sum -c SHA256SUMS.sha256
+      - name: Validate or publish unsigned HAP to HAP Store
+        env:
+          HAPSTORE_DRY_RUN: ${{ inputs.hapstore_dry_run }}
+          HAPSTORE_API_KEY: ${{ secrets.HAPSTORE_API_KEY }}
+          HAPSTORE_APP_ID: ${{ vars.HAPSTORE_APP_ID }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          MODE="dry-run"
+          if [[ "${HAPSTORE_DRY_RUN:-true}" == "false" ]]; then
+            MODE="publish"
+          fi
+          mkdir -p harmony/build/hapstore
+          python3 -B harmony/tools/hapstore_publish.py \
+            --mode "$MODE" \
+            --operation update \
+            --package "harmony/build/artifacts/$ABI/dzhz-$ABI-unsigned.hap" \
+            --checksums "harmony/build/artifacts/$ABI/SHA256SUMS.sha256" \
+            --verified-marker "harmony/build/artifacts/$ABI/verified.txt" \
+            --version-properties "harmony/build/artifacts/$ABI/source.txt" \
+            --changelog shared/model/src/commonMain/resources/content/changelog.json \
+            --commit "$COMMIT_SHA" \
+            --notes-out harmony/build/hapstore/update-notes.md \
+            --report-out harmony/build/hapstore/report.json \
+            --summary-out "$GITHUB_STEP_SUMMARY"
+      - name: Upload sanitized HAP Store publish report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: harmony-hapstore-${{ env.ABI }}-${{ github.sha }}
+          path: harmony/build/hapstore/
+          if-no-files-found: ignore
           retention-days: 14
