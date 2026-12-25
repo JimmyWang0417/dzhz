@@ -3,6 +3,9 @@
 package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.harmony.rdb.*
+import com.xjtu.toolbox.platform.ReplayDatabase
+import com.xjtu.toolbox.platform.ReplayRow
+import com.xjtu.toolbox.platform.RowDocuments
 import kotlinx.cinterop.*
 import kotlinx.coroutines.Job
 import platform.posix.free
@@ -71,7 +74,7 @@ internal fun collectionStore(name: String, path: String, retainCorrupt: Boolean)
     com.xjtu.toolbox.platform.KeyValueStore {
     val format = com.xjtu.toolbox.platform.CollectionRows.layout(name)
         ?: return com.xjtu.toolbox.platform.FileStore(path, retainCorrupt)
-    val legacy = com.xjtu.toolbox.platform.FileStore(path, requireReadable = true)
+    val legacy = com.xjtu.toolbox.platform.FileStore(path, retainCorrupt)
     val partition = com.xjtu.toolbox.auth.casSha256(name.encodeToByteArray()).toHexString()
     return RowDocuments(ReplayRdb(partition, collection = true), legacy, format)
 }

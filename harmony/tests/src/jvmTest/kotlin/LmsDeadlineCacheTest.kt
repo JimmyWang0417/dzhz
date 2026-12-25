@@ -57,4 +57,24 @@ class LmsDeadlineCacheTest {
             LmsDeadlineCache.clear(b)
         }
     }
+
+    @Test fun readsAndUpdatesImportedV2KeyWhenPresent() {
+        val account = "syntheticLmsDueV2"
+        val kv = com.xjtu.toolbox.platform.keyValueStore("lms_due_$account")
+        val v1 = old.copy(title = "legacy", deadline = (now + 1.days).toString(), fetchedAt = 1)
+        val v2 = old.copy(title = "imported-v2", deadline = (now + 2.days).toString(), fetchedAt = 5, deadlineNotificationAt = 99L)
+        try {
+            kv.putString("lms_due_items", kotlinx.serialization.json.Json.encodeToString(listOf(v1)))
+            kv.putString("lms_due_items_v2", kotlinx.serialization.json.Json.encodeToString(listOf(v2)))
+            assertEquals(listOf(v2), LmsDeadlineCache.load(account))
+            assertEquals(v2, LmsDeadlineCache.findIn(kv, v2.courseId, v2.activityId, v2.exam))
+            val added = old.copy(activityId = 99, title = "new", deadline = (now + 3.days).toString(), fetchedAt = 6)
+            LmsDeadlineCache.saveTo(kv, listOf(added), now)
+            assertEquals(setOf(v2, added), LmsDeadlineCache.load(account).toSet())
+            assertEquals(listOf(v1), kotlinx.serialization.json.Json.decodeFromString<List<LmsDue>>(kv.getString("lms_due_items")!!))
+            assertEquals(99L, LmsDeadlineCache.findIn(kv, v2.courseId, v2.activityId, v2.exam)?.deadlineNotificationAt)
+        } finally {
+            kv.clear()
+        }
+    }
 }

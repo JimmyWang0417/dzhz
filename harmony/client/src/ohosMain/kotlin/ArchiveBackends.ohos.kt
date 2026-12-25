@@ -247,19 +247,24 @@ private class PhoneArchiveFiles(
         if (!current() || suffix !in accountBySuffix && suffix !in setOf("default", "_")) return emptyMap()
         val namespace = if (accountId.isNullOrEmpty()) "mobile_schedule_guest"
             else "mobile_schedule_account_" + base64UrlEncode(accountId.encodeToByteArray())
-        val snapshot = readPrivateSnapshot(namespace).orEmpty()
-        return snapshot.entries.mapNotNull { (key, value) ->
-            if (key == "custom_courses" || !(ScheduleCache.isTimetableKey(key) || StoreLmsCache.isSnapshotKey(key))) return@mapNotNull null
-            val separator = value.indexOf('\n')
-            if (separator <= 0) return@mapNotNull null
-            val writtenAt = value.substring(0, separator).toLongOrNull()?.takeIf { it >= 0 } ?: return@mapNotNull null
-            val content = value.substring(separator + 1)
-            val clean = if (StoreLmsCache.isActivitySnapshotKey(key)) {
-                val payload = runCatching { Json.parseToJsonElement(content) }.getOrNull() ?: return@mapNotNull null
-                StoreLmsCache.withoutTemporaryMedia(key, payload).toString()
-            } else content
-            key to (writtenAt to clean)
-        }.toMap()
+        val store = runCatching { keyValueStore(namespace) }.getOrNull() ?: return emptyMap()
+        return runCatching {
+            store.withFreshSnapshot {
+                store.keys().mapNotNull { key ->
+                    if (key == "custom_courses" || !(ScheduleCache.isTimetableKey(key) || StoreLmsCache.isSnapshotKey(key))) return@mapNotNull null
+                    val value = runCatching { store.getString(key) }.getOrNull() ?: return@mapNotNull null
+                    val separator = value.indexOf('\n')
+                    if (separator <= 0) return@mapNotNull null
+                    val writtenAt = value.substring(0, separator).toLongOrNull()?.takeIf { it >= 0 } ?: return@mapNotNull null
+                    val content = value.substring(separator + 1)
+                    val clean = if (StoreLmsCache.isActivitySnapshotKey(key)) {
+                        val payload = runCatching { Json.parseToJsonElement(content) }.getOrNull() ?: return@mapNotNull null
+                        StoreLmsCache.withoutTemporaryMedia(key, payload).toString()
+                    } else content
+                    key to (writtenAt to clean)
+                }.toMap()
+            }
+        }.getOrDefault(emptyMap())
     }
 
     private fun current() = AccountContext.switchEpoch == epoch && mobileAccounts.accountList().map { it.accountId }.toSet() == validIds

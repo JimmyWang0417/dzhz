@@ -10,6 +10,9 @@ import kotlinx.coroutines.coroutineScope
 import com.xjtu.toolbox.media.DownloadTask
 import com.xjtu.toolbox.media.JsonDownloadTaskStore
 import com.xjtu.toolbox.platform.CollectionRows
+import com.xjtu.toolbox.platform.ReplayDatabase
+import com.xjtu.toolbox.platform.ReplayRow
+import com.xjtu.toolbox.platform.RowDocuments
 import com.xjtu.toolbox.platform.keyValueStore
 import java.sql.DriverManager
 import java.nio.file.Files
@@ -438,29 +441,117 @@ class CollectionRdbTest {
             }
         } finally { file.delete(); old.clear() }
     }
+    @Test fun erasePartitionWipesRdbSanitizationAndCallsLegacyEraseWithoutReload() {
+        val base = keyValueStore("row-erase-${System.nanoTime()}")
+        var erased = false
+        var freshCalls = 0
+        val legacy = object : com.xjtu.toolbox.platform.ProcessSnapshotStore, com.xjtu.toolbox.platform.KeyValueStore by base {
+            override fun <T> withFreshSnapshot(block: () -> T): T {
+                freshCalls++
+                if (!erased) error("erasePartition must not decode a potentially corrupt legacy snapshot")
+                return block()
+            }
+            override fun erasePartition() {
+                erased = true
+                base.erasePartition()
+            }
+        }
+        try {
+            SqliteReplay().use { db ->
+                val store = RowDocuments(db, legacy) { CollectionRows.Format.TIMED }
+                store.putString("lms_activities_1", "10\n[{\"id\":1}]")
+                db.execute("INSERT OR REPLACE INTO activity_sanitization(k,version) VALUES('lms_activities_1',1)")
+                assertEquals(0, freshCalls)
+                store.erasePartition()
+                assertTrue(erased)
+                assertEquals(0, freshCalls)
+                assertEquals(0L, db.query("SELECT COUNT(*) FROM entries") { it.long(0) }.single())
+                assertEquals(0L, db.query("SELECT COUNT(*) FROM activity_sanitization") { it.long(0) }.single())
+                assertEquals(listOf("-"), db.query("SELECT stamp FROM documents WHERE k='lms_activities_1'") { it.text(0) })
+                assertNull(store.getString("lms_activities_1"))
+                assertEquals(0, freshCalls)
+                assertTrue(store.keys().isEmpty())
+            }
+        } finally {
+            base.clear()
+        }
+    }
+
+    @Test fun rowEditorLastRowPrependAndAppendBoundedWorkWithoutReadingUnrelatedRows() {
+        val old = keyValueStore("row-helpers-${System.nanoTime()}")
+        try {
+            SqliteReplay().use { db ->
+                val store = RowDocuments(db, old) { CollectionRows.Format.JSON }
+                store.putString("tickets", """[{"id":"T1","category":"有bug","content":"old","at":1}]""")
+                db.queries.clear()
+                assertTrue(store.editRows("tickets") {
+                    assertEquals(listOf(CollectionRows.id("T1")), rowKeys(emptyList()))
+                    prepend(emptyList(), Json.parseToJsonElement("""{"id":"T2","category":"其他","content":"new","at":2}"""))
+                })
+                assertTrue(db.queries.none { "SELECT p,v" in it || """id:"T1"""" in it })
+                assertEquals(
+                    """[{"id":"T2","category":"其他","content":"new","at":2},{"id":"T1","category":"有bug","content":"old","at":1}]""",
+                    store.getString("tickets"),
+                )
+                store.putString("obj", """{"a":1}""")
+                assertFalse(store.editRows("obj") { prepend(emptyList(), JsonPrimitive(1)) })
+                assertNull(store.editRows("obj") { rowKeys(emptyList()) })
+                assertNull(store.editRows("obj") { lastRow(emptyList()) })
+
+                store.putString("marks", """[{"at":5,"seat":"expired"},{"at":20,"seat":"first"},{"at":20,"seat":"dup"},{"at":30,"seat":"keep"}]""")
+                db.queries.clear()
+                val last = store.editRows("marks") { lastRow(emptyList()) }
+                assertEquals(Json.parseToJsonElement("""{"at":30,"seat":"keep"}"""), last)
+                assertTrue(db.queries.none { "at:5" in it || "at:20" in it })
+                db.queries.clear()
+                assertTrue(store.editRows("marks") {
+                    appendBounded(
+                        emptyList(),
+                        Json.parseToJsonElement("""{"at":40,"seat":"newest"}"""),
+                        shouldExpire = { key, readValue ->
+                            val at = if (key.startsWith("at:")) key.removePrefix("at:").trim('"').toLongOrNull()
+                            else ((readValue() as? JsonObject)?.get("at") as? JsonPrimitive)?.content?.toLongOrNull()
+                            at != null && at <= 10L
+                        },
+                        limit = 2,
+                    )
+                })
+                assertTrue(db.queries.none { "at:30" in it })
+                assertEquals(
+                    """[{"at":30,"seat":"keep"},{"at":40,"seat":"newest"}]""",
+                    store.getString("marks"),
+                )
+            }
+        } finally {
+            old.clear()
+        }
+    }
 }
 
 class CollectionLayoutTest {
     @Test fun onlyApprovedRecordsAreRoutedToRows() {
         val names = listOf(
-            "inbox_user1" to "data", "self_todosdefault" to "data",
+            "inbox_user1" to "data", "inbox_user_1" to "data", "self_todosdefault" to "data",
+            "self_todos_a_b" to "data",
             "lms_duev2_dC1h" to "lms_due_items", "lms_duev2_dC1h" to "lms_due_items_v2",
-            "lms_due_user1" to "lms_due_items_v2",
+            "lms_due_user1" to "lms_due_items_v2", "lms_due_a_b" to "lms_due_items_v2",
             "jiaocai1_shelf" to "rows",
             "mobile_schedule_guest" to "custom_courses", "agent_index_a" to "index",
             "calendar_sync_YQ" to "namespace", "mobile_schedule_account_YQ" to "lms_activities_12",
-            "library_log_user1" to "cards", "library_logdefault" to "marks",
+            "library_log_user1" to "cards", "library_log_user_1" to "marks", "library_logdefault" to "marks",
             "feedback" to "tickets", "feedback" to "reply_cache", "feedback_demo" to "public_qa",
-            "lms_submit_log_user1" to "records", "major_history_user1" to "records",
+            "lms_submit_log_user1" to "records", "lms_submit_log_a_b" to "records",
+            "major_history_user1" to "records", "major_history_a_b" to "records",
             "lms_downloads" to "records", "download_history_guest" to "exported_file_history",
             "friend_timetables" to "list_user1",
-            "attendance_records_ug_user1" to "2026-2027-1",
+            "attendance_records_ug_user1" to "2026-2027-1", "attendance_records_ug_a_b" to "2026-2027-1",
             "attendance_records_pgv2_dC1h" to "2026-2027-1",
-            "agent_shares_user1" to "materials", "agent_sharesv2_dC1h" to "materials",
+            "agent_shares_user1" to "materials", "agent_shares_a_b" to "materials", "agent_sharesv2_dC1h" to "materials",
         )
         for ((name, key) in names) assertNotNull(com.xjtu.toolbox.platform.CollectionRows.layout(name)?.invoke(key), "$name/$key")
-        for (name in listOf("accounts","app_settings","inbox_settings_cache","downloads","agent_memory","speech_input_a","feedback_backup","inboxOther"))
+        for (name in listOf("accounts","app_settings","downloads","agent_memory","speech_input_a","feedback_backup","inboxOther"))
             assertNull(com.xjtu.toolbox.platform.CollectionRows.layout(name), name)
+        assertNull(com.xjtu.toolbox.platform.CollectionRows.layout("inbox_settings_cache")?.invoke("other"))
         val schedule = checkNotNull(com.xjtu.toolbox.platform.CollectionRows.layout("mobile_schedule_guest"))
         for (key in listOf("schedule_2026", "exams", "custom_courses_broken")) assertNull(schedule(key))
         assertNull(com.xjtu.toolbox.platform.CollectionRows.layout("friend_timetables")?.invoke("overlay_A"))
@@ -471,6 +562,7 @@ class CollectionLayoutTest {
     @Test fun alignedCollectionsUseDistinctBusinessRowKeys() {
         val samples = listOf(
             """[{"sbh":"101","courseName":"高数"},{"date":"2026-10-01","startTime":"08:00","courseName":"物理","location":"主楼"}]""",
+            """[{"sbh":"","date":"2026-10-01","startTime":"08:00","courseName":"物理","location":"主楼"},{"sbh":"  ","date":"2026-10-01","startTime":"10:00","courseName":"高数","location":"西楼"},{"sbh":null,"date":"2026-10-02","startTime":"08:00","courseName":"化学","location":"北楼"}]""",
             """[{"uri":"content://dl/1"},{"uri":"content://dl/2"}]""",
             """[{"at":10,"profession":"甲"},{"at":20,"profession":"乙"}]""",
             """[{"date":"2026-10-01","area":"二楼","seat":"A1"},{"date":"2026-10-01","area":"二楼","seat":"A2"}]""",
@@ -479,8 +571,8 @@ class CollectionLayoutTest {
         )
         for (source in samples) {
             val rows = com.xjtu.toolbox.platform.CollectionRows.split(source)
-            assertEquals(3, rows.size, source)
-            assertFalse(rows.keys.any { it.startsWith("/position:") || it.startsWith("/duplicate:") }, source)
+            assertEquals(Json.parseToJsonElement(source).let { (it as JsonArray).size + 1 }, rows.size, source)
+            assertFalse(rows.keys.any { it.startsWith("/position:") || it.startsWith("/duplicate:") || it.startsWith("/sbh:\"\"") || it.startsWith("/sbh:\"  \"") || it.startsWith("/sbh:null") }, source)
             assertEquals(source, com.xjtu.toolbox.platform.CollectionRows.join(rows))
         }
     }

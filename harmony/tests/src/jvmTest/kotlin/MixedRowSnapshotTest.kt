@@ -2,6 +2,9 @@ package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.platform.CollectionRows
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.RowDocuments
+import com.xjtu.toolbox.platform.RowSnapshotStore
+import com.xjtu.toolbox.platform.SnapshotTransaction
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.*

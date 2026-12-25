@@ -13,8 +13,8 @@ internal fun collectionSuffix(account: String?): String =
 object CollectionRows {
     enum class Format { JSON, TIMED, STRING }
 
-    private val singleSegmentSuffix = "(?:default|_[a-zA-Z0-9]+|v2_[a-zA-Z0-9_=-]+)"
-    private val optionalScopedSuffix = "(?:default|_[a-zA-Z0-9]+|v2_[a-zA-Z0-9_=-]+)?"
+    private val singleSegmentSuffix = "(?:default|_[a-zA-Z0-9_]+|v2_[a-zA-Z0-9_=-]+)"
+    private val optionalScopedSuffix = "(?:default|_[a-zA-Z0-9_]+|v2_[a-zA-Z0-9_=-]+)?"
     private val friendListKey = Regex("list(?:default|_[A-Za-z0-9_]+|v2_[a-zA-Z0-9_=-]+)?")
     private val inboxOrTodoStore = Regex("(inbox|self_todos)$singleSegmentSuffix")
     private val lmsDueStore = Regex("lms_due$optionalScopedSuffix")
@@ -78,7 +78,8 @@ object CollectionRows {
             id != null -> "id:$id"
             obj != null && "activityId" in obj ->
                 "due:${obj["courseId"]}:${obj["activityId"]}:${obj["exam"] ?: false}"
-            obj != null && "sbh" in obj -> "sbh:${obj["sbh"]}"
+            obj != null && (obj["sbh"] as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true ->
+                "sbh:${obj["sbh"]}"
             obj != null && "date" in obj && "startTime" in obj ->
                 "att:${obj["date"]}:${obj["startTime"]}:${obj["courseName"]}:${obj["location"]}"
             obj != null && "uri" in obj -> "uri:${obj["uri"]}"
@@ -152,6 +153,19 @@ object CollectionRows {
 
         private fun arrayKeys(path: String) = read(path)?.let { keys(it, 'a') }.orEmpty()
 
+        /** Returns array row keys in persisted order, or null if the entry exists and is not an array. */
+        fun rowKeys(path: List<String>): List<String>? {
+            val entry = read(address(path)) ?: return emptyList()
+            return if (entry.startsWith('a')) keys(entry, 'a') else null
+        }
+
+        /** Returns the last array payload without reading earlier rows. */
+        fun lastRow(path: List<String>): JsonElement? {
+            val p = address(path)
+            val key = rowKeys(path)?.lastOrNull() ?: return null
+            return Json.parseToJsonElement(checkNotNull(read(child(p, key))))
+        }
+
         fun objectKeys(path: List<String>): List<String> =
             read(address(path))?.let { keys(it, 'm') }.orEmpty()
 
@@ -174,6 +188,69 @@ object CollectionRows {
             if (entry == null) put(path, JsonArray(emptyList()))
             write(child(p, key), value.toString())
             write(p, manifest('a', keys + key))
+        }
+
+        /** Prepends a row without reading existing array payloads. Returns false if target is not an array. */
+        fun prepend(path: List<String>, value: JsonElement): Boolean {
+            val p = address(path)
+            val entry = read(p)
+            val keys = when {
+                entry == null -> emptyList()
+                entry.startsWith('a') -> keys(entry, 'a')
+                else -> return false
+            }
+            val existing = keys.toHashSet()
+            val candidate = identity(value) ?: "position:0"
+            var index = keys.size
+            var key = candidate
+            while (!existing.add(key)) key = "duplicate:${index++}"
+            if (entry == null) put(path, JsonArray(emptyList()))
+            write(child(p, key), value.toString())
+            write(p, manifest('a', listOf(key) + keys))
+            return true
+        }
+
+        /** Expires matching rows, appends [value], and trims oldest rows to [limit]. Returns false if target is not an array. */
+        fun appendBounded(
+            path: List<String>,
+            value: JsonElement,
+            shouldExpire: (key: String, readValue: () -> JsonElement) -> Boolean,
+            limit: Int,
+        ): Boolean {
+            require(limit > 0)
+            val p = address(path)
+            val entry = read(p)
+            val keys = when {
+                entry == null -> emptyList()
+                entry.startsWith('a') -> keys(entry, 'a')
+                else -> return false
+            }
+            val existing = keys.toHashSet()
+            val removed = mutableListOf<String>()
+            val kept = ArrayList<String>(keys.size + 1)
+            for (key in keys) {
+                val rowPath = child(p, key)
+                if (shouldExpire(key) { Json.parseToJsonElement(checkNotNull(read(rowPath))) }) {
+                    removed += key
+                } else {
+                    kept += key
+                }
+            }
+            val candidate = identity(value) ?: "position:${keys.size}"
+            var index = keys.size
+            var newKey = candidate
+            while (!existing.add(newKey)) newKey = "duplicate:${index++}"
+            if (entry == null) put(path, JsonArray(emptyList()))
+            for (key in removed) write(child(p, key), null)
+            write(child(p, newKey), value.toString())
+            kept += newKey
+            if (kept.size > limit) {
+                val dropCount = kept.size - limit
+                repeat(dropCount) { write(child(p, kept[it]), null) }
+                kept.subList(0, dropCount).clear()
+            }
+            write(p, manifest('a', kept))
+            return true
         }
 
         private fun rowIdentity(value: JsonElement, expected: String): String? {

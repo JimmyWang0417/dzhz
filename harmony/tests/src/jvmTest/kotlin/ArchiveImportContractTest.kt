@@ -8,6 +8,7 @@ import com.xjtu.toolbox.platform.BoundedZip
 import com.xjtu.toolbox.platform.CollectionRows
 import com.xjtu.toolbox.platform.JvmZipCodec
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.RowDocuments
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.testZip
 import kotlinx.serialization.json.Json
@@ -212,5 +213,72 @@ class ArchiveImportContractTest {
         assertFailsWith<IllegalArgumentException> {
             store.putStringDurably(key, "not-timed")
         }
+    }
+
+    @Test
+    fun lmsDueV2RowStoreSupportsFindAndMergeWithoutLosingSourceFields() = withRowStore(
+        "archive-lms-due-v2",
+        requireNotNull(CollectionRows.layout("lms_due_user_1")),
+    ) { store, legacy ->
+        val v1 = """[{"courseId":1,"activityId":2,"title":"old","deadline":"2026-12-25T00:00:00Z","fetchedAt":1}]"""
+        val v2 = """[{"courseId":1,"activityId":2,"title":"v2","deadline":"2026-12-26T00:00:00Z","fetchedAt":5,"deadlineNotificationAt":777,"future":"keep"}]"""
+        legacy.putString("lms_due_items", v1)
+        legacy.putString("lms_due_items_v2", v2)
+        val now = kotlin.time.Instant.parse("2026-12-24T00:00:00Z")
+        val found = com.xjtu.toolbox.lms.LmsDeadlineCache.findIn(store, 1, 2, false)
+        assertNotNull(found)
+        assertEquals("v2", found.title)
+        assertEquals(777L, found.deadlineNotificationAt)
+        val extra = com.xjtu.toolbox.lms.LmsDue(courseId = 3, activityId = 4, title = "added", deadline = "2026-12-27T00:00:00Z", fetchedAt = 6)
+        com.xjtu.toolbox.lms.LmsDeadlineCache.saveTo(store, listOf(extra), now)
+        val rawV2 = assertNotNull(store.getString("lms_due_items_v2"))
+        assertTrue(""""future":"keep"""" in rawV2)
+        assertTrue(""""deadlineNotificationAt":777""" in rawV2)
+        assertEquals(v1, store.getString("lms_due_items"))
+    }
+
+    @Test
+    fun libraryLogAndLmsSubmitLogClearAccountAreIsolated() {
+        val a = "clear_acct_a"
+        val b = "clear_acct_b"
+        try {
+            com.xjtu.toolbox.library.LibraryLog.recordStatus(a, "北馆", "A1", "使用中", now = 100L)
+            com.xjtu.toolbox.library.LibraryLog.recordStatus(b, "南馆", "B2", "使用中", now = 200L)
+            val recA = com.xjtu.toolbox.util.LmsSubmitRecord("高数", "作业1", 1000L, 900L)
+            val recB = com.xjtu.toolbox.util.LmsSubmitRecord("物理", "作业2", 2000L, 1900L)
+            com.xjtu.toolbox.util.LmsSubmitLog.record(1, recA, a)
+            com.xjtu.toolbox.util.LmsSubmitLog.record(2, recB, b)
+
+            com.xjtu.toolbox.library.LibraryLog.clearAccount(a)
+            com.xjtu.toolbox.util.LmsSubmitLog.clearAccount(a)
+
+            assertTrue(com.xjtu.toolbox.library.LibraryLog.readMarks(a).isEmpty())
+            assertEquals("B2", com.xjtu.toolbox.library.LibraryLog.readMarks(b).single().seat)
+            assertTrue(com.xjtu.toolbox.util.LmsSubmitLog.all(a).isEmpty())
+            assertEquals(listOf(recB), com.xjtu.toolbox.util.LmsSubmitLog.all(b))
+        } finally {
+            com.xjtu.toolbox.library.LibraryLog.clearAccount(a)
+            com.xjtu.toolbox.library.LibraryLog.clearAccount(b)
+            com.xjtu.toolbox.util.LmsSubmitLog.clearAccount(a)
+            com.xjtu.toolbox.util.LmsSubmitLog.clearAccount(b)
+        }
+    }
+
+    @Test
+    fun rowStoreKeysAndReadsHideDeletedScheduleSnapshotsFromLegacyFile() = withRowStore(
+        "archive-schedule-rdb",
+        requireNotNull(CollectionRows.layout("mobile_schedule_account_test")),
+    ) { store, legacy ->
+        val deletedKey = "lms_activities_10"
+        val rdbOnlyKey = "lms_activities_20"
+        legacy.putString(deletedKey, "100\n[{\"id\":1,\"title\":\"stale\"}]")
+        store.putStringDurably(deletedKey, null)
+        store.putStringDurably(rdbOnlyKey, "200\n[{\"id\":2,\"title\":\"fresh\"}]")
+
+        val keys = store.keys()
+        assertFalse(deletedKey in keys)
+        assertTrue(rdbOnlyKey in keys)
+        assertNull(store.getString(deletedKey))
+        assertEquals("200\n[{\"id\":2,\"title\":\"fresh\"}]", store.getString(rdbOnlyKey))
     }
 }

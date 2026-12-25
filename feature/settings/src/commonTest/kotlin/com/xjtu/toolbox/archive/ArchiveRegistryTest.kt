@@ -39,6 +39,10 @@ class ArchiveRegistryTest {
             "self_todos" to ArchiveRegistry.Scope.ACCOUNT,
             "degree" to ArchiveRegistry.Scope.ACCOUNT,
             "agent_shares" to ArchiveRegistry.Scope.ACCOUNT,
+            "library_log" to ArchiveRegistry.Scope.ACCOUNT,
+            "major_history" to ArchiveRegistry.Scope.ACCOUNT,
+            "lms_submit_log" to ArchiveRegistry.Scope.ACCOUNT,
+            "lms_due" to ArchiveRegistry.Scope.ACCOUNT,
         )
         expected.forEach { (name, scope) ->
             val entry = assertNotNull(ArchiveRegistry.allEntries()[name], "未登记：$name")

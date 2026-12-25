@@ -1,15 +1,13 @@
-package com.xjtu.toolbox.harmony
-
-import com.xjtu.toolbox.platform.ProcessSnapshotStore
+package com.xjtu.toolbox.platform
 
 /** Keep the file lock through the row commit. A read-only row operation need not open the file. */
-internal interface RowSnapshotStore : ProcessSnapshotStore {
+interface RowSnapshotStore : ProcessSnapshotStore {
     fun <T> withRowCommit(commit: () -> Unit, block: () -> T): T
     fun hasPendingChange(key: String): Boolean
 }
 
 /** The caller serializes local access. A nested edit joins the outer snapshot. */
-internal class SnapshotTransaction(
+class SnapshotTransaction(
     private val initial: () -> Map<String, String>,
     private val reload: () -> Map<String, String>,
     private val persist: (Map<String, String>, () -> Unit) -> Unit,

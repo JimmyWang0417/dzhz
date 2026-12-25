@@ -2,6 +2,8 @@ package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.harmony.OrderedRowsStore.Row
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.ReplayDatabase
+import com.xjtu.toolbox.platform.ReplayRow
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import java.nio.file.Files

@@ -2,6 +2,9 @@ package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.media.*
 import com.xjtu.toolbox.platform.CollectionRows
+import com.xjtu.toolbox.platform.ReplayDatabase
+import com.xjtu.toolbox.platform.ReplayRow
+import com.xjtu.toolbox.platform.RowDocuments
 import com.xjtu.toolbox.platform.keyValueStore
 import java.io.File
 import java.sql.DriverManager

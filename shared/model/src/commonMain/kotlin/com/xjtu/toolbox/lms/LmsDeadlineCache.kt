@@ -20,6 +20,7 @@ private const val TAG = "LmsDueStore"
 /** One account's deadline history. The caller publishes the merged snapshot to the inbox. */
 object LmsDeadlineCache {
     const val KEY = "lms_due_items"
+    private const val WITH_SOURCE = "lms_due_items_v2"
     private val EXPIRE_MARGIN = 8.days
     private val HISTORY_KEEP = 30.days
     private const val HOMEWORK = "homework"
@@ -75,11 +76,15 @@ object LmsDeadlineCache {
     fun find(account: String, courseId: Int, activityId: Int, exam: Boolean): LmsDue? =
         runCatching { findIn(store(account), courseId, activityId, exam) }.getOrNull()
 
+    private fun activeKey(kv: KeyValueStore): String =
+        if (kv.contains(WITH_SOURCE)) WITH_SOURCE else KEY
+
     internal fun findIn(kv: KeyValueStore, courseId: Int, activityId: Int, exam: Boolean): LmsDue? {
-        val rows = kv.rowEditorFor(KEY)
+        val key = activeKey(kv)
+        val rows = kv.rowEditorFor(key)
         return if (rows == null) readItems(kv).filter { it.key == Triple(courseId, activityId, exam) }
             .maxByOrNull { it.fetchedAt }
-        else rows.editRows(KEY) {
+        else rows.editRows(key) {
             find(emptyList(), CollectionRows.dueId(courseId, activityId, exam))
                 .mapNotNull { runCatching { AppJson.decodeFromJsonElement<LmsDue>(it) }.getOrNull() }
                 .maxByOrNull { it.fetchedAt }
@@ -87,13 +92,15 @@ object LmsDeadlineCache {
     }
 
     internal fun saveTo(kv: KeyValueStore, items: List<LmsDue>, now: Instant): List<LmsDue> {
-        val rows = kv.rowEditorFor(KEY)
+        val key = activeKey(kv)
+        val rows = kv.rowEditorFor(key)
         if (rows == null) return kv.withFreshSnapshot {
+            val target = activeKey(kv)
             val next = mergeDue(readItems(kv), items, now)
-            writeItems(kv, next)
+            writeItems(kv, next, target)
             next
         }
-        return rows.editRows(KEY) {
+        return rows.editRows(key) {
             val raw = mutableMapOf<LmsDue, JsonElement>()
             val elements = (get(emptyList()) as? JsonArray).orEmpty()
             val existing = runCatching {
@@ -113,11 +120,11 @@ object LmsDeadlineCache {
     }
 
     private fun readItems(kv: KeyValueStore): List<LmsDue> {
-        return kv.getString(KEY)?.let { decode(it) }.orEmpty()
+        return (kv.getString(WITH_SOURCE) ?: kv.getString(KEY))?.let { decode(it) }.orEmpty()
     }
 
-    private fun writeItems(kv: KeyValueStore, items: List<LmsDue>) {
-        kv.putString(KEY, AppJson.encodeToString(items))
+    private fun writeItems(kv: KeyValueStore, items: List<LmsDue>, key: String = KEY) {
+        kv.putString(key, AppJson.encodeToString(items))
     }
 
     private fun decode(raw: String): List<LmsDue> =

@@ -1,13 +1,12 @@
-package com.xjtu.toolbox.harmony
+package com.xjtu.toolbox.platform
 
 import com.xjtu.toolbox.lms.StoreLmsCache
-import com.xjtu.toolbox.platform.*
 import com.xjtu.toolbox.platform.CollectionRows.Format
 import kotlinx.serialization.json.Json
 
 /** One RDB per namespace. Only selected document keys use rows. Other keys stay in the
  * original store. A committed empty document marker prevents resurrecting legacy data. */
-internal class RowDocuments(
+class RowDocuments(
     private val db: ReplayDatabase,
     private val legacy: KeyValueStore,
     private val format: (String) -> Format?,
@@ -142,6 +141,7 @@ internal class RowDocuments(
 
     private fun migrate(key: String, type: Format): String? {
         val existing = stamp(key)
+        if (existing == "-") return existing
         val sanitize = isActivitySnapshot(key, type)
         if (existing != null && (!sanitize || changes?.sanitized?.contains(key) == true || db.query(
                 "SELECT version FROM activity_sanitization WHERE k=${quote(key)}",
@@ -300,8 +300,23 @@ internal class RowDocuments(
         changes?.stamps?.forEach { (k,v) -> applyMarker(k, v) }
         keys
     }
-    // Delegating to the old file alone would leave migrated rows behind.
-    override fun erasePartition() = clear()
+    // Delegating to the old file alone would leave migrated rows behind, and
+    // calling clear() would neither unlink legacy files nor survive a corrupt file.
+    override fun erasePartition() = synchronizedBlock(db) {
+        check(!inside) { "Cannot erase partition inside an active transaction" }
+        transaction {
+            db.execute("DELETE FROM entries")
+            db.execute("UPDATE documents SET stamp='-'")
+            db.execute("DELETE FROM activity_sanitization")
+            changes?.apply {
+                cleared = true
+                paths.clear()
+                sanitized.clear()
+                for (key in stamps.keys.toList()) stamps[key] = "-"
+            }
+        }
+        legacy.erasePartition()
+    }
 
     override fun clear() = withFreshSnapshot {
         db.execute("DELETE FROM entries")

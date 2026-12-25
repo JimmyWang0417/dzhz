@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.harmony
 
+import com.xjtu.toolbox.platform.SnapshotTransaction
 import kotlin.test.*
 
 class SnapshotTransactionTest {

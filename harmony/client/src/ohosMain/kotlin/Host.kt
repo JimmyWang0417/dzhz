@@ -331,6 +331,8 @@ fun mainController(env: napi_env, directory: CPointer<ByteVar>?, database: CPoin
     com.xjtu.toolbox.feedback.FeedbackApi.config = com.xjtu.toolbox.feedback.FeedbackApi.Config(
         versionLabel = feedbackVersionLabel, deviceLabel = "", osLabel = "",
     )
+    com.xjtu.toolbox.library.LibraryLog.markBackend = LibraryLogRowBackend
+    com.xjtu.toolbox.feedback.FeedbackStore.prependTicket = ::prependFeedbackTicket
     return ComposeArkUIViewController(env) {
         DisposableEffect(rootBack) {
             onDispose {
@@ -360,3 +362,69 @@ internal suspend fun verifyDevice(title: String, description: String): DeviceVer
         "missing" -> DeviceVerificationResult.MISSING
         else -> DeviceVerificationResult.DENIED
     }
+
+private object LibraryLogRowBackend : com.xjtu.toolbox.library.LibraryLog.MarkBackend {
+    override fun last(store: String): com.xjtu.toolbox.library.LibraryMark? {
+        val rows = (com.xjtu.toolbox.platform.keyValueStore(store) as? com.xjtu.toolbox.platform.CollectionRows.Store)
+            ?.takeIf { it.supportsRows("marks") }
+            ?: return null
+        return runCatching {
+            rows.editRows("marks") {
+                lastRow(emptyList())?.let {
+                    com.xjtu.toolbox.util.AppJson.decodeFromJsonElement<com.xjtu.toolbox.library.LibraryMark>(it)
+                }
+            }
+        }.getOrNull()
+    }
+
+    override fun append(
+        store: String,
+        mark: com.xjtu.toolbox.library.LibraryMark,
+        oldestExclusive: Long,
+        limit: Int,
+    ): Boolean {
+        if (limit <= 0) return false
+        val rows = (com.xjtu.toolbox.platform.keyValueStore(store) as? com.xjtu.toolbox.platform.CollectionRows.Store)
+            ?.takeIf { it.supportsRows("marks") }
+            ?: return false
+        val payload = com.xjtu.toolbox.util.AppJson.encodeToJsonElement(mark)
+        if (payload.toString().length > 65536) return false
+        return runCatching {
+            rows.editRows("marks") {
+                appendBounded(
+                    path = emptyList(),
+                    value = payload,
+                    shouldExpire = { key, readValue ->
+                        val keyAt = if (key.startsWith("at:")) {
+                            key.removePrefix("at:").trim('"').toLongOrNull()
+                        } else null
+                        val at = keyAt ?: ((readValue() as? JsonObject)?.get("at") as? JsonPrimitive)?.longOrNull
+                        at != null && at <= oldestExclusive
+                    },
+                    limit = limit,
+                )
+            }
+        }.getOrDefault(false)
+    }
+}
+
+private fun prependFeedbackTicket(store: String, id: String, payload: String): Boolean {
+    if (id.isBlank() || id.length > 4096 || id.startsWith('#') || '\u0000' in id || payload.length > 65536) {
+        return false
+    }
+    val rows = (com.xjtu.toolbox.platform.keyValueStore(store) as? com.xjtu.toolbox.platform.CollectionRows.Store)
+        ?.takeIf { it.supportsRows("tickets") }
+        ?: return false
+    val element = runCatching { Json.parseToJsonElement(payload) as? JsonObject }.getOrNull() ?: return false
+    if ((element["id"] as? JsonPrimitive)?.contentOrNull != id) return false
+    if ((element["category"] as? JsonPrimitive)?.contentOrNull?.trim()?.startsWith(com.xjtu.toolbox.feedback.FeedbackStore.VERSION_RATING) == true) {
+        return false
+    }
+    return runCatching {
+        rows.editRows("tickets") {
+            val keys = rowKeys(emptyList()) ?: return@editRows false
+            if (com.xjtu.toolbox.platform.CollectionRows.id(id) in keys) return@editRows false
+            prepend(emptyList(), element)
+        }
+    }.getOrDefault(false)
+}

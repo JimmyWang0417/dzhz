@@ -126,6 +126,10 @@ object ArchiveRegistry {
         put("degree", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         // 分享给小岱的材料：只存文字和图片路径，图片文件不随档案走。
         put("agent_shares", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
+        put("library_log", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
+        put("major_history", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
+        put("lms_submit_log", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
+        put("lms_due", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
     }
 
     /** 查分类；没登记的名字默认按全局 plain KV 对待（不猜、不拦）。 */

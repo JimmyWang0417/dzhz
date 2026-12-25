@@ -9,24 +9,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.ensureActive
+import com.xjtu.toolbox.platform.ReplayDatabase
+import com.xjtu.toolbox.platform.ReplayRow
 import com.xjtu.toolbox.platform.synchronizedBlock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-
-internal interface ReplayRow {
-    fun long(column: Int): Long
-    fun text(column: Int): String
-}
-
-internal interface ReplayDatabase {
-    // Store-level RDB queries on older systems may use a separate reader connection.
-    val readsOwnWrites: Boolean get() = true
-    fun execute(sql: String)
-    fun <T> query(sql: String, read: (ReplayRow) -> T): List<T>
-    fun begin()
-    fun commit()
-    fun rollback()
-}
 
 // One database per account. Only the two counters change on periodic progress writes.
 // Preserve the remaining model as a single record so new optional fields survive upgrades.
