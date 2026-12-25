@@ -88,6 +88,10 @@ class IclassfaceFakeUpstream {
     @Volatile
     var emptyRecords = false
 
+    /** 打开后 `checkin/records` 回 502 的出错页（里面没有表格）。 */
+    @Volatile
+    var failRecords = false
+
     /** 开放平台那一跳：`redirect_uri` 是内层的 iclassface 回调（明文 URL，不是 base64）。 */
     fun handleOrg(exchange: HttpExchange) {
         val raw = exchange.requestURI.rawQuery.orEmpty()
@@ -121,7 +125,8 @@ class IclassfaceFakeUpstream {
             path == CHECKIN_PATH -> {
                 lastDate = param(exchange.requestBody.readBytes().decodeToString(), "date")
                 checkinCalls.incrementAndGet()
-                respondHtml(exchange, if (emptyRecords) EMPTY_RECORDS_HTML else RECORDS_HTML)
+                if (failRecords) respond(exchange, 502, "text/html; charset=utf-8", "<html><body>502 Bad Gateway</body></html>".toByteArray())
+                else respondHtml(exchange, if (emptyRecords) EMPTY_RECORDS_HTML else RECORDS_HTML)
             }
             else -> respond(
                 exchange,

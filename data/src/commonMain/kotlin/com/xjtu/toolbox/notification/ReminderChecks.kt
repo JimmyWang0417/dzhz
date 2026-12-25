@@ -39,6 +39,7 @@ import com.xjtu.toolbox.schedule.scheduleDiffStore
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
+import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.toLocalDateTime
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -139,6 +140,20 @@ object ReminderRules {
 
     /** 考试的去重 id：课程名 + 日期，改期算新的一场。 */
     fun examId(exam: ExamItem) = "${exam.courseName}|${exam.examDate}"
+
+    /** 该提醒的考试：[EXAM_AHEAD_DAYS] 天内、没考完、没提醒过的都算，不只最近那一场（一天考两门时另一场也要提醒）。 */
+    fun dueExams(exams: List<ExamItem>, now: LocalDateTime, seen: (id: String) -> Boolean): List<ExamCountdown.Next> =
+        ExamCountdown.upcoming(exams, now).filter { it.daysLeft <= EXAM_AHEAD_DAYS && !seen(examId(it.exam)) }
+
+    /** 一轮只发一条（考试提醒共用一个通知位，分开发会互相覆盖）；没有该提醒的返回 null。 */
+    fun examMessage(due: List<ExamCountdown.Next>): ReminderMessage? {
+        val first = due.firstOrNull() ?: return null
+        if (due.size == 1) {
+            return ReminderMessage(ReminderMessage.EXAM, "${first.exam.courseName}${first.label}", examDetail(first.exam), AppRoute.Schedule)
+        }
+        val lines = due.map { "${it.exam.courseName}：${examDetail(it.exam)}" }
+        return ReminderMessage(ReminderMessage.EXAM, "${due.size} 场考试临近，最近一场${first.label}", lines.first(), AppRoute.Schedule, lines = lines)
+    }
 
     fun examDetail(exam: ExamItem): String = listOfNotNull(
         exam.examDate.takeIf { it.isNotBlank() },
@@ -393,14 +408,12 @@ class ReminderChecks(
     }
 
     private fun remindUpcomingExam(exams: List<ExamItem>) {
-        val next = ExamCountdown.next(exams, clock().toLocalDateTime(CampusTimeZone)) ?: return
-        if (next.daysLeft > ReminderRules.EXAM_AHEAD_DAYS) return
-        val id = ReminderRules.examId(next.exam)
-        if (state.hasSeen(ReminderKind.SCHEDULE, id)) return
-        val message = ReminderMessage(
-            ReminderMessage.EXAM, "${next.exam.courseName}${next.label}", ReminderRules.examDetail(next.exam), AppRoute.Schedule,
-        )
-        if (host.deliver(message)) state.markSeen(ReminderKind.SCHEDULE, listOf(id))
+        val now = clock().toLocalDateTime(CampusTimeZone)
+        val due = ReminderRules.dueExams(exams, now) { state.hasSeen(ReminderKind.SCHEDULE, it) }
+        if (due.isEmpty()) return
+        // 新到期的才发，但正文写全这几天没考的：同一个通知位，只写新的会把之前提醒过、还没考的那场顶掉
+        val message = ReminderRules.examMessage(ReminderRules.dueExams(exams, now) { false }) ?: return
+        if (host.deliver(message)) state.markSeen(ReminderKind.SCHEDULE, due.map { ReminderRules.examId(it.exam) }.distinct())
     }
 
     /** 新成绩（#428）。游标与首页共用（[GradeCursorStore]），通知发不出去退回「待提醒」计数让屁岱接手。 */

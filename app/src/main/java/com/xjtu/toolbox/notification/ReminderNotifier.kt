@@ -224,6 +224,8 @@ internal object ReminderNotifier {
         title = title,
         text = detail,
         route = AppRoute.Schedule,
+        // 每次发都是有新到期的考试，前一条还在通知栏也要响
+        alertOnce = false,
     )
 
     /** 考试的时间、考场、座位被改了。和「快考试了」分开发，免得一条盖掉另一条。 */

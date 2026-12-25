@@ -39,9 +39,14 @@ internal object MobileScheduleRouter {
         }
         suspend fun serve(actual: ScheduleSource, result: SourceSchedule): ServedSchedule {
             checkOwner()
+            // 这学期调过课、这次却没取到调停课记录：手上是没调过课的原样，报错让调用方留着上次的课表
+            val ownerSuffix = readOnlyOwner?.let(AccountContext::scheduleSuffix) ?: suffix
+            if (result.changesMissing && readChanges(termCode, ownerSuffix).isNotEmpty()) {
+                throw ScheduleChangesMissing(result.courses)
+            }
             if (readOnlyOwner == null && isCurrent()) {
                 keyValueStore(PREFS_SERVED + suffix).putString(KEY_SERVED, actual.key)
-                rememberChanges(termCode, result.changes, suffix)
+                if (!result.changesMissing) rememberChanges(termCode, result.changes, suffix)
             }
             return ServedSchedule(result.courses, actual.key)
         }

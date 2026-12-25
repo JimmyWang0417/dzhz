@@ -16,8 +16,10 @@ class IclassfaceApi(private val site: IclassfaceSite) {
     suspend fun fetchRecords(date: LocalDate = todayOnCampus()): List<CheckinRecord> {
         val url = IclassfaceLogin.CHECKIN_URL
         val request = CasRequest(url, mapOf("Referer" to url), listOf("date" to date.toString()))
-        val html = site.checkinCall(request).casUse { it.casText() }
+        val (code, html) = site.checkinCall(request).casUse { it.code to it.casText() }
         if (XJTULogin.isAuthFailureResponse(html)) throw SessionExpiredException(LoginType.ICLASSFACE.label)
+        // 出错页里没有表格，解析出来是空的：不说清楚就成了「今天还没有签到」
+        if (code !in 200..299) throw RuntimeException("考勤流水查询失败: HTTP $code")
 
         // 浏览器和 Jsoup 会为直接放在 table 下的 tr 补 tbody。共享 DOM 保留原始层级。
         return HtmlDom.parseBody(html).elements().filter { row ->

@@ -216,6 +216,9 @@ interface HomeHost {
     /** 当前付款码（大尺寸付款码小组件直接画二维码）；null = 这一端拿不到或还没登录校园卡。 */
     suspend fun paymentCode(): String? = null
 
+    /** [paymentCode] 是谁的；要是能触发重组的状态，换账号时当场收起上一个人的码。 */
+    val paymentAccount: String? get() = null
+
     /**
      * 首页编辑态里点「齿轮」、或小组件编辑态里点「设置」：打开主页设置抽屉。
      *

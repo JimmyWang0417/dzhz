@@ -839,6 +839,9 @@ private fun CardGroupSection(env: CardGroupEnv, index: Int, group: HomeGroup) {
     val session = board.session
     val look = env.look
     val editing = board.editing
+    // 取码的入口按账号换一个：大卡据此当场收起上一个人的码
+    val host by rememberUpdatedState(env.host)
+    val paymentCode: suspend () -> String? = remember(env.host.paymentAccount) { { host.paymentCode() } }
     HomeGroupSection(
         group = group,
         faces = env.faces,
@@ -852,7 +855,7 @@ private fun CardGroupSection(env: CardGroupEnv, index: Int, group: HomeGroup) {
         cardCorner = look.cardCorner,
         resizeSpan = board::resizeSpan,
         // 付款码大卡的二维码：用餐时段才真去取（原「小组件」那套能力）
-        paymentCode = { env.host.paymentCode() },
+        paymentCode = paymentCode,
         session = session,
         budgetRows = board.rowBudget?.get(group.id),
         // 接收高亮：手指把这一组当落点，且它不是拖拽源组

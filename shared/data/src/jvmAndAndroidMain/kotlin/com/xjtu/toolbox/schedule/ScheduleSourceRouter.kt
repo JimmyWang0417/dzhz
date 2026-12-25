@@ -114,8 +114,13 @@ object ScheduleSourceRouter {
             }
         }
         if (ScheduleCache.readCourses(cache, code) == null) {
-            val fresh = getSchedule(api, code, manager, isCurrent = isCurrent)
-            ScheduleCache.courseWriteMutex.withLock {
+            val fresh = try {
+                getSchedule(api, code, manager, isCurrent = isCurrent)
+            } catch (e: ScheduleChangesMissing) {
+                // 过期的那份还在就留着它，一份都没有才用没调过课的原样
+                e.courses.takeIf { ScheduleCache.readRawCourses(cache, code, Long.MAX_VALUE) == null }
+            }
+            if (fresh != null) ScheduleCache.courseWriteMutex.withLock {
                 if (!isCurrent()) return
                 if (ScheduleCache.readCourses(cache, code) == null) {
                     // 和日程页同一处落盘（剔除节假日），否则它下次落地会误报「日程有更新」
@@ -140,9 +145,11 @@ object ScheduleSourceRouter {
         isCurrent: () -> Boolean = { true },
     ): List<CourseItem> {
         val result = withContext(Dispatchers.IO) { jwxt.schedule(termCode) }
+        // 这学期调过课、这次却没取到调停课记录：手上是没调过课的原样，报错让调用方留着上次的课表
+        if (result.changesMissing && changeEvents(termCode).isNotEmpty()) throw ScheduleChangesMissing(result.courses)
         if (isCurrent()) {
             remember(ScheduleSource.JWXT)
-            rememberChanges(termCode, result.changes)
+            if (!result.changesMissing) rememberChanges(termCode, result.changes)
         }
         return result.courses
     }

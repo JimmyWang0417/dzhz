@@ -86,5 +86,5 @@ private suspend fun loadDegreeCourses(
 ) = (term ?: ScheduleCache.readCurrentTerm(cache)
     ?: source.currentTerm().also { if (isCurrent()) ScheduleCache.writeCurrentTerm(cache, it) }).let { code ->
     ScheduleCache.readCourses(cache, code, rememberCourseNames = false)
-        ?: fetchSchedule(code).courses.also { if (isCurrent()) ScheduleCache.writeRawCourses(cache, code, it) }
+        ?: (try { fetchSchedule(code).courses } catch (e: com.xjtu.toolbox.schedule.ScheduleChangesMissing) { e.courses }).also { if (isCurrent()) ScheduleCache.writeRawCourses(cache, code, it) }
 }

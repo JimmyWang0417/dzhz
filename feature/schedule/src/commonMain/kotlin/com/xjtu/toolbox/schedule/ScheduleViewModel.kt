@@ -572,11 +572,23 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     /** 最近一次课表实际来自哪个系统（`ScheduleSourceRouter` 记的那个键）。 */
     private var lastServedSourceKey = ""
 
+    /** 最近一次取到的是不是没合进调停课的原样：不拿它比对变动，也不推进比对用的快照。 */
+    private var lastServedWithoutChanges = false
+
     /** 按用户选的来源取整学期课表；「这一次实际来自哪个系统」由 [ServedSchedule] 带回。 */
     private suspend fun fetchSchedule(source: JwxtScheduleSource, term: String, userInitiated: Boolean = false): ServedSchedule =
-        host.session.fetchSchedule(source, term, userInitiated).also {
+        try {
+            host.session.fetchSchedule(source, term, userInitiated).also {
+                checkSessionGuard()
+                lastServedSourceKey = it.sourceKey
+                lastServedWithoutChanges = false
+            }
+        } catch (e: ScheduleChangesMissing) {
             checkSessionGuard()
-            lastServedSourceKey = it.sourceKey
+            // 有上次的就留着上次的；一份都没有时，没调过课的原样也比整页空着强
+            if (ScheduleCache.readRawCourses(cache, term, Long.MAX_VALUE) != null) throw e
+            lastServedWithoutChanges = true
+            ServedSchedule(e.courses, lastServedSourceKey)
         }
 
     private fun readCachedTerms(): List<String> = ScheduleCache.readTermList(cache)
@@ -804,7 +816,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             host.onScheduleSynced()
             if (contentChanged && cachedOptimized != null) send(ScheduleEvent.Message("日程有更新"))
             // 用未过滤节假日的课表比，否则放假会被误判成「课被取消了」
-            if (host.trackScheduleSource) {
+            if (host.trackScheduleSource && !lastServedWithoutChanges) {
                 ScheduleDiff.summarize(ScheduleDiff.diffAndStore(scheduleDiffStore(), termCode, freshCourses, lastServedSourceKey))?.let { msg ->
                     ScheduleDiff.setPending(scheduleDiffStore(), msg)
                     // 屁岱气泡：只有本端有统一消息那一档时才冒（见 ScheduleCapability.SCHEDULE_CHANGE_BUBBLE）
@@ -854,7 +866,21 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         } else {
             // 留在用户选的学期时认那一个学期：prefetch / 考试 / 开学日期本来就是按 lastTerm 发的
             val viewTerm = if (keepUserTerm) lastTerm else termCode
-            val freshCourses = prefetched ?: fetchSchedule(source, viewTerm).courses
+            suspend fun settleExams() {
+                val freshExams = examsDeferred.await()
+                ensureSameAccount()
+                if (freshExams != null) {
+                    exams = freshExams
+                    ScheduleCache.writeExams(cache, viewTerm, freshExams)
+                }
+            }
+            val freshCourses = prefetched ?: try {
+                fetchSchedule(source, viewTerm).courses
+            } catch (e: ScheduleChangesMissing) {
+                // 课表留着上次的，已经取到的考试照样更新
+                settleExams()
+                throw e
+            }
             if (prefetched == null) paintCourses(viewTerm, freshCourses, startOfTerm)
             val startDate = startDateDeferred.await() ?: startOfTerm
             ScheduleCache.courseWriteMutex.withLock {
@@ -872,12 +898,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                     host.onScheduleSynced()
                 }
             }
-            val freshExams = examsDeferred.await()
-            ensureSameAccount()
-            if (freshExams != null) {
-                exams = freshExams
-                ScheduleCache.writeExams(cache, viewTerm, freshExams)
-            }
+            settleExams()
         }
         // 换季那几周教务的「当前学期」常还指着短学期 / 暑假，课表是空的：按日期推一个学期探一下
         var suggestion: String? = null

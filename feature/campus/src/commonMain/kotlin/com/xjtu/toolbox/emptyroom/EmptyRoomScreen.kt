@@ -189,6 +189,7 @@ fun EmptyRoomScreen(
     var combinedEnd by rememberSaveable { mutableIntStateOf(0) }
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
     val currentPeriod = remember(campusNow) { getCurrentPeriod(campusNow) }
+    LaunchedEffect(campusNow.date) { vm.rollToToday() }
     // 「我坐这儿」：现在坐哪间、能坐到几点。演示数据记在演示账号名下，不动真账号的
     val today = campusNow.date.toString()
     val seatUi = rememberStudySeatUi(
@@ -291,7 +292,8 @@ fun EmptyRoomScreen(
     // 此刻综合的两段，都按选的节次区间与类型筛（和按节查同一套口径：选中的节次都要空）：
     // 此刻空着、且区间里此刻之后的节次也空的；此刻被占、但区间里此刻之后的节次都空的
     val combinedNow = remember(liveInScope, vm.liveSchedule, currentPeriod, startPeriod, endPeriod, combinedType) {
-        val span = ((startPeriod - 1)..(endPeriod - 1)).filter { it >= currentPeriod.coerceAtLeast(0) }
+        // 末节课后（currentPeriod = -1）当天没有节次可看了，只按此刻空不空，别拿早上的节次去筛
+        val span = if (currentPeriod < 0) emptyList() else ((startPeriod - 1)..(endPeriod - 1)).filter { it >= currentPeriod }
         liveInScope.filter { room ->
             val status = vm.liveSchedule[room.name]?.status
             room.isFree && roomTypeMatches(seatsOf(room), combinedType) &&

@@ -114,6 +114,7 @@ internal fun rememberAppHome(
             scheduleReminder = null
             scheduleDataMissing = false
             mealHint = null
+            freeGap = null
             currentWeekNumber = 0
         }
         if (loginState.accountId.isEmpty()) return@LaunchedEffect
@@ -273,7 +274,8 @@ internal fun rememberAppHome(
 
     // 待办与消息摘要放进首页头卡。
     val inboxVersion = com.xjtu.toolbox.inbox.InboxStore.version
-    val inboxSummary = if (demo == null) remember(inboxVersion, loginState.accountId) {
+    // 键里带分钟：作业过了截止，这里也要跟着变
+    val inboxSummary = if (demo == null) remember(inboxVersion, loginState.accountId, campusNow.hour, campusNow.minute) {
         HomeCards.inboxSummary(com.xjtu.toolbox.inbox.InboxStore.load(), System.currentTimeMillis())
             .takeUnless { it.isEmpty }
     } else null
@@ -373,7 +375,7 @@ internal fun rememberAppHome(
             }
 
         // 饭点推荐优先于空堂建议，只在头部小行空着时出
-        override val hint: String? get() = mealHint ?: freeGap
+        override val hint: String? get() = if (loggedInNow.value) mealHint ?: freeGap else null
 
         override val exam: HomeExam? get() = if (loggedInNow.value) super.exam else null
 
@@ -416,6 +418,8 @@ internal fun rememberAppHome(
             }
 
         override fun onRoute(route: AppRoute) {
+            // 「常用功能」按这个次数排，见 ServiceUsageTracker
+            if (demo == null) ServiceUsageTracker.record(context, route.id)
             // 日程格子直接切 tab，不先登教务：日程页自己有缓存，也会自己登
             if (route == AppRoute.Schedule) coursesNow.value() else navigateNow.value(route)
         }
@@ -447,6 +451,8 @@ internal fun rememberAppHome(
                 navigateNow.value(AppRoute.Browser(link))
             }
         }
+
+        override val paymentAccount: String? get() = loginState.accountId
 
         override suspend fun paymentCode(): String? {
             if (demo != null) return null

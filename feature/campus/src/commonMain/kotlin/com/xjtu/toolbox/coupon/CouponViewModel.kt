@@ -60,7 +60,8 @@ internal class CouponViewModel(
     }
 
     fun loadMore() {
-        if (isLoadingMore || isLoading) return
+        // 刷新会取消正在翻的页、翻页也会顶掉刷新，两边撞上就跳页
+        if (isLoadingMore || isLoading || isRefreshing) return
         load(page = page + 1, append = true)
     }
 
@@ -77,9 +78,10 @@ internal class CouponViewModel(
         val current = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 val data = source.queryCoupons(filter = filter, page = page, pageSize = 20)
-                total = data.total
                 this@CouponViewModel.page = page
                 records = if (append) records + data.records else data.records
+                // 翻到空页就是到底了：总数偏大时不按总数接着翻，不然会一直请求
+                total = if (append && data.records.isEmpty()) records.size else data.total
                 if (!append) pushHomeStat(filter, data.total)
             } catch (e: CancellationException) {
                 throw e

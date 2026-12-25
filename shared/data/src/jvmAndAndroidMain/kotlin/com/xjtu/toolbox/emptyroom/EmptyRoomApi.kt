@@ -72,7 +72,12 @@ class EmptyRoomApi(store: EmptyRoomStore? = null) {
             cachedData = json
             return json
         }
+        return refreshDay(date)
+    }
 
+    /** 不看缓存重新下载这一天的表，成功后内存和磁盘都换成新的；失败、或新表里没有 [requiredCampus] 时原来的不动。 */
+    internal fun refreshDay(date: String, requiredCampus: String? = null): JsonObject {
+        val today = LocalDate.now(CampusZoneId).format(DateTimeFormatter.ISO_LOCAL_DATE)
         val request = Request.Builder()
             .url("${cdnBaseUrl}?file=static/empty_room/${date}.json")
             .get()
@@ -93,6 +98,7 @@ class EmptyRoomApi(store: EmptyRoomStore? = null) {
         }
 
         val json = body.safeParseJsonObject()
+        if (requiredCampus != null && json.obj(requiredCampus) == null) throw NoDataException("暂无 $requiredCampus 的数据")
         cache?.writeJson("cdn_day_$date", body)
         cachedDate = date
         cachedFetchedDay = today
@@ -109,7 +115,18 @@ class EmptyRoomApi(store: EmptyRoomStore? = null) {
         date: String = LocalDate.now(CampusZoneId).format(DateTimeFormatter.ISO_LOCAL_DATE)
     ): List<RoomInfo> {
         if (buildingNames.isEmpty()) return emptyList()
-        val data = fetchDayData(date)
+        return roomsOf(fetchDayData(date), campusName, buildingNames)
+    }
+
+    /** 联网失败时的兜底：存着的那天的表不管多旧都拿出来，第二项是存下的时刻。 */
+    internal fun staleRooms(campusName: String, buildingNames: Set<String>, date: String): Pair<List<RoomInfo>, Long>? {
+        val key = "cdn_day_$date"
+        val data = cache?.readJsonAnyAge(key)?.let { runCatching { it.safeParseJsonObject() }.getOrNull() } ?: return null
+        val rooms = runCatching { roomsOf(data, campusName, buildingNames) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
+        return rooms to cache.savedAt(key)
+    }
+
+    private fun roomsOf(data: JsonObject, campusName: String, buildingNames: Set<String>): List<RoomInfo> {
         val campusData = data.obj(campusName)
             ?: throw NoDataException("暂无 $campusName 的数据")
         return buildingNames.flatMap { buildingName ->
@@ -251,6 +268,9 @@ class EmptyRoomDirectQuery(private val httpClient: OkHttpClient, private val cac
 
     companion object {
         private const val TAG = "EmptyRoomDirect"
+
+        /** 一栋楼一天的结果存在哪个键下；断网兜底也按它读。 */
+        internal fun cacheKey(campus: String, building: String, date: String) = "direct_day_${campus}_${building}_$date"
         private const val JWXT_BASE = "https://jwxt.xjtu.edu.cn"
         private const val REFERER = "$JWXT_BASE/jwapp/sys/kxjas/*default/index.do"
         private const val FORM_CT = "application/x-www-form-urlencoded; charset=UTF-8"
@@ -472,10 +492,12 @@ class EmptyRoomDirectQuery(private val httpClient: OkHttpClient, private val cac
         campusName: String,
         buildingName: String,
         date: String,
+        /** 不读缓存，查到的照样写回。 */
+        force: Boolean = false,
         progress: ((Int, Int) -> Unit)? = null
     ): List<RoomInfo> {
-        val cacheKey = "direct_day_${campusName}_${buildingName}_$date"
-        cache?.readRoomList(cacheKey, EmptyRoomStore.DIRECT_RESULT_TTL_DAYS)?.let { return it }
+        val cacheKey = cacheKey(campusName, buildingName, date)
+        if (!force) cache?.readRoomList(cacheKey, EmptyRoomStore.DIRECT_RESULT_TTL_DAYS)?.let { return it }
         val campusCode = getCampusCodes()[campusName]
             ?: throw NoDataException("未知校区: $campusName")
         val buildingCode = getBuildingCodes()[buildingName]

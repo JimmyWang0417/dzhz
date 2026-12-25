@@ -1,9 +1,11 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.FakeCampusProxy
+import com.xjtu.toolbox.FakeUpstreamProxySelector
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.library.LibraryFakeUpstream
 import com.xjtu.toolbox.library.TestRsaKey
+import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.network.PersistentCookieJar
 import com.xjtu.toolbox.platform.dataRootOverride
 import com.xjtu.toolbox.platform.wipeSecureStore
@@ -32,6 +34,11 @@ fun withSiteLogins(
     block: (manager: SessionManager, sites: List<SiteSession>, fake: FakeCampusProxy) -> Unit,
 ) {
     require(sessions.isNotEmpty()) { "至少要登录一个站点" }
+    FakeCampusProxy.installFakeUpstreams()
+    // 客户端只在建出来那一刻认代理：先跑的测试没装假上游就建了它，这里再装也晚了，登录会打到真的学校站点
+    check(HttpClients.base.proxySelector === FakeUpstreamProxySelector) {
+        "HttpClients 在装假上游之前就建好了：给同一进程里先跑的、会碰网络客户端的测试类补上 FakeCampusProxy.installFakeUpstreams()"
+    }
     val fake = FakeCampusProxy(casEnabled = true)
 
     dataRootOverride = Files.createTempDirectory("xjtu-${sessions.first().siteKey}-login-test").toFile()
@@ -48,7 +55,6 @@ fun withSiteLogins(
     }
     AccountContext.activeAccountId = null
 
-    FakeCampusProxy.installFakeUpstreams()
     fake.start()
     try {
         val manager = SessionManager().apply {

@@ -368,8 +368,9 @@ object ScheduleCards {
                 endMinute = end,
                 color = colors(c.courseName),
                 done = date < today || date == today && end <= nowMinute,
-                startSection = c.startSection,
-                endSection = c.endSection,
+                // 自建日程存的节次是按钟点折算的，不是上课节次：留 0，别拿去对考勤
+                startSection = if (c.isUserCreated) 0 else c.startSection,
+                endSection = if (c.isUserCreated) 0 else c.endSection,
                 courseCode = c.courseCode,
             )
         }.sortedWith(compareBy({ it.startMinute }, { it.endMinute }))

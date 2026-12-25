@@ -65,4 +65,12 @@ class IclassfaceApiJvmTest {
             assertEquals("2026-06-05", fake.iclassface.lastDate)
         }
     }
+
+    @Test
+    fun `站点报错：抛出去，不当成当天没有记录`() {
+        withSiteLogin(IclassfaceSession()) { site, fake ->
+            fake.iclassface.failRecords = true
+            kotlin.test.assertFailsWith<RuntimeException> { runBlocking { IclassfaceApi(site).fetchRecords(LocalDate(2026, 6, 4)) } }
+        }
+    }
 }

@@ -93,6 +93,7 @@ internal fun Route.jwxtRoutes(session: ServeSession) {
                                 count = schedule.courses.size,
                                 courses = schedule.courses.map { it.toDto() },
                                 changes = schedule.changes,
+                                changesMissing = schedule.changesMissing,
                             ),
                         ),
                     )
@@ -332,6 +333,8 @@ internal data class MergedScheduleData(
     val count: Int,
     val courses: List<MergedCourseDto>,
     val changes: List<ScheduleChangeEvent>,
+    /** 调停课记录这次没取到：[courses] 是没调过课的原样。 */
+    val changesMissing: Boolean = false,
 )
 
 /** [CourseItem] 的线上形状。 */

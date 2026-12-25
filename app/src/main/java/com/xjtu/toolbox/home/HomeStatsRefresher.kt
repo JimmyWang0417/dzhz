@@ -171,9 +171,9 @@ object HomeStatsRefresher {
         Source(AppRoute.DegreeProgress, 1 * DAY, LoginType.JWXT) { ctx, _ ->
             val m = manager ?: return@Source null
             withContext(Dispatchers.IO) {
-                val raw = runCatching { com.xjtu.toolbox.degree.appDegreeSource(ctx, m).fetch() }.getOrNull()
-                    ?.takeUnless { it.gradesMissing } // 成绩没取到时不显示「0/160」，一小时后重试（#1026）
-                    ?: return@withContext null
+                // 没取到就抛出去：留着上次的数，半小时后重试。返回 null 会被当成「没有」，把卡片清空
+                val raw = com.xjtu.toolbox.degree.appDegreeSource(ctx, m).fetch()
+                if (raw.gradesMissing) throw java.io.IOException("成绩没取到") // 不显示「0/160」（#1026）
                 // 同一门课重修只算一次、只算通过的：这是「已修学分」的通用口径。
                 // 字面用「112/160」而不是「112 / 160」：卡片把 ≤8 字的短值排成大字，多两个
                 // 空格就掉回正文档，看着像一句话而不是进度
@@ -241,15 +241,17 @@ object HomeStatsRefresher {
             site ?: return@Source null
             withContext(Dispatchers.IO) {
                 val api = com.xjtu.toolbox.fitness.FitnessApi(site)
-                val years = runCatching { api.years() }.getOrNull().orEmpty()
+                val years = api.years()
                 val ordered = com.xjtu.toolbox.fitness.orderedFitnessYears(years)
 
                 var picked: Pair<String, com.xjtu.toolbox.fitness.FitnessScore>? = null
+                var failure: Throwable? = null
                 for ((i, y) in ordered.take(3).withIndex()) {
                     if (i > 0) delay(GAP_MS)
-                    val s = runCatching { api.score(y.yearNum) }.getOrNull() ?: continue
+                    val s = runCatching { api.score(y.yearNum) }.onFailure { failure = it }.getOrNull() ?: continue
                     if (s.hasResults()) { picked = y.name to s; break }
                 }
+                if (picked == null) failure?.let { throw it }
                 picked?.let { (name, s) ->
                     fitnessHomeStat(name, s)
                 }
@@ -267,9 +269,7 @@ object HomeStatsRefresher {
         Source(AppRoute.Iclassface, 10 * 60 * 1000L, LoginType.ICLASSFACE) { _, site ->
             site ?: return@Source null
             withContext(Dispatchers.IO) {
-                val records = runCatching {
-                    com.xjtu.toolbox.iclassface.IclassfaceApi(site).fetchRecords()
-                }.getOrNull().orEmpty()
+                val records = com.xjtu.toolbox.iclassface.IclassfaceApi(site).fetchRecords()
                 Log.d(TAG, "iclassface: 今日 ${records.size} 条")
                 records.firstOrNull()?.let { r ->
                     HomeStat(r.time, listOfNotNull(r.location.takeIf { it.isNotBlank() }).joinToString())
@@ -302,9 +302,7 @@ object HomeStatsRefresher {
         Source(AppRoute.JwappScore, 1 * DAY, LoginType.JWAPP) { ctx, site ->
             site ?: return@Source null
             withContext(Dispatchers.IO) {
-                val terms = runCatching { com.xjtu.toolbox.jwapp.JwappApi(site).getGrade() }
-                    .onFailure { Log.w(TAG, "score: getGrade 失败 ${it.message}") }
-                    .getOrNull().orEmpty()
+                val terms = com.xjtu.toolbox.jwapp.JwappApi(site).getGrade()
                 val total = terms.sumOf { it.scoreList.size }
                 Log.d(TAG, "score: ${terms.size} 个学期，共 $total 门")
                 if (total == 0) return@withContext null
@@ -465,9 +463,7 @@ object HomeStatsRefresher {
      */
     private suspend fun lmsLatest(site: SiteSession): HomeStat? {
         val api = com.xjtu.toolbox.lms.LmsApi(site)
-        val courses = runCatching { api.getMyCourses() }
-            .onFailure { Log.w(TAG, "lms: getMyCourses 失败 ${it.message}") }
-            .getOrNull().orEmpty()
+        val courses = api.getMyCourses()
         Log.d(TAG, "lms: 课程 ${courses.size} 门")
         if (courses.isEmpty()) return null
 
@@ -685,26 +681,22 @@ object HomeStatsRefresher {
      */
     private suspend fun couponStatus(ctx: android.content.Context, site: SiteSession): HomeStat? {
         val api = com.xjtu.toolbox.coupon.CouponApi(site)
-        val available = runCatching {
-            api.queryCoupons(com.xjtu.toolbox.coupon.CouponFilter.AVAILABLE, pageSize = 20)
-        }.getOrNull()
-        val usable = runCatching {
-            api.queryCoupons(com.xjtu.toolbox.coupon.CouponFilter.USABLE, pageSize = 20)
-        }.getOrNull()
-        if (available == null && usable == null) return null
+        // 两样都拿到才算数：缺的那一半当成 0 张的话，「有券没领」的待办会被当成办完
+        val available = api.queryCoupons(com.xjtu.toolbox.coupon.CouponFilter.AVAILABLE, pageSize = 20)
+        val usable = api.queryCoupons(com.xjtu.toolbox.coupon.CouponFilter.USABLE, pageSize = 20)
 
-        val pending = available?.records?.size ?: 0
+        val pending = available.records.size
         val today = java.time.LocalDate.now(com.xjtu.toolbox.util.CampusZoneId)
         // endDate 是 "2026-01-31" 这类文本，解析不出就不参与到期判断——
         // 猜错日期去催用户用券，比不催更糟。
-        val soonest = usable?.records.orEmpty()
+        val soonest = usable.records
             .mapNotNull { r -> runCatching { java.time.LocalDate.parse(r.endDate.take(10)) }.getOrNull() }
             .filter { !it.isBefore(today) }
             .minOrNull()
         val daysLeft = soonest?.let {
             java.time.temporal.ChronoUnit.DAYS.between(today, it).toInt()
         }
-        Log.d(TAG, "coupon: 待领取 $pending 张，可用 ${usable?.records?.size ?: 0} 张，最近到期 $soonest")
+        Log.d(TAG, "coupon: 待领取 $pending 张，可用 ${usable.records.size} 张，最近到期 $soonest")
 
         InboxStore.setTodos(
             InboxCategories.COUPON,
@@ -729,7 +721,7 @@ object HomeStatsRefresher {
             else -> null
         }
 
-        val usableCount = usable?.records?.size ?: 0
+        val usableCount = usable.records.size
         if (pending == 0 && usableCount == 0) return HomeStat("暂无", "没有可领或可用的券", count = 0)
         return HomeStat(
             if (pending > 0) "$pending 张待领" else "$usableCount 张可用",

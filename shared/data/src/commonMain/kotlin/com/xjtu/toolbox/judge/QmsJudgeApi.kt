@@ -43,7 +43,9 @@ internal object QmsProtocol {
             idPattern.matches(path.substring(prefix.length, path.length - suffix.length))
     }
 
-    val groups = listOf("DRAFT", "ENABLED").associateWith { status ->
+    /** 没评的（草稿）。 */
+    const val PENDING = "DRAFT"
+    val groups = listOf(PENDING, "ENABLED").associateWith { status ->
         Endpoint("GET", "/api/quality/tasks/", "/$BUSINESS/grouped-courses?status=$status&page=0&size=1000&tableMode=CARD")
     }
     val detail = Endpoint("GET", "/api/quality/responses/")
@@ -138,7 +140,11 @@ class QmsJudgeApi(private val site: QmsSite) {
             val before = all.size
             val errors = mutableListOf<QmsException>()
             for (status in QmsProtocol.groups.keys) {
-                val courses = try { groupedCourses(taskId, status) } catch (e: QmsException) { errors += e; continue }
+                val courses = try { groupedCourses(taskId, status) } catch (e: QmsException) {
+                    // 未评的这一半不能少：当成没有的话，页面会说全部评完，待办也跟着撤掉
+                    if (status == QmsProtocol.PENDING) throw e
+                    errors += e; continue
+                }
                 for (course in courses) {
                     val name = course["course_name"].safeStringOrNull() ?: course["primary_plan_course_name"].safeString()
                     val courseLecturers = course.arr("lecturers").orEmpty().map { it.safeString() }.filter { it.isNotBlank() }
@@ -157,7 +163,7 @@ class QmsJudgeApi(private val site: QmsSite) {
                     }
                 }
             }
-            // 一个任务两种状态都没拉到时才报错，拉到一半就先用着
+            // 已评的没拉到，先用未评的；一份都没有时才报错
             if (errors.isNotEmpty() && all.size == before) throw errors.first()
         }
         val sorted = all.values.sortedWith(compareBy<QmsQuestionnaire>({ it.courseName }, { it.lecturers.joinToString() }))

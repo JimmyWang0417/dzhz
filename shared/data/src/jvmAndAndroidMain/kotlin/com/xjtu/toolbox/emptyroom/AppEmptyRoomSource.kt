@@ -57,17 +57,17 @@ class AppEmptyRoomSource(
                 val manager = sessionManager ?: throw RuntimeException("直查教务暂不可用，可切换到 CDN 缓存")
                 if (manager.credentials == null) throw RuntimeException("直查教务需要先登录，未登录可切换到 CDN 缓存")
                 val client = manager.ensureSite(LoginType.JWXT, userInitiated = true).client
-                val query = if (force) EmptyRoomDirectQuery(client) else EmptyRoomDirectQuery(client, cache)
+                val query = EmptyRoomDirectQuery(client, cache)
                 // 直查是逐楼逐节查的：VM 逐楼调用以便报进度、楼间互不影响，所以这里通常只有一个楼。
                 // [onProgress] 报的是**当前这个楼**的 (已查节数, 总节数)，由调用方折算成全局进度。
                 val merged = mutableListOf<RoomInfo>()
                 buildings.forEach { building ->
-                    merged.addAll(query.queryDay(campus, building, date) { period, total -> onProgress(period, total) })
+                    merged.addAll(query.queryDay(campus, building, date, force) { period, total -> onProgress(period, total) })
                 }
                 merged.sortedBy { it.name }
             } else {
-                val cdn = if (force) EmptyRoomApi() else api
-                cdn.getEmptyRoomsMulti(campus, buildings, date)
+                if (force) api.refreshDay(date, campus)
+                api.getEmptyRoomsMulti(campus, buildings, date)
             }
         }
     }
@@ -80,11 +80,11 @@ class AppEmptyRoomSource(
         direct: Boolean,
     ): Pair<List<RoomInfo>, Long>? {
         val held = store ?: return null
-        val sourceKey = if (direct) "direct" else "cdn"
+        if (!direct) return api.staleRooms(campus, buildings, date)
         val merged = mutableListOf<RoomInfo>()
         var newest = 0L
         for (building in buildings) {
-            val key = "$sourceKey|$campus|$building|$date"
+            val key = EmptyRoomDirectQuery.cacheKey(campus, building, date)
             held.readRoomListStale(key)?.let { stale ->
                 merged.addAll(stale)
                 newest = maxOf(newest, held.savedAt(key))

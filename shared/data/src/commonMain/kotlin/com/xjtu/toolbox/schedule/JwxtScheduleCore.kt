@@ -102,12 +102,13 @@ internal class JwxtScheduleCore(
         require(JwxtScheduleParser.isTermCode(code))
         val changes = async { rawChanges(code) }
         val rows = JwxtScheduleParser.scheduleRows(courseResponse(JwxtEndpoint.COURSES, code))
-        JwxtChanges.apply(rows, changes.await())
+        val records = changes.await()
+        JwxtChanges.apply(rows, records.orEmpty()).copy(changesMissing = records == null)
     }
 
     override suspend fun changes(term: String): List<ScheduleChangeEvent> {
         require(JwxtScheduleParser.isTermCode(term))
-        return JwxtChanges.apply(emptyList(), rawChanges(term)).changes
+        return JwxtChanges.apply(emptyList(), rawChanges(term).orEmpty()).changes
     }
 
     override suspend fun unscheduled(term: String) =
@@ -162,8 +163,8 @@ internal class JwxtScheduleCore(
         return CreditLookup(credits, notFound)
     }
 
-    /** 调停课记录。拿不到就当没有：课表照原样给，比整张课表出不来强。 */
-    private suspend fun rawChanges(term: String): List<JwxtChange> = try {
+    /** 调停课记录。拿不到返回 null：课表照原样给，由调用方决定能不能用（见 [SourceSchedule.changesMissing]）。 */
+    private suspend fun rawChanges(term: String): List<JwxtChange>? = try {
         JwxtScheduleParser.rawChanges(courseResponse(JwxtEndpoint.CHANGES, term))
     } catch (e: CancellationException) {
         throw e
@@ -171,6 +172,6 @@ internal class JwxtScheduleCore(
         throw e
     } catch (e: Exception) {
         Log.w(TAG, "调停课记录取不到，课表按原样给")
-        emptyList()
+        null
     }
 }

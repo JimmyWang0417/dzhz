@@ -98,6 +98,7 @@ object HomeSignals {
 
     fun requestRefresh(force: Boolean, from: com.xjtu.toolbox.nav.AppRoute? = null) {
         if (force) pullRefreshing = true
-        refreshRequest = RefreshRequest(++refreshSeq, force, from)
+        // 收的那头只看得到最新一条：下拉那次还没跑完就又来一条时，把「下拉」带上，不然圈没人收、刷新也丢了
+        refreshRequest = RefreshRequest(++refreshSeq, force || pullRefreshing, from)
     }
 }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.FakeCampusProxy
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.demo.DemoScheduleHost
@@ -20,6 +21,9 @@ import kotlin.test.assertTrue
 
 /** `get_empty_rooms` 的「我坐这儿」：用演示数据，不碰学校系统。 */
 class StudySeatToolTest {
+    // 建工具表会顺带建出进程级的网络客户端：先装好假上游，不然同一进程里后面的登录测试会连到真的学校站点
+    init { FakeCampusProxy.installFakeUpstreams() }
+
     private val demo = DemoScheduleHost()
     private val account = demo.login.accountId
 

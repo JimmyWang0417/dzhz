@@ -29,7 +29,12 @@ class AppTranscriptSaver(context: Context) : TranscriptSaveSink {
             val resolver = appContext.contentResolver
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues)
             if (uri != null) {
-                resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                try {
+                    checkNotNull(resolver.openOutputStream(uri)) { "打不开下载目录" }.use { it.write(bytes) }
+                } catch (e: Exception) {
+                    runCatching { resolver.delete(uri, null, null) } // 没写成的空文件不留
+                    throw e
+                }
                 contentValues.clear()
                 contentValues.put(MediaStore.Downloads.IS_PENDING, 0)
                 resolver.update(uri, contentValues, null, null)

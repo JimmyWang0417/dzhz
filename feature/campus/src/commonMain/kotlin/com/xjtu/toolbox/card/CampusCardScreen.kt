@@ -166,7 +166,10 @@ fun CampusCardScreen(
     val transactions = vm.transactions
     val cardInfo = vm.cardInfo
     val stats = vm.stats
-    val todaySummary = remember(transactions) { todaySummaryOf(transactions) }
+    // 选的范围不含今天（上月、上学期）时，这段流水说不出今天刷没刷
+    val todaySummary = remember(transactions, vm.shown) {
+        todaySummaryOf(transactions).takeIf { vm.shown.let { it == null || it.end >= com.xjtu.toolbox.util.todayOnCampus() } }
+    }
 
     // 选项卡: 0=概览 1=流水 2=分析
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -476,7 +479,8 @@ private fun OverviewTab(
     cardInfo: CardInfo?,
     monthlyStats: List<MonthlyStats>,
     recentTransactions: List<Transaction>,
-    today: TodaySpendSummary,
+    /** null = 选的范围不含今天，说不出今天刷了多少。 */
+    today: TodaySpendSummary?,
     dailyRate: Double?,
     activeCampusDays: Int,
     rangeStart: LocalDate,
@@ -566,7 +570,7 @@ private fun rememberBalanceMeshVertices(accent: Color): Pair<List<List<Color>>, 
 }
 
 @Composable
-private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today: TodaySpendSummary) {
+private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today: TodaySpendSummary?) {
     // 浅色卡：余额和图标用主题色，其余文字用常规的正文 / 次要文字颜色
     val accent = MiuixTheme.colorScheme.primary
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -668,8 +672,10 @@ private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today:
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                Spacer(Modifier.height(16.dp))
-                TodayMealsStrip(today, secondary)
+                if (today != null) {
+                    Spacer(Modifier.height(16.dp))
+                    TodayMealsStrip(today, secondary)
+                }
             }
         }
     }

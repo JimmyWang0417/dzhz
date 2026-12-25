@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.media
 
+import com.xjtu.toolbox.FakeCampusProxy
 import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.net.InetSocketAddress
@@ -20,6 +21,8 @@ import kotlinx.coroutines.runBlocking
 
 /** 共用执行器（[HttpDownloadEngine]）在真 HTTP 上的行为。 */
 class HttpDownloadEngineJvmTest {
+    // 进程级的网络客户端会在这里建出来：先装好假上游，不连累同一进程里后面的登录测试
+    init { FakeCampusProxy.installFakeUpstreams() }
 
     private lateinit var server: HttpServer
     private var port: Int = 0

@@ -151,6 +151,7 @@ fun CouponScreen(
                         receivingIds = vm.receivingIds,
                         onReceive = vm::receive,
                         isLoadingMore = vm.isLoadingMore,
+                        isRefreshing = vm.isRefreshing,
                         // 翻页失败时停止自动加载，否则会对着挂掉的接口无限重试
                         loadMoreError = vm.loadMoreError,
                         onLoadMore = vm::loadMore,
@@ -170,6 +171,7 @@ private fun CouponList(
     records: List<CouponRecord>,
     total: Int,
     isLoadingMore: Boolean,
+    isRefreshing: Boolean,
     loadMoreError: String?,
     onLoadMore: () -> Unit,
     filter: CouponFilter,
@@ -195,8 +197,9 @@ private fun CouponList(
             lastVisible >= listState.layoutInfo.totalItemsCount - 3
         }
     }
-    LaunchedEffect(shouldLoadMore, isLoadingMore) {
-        if (shouldLoadMore && !isLoadingMore) onLoadMore()
+    // 刷新期间不翻页，刷新完还在底部就接着翻
+    LaunchedEffect(shouldLoadMore, isLoadingMore, isRefreshing) {
+        if (shouldLoadMore && !isLoadingMore && !isRefreshing) onLoadMore()
     }
 
     // 宽屏券卡分两三列（见 AdaptiveCardGrid），汇总卡和翻页提示横跨全宽

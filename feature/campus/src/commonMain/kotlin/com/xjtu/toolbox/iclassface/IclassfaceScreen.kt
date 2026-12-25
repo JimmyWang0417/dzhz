@@ -100,23 +100,38 @@ fun IclassfaceScreen(
     var isRefreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
+    val requests = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
+
     fun load(date: LocalDate, silent: Boolean = false) {
         if (silent) isRefreshing = true else loading = true
         error = null
-        scope.launch {
+        // 只认最近一次：旧日期的结果晚到，不能当成新日期的
+        requests[0]?.cancel()
+        requests[0] = scope.launch {
             try {
                 records = source.fetchRecords(date)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 if (e is SessionExpiredFailure) {
                     authExpiry.onAuthExpired(AppRoute.Iclassface, onBack)
                 } else {
                     error = com.xjtu.toolbox.error.FriendlyError.of(e, "查询")
+                    // 同一天刷新失败：列表留着，说一声没刷新成
+                    if (records.isNotEmpty()) com.xjtu.toolbox.platform.showBriefMessage(error.orEmpty())
                 }
-            } finally {
-                loading = false
-                isRefreshing = false
             }
+            loading = false
+            isRefreshing = false
         }
+    }
+
+    /** 换日期：上一天的记录先收起来，这一天没查到时才不会拿它顶着。 */
+    fun changeDate(date: LocalDate) {
+        if (date == selectedDate) return
+        selectedDate = date
+        records = emptyList()
+        load(date)
     }
 
     LaunchedEffect(Unit) { load(selectedDate) }
@@ -140,9 +155,8 @@ fun IclassfaceScreen(
             maxDate = today,
             onDismiss = { showDatePicker = false },
             onConfirm = {
-                selectedDate = it
                 showDatePicker = false
-                load(it, silent = true)
+                changeDate(it)
             }
         )
         AppPullToRefresh(
@@ -157,14 +171,6 @@ fun IclassfaceScreen(
             shownRecords.stableLazyListKeys { "checkin:${it.time}:${it.type}:${it.location}" }
         }
         when {
-            loading -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) { SkeletonList(Modifier.fillMaxSize()) }
-            error != null && shownRecords.isEmpty() -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
-                ErrorState(
-                    message = error!!,
-                    onRetry = { load(selectedDate) },
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
             else -> LazyColumn(
                 state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(),
                 modifier = Modifier
@@ -176,9 +182,21 @@ fun IclassfaceScreen(
                 item(key = "date_switch") {
                     DateSwitchRow(
                         date = selectedDate,
-                        onDateChange = { selectedDate = it; load(it, silent = true) },
+                        onDateChange = ::changeDate,
                         onPickDate = { showDatePicker = true }
                     )
+                }
+                // 还在查、没查到，日期都能换
+                if (loading) {
+                    item(key = "checkin_loading") { SkeletonList(Modifier.fillMaxWidth()) }
+                    return@LazyColumn
+                }
+                val failure = error
+                if (failure != null && shownRecords.isEmpty()) {
+                    item(key = "checkin_error") {
+                        ErrorState(message = failure, onRetry = { load(selectedDate) }, modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp))
+                    }
+                    return@LazyColumn
                 }
                 item(key = "checkin_status") {
                     StatusHero(

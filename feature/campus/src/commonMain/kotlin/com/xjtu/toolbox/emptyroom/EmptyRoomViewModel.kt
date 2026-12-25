@@ -13,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.xjtu.toolbox.util.campusClockText
+import com.xjtu.toolbox.util.campusDateTimeOf
 
 /**
  * 空教室：数据源（实时状态 / CDN 课表 / 直查教务）× 校区 × 楼 × 日期，任一变化就取消旧查询重查。
@@ -87,8 +88,17 @@ internal class EmptyRoomViewModel(
     val liveEffective: Set<String>
         get() = liveSelected.filter { it in liveBuildings }.toSet().takeIf { it.isNotEmpty() && it.size < liveBuildings.size } ?: emptySet()
 
-    val availableDates: List<String> = source.availableDates()
+    var availableDates by mutableStateOf(source.availableDates()); private set
     var selectedDate by mutableStateOf(availableDates.firstOrNull().orEmpty()); private set
+
+    /** 页面开着跨过零点时把「今天」往后挪；原来选的是今天就跟着换到新的今天（同校车页 `rollToToday`）。 */
+    fun rollToToday() {
+        val fresh = source.availableDates()
+        if (fresh == availableDates) return
+        val wasToday = selectedDate == availableDates.firstOrNull()
+        availableDates = fresh
+        if (wasToday || selectedDate !in fresh) selectDate(fresh.firstOrNull().orEmpty())
+    }
 
     /** 单楼结果：key = "source|campus|building|date"，value = (缓存那天, 教室)。 */
     private val buildingCache = mutableMapOf<String, Pair<String, List<RoomInfo>>>()
@@ -379,8 +389,15 @@ internal class EmptyRoomViewModel(
         }
         rooms = stale.first.sortedBy { it.name }
         roomsDate = date
-        staleNote = "数据可能不是最新 · 缓存于今天 ${campusClockText(stale.second)} · $reason"
+        staleNote = "数据可能不是最新 · 缓存于${savedAtText(stale.second)} · $reason"
         return true
+    }
+
+    /** 今天存的只写时刻，更早的带上日期。 */
+    private fun savedAtText(epochMs: Long): String {
+        val day = campusDateTimeOf(epochMs).date
+        val dayText = if (day == todayOnCampus()) "今天" else " ${day.month.ordinal + 1} 月 ${day.day} 日"
+        return "$dayText ${campusClockText(epochMs)}"
     }
 
     private companion object {

@@ -70,6 +70,36 @@ class TranscriptViewModelTest {
     }
 
     @Test
+    fun `只差下载时断网：再点一次只下载，不重新申请`() {
+        val source = FakeTranscriptSource().apply { failDownloadWith = java.net.UnknownHostException("dzpz.xjtu.edu.cn") }
+        val vm = TranscriptViewModel(source, DzpzDocuments.TRANSCRIPT)
+        vm.start()
+        assertEquals(WorkflowState.ERROR, vm.workflowState)
+
+        source.failDownloadWith = null
+        source.calls.clear()
+        vm.start()
+        assertEquals(WorkflowState.SUCCESS, vm.workflowState)
+        assertNotNull(vm.pdfBytes)
+        assertEquals(1, source.calls.size, source.calls.toString())
+        assertTrue(source.calls.single().startsWith("downloadPdf"))
+    }
+
+    /** 网页端认不出断网，下载地址又只能用一次：先拿同一个地址试，不行当场重新申请。 */
+    @Test
+    fun `下载失败认不出原因：再点先重下，地址不认了当场重新申请`() {
+        val source = FakeTranscriptSource().apply { failDownloadWith = IllegalStateException("HTTP 502") }
+        val vm = TranscriptViewModel(source, DzpzDocuments.TRANSCRIPT)
+        vm.start()
+        source.calls.clear()
+        source.failDownloadTimes = 1
+        vm.start()
+        assertEquals(WorkflowState.SUCCESS, vm.workflowState)
+        assertTrue(source.calls.first().startsWith("downloadPdf"), source.calls.toString())
+        assertTrue("submitCreate(0)" in source.calls)
+    }
+
+    @Test
     fun `一键申请：七步按序走完，成功态拿到下载信息与字节`() {
         val source = FakeTranscriptSource()
         val vm = TranscriptViewModel(source, DzpzDocuments.TRANSCRIPT)
@@ -160,6 +190,9 @@ private class FakeTranscriptSource : TranscriptSource {
     var failLoadWith: Throwable? = null
     var failSubmitWith: Throwable? = null
     var failReloadWith: Throwable? = null
+    var failDownloadWith: Throwable? = null
+    /** 只失败这么多次；默认一直失败。 */
+    var failDownloadTimes = Int.MAX_VALUE
     var options = listOf(TranscriptTypeOption("本科生中文成绩单（假）", 0))
 
     private val empty = JsonObject(emptyMap())
@@ -218,6 +251,7 @@ private class FakeTranscriptSource : TranscriptSource {
 
     override suspend fun downloadPdf(url: String): ByteArray {
         calls += "downloadPdf($url)"
+        failDownloadWith?.let { if (failDownloadTimes-- > 0) throw it }
         return "PDF-假".toByteArray()
     }
 }

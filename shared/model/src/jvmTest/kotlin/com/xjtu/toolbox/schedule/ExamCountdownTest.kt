@@ -101,4 +101,17 @@ class ExamCountdownTest {
         val e = exam("2027-01-20", time = "08:30-10:30")
         assertEquals(0, ExamCountdown.next(listOf(e), LocalDate(2027, 1, 20))?.daysLeft)
     }
+
+    @Test
+    fun `同一天考两场，先说早的那场`() {
+        // 教务按时间倒序给，晚的在前
+        val late = exam("2027-01-11", "19:00-21:00", "大学物理")
+        val early = exam("2027-01-11", "08:00-10:00", "高等数学")
+        val unknown = exam("2027-01-11", "待定", "线性代数")
+        assertEquals("高等数学", ExamCountdown.next(listOf(unknown, late, early), at(9))?.exam?.courseName)
+        assertEquals(
+            listOf("高等数学", "大学物理", "线性代数"),
+            ExamCountdown.upcoming(listOf(unknown, late, early), at(9)).map { it.exam.courseName },
+        )
+    }
 }

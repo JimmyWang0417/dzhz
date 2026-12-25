@@ -79,6 +79,16 @@ class CouponViewModelTest {
     }
 
     @Test
+    fun `翻到空页就到底，不按偏大的总数接着翻`() {
+        val source = FakeCouponSource().apply { totalOverride = 99; emptyFrom = 2 }
+        val vm = CouponViewModel(source)
+        assertEquals(99, vm.total)
+        vm.loadMore()
+        assertEquals(vm.records.size, vm.total, "条数和总数对上，界面就不再自动翻")
+        assertEquals(2, vm.records.size)
+    }
+
+    @Test
     fun `初始加载失败：错误文案 + 可重试`() {
         val source = FakeCouponSource().apply { failNext = IllegalStateException("boom") }
         val vm = CouponViewModel(source)
@@ -131,6 +141,9 @@ private class FakeCouponSource : CouponSource {
 
     val calls: MutableList<String> = mutableListOf()
     var failNext: Throwable? = null
+    /** 服务端报的总数；null = 和这一页的条数一样。 */
+    var totalOverride: Int? = null
+    var emptyFrom = Int.MAX_VALUE
 
     override suspend fun queryCoupons(
         filter: CouponFilter,
@@ -139,6 +152,7 @@ private class FakeCouponSource : CouponSource {
     ): CouponPage {
         calls += "queryCoupons(${filter.name}, $page)"
         failNext?.let { throw it }
+        if (page >= emptyFrom) return CouponPage(emptyList(), totalOverride ?: 0)
         val records = when (filter) {
             CouponFilter.USABLE ->
                 listOf(record("CARD-假-0001", "劳动节加餐券（假）"), record("CARD-假-0003", "毕业季加餐券（假）"))
@@ -146,7 +160,7 @@ private class FakeCouponSource : CouponSource {
                 listOf(record("CARD-假-0002", "校庆加餐券（假）"))
             else -> emptyList()
         }
-        return CouponPage(records, records.size)
+        return CouponPage(records, totalOverride ?: records.size)
     }
 
     override suspend fun getCouponDetail(showCardId: String): CouponDetail =
