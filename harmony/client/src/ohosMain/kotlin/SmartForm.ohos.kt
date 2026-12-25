@@ -14,15 +14,25 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.schedule.*
 import com.xjtu.toolbox.util.campusDateTimeOf
+import com.xjtu.toolbox.util.campusEpochMsOf
 import com.xjtu.toolbox.widget.*
 import com.xjtu.toolbox.widget.smart.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.plus
 import kotlinx.serialization.json.*
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 private const val DESK_CONFIRMED_AT = com.xjtu.toolbox.notification.LibraryReminderWork.DESK_CONFIRMED_AT
+private val SMART_MEALS = listOf(
+    6 * 60 + 30 to 9 * 60,
+    11 * 60 to 13 * 60 + 30,
+    17 * 60 to 19 * 60 + 30,
+)
 
 internal fun smartPrefs(owner: String) = keyValueStore("widget_smart" + AccountContext.scheduleSuffix(owner))
 internal fun clearSmartCard(owner: String) = smartPrefs(owner).clear()
@@ -61,9 +71,39 @@ internal fun confirmQuietSeatAtDesk(owner: String?, booking: MyBookingInfo, conf
     }
 }
 
-private fun facts(owner: String?, at: Long): SmartFacts {
+private fun nextSmartRefreshAt(nowMs: Long, facts: SmartFacts): Long {
+    val today = campusDateTimeOf(nowMs).date
+    val dayStartMs = campusEpochMsOf(LocalDateTime(today, LocalTime(0, 0)))
+    val midnightMs = campusEpochMsOf(LocalDateTime(today.plus(1, DateTimeUnit.DAY), LocalTime(0, 0)))
+    val minuteBoundaries = buildList {
+        facts.courses.forEach {
+            add(it.startMinute - SmartArbiter.NEXT_CLASS_HORIZON_MIN)
+            add(it.startMinute - SmartArbiter.CLASS_LEAD_MIN)
+            add(it.startMinute)
+            add(SmartArbiter.attendanceEndMinute(it))
+            add(it.endMinute)
+        }
+        SMART_MEALS.forEach { (start, end) -> add(start); add(end) }
+    }.map { dayStartMs + it * 60_000L }
+    val todoBoundaries = facts.todos.flatMap { todo ->
+        if (todo.expiresAt <= 0L) emptyList()
+        else listOf(
+            todo.expiresAt - SmartArbiter.TODO_P1_MIN * 60_000L,
+            todo.expiresAt - SmartArbiter.TODO_P0_MIN * 60_000L,
+            todo.expiresAt,
+        )
+    }
+    return (minuteBoundaries + todoBoundaries + midnightMs)
+        .filter { it > nowMs }
+        .minOrNull() ?: midnightMs
+}
+
+private fun facts(owner: String?, at: Long, calendar: FormCalendar? = null): SmartFacts {
     val now = campusDateTimeOf(at)
-    val (termCode, term) = launcherTerm(owner, at)
+    val (termCode, base) = launcherTerm(owner, at)
+    val term = if (calendar != null) base?.copy(
+        calendar = calendar.events(owner, termCode, base, now.date, ScheduleCards.LOOKAHEAD_DAYS.toInt() + 3),
+    ) else base
     val today = term?.coursesOn(now.date, includeExams = false).orEmpty()
     val card = owner?.let { BalanceCardStore(it).current(now.date) }
     val identity = if (owner != null) {
@@ -110,7 +150,7 @@ internal fun smartTarget(owner: String?, ref: String): AppRoute {
     }.firstOrNull { routeRef(owner, it) == ref } ?: AppRoute.Main
 }
 
-internal fun smartForm(name: String): JsonObject {
+internal fun smartForm(name: String, calendar: FormCalendar = FormCalendar()): JsonObject {
     val fields = name.split(':')
     val id = fields[1]
     require(id.matches(Regex("[0-9]{1,24}")))
@@ -130,13 +170,13 @@ internal fun smartForm(name: String): JsonObject {
     val store = AccountStore()
     val owner = store.activeAccountId()
     val now = Clock.System.now().toEpochMilliseconds()
-    val data = facts(owner, now)
+    val data = facts(owner, now, calendar)
     val plan = SmartLayout.plan(SmartArbiter.card(data), SmartLayout.formOf(width), height, width)
     check(owner == store.activeAccountId())
     return buildJsonObject {
         put("hint", plan.hint.orEmpty())
         put("wide", plan.form == SmartLayout.Form.WIDE)
-        put("nextChangeMs", ScheduleCards.nextRefreshAt(campusDateTimeOf(now), data.courses) - now)
+        put("nextChangeMs", nextSmartRefreshAt(now, data) - now)
         putJsonArray("blocks") {
             plan.blocks.forEach { line ->
                 val block = line.block

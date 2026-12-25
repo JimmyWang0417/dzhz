@@ -111,6 +111,15 @@ export async function calendarReadOperation(context: common.UIAbilityContext, op
     }
     case 'calendarReadWindow':
       return readRows(context, value, alive)
+    case 'calendarReadSettings': {
+      try {
+        await abilityAccessCtrl.createAtManager().requestPermissionOnSetting(
+          context,
+          [granted(context, OWN_PERMISSION) ? WHOLE_PERMISSION : OWN_PERMISSION],
+        )
+      } catch (_) {}
+      return alive() ? readScope(context) : ''
+    }
     default:
       throw new Error('日历读取操作参数无效')
   }

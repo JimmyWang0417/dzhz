@@ -273,4 +273,32 @@ class MobileDashboardTest {
         assertEquals(listOf("09:10  教务课", "11:00  自建"), lines(emptyMap()))
         assertEquals(listOf("11:00  自建"), lines(mapOf(now.date to "放假")))
     }
+
+    @Test fun dashboardPreviewLoadedDefaultsFalseAndAcceptsTrue() {
+        assertFalse(MobileDashboard().previewLoaded)
+        assertTrue(MobileDashboard(previewLoaded = true).previewLoaded)
+    }
+
+    @Test fun appSkinsReloadPicksUpPersistedSkinSelection() {
+        val settings = com.xjtu.toolbox.settings.SettingsStore()
+        val previousSkin = settings.skinId
+        val previousHero = settings.skinHero
+        try {
+            com.xjtu.toolbox.ui.skin.AppSkins.select(null)
+            assertNull(com.xjtu.toolbox.ui.skin.AppSkins.current)
+            val before = com.xjtu.toolbox.ui.components.HeroAppearanceRevision.current
+            settings.skinId = "cat"
+            assertNull(com.xjtu.toolbox.ui.skin.AppSkins.current)
+            com.xjtu.toolbox.ui.skin.AppSkins.reload()
+            assertEquals("cat", com.xjtu.toolbox.ui.skin.AppSkins.current?.id)
+            assertTrue(com.xjtu.toolbox.ui.components.HeroAppearanceRevision.current > before)
+            settings.skinId = ""
+            com.xjtu.toolbox.ui.skin.AppSkins.reload()
+            assertNull(com.xjtu.toolbox.ui.skin.AppSkins.current)
+        } finally {
+            settings.skinId = previousSkin
+            settings.skinHero = previousHero
+            com.xjtu.toolbox.ui.skin.AppSkins.reload()
+        }
+    }
 }

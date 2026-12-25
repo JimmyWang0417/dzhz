@@ -82,6 +82,7 @@ function setup({
   wakeOnSubscribe = true,
   failSubscribe = false,
   fileOperation,
+  calendarReadOperation = async () => '',
   calendarSyncPermission = async () => '',
   startAbility = async () => {},
   writeCalendarEvent = async () => '',
@@ -173,6 +174,7 @@ function setup({
     registerReportSurface() {},
     unregisterVideoSurface() {},
     fileOperation,
+    calendarReadOperation,
     calendarSyncPermission,
     writeCalendarEvent,
     native,
@@ -198,6 +200,7 @@ function setup({
         scripts = []
         registerJavaScriptProxy(bridge, name, methods) { this.proxy = { bridge, name, methods } }
         deleteJavaScriptRegister(name) { if (this.proxy?.name === name) this.proxy = undefined }
+        setCustomUserAgent(ua) { this.customUserAgent = ua }
         async runJavaScript(source) { this.scripts.push(source) }
         stop() { this.stopped = true }
         getBackForwardEntries() {
@@ -915,7 +918,7 @@ if (baseline) {
     assert.deepEqual(host.replies.at(-1), [83, 14, first])
   })
 
-  test('dial pad requires one direct gesture on a loaded ordinary document', async () => {
+  test('dial pad requires one direct gesture on a loaded school document', async () => {
     const host = setup()
     host.show()
     const item = web(45)
@@ -926,20 +929,28 @@ if (baseline) {
     const tap = (gesture = true, redirect = false, method = 'GET') =>
       page.blockedLink(item, 'tel:123', gesture, redirect, method)
     tap()
-    assert.equal(host.replies.at(-1)[1], 15)
+    assert.deepEqual(host.replies.at(-1), [45, 15, ''])
     page.beginDocument(item, item.value)
     page.endDocument(item, item.value)
     tap(false)
+    assert.deepEqual(host.replies.at(-1), [45, 15, 'silent'])
     tap(true, true)
+    assert.deepEqual(host.replies.at(-1), [45, 15, ''])
     tap(true, false, 'POST')
-    for (const restriction of ['isolated', 'staticLink', 'locationOrigin', 'hidden']) {
+    assert.deepEqual(host.replies.at(-1), [45, 15, ''])
+    for (const restriction of ['staticLink', 'followLinks', 'locationOrigin', 'hidden']) {
       page.browser[restriction] = true
       tap()
       page.browser[restriction] = false
     }
+    page.browser.origins = ['https://fixture.xjtu.edu.cn']
+    tap()
+    delete page.browser.origins
     assert.equal(host.replies.filter(r => r[1] === 24).length, 0)
+    page.browser.isolated = true
     tap()
     assert.deepEqual(host.replies.at(-1), [45, 24, '1\ntel:123\n' + item.value])
+    delete page.browser.isolated
     const reply = { id: 46, op: 'webDial', value: '45', body: '1\n123' }
     host.enqueue(reply)
     await host.flush()
@@ -973,6 +984,7 @@ if (baseline) {
     page.endDocument(item, item.value)
     const tel = 'tel:%2b86%2029%2D12345678'
     page.blockedLink(item, tel, false, false, 'GET')
+    assert.deepEqual(host.replies.at(-1), [45, 15, 'silent'])
     for (const invalid of ['tel:123%23', 'tel:%2A123', 'tel:123%0A', 'tel:%252B123', 'tel:123%3B456']) {
       page.blockedLink(item, invalid, true, false, 'GET')
     }
@@ -1008,13 +1020,20 @@ if (baseline) {
     page.beginDocument(item, item.value)
     page.endDocument(item, item.value)
     tap(false)
+    assert.deepEqual(host.replies.at(-1), [45, 15, 'silent'])
     tap(true, true)
+    assert.deepEqual(host.replies.at(-1), [45, 15, ''])
+    page.browser.staticLink = true
+    tap()
+    page.browser.staticLink = false
+    page.browser.origins = ['https://fixture.xjtu.edu.cn']
+    tap()
+    delete page.browser.origins
+    assert.equal(host.replies.filter(r => r[1] === 24).length, 0)
     page.browser.isolated = true
     tap()
-    delete page.browser.isolated
-    assert.equal(host.replies.filter(r => r[1] === 24).length, 0)
-    tap()
     assert.deepEqual(host.replies.at(-1), [45, 24, '1\n' + link + '\n' + item.value])
+    delete page.browser.isolated
     await reply(1, '123', 'webDial')
     tap()
     page.onPageHide()
@@ -2195,6 +2214,27 @@ if (!baseline) {
     }
   })
 
+  test('ArkWeb expands category wildcard MIME types while keeping unknown wildcards unfiltered', async () => {
+    const { host, pick, selections, replies } = await webPicker()
+    const cases = [
+      [['image/*'], '.jpg,.jpeg,.png,.gif,.webp,.bmp,.heic,.heif,.avif'],
+      [['video/*'], '.mp4,.mov,.m4v,.webm,.avi,.mkv,.3gp'],
+      [['audio/*'], '.mp3,.m4a,.wav,.aac,.ogg,.flac,.amr'],
+      [['text/*'], '.txt,.csv,.md,.json,.xml,.html,.htm'],
+      [['image/*', 'application/pdf'], '.jpg,.jpeg,.png,.gif,.webp,.bmp,.heic,.heif,.avif,.pdf'],
+      [['application/*'], undefined],
+      [['*/*'], undefined],
+    ]
+    for (let i = 0; i < cases.length; i++) {
+      const [types, expected] = cases[i]
+      await pick(0, types)
+      assert.equal(selections[i].options.fileSuffixFilters?.[0], expected, types.join(','))
+      selections[i].resolve([])
+      await host.flush()
+    }
+    assert.equal(replies.length, cases.length)
+  })
+
   test('ArkWeb rejects static, plugin, framed and navigated inputs', async () => {
     for (const area of [{ staticLink: true }, { staticLink: true, origins: [], allowSubdomains: true }, { hidden: true }]) {
       const { page, item, pick, selections, replies } = await webPicker(area)
@@ -2874,5 +2914,134 @@ if (!baseline) {
     restored.history.go(-1)
     await host.flush()
     assert.deepEqual(moves, [-3])
+  })
+
+  test('non-gesture non-http(s) blocked links emit silent while http(s) and gestures warn (#1198)', async () => {
+    const host = setup()
+    host.show()
+    const item = web(91)
+    host.enqueue(item)
+    await host.flush()
+    const { page } = host
+    page.blockedLink(item, 'weixin://dl/business', false, false, 'GET')
+    page.blockedLink(item, 'mailto:help@xjtu.edu.cn', false, false, 'GET')
+    page.blockedLink(item, 'weixin://dl/business', true, false, 'GET')
+    page.blockedLink(item, 'https://outside.example.org/', false, false, 'GET')
+    page.blockedLink(item, 'http://fixture.xjtu.edu.cn/', false, false, 'GET')
+    assert.deepEqual(host.replies, [
+      [91, 15, 'silent'],
+      [91, 15, 'silent'],
+      [91, 15, ''],
+      [91, 15, ''],
+      [91, 15, ''],
+    ])
+  })
+
+  test('non-isolated httpsSubdomain accepts bare school origins while rejecting spoofed suffixes and explicit ports', async () => {
+    const host = setup()
+    host.show()
+    const item = { ...web(92), value: 'https://fixture.xjtu.edu.cn' }
+    host.enqueue(item)
+    await host.flush()
+    const { page } = host
+    assert.equal(page.webRequests[0]?.id, 92)
+    for (const allowed of [
+      'https://fixture.xjtu.edu.cn',
+      'https://fixture.xjtu.edu.cn/',
+      'https://fixture.xjtu.edu.cn?tab=1',
+      'https://fixture.xjtu.edu.cn#top',
+    ]) {
+      assert.equal(page.allowsNavigation(item, allowed), true, allowed)
+    }
+    for (const denied of [
+      'https://fixture.xjtu.edu.cn.evil.com',
+      'https://fixture.xjtu.edu.cn.evil.com/',
+      'https://fixture.xjtu.edu.cn@evil.com',
+      'https://fixture.xjtu.edu.cn:443',
+      'https://fixture.xjtu.edu.cn:443/notice',
+      'https://xjtu.edu.cn',
+      'http://fixture.xjtu.edu.cn',
+    ]) {
+      assert.equal(page.allowsNavigation(item, denied), false, denied)
+    }
+  })
+
+  test('ArkWeb applies validated userAgent on controller attach and freezes it across webBounds', async () => {
+    const ua = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'
+    const host = setup()
+    host.show()
+    const bad = { ...web(93), body: webArea({ userAgent: ua + '\r\nInjected: 1' }) }
+    host.enqueue(bad)
+    await host.flush()
+    assert.equal(host.page.webRequests.length, 0)
+    const item = { ...web(94), body: webArea({ userAgent: ua }) }
+    host.enqueue(item)
+    await host.flush()
+    host.page.attachUserAgent(item)
+    assert.equal(host.page.web.customUserAgent, ua)
+    host.enqueue({ id: 0, op: 'webBounds', value: '94', body: webArea({ userAgent: 'OtherUA/1.0', y: 99 }) })
+    await host.flush()
+    assert.equal(host.page.browser.userAgent, ua)
+    assert.equal(host.page.browser.y, 56)
+  })
+
+  test('calendarReadSettings forwards Host.post and requests the missing calendar read permission in settings', async () => {
+    const calendarReadSource = withoutImports(readSource('pages/CalendarRead.ets')).replace(/^export /gm, '')
+    const calendarReadScript = new Script(
+      stripTypeScriptTypes(calendarReadSource) + '\ncalendarReadOperation',
+      { filename: 'CalendarRead.ets' },
+    )
+    const own = 'ohos.permission.READ_CALENDAR'
+    const whole = 'ohos.permission.READ_WHOLE_CALENDAR'
+    const granted = new Set()
+    const settingsCalls = []
+    let failNext = false
+    const calendarReadOperation = calendarReadScript.runInNewContext({
+      canIUse: () => true,
+      abilityAccessCtrl: {
+        GrantStatus: { PERMISSION_GRANTED: 0 },
+        createAtManager: () => ({
+          checkAccessTokenSync: (_, permission) => granted.has(permission) ? 0 : -1,
+          requestPermissionOnSetting: async (_, permissions) => {
+            settingsCalls.push([...permissions])
+            if (failNext) {
+              failNext = false
+              throw new Error('settings unavailable')
+            }
+            permissions.forEach(permission => granted.add(permission))
+          },
+        }),
+      },
+      cal: { CalendarType: { LOCAL: 'local' } },
+    })
+
+    const host = setup({ calendarReadOperation })
+    host.show()
+    await host.flush()
+
+    // Host.post sends id: 0 and requests READ_CALENDAR when neither permission is granted.
+    host.enqueue({ id: 0, op: 'calendarReadSettings', value: '' })
+    await host.flush()
+    assert.deepEqual(settingsCalls, [[own]])
+    assert.deepEqual(host.replies, [])
+
+    // Once READ_CALENDAR is granted, requesting settings asks for READ_WHOLE_CALENDAR.
+    host.enqueue({ id: 7, op: 'calendarReadSettings', value: '' })
+    await host.flush()
+    assert.deepEqual(settingsCalls, [[own], [whole]])
+    assert.deepEqual(host.replies, [[7, 1, 'whole']])
+
+    // Rejected settings call is swallowed and still returns current scope when visible.
+    failNext = true
+    host.enqueue({ id: 8, op: 'calendarReadSettings', value: '' })
+    await host.flush()
+    assert.deepEqual(settingsCalls, [[own], [whole], [whole]])
+    assert.deepEqual(host.replies.at(-1), [8, 1, 'whole'])
+
+    // Hidden page does not invoke settings.
+    host.page.onPageHide()
+    host.enqueue({ id: 9, op: 'calendarReadSettings', value: '' })
+    await host.flush()
+    assert.equal(settingsCalls.length, 3)
   })
 }

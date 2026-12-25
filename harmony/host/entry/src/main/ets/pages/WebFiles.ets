@@ -3,6 +3,16 @@ import { uniformTypeDescriptor } from '@kit.ArkData'
 import { deviceInfo } from '@kit.BasicServicesKit'
 import { picker } from '@kit.CoreFileKit'
 
+function wildcardExtensions(type: string): string[] | undefined {
+  switch (type) {
+    case 'image/*': return ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.heic', '.heif', '.avif']
+    case 'video/*': return ['.mp4', '.mov', '.m4v', '.webm', '.avi', '.mkv', '.3gp']
+    case 'audio/*': return ['.mp3', '.m4a', '.wav', '.aac', '.ogg', '.flac', '.amr']
+    case 'text/*': return ['.txt', '.csv', '.md', '.json', '.xml', '.html', '.htm']
+    default: return undefined
+  }
+}
+
 // HTML accept is a hint. Never pass arbitrary page text into the picker's filter syntax.
 function suffixes(types: string[]): string[] | undefined {
   const extensions = new Set<string>()
@@ -11,8 +21,11 @@ function suffixes(types: string[]): string[] | undefined {
     if (!type) continue
     if (type.startsWith('.')) {
       extensions.add(type)
+    } else if (type.includes('*')) {
+      const wildcard = wildcardExtensions(type)
+      if (!wildcard) return undefined
+      wildcard.forEach((name: string) => { extensions.add(name) })
     } else {
-      if (type.includes('*')) return undefined
       try {
         const id = uniformTypeDescriptor.getUniformDataTypeByMIMEType(type)
         const names = uniformTypeDescriptor.getTypeDescriptor(id).filenameExtensions

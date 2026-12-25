@@ -36,6 +36,7 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
         grades: suspend (String, () -> Boolean) -> List<TermScore>?,
         balance: suspend (String, () -> Boolean) -> Pair<CardInfo, List<Transaction>>?,
         active: () -> com.xjtu.toolbox.account.Account? = com.xjtu.toolbox.account.AccountStore()::activeAccount,
+        quietUntil: (String, ReminderMessage) -> Long? = { _, _ -> null },
     ): String {
         val watch = CampusWatch.entries.singleOrNull { it.taskId == id } ?: return ""
         currentCoroutineContext().ensureActive()
@@ -47,10 +48,15 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
         if (!CampusWatch.eligible(owner)) return ""
         fun owns() = active()?.let { it.accountId == owner && it.lastUsedAt == stamp } == true
         return when (watch) {
-            CampusWatch.TIMETABLE -> schedule(owner, ::owns, { cache(owner, it) }, holidays, attach, subscriptions[watch.kind]) {
+            CampusWatch.TIMETABLE -> schedule(
+                owner, ::owns, { cache(owner, it) }, holidays, attach, subscriptions[watch.kind],
+                quietUntil = quietUntil,
+            ) {
                 timetable(owner, it)
             }
-            CampusWatch.LEARNING -> this.learning(owner, ::owns, attach, subscriptions) { enabled, due, messages, reminders ->
+            CampusWatch.LEARNING -> this.learning(
+                owner, ::owns, attach, subscriptions, quietUntil = quietUntil,
+            ) { enabled, due, messages, reminders ->
                 learning(owner, enabled) { todos, page ->
                     LearningReading(
                         if (due()) optionalReminderRead { todos() } else null,
@@ -62,7 +68,7 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
             }
             CampusWatch.GRADES, CampusWatch.BALANCE -> collect(watch, owner, ::owns,
                 grades = { grades(owner, it) }, balance = { balance(owner, it) }, attach = attach,
-                expectedGeneration = subscriptions[watch.kind])
+                expectedGeneration = subscriptions[watch.kind], quietUntil = quietUntil)
         }
     }
 
@@ -72,6 +78,7 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
         holidays: (ScheduleCacheStore) -> Map<LocalDate, String>,
         attach: (((Int, Boolean?) -> Boolean) -> Unit)?,
         expectedGeneration: Int? = state.enabledGeneration(ReminderKind.SCHEDULE),
+        quietUntil: (String, ReminderMessage) -> Long? = { _, _ -> null },
         read: suspend (enabled: () -> Boolean) -> ScheduleReminderReading?,
     ): String {
         val watch = CampusWatch.TIMETABLE
@@ -85,8 +92,17 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
         if (!current()) return ""
         val store = cache(::current)
         val reminders = ScheduleReminder(state)
-        val messages = reminders.check(reading, owner, store, ::current, { holidays(store) })
-        return deliveryBatch(watch, messages, ::current, attach) { message, delivered ->
+        var formChanged = false
+        val messages = reminders.check(
+            reading, owner, store, ::current, { holidays(store) },
+            scheduleChanged = { formChanged = true },
+            examsChanged = { formChanged = true },
+        )
+        return deliveryBatch(
+            watch, messages, ::current, attach,
+            form = watch.formName().takeIf { formChanged || messages.isNotEmpty() },
+            quietUntil = { quietUntil(owner, it) },
+        ) { message, delivered ->
             if (delivered) reminders.delivered(message) else reminders.undelivered(message, owner)
         }
     }
@@ -97,6 +113,7 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
         owner: String, owns: () -> Boolean,
         attach: (((Int, Boolean?) -> Boolean) -> Unit)?,
         subscriptions: Map<ReminderKind, Int> = state.enabledGenerations(CampusWatch.LEARNING),
+        quietUntil: (String, ReminderMessage) -> Long? = { _, _ -> null },
         read: suspend (enabled: () -> Boolean, due: () -> Boolean, messages: () -> Boolean, reminders: LmsReminder) -> LearningReading?,
     ): String {
         val due = subscriptions[ReminderKind.LMS]
@@ -110,9 +127,12 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
         val reminders = LmsReminder(state)
         val reading = read(::current, ::canReadDue, ::canReadMessages, reminders) ?: return ""
         currentCoroutineContext().ensureActive()
+        var todosUpdated = false
         val output = buildList {
-            if (reading.todos != null && canReadDue())
+            if (reading.todos != null && canReadDue()) {
+                todosUpdated = true
                 addAll(reminders.checkDue(reading.todos, owner, due))
+            }
             if (reading.messages != null && canReadMessages())
                 addAll(reminders.checkMessages(reading.messages, owner, messages))
         }
@@ -123,7 +143,8 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
                 ReminderMessage.LMS_MESSAGE -> messagesEnabled()
                 else -> false
             }
-        }, onResult = reminders::onDelivery)
+        }, form = CampusWatch.LEARNING.formName().takeIf { todosUpdated || output.isNotEmpty() },
+            quietUntil = { quietUntil(owner, it) }, onResult = reminders::onDelivery)
     }
 
     suspend fun collect(
@@ -134,6 +155,7 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
         balance: suspend (enabled: () -> Boolean) -> Pair<CardInfo, List<Transaction>>?,
         attach: (((Int, Boolean?) -> Boolean) -> Unit)? = null,
         expectedGeneration: Int? = state.enabledGeneration(watch.kind),
+        quietUntil: (String, ReminderMessage) -> Long? = { _, _ -> null },
     ): String {
         val generation = expectedGeneration ?: return ""
         fun enabled() = state.enabledGeneration(watch.kind) == generation
@@ -142,7 +164,12 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
         var freshCount = 0
         val message = when (watch) {
             CampusWatch.GRADES -> watch.check(::current, { grades(::current) }) { terms ->
-                terms?.let { GradeReminder(state).check(it, owner, generation) { count -> freshCount = count } }
+                terms?.let {
+                    if (it.any { term -> term.scoreList.isNotEmpty() }) {
+                        com.xjtu.toolbox.termreport.TermReportGrades.recordGraded(it, owner)
+                    }
+                    GradeReminder(state).check(it, owner, generation) { count -> freshCount = count }
+                }
             }
             CampusWatch.BALANCE -> watch.check(::current, { balance(::current) }) { reading ->
                 reading?.let { (card, transactions) ->
@@ -151,10 +178,21 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
             }
             else -> return ""
         } ?: return ""
-        return deliveryBatch(watch, listOf(message), ::current, attach) { _, delivered ->
+        return deliveryBatch(
+            watch, listOf(message), ::current, attach,
+            form = watch.formName(),
+            quietUntil = { quietUntil(owner, it) },
+        ) { _, delivered ->
             if (!delivered && freshCount > 0) GradeCursorStore.addPending(freshCount, owner)
         }
     }
+}
+
+private fun CampusWatch.formName(): String? = when (this) {
+    CampusWatch.TIMETABLE -> "schedule"
+    CampusWatch.LEARNING -> "TodoCard"
+    CampusWatch.BALANCE -> "BalanceCard"
+    CampusWatch.GRADES -> null
 }
 
 /** Each topic replaces only its own earlier notification, regardless of the order returned by the server. */
@@ -180,49 +218,57 @@ internal fun deliveryBatch(
     attach: (((Int, Boolean?) -> Boolean) -> Unit)?,
     eligible: (ReminderMessage) -> Boolean = { true },
     handoffForOwner: (String?) -> LmsNoticeHandoff = LmsNoticeHandoff::forOwner,
+    form: String? = watch.formName(),
+    quietUntil: (ReminderMessage) -> Long? = { null },
     onResult: (ReminderMessage, Boolean) -> Unit,
 ): String {
-    if (messages.isEmpty() || !current()) return ""
+    if ((messages.isEmpty() && form == null) || !current()) return ""
     val done = BooleanArray(messages.size)
     val handoffs = arrayOfNulls<String>(messages.size)
-    attach?.invoke { index, outcome ->
-        synchronizedBlock(done) {
-            if (index !in messages.indices || done[index] || !current() || !eligible(messages[index])) false
-            else {
-                if (outcome != null) {
-                    done[index] = true
-                    onResult(messages[index], outcome)
-                    if (!outcome) handoffs[index]?.let { token ->
-                        messages[index].recipient?.let { owner -> runCatching { handoffForOwner(owner).discard(token) } }
+    if (messages.isNotEmpty()) {
+        attach?.invoke { index, outcome ->
+            synchronizedBlock(done) {
+                if (index !in messages.indices || done[index] || !current() || !eligible(messages[index])) false
+                else {
+                    if (outcome != null) {
+                        done[index] = true
+                        onResult(messages[index], outcome)
+                        if (!outcome) handoffs[index]?.let { token ->
+                            messages[index].recipient?.let { owner -> runCatching { handoffForOwner(owner).discard(token) } }
+                        }
                     }
+                    true
                 }
-                true
             }
         }
     }
     return buildJsonObject {
-        put("notices", buildJsonArray {
-            messages.forEachIndexed { index, message ->
-                add(buildJsonObject {
-                    put("id", watch.topicId(message))
-                    put("body", buildJsonObject {
-                        put("title", message.title.preview(128))
-                        put("detail", message.text.preview(256))
-                        put("expandedText", message.lines.ifEmpty { listOf(message.text) }.joinToString("\n", limit = 24) { it.preview(768) }.preview(768))
-                        val clickUri = if (message.tag == ReminderMessage.LMS_MESSAGE &&
-                            message.route is com.xjtu.toolbox.nav.AppRoute.Lms && !message.recipient.isNullOrBlank()) {
-                            runCatching {
-                                handoffForOwner(message.recipient).save(
-                                    message.route, message.inboxIds.ifEmpty { listOfNotNull(message.inboxId) }, message.recipient,
-                                )
-                            }.getOrNull()?.also { handoffs[index] = it.removePrefix(LmsNoticeHandoff.URI) }
-                        } else null
-                        put("clickUri", clickUri ?: XjtuDeepLink.linkFor(message.route)
-                            ?: XjtuDeepLink.linkFor(com.xjtu.toolbox.nav.AppRoute.Inbox)!!)
+        form?.let { put("form", it) }
+        if (messages.isNotEmpty()) {
+            put("notices", buildJsonArray {
+                messages.forEachIndexed { index, message ->
+                    add(buildJsonObject {
+                        put("id", watch.topicId(message))
+                        put("body", buildJsonObject {
+                            quietUntil(message)?.takeIf { it > 0L }?.let { put("quietUntil", it) }
+                            put("title", message.title.preview(128))
+                            put("detail", message.text.preview(256))
+                            put("expandedText", message.lines.ifEmpty { listOf(message.text) }.joinToString("\n", limit = 24) { it.preview(768) }.preview(768))
+                            val clickUri = if (message.tag == ReminderMessage.LMS_MESSAGE &&
+                                message.route is com.xjtu.toolbox.nav.AppRoute.Lms && !message.recipient.isNullOrBlank()) {
+                                runCatching {
+                                    handoffForOwner(message.recipient).save(
+                                        message.route, message.inboxIds.ifEmpty { listOfNotNull(message.inboxId) }, message.recipient,
+                                    )
+                                }.getOrNull()?.also { handoffs[index] = it.removePrefix(LmsNoticeHandoff.URI) }
+                            } else null
+                            put("clickUri", clickUri ?: XjtuDeepLink.linkFor(message.route)
+                                ?: XjtuDeepLink.linkFor(com.xjtu.toolbox.nav.AppRoute.Inbox)!!)
+                        })
                     })
-                })
-            }
-        })
+                }
+            })
+        }
     }.toString()
 }
 

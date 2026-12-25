@@ -8,7 +8,7 @@ import androidx.compose.ui.geometry.Rect
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.BrowserSessionHandoff
 import com.xjtu.toolbox.account.BrowserCookieInstall
-import com.xjtu.toolbox.auth.aesCfb128
+import com.xjtu.toolbox.auth.webVpnAesCfb128
 import com.xjtu.toolbox.browser.BrowserDocument
 import com.xjtu.toolbox.browser.BrowserPreferences
 import com.xjtu.toolbox.browser.SCHOOL_ROOT
@@ -28,6 +28,7 @@ import com.xjtu.toolbox.browser.browserDownload
 import com.xjtu.toolbox.browser.browserDownloadSaveName
 import com.xjtu.toolbox.browser.browserDownloadResult
 import com.xjtu.toolbox.media.ExportedFileHistory
+import com.xjtu.toolbox.network.APP_UA
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -148,7 +149,7 @@ internal class PhoneBrowser(
         private set
     var attempt by mutableIntStateOf(0)
         private set
-    var desktop by mutableStateOf(BrowserPreferences.desktopByDefault(startUrl, CampusWebVpnCodec(::aesCfb128)))
+    var desktop by mutableStateOf(BrowserPreferences.desktopByDefault(startUrl, CampusWebVpnCodec(::webVpnAesCfb128)))
         private set
     private var darkTheme = false
     var siteDark by mutableStateOf(BrowserPreferences.enabled(startUrl))
@@ -184,6 +185,7 @@ internal class PhoneBrowser(
         put("isolated", handoff != null)
         put("domain", SCHOOL_ROOT)
         put("desktopWidth", BrowserPreferences.DESKTOP_WIDTH)
+        put("userAgent", APP_UA)
         target?.let {
             put("origins", JsonArray(it.origins.map(::JsonPrimitive)))
             put("allowSubdomains", it.allowSubdomains)
@@ -329,7 +331,7 @@ internal class PhoneBrowser(
             // (e.g. non-gesture external scheme probes). ArkTS currently sends "" without the URL.
             15 -> if (value != "silent") showBriefMessage("已阻止跳转到未允许的网址")
             24 -> {
-                if (staticLink || handoff != null || target != null || plugin != null || runWindow != null ||
+                if (staticLink || target != null || plugin != null || runWindow != null ||
                     menuOpen || failure != null || bounds.isEmpty) return
                 val parts = value.split('\n', limit = 3)
                 if (parts.size != 3 || !document.acceptsGestureFrom(parts[2])) return

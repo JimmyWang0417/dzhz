@@ -50,6 +50,8 @@ internal object PhoneCalendar : CalendarReadHost {
 
     override suspend fun requestAdditionalCalendars(): Boolean = call("calendarReadRequest", "whole") == "whole"
 
+    override fun openAppSettings() { Host.post("calendarReadSettings", "") }
+
     override suspend fun sources(): List<SystemCalendarSource> =
         decode<List<CalendarSource>>(call("calendarReadSources")).orEmpty().map {
             SystemCalendarSource(it.id, it.name, it.account)

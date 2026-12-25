@@ -52,7 +52,8 @@ export function launcherData(directory: string, name: string, height?: number, f
         const pendingRead = new Object()
         inFlight.set(formId, pendingRead)
         // Never replay a navigation action when the asynchronous read returns.
-        const target = kind.startsWith('StackCard:') ? 'StackCard:' + formId : kind.split(':')[0]
+        const target = kind.startsWith('StackCard:') ? 'StackCard:' + formId :
+          kind.startsWith('SmartCard:') ? 'SmartCard:' + formId + ':0:0' : kind.split(':')[0]
         applyCalendar(context, formId, target, window, token, pendingRead).catch(() => {})
       }
       const delay = data['nextChangeMs']
@@ -119,7 +120,8 @@ export function updateForms(directory: string, changed: string = '', context?: c
       ['NoticeCard', 'TodoCard', 'BalanceCard', 'ScheduleCard', 'TwoDayCard', 'SmartCard', 'StackCard'].includes(item.formName) &&
       (updatedInstance !== undefined ? item.formName === changed && item.formId !== updatedInstance :
         !changed || item.formName === changed ||
-        (changed !== 'NoticeCard' && (item.formName === 'SmartCard' || item.formName === 'StackCard')) ||
+        item.formName === 'SmartCard' ||
+        (changed !== 'NoticeCard' && item.formName === 'StackCard') ||
         (changed === 'schedule' && ['ScheduleCard', 'TwoDayCard'].includes(item.formName))))
     for (const item of forms) {
       try {

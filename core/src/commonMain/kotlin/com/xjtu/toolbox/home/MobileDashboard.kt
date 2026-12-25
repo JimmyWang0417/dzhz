@@ -26,6 +26,7 @@ data class MobileDashboard(
     val schedule: MobileHomeSchedule = MobileHomeSchedule(),
     val stats: Map<String, HomeStat> = emptyMap(),
     val mealHint: String? = null,
+    val previewLoaded: Boolean = false,
 )
 
 // An optional source may complete without a value (for example an unavailable shelf).
@@ -256,6 +257,7 @@ fun rememberMobileDashboard(
                         agenda, days, now, publicStats, games,
                     ),
                     mealHint = localOr(null) { mobileMealHint(card, now) },
+                    previewLoaded = true,
                 )
             }
             if (current()) value = fresh
@@ -263,6 +265,7 @@ fun rememberMobileDashboard(
         // 预读和公开卡片可能晚于第一次组合，早于书架或自建课订阅。完整数据到达后不再使用首屏摘要。
         if (!current()) MobileDashboard() else result ?: MobileDashboard(
             stats = MobileHomeSummaries.firstFrame(initialStats(), games, books, entries, now, days),
+            previewLoaded = false,
         )
     }
 }

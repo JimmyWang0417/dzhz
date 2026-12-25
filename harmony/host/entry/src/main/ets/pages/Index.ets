@@ -71,6 +71,7 @@ interface BrowserArea {
   allowSubdomains?: boolean
   desktop: boolean
   dark: boolean
+  userAgent?: string
 }
 
 function browserArea(body: string): BrowserArea {
@@ -83,6 +84,10 @@ function browserArea(body: string): BrowserArea {
     !Number.isSafeInteger(area.desktopWidth) || area.desktopWidth <= 0 ||
     typeof area.desktop !== 'boolean' || typeof area.dark !== 'boolean') {
     throw new Error('网页显示区域无效')
+  }
+  if (area.userAgent !== undefined && (typeof area.userAgent !== 'string' ||
+    area.userAgent.length === 0 || area.userAgent.length > 512 || /[\r\n\x00-\x1f]/.test(area.userAgent))) {
+    throw new Error('网页用户代理无效')
   }
   if (area.downloadOrigin !== undefined && (!area.staticLink || area.origins !== undefined ||
     area.isolated !== false || area.followLinks === true || typeof area.downloadOrigin !== 'string' ||
@@ -136,7 +141,7 @@ let lastHostToken = 0
 function httpsSubdomain(url: string, domain: string, isolated: boolean = false): boolean {
   if (/[\s\\\x00-\x1f]/.test(url)) return false
   const address = isolated ? /^https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::443)?(?:[/?#]|$)/i.exec(url) :
-    /^https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)\//i.exec(url)
+    /^https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/?#]|$)/i.exec(url)
   return address !== null && address[1].toLowerCase().endsWith('.' + domain)
 }
 
@@ -311,6 +316,12 @@ struct Index {
       this.browserEvent(command, 14, url)
       this.webHistory?.ready()
     }
+  }
+
+  private attachUserAgent(command: Command): void {
+    const ua = this.browser?.userAgent
+    if (!ua || command.op !== 'web' || command.id !== this.webRequests[0]?.id) return
+    try { this.web.setCustomUserAgent(ua) } catch (_) {}
   }
 
   private webHistory?: WebHistory
@@ -581,6 +592,7 @@ struct Index {
     if (current?.op !== 'web' || current.id !== Number(command.value) || !browser) return
     const next = browserArea(command.body ?? '')
     if (next.backHook !== browser.backHook || next.leaveGuard !== browser.leaveGuard || next.followLinks !== browser.followLinks || next.locationOrigin !== browser.locationOrigin || next.domain !== browser.domain || next.desktopWidth !== browser.desktopWidth ||
+      next.userAgent !== browser.userAgent ||
       next.isolated !== browser.isolated || next.staticLink !== browser.staticLink || next.downloadOrigin !== browser.downloadOrigin ||
       next.allowSubdomains !== browser.allowSubdomains ||
       JSON.stringify(next.origins) !== JSON.stringify(browser.origins)) return
@@ -648,7 +660,8 @@ struct Index {
   private gestureSource: string = ''
 
   private gesturePage(command: Command): string {
-    if (this.browser?.isolated || this.browser?.locationOrigin || this.mainDocument || this.pendingDocument ||
+    if (this.browser?.staticLink || this.browser?.origins !== undefined || this.browser?.followLinks ||
+      this.browser?.locationOrigin || this.mainDocument || this.pendingDocument ||
       !this.completedAuthority) return ''
     const page = this.trustedWebUrl(command)
     return page.split('/')[2] === this.completedAuthority ? page : ''
@@ -682,7 +695,8 @@ struct Index {
       url.length <= 8192 && httpsSubdomain(url, policy.domain)) {
       this.browserEvent(command, 18, url)
     } else {
-      this.browserEvent(command, 15, '')
+      const silent = !tapped && !/^https?:\/\//i.test(url)
+      this.browserEvent(command, 15, silent ? 'silent' : '')
     }
   }
 
@@ -1262,6 +1276,11 @@ struct Index {
           }
           break
         }
+        case 'calendarReadSettings':
+          if (this.pageVisible) {
+            response = await calendarReadOperation(this.context(), command.op, command.value, () => this.pageVisible)
+          }
+          break
         case 'calendarPick':
           response = await calendarOperation(this.context(), command.op, command.value, command.body)
           break
@@ -1413,6 +1432,7 @@ struct Index {
             .onlineImageAccess(command.op !== 'gameSurface')
             .zoomAccess(command.op !== 'gameSurface')
             .onControllerAttached(() => {
+              this.attachUserAgent(command)
               this.attachGame(command)
               this.attachDownloads(command)
               this.attachHistory(command)

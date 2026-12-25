@@ -335,4 +335,12 @@ class LmsBrowserCookiesTest {
         assertTrue(inFlight.await().isEmpty())
         assertFalse(switched.validFor(lmsNewCourse))
     }
+
+    @Test
+    fun appUserAgentMatchesHarmonyBridgeValidationContract() {
+        val ua = com.xjtu.toolbox.network.APP_UA
+        assertTrue(ua.isNotEmpty())
+        assertTrue(ua.length <= 512)
+        assertTrue(ua.none { it == '\r' || it == '\n' || it.code in 0..0x1f })
+    }
 }

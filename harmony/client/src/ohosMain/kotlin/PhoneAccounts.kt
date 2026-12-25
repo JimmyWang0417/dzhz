@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.account.KtorAccounts
-import com.xjtu.toolbox.auth.aesCfb128
+import com.xjtu.toolbox.auth.webVpnAesCfb128
 import com.xjtu.toolbox.auth.publicText
 import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
 import com.xjtu.toolbox.platform.clearSessionStores
@@ -12,7 +12,7 @@ internal val mobileAccounts by lazy {
         clearBrowser = { Host.post("reset", "") },
         clearMemory = ::clearSessionStores,
         onOwnerChanged = ::revokeLocalReminders,
-        vpn = CampusWebVpnCodec(::aesCfb128),
+        vpn = CampusWebVpnCodec(::webVpnAesCfb128),
         deleteData = { account ->
             com.xjtu.toolbox.profile.StudentInfoCache.publicStore(account).clear()
             com.xjtu.toolbox.widget.BalanceCardStore(account).clear()
@@ -34,6 +34,8 @@ internal val mobileAccounts by lazy {
             clearReportArchives(account)
             com.xjtu.toolbox.zyxf.clearDownloadHistory(account)
             clearReplayDownloads(account)
+            com.xjtu.toolbox.library.LibraryLog.clearAccount(account)
+            com.xjtu.toolbox.util.LmsSubmitLog.clearAccount(account)
             textbookDisk(account).clearPartition()
         },
     )

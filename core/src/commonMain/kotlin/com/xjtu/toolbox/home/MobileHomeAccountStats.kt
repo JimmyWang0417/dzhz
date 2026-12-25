@@ -136,7 +136,7 @@ fun degreeHomeStat(data: DegreeRaw): HomeStat? =
 fun degreeHomeStat(data: DegreeHomeData): HomeStat {
     val earned = data.grades.filter { it.passed }.distinctBy { it.code.ifEmpty { "NAME:" + it.name } }
         .sumOf { it.credit }
-    fun credits(n: Double) = n.toString().removeSuffix(".0")
+    fun credits(n: Double) = com.xjtu.toolbox.util.formatFixed(n, 1).removeSuffix(".0")
     val value = data.required?.let { "${credits(earned)}/${credits(it)}" } ?: credits(earned)
     return HomeStat(value, "${data.planName} · 全部通过学分")
 }

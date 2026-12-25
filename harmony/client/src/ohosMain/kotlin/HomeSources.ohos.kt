@@ -13,8 +13,11 @@ import com.xjtu.toolbox.degree.AppDegreeSourceCore
 import com.xjtu.toolbox.degree.DegreeJwxtRequest
 import com.xjtu.toolbox.degree.degreeGrades
 import com.xjtu.toolbox.home.degreeHomeStat
+import com.xjtu.toolbox.home.LibraryHomeReading
 import com.xjtu.toolbox.home.loadLibraryHome
 import com.xjtu.toolbox.home.cachedLibraryHome
+import com.xjtu.toolbox.library.LibraryLog
+import com.xjtu.toolbox.library.LibraryPages
 import com.xjtu.toolbox.library.LibrarySeatFact
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import kotlinx.serialization.json.Json
@@ -31,6 +34,9 @@ internal class PhoneHomeSources(
     private val account: String,
     private val cache: ScheduleCacheStore,
 ) {
+    private fun isCurrent() = accounts.ownsSession(epoch, account)
+    private var pendingPlan: LibraryRegistration? = null
+
     private val attendance = AppAttendanceSource(AttendanceSite(accounts, epoch, interactive = false))
     private val scores = JwappApiCore { url, json, _ ->
         accounts.withAccount(epoch) { it.readScores(url, json, interactive = false) }
@@ -43,18 +49,29 @@ internal class PhoneHomeSources(
         },
         grades = { scores.getGrade().degreeGrades() },
     )
-    private val library = LibraryService(exchange = { request ->
-        accounts.withAccount(epoch) { it.libraryRequest(request.copy(interactive = false)) }
-    })
+    private val library = LibraryService(
+        exchange = { request ->
+            accounts.withAccount(epoch) { it.libraryRequest(request.copy(interactive = false)) }
+        },
+        onMyPage = { html, url, booking ->
+            val cards = LibraryPages.parseCards(html, url)
+            accounts.withIdentityLock {
+                if (!isCurrent()) return@withIdentityLock
+                pendingPlan = updateSeatCard(account, booking)
+                LibraryLog.recordCards(account, cards)
+                LibraryLog.recordStatus(account, booking?.area, booking?.seatId, booking?.statusText)
+            }
+        },
+    )
 
     suspend fun attendance() = attendance.getKqtjCurrentWeek()
 
     suspend fun cachedAttendance(term: String, now: Long): CachedHomeStat? {
-        if (!accounts.ownsSession(epoch, account)) return null
+        if (!isCurrent()) return null
         val owner = accounts.state.value.active?.takeIf { it.accountId == account } ?: return null
         val shard = AttendanceRecordStore.loadForWidget(owner.accountType == AccountType.POSTGRADUATE, term, account)
             ?.takeIf { it.termCode == term } ?: return null
-        if (!accounts.ownsSession(epoch, account)) return null
+        if (!isCurrent()) return null
         return cachedAttendanceHome(
             term, now, shard.fullScanAt, shard.fetchedAt, AttendanceRecordStore.FRESH_TTL_MS,
             shard.records, attendance::computeCourseStatsFromRecords,
@@ -70,15 +87,25 @@ internal class PhoneHomeSources(
     suspend fun degree() = degreeHomeStat(degree.fetchHome())
 
     fun cachedLibrary(now: Long, interval: Long): CachedHomeStat? {
-        if (!accounts.ownsSession(epoch, account)) return null
+        if (!isCurrent()) return null
         val owner = accounts.state.value.active?.takeIf { it.accountId == account } ?: return null
         val prefs = smartPrefs(account)
         val raw = prefs.withFreshSnapshot { prefs.getString("seat") } ?: return null
-        if (!accounts.ownsSession(epoch, account)) return null
+        if (!isCurrent()) return null
         return cachedLibraryHome(Json.decodeFromString<LibrarySeatFact>(raw), owner.lastUsedAt, now, interval)
     }
 
-    suspend fun library() = loadLibraryHome(
-        AccountContext.suffixFor(account), library::fetchMyBooking, library::getSeatLayout,
-    )
+    suspend fun library(): LibraryHomeReading {
+        val reading = try {
+            loadLibraryHome(
+                AccountContext.suffixFor(account), library::fetchMyBooking, library::getSeatLayout,
+            )
+        } catch (error: Throwable) {
+            accounts.withIdentityLock { pendingPlan = null }
+            throw error
+        }
+        val plan = accounts.withIdentityLock { pendingPlan.also { pendingPlan = null } }
+        plan?.submit(::isCurrent)
+        return reading
+    }
 }

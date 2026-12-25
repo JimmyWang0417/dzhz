@@ -121,7 +121,7 @@ internal val phoneSession: @Composable (SettingsStore, () -> Unit) -> MobileSess
         }
     }
     val accounts = mobileAccounts
-    val vpn = remember { CampusWebVpnCodec(::aesCfb128) }
+    val vpn = remember { CampusWebVpnCodec(::webVpnAesCfb128) }
     val identity by accounts.state.collectAsState()
     LaunchedEffect(accounts) { accounts.restore() }
     val active = identity.active
@@ -268,6 +268,9 @@ private fun bindPhoneAccount(
         val teaching = remember(epoch, active?.accountId) { accounts.timetable(epoch, interactive = false) }
         val agent = remember(epoch, active?.accountId, identity.ready && !identity.unavailable) {
             PhoneAgent(epoch, active?.accountId.orEmpty())
+        }
+        SideEffect {
+            agent.greetingName = homeAccount?.nickname.orEmpty().ifBlank { hello?.name.orEmpty() }
         }
         val notices = remember(agent, windowScope) { NoticeDelivery(agent, windowScope) }
         LaunchedEffect(notices, lifecycle) {
@@ -442,8 +445,13 @@ private fun bindPhoneAccount(
             val files = active?.accountId?.let { HarmonyLmsFiles(accounts, epoch, it, studyHost.files) }
             lmsSource(interactive = true, files, replayDownloads)
         }
+        val installedOnState = produceState<kotlinx.datetime.LocalDate?>(null) { value = loadInstallDate() }
         DisposableEffect(agent, schedule, library, homeAccount?.accountId, profileData, accountType, campusCard, lms, foreground, studyHost, foregroundLms) {
             if (homeAccount != null && agent.isCurrentAccount()) {
+                val agentLocate: suspend () -> Pair<Double, Double>? = {
+                    if (!agent.isCurrentAccount()) null
+                    else foregroundFix(500)?.takeIf { agent.isCurrentAccount() }
+                }
                 val appSettings = com.xjtu.toolbox.agent.AgentAppSettings(
                     settings, accountType, refreshAppearance,
                     networkChanged = { scope.action { accounts.applyNetworkMode() } },
@@ -461,9 +469,11 @@ private fun bindPhoneAccount(
                         schedule.publicFeeds.bus,
                         accounts.degree(epoch, teaching, schedule.screenCache, interactive = false),
                         homeAccount.accountId, agent::isCurrentAccount,
+                        locate = agentLocate,
                         venue = { accounts.venues(epoch, ::decodeCampusText) },
                         isVenueLoginFailure = { it is Expired || it is AuthExpiredException },
                     ) + CommunityPostAgentTools,
+                    appGuide = { com.xjtu.toolbox.agent.APP_GUIDE },
                     advisor = { com.xjtu.toolbox.agent.advisorContactText(profileData?.value) },
                     publicProfile = { if (agent.isCurrentAccount()) profileData?.value else null },
                     cachedStudentInfo = {
@@ -496,6 +506,26 @@ private fun bindPhoneAccount(
                             cache = schedule.screenCache,
                             customCourses = schedule.customCourses,
                             current = agent::isCurrentAccount,
+                            ensureSchedule = {
+                                val currentTerm = ScheduleCache.readCurrentTerm(schedule.screenCache)
+                                if (currentTerm == null || ScheduleCache.readStartDate(schedule.screenCache, currentTerm) == null) {
+                                    val api = schedule.source
+                                    if (api != null && schedule.isOnline() && agent.isCurrentAccount()) {
+                                        try {
+                                            ensureScheduleCache(
+                                                schedule.screenCache, api, term = null, studentId = homeAccount.accountId,
+                                                isCurrent = agent::isCurrentAccount,
+                                                fetchCourses = { schedule.fetchSchedule(api, it, userInitiated = false).courses },
+                                                holidays = { schedule.holidays.peekCached(schedule.screenCache) },
+                                            )
+                                        } catch (e: Exception) {
+                                            if (e is CancellationException || e is AccountSwitchedFailure) throw e
+                                            // Fall through to existing cache check / error reply.
+                                        }
+                                    }
+                                }
+                                null
+                            },
                             onAdded = schedule::onScheduleSynced,
                         )
                     },
@@ -536,8 +566,12 @@ private fun bindPhoneAccount(
                         noticeSource::search,
                     )::query,
                     liveRoomStatus = com.xjtu.toolbox.emptyroom.RoomSource.LIVE in schedule.roomTools.availableSources,
+                    hasRoomLocation = true,
                     rooms = { args -> com.xjtu.toolbox.agent.RoomAgentQueries.query(
-                        schedule.roomTools, args, profileCampus = profileData?.value?.campusName,
+                        schedule.roomTools, args,
+                        preferredCampus = agent.memory().all().firstOrNull { (k, _) -> "校区" in k }?.second?.takeIf { it.isNotBlank() },
+                        profileCampus = profileData?.value?.campusName,
+                        here = agentLocate,
                     ) },
                     yellowPage = { query, category, limit -> com.xjtu.toolbox.agent.yellowPageAgentQuery(
                         schedule.publicFeeds.yellowPage, query, category, limit,
@@ -558,8 +592,28 @@ private fun bindPhoneAccount(
                     faculty = ::readAgentFaculty,
                     lms = lmsQueries::query,
                     welcome = { now ->
-                        cachedWelcomeFacts(now, agent.accountId, schedule.screenCache, schedule.customCourses,
-                            schedule.holidays, agent::isCurrentAccount)
+                        val p = profileData?.value?.takeIf { agent.isCurrentAccount() }
+                        val chatterProfile = p?.let { info ->
+                            fun date(raw: String) = raw.take(10).takeIf { it.length == 10 }
+                                ?.let { runCatching { kotlinx.datetime.LocalDate.parse(it) }.getOrNull() }
+                            val birth = date(info.birthdate)
+                            val stage = if (info.grade in 1990..2100 && info.schoolingLen in 1..10) {
+                                val year = now.date.year - info.grade + if (now.date.month.ordinal + 1 >= 9) 1 else 0
+                                ChatterFacts.Stage(year, info.schoolingLen, graduate = info.academyName.isBlank())
+                            } else null
+                            ChatterFactsLoader.Profile(
+                                birthday = birth,
+                                zodiac = birth?.let { com.xjtu.toolbox.termreport.zodiacOf(it.month.ordinal + 1, it.dayOfMonth) },
+                                stage = stage,
+                                enrolledOn = date(info.enterSchoolDate),
+                            )
+                        }
+                        cachedWelcomeFacts(
+                            now, agent.accountId, schedule.screenCache, schedule.customCourses,
+                            schedule.holidays, agent::isCurrentAccount,
+                            installedOn = installedOnState.value,
+                            profile = chatterProfile,
+                        )
                     },
                 )
             }
@@ -973,8 +1027,8 @@ private fun bindPhoneAccount(
                         )
                         // Keep the next cold start on the same account-bound snapshot as Android.
                         // This is a shared cache contract, not a site-specific Harmony branch.
-                        LaunchedEffect(owner, epoch, dashboard.stats) {
-                            if (owner != null && schedule.captureSession()()) {
+                        LaunchedEffect(owner, epoch, dashboard.previewLoaded, dashboard.stats) {
+                            if (owner != null && dashboard.previewLoaded && schedule.captureSession()()) {
                                 withContext(Dispatchers.Default) {
                                     if (schedule.captureSession()()) {
                                         MobileHomeSummaries.writeSnapshot(schedule.screenCache, dashboard.stats)
@@ -1396,7 +1450,12 @@ private fun bindPhoneAccount(
                                 route = current, source = foregroundLms, sessionCurrent = schedule.captureSession(),
                                 onBack = ::back,
                                 navigate = { route ->
-                                    if (active != null && route is AppRoute.Browser && BrowserDestination(route.url, route.then).site == LoginType.LMS) {
+                                    if (active != null && route is AppRoute.Browser &&
+                                        BrowserDestination(
+                                            vpn.fromVpnUrl(route.url) ?: route.url,
+                                            vpn.fromVpnUrl(route.then) ?: route.then,
+                                        ).site == LoginType.LMS
+                                    ) {
                                         navigate(route, sessionScope = BrowserLoginScope.LMS_WEB) {}
                                     } else {
                                         open(route)
@@ -1672,6 +1731,7 @@ private class PhoneSettings(
         MobileDataPrivacySection(
             archive = {
                 com.xjtu.toolbox.settings.AppearanceImportPreference(this, agent.captureSession(), ::pickZipText) {
+                    com.xjtu.toolbox.ui.skin.AppSkins.reload()
                     appearanceRevision++
                     refresh()
                 }
@@ -1692,6 +1752,7 @@ private class PhoneSettings(
                     skipCredentialStores = true,
                     targetOf = { manifest -> phoneArchiveImportTarget(manifest, archiveSession) },
                 ) {
+                    com.xjtu.toolbox.ui.skin.AppSkins.reload()
                     appearanceRevision++
                     schedule.onScheduleSynced()
                     refresh()
@@ -1706,7 +1767,10 @@ private class PhoneSettings(
             },
             cacheAndDiagnostics = {
                 androidx.compose.runtime.key(visitCache) {
-                    MobileCachePreference(visit = { clear -> withContext(Dispatchers.IO) { visitCache(clear) } })
+                    MobileCachePreference(
+                        visit = { clear -> withContext(Dispatchers.IO) { visitCache(clear) } },
+                        refresh = { Host.post("updateForms", "") },
+                    )
                 }
             },
             readExamPlace = { com.xjtu.toolbox.widget.ScheduleCards.showExamPlace() },

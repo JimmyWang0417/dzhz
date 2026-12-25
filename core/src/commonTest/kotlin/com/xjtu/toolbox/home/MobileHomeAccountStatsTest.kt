@@ -107,6 +107,21 @@ class MobileHomeAccountStatsTest {
         assertNull(degreeHomeStat(raw.copy(gradesMissing = true)))
     }
 
+    @Test fun degreeCreditsRoundToTenthsWithoutFloatArtifacts() {
+        val g1 = DegreeGrade("C1", "一", 0.1, "90", true, null, "2025-2026-2")
+        val g2 = DegreeGrade("C2", "二", 0.2, "90", true, null, "2025-2026-2")
+        val g3 = DegreeGrade("C3", "三", 1.0, "90", true, null, "2025-2026-2")
+        val g4 = DegreeGrade("C4", "四", 0.2, "90", true, null, "2025-2026-2")
+        val sum = DegreeRaw("plan", "培养方案", 2.0, "", emptyList(), emptyList(), null, listOf(g1, g2))
+        assertEquals("0.3/2", degreeHomeStat(sum)?.value)
+        val four = sum.copy(required = null, grades = listOf(g3, g2, g4, g2.copy(code = "C5")))
+        assertEquals("1.6", degreeHomeStat(four)?.value)
+        val whole = sum.copy(required = 1.96, grades = listOf(g1.copy(credit = 1.96)))
+        assertEquals("2/2", degreeHomeStat(whole)?.value)
+        val zero = sum.copy(required = null, grades = emptyList())
+        assertEquals("0", degreeHomeStat(zero)?.value)
+    }
+
     @Test fun onlyNewWeeklyAttendanceProblemsPublishForTheCurrentAccount() {
         val first = "weekly-fixture-a"
         val other = "weekly-fixture-b"

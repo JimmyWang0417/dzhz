@@ -89,7 +89,7 @@ private fun snapshot(name: String, calendar: FormCalendar): JsonObject {
     if (name.startsWith("registry:")) return launcherRegistry(name)
     if (name == "NoticeCard") return notices()
     if (name.startsWith("StackCard:")) return stackForm(name) { snapshot(it, calendar) }
-    if (name.startsWith("SmartCard:")) return smartForm(name)
+    if (name.startsWith("SmartCard:")) return smartForm(name, calendar)
     val store = AccountStore()
     val owner = store.activeAccountId()
     val now = Clock.System.now().toEpochMilliseconds()
@@ -115,7 +115,11 @@ fun launcherForm(directory: CPointer<ByteVar>?, database: CPointer<ByteVar>?, ki
         val command = kind.toKString()
         val reply = if (command.startsWith("calendar:")) Json.parseToJsonElement(command.removePrefix("calendar:")).jsonObject else null
         val name = reply?.getValue("name")?.jsonPrimitive?.content ?: command
-        if (reply != null) require(name == "ScheduleCard" || name == "TwoDayCard" || name.matches(Regex("StackCard:[0-9]{1,24}")))
+        if (reply != null) require(
+            name == "ScheduleCard" || name == "TwoDayCard" ||
+                name.matches(Regex("StackCard:[0-9]{1,24}")) ||
+                name.matches(Regex("SmartCard:[0-9]{1,24}:0:0")),
+        )
         val calendar = FormCalendar(reply)
         val bytes = calendar.attach(snapshot(name, calendar)).toString().encodeToByteArray()
         if (bytes.size > capacity) return 0

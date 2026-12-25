@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.harmony
 
+import com.xjtu.toolbox.auth.withReminderSession
 import com.xjtu.toolbox.notification.*
 import com.xjtu.toolbox.schedule.*
 import com.xjtu.toolbox.platform.FileStore
@@ -76,5 +77,15 @@ internal suspend fun collectCampusWork(id: Int): String = withContext(Dispatcher
         },
         grades = { owner, enabled -> withReminderSession(owner, enabled) { it.reminderGrades() } },
         balance = { owner, enabled -> withReminderSession(owner, enabled) { it.reminderBalance() } },
+        quietUntil = { owner, message ->
+            val important = message.tag == ReminderMessage.EXAM || message.tag == ReminderMessage.EXAM_CHANGE
+            val nowMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
+            AutoQuietPolicy.combineBulletinDeadlines(
+                nowMs,
+                important,
+                runCatching { quietForBulletin(owner, important) }.getOrNull(),
+                com.xjtu.toolbox.plugin.PluginQuietRequests.focusUntilMs(nowMs),
+            )
+        },
     )
 }

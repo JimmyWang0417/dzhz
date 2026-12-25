@@ -36,6 +36,7 @@ import com.xjtu.toolbox.account.freshRsaPublicKey
 import com.xjtu.toolbox.card.CampusCardContract
 import com.xjtu.toolbox.card.CampusCardReply
 import com.xjtu.toolbox.coupon.CouponProtocol
+import com.xjtu.toolbox.jwapp.JwappEndpoints
 import com.xjtu.toolbox.lms.LmsLogin
 import com.xjtu.toolbox.lms.LmsMessageApi
 import com.xjtu.toolbox.ywtb.YwtbProfile
@@ -204,7 +205,7 @@ internal class CampusSession(
 
     /** 只探活已绑定的业务会话，不进 ensure、网关登录或 MFA，也不跟随失效重定向。 */
     internal suspend fun warmExistingSite(type: LoginType) = inSession {
-        if (type != LoginType.SS && type != LoginType.DZPZ) return@inSession
+        if (type !in WARMABLE_SITES) return@inSession
         withContext(Dispatchers.IO) {
             if (!lock.tryLock()) return@withContext
             try {
@@ -219,6 +220,84 @@ internal class CampusSession(
                     is DzpzLogin -> {
                         val response = transport.exchange(DzpzLogin.userInfoRequest(), followRedirects = false)
                         response.code == 200 && login.userId != null && DzpzLogin.parseUserId(response.casText()) == login.userId
+                    }
+                    is JwappLogin -> {
+                        val token = login.authToken?.takeIf { it.isNotBlank() }
+                        if (token == null) false else {
+                            val response = transport.exchange(
+                                CasRequest(JwappEndpoints.SCHOOL_TIME, mapOf(JwappLogin.TOKEN_HEADER to token)),
+                                followRedirects = false,
+                            )
+                            val text = response.casText()
+                            val root = parseJsonObjectOrNull(text)
+                            response.code == 200 && casAtSite(response.casUrl.toString(), Url(JwappEndpoints.SCHOOL_TIME).host) &&
+                                !response.isHtml() && !JwappLogin.isAuthFailureBody(text) && !XJTULogin.isAuthFailureResponse(text) &&
+                                (root?.get("code") as? JsonPrimitive)?.contentOrNull == "200"
+                        }
+                    }
+                    is AttendanceLogin -> {
+                        val token = login.authToken?.takeIf { it.isNotBlank() }
+                        val base = login.resolvedBaseUrl?.takeIf { it.isNotBlank() }
+                        if (token == null || base == null) false else {
+                            val url = base + AttendanceRead.PROFILE.path
+                            val response = transport.exchange(
+                                CasRequest(
+                                    url,
+                                    mapOf(
+                                        AttendanceLogin.TOKEN_HEADER to token,
+                                        AttendanceLogin.SYSTEM_HEADER to AttendanceLogin.SYSTEM_VALUE,
+                                        HttpHeaders.Accept to "application/json",
+                                    ),
+                                ),
+                                followRedirects = false,
+                            )
+                            val text = response.casText()
+                            val root = parseJsonObjectOrNull(text)
+                            response.code == 200 && casAtSite(response.casUrl.toString(), Url(url).host) &&
+                                !response.isHtml() && !AttendanceLogin.isExpired(text) && !XJTULogin.isAuthFailureResponse(text) &&
+                                (root?.get("code") as? JsonPrimitive)?.contentOrNull == "0"
+                        }
+                    }
+                    is YwtbLogin -> {
+                        val token = login.idToken?.takeIf { it.isNotBlank() }
+                        if (token == null) false else {
+                            val response = transport.exchange(
+                                CasRequest(YwtbProfile.URL, YwtbProfile.headers + (YwtbToken.HEADER to token)),
+                                followRedirects = false,
+                            )
+                            val text = response.casText()
+                            response.code == 200 && response.casUrl == Url(YwtbProfile.URL) &&
+                                !response.isHtml() && !YwtbToken.expired(text) && !XJTULogin.isAuthFailureResponse(text) &&
+                                runCatching { YwtbProfile.parse(response.code, text) }.isSuccess
+                        }
+                    }
+                    is CampusCardLogin -> {
+                        if (login.accessToken.isNullOrBlank() || login.cardAccount.isNullOrBlank()) false else {
+                            val response = transport.exchange(
+                                login.makeAuthRequest(CampusCardLogin.USER_URL).request,
+                                followRedirects = false,
+                            )
+                            val text = response.casText()
+                            val root = parseJsonObjectOrNull(text)
+                            val data = root?.get("data") as? JsonObject
+                            response.code == 200 && casAtSite(response.casUrl.toString(), CampusCardLogin.HOST) &&
+                                !response.isHtml() && !CampusCardContract.isAuthFailureBody(text) &&
+                                root != null && CampusCardContract.businessCode(root) == "200" &&
+                                (data?.get("cardAccount") as? JsonPrimitive)?.contentOrNull == login.cardAccount
+                        }
+                    }
+                    is LandingCasLogin -> if (type != LoginType.QMS) false else {
+                        val response = transport.exchange(
+                            CasRequest(
+                                QmsProtocol.TASKS_API,
+                                mapOf(HttpHeaders.Accept to "application/json", HttpHeaders.Referrer to QmsProtocol.LOGIN_URL),
+                            ),
+                            followRedirects = false,
+                        )
+                        val text = response.casText()
+                        response.code == 200 && casAtSite(response.casUrl.toString(), QmsProtocol.HOST) &&
+                            !response.isHtml() && parseJsonObjectOrNull(text) != null &&
+                            !XJTULogin.isAuthFailureResponse(text)
                     }
                     else -> false
                 }
@@ -1316,6 +1395,15 @@ internal class CampusSession(
     }
 
     companion object {
+        private val WARMABLE_SITES = setOf(
+            LoginType.SS,
+            LoginType.DZPZ,
+            LoginType.JWAPP,
+            LoginType.ATTENDANCE,
+            LoginType.YWTB,
+            LoginType.CAMPUS_CARD,
+            LoginType.QMS,
+        )
         private const val WEBVPN_HOST = WebVpnUrl.INSTITUTION
         private const val WEBVPN_LOGIN_URL = WebVpnUrl.LOGIN_URL
         private const val LMS_H5_HOST = "lms-h5.xjtu.edu.cn"
@@ -1323,6 +1411,13 @@ internal class CampusSession(
 
         // HTTPS gateway for the university's HTTP-only library service.
         const val LIBRARY_GATEWAY = "https://$WEBVPN_HOST/http-8086/77726476706e69737468656265737421e2f00f902e322648741c9ce29d51367bae38"
+
+        private fun CasResponse.isHtml(): Boolean =
+            casHeader(HttpHeaders.ContentType)?.contains("text/html", ignoreCase = true) == true
+
+        private fun parseJsonObjectOrNull(text: String): JsonObject? =
+            if (!text.trimStart().startsWith('{')) null
+            else runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull()
 
         private fun needsWebVpnLogin(url: Url): Boolean =
             WebVpnUrl.isLoginLanding(url) || XJTULogin.casPath(url) != null

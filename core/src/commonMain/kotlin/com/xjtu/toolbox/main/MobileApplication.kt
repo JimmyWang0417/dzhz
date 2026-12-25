@@ -25,8 +25,10 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.onboarding.FirstRunOnboarding
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.shell.*
+import com.xjtu.toolbox.ui.components.PageWallpaperHost
 import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.ui.overlay.OverlayHost
+import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -90,7 +92,7 @@ fun MobileApplication(
         systemPaletteSeed = systemPaletteSeed) {
         if (!mobileAgreementAccepted({ settings.eulaAccepted }, onboarding::acceptEula)) return@XJTUToolBoxTheme
         val user = session(settings) { appearance++ }
-        val bar = remember(revision, user.type) {
+        val bar = remember(revision, user.type, AppSkins.current) {
             BarTab.barOf(BottomBarTabs.barIds(settings.bottomBar, user.type))
         }
         val tabs = remember(bar) { androidShellTabs(bar) }
@@ -272,8 +274,23 @@ private fun SingleWindowPages(navigator: AppNavigator, nav: ShellNavState, host:
         MobilePageCatalog.installRoutes(this, transitions) { route ->
             StableNavScope {
                 SettlingGate {
-                    Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
+                    val body: @Composable () -> Unit = {
                         renderPage(ShellPage(ShellTarget.App(route), null), ShellPageInsets(0.dp, 0.dp))
+                    }
+                    if (!route.usesSharedPageWallpaper()) {
+                        Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) { body() }
+                    } else {
+                        val wallpaper = rememberSharedPageWallpaper().forRoute(route)
+                        val navScope = LocalNavTransitionScope.current
+                        PageWallpaperHost(
+                            wallpaper,
+                            Modifier.fillMaxSize()
+                                .then(if (wallpaper == null) Modifier.background(MiuixTheme.colorScheme.surface) else Modifier)
+                                .graphicsLayer {
+                                    if (wallpaper?.system == true) alpha = 1f - navScope.relativeDepth.coerceIn(0f, 1f)
+                                },
+                            frostCards = route == AppRoute.Schedule,
+                        ) { body() }
                     }
                 }
             }

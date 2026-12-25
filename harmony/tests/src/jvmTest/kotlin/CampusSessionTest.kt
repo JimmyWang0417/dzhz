@@ -151,6 +151,136 @@ class CampusSessionTest {
         assertFailsWith<CancellationException> { session.warmExistingSite(LoginType.SS) }
     }
 
+    @Test fun warmupCoversReadOnlySitesAndFailsClosedWithoutStartingLogin() = runBlocking<Unit> {
+        val clock = TestTimeSource()
+        val calls = mutableListOf<String>()
+        var mode = "ok"
+        val jwtPayload = Base64.getUrlEncoder().withoutPadding().encodeToString("""{"idToken":"synthetic-id"}""".encodeToByteArray())
+        val jwt = "header.$jwtPayload.sig"
+        val client = CasClient.create(engine = MockEngine { req ->
+            val url = req.url.toString()
+            when {
+                url == PUBLIC_KEY_URL -> respond(publicKey)
+                url == CAS_LOGIN -> {
+                    calls += "ticket"
+                    respond("fixture", headers = headersOf(HttpHeaders.SetCookie, "TGC=synthetic; Path=/cas; Secure; HttpOnly"))
+                }
+                url == JwappLogin.JWAPP_URL -> redirect("http://jwapp.xjtu.edu.cn/app/index?token=synthetic-jwapp")
+                url == com.xjtu.toolbox.jwapp.JwappEndpoints.SCHOOL_TIME -> {
+                    calls += "jwapp"
+                    assertEquals(HttpMethod.Get, req.method)
+                    assertEquals("synthetic-jwapp", req.headers[JwappLogin.TOKEN_HEADER])
+                    when (mode) {
+                        "ok" -> respond("""{"code":200,"data":{"xnxqdm":"2026-2027-1"}}""")
+                        "html" -> respond("<html>login</html>", headers = headersOf(HttpHeaders.ContentType, "text/html"))
+                        else -> redirect(CAS_LOGIN)
+                    }
+                }
+                url == AttendanceLogin.entryUrlFor(XJTULogin.AccountType.UNDERGRADUATE) ->
+                    redirect("https://${AttendanceLogin.UNDERGRAD_HOST}/student-pc?loginRequestId=r1&ticket=t1")
+                url == "https://${AttendanceLogin.UNDERGRAD_HOST}/student-pc?loginRequestId=r1&ticket=t1" -> respond("landing")
+                url == "https://${AttendanceLogin.UNDERGRAD_HOST}${AttendanceLogin.EXCHANGE_PATH}" ->
+                    respond("""{"code":0,"data":{"tokenValue":"synthetic-kq"}}""")
+                url == "https://${AttendanceLogin.UNDERGRAD_HOST}/sa${AttendanceRead.PROFILE.path}" -> {
+                    calls += "attendance"
+                    assertEquals(HttpMethod.Get, req.method)
+                    assertEquals("synthetic-kq", req.headers[AttendanceLogin.TOKEN_HEADER])
+                    assertEquals(AttendanceLogin.SYSTEM_VALUE, req.headers[AttendanceLogin.SYSTEM_HEADER])
+                    if (mode == "ok") respond("""{"code":0,"data":{}}""") else respond("""{"code":4001,"message":"expired"}""")
+                }
+                req.url == Url(YwtbLogin.YWTB_LOGIN_URL) ->
+                    redirect("https://ywtb.xjtu.edu.cn/?path=https%3A%2F%2Fywtb.xjtu.edu.cn%2Fmain.html%23%2FIndex&ticket=$jwt")
+                req.url.host == "ywtb.xjtu.edu.cn" && req.url.encodedPath == "/" && req.url.parameters["ticket"] == jwt ->
+                    respond("landing")
+                url == com.xjtu.toolbox.ywtb.YwtbProfile.URL -> {
+                    calls += "ywtb"
+                    assertEquals(HttpMethod.Get, req.method)
+                    assertEquals("synthetic-id", req.headers[YwtbToken.HEADER])
+                    if (mode == "ok") respond("""{"code":0,"data":{"attributes":{"userName":"fixture","userUid":"fixture"}}}""")
+                    else respond("""{"code":-1001,"message":"未登录"}""")
+                }
+                url == CampusCardLogin.LOGIN_URL -> redirect("$CARD_ORIGIN/plat/?ticket=synthetic-card")
+                url == "$CARD_ORIGIN/plat/?ticket=synthetic-card" -> respond("landing")
+                url == CampusCardLogin.TOKEN_URL -> respond("""{"access_token":"synthetic-card-token"}""")
+                url == CampusCardLogin.USER_URL -> {
+                    calls += "card"
+                    assertEquals(HttpMethod.Get, req.method)
+                    assertEquals("bearer synthetic-card-token", req.headers["synjones-auth"])
+                    when (mode) {
+                        "ok" -> respond("""{"code":200,"data":{"cardAccount":"card-1","name":"fixture","sno":"fixture"}}""")
+                        "mismatch" -> respond("""{"code":200,"data":{"cardAccount":"card-2","name":"fixture","sno":"fixture"}}""")
+                        else -> respond("""{"code":401,"message":"Unauthorized"}""")
+                    }
+                }
+                url == QmsProtocol.LOGIN_URL -> respond("landing")
+                url == QmsProtocol.TASKS_API -> {
+                    calls += "qms"
+                    assertEquals(HttpMethod.Get, req.method)
+                    if (mode == "ok") respond("""{"data":[]}""")
+                    else respond("<html>expired</html>", headers = headersOf(HttpHeaders.ContentType, "text/html"))
+                }
+                else -> error("unexpected request: $url")
+            }
+        })
+        val session = CampusSession(
+            Account("fixture", "synthetic", fpVisitorId = "fixture"), MfaCoordinator(),
+            client, validationClock = clock,
+        )
+        val sites = listOf(LoginType.JWAPP, LoginType.ATTENDANCE, LoginType.YWTB, LoginType.CAMPUS_CARD, LoginType.QMS)
+        try {
+            // Unauthenticated sites never trigger login.
+            sites.forEach { session.warmExistingSite(it) }
+            assertTrue(calls.isEmpty())
+
+            sites.forEach { session.loginSite(it, interactive = false) }
+            calls.clear()
+            mode = "fail"
+
+            // Fresh sessions are skipped.
+            sites.forEach { session.warmExistingSite(it) }
+            assertTrue(calls.isEmpty())
+
+            // Without a login ticket nothing is sent even after expiry.
+            clock += 5.minutes
+            sites.forEach { session.warmExistingSite(it) }
+            assertTrue(calls.isEmpty())
+
+            client.exchange(CasRequest(CAS_LOGIN), followRedirects = false)
+            calls.clear()
+
+            // Invalid/redirect/HTML/wrong-code responses keep recentlyValidated false.
+            sites.forEach {
+                session.warmExistingSite(it)
+                assertFalse(session.recentlyValidated(it), it.name)
+                assertTrue(session.isSiteReady(it), it.name)
+            }
+            assertEquals(listOf("jwapp", "attendance", "ywtb", "card", "qms"), calls)
+
+            // Card account mismatch fails closed.
+            calls.clear()
+            mode = "mismatch"
+            session.warmExistingSite(LoginType.CAMPUS_CARD)
+            assertFalse(session.recentlyValidated(LoginType.CAMPUS_CARD))
+            assertEquals(listOf("card"), calls)
+
+            // Valid responses renew each site and skip duplicate probes within the 5-minute window.
+            calls.clear()
+            mode = "ok"
+            sites.forEach {
+                session.warmExistingSite(it)
+                assertTrue(session.recentlyValidated(it), it.name)
+                session.warmExistingSite(it)
+            }
+            assertEquals(listOf("jwapp", "attendance", "ywtb", "card", "qms"), calls)
+
+            // Unmapped sites remain skipped.
+            calls.clear()
+            listOf(LoginType.JWXT, LoginType.LMS, LoginType.LIBRARY, LoginType.COUPON, LoginType.FITNESS, LoginType.ICLASSFACE)
+                .forEach { session.warmExistingSite(it) }
+            assertTrue(calls.isEmpty())
+        } finally { session.close() }
+    }
+
 
     @Test
     fun checkinsUseTheSelectedDateAndRetryOnlyConfirmedExpiry() = runBlocking {
