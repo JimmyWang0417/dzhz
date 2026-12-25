@@ -178,3 +178,70 @@ ZIP 只读取单磁盘 ZIP32 中未加密的存储和 Deflate 条目。读取使
 | **O6** | **番茄钟鸿蒙增强与锁机取舍** | **A.** 明确放弃企业 ACL 硬锁机（`ScreenTimeGuardKit`），由鸿蒙壳补充 `onBackground` 切出分心检测 + 桌面卡片 + 引导系统专注模式<br>**B.** 等待未来挂靠企业开发者主体申请 `MANAGE_SCREEN_TIME_GUARD` | 现阶段只能 **A**（开源未签名自签 HAP 无法签出企业受限 ACL）；架构上可预留可选 `cap.screen_guard` 探测位 |
 | **O7** | **SDK 仓库与分发方式** | **A.** 继续留在 `xjtu-dzhz/dzhz` + `sync-api` 同步，不新建仓库<br>**B.** 单拆 `xjtu-dzhz/dzhz-plugin-sdk` 发布 Maven/Gradle 插件 | 现阶段 **A**；跨端插件超过 ~10–15 个或构建胶水复杂化后再切 **B** |
 | **O8** | **市场目录演进与商店分发边界** | **A.** 维持 `schema = 1` + 可选 `artifacts[]`；仅在非商店自签/开源渠道启用 `js-v1`，商店渠道按华为 3.13 / Apple 2.5.2 审核口径开关<br>**B.** 升 `schema = 2` 另建新端目录 | 倾向 **A**：零破坏旧版 Android，同时保留按分发渠道独立开关 JS 插件执行的能力以规避上架审核风险 |
+
+### 七、通用原语全量清单（Universal Primitives Inventory）
+
+所有进入宿主主代码的原语必须同时满足两条准入红线：**① 业务无关（宿主内不出现任何具体插件名词），至少可被 2 类以上插件复用；② UI 节点只增新类、不修改旧节点构造器参数，确保已编译的 Android DEX v2 插件二进制兼容。**
+
+#### A. 界面与高频交互原语（`PluginUi.kt` + `core/.../PluginUiRenderer.kt`，1 份通吃三端）
+
+- **现有 25 种基础节点（整体下沉公共层，保持构造签名兼容）**：
+  - 布局容器（7）：`UiColumnNode`、`UiRowNode`、`UiGridNode`、`UiScrollRowNode`、`UiFlowRowNode`、`UiWeightNode`、`UiFillWidthNode`
+  - 展示与排版（11）：`UiCardNode`、`UiTextNode`、`UiRichTextNode`、`UiKeyValueNode`、`UiProgressNode`、`UiBadgeNode`、`UiListItemNode`、`UiImageNode`、`UiIconNode`、`UiDividerNode`、`UiSpacerNode`
+  - 状态反馈（2）：`UiLoadingNode`、`UiEmptyNode`
+  - 基础交互（5）：`UiButtonNode`、`UiIconButtonNode`、`UiSwitchNode`、`UiFieldNode`、`UiSelectNode`
+- **新增 6 种高频 / 通用原语节点（全部以新节点或包装节点引入）**：
+
+| 原语节点 | 核心字段 | 宿主本地消化内容 | 适用场景（≥2 类） |
+| --- | --- | --- | --- |
+| `UiCountdownNode` | `endsAtMs`、`durationMs`、`pausedRemainingMs`、`mode`、`showProgress`、`dueActionId` | Compose 按秒/帧自绘倒计时或正计时与进度，仅在到达 `endsAtMs` 时回调一次 `dueActionId` | 番茄钟、考试倒计时、抢课/讲座倒计时 |
+| `UiDebouncedFieldNode` | `label`、`value`、`actionId`、`hint`、`debounceMs`、`submitActionId`、`secret` | 原生控件持有 `TextFieldValue` 管住中文 IME 组合态、光标与密码遮罩，防抖或提交时再异步回传 | 资料库搜索、计算器输入、校园网账密表单 |
+| `UiCollapsibleNode` | `title`、`summary`、`expandedByDefault`、`child` | 展开/收起状态留在 Compose `remember`，不触发跨 JS 桥 `onAction` | 资料目录分组、运行日志折叠、高级设置区 |
+| `UiConfirmActionNode` | `child`、`actionId`、`title`、`message`、`confirmLabel` | 二次确认弹窗完全由宿主原生展示，用户点确认后才发 `actionId` | 注销校园网、清空历史、删除记录、重置计时 |
+| `UiKeyedNode` | `key`、`child` | 映射到 Compose `key(id)`，列表增删/过滤时稳定复用控件，保住焦点与滚动位置 | 动态搜索结果列表、多输入框设置表单 |
+| `UiSliderNode` | `label`、`value`、`min`、`max`、`step`、`actionId` | 拖动过程本地实时预览数值，仅松手完成时回传一次 `actionId` | 笔宽调节、时长滑块、阈值设置 |
+
+#### B. 运行时与会话调度原语（`core/.../PluginJsSession.kt` + 各端引擎薄桥）
+
+| 原语 | 职责 | 落地位置 |
+| --- | --- | --- |
+| `sessionId + seq` 防乱序 | 每次 `onAction` 附带会话 ID 与单调递增序号，宿主自动丢弃过期回包 | `core/.../PluginJsSession.kt` |
+| `invalidate()` 同帧合并 | 单次事件内多次 `invalidate()` 合并为一次 `render()` 拉树，避免重复序列化 | `core/.../PluginJsSession.kt` |
+| 后台线程与熔断配额 | JS 固定在独立工作线程执行；配置单次调用超时（如 `200 ms`）与堆内存上限，超时熔断可重载 | `PluginJsRuntime`（`ohos`/`ios`） |
+| `CodeCache` 字节码缓存 | 安装或首次加载后落盘引擎字节码缓存，按 `(pluginId, versionCode, engineVersion)` 索引 | 鸿蒙 `OH_JSVM_CreateCodeCache` |
+| `hasCapability(id)` | 运行时探测当前宿主是否支持某项可选能力，供插件优雅降级（不判断 OS 名） | `core/.../PluginCapabilityPolicy.kt` |
+| 离散页面事件 | `onStart`/`onResume`/`onPause`/`onStop`/`onBack`（单次返回拦截）及节流后的 `onAppLeave(awayMs)` | `core` + 各端 `Ability`/`Activity` 壳 |
+
+#### C. 存储与二进制句柄原语（Storage & Blob）
+
+| 原语 ID | 状态 | 方法 | 说明与约束 |
+| --- | --- | --- | --- |
+| `cap.storage` | 现有底座（`PluginHostBindings`） | `read` / `write` / `remove` / `keys` | 按插件 ID 隔离的原子键值存储（上限 1 MB），停用保留、卸载清除 |
+| `cap.secure_storage` | 新增（复用 `AssetStore.ohos.kt`） | `get` / `put` / `remove` | 硬件级加密分区（Android Keystore / 鸿蒙 Asset Store / iOS Keychain），仅存凭据与密钥 |
+| `cap.blob_cache` | 新增 | `put` / `readRange` / `stat` / `release` | 大二进制（PDF 分片、下载文件、图片）留原生缓存目录，跨桥仅传 `blobId` 句柄，禁止大 `ByteArray` 进出 JS 堆 |
+| `core.pkg_file` | 现有（`openPackageFile`） | `readPackageFile(path)` | 只读访问已验签插件包内静态资源 |
+
+#### D. 网络与标准加密原语（Network & Crypto）
+
+| 原语 ID | 状态 | 方法 | 说明与约束 |
+| --- | --- | --- | --- |
+| `cap.http` | 新增 | `request(method, url, headers, body, range?, saveToBlob?)` | 宿主代发，严格校验清单声明的域名白名单与响应体上限，可选直接落盘返回 `blobId` |
+| `cap.cas_site` | 现有（`siteRequest`） | `siteRequest(siteId, method, url, headers, body)` | 复用清单 `casSites[]` 会话与 WebVPN，不暴露 Cookie，不自动跟随 3xx |
+| `cap.http_wifi_bind` | 新增（可选降级） | `requestOnWifi(url, headers)` / `reportWifiValidated()` | 强制绑定 Wi-Fi 网卡且禁代理发请求，并通知系统重验连通性（鸿蒙 `OH_NetConn_BindSocket` + `reportNetConnected`） |
+| `cap.wifi_info` | 新增（可选降级） | `currentSsid(): String?` | 只读获取当前 Wi-Fi SSID（无权限或未连 Wi-Fi 返回 `null`） |
+| `cap.crypto` | 新增 | `digest(sha1/sha256)` / `hmac(md5/sha256)` / `aesGcm` / `base64` | 标准基础加密算法原生实现，避免插件携带庞大 JS 加密库或慢速纯 JS 运算 |
+
+#### E. 系统交互、校园数据与 AI 原语（System, Campus & Agent）
+
+| 原语 ID | 状态 | 方法 / 声明 | 说明与约束 |
+| --- | --- | --- | --- |
+| `cap.reminder` | 现有（`PluginTimerHost` / `PluginNotice.ets`） | `sync(next, completed, dismiss)` / `notify(title, text, headsUp)` | 定时本地代理提醒与统一通知渠道（鸿蒙到点仅弹提醒，不后台拉起代码） |
+| `cap.focus_quiet` | 现有（`PluginQuietRequests`） | `setFocusUntilMs(untilMs)` | 应用内静默截止时间，停用/卸载自动撤销 |
+| `cap.file_export` | 新增（复用 `StagedExport`） | `export(name, mime, blobIdOrText)` | 拉起系统另存为面板由用户确认落盘位置 |
+| `cap.clipboard` | 新增 | `copy(text)` | 仅写不读，避免读取用户剪贴板隐私 |
+| `cap.calendar_draft` | 新增（复用 `openEventEditPage`） | `openDraft(title, startMs, endMs, location, notes)` | 拉起系统日历编辑页由用户确认保存，不静默写系统日历 |
+| `cap.external_link` | 新增 | `openUrl(url)` | 仅允许 `https://` 并在用户点击动作内拉起系统浏览器 |
+| `cap.school_tool` | 现有（`schoolTool`） | `schoolTool(name, argsJson)` | 19 个只读校园查询白名单工具 |
+| `cap.user_profile` | 现有（`currentUserProfile`） | `currentUserProfile()` | 只读 Hello 公开档案缓存，不含凭据/敏感字段 |
+| `cap.agent_tool` | 现有（`PluginTool`） | 插件实现 `executeTool(name, argsJson)` | 向小岱注册结构化工具，受总开关与单工具开关管控 |
+| `cap.reader_extension` | 现有（L1 声明式） | 清单 `readerAnnotations` / `readerAssistant` | 零代码生效的阅读器色板、笔宽与伴读入口；单页正文读取仍须用户逐次授权 |
