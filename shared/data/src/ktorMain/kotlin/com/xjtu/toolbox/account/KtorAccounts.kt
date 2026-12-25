@@ -14,6 +14,7 @@ import com.xjtu.toolbox.inbox.SchoolInboxSource
 import com.xjtu.toolbox.inbox.SchoolInboxTransport
 import com.xjtu.toolbox.platform.SecureStoreUnavailable
 import com.xjtu.toolbox.platform.synchronizedBlock
+import com.xjtu.toolbox.plugin.PluginRecord
 import com.xjtu.toolbox.schedule.AppSchoolCourseSourceCore
 import com.xjtu.toolbox.schedule.SchoolCourseApiCore
 import com.xjtu.toolbox.schedule.JwxtTransport
@@ -361,6 +362,48 @@ internal class KtorAccounts(
         }
         owner.prepareLmsBrowserSso()
         if (!ownsSession(epoch, accountId)) throw AccountSwitchedException("")
+    }
+
+    internal suspend fun preparePluginWebSession(
+        epoch: Long,
+        accountId: String,
+        record: PluginRecord,
+        throughVpn: Boolean,
+    ) = withAccount(epoch) { owner ->
+        if (!ownsSession(epoch, accountId) || owner.account.accountId != accountId) {
+            throw AccountSwitchedException("")
+        }
+        val sites = record.manifest.casSites.filter { it.id in record.manifest.webCasSites }
+        owner.preparePluginWebSession(record.id, record.versionCode, sites, throughVpn)
+        if (!ownsSession(epoch, accountId)) throw AccountSwitchedException("")
+    }
+
+    internal suspend fun pluginWebBrowserCookies(
+        epoch: Long,
+        accountId: String,
+        record: PluginRecord,
+        destination: String,
+        throughVpn: Boolean,
+        allowedHosts: Set<String>,
+    ): List<BrowserCookieInstall> = withAccount(epoch) { owner ->
+        if (!ownsSession(epoch, accountId) || owner.account.accountId != accountId) {
+            throw AccountSwitchedException("")
+        }
+        val sites = record.manifest.casSites.filter { it.id in record.manifest.webCasSites }
+        val installs = owner.pluginWebBrowserCookies(
+            record.id,
+            record.versionCode,
+            sites,
+            destination,
+            throughVpn,
+            allowedHosts,
+        )
+        if (!ownsSession(epoch, accountId)) throw AccountSwitchedException("")
+        installs
+    }
+
+    internal suspend fun unregisterPluginSites(pluginId: String) {
+        committed.value?.unregisterPluginSites(pluginId)
     }
 
     fun checkins(epoch: Long, interactive: Boolean) = com.xjtu.toolbox.iclassface.AppIclassfaceSource(

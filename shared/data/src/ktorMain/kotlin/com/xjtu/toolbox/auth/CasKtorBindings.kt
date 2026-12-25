@@ -235,11 +235,54 @@ private class CasCookies(
         return local.values.toList()
     }
 
+    /** Returns non-expired cookies matching [allowed] hosts (and optionally subdomains) across ALL paths. */
+    suspend fun allForAllowedHosts(
+        allowed: Set<String>,
+        allowSubdomains: Boolean,
+        nowMs: Long = Clock.System.now().toEpochMilliseconds(),
+    ): List<Pair<String, Cookie>> {
+        val snapshot = byKey.value ?: return emptyList()
+        val local = LinkedHashMap<CookieKey, Pair<String, Cookie>>()
+        val expiredKeys = ArrayList<CookieKey>()
+        for ((key, cookie) in snapshot) {
+            if (cookie.isExpiredAt(nowMs)) {
+                expiredKeys += key
+                continue
+            }
+            if (key.domain == XJTULogin.CAS_HOST || key.domain == "cas.xjtu.edu.cn") continue
+            if (!hostMatchesAllowed(key.domain, allowed, allowSubdomains)) continue
+            local[key] = key.domain to cookie
+        }
+        if (expiredKeys.isNotEmpty()) {
+            byKey.update { current -> current?.minus(expiredKeys.toSet()) }
+        }
+        for (domain in allowed) {
+            val shared = storage.get(Url("https://$domain/"))
+            for (cookie in shared) {
+                if (cookie.isExpiredAt(nowMs)) continue
+                val hostOnly = cookie.extensions[HOST_ONLY] != null || cookie.domain.isNullOrBlank()
+                val effectiveDomain = if (hostOnly) cookie.extensions[HOST_ONLY]?.lowercase() ?: domain
+                else cookie.domain!!.trim().removePrefix(".").lowercase()
+                if (effectiveDomain == XJTULogin.CAS_HOST || effectiveDomain == "cas.xjtu.edu.cn") continue
+                if (!hostMatchesAllowed(effectiveDomain, allowed, allowSubdomains)) continue
+                val path = cookie.path?.takeIf { it.isNotEmpty() } ?: "/"
+                val key = CookieKey(cookie.name, effectiveDomain, hostOnly, path)
+                if (key !in local) {
+                    local[key] = effectiveDomain to (if (cookie.path.isNullOrEmpty()) cookie.copy(path = path) else cookie)
+                }
+            }
+        }
+        return local.values.toList()
+    }
+
     override fun close() {
         byKey.value = null
         storage.close()
     }
 }
+
+private fun hostMatchesAllowed(host: String, allowed: Set<String>, allowSubdomains: Boolean): Boolean =
+    host in allowed || (allowSubdomains && allowed.any { host.endsWith(".$it") })
 
 internal fun isSchoolCookieHost(raw: String): Boolean {
     val host = raw.trim().lowercase().removeSuffix(".")
@@ -462,6 +505,51 @@ actual class CasClient internal constructor(
                 val line = serializeSchoolCookie(cookie, domain, nowMs) ?: continue
                 installs += "https://$domain/" to line
             }
+        }
+        lifetime.ensureActive()
+        return installs
+    }
+
+    /**
+     * Export cookies scoped strictly to a plugin's declared [allowedHosts] (optionally subdomains).
+     * Never exports cookies for `login.xjtu.edu.cn` or `cas.xjtu.edu.cn`, never exports `TGC`,
+     * and preserves `keepOutOfWebView` checks and cookie attribute sanitization.
+     */
+    internal suspend fun pluginSiteCookies(
+        allowedHosts: Set<String>,
+        allowSubdomains: Boolean = true,
+        nowMs: Long = Clock.System.now().toEpochMilliseconds(),
+    ): List<Pair<String, String>> {
+        val allowed = allowedHosts
+            .map { it.trim().lowercase().removePrefix(".").removeSuffix(".") }
+            .filter {
+                it.isNotEmpty() &&
+                    it != XJTULogin.CAS_HOST &&
+                    it != "cas.xjtu.edu.cn" &&
+                    isSchoolCookieHost(it)
+            }
+            .toSet()
+        if (allowed.isEmpty()) return emptyList()
+        val entries = (cookies as? CasCookies)?.allForAllowedHosts(allowed, allowSubdomains, nowMs)
+            ?: allowed.flatMap { domain ->
+                cookies.get(Url("https://$domain/")).map { domain to it }
+            }
+        val seen = HashSet<Triple<String, String, String>>()
+        val installs = mutableListOf<Pair<String, String>>()
+        for ((host, cookie) in entries) {
+            if (host == XJTULogin.CAS_HOST || host == "cas.xjtu.edu.cn") continue
+            val hostOnly = cookie.extensions[HOST_ONLY] != null || cookie.domain.isNullOrBlank()
+            val rawDomain = if (hostOnly) null else cookie.domain!!.trim().removePrefix(".").lowercase()
+            if (rawDomain == XJTULogin.CAS_HOST || rawDomain == "cas.xjtu.edu.cn") continue
+            if (cookie.name == "TGC") continue
+            if (!hostMatchesAllowed(host, allowed, allowSubdomains)) continue
+            if (rawDomain != null && !hostMatchesAllowed(rawDomain, allowed, allowSubdomains)) continue
+            if (keepOutOfWebView(cookie.name, rawDomain, host)) continue
+            val effectiveDomain = rawDomain ?: host
+            val path = cookie.path?.takeIf { it.isNotEmpty() } ?: "/"
+            if (!seen.add(Triple(cookie.name, effectiveDomain, path))) continue
+            val line = serializeSchoolCookie(cookie, host, nowMs) ?: continue
+            installs += "https://$host/" to line
         }
         lifetime.ensureActive()
         return installs

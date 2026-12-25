@@ -77,6 +77,7 @@ interface BrowserArea {
   cookieHosts?: string[]
   desktopWidth: number
   locationOrigin?: string
+  pageScriptOrigin?: string
   observation?: string
   leaveGuard?: string
   backHook?: string
@@ -111,15 +112,34 @@ function browserArea(body: string): BrowserArea {
       throw new Error('网页动画起点无效')
     }
   }
+  if (area.origins !== undefined && (!area.staticLink || !Array.isArray(area.origins) ||
+    typeof area.allowSubdomains !== 'boolean' ||
+    !area.origins.every((origin: string) => typeof origin === 'string' && /^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(origin)))) {
+    throw new Error('网页来源无效')
+  }
   if (area.cookieHosts !== undefined) {
-    if (!Array.isArray(area.cookieHosts) || area.cookieHosts.length > 32) {
+    const origins = area.origins
+    if (!Array.isArray(area.cookieHosts) || area.cookieHosts.length > 32 ||
+      (origins !== undefined && (area.staticLink !== true || area.isolated !== true || area.cookieHosts.length === 0))) {
       throw new Error('网页会话来源无效')
     }
     const seenHosts: Set<string> = new Set()
     for (const host of area.cookieHosts) {
       if (typeof host !== 'string' || host.length === 0 || host.length > 253 ||
-        host !== host.toLowerCase() || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) ||
-        !httpsSubdomain('https://' + host + '/', area.domain, true) || seenHosts.has(host)) {
+        host !== host.toLowerCase() || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) || seenHosts.has(host)) {
+        throw new Error('网页会话来源无效')
+      }
+      if (origins !== undefined) {
+        if (host === 'login.xjtu.edu.cn' || host === 'cas.xjtu.edu.cn') {
+          throw new Error('网页会话来源无效')
+        }
+        const allowedSchool = httpsSubdomain('https://' + host + '/', area.domain, true)
+        const allowedOrigin = origins.length > 0 &&
+          matchesOrigin('https://' + host + '/', origins, area.allowSubdomains === true)
+        if (!allowedSchool && !allowedOrigin) {
+          throw new Error('网页会话来源无效')
+        }
+      } else if (!httpsSubdomain('https://' + host + '/', area.domain, true)) {
         throw new Error('网页会话来源无效')
       }
       seenHosts.add(host)
@@ -132,11 +152,6 @@ function browserArea(body: string): BrowserArea {
   if (area.downloadOrigin !== undefined && (!area.staticLink || area.origins !== undefined ||
     area.isolated !== false || area.followLinks === true || typeof area.downloadOrigin !== 'string' ||
     !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(area.downloadOrigin))) throw new Error('下载来源无效')
-  if (area.origins !== undefined && (!area.staticLink || !Array.isArray(area.origins) ||
-    typeof area.allowSubdomains !== 'boolean' ||
-    !area.origins.every((origin: string) => typeof origin === 'string' && /^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(origin)))) {
-    throw new Error('网页来源无效')
-  }
   if (area.covered !== undefined && (typeof area.covered !== 'boolean' || !area.leaveGuard ||
     !area.locationOrigin)) throw new Error('网页遮罩无效')
   if (area.bgLocationBridge !== undefined && (typeof area.bgLocationBridge !== 'boolean' ||
@@ -144,6 +159,10 @@ function browserArea(body: string): BrowserArea {
   if (area.locationOrigin !== undefined && (area.origins?.length !== 1 ||
     area.origins[0] !== area.locationOrigin || area.allowSubdomains !== false ||
     !httpsSubdomain(area.locationOrigin + '/', area.domain))) throw new Error('网页定位来源无效')
+  if (area.pageScriptOrigin !== undefined && (typeof area.pageScriptOrigin !== 'string' ||
+    area.pageScriptOrigin !== area.locationOrigin || area.origins?.length !== 1 ||
+    area.origins[0] !== area.pageScriptOrigin || area.allowSubdomains !== false ||
+    !httpsSubdomain(area.pageScriptOrigin + '/', area.domain))) throw new Error('网页扩展来源无效')
   return area
 }
 
@@ -697,7 +716,7 @@ struct Index {
     const browser = this.browser
     if (current?.op !== 'web' || current.id !== Number(command.value) || !browser) return
     const next = browserArea(command.body ?? '')
-    if (next.backHook !== browser.backHook || next.leaveGuard !== browser.leaveGuard || next.followLinks !== browser.followLinks || next.locationOrigin !== browser.locationOrigin || next.domain !== browser.domain || next.desktopWidth !== browser.desktopWidth ||
+    if (next.backHook !== browser.backHook || next.leaveGuard !== browser.leaveGuard || next.followLinks !== browser.followLinks || next.locationOrigin !== browser.locationOrigin || next.pageScriptOrigin !== browser.pageScriptOrigin || next.domain !== browser.domain || next.desktopWidth !== browser.desktopWidth ||
       next.userAgent !== browser.userAgent ||
       next.isolated !== browser.isolated || next.staticLink !== browser.staticLink || next.downloadOrigin !== browser.downloadOrigin ||
       next.allowSubdomains !== browser.allowSubdomains ||
@@ -1066,17 +1085,36 @@ struct Index {
     this.sessionInUse = false
   }
 
-  private isValidSchoolCookie(url: string, line: string, rootDomain: string, cookieHosts?: string[]): boolean {
-    if (!httpsSubdomain(url, rootDomain, true) || /[\r\n\x00-\x1f]/.test(line)) return false
-    const match = /^https:\/\/([^/:?#]+)(?::443)?(?:[/?#]|$)/i.exec(url)
-    if (!match) return false
-    const host = match[1].toLowerCase()
-    if (cookieHosts !== undefined && !cookieHosts.includes(host)) return false
+  private isValidSchoolCookie(
+    url: string,
+    line: string,
+    rootDomain: string,
+    cookieHosts?: string[],
+    pluginOrigins?: string[],
+    allowSubdomains?: boolean
+  ): boolean {
+    if (/[\r\n\x00-\x1f]/.test(line)) return false
+    let host = ''
+    if (pluginOrigins !== undefined) {
+      if (/[\s\\\x00-\x1f]/.test(url)) return false
+      const match = /^https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::443)?(?:[/?#]|$)/i.exec(url)
+      if (!match) return false
+      host = match[1].toLowerCase()
+      if (host === 'login.xjtu.edu.cn' || host === 'cas.xjtu.edu.cn') return false
+      if (cookieHosts === undefined || !cookieHosts.includes(host)) return false
+    } else {
+      if (!httpsSubdomain(url, rootDomain, true)) return false
+      const match = /^https:\/\/([^/:?#]+)(?::443)?(?:[/?#]|$)/i.exec(url)
+      if (!match) return false
+      host = match[1].toLowerCase()
+      if (cookieHosts !== undefined && !cookieHosts.includes(host)) return false
+    }
     const parts = line.split(';')
     const eq = parts[0].indexOf('=')
     if (eq <= 0 || eq === parts[0].length - 1) return false
     const name = parts[0].slice(0, eq)
     if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,256}$/.test(name)) return false
+    if (pluginOrigins !== undefined && name === 'TGC') return false
     let domainAttr: string | undefined = undefined
     let hasPath = false
     let hasMaxAge = false
@@ -1098,8 +1136,19 @@ struct Index {
         if (key === 'domain') {
           if (domainAttr !== undefined) return false
           const cleaned = val.replace(/^\./, '').toLowerCase()
-          if (!(cleaned === rootDomain || cleaned.endsWith('.' + rootDomain))) return false
-          if (!(host === cleaned || host.endsWith('.' + cleaned))) return false
+          if (pluginOrigins !== undefined) {
+            if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(cleaned)) return false
+            if (cleaned === 'login.xjtu.edu.cn' || cleaned === 'cas.xjtu.edu.cn') return false
+            if (!(host === cleaned || host.endsWith('.' + cleaned))) return false
+            const allowedSchool = httpsSubdomain('https://' + cleaned + '/', rootDomain, true)
+            const allowedHost = cookieHosts !== undefined && cookieHosts.includes(cleaned)
+            const allowedOrigin = pluginOrigins.length > 0 &&
+              matchesOrigin('https://' + cleaned + '/', pluginOrigins, allowSubdomains === true)
+            if (!allowedSchool && !allowedHost && !allowedOrigin) return false
+          } else {
+            if (!(cleaned === rootDomain || cleaned.endsWith('.' + rootDomain))) return false
+            if (!(host === cleaned || host.endsWith('.' + cleaned))) return false
+          }
           domainAttr = cleaned
         } else if (key === 'path') {
           if (hasPath || !val.startsWith('/') || val.length > 1024 || /[,\\"]/.test(val)) return false
@@ -1120,20 +1169,51 @@ struct Index {
       }
     }
     if (sameSiteNone && !secure) return false
-    if ((host === 'login.xjtu.edu.cn' || host === 'cas.xjtu.edu.cn') && name === 'TGC') {
-      if (domainAttr !== undefined || !secure) return false
+    if (pluginOrigins === undefined) {
+      if ((host === 'login.xjtu.edu.cn' || host === 'cas.xjtu.edu.cn') && name === 'TGC') {
+        if (domainAttr !== undefined || !secure) return false
+      }
+      const effective = domainAttr ?? host
+      if ((effective === 'login.xjtu.edu.cn' || effective === 'cas.xjtu.edu.cn') && name !== 'TGC') return false
     }
-    const effective = domainAttr ?? host
-    if ((effective === 'login.xjtu.edu.cn' || effective === 'cas.xjtu.edu.cn') && name !== 'TGC') return false
     return true
   }
 
   private bindSession(command: Command, area: BrowserArea): void {
     this.clearSession()
-    if (area.locationOrigin || area.origins !== undefined) {
+    if (area.locationOrigin) {
       this.sessionInUse = true
       this.clearSession()
       this.sessionInUse = true
+      return
+    }
+    if (area.origins !== undefined) {
+      if (area.isolated !== true || !area.cookieHosts || area.cookieHosts.length === 0 ||
+        !matchesOrigin(command.value, area.origins, area.allowSubdomains === true)) {
+        this.sessionInUse = true
+        this.clearSession()
+        this.sessionInUse = true
+        return
+      }
+      const payload = native.readSession(command.id, command.value)
+      this.sessionInUse = true
+      try {
+        webview.WebCookieManager.clearAllCookiesSync(true)
+        webview.WebStorage.deleteAllData(true)
+        if (!payload) return
+        const entries = JSON.parse(payload) as PrivateCookie[]
+        if (!Array.isArray(entries) || !entries.every((entry: PrivateCookie) =>
+          typeof entry.url === 'string' && typeof entry.line === 'string' &&
+          this.isValidSchoolCookie(entry.url, entry.line, area.domain, area.cookieHosts, area.origins, area.allowSubdomains === true))) {
+          throw new Error('会话来源无效')
+        }
+        for (const entry of entries) {
+          webview.WebCookieManager.configCookieSync(entry.url, entry.line, true, true)
+        }
+      } catch (_) {
+        this.clearSession()
+        this.sessionInUse = true
+      }
       return
     }
     if (area.isolated !== true || area.staticLink || !httpsSubdomain(command.value, area.domain, true)) return
@@ -1481,6 +1561,21 @@ struct Index {
         case 'webLoad':
           if (command.body) this.reloadBrowser(command, command.body)
           return
+        case 'webPageScript': {
+          const current = this.webRequests[0]
+          const scriptOrigin = this.browser?.pageScriptOrigin
+          const script = command.body
+          if (current?.op === 'web' && current.id === Number(command.value) &&
+            this.controllerReady && !this.pendingDocument && scriptOrigin !== undefined &&
+            typeof script === 'string' && script.length > 0 && script.length <= 614400) {
+            try {
+              if (matchesOrigin(this.web.getUrl(), [scriptOrigin], false)) {
+                this.web.runJavaScript(script).catch(() => {})
+              }
+            } catch (_) {}
+          }
+          return
+        }
         case 'reset':
           this.reset()
           break

@@ -22,12 +22,12 @@ private fun archive(bytes: ByteArray) = PluginArchive(bytes, SystemZipCodec, sup
 
 private fun unsupported(type: String): String? = when (type) {
     "web" -> null
+    "web-ui" -> null
     "dex" -> "此版本需要 Android DEX 运行环境"
-    else -> "当前平台不支持网页脚本扩展"
+    else -> "当前平台不支持该插件类型"
 }
 
-private fun unsupportedManifest(manifest: PluginManifest): String? =
-    unsupported(manifest.type) ?: if (manifest.webCasSites.isNotEmpty()) "当前平台不支持插件独立认证" else null
+private fun unsupportedManifest(manifest: PluginManifest): String? = unsupported(manifest.type)
 
 private val store by lazy {
     PluginArchiveStore(PrivatePluginFiles, PHONE_CODE, { archive(it).inspected }, ::unsupportedManifest)
@@ -57,8 +57,11 @@ private fun PluginHostReminder.payload() = buildJsonObject {
     put("text", text)
 }
 
-internal class OhosPluginHost(private val navigate: (AppRoute) -> Unit) : DocumentPluginHost() {
-    override fun supportsHomeEntry(manifest: PluginManifest) = unsupportedManifest(manifest) == null
+internal class OhosPluginHost(
+    private val navigate: (AppRoute) -> Unit,
+    private val onSitesInvalidated: suspend (String) -> Unit = {},
+) : DocumentPluginHost() {
+    override fun supportsHomeEntry(manifest: PluginManifest) = !manifest.isWebUi && unsupportedManifest(manifest) == null
 
     override val work get() = pluginWork
     override val hostVersion get() = PHONE_CODE
@@ -77,6 +80,14 @@ internal class OhosPluginHost(private val navigate: (AppRoute) -> Unit) : Docume
             showBriefMessage("无法清理停用插件的静默状态")
         } finally {
             Host.post("pluginReminderPrune", pluginBindings.activeSlots.joinToString(","))
+        }
+    }
+
+    internal suspend fun readSportsRunUi(): VerifiedWebUiScript? = withContext(Dispatchers.Default) {
+        store.readVerifiedWebUi(WEB_UI_SPORTS_RUN) { bytes, path ->
+            val buf = Buffer()
+            archive(bytes).copyVerified(path) { data, n -> buf.write(data, 0, n) }
+            buf.readByteArray()
         }
     }
 
@@ -104,6 +115,7 @@ internal class OhosPluginHost(private val navigate: (AppRoute) -> Unit) : Docume
     override suspend fun commit(pending: PluginInstallReview) {
         val review = pending as PluginArchiveStore.Review
         withContext(Dispatchers.Default) { store.commit(review) }
+        runCatching { onSitesInvalidated(review.manifest.id) }
     }
 
     override fun cancel(pending: PluginInstallReview) {
@@ -151,8 +163,9 @@ internal class OhosPluginHost(private val navigate: (AppRoute) -> Unit) : Docume
     }
 
     override suspend fun setEnabled(id: String, enabled: Boolean) {
-        withContext(Dispatchers.Default) { store.update(id) { it.copy(enabled = enabled) } }
+        withContext(Dispatchers.Default) { store.setEnabled(id, enabled) }
         if (!enabled) {
+            runCatching { onSitesInvalidated(id) }
             try {
                 pluginBindings.retire(id, uninstall = false)
             } catch (_: Exception) {
@@ -171,6 +184,7 @@ internal class OhosPluginHost(private val navigate: (AppRoute) -> Unit) : Docume
         withContext(NonCancellable) {
             val previous = store.records.value.firstOrNull { it.id == id }
             withContext(Dispatchers.Default) { store.update(id) { null } }
+            runCatching { onSitesInvalidated(id) }
             if (previous?.manifest?.type == "dex") {
                 try { pluginBindings.retire(id, uninstall = true) }
                 finally { reconcileInactive() }

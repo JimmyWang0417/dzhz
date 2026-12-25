@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.harmony
 
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -9,6 +10,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.community.MobileCommunityPage
 import com.xjtu.toolbox.feedback.*
 import com.xjtu.toolbox.fitness.SportsRunWeb
@@ -66,6 +68,7 @@ import com.xjtu.toolbox.media.DownloadManagerScreen
 import com.xjtu.toolbox.media.VideoPlayRequest
 import com.xjtu.toolbox.plugin.MobilePluginManagement
 import com.xjtu.toolbox.plugin.webTarget
+import com.xjtu.toolbox.plugin.webVpnEnabled
 import com.xjtu.toolbox.plugin.PluginWebStatusPage
 import com.xjtu.toolbox.browser.BrowserReturnPositions
 import com.xjtu.toolbox.plugin.homeServices
@@ -867,7 +870,12 @@ private fun bindPhoneAccount(
             lmsNoticeAckState.retainOnly(navigator.current, active?.accountId)
         }
         val pluginNavigate by rememberUpdatedState<(AppRoute) -> Unit>(::open)
-        val plugins = remember { OhosPluginHost { pluginNavigate(it) } }
+        val plugins = remember {
+            OhosPluginHost(
+                navigate = { pluginNavigate(it) },
+                onSitesInvalidated = { accounts.unregisterPluginSites(it) },
+            )
+        }
         LaunchedEffect(plugins) { plugins.reconcileInactive() }
         fun beginAgentVoice() {
             voice.begin(agent.loadConfig().voiceKey) { text ->
@@ -1251,15 +1259,94 @@ private fun bindPhoneAccount(
                                 key(route, epoch, active?.accountId) {
                                     var page by remember { mutableStateOf<PhoneBrowser?>(null) }
                                     var failure by remember { mutableStateOf<String?>(null) }
+                                    var pluginName by remember { mutableStateOf("插件") }
                                     LaunchedEffect(Unit) {
                                         try {
                                             val session = webRecord(route.pluginId)
                                             if (!visible()) return@LaunchedEffect
+                                            pluginName = session.record.manifest.name
                                             check(session.current())
-                                            val entry = session.record.webTarget(WebVpnUrl.GATEWAY_ORIGIN, vpn::toVpnUrl)
+                                            if (active == null && (session.record.manifest.webVpn == "required" ||
+                                                    WebVpnUrl.isWebVpnUrl(session.record.manifest.webStartUrl))) {
+                                                failure = "这个插件需要先登录校园账号才能使用 WebVPN。"
+                                                return@LaunchedEffect
+                                            }
+                                            val useVpn = active != null && session.record.webVpnEnabled()
+                                            val declaredSites = session.record.manifest.casSites.filter {
+                                                it.id in session.record.manifest.webCasSites
+                                            }
+                                            val entry = session.record.webTarget(
+                                                WebVpnUrl.GATEWAY_ORIGIN, vpn::toVpnUrl, demo = active == null,
+                                            )
                                             val previous = pluginPositions.take(route, session.record)
-                                            val opened = PhoneBrowser(previous ?: entry.url, "", true, epoch, active?.accountId,
-                                                target = entry, plugin = session, pluginVisible = visible)
+                                            val startUrl = previous ?: entry.url
+                                            val pluginHandoff = if (active != null && (useVpn || declaredSites.isNotEmpty())) {
+                                                try {
+                                                    accounts.preparePluginWebSession(
+                                                        epoch, active.accountId, session.record, throughVpn = useVpn,
+                                                    )
+                                                } catch (cancel: CancellationException) {
+                                                    throw cancel
+                                                } catch (_: Exception) {
+                                                    if (useVpn) {
+                                                        failure = "WebVPN 没登录上，校园账号可能过期了"
+                                                        return@LaunchedEffect
+                                                    }
+                                                }
+                                                if (!visible() || !session.current() ||
+                                                    !accounts.ownsSession(epoch, active.accountId)) {
+                                                    return@LaunchedEffect
+                                                }
+                                                val allowedCookieHosts = if (useVpn) {
+                                                    listOf(WebVpnUrl.INSTITUTION)
+                                                } else {
+                                                    declaredSites
+                                                        .flatMap { site ->
+                                                            site.domains.ifEmpty {
+                                                                listOfNotNull(casUrlOrNull(site.entryUrl)?.host)
+                                                            }
+                                                        }
+                                                        .map { it.lowercase().removePrefix(".").removeSuffix(".") }
+                                                        .filter { host ->
+                                                            host.isNotEmpty() &&
+                                                                host != "login.xjtu.edu.cn" &&
+                                                                host != "cas.xjtu.edu.cn" &&
+                                                                isSchoolCookieSubdomain(host)
+                                                        }
+                                                        .distinct()
+                                                        .take(32)
+                                                }
+                                                if (allowedCookieHosts.isNotEmpty()) {
+                                                    allowedCookieHosts to BrowserSessionHandoff(
+                                                        destination = startUrl,
+                                                        current = {
+                                                            visible() && session.current() &&
+                                                                accounts.ownsSession(epoch, active.accountId)
+                                                        },
+                                                    ) {
+                                                        accounts.pluginWebBrowserCookies(
+                                                            epoch,
+                                                            active.accountId,
+                                                            session.record,
+                                                            startUrl,
+                                                            useVpn,
+                                                            allowedCookieHosts.toSet(),
+                                                        )
+                                                    }
+                                                } else {
+                                                    null
+                                                }
+                                            } else {
+                                                null
+                                            }
+                                            val opened = PhoneBrowser(
+                                                startUrl, "", true, epoch, active?.accountId,
+                                                target = entry,
+                                                plugin = session,
+                                                pluginVisible = visible,
+                                                handoff = pluginHandoff?.second,
+                                                pluginCookieHosts = pluginHandoff?.first,
+                                            )
                                             page = opened
                                             try {
                                                 session.awaitRemoval()
@@ -1278,7 +1365,7 @@ private fun bindPhoneAccount(
                                         }
                                     }
                                     val current = page
-                                    if (current == null) PluginWebStatusPage("插件", failure, ::back)
+                                    if (current == null) PluginWebStatusPage(pluginName, failure, ::back)
                                     else renderBrowser(current, visible)
                                 }
                             }
@@ -1601,6 +1688,12 @@ private fun bindPhoneAccount(
                                             val launch by produceState<Result<String>?>(null, services) {
                                                 value = services.runEntry(accountId)
                                             }
+                                            var webUi by remember(accountId) { mutableStateOf<com.xjtu.toolbox.plugin.VerifiedWebUiScript?>(null) }
+                                            var webUiLoaded by remember(accountId) { mutableStateOf(false) }
+                                            LaunchedEffect(accountId) {
+                                                webUi = plugins.readSportsRunUi()
+                                                webUiLoaded = true
+                                            }
                                             var darkScreenActive by remember(accountId) { mutableStateOf(true) }
                                             var bgLocationEnabled by remember(accountId) {
                                                 mutableStateOf(SportsRunPreferences.bgLocationBridgeEnabled())
@@ -1608,7 +1701,7 @@ private fun bindPhoneAccount(
                                             var showBgBridgeConfirm by remember { mutableStateOf(false) }
                                             var runFailed by remember(accountId) { mutableStateOf(false) }
                                             val result = launch
-                                            if (result == null) LoadingState(modifier = Modifier.fillMaxSize())
+                                            if (result == null || !webUiLoaded) LoadingState(modifier = Modifier.fillMaxSize())
                                             else MobileSportsRunWebScreen(
                                                 entry = { result.getOrThrow() },
                                                 onClose = onClose,
@@ -1616,11 +1709,34 @@ private fun bindPhoneAccount(
                                                 onUnlockDarkScreen = { darkScreenActive = false },
                                             ) { entry ->
                                                 val close by rememberUpdatedState(onClose)
+                                                val colors = MiuixTheme.colorScheme
+                                                val bgArgb = colors.background.toArgb()
+                                                val fgArgb = colors.onSurface.toArgb()
+                                                val primaryArgb = colors.primary.toArgb()
+                                                val dark = LocalIsDarkTheme.current
+                                                val latestBg by rememberUpdatedState(bgArgb)
+                                                val latestFg by rememberUpdatedState(fgArgb)
+                                                val latestPrimary by rememberUpdatedState(primaryArgb)
+                                                val latestDark by rememberUpdatedState(dark)
                                                 val run = remember {
                                                     RunWindow(accounts, epoch, accountId) { close(it) }
                                                 }
                                                 val page = remember {
-                                                    PhoneBrowser(entry, "", true, epoch, accountId, runWindow = run).apply {
+                                                    PhoneBrowser(
+                                                        entry, "", true, epoch, accountId,
+                                                        runWindow = run,
+                                                        pageScript = webUi?.let { ext ->
+                                                            { url ->
+                                                                ext.buildInvocation(
+                                                                    url,
+                                                                    latestBg,
+                                                                    latestFg,
+                                                                    latestPrimary,
+                                                                    latestDark,
+                                                                )
+                                                            }
+                                                        },
+                                                    ).apply {
                                                         darkCover = darkScreenActive
                                                         bgLocationBridge = bgLocationEnabled
                                                     }
@@ -1634,11 +1750,13 @@ private fun bindPhoneAccount(
                                                 LaunchedEffect(page, page.failure) {
                                                     runFailed = page.failure != null
                                                 }
-                                                val dark = LocalIsDarkTheme.current
                                                 LaunchedEffect(page, dark, page.pendingLeave, page.bounds, page.failure, darkScreenActive, bgLocationEnabled) {
                                                     page.darkCover = darkScreenActive && page.failure == null
                                                     page.bgLocationBridge = bgLocationEnabled
                                                     page.updateArea(dark)
+                                                }
+                                                LaunchedEffect(page, bgArgb, fgArgb, primaryArgb, dark, page.failure) {
+                                                    if (page.failure == null) page.syncPageScript()
                                                 }
                                                 PageScaffold(
                                                     title = "实时乐跑",

@@ -1,7 +1,10 @@
 package com.xjtu.toolbox.plugin
 
+import com.xjtu.toolbox.auth.casSha256
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.toHex
 import com.xjtu.toolbox.platform.synchronizedBlock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -139,6 +142,69 @@ internal class PluginArchiveStore(
         save(published.value.mapNotNull { if (it.id == id) next else it })
         if (next == null) runCatching { files.remove(old.key()) }
         Unit
+    }
+
+    suspend fun setEnabled(id: String, enabled: Boolean) = lock.withLock {
+        load()
+        check(published.value.any { it.id == id }) { "插件不存在" }
+        save(published.value.withPluginEnabled(id, enabled))
+    }
+
+    suspend fun setToolsEnabled(id: String, enabled: Boolean) = lock.withLock {
+        load()
+        check(published.value.any { it.id == id }) { "插件不存在" }
+        save(published.value.map { if (it.id == id) it.copy(toolsEnabled = enabled) else it })
+    }
+
+    suspend fun setToolEnabled(id: String, tool: String, enabled: Boolean) = lock.withLock {
+        load()
+        check(published.value.any { it.id == id }) { "插件不存在" }
+        save(published.value.map { record ->
+            if (record.id != id) record
+            else {
+                val nextDisabled = if (enabled) {
+                    record.disabledTools.filterNot { it == tool }
+                } else {
+                    (record.disabledTools + tool).distinct()
+                }
+                record.copy(disabledTools = nextDisabled)
+            }
+        })
+    }
+
+    suspend fun readVerifiedWebUi(
+        target: String,
+        readFile: (ByteArray, String) -> ByteArray,
+    ): VerifiedWebUiScript? = lock.withLock {
+        try {
+            load()
+            val record = published.value.singleOrNull {
+                it.enabled && it.manifest.isWebUi && it.manifest.webUiTarget == target
+            } ?: return@withLock null
+            if (!HEX_SHA256_PATTERN.matches(record.signerSha256)) return@withLock null
+            val declared = record.manifest.webUiScript ?: return@withLock null
+            if (!isSafePluginPath(declared.path) || !declared.path.endsWith(".js")) return@withLock null
+            if (declared.size !in 1..MAX_WEB_UI_SCRIPT_BYTES) return@withLock null
+            if (!HEX_SHA256_PATTERN.matches(declared.sha256)) return@withLock null
+
+            val archiveBytes = bytes(record)
+            val checked = inspect(archiveBytes)
+            if (checked.runtime != record.manifest || checked.signerSha256 != record.signerSha256) {
+                return@withLock null
+            }
+            if (unsupported(checked.runtime) != null) return@withLock null
+
+            val scriptBytes = readFile(archiveBytes, declared.path)
+            if (scriptBytes.size.toLong() != declared.size) return@withLock null
+            if (casSha256(scriptBytes).toHex() != declared.sha256) return@withLock null
+
+            val source = scriptBytes.decodeToString(throwOnInvalidSequence = true)
+            VerifiedWebUiScript(id = record.id, target = target, source = source)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun bytes(record: PluginRecord): ByteArray = checkNotNull(files.read(record.key(), MAX_PLUGIN_DOWNLOAD_BYTES.toInt()))

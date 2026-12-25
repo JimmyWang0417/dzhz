@@ -6,9 +6,9 @@
 
 | 入口 | 已接入代码 | 待验证或受限 |
 | --- | --- | --- |
-| Plugins、PluginDetail | 复用原移动端列表、市场、详情和安装确认。市场与手选 ZIP 共用签名和文件校验。已确认的普通网页包保存在应用私有目录 | 在设备上检查选择器取消、覆盖升级、重启、卸载及签名验证 |
-| PluginWeb | 打开前重新检查已安装包，沿用网页地址与 WebVPN 选择，浏览器主框架按声明的来源限制跳转 | 不接插件专属 CAS，相关包拒绝安装。WebVPN 只做地址转换，未实现与 Android 相同的会话预热和 Cookie 交接，网关可能要求重新认证 |
-| Plugin、PluginTools | 两条均未实现，仅保留路由和限制提示 | 未加载 DEX、未运行市场代码、未开放工具调用或网页脚本注入 |
+| Plugins、PluginDetail | 复用原移动端列表、市场、详情和安装确认。市场与手选 ZIP 共用签名和文件校验。已支持 `web`、`web-ui`（同目标互斥）与 `webCasSites` 网页包管理（`PluginArchiveStore` 的 `setEnabled`/`setToolsEnabled`/`setToolEnabled`），升级、停用或卸载时通过 `onSitesInvalidated` 清理对应隔离会话 | 在设备上检查选择器取消、覆盖升级、重启、卸载及签名验证；DEX 执行器仍未启用（`supportedApi = 0`） |
+| PluginWeb | 打开前重新检查已安装包，沿用网页地址与 WebVPN 选择，浏览器主框架按声明的来源限制跳转。Stage 5 已接 `PluginCasSiteOrigins` / `PluginWebVpnOrigins` 与 `PluginCasSessions`（`preparePluginWebSession` 使用 `LandingCasLogin(requireHttpsCredentials = true)`，`pluginWebBrowserCookies` 经 `BrowserCookieInstall.forPluginSite` / `forIssuer` 安装并严格排除 `login.xjtu.edu.cn`、`cas.xjtu.edu.cn` 与 `TGC`），补齐访客 WebVPN 拦截、`incognitoMode: true` 与 `Index.ets` `bindSession`/`isValidSchoolCookie` | 真实校方统一认证、WebVPN 网关免登与设备验收仍待完成 |
+| Plugin、PluginTools | 两条仍未实现 DEX 执行（保持 `supportedApi = 0`），仅保留路由和限制提示。已提前落位零硬编码插件 ID 的纯 KMP 契约（`PluginRuntimeContract.kt` 的 `CanonicalJsonNumber`/`KmpRegisteredPluginTool`/`KmpPluginUserProfile`/`PluginReaderHandoff` 与 `PluginRuntimeSeam.kt` 的 `PluginUiNode`/`PluginRuntimeProvider`/`PluginReaderExtensionSeam`）及 fail-closed `web-ui` 脚本校验注入（`PluginWebUiScript.kt`/`readVerifiedWebUi`/`Index.ets` `webPageScript`） | 未加载 DEX、未运行市场代码，动态工具与代码插件页面仍待跨端运行时方案 |
 
 ZIP 只读取单磁盘 ZIP32 中未加密的存储和 Deflate 条目。读取使用 CPF 的系统 zlib。包内路径不会成为本机路径。写入新版本后再替换注册表，注册表写入失败保留旧版本。重启时只清理注册表未引用的版本包。已有注册表必须明确包含 `plugins` 数组。字段缺失、为 null 或类型错误时停止清理和安装，保留原包。设备断电、存储空间不足与真实系统回执仍待验证。
 
@@ -22,11 +22,11 @@ ZIP 只读取单磁盘 ZIP32 中未加密的存储和 Deflate 条目。读取使
 | 私有状态 | 按插件 ID 隔离键，限制读写大小 | 私有文件原子替换、读取、移除 | 调用方不能指定其他插件的文件路径。停用保留状态，卸载才清除 |
 | 提醒与静默 | 按插件隔离提醒编号及静默请求，使用通用截止时间和标题、正文 | [系统提醒](host/entry/src/main/ets/pages/PluginNotice.ets)登记、回读、撤销及失败回退 | 应用内静默。未授权全局勿扰，也不能用系统提醒执行任意插件代码 |
 | 生命周期 | 共享会话封装存储、提醒和静默操作；撤销后拒绝旧会话继续写入 | 通过通用宿主命令同步系统提醒与清理 | 只是可复用的宿主内部映射，不是第三方 SDK 或代码执行接口 |
-| 普通网页 | 路由只保存插件 ID。打开时重新验证安装记录、来源和 WebVPN 选项，旧记录失效后不得重新入队 | ArkWeb 内容区呈现、页面生命周期 | 未开放独立 CAS、脚本注入或宿主登录票据。需要网关重新认证的网页可能无法完成登录 |
+| 普通网页 | 路由只保存插件 ID。打开时重新验证安装记录、来源、WebVPN 选项及 `webCasSites` 隔离会话绑定，旧记录失效后不得重新入队 | ArkWeb 内容区呈现、受限 `bindSession` Cookie 交接（排除 CAS 主机与 `TGC`）、`webPageScript` 受控主题脚本注入与页面生命周期 | 不向插件交接主应用完整会话。真实网关免登与设备验收仍待完成 |
 | 主题、版本、文件和通知 | 主应用已有可用接口 | 可复用已有系统绑定 | 尚无面向第三方 Kotlin 作者的通用调用约定 |
-| 校园工具、资料与请求 | 需要按插件声明和授权核对数据范围、身份及会话隔离 | 不能将主应用完整会话交给插件 | 尚未接入。现有校方网页免密授权不扩展到插件 |
+| 校园工具、资料与请求 | 已落位纯 KMP 契约（`KmpRegisteredPluginTool`、`KmpPluginUserProfile`、`PluginReaderHandoff`、`PluginUiNode`、`PluginRuntimeProvider`、`PluginReaderExtensionSeam`），按插件声明和授权约束数据范围与身份 | 不能将主应用完整会话交给插件；仅按 `webCasSites` 独立客户端与受限 Cookie 交接服务已验签 `web` 插件 | DEX 代码插件与动态工具执行器仍未启用（`supportedApi = 0`） |
 
-普通网页插件的安装、启停、升级和卸载继续使用原有包校验与安装记录。代码插件仅保留生命周期映射接口。验包通过不会启用任何 DEX 页面或工具。
+普通网页及 `web-ui` 扩展插件的安装、启停、升级和卸载继续使用原有包校验与安装记录，升级、停用或卸载时触发 `onSitesInvalidated` 注销隔离站点会话。代码插件仅保留生命周期与纯 KMP 契约接口。验包通过不会启用任何 DEX 页面或工具。
 
 宿主在启动和插件清单刷新时核对活动会话，清理中间测试版残留的专注静默和本宿主登记的旧提醒。系统查询失败时保留回执，下一次启动或刷新继续核对，即使插件清单已空。停用保留私有数据，主动卸载才删除。合成测试覆盖两个插件的存储与提醒隔离、旧回调失效、系统撤销失败后的清理，以及静默存储失败时继续尝试系统撤销。模拟器此前登记返回 1700002，仍需在允许代理提醒的系统上核实实际投递、回读和撤销。
 
@@ -49,9 +49,9 @@ ZIP 只读取单磁盘 ZIP32 中未加密的存储和 Deflate 条目。读取使
 
 ## 方案取舍
 
-1. 现有 web 协议能保留独立更新，维护成本最低。只运行作者明确发布的网页入口。web-ui 是向指定页面注入脚本，不能拿来承载普通插件页面。
-2. 若上游愿意改模板，可把纯 Kotlin 节点、事件与业务放进 KMP 模块，Android 保留原 DEX 入口，鸿蒙在构建期编入审核过的模块。维护成本中等，插件代码升级需要重发 HAP。先用模板验证，再考虑业务插件。此方案尚未实施。
-3. 若必须独立热更新，需由上游定义受限、可签名的声明式节点和动作，维护版本与权限边界。成本较高。[当前协议](../docs/plugins.md)明确拒绝 declarative，不能直接启用。新执行协议、脚本注入和工具执行均留待单独评审。
+1. 现有 `web` 协议能保留独立更新，维护成本最低。只运行作者明确发布的网页入口；Stage 5 已为 `web-ui` 接入 fail-closed 验签脚本注入（仅限声明目标且按目标互斥，不可拿来承载普通插件页面），并补齐 `webCasSites` 隔离会话与 WebVPN 预热。
+2. 若上游愿意改模板，可把纯 Kotlin 节点、事件与业务放进 KMP 模块，Android 保留原 DEX 入口，鸿蒙在构建期编入审核过的模块。维护成本中等，插件代码升级需要重发 HAP。Stage 5 已提前落位纯 KMP 契约（`PluginRuntimeContract.kt` 与 `PluginRuntimeSeam.kt`），尚未接入具体第三方代码插件或 DEX 执行器（`supportedApi = 0`）。
+3. 若必须独立热更新，需由上游定义受限、可签名的声明式节点和动作，维护版本与权限边界。成本较高。[当前协议](../docs/plugins.md)明确拒绝 declarative，不能直接启用。动态 DEX 执行协议与代码插件工具仍留待单独评审。
 
 共享目录和包规则已通过八份真实清单的 JVM 离线解析。该结果不代表鸿蒙设备已验签或运行插件，五个插件路由仍需逐项验收。
 

@@ -12,6 +12,7 @@ import com.xjtu.toolbox.auth.isSchoolCookieSubdomain
 import com.xjtu.toolbox.auth.officialLoginCookie
 import com.xjtu.toolbox.browser.SCHOOL_COOKIE_HOSTS
 import com.xjtu.toolbox.browser.keepOutOfWebView
+import com.xjtu.toolbox.plugin.DOMAIN_PATTERN
 import com.xjtu.toolbox.webvpn.WebVpnUrl
 import io.ktor.http.Url
 import kotlinx.coroutines.CancellationException
@@ -63,6 +64,69 @@ internal class BrowserCookieInstall private constructor(val url: String, val lin
             val target = validatedBrowserTarget(url) ?: return null
             val host = target.host.lowercase()
             if (!isSchoolCookieSubdomain(host) || host !in allowedHosts) return null
+            return validatedCookieInstall(
+                url = url,
+                line = line,
+                host = host,
+                isAllowedDomain = ::isSchoolCookieHost,
+                validateHostAndCookie = { name, domainAttr, secure ->
+                    if ((host == "login.xjtu.edu.cn" || host == "cas.xjtu.edu.cn") && name == "TGC") {
+                        if (domainAttr != null || !secure) return@validatedCookieInstall false
+                    }
+                    !keepOutOfWebView(name, domainAttr, host)
+                },
+            )
+        }
+
+        /**
+         * Validates a serialized cookie for a declared plugin direct-mode site:
+         * HTTPS `*.xjtu.edu.cn:443` matching [allowedHosts] (optionally subdomains),
+         * never allows CAS hosts (`login.xjtu.edu.cn` / `cas.xjtu.edu.cn`) or `TGC`,
+         * enforces `Domain=` inside [allowedHosts] and host hierarchy, and reuses the
+         * strict attribute rules from [forSchoolHost].
+         */
+        fun forPluginSite(
+            url: String,
+            line: String,
+            allowedHosts: Set<String>,
+            allowSubdomains: Boolean = true,
+        ): BrowserCookieInstall? {
+            val target = validatedBrowserTarget(url) ?: return null
+            val host = target.host.lowercase()
+            if (host == "login.xjtu.edu.cn" || host == "cas.xjtu.edu.cn") return null
+            val allowed = allowedHosts
+                .map { it.trim().lowercase().removePrefix(".").removeSuffix(".") }
+                .filter { it.isNotEmpty() }
+                .toSet()
+            if (!hostMatches(host, allowed, allowSubdomains)) return null
+            return validatedCookieInstall(
+                url = url,
+                line = line,
+                host = host,
+                isAllowedDomain = { cleaned ->
+                    cleaned.length <= 253 &&
+                        DOMAIN_PATTERN.matches(cleaned) &&
+                        isSchoolCookieHost(cleaned) &&
+                        cleaned != "login.xjtu.edu.cn" &&
+                        cleaned != "cas.xjtu.edu.cn" &&
+                        hostMatches(cleaned, allowed, allowSubdomains)
+                },
+                validateHostAndCookie = { name, domainAttr, _ ->
+                    name != "TGC" && !keepOutOfWebView(name, domainAttr, host)
+                },
+            )
+        }
+
+        private fun hostMatches(host: String, allowed: Set<String>, allowSubdomains: Boolean): Boolean =
+            host in allowed || (allowSubdomains && allowed.any { host.endsWith(".$it") })
+
+        private fun validatedCookieInstall(
+            url: String,
+            line: String,
+            host: String,
+            isAllowedDomain: (String) -> Boolean,
+            validateHostAndCookie: (name: String, domainAttr: String?, secure: Boolean) -> Boolean,
+        ): BrowserCookieInstall? {
             if (line.isEmpty() || line.any { it == '\r' || it == '\n' || it.isISOControl() }) return null
 
             val parts = line.split(';')
@@ -100,7 +164,7 @@ internal class BrowserCookieInstall private constructor(val url: String, val lin
                             if (hasDomain) return null
                             hasDomain = true
                             val cleaned = attrVal.removePrefix(".").lowercase()
-                            if (!isSchoolCookieHost(cleaned) || (host != cleaned && !host.endsWith(".$cleaned"))) {
+                            if (!isAllowedDomain(cleaned) || (host != cleaned && !host.endsWith(".$cleaned"))) {
                                 return null
                             }
                             domainAttr = cleaned
@@ -137,10 +201,7 @@ internal class BrowserCookieInstall private constructor(val url: String, val lin
                 }
             }
             if (sameSiteNone && !secure) return null
-            if ((host == "login.xjtu.edu.cn" || host == "cas.xjtu.edu.cn") && name == "TGC") {
-                if (domainAttr != null || !secure) return null
-            }
-            if (keepOutOfWebView(name, domainAttr, host)) return null
+            if (!validateHostAndCookie(name, domainAttr, secure)) return null
             return BrowserCookieInstall(url, line)
         }
 

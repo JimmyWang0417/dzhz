@@ -53,6 +53,8 @@ internal class PhoneBrowser(
     val publicEntry: String? = null,
     private val followLinks: Boolean = false,
     private val originRect: OverlayOriginRect? = null,
+    private val pluginCookieHosts: List<String>? = null,
+    private val pageScript: ((String) -> String?)? = null,
     canContinue: (String) -> Boolean = { !isBrowserAuthHop(it) },
 ) {
     init {
@@ -61,7 +63,9 @@ internal class PhoneBrowser(
                 target == null && runWindow == null && parentPage == null)
         }
         require((target == null) == (plugin == null))
-        if (plugin != null) require(staticLink && handoff == null && thenUrl.isEmpty())
+        if (plugin != null) require(staticLink && thenUrl.isEmpty() && (handoff == null || !pluginCookieHosts.isNullOrEmpty()))
+        if (pluginCookieHosts != null) require(plugin != null && handoff != null && pluginCookieHosts.isNotEmpty() && pluginCookieHosts.size <= 32)
+        if (pageScript != null) require(runWindow != null)
         if (runWindow != null) {
             require(staticLink && target == null && handoff == null && thenUrl.isEmpty() &&
                 accountId != null && SportsRunWeb.allows(startUrl))
@@ -142,11 +146,13 @@ internal class PhoneBrowser(
     private val document = BrowserDocument(startUrl)
     private val continuation = com.xjtu.toolbox.webvpn.BrowserContinuation(thenUrl, canContinue)
     private val gatewayLogin = BrowserPreferences.allowsGatewayLogin(startUrl, restricted = staticLink)
-    private val cookieHosts: List<String>? = if (handoff != null && !staticLink) {
-        val host = browserHost(startUrl).removeSuffix(".")
-        (SCHOOL_COOKIE_HOSTS + listOfNotNull(host.takeIf { it != SCHOOL_ROOT && isSchoolHost(it) })).distinct()
-    } else {
-        null
+    private val cookieHosts: List<String>? = when {
+        plugin != null && handoff != null -> pluginCookieHosts
+        handoff != null && !staticLink -> {
+            val host = browserHost(startUrl).removeSuffix(".")
+            (SCHOOL_COOKIE_HOSTS + listOfNotNull(host.takeIf { it != SCHOOL_ROOT && isSchoolHost(it) })).distinct()
+        }
+        else -> null
     }
     private var mainFrameGet = false
     val url: String get() = document.url
@@ -206,6 +212,7 @@ internal class PhoneBrowser(
             put("origins", JsonArray(listOf(JsonPrimitive(SportsRunWeb.ORIGIN))))
             put("allowSubdomains", false)
             put("locationOrigin", SportsRunWeb.ORIGIN)
+            if (pageScript != null) put("pageScriptOrigin", SportsRunWeb.ORIGIN)
             put("covered", pendingLeave != null || darkCover)
             put("bgLocationBridge", bgLocationBridge)
             put("leaveGuard", com.xjtu.toolbox.sports.sportsRunBackConfirmationScript())
@@ -241,7 +248,7 @@ internal class PhoneBrowser(
         val lmsOwner = if (target == null && runWindow == null) requireNotNull(lms) else null
         lmsOwner?.beginWeb()
         return try {
-            if (handoff != null && target == null && !staticLink && !mountedOnce) {
+            if (handoff != null && !mountedOnce && ((!staticLink && target == null) || (plugin != null && pluginCookieHosts != null))) {
                 val destination = url
                 val lines = handoff.consume(destination)
                 if (!current() || generation != owner || destination != url) return false
@@ -337,6 +344,7 @@ internal class PhoneBrowser(
                 }
                 progress = null
                 if (failure == null) {
+                    syncPageScript()
                     continuation.finish(value, allowGatewayLogin = mainFrameGet && gatewayLogin)?.let(::load)
                 }
             }
@@ -446,6 +454,14 @@ internal class PhoneBrowser(
 
     fun load(url: String) {
         if (current() && id != 0 && url.length <= 8192) Host.post("webLoad", id.toString(), url)
+    }
+
+    fun syncPageScript() {
+        val provider = pageScript ?: return
+        if (!current() || id == 0 || failure != null || progress != null) return
+        val script = provider(url) ?: return
+        if (script.length !in 1..600_000) return
+        Host.post("webPageScript", id.toString(), script)
     }
 
     fun toggleDesktop() {
