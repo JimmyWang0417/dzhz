@@ -13,7 +13,9 @@ case "$abi" in
         ;;
     *) exit 2 ;;
 esac
-build_type=${DZHZ_BUILD_TYPE:-debug}
+default_build_type=debug
+if [[ $abi == arm64-v8a ]]; then default_build_type=release; fi
+build_type=${DZHZ_BUILD_TYPE:-$default_build_type}
 case "$build_type" in
     debug) link_task="linkDebugShared${target^}"; native_dir="debugShared" ;;
     release) link_task="linkReleaseShared${target^}"; native_dir="releaseShared" ;;
@@ -72,7 +74,7 @@ PY
 cp tests/build/profiles/shortcuts_config.json "$entry/src/main/resources/base/profile/"
 mkdir -p "$entry/libs/$abi" "$entry/src/main/cpp/include/$abi"
 cp "$native/libkn.so" "$entry/libs/$abi/"
-cp "$native/libkn_api.h" "$entry/src/main/cpp/include/$abi/"
+if [[ -f "$native/libkn_api.h" ]]; then cp "$native/libkn_api.h" "$entry/src/main/cpp/include/$abi/"; fi
 resources="$entry/src/main/resources/rawfile/composeResources/xjtutoolbox.shared.designsystem.generated.resources"
 mkdir -p "$resources/drawable"
 cp "$stage/AppScope/resources/base/media/icon.svg" "$entry/src/main/resources/rawfile/schedule.svg"
@@ -106,6 +108,31 @@ ohpm install --all
 hvigorw --mode module -p product=default -p module=entry@default -p buildMode="$hvigor_mode" clean assembleHap --no-daemon
 hap="$out/dzhz-$abi-unsigned.hap"
 cp entry/build/default/outputs/default/entry-default-unsigned.hap "$hap"
+if [[ $hvigor_mode == release ]]; then
+    python3 - "$hap" <<'PY'
+import pathlib, sys, zipfile
+src = pathlib.Path(sys.argv[1])
+tmp = src.with_suffix(".hap.repacked")
+with zipfile.ZipFile(src, "r") as zin, zipfile.ZipFile(tmp, "w") as zout:
+    for info in zin.infolist():
+        data = zin.read(info.filename)
+        out_info = zipfile.ZipInfo(filename=info.filename, date_time=info.date_time)
+        out_info.compress_type = info.compress_type
+        out_info.comment = info.comment
+        out_info.extra = info.extra
+        out_info.create_system = info.create_system
+        out_info.create_version = info.create_version
+        out_info.extract_version = info.extract_version
+        out_info.flag_bits = info.flag_bits & ~0x8
+        out_info.internal_attr = info.internal_attr
+        out_info.external_attr = info.external_attr
+        if info.compress_type == zipfile.ZIP_DEFLATED:
+            zout.writestr(out_info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+        else:
+            zout.writestr(out_info, data, compress_type=zipfile.ZIP_STORED)
+tmp.replace(src)
+PY
+fi
 python3 "$project/tools/verify.py" "$hap" "$abi" "$native/libkn.so" --metadata "$project/client/build/phoneVersion/version.properties" > "$out/verified.txt"
 cat "$out/verified.txt"
 cd "$out"

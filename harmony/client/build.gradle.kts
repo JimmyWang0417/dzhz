@@ -171,6 +171,25 @@ kotlin {
             baseName = "kn"
             export("org.jetbrains.compose.export:export:$cmp")
             linkerOpts("--icf=safe", "--build-id")
+            freeCompilerArgs += listOf(
+                "-Xbinary=cExportEntryPointsPath=${file("c_export_entry_points.txt").absolutePath}",
+            )
+            if (buildType == org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE) {
+                freeCompilerArgs += listOf(
+                    "-Xbinary=smallBinary=true",
+                    "-Xbinary=codesizeOpt=true",
+                    "-Xbinary=llvmOptimizationLevel=Os",
+                    "-Xbinary=runtimeAssertionsMode=ignore",
+                    "-Xoverride-konan-properties=clangOptFlags.ohos_arm64=-O1 -ffunction-sections -fdata-sections;clangOptFlags.ohos_x64=-O1 -ffunction-sections -fdata-sections",
+                    "-Xbackend-threads=1",
+                )
+                if (providers.environmentVariable("DZHZ_FULL_LTO").orNull != "true") {
+                    freeCompilerArgs += listOf(
+                        "-Xdisable-phases=GHAPhase,BuildDFG,DevirtualizationAnalysis,PreCodegenInliner,DCEPhase,Devirtualization,EscapeAnalysis,RemoveRedundantCallsToStaticInitializersPhase",
+                        "-Xllvm-lto-passes=internalize,globaldce",
+                    )
+                }
+            }
         }
     }
     sourceSets {

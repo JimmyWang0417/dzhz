@@ -1,0 +1,24 @@
+// Keep only @CName host bridge and Compose ArkUI entry points in CAdapterGenerator.
+// Eliminates ~30,800 unused exported stubs while preserving every native bridge symbol.
+function com.xjtu.toolbox.harmony.setHostWakeup
+function com.xjtu.toolbox.harmony.read
+function com.xjtu.toolbox.harmony.webCanClose
+function com.xjtu.toolbox.harmony.webDownload
+function com.xjtu.toolbox.harmony.readSession
+function com.xjtu.toolbox.harmony.acceptLaunch
+function com.xjtu.toolbox.harmony.launchGeneration
+function com.xjtu.toolbox.harmony.receive
+function com.xjtu.toolbox.harmony.webLocation
+function com.xjtu.toolbox.harmony.dispatchPhoneBack
+function com.xjtu.toolbox.harmony.webAllowsViewport
+function com.xjtu.toolbox.harmony.webBackSteps
+function com.xjtu.toolbox.harmony.mainController
+function com.xjtu.toolbox.harmony.launcherForm
+function com.xjtu.toolbox.harmony.deferredResult
+function com.xjtu.toolbox.harmony.prepareDeferred
+function com.xjtu.toolbox.harmony.cancelDeferred
+function com.xjtu.toolbox.harmony.runDeferred
+function com.xjtu.toolbox.harmony.cameraFrame
+function com.xjtu.toolbox.platform.setRawFileReader
+function androidx.compose.export.ui.arkui.*
+function org.jetbrains.compose.ohos.generated.*

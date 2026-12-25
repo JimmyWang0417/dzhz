@@ -1,6 +1,6 @@
 # 鸿蒙薄壳迁移进度
 
-**当前基线：`upstream/dev` `056eb919`（含 PR `#1251` `SavedPages` + PR `#1248` 及其 5 个后续修复）+ Stage 5（Wave 3，2026-12-25 更新，仅鸿蒙端适配）。** 已完成 Wave 1/2、Stage 2、Stage 3/4、Stage 5（Wave 3 通用插件鸿蒙壳：`web-ui` 验签互斥脚本注入、`webCasSites`/WebVPN 预热与隔离 Cookie 交接、`supportedApi = 0`），以及本轮 `upstream/dev` `056eb919` 同步与 `SavedPages` 鸿蒙新壳接线。58 条路由分类维持不变（`完整对齐 4 / 等效替代 34 / 已接待验 9 / 系统受限 6 / 核心已接（扩展暂缓） 0 / 插件暂缓 3 / 未实现（插件排除） 2`）；整机与真实服务验收尚未完成。路由链接指向本分支的共享入口。
+**当前基线：`upstream/dev` `056eb919`（含 PR `#1251` `SavedPages` + PR `#1248` 及其 5 个后续修复，合并提交 `e5dcacb3`）+ Stage 6（ARM64 包体积深度优化 `39.06 MiB`，2026-12-25 更新，仅鸿蒙端适配）。** 已完成 Wave 1/2、Stage 2、Stage 3/4、Stage 5（Wave 3 通用插件鸿蒙壳，`supportedApi = 0`）、`upstream/dev` `056eb919` 同步与 `SavedPages` 鸿蒙新壳接线，以及 Stage 6 ARM64 包体积优化（`40,958,479 B` / `39.06 MiB`，远低于 `50 MB` 目标）。58 条路由分类维持不变（`完整对齐 4 / 等效替代 34 / 已接待验 9 / 系统受限 6 / 核心已接（扩展暂缓） 0 / 插件暂缓 3 / 未实现（插件排除） 2`）；整机与真实服务验收尚未完成。路由链接指向本分支的共享入口。
 
 > **当前验证口径**　模拟器不是默认步骤。先用共享契约、离线合成、JVM/Node/ArkTS 定向测试和静态审计完成可验证工作。只有系统回执无法由替身覆盖，且目标 API 在隔离环境中确实可用时，才启动一次性探针。模拟器结果只记为模拟器结果，不能替代真机、真实校园服务、双机通信、市场渠道或真实里程验收。x86_64 可单独构建模拟器专用测试包；正式合并不纳入模拟器架构配置或产物。历史章节中的模拟器记录保留为证据，不表示本轮仍需重复启动。
 
@@ -8,18 +8,18 @@
 
 鸿蒙适配直接以通用宿主为目标，把 ArkWeb、定位后台任务、权限和生命周期等系统能力映射到共享层接口。业务规则由共享层承载，鸿蒙层负责平台 API 与生命周期映射，不为单个页面或业务另建一套规则。具体场景可用于验证映射，但不先针对单一场景硬编码、再重构成通用壳。
 
-| 核对维度 | 结果（`upstream/dev` `056eb919` 同步） | 如何理解 |
+| 核对维度 | 结果（`dev` `056eb919` 同步 + Stage 6） | 如何理解 |
 | --- | --- | --- |
 | [路由定义](../shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt) | 58 种 | 完整对齐 **4** · 等效替代 **34** · 已接待验 **9** · 系统受限 **6** · 核心已接（扩展暂缓） **0** · 插件暂缓 **3** · 未实现（插件排除） **2**（详见[离线路由审计](OFFLINE_ROUTE_AUDIT.md#58-条路由)） |
 | 暂不做项声明 | 已单列 | 见[暂不做项与原因声明](OFFLINE_ROUTE_AUDIT.md#暂不做项与原因声明)（动态 DEX 执行器、应用市场渠道、独立 ArkUI 转场/金标联盟、UI 壳改写 PR6、无公开写接口的系统免打扰） |
-| 上一已校验 ARM64 未签名 HAP | **74,132,446 B（70.70 MiB）** | Stage 5 Debug K/N + Release Hvigor（相对基线 `191,015,804 B（182.17 MiB）` **−61.19%**），SHA-256 `319eb13df2919a03d7a1e1d0e60a0f34c2ac4ecf217b551b442666514d601d73`，`build_id` `0e9c30a5e4bfe56b2c894291152542f782648fd4`；`dev` 同步后的 `≤ 50 MB` 新包在 Stage 6 产出 |
-| 离线回归（`dev` 同步） | 全通过 | 鸿蒙 `jvmTest` **876/876（135 suites，含 `SavedPagesTest` 与 `page_*` 持久化/清理/隔离单测）** · Node 全部 `.test.mjs` **438/438** · Python `check_shell.py` 退出 0 · 策略测试 **47（46 通过 / 1 跳过）** · `harmony/tests` Python **42/42** · `Calendar.ets` 未改动 |
+| 最新已校验 ARM64 未签名 HAP | **40,958,479 B（39.06 MiB / 40.96 MB）** | 相对基线 `191,015,804 B（182.17 MiB）` **−78.56%**，相对 Stage 5 `74,132,446 B（70.70 MiB）` **−44.75%**；Release-Lite K/N + Release Hvigor + `.so` DEFLATE-9（仅 4 个 `.so` 压缩 `38,354,431 B` / 原始 `108,013,904 B`，其中 `libkn.so` `37,894,846 B` / strip 后 `106,600,368 B`，其余 92 条目保持 `STORED` `2,585,244 B`），SHA-256 `8ff969a329b96bd1f0aeea05cc896388dafe611ccc06d87a5567e4951642af3e`，`build_id` `bec46760a44cbb735ffc875edd7a0f8d7fb2d321`，129/129 动态导出符号 0 缺失、`libentry.so → libkn.so` 21/21 桥接符号全部解析 |
+| 离线回归（Stage 6） | 全通过 | 鸿蒙 `jvmTest` **876/876（135 suites，含 `SavedPagesTest` 与 `page_*` 持久化/清理/隔离单测）** · Node 全部 `.test.mjs` **438/438** · Python `check_shell.py` 退出 0 · 策略测试 **47（46 通过 / 1 跳过）** · `harmony/tests` Python **42/42** · `Calendar.ets` 未改动 |
 | 全部操作通过鸿蒙设备回归 | 本版本暂无逐条通过记录 | 旧版本的登录、冷启动与课表反馈不替代本版验收 |
 | [薄壳例外清单](tests/policy/shell-exceptions.txt) | [3 条逐项核对](SHELL_REVIEW.md) | 包括平台绑定和历史差异。条数不等于缺失页面数，列入例外也不代表获得批准 |
 
 ## 当前总览与推进路线（2026-12-25）
 
-### 已完成（Wave 1 `c7e299dd` + Wave 2 `a09d8c7a` + Stage 2 `761a9601` + Stage 3/4 `5ae69db6` + Stage 5 `7d88f0af` + `upstream/dev` `056eb919` 同步）
+### 已完成（Wave 1 `c7e299dd` + Wave 2 `a09d8c7a` + Stage 2 `761a9601` + Stage 3/4 `5ae69db6` + Stage 5 `7d88f0af` + `upstream/dev` `056eb919` 同步 `e5dcacb3` + Stage 6）
 
 - **58 路由细化审计**：完整对齐 **4**、等效替代 **34**、已接待验 **9**（`#1`/`#3`/`#10`/`#17`/`#19`/`#35`/`#42`/`#44`/`#49`）、系统受限 **6**（`#2`/`#21`/`#30`/`#32`/`#38`/`#45`）、核心已接（扩展暂缓） **0**、插件暂缓 **3**（`#24`/`#34`/`#37`）、未实现（插件排除） **2**（`#33`/`#36`）。
 - **Wave 1–2 并行交付**（已合入 `c7e299dd` / `a09d8c7a`）：
@@ -38,16 +38,19 @@
   - **3A `web-ui` 验签互斥脚本注入**：新增 [PluginWebUiScript.kt](../shared/data/src/commonMain/kotlin/com/xjtu/toolbox/plugin/PluginWebUiScript.kt)（同目标互斥 `withPluginEnabled`、纯 KMP 严格来源校验 `isWebUiTargetUrl`、受控主题 IIFE `VerifiedWebUiScript.buildInvocation`）；`PluginArchiveStore.kt` 新增 `setEnabled`/`setToolsEnabled`/`setToolEnabled` 与 fail-closed `readVerifiedWebUi`；`PluginHost.ohos.kt`（保持 `supportedApi = 0`）启用 `web-ui` 与 `webCasSites` 管理、`readSportsRunUi()` 及 `onSitesInvalidated` 回调；`PhoneApp.kt` `liveRunScreen` + `PhoneBrowser.kt` `pageScript`/`syncPageScript()` + `Index.ets` `webPageScript` 实现按来源/文档状态严格守卫的实时主题脚本推送。
   - **3B `PluginWeb` `webCasSites` 隔离 CAS 与 WebVPN 预热**：新增 [PluginCasSiteOrigins.kt](../shared/data/src/ktorMain/kotlin/com/xjtu/toolbox/auth/PluginCasSiteOrigins.kt) 与 [PluginCasSessions.kt](../shared/data/src/ktorMain/kotlin/com/xjtu/toolbox/auth/PluginCasSessions.kt)，扩展 `BrowserSessionHandoff.forPluginSite`、`CasClient.pluginSiteCookies`、`CampusSession`（独立 `pluginCasLock`/`pluginWebVpnLock` 无锁下网络 I/O）与 `KtorAccounts`（`preparePluginWebSession` / `pluginWebBrowserCookies` / `unregisterPluginSites`）；`PhoneApp.kt` `webPlugin` 补齐访客 WebVPN 拦截与 `BrowserSessionHandoff`，`Index.ets` 扩展 `bindSession`/`isValidSchoolCookie`（严格排除 `login.xjtu.edu.cn`、`cas.xjtu.edu.cn` 与 `TGC`，保持 `incognitoMode: true`）。**`#35 PluginWeb` 由「插件暂缓」推进至「已接待验」**。
   - **3C 纯 KMP 通用插件契约（零硬编码插件 ID）**：新增 [PluginRuntimeContract.kt](../shared/data/src/commonMain/kotlin/com/xjtu/toolbox/plugin/PluginRuntimeContract.kt)（`CanonicalJsonNumber`、`KmpRegisteredPluginTool`、`KmpPluginUserProfile`、`PluginReaderHandoff`）与 [PluginRuntimeSeam.kt](../core/src/commonMain/kotlin/com/xjtu/toolbox/plugin/PluginRuntimeSeam.kt)（`PluginUiNode`、`PluginUiPageSession`、`PluginRuntimeProvider`、`PluginReaderExtensionSeam`）；DEX 执行器仍维持排除（`supportedApi = 0`）。
-- **`upstream/dev` `056eb919` 同步与 `SavedPages` 鸿蒙新壳适配（本轮交付）**：
+- **`upstream/dev` `056eb919` 同步与 `SavedPages` 鸿蒙新壳适配（`e5dcacb3`）**：
   - **合入 PR `#1248` 及其 5 个后续修复（`9f1ef1a5` / `fb128b68` / `792f0fba` / `7f2cc50c` / `b8e3aa06`）**：保留 `LmsReminder.messageBatches(..., owner)` 必填收件账号、`CommunityWatch` 老版游标一次性平滑迁移、`withExamReminderCacheCleared` 删号清理 `CommunityWatch`、`ReminderState.seenExams`/`pendingExamKey` 去重隔离老版 `seen_schedule`、`ArchiveRegistry` `reminder_watch` 集合键声明、`BrowserDownload` `endsWith("DownloadAttachUrl")` 与 `? -> _` 文件名替换、`browserActionUrl(url, WebVpnUtil)`、`OfficialServicesDirectoryScreen` `DirectoryFavorites`/`overScrollVertical`、`SchoolCalendarImageSlot` `Log.w` 失败日志、`DegreeAgentTools`/`RoomAgentQueries` `FriendlyError.of(...)` 原因透传，以及围棋/五子棋/象棋赛后断开保留结果；同时完整保留鸿蒙 `CollectionRows` RDB 行级读写（`InboxModels`、`SelfTodo`、`CustomCourseStore`、`AgentFileSessions`、`LmsDeadlineCache`、`JsonJiaocai1ShelfStore`）、`AutoQuietPolicy.bulletinUntil`、`SettingsStore` 公共常量、`ScheduleDiff.record`、`ReminderChecks` 的 `TermReportGrades` 回调、`CampusReminderWork`、`CommunityDiagnostics.LocalCommunityDiagnostics` 与 Wave 2 小岱扩展。
   - **合入 PR `#1251`（`SavedPages`）并新增鸿蒙壳**：在 [PrivateScheduleStorage.kt](../feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/PrivateScheduleStorage.kt) 的 `storesCacheKey` 纳入 `page_*` 前缀键（跨重启落盘，自动纳入清除缓存 `visitCache` 与删号 `clearAccount`，不进设置存档）；在 [PhoneApp.kt](client/src/ohosMain/kotlin/PhoneApp.kt) 绑定 `SavedPagesHost.open`（带 `switchEpoch`、安全库就绪态、`DEMO_ACCOUNT_ID` 与 `ownsSession` 守卫）、传入 `RoomAgentQueries` `reasonOf` 并复用共享 `OfficialServicesQuery.ORIGIN`（无硬编码 URL）；在 [MobileNavDisplay.kt](../core/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileNavDisplay.kt) `SettlingGate` 接入 `SavedPagesHost.awaitSettled`（1s 超时兜底）；将 `#1251` 的 `SavedRun`/`savedAt`/`savedPages`/`savedSubtitle`/`isRefreshing` 同步补齐到 `core` 的 [CampusSportsViewModel.kt](../core/src/commonMain/kotlin/com/xjtu/toolbox/sports/CampusSportsViewModel.kt) 与 [MobileCampusSportsScreen.kt](../core/src/commonMain/kotlin/com/xjtu/toolbox/sports/MobileCampusSportsScreen.kt)；同步合并 `SsActivityViewModel`/`CouponViewModel`/`VenueViewModel`/`NotificationViewModel` 的 `SavedPages` 与既有安全守卫。
   - **重复声明与重命名碰撞清理**：消解 6 处跨模块重复定义（`QrCamera`、`OfficialServicesQuery`、`AppRoute.isPluginManagement`、`lmsHomeSummary`、`publishGradeChange`/`GradeChangePublisher.kt`、`core` `CampusSportsViewModel`），恢复 `ServiceSearchContent.kt` 与 `GlobalSearchScreen.kt` 重命名碰撞，并修复 `AgentHost.kt` 与 `CampusGuide.kt` 两处自动合并重复项。
-  - **离线验证**：`harmony/tests` `jvmTest` **876/876（135 suites，含 `SavedPagesTest` 及 `page_*` 磁盘重开/清理/隔离单测）**、Node **438/438**、`check_shell.py` 退出 0（3 条例外）、策略测试 **47（46 通过 / 1 跳过）**、`harmony/tests` Python **42/42**、`Calendar.ets` 未改动。
+- **Stage 6 ARM64 包体积深度优化（本轮交付，远低于 `≤ 50 MB` 目标）**：
+  - **导出白名单裁剪**：新增 [c_export_entry_points.txt](client/c_export_entry_points.txt) 并通过 `-Xbinary=cExportEntryPointsPath` 仅保留全部 20 个宿主 `@CName` 入口 + `androidx.compose.export.ui.arkui.*` + `org.jetbrains.compose.ohos.generated.*`，将 `_konan_function_` 导出桩从 `90,287` 降至 **`0`**、`libkn_api.h` 从 `4.68 MiB` 降至 `20,072 B`，解锁 `internalize,globaldce` 死代码消除。
+  - **16 GiB 内存可控 Release-Lite 链接**：在 [build.gradle.kts](client/build.gradle.kts) `RELEASE` 启用 `smallBinary=true`、`codesizeOpt=true`、`llvmOptimizationLevel=Os`、`runtimeAssertionsMode=ignore`、`-Xllvm-lto-passes=internalize,globaldce`、`-Xoverride-konan-properties=clangOptFlags.ohos_arm64=-O1 -ffunction-sections -fdata-sections` 与 `-Xbackend-threads=1`（默认禁用高内存全局分析阶段，保留 `DZHZ_FULL_LTO=true` 开关），峰值 swap 仅 `2,215 MiB` 即可稳定成链。
+  - **无损标准 DEFLATE-9 打包**：在 [package.sh](tools/package.sh) 中将 `arm64-v8a` 默认切至 `release`（`x86_64` 维持 `debug`），并在 `release` 模式下仅对 Hvigor 原生标记为 `ZIP_DEFLATED` 的 4 个 `.so` 重压至 RFC 1951 `compresslevel=9`，其余 92 个资源/配置条目原样保持 `ZIP_STORED`。
+  - **实测结果**：最终未签名 ARM64 HAP 为 **`40,958,479 B`（`39.06 MiB` / `40.96 MB`）**（较 `182.17 MiB` 基线 **−78.56%**，较 Stage 5 `70.70 MiB` **−44.75%**；其中 `libkn.so` strip 后 `106,600,368 B` / 压缩后 `37,894,846 B`），SHA-256 `8ff969a329b96bd1f0aeea05cc896388dafe611ccc06d87a5567e4951642af3e`，`build_id` `bec46760a44cbb735ffc875edd7a0f8d7fb2d321`；`verify.py`、`sha256sum -c`、`unzip -t`、129/129 动态导出符号核对（0 缺失）、`libentry.so → libkn.so` 21/21 符号解析与全量离线回归均通过。
 
 ### 后续并行推进路线
 
-1. **Stage 6（紧接本轮同步之后，位于发布链路之前）**：包体积深度优化（目标 `≤ 50 MB`，`cExportEntryPointsPath` 白名单 + `internalize,globaldce` + `clang++ -O1` + `.so` `DEFLATE-9`）。
-2. **Stage 7（最后）**：HAP Store CI 发布链路打通（`harmony/tools/hapstore_cli.py`，默认 `publish_hapstore: false`，仅 dry-run 与离线校验，不执行真实上架）。
+1. **Stage 7（最后）**：HAP Store CI 发布链路打通（`harmony/tools/hapstore_cli.py`，默认 `publish_hapstore: false`，仅 dry-run 与离线校验，不执行真实上架）。
 - **继续暂缓**：动态 DEX 执行器（`supportedApi = 0`）、应用市场正式更新渠道、独立 ArkUI 转场/金标联盟、`PhoneApp.kt`/`PhoneBrowser.kt` UI 壳改写（PR6）。
 
 ## 历史快照：2026-12-21 上游增量与验收边界
