@@ -423,8 +423,20 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
     )
 }
 
+/** 未登录态设置页复用的「数据与隐私」组，与登录态共用同一实现，默认禁止写入凭据族 store。 */
 @Composable
-private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
+internal fun AppDataPrivacySection(allowCredentials: Boolean = false) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    DataPrivacySection(context, scope, allowCredentials = allowCredentials)
+}
+
+@Composable
+private fun DataPrivacySection(
+    context: Context,
+    scope: CoroutineScope,
+    allowCredentials: Boolean = true,
+) {
     var cacheSizeText by remember { mutableStateOf("计算中…") }
     var showClearCacheDialog by remember { mutableStateOf(false) }
     var telemetryEnabled by remember { mutableStateOf(com.xjtu.toolbox.telemetry.TelemetryRecorder.isEnabled) }
@@ -438,7 +450,9 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
     }
 
     var pendingExportArchive by remember { mutableStateOf<Map<String, ByteArray>?>(null) }
-    val remoteHost = remember(context) { AppArchiveUx.createAndroidRemoteBackupHost(context) }
+    val remoteHost = remember(context, allowCredentials) {
+        AppArchiveUx.createAndroidRemoteBackupHost(context, allowCredentials = allowCredentials)
+    }
 
     // 导入两步：选完文件先算合并的差异弹窗说结果；「用备份替换本机」要用户自己点进去才算镜像那一份
     var pendingImportFile by remember { mutableStateOf<File?>(null) }
@@ -555,9 +569,11 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
 
     val importFile = pendingImportFile
     if (importFile != null) {
-        LaunchedEffect(importFile) {
+        LaunchedEffect(importFile, allowCredentials) {
             val outcome = withContext(Dispatchers.IO) {
-                runCatching { AppArchiveUx.planImport(context, importFile, ArchiveImportMode.MERGE) }.getOrNull()
+                runCatching {
+                    AppArchiveUx.planImport(context, importFile, ArchiveImportMode.MERGE, allowCredentials = allowCredentials)
+                }.getOrNull()
             }
             when (outcome) {
                 is AppArchivePlanOutcome.Planned -> mergeImportPlan = outcome
@@ -582,7 +598,9 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
             onNeedMirror = {
                 if (mirrorImportPlan == null) scope.launch {
                     mirrorImportPlan = withContext(Dispatchers.IO) {
-                        runCatching { AppArchiveUx.planImport(context, importFile, ArchiveImportMode.MIRROR) }.getOrNull()
+                        runCatching {
+                            AppArchiveUx.planImport(context, importFile, ArchiveImportMode.MIRROR, allowCredentials = allowCredentials)
+                        }.getOrNull()
                     } as? AppArchivePlanOutcome.Planned
                 }
             },

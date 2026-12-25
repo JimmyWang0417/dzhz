@@ -99,6 +99,7 @@ internal object WebArchiveHost {
         zipBytes: ByteArray,
         mode: ArchiveImportMode = ArchiveImportMode.MERGE,
         target: ArchiveImportTarget = WebArchiveImportTarget(),
+        allowCredentials: Boolean = true,
     ): ArchivePlanOutcome {
         val entries = WebArchiveIo.unzipBytes(zipBytes).getOrElse {
             return ArchivePlanOutcome.Failed("压缩包读不出来：${it.message ?: it::class.simpleName}")
@@ -106,7 +107,7 @@ internal object WebArchiveHost {
         val source = UnlandedSkippingSource(archiveSourceOfBytes(entries))
         val validated = StoreArchive.inspect(source)
         if (validated is ArchiveInspection.Failed) return ArchivePlanOutcome.Failed(validated.reason)
-        return StoreArchive.plan(source, NoBinaryTarget(target), mode)
+        return StoreArchive.plan(source, NoBinaryTarget(target), mode, allowCredentials)
     }
 
     /** 远端计划落地：复用 [StoreArchive.apply]。 */
@@ -119,6 +120,7 @@ internal object WebArchiveHost {
     fun createWebRemoteBackupHost(
         configStore: KeyValueStore = keyValueStore(ArchiveRegistry.WEBDAV_SYNC_STORE),
         credentialStore: KeyValueStore = InMemoryKeyValueStore(),
+        allowCredentials: Boolean = true,
     ): RemoteBackupHost {
         val syncStore = WebDavSyncStore(configStore = configStore, credentialStore = credentialStore)
         val backupChannel = WebDavBackupChannel(syncStore)
@@ -138,7 +140,7 @@ internal object WebArchiveHost {
             }
 
             override suspend fun planRemoteZip(zipBytes: ByteArray, mode: ArchiveImportMode): ArchivePlanOutcome =
-                planZipBytes(zipBytes, mode)
+                planZipBytes(zipBytes, mode, allowCredentials = allowCredentials)
 
             override suspend fun applyRemotePlan(plan: ArchiveImportPlan): ImportResult = applyPlan(plan)
         }
@@ -207,7 +209,12 @@ internal object WebArchiveHost {
     fun importArchive(
         entries: Map<String, String>,
         target: ArchiveImportTarget = WebArchiveImportTarget(),
-    ): ImportResult = StoreArchive.import(archiveSourceOf(withoutUnlandedFiles(entries)), target)
+        allowCredentials: Boolean = true,
+    ): ImportResult = StoreArchive.import(
+        archiveSourceOf(withoutUnlandedFiles(entries)),
+        target,
+        allowCredentials = allowCredentials,
+    )
 
     /**
      * 第一步：解出来的档案只算差异，`localStorage` 一个字节不动（「显式镜像档」）。
@@ -219,8 +226,14 @@ internal object WebArchiveHost {
         entries: Map<String, String>,
         mode: ArchiveImportMode = ArchiveImportMode.MERGE,
         target: ArchiveImportTarget = WebArchiveImportTarget(),
+        allowCredentials: Boolean = true,
     ): WebArchivePlanOutcome = when (
-        val planned = StoreArchive.plan(archiveSourceOf(withoutUnlandedFiles(entries)), target, mode)
+        val planned = StoreArchive.plan(
+            archiveSourceOf(withoutUnlandedFiles(entries)),
+            target,
+            mode,
+            allowCredentials = allowCredentials,
+        )
     ) {
         is ArchivePlanOutcome.Failed -> WebArchivePlanOutcome.Failed(planned.reason)
         is ArchivePlanOutcome.Ok -> WebArchivePlanOutcome.Planned(planned.plan, target)
@@ -334,17 +347,24 @@ internal class WebArchiveActions {
      *
      * 屏上拿到非空的 [mergePlan] 就弹 [WebArchiveImportDialog]。
      */
-    fun choose() {
+    fun choose(allowCredentials: Boolean = true) {
         WebArchiveIo.pick { picked ->
             mergePlan = null
             mirrorPlan = null
             when (picked) {
                 is PickedArchive.Failed -> status = "导入失败：${picked.reason}"
                 is PickedArchive.Entries -> {
-                    mergePlan = WebArchiveHost.planImport(picked.entries, ArchiveImportMode.MERGE)
-                        .plannedOrNull(picked.fileName)?.also { status = null }
+                    mergePlan = WebArchiveHost.planImport(
+                        picked.entries,
+                        ArchiveImportMode.MERGE,
+                        allowCredentials = allowCredentials,
+                    ).plannedOrNull(picked.fileName)?.also { status = null }
                     if (mergePlan == null) return@pick
-                    mirrorPlan = WebArchiveHost.planImport(picked.entries, ArchiveImportMode.MIRROR).plannedOrNull(picked.fileName)
+                    mirrorPlan = WebArchiveHost.planImport(
+                        picked.entries,
+                        ArchiveImportMode.MIRROR,
+                        allowCredentials = allowCredentials,
+                    ).plannedOrNull(picked.fileName)
                 }
             }
         }

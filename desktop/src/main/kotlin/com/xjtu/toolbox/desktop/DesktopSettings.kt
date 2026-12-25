@@ -102,7 +102,9 @@ internal class DesktopSettingsHost(
 
     override val noticeSection: (@Composable () -> Unit)? = { DesktopNoticeSection() }
 
-    override val dataPrivacySection: (@Composable () -> Unit)? = { DesktopDataPrivacySection() }
+    override val dataPrivacySection: (@Composable () -> Unit)? = {
+        DesktopDataPrivacySection(allowCredentials = true, onRestored = notifyAppearanceChanged)
+    }
 
     override val updateSection: (@Composable () -> Unit)? = { DesktopUpdateSection() }
 
@@ -290,11 +292,16 @@ private fun DesktopUpdateSection() {
     }
 }
 
-/** 「数据与隐私」组（接上）：两行归档动作 + 一行结果文本。 */
+/** 「数据与隐私」组（接上）：两行归档动作 + 一行结果文本；未登录态默认禁止写入凭据族 store。 */
 @Composable
-private fun DesktopDataPrivacySection() {
+internal fun DesktopDataPrivacySection(
+    allowCredentials: Boolean = false,
+    onRestored: () -> Unit = {},
+) {
     val scope = rememberCoroutineScope()
-    val remoteHost = remember { DesktopArchiveHost.createDesktopRemoteBackupHost() }
+    val remoteHost = remember(allowCredentials) {
+        DesktopArchiveHost.createDesktopRemoteBackupHost(allowCredentials = allowCredentials)
+    }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
@@ -305,7 +312,9 @@ private fun DesktopDataPrivacySection() {
     var importDialog by remember { mutableStateOf(false) }
 
     suspend fun planFor(mode: ArchiveImportMode): PendingArchivePlan? =
-        withContext(Dispatchers.IO) { runCatching { DesktopArchiveHost.planPendingArchive(mode) }.getOrNull() }
+        withContext(Dispatchers.IO) {
+            runCatching { DesktopArchiveHost.planPendingArchive(mode, allowCredentials = allowCredentials) }.getOrNull()
+        }
 
     val startImport: () -> Unit = {
         if (!busy) {
@@ -362,7 +371,7 @@ private fun DesktopDataPrivacySection() {
             startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
             onClick = startImport,
         )
-        com.xjtu.toolbox.archive.remote.WebDavBackupPreference(remoteHost, scope)
+        com.xjtu.toolbox.archive.remote.WebDavBackupPreference(remoteHost, scope, onRestored = onRestored)
         status?.let {
             Text(
                 it,
@@ -389,14 +398,18 @@ private fun DesktopDataPrivacySection() {
                 val planned = shown.plan as? DesktopArchivePlanOutcome.Planned ?: return@ArchiveImportDialog
                 busy = true
                 scope.launch {
-                    status = withContext(Dispatchers.IO) {
-                        runCatching { DesktopArchiveHost.confirmImport(planned) }.fold(
-                            onSuccess = { importOutcomeText(shown.path, it) },
-                            onFailure = { "导入没做成，本机数据没有改动：${it.message ?: it::class.simpleName}" },
-                        )
+                    val outcome = withContext(Dispatchers.IO) {
+                        runCatching { DesktopArchiveHost.confirmImport(planned) }
                     }
+                    status = outcome.fold(
+                        onSuccess = { importOutcomeText(shown.path, it) },
+                        onFailure = { "导入没做成，本机数据没有改动：${it.message ?: it::class.simpleName}" },
+                    )
                     busy = false
                     closeImport()
+                    if (outcome.getOrNull() is DesktopImportOutcome.Imported) {
+                        onRestored()
+                    }
                 }
             },
             onCancel = closeImport,

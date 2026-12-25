@@ -157,6 +157,72 @@ class StoreArchiveExclusionTest {
         assertTrue(entries.containsKey("global/stores/app_settings.json"))
     }
 
+    @Test
+    fun `allowCredentials 为 false 时 MERGE 与 MIRROR 均跳过凭据与会话 store`() {
+        val archive = archiveSourceOf(
+            linkedMapOf(
+                "manifest.json" to ArchiveCodec.encodeManifest(
+                    ArchiveManifest(
+                        createdAt = ArchiveCodec.formatTimestamp(now),
+                        createdBy = "android",
+                        appVersion = "1.0",
+                        accounts = listOf(
+                            ArchiveAccount("normal", "_normal", "UNDERGRADUATE", now),
+                            ArchiveAccount("credentials", "_credentials", "UNDERGRADUATE", now),
+                        ),
+                        stores = listOf("app_settings", "cookies_normal", "xjtu", "xjtu_accounts", "xjtu_credentials"),
+                    ),
+                ),
+                "global/stores/app_settings.json" to ArchiveCodec.encodeStore(
+                    StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark"))),
+                    base = "app_settings",
+                    suffix = "",
+                ),
+                "global/stores/xjtu_credentials.json" to ArchiveCodec.encodeStore(
+                    StoreSnapshot("xjtu_credentials", mapOf("password" to StoreValue.S("from-archive"))),
+                    base = "xjtu_credentials",
+                    suffix = "",
+                ),
+                "global/stores/xjtu_accounts.json" to ArchiveCodec.encodeStore(
+                    StoreSnapshot("xjtu_accounts", mapOf("accounts" to StoreValue.S("[]"))),
+                    base = "xjtu_accounts",
+                    suffix = "",
+                ),
+                "accounts/_normal/stores/cookies_normal.json" to ArchiveCodec.encodeStore(
+                    StoreSnapshot("cookies_normal", mapOf("session" to StoreValue.S("hijacked"))),
+                    base = "cookies_normal",
+                    suffix = "_normal",
+                ),
+                "accounts/_credentials/stores/xjtu.json" to ArchiveCodec.encodeStore(
+                    StoreSnapshot("xjtu_credentials", mapOf("spoofed" to StoreValue.S("evil"))),
+                    base = "xjtu",
+                    suffix = "_credentials",
+                ),
+            ),
+        )
+        listOf(ArchiveImportMode.MERGE, ArchiveImportMode.MIRROR).forEach { mode ->
+            val target = RecordingTarget().apply {
+                seed(StoreSnapshot("xjtu_credentials", mapOf("password" to StoreValue.S("local"))))
+            }
+            val planned = assertIs<ArchivePlanOutcome.Ok>(
+                StoreArchive.plan(archive, target, mode, allowCredentials = false),
+            )
+            assertEquals(1, planned.plan.steps.size)
+            StoreArchive.apply(planned.plan, target)
+            assertEquals(listOf("app_settings" to "dark_mode"), target.putCalls)
+            assertTrue(target.removeCalls.isEmpty())
+            assertEquals(StoreValue.S("local"), target.store("xjtu_credentials")?.keys?.get("password"))
+        }
+
+        val loggedInTarget = RecordingTarget()
+        val loggedInPlan = assertIs<ArchivePlanOutcome.Ok>(
+            StoreArchive.plan(archive, loggedInTarget, ArchiveImportMode.MERGE, allowCredentials = true),
+        )
+        StoreArchive.apply(loggedInPlan.plan, loggedInTarget)
+        assertTrue(loggedInTarget.putCalls.any { it.first == "xjtu_credentials" })
+        assertTrue(loggedInTarget.putCalls.any { it.first == "xjtu_accounts" })
+    }
+
     private class RecordingTarget : ArchiveImportTarget {
         private val stores = linkedMapOf<String, StoreSnapshot>()
         val putCalls = mutableListOf<Pair<String, String>>()

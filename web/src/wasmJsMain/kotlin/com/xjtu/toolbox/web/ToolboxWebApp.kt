@@ -219,7 +219,15 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     val closeGuest = {
         guestRoute = if (guestRoute == AppRoute.Settings && guestSettingsFromAccounts) AppRoute.Accounts else null
     }
-    val guestSettings = rememberGuestSettingsHost("Web 构建（wasm）", notifyShellAppearance)
+    val guestDataPrivacySection: (@Composable () -> Unit)? =
+        if (backend != null && demo == null && !(backend == ApiMode.SERVE && !serveAuthorized)) {
+            { WebDataPrivacySection(archiveActions, allowCredentials = false) }
+        } else null
+    val guestSettings = rememberGuestSettingsHost(
+        version = "Web 构建（wasm）",
+        onAppearanceChanged = notifyShellAppearance,
+        dataPrivacySection = guestDataPrivacySection,
+    )
     val accountsState = rememberWebAccounts(client, backend, options, serveAuthorized,
         guestRoute == AppRoute.Accounts || target == WebTarget.App(AppRoute.Accounts))
     val webOptions = remember(options, backend, accountsState.real) {

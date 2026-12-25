@@ -16,6 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Extension
@@ -165,10 +166,13 @@ fun SettingsScreen(
     var attendanceBadge by remember { mutableStateOf(store.scheduleAttendanceBadge) }
     var openWeekView by remember { mutableStateOf(store.scheduleOpenWeekView) }
     var scheduleSource by remember { mutableStateOf(store.scheduleSource) }
-    // 二级页：NO_PAGE、CREDITS_PAGE 或 groups 下标
+    // 特殊整页或「关于」子页：NO_PAGE / ABOUT_CHILD_PAGES / AGENT_PAGE / PLUGINS_PAGE / DEVELOPER_PAGE；
+    // 普通分组用 openGroupKey 按稳定键记录，动态增删分类时不会错位。
     var page by rememberSaveable { mutableIntStateOf(NO_PAGE) }
+    var openGroupKey by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(openDeveloperPage, host.developerOptionsEnabled) {
         if (openDeveloperPage && host.developerOptionsEnabled && host.developerPage != null) {
+            openGroupKey = null
             page = DEVELOPER_PAGE
             onDeveloperPageOpened()
         }
@@ -595,34 +599,35 @@ fun SettingsScreen(
             )
         }
         host.updateSection?.invoke()
-        host.dataPrivacySection?.invoke()
     }
 
     // 组的顺序与标题（窄屏首页、宽屏左栏都是这一列）。宿主没有那一组时整条不出现。
     val groups = buildList {
         if (showDarkMode || showDynamicColor || showNavStyle || showHomeHero || showQuickActions || showBottomTabs || showDefaultTab || showChannelBanner) {
-            add(SettingsGroup("外观", Icons.Default.Palette, cPurple, appearanceGroup))
+            add(SettingsGroup(GROUP_APPEARANCE, "外观", Icons.Default.Palette, cPurple, appearanceGroup))
         }
         // 「默认打开周视图」三端都有日程页，「通用」这一组总要画
-        add(SettingsGroup("通用", Icons.Default.Settings, cTeal, generalGroup))
+        add(SettingsGroup(GROUP_GENERAL, "通用", Icons.Default.Settings, cTeal, generalGroup))
         host.noticeSection?.let {
-            add(SettingsGroup("通知与提醒", Icons.Default.Notifications, cOrange, it))
+            add(SettingsGroup(GROUP_NOTICE, "通知与提醒", Icons.Default.Notifications, cOrange, it))
         }
         host.agentPage?.let {
-            add(SettingsGroup("小岱", Icons.Default.SmartToy, cPurple, fullPage = true))
+            add(SettingsGroup(GROUP_AGENT, "小岱", Icons.Default.SmartToy, cPurple, fullPage = true))
         }
-        add(SettingsGroup("关于", Icons.Default.Info, cBlue, aboutGroup))
-        // 开发者选项（#843）放列表**末尾**：解锁时插入到末尾不会挪动已有分类的下标，
-        // page/shownGroup/selectedGroup 按下标保存的选中态不会错位（放中间则全都会指错）。
+        host.dataPrivacySection?.let {
+            add(SettingsGroup(GROUP_DATA_PRIVACY, "数据与隐私", Icons.Default.CloudSync, cTeal, it))
+        }
+        add(SettingsGroup(GROUP_ABOUT, "关于", Icons.Default.Info, cBlue, aboutGroup))
+        // 开发者选项（#843）放列表**末尾**；选中态和二级页都按稳定键保存，动态增删分类不会错位。
         // 主开关关着（或异常退出保持旧值）时整条不出现
         if (host.developerPage != null && host.developerOptionsEnabled) {
-            add(SettingsGroup("开发者选项", Icons.Default.Code, cTeal, fullPage = true, fullPageTarget = DEVELOPER_PAGE))
+            add(SettingsGroup(GROUP_DEVELOPER, "开发者选项", Icons.Default.Code, cTeal, fullPage = true, fullPageTarget = DEVELOPER_PAGE))
         }
     }
 
     // 「关于」里点进去的页（致谢、更新日志、用户协议）叠在「关于」上面：两层各滑各的，「关于」一直在底下,
     // 返回时滚动位置也还在。以前只有一层、直接换内容，那一层一直可见，AnimatedVisibility 不会触发（#356）
-    // 返回目标按「关于」分类自己的位置定：开发者选项追加到末尾后，groups.lastIndex 可能指向它（#843 CodeRabbit）
+    // 返回目标按「关于」的稳定键定位：开发者选项追加或前序分类消失都不会错位（#843 CodeRabbit）
     // 分不分两栏按本页实际宽度定：导航占掉一截后右栏不够 360dp，就改回点分类进子页（#1040）
     com.xjtu.toolbox.ui.adaptive.AdaptivePanes(
         paneWidth = SettingsGroupPaneWidth,
@@ -630,23 +635,30 @@ fun SettingsScreen(
         modifier = Modifier.fillMaxSize(),
     ) { twoPane ->
     val backToAbout = !twoPane
-    val aboutGroupIndex = groups.indexOfFirst { it.title == "关于" }.coerceAtLeast(0)
     val aboutChild = page in ABOUT_CHILD_PAGES
-    val groupPage = when {
-        page >= 0 -> page
-        aboutChild && backToAbout -> aboutGroupIndex
-        else -> NO_PAGE
+    val openGroupPresent = openGroupKey != null && groups.any { it.key == openGroupKey && !it.fullPage }
+    LaunchedEffect(openGroupKey, openGroupPresent) {
+        if (openGroupKey != null && !openGroupPresent) openGroupKey = null
     }
+    val activeGroup = openGroupKey
+        ?.takeIf { page == NO_PAGE }
+        ?.let { key -> groups.firstOrNull { it.key == key && !it.fullPage } }
+    val groupPageKey = when {
+        activeGroup != null -> activeGroup.key
+        aboutChild && backToAbout -> GROUP_ABOUT
+        else -> null
+    }
+    val hasOverlay = page != NO_PAGE || activeGroup != null
     // 退场滑出时 page 已经换掉，画的仍是刚才那页
     var shownAboutChild by remember { mutableIntStateOf(CREDITS_PAGE) }
     if (aboutChild) shownAboutChild = page
-    // 退场滑出时 groupPage 已回 NO_PAGE，画的仍是刚才那页
-    var shownGroup by remember { mutableIntStateOf(NO_PAGE) }
-    if (groupPage != NO_PAGE) shownGroup = groupPage
+    // 退场滑出时 groupPageKey 已回 null，画的仍是刚才那页
+    var shownGroupKey by remember { mutableStateOf<String?>(null) }
+    if (groupPageKey != null) shownGroupKey = groupPageKey
     // 和压栈打开子页同一套转场（AppPageMotion）：新页从右侧整屏滑入，
     // 被盖住的设置页向左让出 1/4 屏并轻微压暗，与「我的 → 设置」一致。
     val cover by animateFloatAsState(
-        targetValue = if (page != NO_PAGE) 1f else 0f,
+        targetValue = if (hasOverlay) 1f else 0f,
         animationSpec = tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
         label = "subPageCover",
     )
@@ -661,15 +673,15 @@ fun SettingsScreen(
             groups, onBack,
             twoPane = twoPane,
             onOpenAccounts = onOpenAccounts,
-            onOpenGroup = { page = it },
-            onOpenFullPage = { page = groups[it].fullPageTarget },
-            modifier = Modifier.coveredPage(page != NO_PAGE).graphicsLayer {
+            onOpenGroup = { key -> openGroupKey = key; page = NO_PAGE },
+            onOpenFullPage = { target -> openGroupKey = null; page = target },
+            modifier = Modifier.coveredPage(hasOverlay).graphicsLayer {
                 translationX = (if (rtl) 1f else -1f) * cover * size.width * 0.25f
                 alpha = 1f - cover
             },
         )
         AnimatedVisibility(
-            visible = groupPage != NO_PAGE,
+            visible = groupPageKey != null,
             enter = slideInHorizontally(
                 tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
             ) { if (rtl) -it else it },
@@ -677,15 +689,15 @@ fun SettingsScreen(
                 tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
             ) { if (rtl) -it else it },
         ) {
-            BackHandler(enabled = page >= 0) { page = NO_PAGE }
+            BackHandler(enabled = activeGroup != null && page == NO_PAGE) { openGroupKey = null }
             Box(
                 Modifier.fillMaxSize().coveredPage(aboutChild).graphicsLayer {
                     translationX = (if (rtl) 1f else -1f) * creditsCover * size.width * 0.25f
                     alpha = 1f - creditsCover
                 },
             ) {
-                groups.getOrNull(shownGroup)?.let { group ->
-                    SettingsSubPage(title = group.title, onBack = { page = NO_PAGE }) { group.body() }
+                groups.firstOrNull { it.key == shownGroupKey && !it.fullPage }?.let { group ->
+                    SettingsSubPage(title = group.title, onBack = { openGroupKey = null }) { group.body() }
                 }
             }
         }
@@ -699,7 +711,10 @@ fun SettingsScreen(
             ) { if (rtl) -it else it },
         ) {
             // 窄屏是从「关于」二级页进来的，返回时退回「关于」
-            val close = { page = if (backToAbout) aboutGroupIndex else NO_PAGE }
+            val close = {
+                openGroupKey = if (backToAbout) GROUP_ABOUT else null
+                page = NO_PAGE
+            }
             BackHandler(enabled = aboutChild) { close() }
             when (shownAboutChild) {
                 CHANGELOG_PAGE -> SettingsSubPage(title = "更新日志", onBack = close) { ChangelogBody(host.changelog) }
@@ -761,7 +776,7 @@ private fun SettingsHome(
     groups: List<SettingsGroup>,
     onBack: () -> Unit,
     twoPane: Boolean,
-    onOpenGroup: (Int) -> Unit,
+    onOpenGroup: (String) -> Unit,
     onOpenFullPage: (Int) -> Unit,
     onOpenAccounts: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -781,8 +796,17 @@ private fun SettingsHome(
         },
     ) { page ->
 
-        // 宽屏：左栏组名列表 + 右栏选中组。选中项 rememberSaveable，跨旋转不丢。
-        var selectedGroup by rememberSaveable { mutableIntStateOf(0) }
+        // 宽屏：左栏组名列表 + 右栏选中组。选中项按稳定键 rememberSaveable，跨旋转与分组增删不丢。
+        val selectableGroups = groups.filterNot { it.fullPage }
+        var selectedGroupKey by rememberSaveable { mutableStateOf<String?>(null) }
+        val selectedGroup = selectableGroups.firstOrNull { it.key == selectedGroupKey }
+            ?: selectableGroups.firstOrNull()
+        val selectedKeyPresent = selectedGroupKey != null && selectableGroups.any { it.key == selectedGroupKey }
+        LaunchedEffect(selectedGroupKey, selectedKeyPresent) {
+            if (selectedGroupKey != null && !selectedKeyPresent) {
+                selectedGroupKey = selectableGroups.firstOrNull()?.key
+            }
+        }
         if (twoPane) {
             com.xjtu.toolbox.ui.adaptive.TwoPane(
                 twoPane = true,
@@ -801,12 +825,12 @@ private fun SettingsHome(
                     ) {
                         Spacer(Modifier.height(page.top + 8.dp))
                         SettingsCard {
-                            groups.forEachIndexed { i, group ->
+                            groups.forEach { group ->
                                 BasicComponent(
                                     title = group.title,
                                     startAction = { SettingsIcon(group.icon, group.color) },
-                                    holdDownState = selectedGroup == i,
-                                    onClick = { if (group.fullPage) onOpenFullPage(i) else selectedGroup = i },
+                                    holdDownState = !group.fullPage && selectedGroup?.key == group.key,
+                                    onClick = { if (group.fullPage) onOpenFullPage(group.fullPageTarget) else selectedGroupKey = group.key },
                                 )
                             }
                         }
@@ -821,7 +845,7 @@ private fun SettingsHome(
                             .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
                     ) {
                         Spacer(Modifier.height(page.top))
-                        groups[selectedGroup.coerceIn(groups.indices)].body()
+                        selectedGroup?.body?.invoke()
                         Spacer(Modifier.height(16.dp))
                         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
                     }
@@ -841,11 +865,11 @@ private fun SettingsHome(
             ) {
                 Spacer(Modifier.height(page.top + 8.dp))
                 SettingsCard {
-                    groups.forEachIndexed { i, group ->
+                    groups.forEach { group ->
                         ArrowPreference(
                             title = group.title,
                             startAction = { SettingsIcon(group.icon, group.color) },
-                            onClick = { if (group.fullPage) onOpenFullPage(i) else onOpenGroup(i) },
+                            onClick = { if (group.fullPage) onOpenFullPage(group.fullPageTarget) else onOpenGroup(group.key) },
                         )
                     }
                 }
@@ -890,6 +914,14 @@ private const val PLUGINS_PAGE = -7
 /** 开发者选项整页（#843）：host.developerPage 接了才有。 */
 private const val DEVELOPER_PAGE = -8
 
+private const val GROUP_APPEARANCE = "appearance"
+private const val GROUP_GENERAL = "general"
+private const val GROUP_NOTICE = "notice"
+private const val GROUP_AGENT = "agent"
+private const val GROUP_DATA_PRIVACY = "data_privacy"
+private const val GROUP_ABOUT = "about"
+private const val GROUP_DEVELOPER = "developer"
+
 private const val STORY_TITLE = "岱宗盒子的故事"
 
 /** 从「关于」点进去、叠在它上面的那几页。 */
@@ -898,6 +930,7 @@ private val ABOUT_CHILD_PAGES = setOf(CREDITS_PAGE, CHANGELOG_PAGE, EULA_PAGE, S
 /** 一组设置：组名列表拿 [title]/[icon]/[color]，组内容拿 [body]。
  *  [fullPage] 的组不在二级页里展开，点开是整页（内容自带顶栏，见 [SettingsHost.agentPage]）。 */
 private class SettingsGroup(
+    val key: String,
     val title: String,
     val icon: ImageVector,
     val color: Color,

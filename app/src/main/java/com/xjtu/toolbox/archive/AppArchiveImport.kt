@@ -65,11 +65,13 @@ object AppArchiveImport {
         mode: ArchiveImportMode,
         ledger: File,
         targetOf: (ArchiveManifest) -> ArchiveImportTarget,
+        allowCredentials: Boolean = true,
     ): AppArchivePlanOutcome = planWithSource(
         archive = archive,
         source = archiveSourceOf(entries),
         mode = mode,
         ledger = ledger,
+        allowCredentials = allowCredentials,
         precheckRows = { checkRows(entries) },
         targetOf = targetOf,
     )
@@ -81,11 +83,13 @@ object AppArchiveImport {
         mode: ArchiveImportMode,
         ledger: File,
         targetOf: (ArchiveManifest) -> ArchiveImportTarget,
+        allowCredentials: Boolean = true,
     ): AppArchivePlanOutcome = planWithSource(
         archive = archive,
         source = archiveSourceOfBytes(entries),
         mode = mode,
         ledger = ledger,
+        allowCredentials = allowCredentials,
         precheckRows = { checkRowsBytes(entries) },
         targetOf = targetOf,
     )
@@ -95,13 +99,15 @@ object AppArchiveImport {
         context: Context,
         zipBytes: ByteArray,
         mode: ArchiveImportMode,
-    ): ArchivePlanOutcome = planZipBytesWithAccounts(context, zipBytes, mode).first
+        allowCredentials: Boolean = true,
+    ): ArchivePlanOutcome = planZipBytesWithAccounts(context, zipBytes, mode, allowCredentials).first
 
     /** 远端 ZIP 预览并带回档案账号列表，避免落地阶段重复解压。 */
     internal fun planZipBytesWithAccounts(
         context: Context,
         zipBytes: ByteArray,
         mode: ArchiveImportMode,
+        allowCredentials: Boolean = true,
     ): Pair<ArchivePlanOutcome, List<String>> {
         if (zipBytes.isEmpty()) return ArchivePlanOutcome.Failed("压缩包是空的") to emptyList()
         val entries = runCatching { ArchiveIo.unzipBytes(zipBytes) }.getOrElse {
@@ -114,7 +120,7 @@ object AppArchiveImport {
         checkRowsBytes(entries)?.let { return ArchivePlanOutcome.Failed(it) to emptyList() }
         val accountIds = manifest.accounts.map { it.accountId }
         val target = AppArchiveImportTarget.of(context, archiveAccountIds = accountIds)
-        return StoreArchive.plan(source, target, mode) to accountIds
+        return StoreArchive.plan(source, target, mode, allowCredentials) to accountIds
     }
 
     /** 远端计划落地：复用 [AppArchiveImportTarget.of]。 */
@@ -132,6 +138,7 @@ object AppArchiveImport {
         source: ArchiveSource,
         mode: ArchiveImportMode,
         ledger: File,
+        allowCredentials: Boolean,
         precheckRows: () -> String?,
         targetOf: (ArchiveManifest) -> ArchiveImportTarget,
     ): AppArchivePlanOutcome {
@@ -145,7 +152,7 @@ object AppArchiveImport {
         precheckRows()?.let { return AppArchivePlanOutcome.Failed(it) }
 
         val target = targetOf(manifest)
-        return when (val planned = StoreArchive.plan(source, target, mode)) {
+        return when (val planned = StoreArchive.plan(source, target, mode, allowCredentials)) {
             is ArchivePlanOutcome.Failed -> AppArchivePlanOutcome.Failed(planned.reason)
             is ArchivePlanOutcome.Ok -> AppArchivePlanOutcome.Planned(archive, identity, planned.plan, target, ledger)
         }

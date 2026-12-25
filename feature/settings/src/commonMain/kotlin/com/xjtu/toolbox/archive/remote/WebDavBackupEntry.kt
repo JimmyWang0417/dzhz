@@ -32,6 +32,7 @@ import kotlin.time.Clock
 fun WebDavBackupPreference(
     host: RemoteBackupHost,
     scope: CoroutineScope,
+    onRestored: () -> Unit = {},
 ) {
     var record by remember(host) { mutableStateOf(host.store.load()) }
     var showSheet by remember { mutableStateOf(false) }
@@ -128,7 +129,10 @@ fun WebDavBackupPreference(
                 importBusy = true
                 scope.launch {
                     try {
-                        applyPlanAndNotify(host, plan) { record = host.store.load() }
+                        applyPlanAndNotify(host, plan) {
+                            record = host.store.load()
+                            onRestored()
+                        }
                     } finally {
                         importBusy = false
                         clearPreview()

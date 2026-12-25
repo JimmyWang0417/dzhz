@@ -101,7 +101,10 @@ object AppArchiveUx {
     }
 
     /** 构建 Android 端 WebDAV 远端备份宿主。 */
-    fun createAndroidRemoteBackupHost(context: Context): RemoteBackupHost {
+    fun createAndroidRemoteBackupHost(
+        context: Context,
+        allowCredentials: Boolean = true,
+    ): RemoteBackupHost {
         val appContext = context.applicationContext
         val syncStore = WebDavSyncStore(
             configStore = keyValueStore(ArchiveRegistry.WEBDAV_SYNC_STORE),
@@ -130,7 +133,12 @@ object AppArchiveUx {
 
             override suspend fun planRemoteZip(zipBytes: ByteArray, mode: ArchiveImportMode): ArchivePlanOutcome =
                 withContext(Dispatchers.IO) {
-                    val (outcome, accountIds) = AppArchiveImport.planZipBytesWithAccounts(appContext, zipBytes, mode)
+                    val (outcome, accountIds) = AppArchiveImport.planZipBytesWithAccounts(
+                        appContext,
+                        zipBytes,
+                        mode,
+                        allowCredentials = allowCredentials,
+                    )
                     lastAccountIds = if (outcome is ArchivePlanOutcome.Ok) accountIds else emptyList()
                     outcome
                 }
@@ -213,12 +221,24 @@ object AppArchiveUx {
     }
 
     /** 设置页导入第一步：读出预览副本算差异，**端内一个字节不动**。 */
-    fun planImport(context: Context, archive: File, mode: ArchiveImportMode): AppArchivePlanOutcome {
+    fun planImport(
+        context: Context,
+        archive: File,
+        mode: ArchiveImportMode,
+        allowCredentials: Boolean = true,
+    ): AppArchivePlanOutcome {
         val entries = readArchiveBytes(archive)
             ?: return AppArchivePlanOutcome.Failed("读不出来：${archive.name}")
-        return AppArchiveImport.planBytes(archive, entries, mode, AppArchiveHost.importedLedger(context)) { manifest ->
-            AppArchiveImportTarget.of(context, archiveAccountIds = manifest.accounts.map { it.accountId })
-        }
+        return AppArchiveImport.planBytes(
+            archive = archive,
+            entries = entries,
+            mode = mode,
+            ledger = AppArchiveHost.importedLedger(context),
+            targetOf = { manifest ->
+                AppArchiveImportTarget.of(context, archiveAccountIds = manifest.accounts.map { it.accountId })
+            },
+            allowCredentials = allowCredentials,
+        )
     }
 
     /** 第二步：用户确认之后才落地。 */

@@ -475,7 +475,11 @@ private fun DesktopGuestContent(
     }
     when (guestRoute) {
         AppRoute.Settings -> SettingsScreen(desktopSettings,
-            rememberGuestSettingsHost("v${DesktopBuildConfig.VERSION_NAME} (desktop)", onAppearanceChanged).withDeveloperOptions(options), onBack = back)
+            rememberGuestSettingsHost(
+                "v${DesktopBuildConfig.VERSION_NAME} (desktop)",
+                onAppearanceChanged,
+                dataPrivacySection = { DesktopDataPrivacySection(allowCredentials = false, onRestored = onAppearanceChanged) },
+            ).withDeveloperOptions(options), onBack = back)
         AppRoute.Accounts -> AccountManagerScreen(accounts, auth.activeAccountId,
             accountsRevision = options.added, onOpenSettings = { guestSettingsFromAccounts = true; guestRoute = AppRoute.Settings }, onBack = back)
         else -> LoginScreen(

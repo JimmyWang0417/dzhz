@@ -88,7 +88,7 @@ interface SettingsHost {
     /** 「通知与提醒」整组。`null` = 本端没有系统通知与后台排程。 */
     val noticeSection: (@Composable () -> Unit)?
 
-    /** 「数据与隐私」整组。`null` = 本端没有可清的应用缓存与崩溃上报。 */
+    /** 独立的一级「数据与隐私」设置组（不再挂在「关于」内）。`null` = 省略该组。 */
     val dataPrivacySection: (@Composable () -> Unit)?
 
     /** 「更新」整组。`null` = 本端没有应用更新机制。 */

@@ -68,7 +68,9 @@ internal class WebSettingsHost(
     override val noticeSection: (@Composable () -> Unit)? = null
 
     /** 「数据与隐私」整组：两行归档动作（导出 / 导入数据存档）与 WebDAV 云端备份。 */
-    override val dataPrivacySection: (@Composable () -> Unit)? = { WebDataPrivacySection(archive) }
+    override val dataPrivacySection: (@Composable () -> Unit)? = {
+        WebDataPrivacySection(archive, allowCredentials = true)
+    }
 
     /** 「更新」整组：本端的更新就是服务端换一份 dist（刷新一次页面） ⇒ 整组不画。 */
     override val updateSection: (@Composable () -> Unit)? = null
@@ -84,11 +86,16 @@ internal class WebSettingsHost(
     override val onOpenUrl: (String) -> Unit = { openInNewTab(it) }
 }
 
-/** 「数据与隐私」组（接上）：两行归档动作 + WebDAV 云端备份 + 一行结果文本。 */
+/** 「数据与隐私」组（接上）：两行归档动作 + WebDAV 云端备份 + 一行结果文本；未登录态默认禁止写入凭据族 store。 */
 @Composable
-private fun WebDataPrivacySection(archive: WebArchiveActions) {
+internal fun WebDataPrivacySection(
+    archive: WebArchiveActions,
+    allowCredentials: Boolean = false,
+) {
     val scope = rememberCoroutineScope()
-    val remoteHost = remember { WebArchiveHost.createWebRemoteBackupHost() }
+    val remoteHost = remember(allowCredentials) {
+        WebArchiveHost.createWebRemoteBackupHost(allowCredentials = allowCredentials)
+    }
     SmallTitle("数据与隐私")
     WebSettingsCard {
         ArrowPreference(
@@ -103,7 +110,7 @@ private fun WebDataPrivacySection(archive: WebArchiveActions) {
             startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
             onClick = {
                 archive.mode = ArchiveImportMode.MERGE
-                archive.choose()
+                archive.choose(allowCredentials = allowCredentials)
             },
         )
         WebDavBackupPreference(remoteHost, scope)

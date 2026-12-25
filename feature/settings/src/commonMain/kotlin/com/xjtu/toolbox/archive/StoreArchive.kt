@@ -156,11 +156,13 @@ object StoreArchive {
      *
      * 三端同一套两步流（「显式镜像档」）：先算差异把「将删除 N 个键 / 覆盖 M 个键」摆给用户看，
      * 用户确认之后再用 [apply] 一次性落地 —— 中途失败整体回滚。
+     * [allowCredentials] 为 false 时（如未登录态恢复），跳过凭据族 store（同时按 base 与 rawName 校验）。
      */
     fun plan(
         source: ArchiveSource,
         target: ArchiveImportTarget,
         mode: ArchiveImportMode = ArchiveImportMode.MERGE,
+        allowCredentials: Boolean = true,
     ): ArchivePlanOutcome {
         val validated = when (val v = validate(source)) {
             is Validated.Failed -> return ArchivePlanOutcome.Failed(v.reason)
@@ -176,6 +178,9 @@ object StoreArchive {
         validated.records.forEach record@{ record ->
             val snapshot = record.snapshot
             if (ArchiveRegistry.isExcluded(record.base) || ArchiveRegistry.isExcluded(snapshot.rawName)) return@record
+            if (!allowCredentials && (ArchiveRegistry.isCredential(record.base) || ArchiveRegistry.isCredential(snapshot.rawName))) {
+                return@record
+            }
             val local = target.readStore(snapshot.rawName)
             snapshot.keys.forEach keyLoop@{ (key, value) ->
                 val at = snapshot.writtenAt[key]
@@ -442,7 +447,8 @@ object StoreArchive {
         source: ArchiveSource,
         target: ArchiveImportTarget,
         mode: ArchiveImportMode = ArchiveImportMode.MERGE,
-    ): ImportResult = when (val planned = plan(source, target, mode)) {
+        allowCredentials: Boolean = true,
+    ): ImportResult = when (val planned = plan(source, target, mode, allowCredentials)) {
         is ArchivePlanOutcome.Failed -> ImportResult.Failed(planned.reason)
         is ArchivePlanOutcome.Ok -> apply(planned.plan, target)
     }

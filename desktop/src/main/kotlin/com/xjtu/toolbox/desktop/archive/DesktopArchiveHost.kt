@@ -187,7 +187,7 @@ object DesktopArchiveHost {
     )
 
     /** 构建桌面端 WebDAV 远端备份宿主。 */
-    fun createDesktopRemoteBackupHost(): RemoteBackupHost {
+    fun createDesktopRemoteBackupHost(allowCredentials: Boolean = true): RemoteBackupHost {
         val syncStore = WebDavSyncStore(
             configStore = keyValueStore(ArchiveRegistry.WEBDAV_SYNC_STORE),
             credentialStore = secureKeyValueStore(ArchiveRegistry.WEBDAV_CREDENTIALS_STORE),
@@ -212,7 +212,7 @@ object DesktopArchiveHost {
 
             override suspend fun planRemoteZip(zipBytes: ByteArray, mode: ArchiveImportMode): ArchivePlanOutcome =
                 withContext(Dispatchers.IO) {
-                    DesktopArchiveImport.planZipBytes(zipBytes, mode)
+                    DesktopArchiveImport.planZipBytes(zipBytes, mode, allowCredentials = allowCredentials)
                 }
 
             override suspend fun applyRemotePlan(plan: ArchiveImportPlan): ImportResult =
@@ -323,7 +323,10 @@ object DesktopArchiveHost {
      * 用户选完档位、点了确认之后调 [confirmImport] 落地。与 [maybeImportPendingArchive] 的区别只是多了一步
      * “先看后写”：不弹窗的老路径（`Main.kt` 启动钩子）照旧直接合并。
      */
-    fun planPendingArchive(mode: ArchiveImportMode = ArchiveImportMode.MERGE): PendingArchivePlan? {
+    fun planPendingArchive(
+        mode: ArchiveImportMode = ArchiveImportMode.MERGE,
+        allowCredentials: Boolean = true,
+    ): PendingArchivePlan? {
         val path = pendingArchives().firstOrNull() ?: return null
         val entries = runCatching { ArchiveIo.read(path) }.getOrElse {
             Log.w(TAG, "待导入档案 ${path.name} 读不出来：${it.message ?: it::class.simpleName}（端内零变化）")
@@ -335,7 +338,13 @@ object DesktopArchiveHost {
             is ArchiveCheck.Ok -> PendingArchivePlan(
                 path = path,
                 check = check,
-                plan = DesktopArchiveImport.plan(path, archiveSourceOf(entries), DesktopArchiveImportTarget(), mode),
+                plan = DesktopArchiveImport.plan(
+                    path,
+                    archiveSourceOf(entries),
+                    DesktopArchiveImportTarget(),
+                    mode,
+                    allowCredentials = allowCredentials,
+                ),
             )
         }
     }
