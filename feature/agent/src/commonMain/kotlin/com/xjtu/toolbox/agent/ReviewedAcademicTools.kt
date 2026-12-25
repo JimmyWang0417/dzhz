@@ -104,14 +104,15 @@ suspend fun readAgentCurrentPage(
     imageDataUri: (String) -> String? = { null },
     describe: () -> Pair<String, String>? = PidaiPageContext::describe,
     screenshot: () -> String? = { PidaiPageContext.screenshot },
+    captureScreenshot: (suspend () -> String?)? = null,
 ): String {
     val (title, body) = describe() ?: return ToolReply.empty("current_page")
     val shot = screenshot()
-    val sent = shot?.takeIf { args.argBool("screenshot") == true }?.let(imageDataUri)
+    val sent = if (args.argBool("screenshot") == true) shot?.let(imageDataUri) ?: captureScreenshot?.invoke() else null
     if (sent != null) currentCoroutineContext()[AgentCallSink]?.images?.add(sent)
     return "page: $title\n$body\nscreenshot: " + when {
         sent != null -> "attached"
-        shot != null -> "available"
+        shot != null || captureScreenshot != null -> "available"
         else -> "none"
     }
 }
@@ -319,6 +320,9 @@ class AcademicQueries(
     addScheduleEvent: (suspend (JsonObject) -> String)? = null,
     readCurrentPage: (suspend (JsonObject) -> String)? = null,
     saveFile: (suspend (JsonObject) -> String)? = null,
+    internal val switchLibraryCampus: Boolean = false,
+    readZyxfFile: (suspend (JsonObject) -> ScheduleAgentResult)? = null,
+    internal val canReadFiles: Boolean = readZyxfFile != null,
 ) {
     private val validTodoAccount = todoAccount?.takeIf { it.isNotBlank() && it != DEMO_ACCOUNT_ID }
     internal val canWriteTodo = validTodoAccount != null && allowTodoWrite
@@ -345,6 +349,7 @@ class AcademicQueries(
         if (library != null) put("get_library", Query("图书馆", library))
         if (card != null) put("get_card_info", Query("校园卡") { card(it.argInt("days"), it.argBool("detail") == true) })
         if (materials != null) put("list_zyxf", Query("学辅目录", materials))
+        if (readZyxfFile != null) put("read_zyxf_file", Query("读取学辅文件", readZyxfFile))
         if (faculty != null) put("find_faculty", Query("教师主页") { ScheduleAgentResult(faculty(it)) })
         if (advisor != null) put("advisor_contact", Query("辅导员和班主任") { ScheduleAgentResult(advisor()) })
         if (publicProfile != null) put(PublicStudentInfoQuery.NAME, Query("公开学籍信息") {
@@ -518,8 +523,8 @@ private class AcademicToolSet(
                 if (navigate != null) add(AgentCapability.OPEN_PAGE)
                 addAll(queries.honoredCapabilities)
             },
-            settingKeys = AgentAppSettings.keys, readFiles = false, systemCalendar = queries.calendarSharing, roomLocation = queries.hasRoomLocation,
-            liveRoomStatus = queries.liveRoomStatus, switchLibraryCampus = false,
+            settingKeys = AgentAppSettings.keys, readFiles = queries.canReadFiles, systemCalendar = queries.calendarSharing, roomLocation = queries.hasRoomLocation,
+            liveRoomStatus = queries.liveRoomStatus, switchLibraryCampus = queries.switchLibraryCampus,
             readOnlyActivities = "activity" in queries.available && !queries.canWriteActivity,
         )).jsonArray
         val definitions = all.filter {

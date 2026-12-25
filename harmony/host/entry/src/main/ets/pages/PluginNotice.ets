@@ -502,3 +502,113 @@ export function syncLocalReminders(context: common.UIAbilityContext, body: strin
   localQueue = operation.then(() => {}, () => {})
   return operation
 }
+
+// Agent alarms own 0x800000..0x80ffff, strictly disjoint from plugin (0x500000..0x6fffff)
+// and local (0x700000..0x7fffff) reminder ranges.
+const AGENT_ALARM_BASE = 0x800000
+const AGENT_ALARM_MASK = 0xffff
+
+interface AgentAlarmInput {
+  hour?: number
+  minute?: number
+  message?: string
+  days?: number[]
+}
+
+interface AgentAlarmReply {
+  ok: boolean
+  id?: number
+  reason?: string
+}
+
+function alarmError(reason: string): string {
+  const reply: AgentAlarmReply = { ok: false, reason }
+  return JSON.stringify(reply)
+}
+
+function agentAlarmNotificationId(hour: number, minute: number, days: number[], message: string): number {
+  const key = `${hour}:${minute}:${days.join(',')}:${message}`
+  let hash = 2166136261
+  for (let i = 0; i < key.length; i++) {
+    hash ^= key.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return AGENT_ALARM_BASE + ((hash >>> 0) & AGENT_ALARM_MASK)
+}
+
+export async function publishAgentAlarm(context: common.UIAbilityContext, body: string): Promise<string> {
+  let input: AgentAlarmInput
+  try {
+    const parsed = JSON.parse(body) as AgentAlarmInput
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return alarmError('invalid_body')
+    }
+    input = parsed
+  } catch (_) {
+    return alarmError('invalid_body')
+  }
+  if (typeof input.hour !== 'number' || !Number.isInteger(input.hour) || input.hour < 0 || input.hour > 23) {
+    return alarmError('invalid_hour')
+  }
+  if (typeof input.minute !== 'number' || !Number.isInteger(input.minute) || input.minute < 0 || input.minute > 59) {
+    return alarmError('invalid_minute')
+  }
+  if (input.message !== undefined && typeof input.message !== 'string') {
+    return alarmError('invalid_message')
+  }
+  const normalizedDays: number[] = []
+  if (input.days !== undefined) {
+    if (!Array.isArray(input.days)) {
+      return alarmError('invalid_days')
+    }
+    const seen = new Set<number>()
+    for (const day of input.days) {
+      if (typeof day !== 'number' || !Number.isInteger(day) || day < 1 || day > 7) {
+        return alarmError('invalid_days')
+      }
+      if (!seen.has(day)) {
+        seen.add(day)
+        normalizedDays.push(day)
+      }
+    }
+    normalizedDays.sort((a: number, b: number): number => a - b)
+  }
+  const message = (input.message?.trim() ?? '').slice(0, 120) || '岱宗盒子提醒'
+  try {
+    const enabled = await notificationManager.isNotificationEnabled()
+    if (!enabled) return alarmError('notifications_disabled')
+  } catch (_) {
+    // Let publishReminder report permission or service failures directly.
+  }
+  const request: reminderAgentManager.ReminderRequestAlarm = {
+    reminderType: reminderAgentManager.ReminderType.REMINDER_TYPE_ALARM,
+    hour: input.hour,
+    minute: input.minute,
+    title: '闹钟',
+    content: message,
+    notificationId: agentAlarmNotificationId(input.hour, input.minute, normalizedDays, message),
+    slotType: notificationManager.SlotType.SERVICE_INFORMATION
+  }
+  if (normalizedDays.length > 0) request.daysOfWeek = normalizedDays
+  const info = context.abilityInfo
+  if (info?.bundleName && info?.name) {
+    request.wantAgent = {
+      pkgName: info.bundleName,
+      abilityName: info.name
+    }
+  }
+  try {
+    const reminderId = await reminderAgentManager.publishReminder(request)
+    const reply: AgentAlarmReply = { ok: true, id: reminderId }
+    return JSON.stringify(reply)
+  } catch (error) {
+    const code = (error as BusinessError)?.code
+    const reason = code === 201 ? 'permission_denied'
+      : code === 401 ? 'invalid_request'
+        : code === 1700001 ? 'notification_not_enabled'
+          : code === 1700002 ? 'reminder_quota_exceeded'
+            : 'publish_failed'
+    return alarmError(reason)
+  }
+}
+

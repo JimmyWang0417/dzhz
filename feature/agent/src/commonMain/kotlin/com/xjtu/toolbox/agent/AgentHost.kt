@@ -10,6 +10,10 @@ import kotlinx.datetime.LocalDateTime
 /** 屁岱（Agent 域）的宿主槽位 —— 「这一端有什么」，而不是「这一端是不是 Android」。 */
 interface AgentHost {
     val supportsOfflineSpeech: Boolean get() = false
+    /** 是否支持端侧离线 OCR；默认 false，保持未接入端行为不变。 */
+    val supportsOfflineOcr: Boolean get() = false
+    /** 是否在可见对话路径下注入角色提示词（见 [personaPrompt]）；默认 false 保持隐私边界不变。 */
+    val supportsPersona: Boolean get() = false
     fun voiceAvailable(config: AgentConfig): Boolean = config.voiceInputEnabled &&
         ((supportsOfflineSpeech && config.offlineVoice) || config.voiceKey.isNotBlank())
 
@@ -161,6 +165,9 @@ interface AgentHost {
 
     /** 生成开始 / 结束（`:app` 借此挂前台服务，切出 App 后进程不被冻结、流式不断）。 */
     fun generating(active: Boolean) {}
+
+    /** 可见对话通道的额外工具（例如 Ktor 联网搜索、公众号搜索、定时任务），默认空。 */
+    fun visibleExtraTools(config: AgentConfig, ownsTurn: () -> Boolean): List<AgentTools> = emptyList()
 
     companion object {
 

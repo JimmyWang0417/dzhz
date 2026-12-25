@@ -194,4 +194,42 @@ internal class PhoneAgentFiles(accountId: String, private val current: () -> Boo
             if (!delivered) added.forEach(::removeImage)
         }
     }
+
+    @OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+    fun copyImages(paths: List<String>): List<String> = mobileAccounts.withIdentityLock {
+        if (!current()) return@withIdentityLock emptyList()
+        val copied = mutableListOf<String>()
+        try {
+            ensurePrivateDirectory(images)
+            for (path in paths) {
+                if (!current() || !allowedImage(path)) continue
+                val bytes = readPrivateFile(path, jpegLimit) ?: continue
+                if (bytes.size !in 3..jpegLimit || bytes[0] != 0xff.toByte() || bytes[1] != 0xd8.toByte()) continue
+                val target = "$images/agent-${kotlin.uuid.Uuid.random()}.jpg"
+                val fd = open(target, O_WRONLY or O_CREAT or O_EXCL, 0x180)
+                check(fd >= 0) { "无法复制分享图片" }
+                try {
+                    bytes.usePinned { pinned ->
+                        var written = 0
+                        while (written < bytes.size) {
+                            val step = write(fd, pinned.addressOf(written), (bytes.size - written).convert()).toInt()
+                            check(step > 0) { "分享图片写入不完整" }
+                            written += step
+                        }
+                    }
+                    check(fsync(fd) == 0)
+                    copied += target
+                } catch (e: Exception) {
+                    unlink(target)
+                    throw e
+                } finally {
+                    close(fd)
+                }
+            }
+            copied
+        } catch (_: Exception) {
+            copied.forEach { unlink(it) }
+            emptyList()
+        }
+    }
 }

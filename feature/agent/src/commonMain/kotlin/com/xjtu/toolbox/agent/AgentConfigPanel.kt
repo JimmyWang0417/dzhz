@@ -69,6 +69,7 @@ internal fun ConfigPanel(
     var mcpToken by remember { mutableStateOf(config.mcpToken) }
     var apiFormat by remember { mutableStateOf(config.apiFormat) }
     var offlineVoice by remember { mutableStateOf(config.offlineVoice) }
+    var offlineOcr by remember { mutableStateOf(config.offlineOcr) }
     var voiceInputEnabled by remember { mutableStateOf(config.voiceInputEnabled) }
     var mcpTesting by remember { mutableStateOf(false) }
     var mcpStatus by remember { mutableStateOf<String?>(null) }
@@ -97,6 +98,7 @@ internal fun ConfigPanel(
             persona = persona.trim(),
             voiceInputEnabled = voiceInputEnabled,
             offlineVoice = offlineVoice,
+            offlineOcr = offlineOcr,
         )
         host.savePanelConfig(edit, currentOwner)?.let(onSave)
     }
@@ -432,6 +434,8 @@ internal fun ConfigPanel(
         item {
             val supportsVoice = AgentCapability.VOICE_INPUT in host.honored
             val searchOn = searchEngine != AgentConfig.SEARCH_OFF
+            val localOcr = host.supportsOfflineOcr && offlineOcr
+            val cloudOcrOn = if (host.supportsOfflineOcr) !offlineOcr else searchOn
             val localVoice = host.supportsOfflineSpeech && offlineVoice
             val voiceOn = supportsVoice && voiceInputEnabled && !localVoice
             // 聊天不走 DeepSeek 时要单独一把 Key。框一直在：哪怕两样都关了，也得让人能把填过的 Key 清掉
@@ -448,6 +452,15 @@ internal fun ConfigPanel(
                             saveNow()
                         }
                     )
+                    if (host.supportsOfflineOcr) {
+                        com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                            title = "扫描件识别方式",
+                            summary = if (localOcr) "本机离线识别，无需密钥" else "将扫描页或老式 doc/ppt 发送给 DeepSeek，需要 API Key",
+                            items = listOf("本机离线识别", "DeepSeek 云端识别"),
+                            selectedIndex = if (localOcr) 0 else 1,
+                            onSelectedIndexChange = { offlineOcr = it == 0; saveNow() },
+                        )
+                    }
                     if (supportsVoice) {
                         top.yukonga.miuix.kmp.preference.SwitchPreference(
                             title = "语音输入",
@@ -485,13 +498,30 @@ internal fun ConfigPanel(
                                 keyboardActions = KeyboardActions(onDone = { saveNow() })
                             )
                         }
-                        val uses = listOfNotNull(
-                            "联网搜索（每千次 5 元）与扫描件识别（每千页 1.5 元）".takeIf { searchOn },
-                            "语音识别".takeIf { voiceOn },
-                        ).joinToString("、")
+                        val uses = if (host.supportsOfflineOcr) {
+                            listOfNotNull(
+                                "联网搜索（每千次 5 元）".takeIf { searchOn },
+                                "扫描件识别（每千页 1.5 元）".takeIf { cloudOcrOn },
+                                "语音识别".takeIf { voiceOn },
+                            ).joinToString("、")
+                        } else {
+                            listOfNotNull(
+                                "联网搜索（每千次 5 元）与扫描件识别（每千页 1.5 元）".takeIf { searchOn },
+                                "语音识别".takeIf { voiceOn },
+                            ).joinToString("、")
+                        }
                         Text(
                             buildString {
-                                if (!searchOn) append("不联网搜索、不读网页，也不识别扫描件。")
+                                if (!host.supportsOfflineOcr) {
+                                    if (!searchOn) append("不联网搜索、不读网页，也不识别扫描件。")
+                                } else {
+                                    if (!searchOn) {
+                                        append("不联网搜索、不读网页；")
+                                        if (localOcr) append("扫描件在本机离线识别。")
+                                    } else if (localOcr) {
+                                        append("扫描件在本机离线识别。")
+                                    }
+                                }
                                 when {
                                     uses.isEmpty() -> append(
                                         if (ownKey && searchApiKey.isNotBlank()) "现在用不到 DeepSeek Key，填着的可以清空。"

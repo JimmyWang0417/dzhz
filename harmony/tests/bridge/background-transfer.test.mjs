@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
 
 const source = readFileSync(new URL('../../host/entry/src/main/ets/pages/BackgroundTransfer.ets', import.meta.url), 'utf8')
-const code = stripTypeScriptTypes(source.replace(/^import .*$/gm, '').replace('export class', 'class') +
+const code = stripTypeScriptTypes(source.replace(/^import .*$/gm, '').replace(/^export /gm, '') +
   '\nBackgroundTransfer')
 const context = { abilityInfo: { bundleName: 'fixture', moduleName: 'entry', name: 'EntryAbility' } }
 

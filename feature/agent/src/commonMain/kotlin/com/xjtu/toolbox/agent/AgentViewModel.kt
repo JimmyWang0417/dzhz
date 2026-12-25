@@ -778,11 +778,14 @@ class AgentViewModel internal constructor(
                     }
                     val reviewed: AgentTools = if (sources == null) AgentTools.None
                         else ReviewedAcademicTools(sources, turnOwner, pageOpener, ::reviewAndApprove)
-                    val mcp = visibleMcpToolsFor(config)
-                    val activeTools: AgentTools = if (mcp == null) {
+                    val extras = buildList {
+                        addAll(host.visibleExtraTools(config, turnOwner))
+                        visibleMcpToolsFor(config)?.let(::add)
+                    }
+                    val activeTools: AgentTools = if (extras.isEmpty()) {
                         reviewed
                     } else {
-                        val combined = CompositeAgentTools(reviewed, listOf(mcp))
+                        val combined = CompositeAgentTools(reviewed, extras)
                         object : AgentTools by combined, ToolResultReview {
                             override suspend fun execute(name: String, argsJson: String): String {
                                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -824,7 +827,15 @@ class AgentViewModel internal constructor(
                     visibleTurnOwns = turnOwner
                     runner = AgentRunner(activeTools, visible, host::imageDataUri)
                     try {
-                        reply = withSessionGuard(turnOwner) { runAgent(runner, null, transcript) }
+                        reply = withSessionGuard(turnOwner) {
+                            visiblePersonaSystemMessage(
+                                supportsPersona = host.supportsPersona,
+                                ownsTurn = turnOwner,
+                                configPersona = config.persona,
+                                hostPersona = host::personaPrompt,
+                            )?.let { transcript.add(0, it) }
+                            runAgent(runner, null, transcript)
+                        }
                     } finally {
                         if (visibleTurnOwns === turnOwner) visibleTurnOwns = null
                         transcript.clear()
@@ -1094,4 +1105,20 @@ class AgentViewModel internal constructor(
         }
     }
 
+}
+
+/** Build a turn-scoped persona system message only when opted in, owned, and non-blank. */
+internal fun visiblePersonaSystemMessage(
+    supportsPersona: Boolean,
+    ownsTurn: () -> Boolean,
+    configPersona: String,
+    hostPersona: () -> String,
+): JsonObject? {
+    if (!supportsPersona || !ownsTurn()) return null
+    val text = configPersona.ifBlank { hostPersona() }.trim()
+    if (text.isEmpty() || !ownsTurn()) return null
+    return buildJsonObject {
+        put("role", "system")
+        put("content", "说话风格（用户在设置里给你选的角色口吻，照着说）：\n$text\n口头禅一条回答里最多一两处。")
+    }
 }

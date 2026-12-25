@@ -111,14 +111,38 @@ class SecureAgentConfigTest {
     }
 
     @Test fun nonDefaultSettingsSurviveWithoutCredentialsUntilReset() {
-        val defaults = AgentConfig(searchEngine = AgentConfig.SEARCH_OFF)
+        val defaults = AgentConfig()
         store().save("owner", a)
         for (profile in listOf(defaults.copy(provider = AgentConfig.PROVIDER_CUSTOM),
-            defaults.copy(assistantName = "测试助手"), defaults.copy(thinkingEnabled = false))) {
+            defaults.copy(assistantName = "测试助手"), defaults.copy(thinkingEnabled = false),
+            defaults.copy(searchEngine = AgentConfig.SEARCH_OFF))) {
             store().save("owner", profile)
             assertEquals(profile, store().load("owner"))
         }
         store().save("owner", defaults.copy(offlineVoice = true))
         assertFalse(store().contains("owner"))
+        store().save("owner", a)
+        store().save("owner", defaults.copy(offlineOcr = true))
+        assertFalse(store().contains("owner"))
+        store().save("owner", a)
+        store().save("owner", defaults.copy(offlineVoice = true, offlineOcr = true))
+        assertFalse(store().contains("owner"))
+    }
+
+    @Test fun searchEngineAndSearchApiKeyRoundTripInAccountVault() {
+        val config = AgentConfig(
+            provider = AgentConfig.PROVIDER_OPENAI,
+            apiKey = "openai-key",
+            searchEngine = AgentConfig.SEARCH_DEEPSEEK,
+            searchApiKey = "fixture-search-key",
+        )
+        store().save("owner-a", config)
+        assertEquals(config, store().load("owner-a"))
+        assertTrue(vault.rows.values.single().contains("fixture-search-key"))
+        assertNull(store().load("owner-b"))
+
+        val disabled = config.copy(searchEngine = AgentConfig.SEARCH_OFF, searchApiKey = "")
+        store().save("owner-a", disabled)
+        assertEquals(disabled, store().load("owner-a"))
     }
 }

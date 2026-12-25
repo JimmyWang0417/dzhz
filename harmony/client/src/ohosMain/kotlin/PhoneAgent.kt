@@ -37,9 +37,13 @@ internal fun agentMemoryStore(accountId: String) = keyValueStore(
 internal class PhoneAgent(private val epoch: Long, override val accountId: String) : AgentHost {
     override val io: CoroutineDispatcher = Dispatchers.IO
     override val supportsOfflineSpeech = true
+    override val supportsOfflineOcr = true
+    override val supportsPersona = true
     override var greetingName: String by mutableStateOf("")
     override val images: AgentImageLoader = PhoneAgentImages
     private val speechSettings = speechPreferences(accountId)
+    private val ocrSettings = ocrPreferences(accountId)
+    internal var onPidaiTasksChanged: (() -> Unit)? = null
     private val files = PhoneAgentFiles(accountId, ::isCurrentAccount)
     private val conversations = AgentFileSessions(files, newId = { Uuid.random().toString() },
         storedForm = { it.copy(llmHistory = "[]") })
@@ -67,7 +71,7 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
         return (saved ?: AgentConfig()).copy(
             voiceInputEnabled = speechSettings.getBoolean("enabled", saved?.voiceInputEnabled ?: true),
             offlineVoice = speechSettings.getBoolean("offline", true),
-            searchEngine = AgentConfig.SEARCH_OFF,
+            offlineOcr = ocrSettings.getBoolean("offline", true),
         )
     }
 
@@ -91,7 +95,30 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
         add(AgentCapability.IMAGE_INPUT)
         add(AgentCapability.VOICE_INPUT)
         add(AgentCapability.OPEN_PAGE)
+        add(AgentCapability.ALARM)
         academicQueries?.let { addAll(it.honoredCapabilities) }
+    }
+
+    override fun personaPrompt(): String = if (isCurrentAccount()) PidaiAppearanceHost.persona() else ""
+
+    override fun generating(active: Boolean) {
+        agentKeepAlive(active && isCurrentAccount())
+    }
+
+    override fun visibleExtraTools(config: AgentConfig, ownsTurn: () -> Boolean): List<AgentTools> = buildList {
+        if (!isCurrentAccount() || !ownsTurn()) return@buildList
+        val toolCurrent = { isCurrentAccount() && ownsTurn() }
+        val wechat = KtorWechatSearch(current = toolCurrent)
+        add(wechat)
+        config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key ->
+            add(KtorDeepSeekWebTools(apiKey = key, localFetch = wechat::readArticle, current = toolCurrent))
+        }
+        add(HarmonyAlarmAgentTools(toolCurrent))
+        if (accountId.isNotBlank() && accountId != DEMO_ACCOUNT_ID) {
+            add(ScopedPidaiTaskAgentTools(accountId, isCurrent = toolCurrent, onChanged = {
+                onPidaiTasksChanged?.invoke()
+            }))
+        }
     }
 
     override fun interactiveTools(config: AgentConfig): AgentTools = CardActionTools(
@@ -135,7 +162,20 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
     fun receiveSharedText(text: String): Boolean =
         AgentShareInbox.receive({ shareStore }, text, current = ::isCurrentAccount) && isCurrentAccount()
 
-    override val acceptsSharedImages = false
+    suspend fun receiveShared(text: String, images: List<ByteArray>): Boolean {
+        if (images.isEmpty()) return receiveSharedText(text)
+        if (!isCurrentAccount()) return false
+        val saved = mutableListOf<String>()
+        files.savePhotos(images) { saved.addAll(it) }
+        val accepted = isCurrentAccount() &&
+            AgentShareInbox.receive({ shareStore }, text, saved, current = ::isCurrentAccount)
+        if (!accepted) saved.forEach(files::removeImage)
+        return accepted && isCurrentAccount()
+    }
+
+    override val acceptsSharedImages = true
+    override fun copySharedImages(paths: List<String>): List<String> =
+        if (isCurrentAccount()) files.copyImages(paths) else emptyList()
     override fun sharedMaterials(): AgentShareStore = shareStore
     private val storageHint get() = when {
         vault == null -> "访客的模型配置和偏好仅在本次运行有效。"
@@ -145,8 +185,9 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
     }
     override val configHint get() = "请配置模型和 API Key，自定义地址需使用 HTTPS。$storageHint"
     override val gapNote get() = "对话和照片保存在本机。发送可见对话和所选图片；自动标题仅发送首条问题摘要，回复内联图片仅加载公网 HTTPS。${storageHint}" +
-        "语音默认在本机离线识别。仅当你选择 DeepSeek 时，松手后才会上传该段录音。识别文字留在草稿里。" +
-        "暂不支持系统闹钟、插件工具、后台生成保活、联网搜索、公众号搜索、定时任务、文档正文读取、图书馆切校区、分享图片、页面截图和角色提示词。" +
+        "语音默认在本机离线识别，仅当你选择 DeepSeek 时才会上传该段录音，识别文字留在草稿里。" +
+        "扫描件默认在本机离线识别，无需密钥；仅当你切换到 DeepSeek 云端识别时才会上传扫描页或老式 doc/ppt。" +
+        "暂不支持插件工具。" +
         (academicQueries?.disclosure ?: "未连接校园查询。")
     override fun captureSession(): () -> Boolean = ::isCurrentAccount
     override fun sessions(): AgentSessionPersistence = if (isCurrentAccount()) conversations else AgentSessionPersistence.None
@@ -164,7 +205,6 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
     override fun saveConfig(config: AgentConfig) {
         if (!isCurrentAccount()) return
         val next = config.copy(
-            searchEngine = AgentConfig.SEARCH_OFF,
             keyConfigured = false, searchKeyConfigured = false,
         )
         mobileAccounts.withIdentityLock {
@@ -179,6 +219,13 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
             } catch (_: Exception) {
                 false
             }
+            val ocrSaved = try {
+                if (saveFailed || this.config.offlineOcr != next.offlineOcr)
+                    ocrSettings.putBoolean("offline", next.offlineOcr)
+                true
+            } catch (_: Exception) {
+                false
+            }
             val profileSaved = try {
                 check(!vaultReadFailed)
                 vault?.save(accountId, next)
@@ -186,7 +233,7 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
             } catch (_: Exception) {
                 false
             }
-            saveFailed = !speechSaved || !profileSaved
+            saveFailed = !speechSaved || !ocrSaved || !profileSaved
             if (saveFailed) showBriefMessage(storageHint)
             this.config = next
         }
@@ -218,6 +265,39 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
     override suspend fun testMcp(config: AgentConfig): String =
         if (mcpConfigIsCurrent()) McpAgentTools(config, confirm = { _, _, _ -> false }, active = { mcpConfigIsCurrent() }).testConnection()
         else "当前账号的安全库不可用，MCP 已停止"
+}
+
+private class HarmonyAlarmAgentTools(private val current: () -> Boolean) : AgentTools {
+    override val toolDefinitions: String = buildJsonObject {
+        put("type", "function")
+    }.let {
+        """[{"type":"function","function":{"name":"set_alarm","description":"添加系统提醒闹钟（时间按北京时间 24 小时制）。","parameters":{"type":"object","properties":{"hour":{"type":"integer","description":"小时，0-23"},"minute":{"type":"integer","description":"分钟，0-59"},"message":{"type":"string","description":"闹钟备注"},"days":{"type":"string","description":"重复星期，MON,TUE,WED,THU,FRI,SAT,SUN 逗号分隔；缺省仅一次"}},"required":["hour","minute"]}}}]"""
+    }
+
+    override fun rateLimitKeyOf(toolName: String): String? = null
+
+    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
+        if (toolName != "set_alarm" || !current()) return null
+        val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }.getOrNull() ?: return null
+        val h = args.argInt("hour")
+        val m = args.argInt("minute")
+        val msg = args.argStr("message")?.trim().orEmpty().ifBlank { "闹钟提醒" }
+        val days = args.argStr("days")?.trim().orEmpty().ifBlank { "一次" }
+        return ToolApproval("允许小岱设置系统闹钟？", "${h ?: "?"}:${m?.toString()?.padStart(2, '0') ?: "??"}（$days）：$msg", ToolApproval.Kind.PERSISTENT)
+    }
+
+    override suspend fun execute(name: String, argsJson: String): String {
+        if (!current()) throw StaleSessionOperation()
+        if (name != "set_alarm") return ToolReply.notFound("tool", name)
+        val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }
+            .getOrElse { return ToolReply.badFormat("args", "json_object") }
+        return agentSetAlarm(
+            hour = args.argInt("hour"),
+            minute = args.argInt("minute"),
+            message = args.argStr("message"),
+            days = args.argStr("days"),
+        )
+    }
 }
 
 private val chatClient by lazy {

@@ -66,7 +66,12 @@ object Host {
 
     // Before initial restoration the destination identity is unknown. Subsequent intents
     // belong only to the account generation at receipt, including while the vault is locked.
-    class Intent(val shared: Boolean, val text: String, val generation: Long)
+    class Intent(
+        val shared: Boolean,
+        val text: String,
+        val generation: Long,
+        val images: List<ByteArray> = emptyList(),
+    )
     internal val launches = LaunchSession { AccountContext.switchEpoch }
     private val intents = kotlinx.coroutines.channels.Channel<Intent>(
         capacity = com.xjtu.toolbox.agent.AgentShareStore.MAX_ITEMS,
@@ -74,11 +79,15 @@ object Host {
     )
 
     fun acceptLaunch(generation: Long, shared: Boolean, value: String) {
-        val text = launches.decode(generation) {
-            if (shared) com.xjtu.toolbox.nav.SharedMaterialText.fromRecordsJson(value)
-            else value.takeIf { it.length <= 8192 }
-        } ?: return
-        intents.trySend(Intent(shared, text, generation))
+        if (shared) {
+            val raw = launches.decode(generation) { value } ?: return
+            val payload = decodeSharedPayload(raw) ?: return
+            if (generation != launches.generation()) return
+            intents.trySend(Intent(true, payload.text, generation, payload.images))
+        } else {
+            val text = launches.decode(generation) { value.takeIf { it.length <= 8192 } } ?: return
+            intents.trySend(Intent(false, text, generation))
+        }
     }
 
     suspend fun nextIntent() = intents.receive()

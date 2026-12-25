@@ -453,8 +453,17 @@ private fun bindPhoneAccount(
             lmsSource(interactive = true, files, replayDownloads)
         }
         val installedOnState = produceState<kotlinx.datetime.LocalDate?>(null) { value = loadInstallDate() }
+        LaunchedEffect(agent, homeAccount?.accountId) {
+            val id = homeAccount?.accountId ?: return@LaunchedEffect
+            syncPidaiDeferredSchedule(id, agent::isCurrentAccount)
+        }
         DisposableEffect(agent, schedule, library, homeAccount?.accountId, profileData, accountType, campusCard, lms, foreground, studyHost, foregroundLms) {
             if (homeAccount != null && agent.isCurrentAccount()) {
+                val docReader = HarmonyAgentDocReader(config = agent::loadConfig, current = agent::isCurrentAccount)
+                val docCache = com.xjtu.toolbox.agent.AgentDocumentCache()
+                agent.onPidaiTasksChanged = {
+                    scope.launch { syncPidaiDeferredSchedule(homeAccount.accountId, agent::isCurrentAccount) }
+                }
                 val agentLocate: suspend () -> Pair<Double, Double>? = {
                     if (!agent.isCurrentAccount()) null
                     else foregroundFix(500)?.takeIf { agent.isCurrentAccount() }
@@ -466,6 +475,17 @@ private fun bindPhoneAccount(
                 val lmsQueries = com.xjtu.toolbox.agent.LmsAgentQueries(
                     lms, schedule.screenCache,
                     storedDues = { com.xjtu.toolbox.lms.LmsDeadlineCache.load(homeAccount.accountId) },
+                    readAttachment = { name, bytes, args ->
+                        val doc = docReader.read(
+                            name = name,
+                            bytes = bytes,
+                            pages = args.argStr("pages"),
+                            mode = args.argStr("mode") ?: "auto",
+                            textOffset = args.argInt("text_offset") ?: 0,
+                            query = args.argStr("query"),
+                        )
+                        doc.text to doc.images
+                    },
                 )
                 val lmsSaveQueries = com.xjtu.toolbox.agent.LmsAgentQueries(
                     foregroundLms, schedule.screenCache,
@@ -536,7 +556,17 @@ private fun bindPhoneAccount(
                             onAdded = schedule::onScheduleSynced,
                         )
                     },
-                    readCurrentPage = { args -> readAgentCurrentPage(args, imageDataUri = agent::imageDataUri) },
+                    readCurrentPage = { args ->
+                        readAgentCurrentPage(
+                            args,
+                            imageDataUri = agent::imageDataUri,
+                            captureScreenshot = {
+                                val entry = com.xjtu.toolbox.ui.components.PidaiPageContext.current()
+                                val allowed = (entry?.screenshotAllowed() ?: true) && navigator.current !is AppRoute.Accounts
+                                if (!allowed || !agent.isCurrentAccount()) null else agentPageSnapshot(privacyBlocked = false)
+                            },
+                        )
+                    },
                     saveFile = { args ->
                         if (!agent.isCurrentAccount()) throw StaleSessionOperation()
                         when (args.argStr("source")) {
@@ -587,7 +617,13 @@ private fun bindPhoneAccount(
                     attendance = { limit -> readAgentAttendance(accounts, epoch, homeAccount.accountId, schedule.screenCache, limit) },
                     fitness = { year -> readAgentFitnessScore(accounts, epoch, homeAccount.accountId, year) },
                     coupons = { status -> readAgentCoupons(accounts, epoch, homeAccount.accountId, schedule.screenCache, status) },
-                    library = library::agentAvailability,
+                    switchLibraryCampus = true,
+                    library = { args ->
+                        library.agentAvailabilityWithCampusSwitch(
+                            args,
+                            preferredCampus = agent.memory().all().firstOrNull { (k, _) -> "校区" in k }?.second?.takeIf { it.isNotBlank() },
+                        )
+                    },
                     card = { days, detail -> com.xjtu.toolbox.agent.CardAgentQuery.query(
                         campusCard.homeSource(), schedule.screenCache, days, detail, agent::isCurrentAccount,
                     ) },
@@ -596,6 +632,28 @@ private fun bindPhoneAccount(
                         writeAgentActivity(accounts, epoch, homeAccount.accountId, action, id, isCurrent = agent::isCurrentAccount)
                     },
                     materials = ::readAgentZyxf,
+                    readZyxfFile = { args ->
+                        val fileId = args.argInt("file_id")?.takeIf { it > 0 }
+                            ?: return@AcademicQueries com.xjtu.toolbox.agent.ScheduleAgentResult(ToolReply.missing("file_id"))
+                        val loaded = docCache.getOrLoad("zyxf:$fileId") {
+                            readAgentZyxfBytes(fileId)?.let { (name, bytes) ->
+                                com.xjtu.toolbox.agent.AgentDocumentCache.Document(name, bytes)
+                            }
+                        } ?: return@AcademicQueries com.xjtu.toolbox.agent.ScheduleAgentResult(ToolReply.failed("read_zyxf_file", "download_or_too_large"))
+                        val doc = docReader.read(
+                            name = loaded.name,
+                            bytes = loaded.bytes,
+                            pages = args.argStr("pages"),
+                            mode = args.argStr("mode") ?: "auto",
+                            textOffset = args.argInt("text_offset") ?: 0,
+                            query = args.argStr("query"),
+                        )
+                        if (doc.images.isNotEmpty()) {
+                            kotlinx.coroutines.currentCoroutineContext()[com.xjtu.toolbox.agent.AgentCallSink]?.images?.addAll(doc.images)
+                        }
+                        com.xjtu.toolbox.agent.ScheduleAgentResult(doc.text)
+                    },
+                    canReadFiles = true,
                     faculty = ::readAgentFaculty,
                     lms = lmsQueries::query,
                     welcome = { now ->
@@ -749,7 +807,13 @@ private fun bindPhoneAccount(
         val handleIntent: (Host.Intent) -> Unit = { intent ->
             if (agent.isCurrentAccount() && intent.generation == Host.launches.generation()) {
                 if (intent.shared) {
-                    if (agent.receiveSharedText(intent.text)) open(AppRoute.Agent)
+                    if (intent.images.isEmpty()) {
+                        if (agent.receiveSharedText(intent.text)) open(AppRoute.Agent)
+                    } else {
+                        scope.launch {
+                            if (agent.receiveShared(intent.text, intent.images)) open(AppRoute.Agent)
+                        }
+                    }
                 } else if (com.xjtu.toolbox.notification.LmsNoticeHandoff.tokenFromUri(intent.text) != null) {
                     val token = checkNotNull(com.xjtu.toolbox.notification.LmsNoticeHandoff.tokenFromUri(intent.text))
                     val owner = active?.accountId

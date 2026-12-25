@@ -1,4 +1,7 @@
 import { Want } from '@kit.AbilityKit'
+import { util } from '@kit.ArkTS'
+import { fileIo as fs } from '@kit.CoreFileKit'
+import { image } from '@kit.ImageKit'
 import { systemShare } from '@kit.ShareKit'
 
 import native from 'libentry.so'
@@ -6,6 +9,12 @@ import native from 'libentry.so'
 interface Launch {
   shared: boolean
   text: string
+}
+
+interface SharedPayloadV2 {
+  v: number
+  texts: string[]
+  images: string[]
 }
 
 // Assign ownership before awaiting ShareKit. No account identifiers or material are persisted here.
@@ -17,8 +26,109 @@ class Delivery {
 
 const SHARE_READ_TIMEOUT_MS = 15000
 const MAX_PENDING = 32
+const SHARE_MAX_IMAGES = 4
+const SHARE_IMAGE_MAX_EDGE = 1300
+const SHARE_IMAGE_JPEG_QUALITY = 88
+const SHARE_IMAGE_MAX_BYTES = 2 * 1024 * 1024
+const SHARE_TOTAL_IMAGE_BYTES = 6 * 1024 * 1024
+const SHARE_IMAGE_UTDS = new Set<string>([
+  'general.image',
+  'general.jpeg',
+  'general.png',
+  'general.gif',
+  'general.webp',
+  'general.bmp',
+  'com.microsoft.bmp',
+  'general.heif',
+  'general.heic',
+  'general.tiff',
+  'general.raw-image'
+])
 let pending: Delivery[] = []
 let listener: (() => void) | undefined
+
+function isSharedImageUtd(utd: string): boolean {
+  return typeof utd === 'string' && (SHARE_IMAGE_UTDS.has(utd) || utd.startsWith('general.image'))
+}
+
+async function orientSharedImage(pixel: image.PixelMap, orientation: string): Promise<void> {
+  switch (orientation) {
+    case 'Top-right':
+      await pixel.flip(true, false)
+      break
+    case 'Bottom-right':
+      await pixel.rotate(180)
+      break
+    case 'Bottom-left':
+      await pixel.flip(false, true)
+      break
+    case 'Left-top':
+      await pixel.flip(true, false)
+      await pixel.rotate(270)
+      break
+    case 'Right-top':
+      await pixel.rotate(90)
+      break
+    case 'Right-bottom':
+      await pixel.flip(true, false)
+      await pixel.rotate(90)
+      break
+    case 'Left-bottom':
+      await pixel.rotate(270)
+      break
+  }
+}
+
+async function readSharedImage(uri: string, active: () => boolean): Promise<Uint8Array> {
+  if (!active() || !uri || uri.includes('\0')) return new Uint8Array(0)
+  const file = await fs.open(uri, fs.OpenMode.READ_ONLY)
+  try {
+    if (!active()) return new Uint8Array(0)
+    const source = image.createImageSource(file.fd)
+    if (!source) return new Uint8Array(0)
+    try {
+      const size = (await source.getImageInfo()).size
+      if (!active() || !Number.isFinite(size.width) || !Number.isFinite(size.height) ||
+        size.width <= 0 || size.height <= 0) return new Uint8Array(0)
+      const scale = Math.min(1, SHARE_IMAGE_MAX_EDGE / Math.max(size.width, size.height))
+      const orientation = await source.getImageProperty(image.PropertyKey.ORIENTATION, { defaultValue: 'Top-left' })
+        .catch((): string => 'Top-left')
+      if (!active()) return new Uint8Array(0)
+      const pixel = await source.createPixelMap({
+        editable: true,
+        desiredSize: {
+          width: Math.max(1, Math.trunc(size.width * scale)),
+          height: Math.max(1, Math.trunc(size.height * scale))
+        }
+      })
+      try {
+        if (!active()) return new Uint8Array(0)
+        await orientSharedImage(pixel, orientation)
+        if (!active()) return new Uint8Array(0)
+        const packer = image.createImagePacker()
+        try {
+          const bytes = await packer.packToData(pixel, {
+            format: 'image/jpeg',
+            quality: SHARE_IMAGE_JPEG_QUALITY,
+            needsPackProperties: false
+          })
+          if (!active() || bytes.byteLength === 0 || bytes.byteLength > SHARE_IMAGE_MAX_BYTES) {
+            return new Uint8Array(0)
+          }
+          return new Uint8Array(bytes)
+        } finally {
+          try { await packer.release() } catch (_) {}
+        }
+      } finally {
+        try { await pixel.release() } catch (_) {}
+      }
+    } finally {
+      try { await source.release() } catch (_) {}
+    }
+  } finally {
+    try { await fs.close(file) } catch (_) {}
+  }
+}
 
 export function observeLaunch(callback: () => void): () => void {
   listener = callback
@@ -79,27 +189,62 @@ export async function acceptLaunch(want: Want): Promise<void> {
     try {
       // ShareKit has no abort handle. Release this delivery on timeout or eviction, and
       // never parse a late result. No polling while waiting for the provider.
-      const cancelled = new Promise<systemShare.SharedData | undefined>((resolve) => {
-        item.cancelRead = () => resolve(undefined)
+      let expired = false
+      const isActive = (): boolean =>
+        !expired && pending.includes(item) && item.generation === native.launchGeneration()
+      const cancelled = new Promise<undefined>((resolve) => {
+        item.cancelRead = () => {
+          expired = true
+          resolve(undefined)
+        }
         timer = setTimeout(item.cancelRead, SHARE_READ_TIMEOUT_MS)
       })
       const data = await Promise.race([systemShare.getSharedData(want), cancelled])
-      if (!data || !pending.includes(item) || item.generation !== native.launchGeneration()) return
+      if (!data || !isActive()) return
       // Bound the bridge payload independently of Kotlin's final text limit. Keep line breaks
       // inside a record distinct from the boundary between two records.
       const records: string[] = []
       const seen = new Set<string>()
+      const images: string[] = []
+      const seenUris = new Set<string>()
       let remaining = 32768
+      let imageBytes = 0
+      let imageAttempts = 0
+      let base64: util.Base64Helper | undefined
       for (const record of data.getRecords()) {
-        if (record.utd !== 'general.plain-text' && record.utd !== 'general.hyperlink') continue
-        const content = (record.content ?? '').trim()
-        if (content.includes('\0')) return
-        if (!content || remaining <= 0 || seen.has(content)) continue
-        seen.add(content)
-        records.push(content.slice(0, remaining))
-        remaining -= content.length + 2
+        if (!isActive()) return
+        if (record.utd === 'general.plain-text' || record.utd === 'general.hyperlink') {
+          const content = (record.content ?? '').trim()
+          if (content.includes('\0')) return
+          if (!content || remaining <= 0 || seen.has(content)) continue
+          seen.add(content)
+          records.push(content.slice(0, remaining))
+          remaining -= content.length + 2
+        } else if (isSharedImageUtd(record.utd) && images.length < SHARE_MAX_IMAGES &&
+          imageAttempts < SHARE_MAX_IMAGES * 2) {
+          const recordUri = (record.uri ?? '').trim()
+          if (recordUri.includes('\0')) return
+          if (!recordUri || seenUris.has(recordUri)) continue
+          seenUris.add(recordUri)
+          imageAttempts++
+          try {
+            const bytes = await Promise.race([readSharedImage(recordUri, isActive), cancelled])
+            if (!isActive()) return
+            if (!bytes || bytes.byteLength === 0 || bytes.byteLength > SHARE_IMAGE_MAX_BYTES) continue
+            if (imageBytes + bytes.byteLength > SHARE_TOTAL_IMAGE_BYTES) continue
+            if (!base64) base64 = new util.Base64Helper()
+            images.push(base64.encodeToStringSync(bytes))
+            imageBytes += bytes.byteLength
+          } catch (_) {
+            if (!isActive()) return
+          }
+        }
       }
-      if (records.length > 0 && item.generation === native.launchGeneration()) {
+      if (!isActive()) return
+      if (images.length > 0) {
+        const payload: SharedPayloadV2 = { v: 2, texts: records, images }
+        item.intent = { shared: true, text: JSON.stringify(payload) }
+      } else if (records.length > 0) {
         item.intent = { shared: true, text: JSON.stringify(records) }
       }
     } catch (_) {

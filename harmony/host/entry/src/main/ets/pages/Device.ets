@@ -187,6 +187,16 @@ async function updateWindow(context: common.UIAbilityContext, op: string, value:
   }
 }
 
+export function isPrivacyWindowActive(context: common.UIAbilityContext): boolean {
+  try {
+    const win = context.windowStage.getMainWindowSync()
+    const props = win.getWindowProperties()
+    return props.isPrivacyMode === true || flags.get(props.id)?.privacy.active === true
+  } catch (_) {
+    return true
+  }
+}
+
 export async function deviceOperation(context: common.UIAbilityContext, op: string, value: string): Promise<string> {
   if (op === 'deviceHaptic') {
     await haptic(value)

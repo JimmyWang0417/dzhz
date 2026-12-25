@@ -47,8 +47,8 @@ internal class SecureAgentConfig(
     fun save(accountId: String, config: AgentConfig) = synchronizedBlock(lock) {
         require(config.provider in AgentConfig.PROVIDERS)
         val key = storageKey(accountId)
-        // Speech preferences have their own account store. Preserve all other non-default fields.
-        if (config.copy(voiceInputEnabled = true, offlineVoice = false) == AgentConfig(searchEngine = AgentConfig.SEARCH_OFF)) {
+        // Speech and OCR preferences have their own account stores. Preserve all other non-default fields.
+        if (config.copy(voiceInputEnabled = true, offlineVoice = false, offlineOcr = false) == AgentConfig()) {
             open().remove(key)
             return@synchronizedBlock
         }

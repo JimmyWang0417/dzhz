@@ -1,11 +1,12 @@
 package com.xjtu.toolbox.agent
 
+import kotlin.time.TimeSource
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 class AgentDocumentCache(
     private val maxBytes: Int = 24 * 1024 * 1024,
-    private val now: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val now: () -> Long = { origin.elapsedNow().inWholeMilliseconds },
 ) {
     data class Document(val name: String, val bytes: ByteArray)
     private data class Entry(val document: Document, val expires: Long)
@@ -23,5 +24,9 @@ class AgentDocumentCache(
             entries[key] = Entry(document, now() + 10 * 60_000)
         }
         document
+    }
+
+    private companion object {
+        val origin = TimeSource.Monotonic.markNow()
     }
 }

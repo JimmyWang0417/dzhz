@@ -331,3 +331,58 @@ export class BackgroundTransfer {
     }
   }
 }
+
+// Short-lived suspend delay lease for active in-process generation work.
+export class TransientLease {
+  private requestId: number = -1
+  private generation: number = 0
+
+  get active(): boolean {
+    return this.requestId >= 0
+  }
+
+  acquire(reason: string): void {
+    if (deviceInfo.sdkApiVersion < 9 || this.requestId >= 0) return
+    const label = reason.trim().length > 0 ? reason.trim() : 'agent_generation'
+    const generation = ++this.generation
+    let expired = false
+    try {
+      const info = backgroundTaskManager.requestSuspendDelay(label, () => {
+        expired = true
+        if (this.generation !== generation) return
+        const id = this.requestId
+        this.requestId = -1
+        this.cancel(id)
+      })
+      if (!info || !Number.isSafeInteger(info.requestId) || info.requestId < 0) return
+      if (expired || this.generation !== generation) {
+        this.cancel(info.requestId)
+        return
+      }
+      this.requestId = info.requestId
+    } catch (_) {
+      if (this.generation === generation) this.requestId = -1
+    }
+  }
+
+  release(): void {
+    this.generation++
+    const id = this.requestId
+    this.requestId = -1
+    this.cancel(id)
+  }
+
+  stop(): void {
+    this.release()
+  }
+
+  private cancel(id: number): void {
+    if (id < 0 || deviceInfo.sdkApiVersion < 9) return
+    try {
+      backgroundTaskManager.cancelSuspendDelay(id)
+    } catch (_) {
+      // Ignore already-expired or unavailable transient task handles.
+    }
+  }
+}
+

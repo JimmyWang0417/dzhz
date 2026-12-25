@@ -32,6 +32,7 @@ class LmsAgentQueries(
     private val includeLinks: Boolean = false,
     private val plainText: suspend (String) -> String = source::htmlToPlainText,
     private val errorDetail: (Exception) -> String? = { null },
+    private val readAttachment: (suspend (name: String, bytes: ByteArray, args: JsonObject) -> Pair<String, List<String>>)? = null,
 ) {
     private val link = Regex("""(?:https?:)?//[^\s<>"']+""", RegexOption.IGNORE_CASE)
     private val LMS_PER_TYPE = 15
@@ -51,8 +52,13 @@ class LmsAgentQueries(
         var widget: AgentWidget? = null
         val reply = when (name) {
             "get_lms_activity" -> {
-                require(args.argStr("file").isNullOrBlank())
-                getLmsActivityDetail(ref) { widget = it }
+                val file = args.argStr("file")
+                if (!file.isNullOrBlank()) {
+                    val reader = readAttachment ?: throw IllegalArgumentException("file reading unavailable")
+                    readLmsAttachment(ref, file, args, reader)
+                } else {
+                    getLmsActivityDetail(ref) { widget = it }
+                }
             }
             "get_lms" -> when {
                 args.argStr("scope") == "assignments" -> getLmsAssignments()
@@ -63,6 +69,45 @@ class LmsAgentQueries(
         }
         ensureOwner()
         return ScheduleAgentResult(if (includeLinks) reply else link.replace(reply, "[链接已省略]"), widget)
+    }
+
+    private suspend fun readLmsAttachment(
+        ref: LmsRef,
+        file: String,
+        args: JsonObject,
+        reader: suspend (name: String, bytes: ByteArray, args: JsonObject) -> Pair<String, List<String>>,
+    ): String = try {
+        ensureOwner()
+        val c = when (val hit = findLmsCourse(source, ref)) {
+            is LmsCourseHit.Ok -> hit.course
+            is LmsCourseHit.Error -> return hit.reply
+        }
+        val brief = when (val hit = findLmsActivity(source, c, ref)) {
+            is LmsActivityHit.Ok -> hit.activity
+            is LmsActivityHit.Error -> return hit.reply
+        }
+        ensureOwner()
+        val detail = if (brief.type == LmsActivityType.EXAM) brief else source.activityDetail(brief.id, brief)
+        ensureOwner()
+        val uploads = (detail.uploads + detail.submissionList?.list.orEmpty().flatMap { it.uploads })
+            .distinctBy { Triple(it.id, it.name, it.downloadUrl) }
+        val key = file.trim()
+        val exact = uploads.filter { it.id.toString() == key || it.name.equals(key, ignoreCase = true) }
+        val matches = exact.ifEmpty { uploads.filter { it.name.contains(key, ignoreCase = true) } }
+        if (matches.size > 1) {
+            return "result: ambiguous_file; matches: ${matches.joinToString("; ") { "${it.name} (file=${it.id})" }}"
+        }
+        val upload = matches.singleOrNull()
+            ?: return ToolReply.notFound("file", key, uploads.map { it.name })
+        val bytes = source.uploadBytes(upload)
+            ?: return ToolReply.failed("get_lms_activity", "download_or_too_large")
+        ensureOwner()
+        val (text, images) = reader(upload.name, bytes, args)
+        if (images.isNotEmpty()) currentCoroutineContext()[AgentCallSink]?.images?.addAll(images)
+        text
+    } catch (e: Exception) {
+        propagate(e)
+        ToolReply.failed("get_lms_activity", errorDetail(e))
     }
 
     /** 课程列表拿到手顺便落盘，日程里配思源课时读的就是这份。 */

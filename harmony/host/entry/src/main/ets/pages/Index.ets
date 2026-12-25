@@ -6,12 +6,14 @@ import { WebDownloads } from './WebDownloads'
 import { WebHistory } from './WebHistory'
 import { chooseWebFiles, answerWebFiles } from './WebFiles'
 import { OfflineSpeech } from './OfflineSpeech'
+import { OfflineOcr } from './OfflineOcr'
+import { capturePageSnapshot } from './PageSnapshot'
 import { updateDeferredSchedule } from '../entryability/DeferredSchedule'
 import { registerReportSurface, reportCommand, reportOutput } from './LocalReport'
 import { VideoSurfaces, VideoWindow, registerVideoSurface, unregisterVideoSurface } from './VideoSurface'
-import { BackgroundTransfer } from './BackgroundTransfer'
+import { BackgroundTransfer, TransientLease } from './BackgroundTransfer'
 import { ScheduleNotice } from './ScheduleNotice'
-import { prunePluginReminders, syncLocalReminders, syncPluginReminder } from './PluginNotice'
+import { prunePluginReminders, publishAgentAlarm, syncLocalReminders, syncPluginReminder } from './PluginNotice'
 import { ArkUIViewController, Compose } from '@cpf-kmp-cmp/compose'
 import { abilityAccessCtrl, bundleManager, common, Permissions } from '@kit.AbilityKit'
 import { ColorMetrics, Theme } from '@kit.ArkUI'
@@ -157,6 +159,8 @@ struct Index {
   private videoWindow: VideoWindow = new VideoWindow()
   private fix: ForegroundFix = new ForegroundFix()
   private speech: OfflineSpeech = new OfflineSpeech()
+  private offlineOcr: OfflineOcr = new OfflineOcr()
+  private agentLease: TransientLease = new TransientLease()
   private microphone: MicrophonePermission = new MicrophonePermission()
   private verification: DeviceVerification = new DeviceVerification()
   private scheduleNotice: ScheduleNotice = new ScheduleNotice()
@@ -825,6 +829,7 @@ struct Index {
     this.cameraPreview.cancel()
     this.fix.cancel()
     this.speech.cancel()
+    this.offlineOcr.cancel()
     this.verification.cancel()
     const subscription = this.subscription
     if (!subscription) return
@@ -854,6 +859,7 @@ struct Index {
       if (text.length !== 0) {
         const command = JSON.parse(text) as Command
         if (command.op === 'cancel' || command.op === 'reset' || command.op === 'backgroundTransfer' ||
+          command.op === 'agentKeepAlive' ||
           command.op === 'localReminderSync' || command.op === 'pluginReminderSync' || command.op === 'pluginReminderPrune' ||
           (this.pageVisible && this.deferredCommands.length === 0)) this.handle(command)
         else this.deferredCommands.push(command)
@@ -927,6 +933,8 @@ struct Index {
     }
     this.deferredCommands = []
     this.transfer.clear(this.context())
+    this.agentLease.stop()
+    this.offlineOcr.cancel()
     this.scheduleNotice.reset()
     this.resumeForegroundWaiters(false)
     for (const id of this.exports) native.receive(id, 1, '')
@@ -1164,6 +1172,7 @@ struct Index {
           this.cameraPreview.cancel(id)
           this.fix.cancel(id)
           this.speech.cancel(id)
+          this.offlineOcr.cancel(id)
           this.verification.cancel(id)
           this.exports.delete(id)
           this.foregroundWaiters.get(id)?.(false)
@@ -1173,6 +1182,24 @@ struct Index {
         case 'speechLocal': {
           if (!this.pageVisible || !this.controllerReady) throw new Error('页面已关闭')
           response = await this.speech.recognize(command.id, command.body ?? '')
+          break
+        }
+        case 'agentOfflineOcr': {
+          if (!this.pageVisible || !this.controllerReady) throw new Error('页面已关闭')
+          response = await this.offlineOcr.recognize(command.id, command.body ?? '')
+          break
+        }
+        case 'agentSetAlarm': {
+          response = await publishAgentAlarm(this.context(), command.body ?? '')
+          break
+        }
+        case 'agentKeepAlive': {
+          if (command.value === '1') this.agentLease.acquire('agent_generation')
+          else this.agentLease.release()
+          return
+        }
+        case 'agentSnapshot': {
+          response = await capturePageSnapshot(this.context(), this.pageVisible, false)
           break
         }
         case 'microphonePermission': {
@@ -1424,6 +1451,7 @@ struct Index {
           break
         case 'pickPdf':
         case 'renderPdfPage':
+        case 'agentPdf':
           this.exports.add(command.id)
           try {
             response = await pdfOperation(this.context(), command.op, command.value, command.body ?? '',
@@ -1642,6 +1670,7 @@ struct Index {
     this.corners.stop()
     this.downloads?.abort()
     this.speech.cancel()
+    this.offlineOcr.cancel()
     if (!this.pageVisible) return
     this.locationGeneration++
     this.guardRevision++
@@ -1654,7 +1683,7 @@ struct Index {
     this.video.visibility(false)
     deviceOperation(this.context(), 'deviceWindowHide', '')
     this.syncGame()
-    if (!this.transfer.active) {
+    if (!this.transfer.active && !this.agentLease.active) {
       this.finishQueuedReminders()
       this.stop()
     } else {
@@ -1695,8 +1724,10 @@ struct Index {
     this.finishQueuedReminders()
     this.hostToken = 0
     this.transfer.clear(this.context())
+    this.agentLease.stop()
     this.deferredCommands = []
     this.speech.cancel()
+    this.offlineOcr.cancel()
     unregisterVideoSurface(this.video)
     this.videoWindow.update(this.context(), '', 'restore')
     deviceOperation(this.context(), 'deviceWindowDestroy', '')

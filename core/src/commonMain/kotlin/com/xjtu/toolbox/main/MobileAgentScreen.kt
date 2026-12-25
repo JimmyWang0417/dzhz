@@ -9,7 +9,7 @@ import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 
 @Composable
 fun AgentAppearancePreferences(host: AgentHost) {
-    MobilePidaiAppearancePanel(supportsPersona = host.visibleChatTransport == null)
+    MobilePidaiAppearancePanel(supportsPersona = host.visibleChatTransport == null || host.supportsPersona)
 }
 
 @Composable
