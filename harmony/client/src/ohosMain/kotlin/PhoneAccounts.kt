@@ -37,6 +37,7 @@ internal val mobileAccounts by lazy {
             com.xjtu.toolbox.library.LibraryLog.clearAccount(account)
             com.xjtu.toolbox.util.LmsSubmitLog.clearAccount(account)
             textbookDisk(account).clearPartition()
+            clearOfficialServicesCache(account)
         },
     )
 }

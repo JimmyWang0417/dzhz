@@ -352,3 +352,35 @@ test('cancellation during publication retracts before a replacement with the sam
   await host.binder.publishTextFor(context.abilityInfo, '3103', JSON.stringify(textNotice), () => true, async () => false)
   assert.deepEqual(host.cancels, [3103, 3103])
 })
+
+test('openSceneSettings falls back intelligent_scene_entry -> volume_settings -> settings home', async () => {
+  const host = setup()
+  const tried = []
+  const makeContext = failCount => ({
+    abilityInfo: context.abilityInfo,
+    startAbility: async want => {
+      tried.push(want)
+      if (tried.length <= failCount) throw new Error('unavailable')
+    },
+  })
+  // First attempt succeeds directly
+  assert.equal(await host.binder.openSceneSettings(makeContext(0)), 'ok')
+  assert.deepEqual(tried.map(w => w.uri), ['intelligent_scene_entry'])
+  assert.equal(tried[0].bundleName, 'com.huawei.hmos.settings')
+  assert.equal(tried[0].abilityName, 'com.huawei.hmos.settings.MainAbility')
+
+  // First fails -> volume_settings succeeds
+  tried.length = 0
+  assert.equal(await host.binder.openSceneSettings(makeContext(1)), 'ok')
+  assert.deepEqual(tried.map(w => w.uri), ['intelligent_scene_entry', 'volume_settings'])
+
+  // First two fail -> settings home succeeds
+  tried.length = 0
+  assert.equal(await host.binder.openSceneSettings(makeContext(2)), 'ok')
+  assert.deepEqual(tried.map(w => w.uri), ['intelligent_scene_entry', 'volume_settings', undefined])
+
+  // All three fail -> throws user-friendly error
+  tried.length = 0
+  await assert.rejects(() => host.binder.openSceneSettings(makeContext(3)), /无法打开系统情景模式设置/)
+  assert.equal(tried.length, 3)
+})

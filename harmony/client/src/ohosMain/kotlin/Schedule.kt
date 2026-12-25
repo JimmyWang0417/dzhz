@@ -103,7 +103,11 @@ internal class PhoneScheduleHost(
             if (!isCurrent()) throw CancellationException("账号已切换")
             com.xjtu.toolbox.home.HomeRefreshState.visitCache(accountId, clear)
         }
-        val bytes = store.visitCache(clear) + homeBytes
+        val officialBytes = if (accountId.isNotBlank()) {
+            if (!isCurrent()) throw CancellationException("账号已切换")
+            visitOfficialServicesCache(accountId, clear)
+        } else 0L
+        val bytes = store.visitCache(clear) + homeBytes + officialBytes
         return bytes + com.xjtu.toolbox.settings.visitAppCache(
             directory, clear, setOf(com.xjtu.toolbox.library.LibraryPlanCache.DIRECTORY, TEXTBOOK_PAGE_CACHE),
         ) { path ->

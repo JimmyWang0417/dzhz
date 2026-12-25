@@ -72,6 +72,14 @@ internal class ScheduleNotifications {
         }
     }
 
+    suspend fun openSceneSettings() {
+        try {
+            Host.call("openSceneSettings", "")
+        } catch (_: HostError) {
+            showBriefMessage("无法打开系统情景模式设置，请手动前往设置 → 情景模式")
+        }
+    }
+
     suspend fun show(notice: DynamicScheduleNotice?, clickUri: String, current: (() -> Boolean)?) {
         val guardedEnqueue: ((() -> Unit) -> Unit)? = if (current == null) null else { enqueue ->
             mobileAccounts.withIdentityLock { if (current()) enqueue() }

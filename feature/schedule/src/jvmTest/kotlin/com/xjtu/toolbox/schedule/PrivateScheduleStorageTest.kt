@@ -230,9 +230,9 @@ class PrivateScheduleStorageTest {
             temporary.putString("unrelated", "keep")
             other.writeJson(key, "other")
             val revision = current.revision.value
-            assertEquals(12L, current.visitCache(clear = false))
+            assertEquals(14L, current.visitCache(clear = false))
             assertEquals(revision, current.revision.value)
-            assertEquals(12L, current.visitCache(clear = true))
+            assertEquals(14L, current.visitCache(clear = true))
             assertEquals(revision + 1, current.revision.value)
             assertEquals(0L, current.visitCache(clear = false))
             assertNull(temporary.getString("score_all_terms"))

@@ -79,6 +79,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private const val ALL = "全部"
+const val SUPERAPP_HOME_URL = "https://superapp.xjtu.edu.cn"
 
 typealias OfficialServicesIcon = @Composable (
     url: String,

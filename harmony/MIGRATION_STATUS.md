@@ -1,6 +1,6 @@
 # 鸿蒙薄壳迁移进度
 
-**当前基线：`2f35ea5d`（2026-12-25 更新，仅鸿蒙端适配）。** 已完成 58 条路由 7 类状态细分与暂不做声明、首轮 ARM64 HAP 体积优化（`182.17 MiB → 68.17 MiB`）、Android Room ↔ HarmonyOS RDB 对齐及非真机阻塞接线；整机实测验收尚未完成。路由链接指向本分支的共享入口。
+**当前基线：`633eecd9` + Wave 1（2026-12-25 更新，仅鸿蒙端适配）。** 已完成 Wave 1 全部接线（`H19e` `@kit.NearLinkKit`、`AutoDnd` 方案 A+、ARM64 Release K/N 三方压测结论、`#1 Main`/`#32 Browser`/`#38 Settings`/`#49 OfficialServices` APK 行为对齐）、58 条路由 7 类状态细分及 ARM64 HAP 体积优化（`182.17 MiB → 68.27 MiB`）；整机实测验收尚未完成。路由链接指向本分支的共享入口。
 
 > **当前验证口径**　模拟器不是默认步骤。先用共享契约、离线合成、JVM/Node/ArkTS 定向测试和静态审计完成可验证工作。只有系统回执无法由替身覆盖，且目标 API 在隔离环境中确实可用时，才启动一次性探针。模拟器结果只记为模拟器结果，不能替代真机、真实校园服务、双机通信、市场渠道或真实里程验收。x86_64 可单独构建模拟器专用测试包；正式合并不纳入模拟器架构配置或产物。历史章节中的模拟器记录保留为证据，不表示本轮仍需重复启动。
 
@@ -8,31 +8,30 @@
 
 鸿蒙适配直接以通用宿主为目标，把 ArkWeb、定位后台任务、权限和生命周期等系统能力映射到共享层接口。业务规则由共享层承载，鸿蒙层负责平台 API 与生命周期映射，不为单个页面或业务另建一套规则。具体场景可用于验证映射，但不先针对单一场景硬编码、再重构成通用壳。
 
-| 核对维度 | 结果（基线 `2f35ea5d`） | 如何理解 |
+| 核对维度 | 结果（Wave 1） | 如何理解 |
 | --- | --- | --- |
-| [路由定义](../shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt) | 58 种 | 完整对齐 **4** · 等效替代 **34** · 已接待验 **6** · 系统受限 **6** · 核心已接（扩展暂缓） **2** · 插件暂缓 **4** · 未实现（插件排除） **2**（详见[离线路由审计](OFFLINE_ROUTE_AUDIT.md#58-条路由)） |
-| 暂不做项声明 | 已单列 | 见[暂不做项与原因声明](OFFLINE_ROUTE_AUDIT.md#暂不做项与原因声明)（应用市场渠道、独立 ArkUI 转场/金标联盟、UI 壳改写 PR6、无公开写接口的系统能力） |
-| 最新已校验 ARM64 未签名 HAP | **71,480,262 B（68.17 MiB）** | 相对基线 `191,015,804 B（182.17 MiB）` **−62.58%**，Debug K/N + Release Hvigor，SHA-256 `b048aaa60d8b8e34545cb93145d0b364daa7ae01da405eb57961c35243ace39b` |
-| 离线回归（基线 `2f35ea5d`） | 全通过 | 鸿蒙 `jvmTest` **773/773** · Node 全部 `.test.mjs` **379/379** · Python `check_shell.py` 退出 0 · 策略测试 **46（45 通过 / 1 跳过）** · Python 回归 **42/42** |
+| [路由定义](../shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt) | 58 种 | 完整对齐 **4** · 等效替代 **34** · 已接待验 **7** · 系统受限 **6** · 核心已接（扩展暂缓） **1** · 插件暂缓 **4** · 未实现（插件排除） **2**（详见[离线路由审计](OFFLINE_ROUTE_AUDIT.md#58-条路由)） |
+| 暂不做项声明 | 已单列 | 见[暂不做项与原因声明](OFFLINE_ROUTE_AUDIT.md#暂不做项与原因声明)（应用市场渠道、独立 ArkUI 转场/金标联盟、UI 壳改写 PR6、无公开写接口的系统免打扰与 16 GiB CI 无法承载的 Release LTO） |
+| 最新已校验 ARM64 未签名 HAP | **71,585,438 B（68.27 MiB）** | 相对基线 `191,015,804 B（182.17 MiB）` **−62.52%**，Debug K/N + Release Hvigor（含 `@kit.NearLinkKit` 编译通过），SHA-256 `d5d989f749c95b848c4936ec5ea0a0b0533c3070cdaf185bcd36d8ede0370a59` |
+| 离线回归（Wave 1） | 全通过 | 鸿蒙 `jvmTest` **785/785** · Node 全部 `.test.mjs` **387/387** · Python `check_shell.py` 退出 0 · 策略测试 **47（46 通过 / 1 跳过）** · Python 回归 **42/42** |
 | 全部操作通过鸿蒙设备回归 | 本版本暂无逐条通过记录 | 旧版本的登录、冷启动与课表反馈不替代本版验收 |
 | [薄壳例外清单](tests/policy/shell-exceptions.txt) | [3 条逐项核对](SHELL_REVIEW.md) | 包括平台绑定和历史差异。条数不等于缺失页面数，列入例外也不代表获得批准 |
 
 ## 当前总览与推进路线（2026-12-25）
 
-### 已完成并推送（基线 `2f35ea5d`）
+### 已完成（基线 `2f35ea5d` + Wave 1）
 
-- **58 路由细化审计**：已将原「部分 18 / 未实现 2」细分为上述 7 类状态（合计 58 条），明确区分已接待验（`#10`/`#17`/`#19`/`#42`/`#44`/`#49`）、系统受限（`#2`/`#21`/`#30`/`#32`/`#38`/`#45`）、核心已接扩展暂缓（`#1`/`#3`）、插件暂缓（`#24`/`#34`/`#35`/`#37`）与插件排除（`#33`/`#36`）。
-- **ARM64 HAP 首轮体积优化**：启用 `compressNativeLibs: true`、CMake `-Os`/section GC、`--icf=safe` 与 Hvigor Release strip（不开启混淆），包体积由 `182.17 MiB` 降至 `68.17 MiB`（详见[文末对比表](#功能完善与验收后的待办)）。
-- **Room ↔ RDB 对齐与非真机阻塞接线**：完成 `CollectionRows` 布局、`ArchiveBackends`、共享 Ktor 适配器、浏览器 UA/交接、日历设置、首页/智能卡片/提醒与 `PhoneApp` 接线，明细见[当前验证与交付](#当前验证与交付)。
+- **58 路由细化审计**：已将原「部分 18 / 未实现 2」细分为上述 7 类状态（合计 58 条）。Wave 1 将 `#1 Main` 从「核心已接（扩展暂缓）」推进至「已接待验」：完整对齐 **4**、等效替代 **34**、已接待验 **7**（`#1`/`#10`/`#17`/`#19`/`#42`/`#44`/`#49`）、系统受限 **6**（`#2`/`#21`/`#30`/`#32`/`#38`/`#45`）、核心已接（扩展暂缓） **1**（`#3`）、插件暂缓 **4**（`#24`/`#34`/`#35`/`#37`）、未实现（插件排除） **2**（`#33`/`#36`）。
+- **Wave 1 并行交付**：
+  - `H19e` 星闪：接入公开 **`@kit.NearLinkKit`**（`@since 5.0.1(13)`，`compatibleSdkVersion: 5.0.5(17)`）+ `manufacturerId = 0xFFFF` + `ohos.permission.ACCESS_NEARLINK`（`when: "inuse"`）+ BLE 透明回退；已通过 Hvigor 全包编译与 `test_nearlink_is_a_foreground_transport_only` 边界检查（待双机实测）。
+  - `AutoDnd` 方案 A+：应用内上课前后 3 分钟/在馆静默 + 一键跳转系统「情景模式」设置（`intelligent_scene_entry` → `volume_settings` → 设置主页）；零新增敏感权限，不调用弃用 `setRingerMode`。
+  - ARM64 Release K/N 压测收口（详见[文末对比表](#功能完善与验收后的待办)）：3 方案实测确认 16 GiB CI 无法安全完成 Release LTO/ThinLTO（即使禁用 7 个 IR Phase、`smallBinary`/`codesizeOpt`、`-Xmx10g` 与 `thinLtoJobs=2`，`konanc` 与 `ld.lld` 并发峰值仍达 `22.2 GiB`），默认维持 `DZHZ_BUILD_TYPE=debug` + `DZHZ_HVIGOR_MODE=release`。
+  - APK 行为对齐：`#1 Main`（`home_stats_snapshot`/`home_stat_*`/`score_all_terms` 落盘与 15 站 `WARMABLE_SITES`/静默续签/WebVPN 保活）、`#32 Browser`（16 域校内白名单 Cookie、`forSchoolHost`/`isValidSchoolCookie`、保持 host-only `TGC` 与 `incognitoMode: true`、工具栏 WebVPN 切换）、`#38 Settings`（`score_report` 规范导出）、`#49 OfficialServices`（原始 `superapp_services` JSON 按账号缓存、`offlineIndex = null`、SuperApp 18 齿齿轮快捷入口、有界图标磁盘缓存）。
+- **ARM64 HAP 体积优化**：启用 `compressNativeLibs: true`、CMake `-Os`/section GC、`--icf=safe` 与 Hvigor Release strip（不开启混淆），包体积由 `182.17 MiB` 降至 `68.27 MiB`（`−62.52%`）。
 
-### 已敲定的并行推进路线（进行中，验证通过后逐波回填）
+### 后续并行推进路线
 
-- **Wave 1（进行中）**：
-  - `H19e` 星闪：接入公开 **`@kit.NearLinkKit`**（`@since 5.0.1(13)`，兼容 HarmonyOS 5.0.1+ / API 13+，与 `compatibleSdkVersion: 5.0.5(17)` 匹配）+ `manufacturerId = 0xFFFF` + BLE 透明回退；
-  - `AutoDnd` 方案 A+：应用内上课前后 3 分钟/在馆静默 + 一键跳转系统「情景模式」设置（`intelligent_scene_entry` → `volume_settings` → 设置主页）与系统日历课程表联动引导（不申请无写权限的免打扰权限，不调弃用 `setRingerMode`）；
-  - ARM64 Release K/N 压测：对比「Release Binary Cache + 体积优化」与「裁切 7 个 IR Phase + ThinLTO」两套低内存方案的峰值 RSS、耗时、包体积与 `verify.py` 结果（报告后再决定是否切换默认）；
-  - APK 行为对齐：`#1 Main`（`home_stats_snapshot`/`home_stat_*`/`score_all_terms` 落盘与 15 站预热/静默续签/WebVPN 保活）、`#32 Browser`（16 域校内白名单 Cookie 与工具栏 WebVPN 切换）、`#38 Settings`（`score_report` 导出）、`#49 OfficialServices`（原始 `superapp_services` JSON 按账号缓存、SuperApp 快捷入口、图标磁盘缓存）。
-- **Wave 2**：`#3 Agent` 9 项扩展全量接入（图书馆切校区、角色提示词、后台生成保活 `requestSuspendDelay`、`set_alarm`、联网搜索、公众号搜索、分享图片、页面截图、`@kit.PDFKit`/OCR 文档读取、定时任务）。
+- **Wave 2（下一步）**：`#3 Agent` 9 项扩展全量接入（图书馆切校区、角色提示词、后台生成保活 `requestSuspendDelay`、`set_alarm`、联网搜索、公众号搜索、分享图片、页面截图、`@kit.PDFKit`/OCR 文档读取、定时任务）。
 - **Wave 3（最后优先级）**：插件通用鸿蒙壳（`web-ui` 脚本注入与互斥、`webCasSites`/WebVPN 与 `PluginWeb` 能力、纯 KMP UI/工具/教材插件槽位；保持零硬编码插件 ID）。
 - **继续暂缓**：应用市场正式更新渠道、独立 ArkUI 转场/金标联盟、`PhoneApp.kt`/`PhoneBrowser.kt` UI 壳改写（PR6）。
 
@@ -1029,8 +1028,8 @@ Android 的 19 个内置站点中，8 个默认跟随网络，11 个仅在打开
 | P2 | H12b 后台传输 | 用户主动开始或继续的思源回放下载已接 `dataTransfer`，从 API 21 起尝试上报实际进度。下载仍由 Ktor 共享队列执行，签名链接仅留内存。ARM64 未签名 HAP 与离线回归通过，锁屏、切网和进程终止后的设备行为待验。详见 [H12b 验证](#h12b-回放后台传输与断点续传)  [API 26 模拟器验证](tests/device/transfer/README.md)已覆盖任务登记、熄屏采样、桌面通知进度和退出清理。真实文件传输待验。 |
 | P2 | H16c 单条日历移除 | [共享规则](../shared/model/src/commonMain/kotlin/com/xjtu/toolbox/schedule/SystemCalendarSync.kt)覆盖当前账号、未来单次、自建凭据、确认后复核、手改及旧记录保护。[方案](../docs/superpowers/specs/2026-12-19-h16c-calendar-design.md)要求条件删除。本机 API 26 `deleteEvent` 只接受事件 ID，`getEvents` 的过滤条件只用于读取，未提供可用于条件删除的版本戳或原子比较。即使再读回核对后按 ID 删除，也存在用户修改后被误删的竞态；模拟器不能补足系统 API 契约。应用内直接删除及删除凭据签发保持关闭，已接入系统日历主页跳转和返回核对。新日历按账号别名和短标识区分，写入前复核预览目标。禁止批量或空课表清理。恢复删除需系统提供 compare-and-delete 或明确等效原子性能力 |
 | P2 | H19d 语音 | [离线识别](host/entry/src/main/ets/pages/OfflineSpeech.ets)默认中文本地识别，无需 Key。按账号记住显式选择的 DeepSeek 和关闭状态，不自动上传。须在 115 秒上限前松手，长录音均分为每段最多 55 秒，结果进草稿。待验离线模型覆盖、分段准确率、延迟及中断。未加实时预览 |
-| P3 | H19e 星闪 | [隔离验证](tests/device/nearlink26.ts)含 API 26 适配和[自动协商测试](tests/device/link.test.mjs)。一次扫码优先星闪、旧码或超时回退 BLE、迟到连接防重。未接正式传输或增加权限，待测低版本、双机共存收发与重连。无局域网或手动选协议 |
-| P3 | H17d 应用内静默 | 独立开关默认关闭。课程及自建日程前后各 3 分钟，在馆每 30 分钟尝试前台刷新，90 分钟或当日 23 点到期。熄屏时静默普通公告，重要提醒保留。后台依赖缓存，不改全局勿扰 |
+| P3 | H19e 星闪 | Wave 1 已正式接入公开 **`@kit.NearLinkKit`**（`@since 5.0.1(13)`，兼容 `compatibleSdkVersion: 5.0.5(17)`）：[NearLink.ets](host/entry/src/main/ets/pages/NearLink.ets) 与 [NearLink.ohos.kt](client/src/ohosMain/kotlin/NearLink.ohos.kt) 复用 `manufacturerId = 0xFFFF`、`includeDeviceName: false`、事件码 `70..72`、`ohos.permission.ACCESS_NEARLINK`（`when: "inuse"`）及 `MobileOnlineLobby` BLE 透明回退；`nearlink.test.mjs` 6/6、`test_nearlink_is_a_foreground_transport_only` 与 Hvigor ARM64 全包编译均通过。待双机真机射频与跨版本兼容实测 |
+| P3 | H17d 应用内静默 / AutoDnd A+ | Wave 1 已完成 **AutoDnd 方案 A+**：在应用内上课前后 3 分钟、在馆 90 分钟/23:00 静默（`AutoQuietPolicy`）基础上，于 `BulletinQuietPreference` 接入「系统情景模式（全局免打扰）」跳转入口（[ScheduleNotice.ets](host/entry/src/main/ets/pages/ScheduleNotice.ets) `openSceneSettings` 按 `intelligent_scene_entry` → `volume_settings` → 设置主页回退，零新增敏感权限，不调用弃用 `setRingerMode`）。`schedule-notice.test.mjs` 22/22 通过；待真机跳转回跳验收 |
 | P3 | H05b 网络对照 | [规程与工具](tests/device/http/PROTOCOL.md)已有 Curl 和 NetworkKit 探针、配对和分析。设备样本 0。独立 ARM64 测试包已构建，需在同设备配对采样。生产继续使用 Ktor Curl |
 
 ### H12b 回放后台传输与断点续传
@@ -1043,22 +1042,21 @@ Android 的 19 个内置站点中，8 个默认跟随网络，11 个仅在打开
 
 ### 当前验证与交付
 
-- **本轮非真机阻塞接线与修复（Wave 1–2，不含插件与 UI 壳重写）**：
-  - **RDB / 存储 / 归档**：`CollectionRows` 后缀正则改为 `_[a-zA-Z0-9_]+` 并修复空 `sbh` 键冲突；`ReplayRdb.ohos.kt` 不再对旧存储强制 `requireReadable = true`；`RowDocuments`、`SnapshotTransaction`、`ReplayDatabase`（`ReplayRow`）迁至 `shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/`，修复 `erasePartition()` 删除旧文件及清理 `activity_sanitization`，并在 `migrate()` 对墓碑 `"-"` 提前返回；`ArchiveRegistry` 注册 `library_log`、`major_history`、`lms_submit_log`、`lms_due`；`PhoneArchiveFiles.scheduleRecords` 改读 `keyValueStore(namespace)`；`LmsDeadlineCache` 兼容 `lms_due_items_v2`；`PhoneAccounts.deleteData` 清理 `LibraryLog` 与 `LmsSubmitLog`（`StudyCounters.kt`）；`Host.kt` 接入 `LibraryLog.markBackend` 与 `FeedbackStore.prependTicket`（无 `OH_Rdb_*`/`ReplayRdb` 引用）。
-  - **Agent 与 Ktor 共享收口**：修复 `AgentViewModel` `visible != null` 分支未接入 `host.mcpTools`（含确认、`ToolResultReview.beforeSend`、`ownsTurn()`）；`PhoneAgent` 接入 `Dispatchers.IO`、`greetingName`、`KtorAgentTitleGen`、安全公网 HTTPS `PhoneAgentImages`；`ReviewedAcademicTools` 接入 `hasRoomLocation = true`；`PhoneApp.kt` 薄接入 `greetingName`、`appGuide`、`foregroundFix(500)`（`campus_map` / `RoomAgentQueries`）、`preferredCampus`、`ensureSchedule` 与 `ChatterFactsLoader.of`；`KtorAgentTitleGen`、`KtorAgentGrades`、`KtorAgentActivities`（修复 `writeAgentActivity` 必须传 `interactive = true` 并前置校验 `action`）及 `KtorSports` 下沉至 `shared/data/src/ktorMain`，删除 `AgentGrades.ohos.kt`、`AgentActivities.ohos.kt`、`ReminderSession.ohos.kt`（并入 `ReminderSession.kt`）、移除 `CasCrypto.ohos.kt` 的 `aesCfb128` 别名并退役 `harmony/cas-sources.txt`。
-  - **浏览器 / 日历 / 会话预热 / 首页 / 提醒**：`#1198` `Index.ets` 非手势非 `http(s)` 探针发 `'silent'`；修复 `httpsSubdomain` 裸校内域正则；`APP_UA` 经 `setCustomUserAgent` 透传；正常校内 `isolated`/`handoff != null` 页放开 `tel:`/`intent://` 回退（静态/插件/定位/乐跑仍拦截）；`WebFiles.ets` 补通配 MIME；`PhoneApp.kt` 解包 WebVPN URL 再判定 `LMS_WEB`；`PhoneCalendar.openAppSettings()` 经 `CalendarRead.ets` `calendarReadSettings`（`requestPermissionOnSetting`）接通；`CampusSession.warmExistingSite` 安全扩展至 `SS`/`DZPZ`/`JWAPP`/`ATTENDANCE`/`YWTB`/`CAMPUS_CARD`/`QMS`（非交互、失败关闭）；`AppSkins.reload()` 接外观/全量归档导入；`MobileApplication` 顶栏键含 `AppSkins.current` 并为二级页包裹 `PageWallpaperHost`；`MobileDashboard.previewLoaded` 保护冷启动快照；`degreeHomeStat` 十分位舍入；`HomeSources` 接 `onMyPage`；`SmartForm`/`LauncherForms` 支持场景边界与只读 `FormCalendar`；`LauncherUpdates.ets` 允许 `NoticeCard` 刷新 `SmartCard`；`CampusReminderWork` 输出 `form`、`quietUntil` 并调用 `TermReportGrades.recordGraded`；`MobileCachePreference` 传入 `refresh = { Host.post("updateForms", "") }`。
-- **测试与编译回归**：
-  - 主仓 11 个模块共 3,824 项测试（3,814 通过、0 失败、0 错误、10 跳过：`app` 984/991、`shared:data` 665/665、`shared:model` 599/599、`feature:agent` 360/360、`data` 271/271、`shared:designsystem` 217/217、`core` 196/196、`desktop` 175/175、`shared:network` 160/163、`feature:settings` 113/113、`shared:navigation` 74/74）；
-  - `:web:compileKotlinWasmJs` 通过；
-  - iOS Arm64 klib 编译（`:shared:{data,designsystem,network}`、`:core`、`:ios`）通过；
-  - `harmony/tests` `launcherProfile` 通过，`jvmTest` **116 套件、773/773 通过、0 失败、0 跳过**（含 `KtorAdaptersTest`、`CampusSessionTest`、`ReplayTaskStoreTest`、`ArchiveImportContractTest`、`AgentSharedContractsTest` 等）；
-  - Python `check_shell.py` 退出 0、`harmony/tests/policy` 46 项（45 通过 / 1 跳过）、全部 Python `test_*.py` **42/42 通过**；
-  - Node 全部 `.test.mjs`（bridge / forms / device）：**379/379 通过**。
-- **最终默认 ARM64 HAP**（`bash harmony/tools/build.sh --skip-tests arm64-v8a`，Debug K/N + Release Hvigor）：**71,480,262 字节（68.17 MiB，相对未压缩基线 191,015,804 B / 182.17 MiB −62.58%）**，SHA-256 `b048aaa60d8b8e34545cb93145d0b364daa7ae01da405eb57961c35243ace39b`，`build_id` `a23d9bd9817668d036debf92005786cd5b31d5a9`，`.rodata` `f010f4d8fdbd74307fdb60a42f76f0688dcb32f2b757a2cead2a96806e9aaaac`，`.text` `04af96bdb08094d0e961e361c309410a1e6dee2bfd93768ad8d4294f20f9b078`，`verify.py` 通过（`HAP validation passed arm64-v8a`）。
+- **Wave 1 交付（基于 `633eecd9`）**：
+  - **`H19e` 星闪**：新增 [NearLink.ets](host/entry/src/main/ets/pages/NearLink.ets)、[NearLink.ohos.kt](client/src/ohosMain/kotlin/NearLink.ohos.kt)、[nearlink.test.mjs](tests/bridge/nearlink.test.mjs)；`module.json5` 申请 `ohos.permission.ACCESS_NEARLINK`（`when: "inuse"`）；`MobileOnlineLobby` 接入可选 `nearLink` 并保持 BLE 透明回退；`test_approval_boundaries.py` 新增 `H19e` 独立边界规则与测试。
+  - **`AutoDnd` 方案 A+**：[DynamicSchedulePreferenceContent.kt](../feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/DynamicSchedulePreferenceContent.kt) 新增 `openSceneSettings` 入口；[ScheduleNotice.ets](host/entry/src/main/ets/pages/ScheduleNotice.ets) 实现 `intelligent_scene_entry` → `volume_settings` → 设置主页回退链并经 `Index.ets`/`PhoneApp.kt` 接通。
+  - **`#1 Main`**：`PrivateScheduleStorage.storesCacheKey` 落盘 `home_stats_snapshot`、`home_stat_*`、`score_all_terms`；`CampusSession.WARMABLE_SITES` 扩至全部 15 个 `LoginType`（补 8 站三态只读探测）、支持 `renewOnMiss = true` 非交互静默续签、`warmUp` 与 `keepAliveWebVpn`。
+  - **`#32 Browser` / `#38 Settings` / `#49 OfficialServices`**：`CasKtorBindings.SCHOOL_COOKIE_HOSTS`（16 域）与 `BrowserLoginScope.SCHOOL_WHITELIST` / `forSchoolHost` / `Index.ets` `isValidSchoolCookie`（保持 CAS `TGC` host-only + `Secure` 与 `incognitoMode: true`），工具栏「用 WebVPN 打开」接通交接；`ArchiveBackends.ohos.kt` 导出 `score_report` 规范记录（`storePath`）；`KtorDirectory` 对齐 `offlineIndex = null`、按账号缓存原始 `superapp_services` JSON 与有界磁盘图标缓存，`PhoneApp.kt` 顶栏新增 SuperApp 18 齿齿轮快捷入口（引用共享 `SUPERAPP_HOME_URL`）。
+- **测试与编译回归（Wave 1）**：
+  - `harmony/tests` `jvmTest`：**119 套件、785/785 通过、0 失败、0 错误、0 跳过**（含新增 `CampusWarmupTest`、`MainCachePersistenceTest`、`SchoolWhitelistBrowserCookiesTest`）；
+  - Node 全部 `.test.mjs`：**387/387 通过、0 失败**（含 `nearlink.test.mjs` 6/6、`schedule-notice.test.mjs` 22/22、`bridge.test.mjs` 校内白名单 Cookie）；注：本机 Node 22 不支持 `--test-isolation=none`，直接执行 `node --test $(find harmony/tests -name '*.test.mjs' | sort)`；
+  - Python `check_shell.py` 退出 0（`shell-exceptions.txt` 维持 3 条不变）、`harmony/tests/policy` **47 项（46 通过 / 1 跳过）**、Python 回归 **42/42 通过**。
+- **Wave 1 默认 ARM64 未签名 HAP**（Debug K/N + Release Hvigor，含 `@kit.NearLinkKit` 编译通过）：**71,585,438 字节（68.27 MiB，相对未压缩基线 191,015,804 B / 182.17 MiB −62.52%）**，SHA-256 `d5d989f749c95b848c4936ec5ea0a0b0533c3070cdaf185bcd36d8ede0370a59`，`build_id` `045ceaa2a934b406dbfc8705f6293e511f784512`，`.rodata` `935f31534dae92286a49fee873de0ee73356bac378e18cc3f3cedc16090ce25d`，`.text` `567f9a4dae60c8d3d595059582e2be62276e3e80e6c9b781c7c41a69c5c5f9e0`，`verify.py` 通过（`HAP validation passed arm64-v8a`）。
+- **历史基线 `2f35ea5d` 默认 ARM64 HAP**：71,480,262 字节（68.17 MiB），SHA-256 `b048aaa60d8b8e34545cb93145d0b364daa7ae01da405eb57961c35243ace39b`，`build_id` `a23d9bd9817668d036debf92005786cd5b31d5a9`。
 - **历史上一版默认优化 ARM64 HAP**（提交 `c30e19cf` 体积优化基线）：71,363,275 字节（68.06 MiB），SHA-256 `5ca30bdc2b3546db4176c5060422a657a88843e60747b622cadc4a7de74d2c07`，`build_id` `4d2bed06a360cae10fa7fb94496bac9afb17b3e6`。
 - **`x86_64` 模拟器 HAP**（上一版 `c30e19cf` 验证）：69,591,985 字节（66.37 MiB），SHA-256 `0ebcafda9b8317fe68bdfb7792dd8e4486f9aaaccf4f40f1b52f8ef7377a3198`，`build_id` `3c7179b16baf95116229a428dd6f215d1b42f960`，`verify.py` 通过（已删除 `harmony/build/artifacts/x86_64`）。
-- **58 条路由状态细分与暂不做声明**：已将原「部分」18 条与「未实现」2 条细分为 7 类（合计 58 条）——**完整对齐 4**、**等效替代 34**、**已接待验 6**（`#10`/`#17`/`#19`/`#42`/`#44`/`#49`）、**系统受限 6**（`#2`/`#21`/`#30`/`#32`/`#38`/`#45`）、**核心已接（扩展暂缓） 2**（`#1`/`#3`）、**插件暂缓 4**（`#24`/`#34`/`#35`/`#37`）、**未实现（插件排除） 2**（`#33`/`#36`），详见[离线路由审计](OFFLINE_ROUTE_AUDIT.md#58-条路由)与[暂不做项与原因声明](OFFLINE_ROUTE_AUDIT.md#暂不做项与原因声明)。
-- **设备验证限制**：当前 VM 缺少 `/dev/kvm`，未启动模拟器，也未执行鸿蒙真机安装或运行检查；`compressNativeLibs: true` 与 `buildMode=release`（未启用混淆）、真实校内/GitHub 服务、`H19e` 星闪（未加 `ohos.permission.ACCESS_NEARLINK`）及双机 RF、`AgentGenerationService` 后台保活仍待后续实机/审批验收。
+- **58 条路由状态细分与暂不做声明**（Wave 1 更新后合计 58 条）：**完整对齐 4** · **等效替代 34** · **已接待验 7**（`#1`/`#10`/`#17`/`#19`/`#42`/`#44`/`#49`） · **系统受限 6**（`#2`/`#21`/`#30`/`#32`/`#38`/`#45`） · **核心已接（扩展暂缓） 1**（`#3`） · **插件暂缓 4**（`#24`/`#34`/`#35`/`#37`） · **未实现（插件排除） 2**（`#33`/`#36`），详见[离线路由审计](OFFLINE_ROUTE_AUDIT.md#58-条路由)与[暂不做项与原因声明](OFFLINE_ROUTE_AUDIT.md#暂不做项与原因声明)。
+- **设备验证限制**：当前 VM 缺少 `/dev/kvm`，未启动模拟器，也未执行鸿蒙真机安装或运行检查；`compressNativeLibs: true` 与 `buildMode=release`（未启用混淆）、真实校内/GitHub 服务、`H19e` 星闪双机射频、`AutoDnd` A+ 系统情景模式跳转与 `AgentGenerationService` 后台保活仍待后续实机验收。
 
 ### 历史验证记录
 
@@ -1097,6 +1095,14 @@ Android 的 19 个内置站点中，8 个默认跟随网络，11 个仅在打开
     | `ets/widgets.abc` | 132,388 B | 73,816 B | — |
     | `ets/sourceMaps.map` | 350,671 B | 已移除 | −350,671 B |
 
-    注：中间验证构建（`DZHZ_BUILD_TYPE=debug DZHZ_HVIGOR_MODE=release`）体积为 71,363,278 B，SHA-256 `87fb15abe212da787125bdd283c7e9a32252c4d4fbb4405bea37f59cfa52d3b2`。
-  - **受限 Release 链接实测与默认策略**：停止全部守护进程释放 14 GiB 可用内存后执行 `:client:linkReleaseSharedOhosArm64 --no-daemon`，在 **5m54s** 时以 **exit 137（SIGKILL / OOM）** 失败于 `BuildDFGPhase`（`ModuleDFGBuilder.build`，全程序 Release LTO），尚未进入 `clang++ -O3`。Debug（`-O0`）链接本身综合 RSS 峰值约 14.3–14.7 GiB（swap 峰值 3.79 GiB；`x86_64` 峰值 13.71 GiB）。因此决定：为 16 GiB CI 安全起见，默认保留 `DZHZ_BUILD_TYPE=debug`（保留 `DZHZ_BUILD_TYPE=release` 供 32+ GiB 构建机显式选用）；`DZHZ_HVIGOR_MODE` 在 `arm64-v8a` 默认 `release`、在 `x86_64` 默认 `debug`。
-- [ ] **继续推进 ARM64 Release HAP 目标（≤ 50 / 35 / 25 MiB）与真机验证**：待具备 32+ GiB 内存构建机后完成 Release LTO 链接，分析依赖体积，并在真机上验收 `compressNativeLibs: true` 与 `buildMode=release`（未开启混淆）的安装、冷启动与运行性能。
+    注：中间验证构建（`DZHZ_BUILD_TYPE=debug DZHZ_HVIGOR_MODE=release`）体积为 71,363,278 B，SHA-256 `87fb15abe212da787125bdd283c7e9a32252c4d4fbb4405bea37f59cfa52d3b2`。Wave 1 默认 ARM64 HAP 为 `71,585,438 B（68.27 MiB）`。
+  - **ARM64 Release K/N 三方案压测实测（15 GiB RAM + 8 GiB Swap VM）与默认策略**：
+
+    | 方案 | 关键参数 / 环境 | 耗时 | 峰值内存 | 结果与结论 |
+    |---|---|---:|---:|---|
+    | 全量 Release | 默认 `-Xmx3g`（`konanc` 子进程默认上限） | 5m 54s | ~14 GiB 宿主 | `exit 137` / OOM 于 `BuildDFGPhase`（`ModuleDFGBuilder.build`），未进入 `clang++ -O3` |
+    | 方案 1（Release Binary Cache） | `enableReleaseBinaryCache=true` + `smallBinary=true` + `codesizeOpt=true` + `-Xbackend-threads=1` | 10m 59s | ~14 GiB 宿主 | 工具链不支持：CPF `2.4.21-0.1.0` 缺失 `ohos_arm64-optSTATIC-system` 缓存且 `ComposePlugin` 强制 `cacheKind=none`；`exit 137` / OOM 于 `ModuleDFGBuilder.build` |
+    | 方案 2（裁切 7 个 IR Phase + ThinLTO） | `gradle.projectsEvaluated` 禁用 `BuildDFG` 等 7 个 Phase + `smallBinary=true` + `codesizeOpt=true` + `enableThinLTO=true` + `thinLtoJobs=2` + `-Pkotlin.native.jvmArgs=-Xmx10g` + `-Dorg.gradle.jvmargs=-Xmx2g` + `LD_LIBRARY_PATH`（`libc++.so.1`） | 18m 41s（终止） | **14,190.2 MiB RSS + 8,002.8 MiB Swap（约 22.2 GiB）** | 确认 `BuildDFG` 运行 0 次；完成 `ThinLTO serial preparation and splitting`（168.5s）与 `ThinLtoPreLink`（312.1s），进入 `ld.lld`（`7.1 GiB` RSS）时 `konanc` JVM 仍驻留（`5.0 GiB` RSS + ~`5 GiB` Swap）导致 swap 耗尽 |
+
+    结论：16 GiB 构建机/CI 无法安全承载 Release LTO 或 ThinLTO 链接，默认继续维持 `DZHZ_BUILD_TYPE=debug`（保留 `DZHZ_BUILD_TYPE=release` 供 32+ GiB 构建机显式选用）；`DZHZ_HVIGOR_MODE` 在 `arm64-v8a` 默认 `release`、在 `x86_64` 默认 `debug`。
+- [ ] **继续推进 ARM64 Release HAP 目标（≤ 50 / 35 / 25 MiB）与真机验证**：待具备 32+ GiB 内存构建机后完成 Release LTO/ThinLTO 链接，分析依赖体积，并在真机上验收 `compressNativeLibs: true` 与 `buildMode=release`（未开启混淆）的安装、冷启动与运行性能。

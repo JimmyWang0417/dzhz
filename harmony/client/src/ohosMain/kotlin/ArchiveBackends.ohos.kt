@@ -6,6 +6,7 @@ import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.harmony.Host
 import com.xjtu.toolbox.harmony.PHONE_VERSION
 import com.xjtu.toolbox.harmony.isAgentSessionFileName
+import com.xjtu.toolbox.harmony.lastModifiedMillis
 import com.xjtu.toolbox.harmony.mobileAccounts
 import com.xjtu.toolbox.harmony.pickArchiveBytes
 import com.xjtu.toolbox.harmony.readPrivateFile
@@ -125,8 +126,10 @@ private class PhoneArchiveStores(accounts: List<ArchiveAccount>, private val epo
     private val actualByArchiveName = linkedMapOf<String, String>()
 
     init {
-        val entries = ArchiveRegistry.allEntries().filterValues { entry ->
-            entry.carrier == Carrier.PLAIN_KV && !entry.credential && !entry.excluded
+        val entries = ArchiveRegistry.allEntries().filter { (base, entry) ->
+            // score_report exports solely as canonical accounts/<suffix>/files/schedule/score_report.json.
+            base != ArchiveScoreReport.KEY &&
+                entry.carrier == Carrier.PLAIN_KV && !entry.credential && !entry.excluded
         }
         entries.forEach { (base, entry) ->
             if (entry.scope == ArchiveRegistry.Scope.GLOBAL) {
@@ -205,6 +208,7 @@ private fun keyValueSnapshot(name: String, base: String): Map<String, StoreValue
 private class PhoneArchiveFiles(
     accounts: List<ArchiveAccount>,
     private val epoch: Long,
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : ArchiveFileBackend {
     private val accountBySuffix = accounts.associate { it.suffix to it.accountId }
     private val validIds = accountBySuffix.values.toSet()
@@ -220,7 +224,10 @@ private class PhoneArchiveFiles(
                 .filter { it.endsWith(".json") }
                 .map { "agent_sessions/$it" }
                 .sorted()
-            "schedule" -> scheduleRecords(suffix, accountId).keys.map { "schedule/$it.json" }.sorted()
+            "schedule" -> buildList {
+                addAll(scheduleRecords(suffix, accountId).keys.map { "schedule/$it.json" })
+                if (scoreReportRecord(suffix, accountId) != null) add(ArchiveScoreReport.CANONICAL_REL)
+            }.distinct().sorted()
             else -> emptyList()
         }
     }
@@ -232,6 +239,9 @@ private class PhoneArchiveFiles(
             return PhoneAgentFiles(accountId, ::current).read(relPath.removePrefix("agent_sessions/"))
         }
         if (!relPath.startsWith("schedule/")) return null
+        if (ArchiveScoreReport.isFamily(relPath)) {
+            return scoreReportRecord(suffix, accountId.takeIf { it.isNotEmpty() })?.second
+        }
         val key = relPath.removePrefix("schedule/").removeSuffix(".json")
         return scheduleRecords(suffix, accountId.takeIf { it.isNotEmpty() })[key]?.second
     }
@@ -239,8 +249,40 @@ private class PhoneArchiveFiles(
     override fun mtimeMs(suffix: String, relPath: String): Long? {
         if (!relPath.startsWith("schedule/")) return null
         val accountId = accountBySuffix[suffix].orEmpty()
+        if (ArchiveScoreReport.isFamily(relPath)) {
+            return scoreReportRecord(suffix, accountId.takeIf { it.isNotEmpty() })?.first
+        }
         val key = relPath.removePrefix("schedule/").removeSuffix(".json")
         return scheduleRecords(suffix, accountId.takeIf { it.isNotEmpty() })[key]?.first
+    }
+
+    /** Export legacy score_report<suffix> (or global score_report fallback) in canonical {"at","grades"} shape. */
+    private fun scoreReportRecord(suffix: String, accountId: String?): Pair<Long, String>? {
+        if (!current() || accountId.isNullOrBlank() || suffix !in accountBySuffix) return null
+        val storeName = (ArchiveScoreReport.KEY + suffix)
+            .takeIf { ArchivePaths.isSafeSuffix(suffix) && ArchivePaths.isSafeSegment(it) }
+            ?: return null
+        val key = ArchiveScoreReport.desktopKey(accountId)
+        val scopedRaw = runCatching {
+            val store = keyValueStore(storeName)
+            store.withFreshSnapshot { store.getString(key) }
+        }.getOrNull()
+        val raw: String
+        val sourceStore: String
+        if (scopedRaw != null) {
+            raw = scopedRaw
+            sourceStore = storeName
+        } else {
+            raw = runCatching {
+                val store = keyValueStore(ArchiveScoreReport.KEY)
+                store.withFreshSnapshot { store.getString(key) }
+            }.getOrNull() ?: return null
+            sourceStore = ArchiveScoreReport.KEY
+        }
+        val storePath = "${Host.directory}/${base64UrlEncode(sourceStore.encodeToByteArray())}"
+        val at = lastModifiedMillis(storePath).takeIf { it > 0L } ?: now()
+        val canonical = ArchiveScoreReport.toCanonical(raw, at) ?: return null
+        return at to canonical
     }
 
     private fun scheduleRecords(suffix: String, accountId: String?): Map<String, Pair<Long, String>> {

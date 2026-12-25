@@ -17,6 +17,7 @@ RESTRICTED = {
     'H18c': r'@kit\.LiveViewKit\b|@hms\.core\.liveview\.',
     'H19b': r'@ohos\.bluetooth\.ble\b|\bble\b[^}]*}\s*from\s*["\']@kit\.ConnectivityKit|ohos\.permission\.ACCESS_BLUETOOTH\b',
     'H19d': r'\bspeechRecognizer\b',
+    'H19e': r'@kit\.NearLinkKit\b|@hms\.nearlink\.|ohos\.permission\.ACCESS_NEARLINK\b',
     'H20d': r'["\']?signingConfigs?["\']?\s*:',
 }
 
@@ -35,6 +36,8 @@ class ApprovalBoundaries(unittest.TestCase):
         for path in paths:
             with self.subTest(file=path.relative_to(host)):
                 expected = {'H19b'} if path in (main/'ets/pages/BleGatt.ets', main/'module.json5') else set()
+                if path in (main/'ets/pages/NearLink.ets', main/'module.json5'):
+                    expected.add('H19e')
                 if path in (main/'ets/pages/BackgroundTransfer.ets', main/'ets/pages/WebLocationLease.ets', main/'module.json5'):
                     expected.add('H12b')
                 self.assertNotRegex(path.read_text(), r'\brequest\s*\.\s*agent\b')
@@ -82,6 +85,18 @@ class ApprovalBoundaries(unittest.TestCase):
         self.assertNotRegex(binding + native, r'GameKind|OnlineQrPayload|gomoku|xiangqi|6e6f740[12]|BleFraming')
         self.assertIn('this.gatt.stop()', (main/'ets/pages/Index.ets').read_text())
 
+    def test_nearlink_is_a_foreground_transport_only(self):
+        import json
+        main = ROOT / 'host/entry/src/main'
+        permissions = json.loads((main/'module.json5').read_text())['module']['requestPermissions']
+        nl = [p for p in permissions if 'NEARLINK' in p['name']]
+        self.assertEqual([p['name'] for p in nl], ['ohos.permission.ACCESS_NEARLINK'])
+        self.assertEqual(nl[0]['usedScene'], {'abilities': ['EntryAbility'], 'when': 'inuse'})
+        binding = (main/'ets/pages/NearLink.ets').read_text()
+        native = (ROOT/'client/src/ohosMain/kotlin/NearLink.ohos.kt').read_text()
+        self.assertNotRegex(binding + native, r'GameKind|OnlineQrPayload|gomoku|xiangqi|6e6f740[12]|BleFraming')
+        self.assertIn('this.nearLink.stop()', (main/'ets/pages/Index.ets').read_text())
+
     def test_each_boundary_fails_independently(self):
         samples = {
             'H05b': "import { http as transport } from '@kit.NetworkKit'",
@@ -93,6 +108,7 @@ class ApprovalBoundaries(unittest.TestCase):
             'H18c': "import { liveViewManager } from '@kit.LiveViewKit'",
             'H19b': '{"name": "ohos.permission.ACCESS_BLUETOOTH"}',
             'H19d': "import { speechRecognizer as asr } from '@kit.CoreSpeechKit'",
+            'H19e': "import { manager } from '@kit.NearLinkKit'",
             'H20d': '{"signingConfigs": [{}]}',
         }
         self.assertEqual(set(samples), set(RESTRICTED))

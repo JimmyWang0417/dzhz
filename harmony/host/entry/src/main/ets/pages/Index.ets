@@ -23,6 +23,7 @@ import { GameArea, LocalGameBridge, gameEntry, localAsset } from './LocalGame'
 import { calendarOperation, calendarSyncPermission, previewCalendarEvent, writeCalendarEvent } from './Calendar'
 import { calendarReadOperation } from './CalendarRead'
 import { ForegroundGatt } from './BleGatt'
+import { ForegroundNearLink } from './NearLink'
 import { CameraPreview } from './CameraPreview'
 import { ForegroundFix } from './ForegroundFix'
 import { MicrophonePermission } from './MicrophonePermission'
@@ -813,10 +814,14 @@ struct Index {
   }
 
   private gatt: ForegroundGatt = new ForegroundGatt()
+  private nearLink: ForegroundNearLink = new ForegroundNearLink(
+    (token: number, event: number, data: string) => native.receive(token, event, data)
+  )
 
   private stop(): void {
     this.corners.stop()
     this.gatt.stop()
+    this.nearLink.stop()
     this.cameraPreview.cancel()
     this.fix.cancel()
     this.speech.cancel()
@@ -941,6 +946,67 @@ struct Index {
     this.sessionInUse = false
   }
 
+  private isValidSchoolCookie(url: string, line: string, rootDomain: string): boolean {
+    if (!httpsSubdomain(url, rootDomain, true) || /[\r\n\x00-\x1f]/.test(line)) return false
+    const match = /^https:\/\/([^/:?#]+)(?::443)?(?:[/?#]|$)/i.exec(url)
+    if (!match) return false
+    const host = match[1].toLowerCase()
+    const parts = line.split(';')
+    const eq = parts[0].indexOf('=')
+    if (eq <= 0 || eq === parts[0].length - 1) return false
+    const name = parts[0].slice(0, eq)
+    if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,256}$/.test(name)) return false
+    let domainAttr: string | undefined = undefined
+    let hasPath = false
+    let hasMaxAge = false
+    let hasExpires = false
+    let hasSameSite = false
+    let secure = false
+    let sameSiteNone = false
+    for (let i = 1; i < parts.length; i++) {
+      const attr = parts[i].trim()
+      if (!attr) return false
+      const sep = attr.indexOf('=')
+      if (sep < 0) {
+        const flag = attr.toLowerCase()
+        if (flag === 'secure') secure = true
+        else if (flag !== 'httponly') return false
+      } else {
+        const key = attr.slice(0, sep).trim().toLowerCase()
+        const val = attr.slice(sep + 1).trim()
+        if (key === 'domain') {
+          if (domainAttr !== undefined) return false
+          const cleaned = val.replace(/^\./, '').toLowerCase()
+          if (!(cleaned === rootDomain || cleaned.endsWith('.' + rootDomain))) return false
+          if (!(host === cleaned || host.endsWith('.' + cleaned))) return false
+          domainAttr = cleaned
+        } else if (key === 'path') {
+          if (hasPath || !val.startsWith('/') || val.length > 1024 || /[,\\"]/.test(val)) return false
+          hasPath = true
+        } else if (key === 'max-age') {
+          if (hasMaxAge || !/^[1-9][0-9]*$/.test(val)) return false
+          hasMaxAge = true
+        } else if (key === 'expires') {
+          if (hasExpires || !/^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(val)) return false
+          hasExpires = true
+        } else if (key === 'samesite') {
+          if (hasSameSite) return false
+          hasSameSite = true
+          const s = val.toLowerCase()
+          if (s === 'none') sameSiteNone = true
+          else if (s !== 'strict' && s !== 'lax') return false
+        } else return false
+      }
+    }
+    if (sameSiteNone && !secure) return false
+    if ((host === 'login.xjtu.edu.cn' || host === 'cas.xjtu.edu.cn') && name === 'TGC') {
+      if (domainAttr !== undefined || !secure) return false
+    }
+    const effective = domainAttr ?? host
+    if ((effective === 'login.xjtu.edu.cn' || effective === 'cas.xjtu.edu.cn') && name !== 'TGC') return false
+    return true
+  }
+
   private bindSession(command: Command, area: BrowserArea): void {
     this.clearSession()
     if (area.locationOrigin || area.origins !== undefined) {
@@ -958,10 +1024,8 @@ struct Index {
       if (!payload) return
       const entries = JSON.parse(payload) as PrivateCookie[]
       if (!Array.isArray(entries) || !entries.every((entry: PrivateCookie) =>
-        typeof entry.url === 'string' && httpsSubdomain(entry.url, area.domain, true) &&
-        typeof entry.line === 'string' && !/[\r\n]/.test(entry.line) &&
-        !/;\s*domain\s*=/i.test(entry.line) &&
-        entry.line.endsWith('; Secure; HttpOnly; SameSite=Strict'))) throw new Error('会话来源无效')
+        typeof entry.url === 'string' && typeof entry.line === 'string' &&
+        this.isValidSchoolCookie(entry.url, entry.line, area.domain))) throw new Error('会话来源无效')
       for (const entry of entries) {
         webview.WebCookieManager.configCookieSync(entry.url, entry.line, true, true)
       }
@@ -1023,6 +1087,25 @@ struct Index {
           } else if (command.op === 'bleConnect' || command.op === 'bleListen') {
             native.receive(Number(command.value), 62, '')
           }
+          break
+        case 'nearLinkPermission':
+          if (this.pageVisible && this.controllerReady) response = await this.nearLink.permission(this.context())
+          break
+        case 'nearLinkConnect':
+        case 'nearLinkListen':
+          if (this.pageVisible && this.controllerReady) {
+            await this.nearLink.open(Number(command.value), command.op === 'nearLinkListen', command.body ?? '')
+          } else {
+            native.receive(Number(command.value), 72, '')
+          }
+          break
+        case 'nearLinkSend':
+          if (this.pageVisible && this.controllerReady) {
+            response = await this.nearLink.send(Number(command.value), command.body ?? '')
+          }
+          break
+        case 'nearLinkClose':
+          this.nearLink.close(Number(command.value))
           break
         case 'reportInstalled':
           response = String(bundleManager.getBundleInfoForSelfSync(
@@ -1242,6 +1325,9 @@ struct Index {
           break
         case 'scheduleNoticeSettings':
           if (this.pageVisible) response = await this.scheduleNotice.settings(this.context())
+          break
+        case 'openSceneSettings':
+          if (this.pageVisible) response = await this.scheduleNotice.openSceneSettings(this.context())
           break
         case 'scheduleNoticeCancel':
           await this.scheduleNotice.cancel(command.value)
@@ -1573,6 +1659,7 @@ struct Index {
       this.stop()
     } else {
       this.gatt.stop()
+      this.nearLink.stop()
       this.cameraPreview.cancel()
       this.fix.cancel()
       this.verification.cancel()

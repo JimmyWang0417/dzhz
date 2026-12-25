@@ -72,6 +72,23 @@ export class ScheduleNotice {
     return this.status()
   }
 
+  async openSceneSettings(context: common.UIAbilityContext): Promise<string> {
+    const bundleName = 'com.huawei.hmos.settings'
+    const abilityName = 'com.huawei.hmos.settings.MainAbility'
+    const attempts: (string | undefined)[] = ['intelligent_scene_entry', 'volume_settings', undefined]
+    for (const uri of attempts) {
+      try {
+        if (uri !== undefined) {
+          await context.startAbility({ bundleName, abilityName, uri })
+        } else {
+          await context.startAbility({ bundleName, abilityName })
+        }
+        return 'ok'
+      } catch (_) {}
+    }
+    throw new Error('无法打开系统情景模式设置')
+  }
+
   private run(operation: () => Promise<void>): Promise<void> {
     const task = this.work.then(operation)
     this.work = task.catch(() => {})

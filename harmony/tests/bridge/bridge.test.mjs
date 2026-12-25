@@ -159,6 +159,7 @@ function setup({
       return value
     } },
     ForegroundGatt: class { stop() {} },
+    ForegroundNearLink: class { stop() {} },
     CameraPreview: class { cancel() {} },
     ForegroundFix: class { cancel() {} },
     OfflineSpeech: class { cancel() {} },
@@ -763,6 +764,36 @@ if (baseline) {
     }
     host.page.closeWeb(true)
     assert.equal(JSON.stringify(host.replies).includes('synthetic'), false)
+  })
+
+  test('school-whitelist cookies accept validated domain and SameSite=Lax while keeping TGC host-only', async () => {
+    const writes = []
+    const host = setup({ configCookieSync: (...args) => writes.push(args) })
+    const schoolUrl = 'https://ehall.xjtu.edu.cn/app'
+    const validLine = 'sid=synthetic; Domain=xjtu.edu.cn; Path=/; Secure; HttpOnly; SameSite=Lax'
+    const webVpnUrl = 'https://webvpn.xjtu.edu.cn/https/77726476706e/portal'
+    const deepLine = 'vpn=synthetic; Path=/https/77726476706e; Secure; SameSite=Lax'
+    const request = { ...web(1), body: webArea({ isolated: true }) }
+    host.native.readSession = () => JSON.stringify([{ url: schoolUrl, line: validLine }, { url: webVpnUrl, line: deepLine }])
+    host.show()
+    host.enqueue(request)
+    await host.flush()
+    assert.deepEqual(writes, [
+      [schoolUrl, validLine, true, true],
+      [webVpnUrl, deepLine, true, true],
+    ])
+    for (const bad of [
+      { url: 'https://login.xjtu.edu.cn/cas/login', line: 'SESSION=synthetic; Path=/cas; Secure; HttpOnly; SameSite=Lax' },
+      { url: 'https://ehall.xjtu.edu.cn/app', line: 'sid=synthetic; Domain=example.org; Path=/; Secure; SameSite=Lax' },
+      { url: 'https://ehall.xjtu.edu.cn/app', line: 'sid=synthetic; Path=/; SameSite=None' },
+    ]) {
+      host.native.readSession = () => JSON.stringify([bad])
+      host.enqueue({ ...request, id: request.id + 1 })
+      await host.flush()
+      request.id++
+      assert.equal(writes.length, 2)
+    }
+    host.page.closeWeb(true)
   })
 
   test('failed private cookie import clears partial data before web login, static links never import', async () => {

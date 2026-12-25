@@ -100,8 +100,17 @@ class PrivateScheduleStorage(
     companion object {
         private val lock = Any()
 
+        private const val HOME_STATS_SNAPSHOT_KEY = "home_stats_snapshot"
+        private const val HOME_STAT_PREFIX = "home_stat_"
+        private const val SCORE_ALL_TERMS_KEY = "score_all_terms"
+
         internal fun storesCacheKey(key: String): Boolean =
-            ScheduleCache.isTimetableKey(key) || StoreLmsCache.isSnapshotKey(key) || key == OFFICIAL_DIRECTORY_INDEX
+            ScheduleCache.isTimetableKey(key) ||
+                StoreLmsCache.isSnapshotKey(key) ||
+                key == OFFICIAL_DIRECTORY_INDEX ||
+                key == HOME_STATS_SNAPSHOT_KEY ||
+                (key.startsWith(HOME_STAT_PREFIX) && key.length > HOME_STAT_PREFIX.length) ||
+                key == SCORE_ALL_TERMS_KEY
 
         private fun namespace(accountId: String?): String =
             if (accountId.isNullOrEmpty()) "mobile_schedule_guest"

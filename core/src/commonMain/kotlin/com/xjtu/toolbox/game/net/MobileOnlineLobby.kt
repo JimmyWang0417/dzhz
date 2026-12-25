@@ -48,8 +48,9 @@ class MobileOnlineLobby(
     ble: BleGatt,
     private val camera: QrCamera,
     private val permission: @Composable ((Boolean) -> Unit) -> Unit,
+    nearLink: BleGatt? = null,
 ) : OnlineLobby {
-    override val host: OnlineLobbyHost = MobileBleLobbyHost(ble)
+    override val host: OnlineLobbyHost = MobileBleLobbyHost(ble, nearLink?.let { radio -> { radio } })
 
     @Composable
     override fun Content(

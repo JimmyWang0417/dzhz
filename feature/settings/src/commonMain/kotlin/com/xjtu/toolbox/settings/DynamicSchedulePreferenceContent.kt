@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
 import com.xjtu.toolbox.ui.components.ArrowPreference
 import com.xjtu.toolbox.ui.components.CouiSettingsCard
@@ -14,6 +15,7 @@ data class BulletinQuietPreference(
     val checked: Boolean,
     val available: Boolean,
     val onCheckedChange: (Boolean) -> Unit,
+    val openSceneSettings: (() -> Unit)? = null,
 )
 
 enum class ScheduleTiming(val summary: String) {
@@ -82,6 +84,14 @@ fun DynamicSchedulePreferenceContent(
                 onCheckedChange = bulletinQuiet.onCheckedChange,
                 enabled = bulletinQuiet.available || bulletinQuiet.checked,
             )
+            bulletinQuiet.openSceneSettings?.let { openScene ->
+                ArrowPreference(
+                    title = "系统情景模式（全局免打扰）",
+                    summary = "同步课表到系统日历后，可在「设置 → 情景模式 → 学习模式 / 免打扰」按定时、地点或课程表静音来电与其他应用",
+                    startAction = { SettingsIcon(Icons.Default.Tune, SettingsColors.Indigo) },
+                    onClick = openScene,
+                )
+            }
         }
     }
 }

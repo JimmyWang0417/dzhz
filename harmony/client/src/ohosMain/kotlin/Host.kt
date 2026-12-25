@@ -87,6 +87,7 @@ object Host {
     // Its responses cannot be delivered to a new owner. Never recycle request IDs.
     fun detach() {
         OhosBleGatt.detach()
+        OhosNearLink.detach()
         val pending = waiting.values.map { it.result }
         waiting.clear()
         synchronized(outgoingLock) { outgoing.clear() }
@@ -152,6 +153,7 @@ object Host {
         if (id < 0) {
             when (success) {
                 in 60..62 -> OhosBleGatt.receive(id, success, value)
+                in 70..72 -> OhosNearLink.receive(id, success, value)
                 in 30..39 -> HarmonyVideoLane.receive(id, success, value)
                 40, 41 -> HarmonyReportViewer.receive(id, success, value)
                 else -> GameSurface.receive(id, success, value)
