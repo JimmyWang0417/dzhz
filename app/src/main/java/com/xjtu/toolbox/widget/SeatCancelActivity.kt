@@ -50,11 +50,13 @@ class SeatCancelActivity : AppWindowActivity() {
     /** 离开就关：留在后台的话，下次点卡片弹出来的是写着旧座位的旧框。 */
     override fun onStop() {
         super.onStop()
+        showing = false
         if (!isChangingConfigurations) finish()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        showing = true
         readSeat()
         setWindowContent {
             var show by remember { mutableStateOf(true) }
@@ -89,6 +91,11 @@ class SeatCancelActivity : AppWindowActivity() {
     }
 
     companion object {
+        /** 这个框盖在桌面上，不算打开了 App（见 AppForeground）。 */
+        @Volatile
+        internal var showing = false
+            private set
+
         /** [action] 是原本直接发给 [LibraryActionReceiver] 的那份意图。 */
         fun intent(context: Context, action: Intent): Intent =
             Intent(action).setClass(context, SeatCancelActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

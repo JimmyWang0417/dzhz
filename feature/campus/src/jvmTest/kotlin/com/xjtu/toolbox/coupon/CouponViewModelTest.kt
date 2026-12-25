@@ -120,6 +120,25 @@ class CouponViewModelTest {
     }
 
     @Test
+    fun `领取后重拉第一页期间不翻页，拉完再翻不跳页`() {
+        val source = FakeCouponSource()
+        val vm = CouponViewModel(source)
+        vm.loadMore()
+        source.calls.clear()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        source.gate = gate
+
+        vm.receive(vm.records.first())
+        assertTrue(vm.isReloading && !vm.isLoading && !vm.isRefreshing, "静默重拉，不出加载态")
+        vm.loadMore()
+        gate.complete(Unit)
+        assertEquals(listOf("queryCoupons(USABLE, 1)"), source.calls.filter { it.startsWith("query") })
+
+        vm.loadMore()
+        assertEquals("queryCoupons(USABLE, 2)", source.calls.last())
+    }
+
+    @Test
     fun `会话失效走 authExpired 那条流，不写成错误文案`() {
         val source = FakeCouponSource().apply { failNext = FakeSessionExpired() }
         val vm = CouponViewModel(source)
@@ -144,6 +163,8 @@ private class FakeCouponSource : CouponSource {
     /** 服务端报的总数；null = 和这一页的条数一样。 */
     var totalOverride: Int? = null
     var emptyFrom = Int.MAX_VALUE
+    /** 给了就等它放行再回结果。 */
+    var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     override suspend fun queryCoupons(
         filter: CouponFilter,
@@ -151,6 +172,7 @@ private class FakeCouponSource : CouponSource {
         pageSize: Int,
     ): CouponPage {
         calls += "queryCoupons(${filter.name}, $page)"
+        gate?.await()
         failNext?.let { throw it }
         if (page >= emptyFrom) return CouponPage(emptyList(), totalOverride ?: 0)
         val records = when (filter) {

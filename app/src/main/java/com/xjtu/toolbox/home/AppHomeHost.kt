@@ -33,6 +33,7 @@ import com.xjtu.toolbox.card.CampusCardCache
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
+import com.xjtu.toolbox.sharedview.SeamlessOpener
 import com.xjtu.toolbox.sharedview.seamlessOpener
 import com.xjtu.toolbox.schedule.HolidayApi
 import com.xjtu.toolbox.schedule.ScheduleCache
@@ -417,9 +418,13 @@ internal fun rememberAppHome(
                 }
             }
 
-        override fun onRoute(route: AppRoute) {
-            // 「常用功能」按这个次数排，见 ServiceUsageTracker
+        /** 「常用功能」按这个次数排，见 ServiceUsageTracker。 */
+        private fun recordUse(route: AppRoute) {
             if (demo == null) ServiceUsageTracker.record(context, route.id)
+        }
+
+        override fun onRoute(route: AppRoute) {
+            recordUse(route)
             // 日程格子直接切 tab，不先登教务：日程页自己有缓存，也会自己登
             if (route == AppRoute.Schedule) coursesNow.value() else navigateNow.value(route)
         }
@@ -468,7 +473,7 @@ internal fun rememberAppHome(
 
         // 首页常用功能 / 功能小组件 / 分类入口行：判断规则与全应用一致（见 seamlessOpener）
         override fun onRouteSeamless(route: AppRoute, source: SeamlessCardSource?) =
-            seamlessOpener(context, loginState, { onBarNow.value(it) }, ::onRoute)(route, source)
+            SeamlessOpener(context, loginState, { onBarNow.value(it) }, ::recordUse).open(route, source, ::onRoute)
 
         override fun onBulletinDismiss(bulletin: Bulletin) = bulletinDismissNow.value(bulletin)
         override fun onOpenHomeSettings() {

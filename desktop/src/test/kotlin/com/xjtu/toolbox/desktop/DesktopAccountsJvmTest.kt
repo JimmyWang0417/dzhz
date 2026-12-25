@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.desktop
 
 import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.account.AccountCleanupIncomplete
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.auth.AccountType
@@ -20,6 +21,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -236,6 +238,14 @@ class DesktopAccountsJvmTest {
         assertEquals("[]", secureKeyValueStore(otherShelf).getString("rows"), "其余账号的书架一条都不能动")
     }
 
+    /** 几个账号共用一份的存储里，带着这个账号的键。 */
+    private fun sharedKeys(id: String) = listOf(
+        "friend_timetables" to "list_$id",
+        "library_favorites" to "seat_last_booked_$id",
+        "agent_page_sessions" to "课表_$id",
+        "term_report_unavailable" to "$id|2026-2027-1|attendance",
+    )
+
     @Test
     fun `删账号带 deleteCache：小岱、待办、自建日程、手账都清掉，别的账号不动`() = runBlocking {
         seed(account("2210000001"), account("2210000002"))
@@ -248,8 +258,7 @@ class DesktopAccountsJvmTest {
         for (id in ids) {
             plain.forEach { keyValueStore("${it}_$id").putString("k", "v") }
             secure.forEach { secureKeyValueStore("${it}_$id").putString("k", "v") }
-            keyValueStore("friend_timetables").putString("list_$id", "[]")
-            keyValueStore("library_favorites").putString("seat_last_booked_$id", "east|south2|056")
+            sharedKeys(id).forEach { (store, key) -> keyValueStore(store).putString(key, "v") }
             for (dir in listOf("agent_sessions_$id", "term_reports_$id")) File(dataRoot, dir).apply { mkdirs() }.resolve("a.json").writeText("{}")
             courses.insert(com.xjtu.toolbox.schedule.CustomCourse(
                 courseName = "组会", weekBits = "1", dayOfWeek = 1, startSection = 1, endSection = 1, termCode = "2026-2027-1", accountId = id,
@@ -261,12 +270,37 @@ class DesktopAccountsJvmTest {
         suspend fun left(id: String) = plain.filter { keyValueStore("${it}_$id").getString("k") != null } +
             secure.filter { secureKeyValueStore("${it}_$id").getString("k") != null } +
             listOf("agent_sessions_$id", "term_reports_$id").filter { File(dataRoot, it).exists() } +
-            listOfNotNull(keyValueStore("friend_timetables").getString("list_$id"), keyValueStore("library_favorites").getString("seat_last_booked_$id")) +
+            sharedKeys(id).mapNotNull { (store, key) -> keyValueStore(store).getString(key) } +
             courses.getAll(id).map { it.courseName }
         assertEquals(emptyList(), left("2210000001"))
-        assertEquals(plain.size + secure.size + 5, left("2210000002").size)
+        assertEquals(plain.size + secure.size + sharedKeys("2210000002").size + 3, left("2210000002").size)
         com.xjtu.toolbox.account.AccountPreferences.clearSharedKeys("2210000002")
         plain.forEach { keyValueStore("${it}_2210000002").clear() }
+    }
+
+    /** 有一样没删掉：别的照清，账号留着，还能再删一次。 */
+    @Test
+    fun `删账号时有文件删不掉：账号留着并报出来，去掉阻碍后能再删`() = runBlocking {
+        seed(account("2210000001"), account("2210000002"))
+        val accounts = DesktopAccounts(DesktopAuth())
+        accounts.switchTo("2210000001")
+        keyValueStore("self_todos_2210000001").putString("k", "v")
+        val stuck = File(dataRoot, "agent_sessions_2210000001").apply { mkdirs() }.resolve("a.json").apply { writeText("{}") }
+
+        val holding = stuck.outputStream()
+        val blocked = holding.use {
+            // 只有 Windows 上打开着的文件删不掉；别的系统删得掉，那就照常删完
+            runCatching { accounts.removeAccount("2210000001", deleteCache = true) }
+        }
+        if (stuck.exists()) {
+            assertTrue(blocked.exceptionOrNull() is AccountCleanupIncomplete, blocked.toString())
+            assertEquals(null, keyValueStore("self_todos_2210000001").getString("k"), "别的照清")
+            assertNotNull(AccountStore().get("2210000001"))
+            assertEquals("2210000001", AccountContext.activeAccountId)
+            assertTrue(accounts.removeAccount("2210000001", deleteCache = true))
+        }
+        assertEquals(null, AccountStore().get("2210000001"))
+        assertFalse(stuck.exists())
     }
 
     @Test

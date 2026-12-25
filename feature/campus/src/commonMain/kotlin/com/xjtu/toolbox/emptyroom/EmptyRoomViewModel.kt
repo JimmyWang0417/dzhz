@@ -363,10 +363,16 @@ internal class EmptyRoomViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: NoDataException) {
+            // 平时查不到就是这天没有，如实说；下拉刷新时屏上本来有的不能刷没了，接着显示存着的那份
             if (latest()) {
-                errorMessage = rawError(e)
-                rooms = emptyList()
-                staleNote = null
+                val reason = rawError(e)
+                if (force && fallbackToStale(direct, campus, active, date, reason)) {
+                    errorMessage = null
+                } else {
+                    errorMessage = reason
+                    rooms = emptyList()
+                    staleNote = null
+                }
             }
         } catch (e: Exception) {
             // 有缓存就显示缓存（顶部黄条写明原因），没有才整页报错

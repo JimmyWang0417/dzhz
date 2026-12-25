@@ -157,11 +157,6 @@ class AgentRunner(
         fun wrapExternal(toolName: String, body: String): String =
             "$EXTERNAL_OPEN\"$toolName\">\n$body\n$EXTERNAL_CLOSE\n${ToolReply.EXTERNAL_DATA}"
 
-        /** 服务端搜索结果块里每条的 `url` 字段。 */
-        private fun nativeResultUrls(block: JsonObject): List<String> =
-            (block["content"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.get("url")?.stringValue }
-                .flatMap { ToolCallContext.urlsIn(it) }
-
         /**
          * 这段对话此刻的出网口径：工具结果里出现过外部定界、或用户消息里带着外部快照（[AgentForward]），就算沾了外部内容；
          * 联网搜索结果里的地址单独收起来，抓它们不用再问。
@@ -182,17 +177,15 @@ class AgentRunner(
                         tainted = true
                         if (text.startsWith("$EXTERNAL_OPEN\"web_search\"")) searched += ToolCallContext.urlsIn(text)
                     }
-                    role == "user" && ToolReply.EXTERNAL_DATA in text -> tainted = true
+                    role == "user" && (ToolReply.EXTERNAL_DATA in text || ToolReply.EXTERNAL_DATA_BELOW in text) -> tainted = true
                     // 用户自己写在消息里的网址就是让打开的，不用再问；带着页面内容的不算
                     role == "user" -> if (!isSyntheticUser(m) && AgentAnnex.PAGE_CONTENT !in text && AgentAnnex.SNAPSHOT !in text) {
                         searched += ToolCallContext.urlsIn(text)
                     }
-                    // 模型在服务端搜的结果不走工具消息，留在原样保存的块里
-                    role == "assistant" -> (m[AgentAnthropicFormat.NATIVE_KEY] as? JsonArray)?.forEach { block ->
-                        if ((block as? JsonObject)?.get("type")?.stringValue?.endsWith("_tool_result") == true) {
-                            tainted = true
-                            searched += nativeResultUrls(block)
-                        }
+                    // 模型在服务端搜的结果不走工具消息
+                    role == "assistant" -> AgentAnthropicFormat.searchedUrls(m)?.let {
+                        tainted = true
+                        searched += it
                     }
                 }
             }
@@ -794,6 +787,7 @@ class AgentRunner(
     private fun messagesForProvider(messages: List<JsonElement>, config: AgentConfig): JsonArray {
         val drop = buildSet {
             add(AgentAnthropicFormat.NATIVE_KEY)
+            add(AgentAnthropicFormat.SEARCHED_KEY)
             add(AgentToolDeck.DISCOVERY_KEY)
             add(SYNTHETIC_KEY)
             if (config.provider == AgentConfig.PROVIDER_OPENAI) add("reasoning_content")

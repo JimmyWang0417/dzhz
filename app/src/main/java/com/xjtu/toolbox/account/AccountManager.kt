@@ -469,56 +469,59 @@ class AccountManager(
         SessionBackend.wipe(suffix)
         if (cookiesOnly) return
 
+        val cleanup = AccountCleanup()
         if ("cache:data_cache" !in keep) {
-            runCatching { com.xjtu.toolbox.data.DataCache.deleteDirectory(File(app.cacheDir, "data_cache$suffix")) }
+            cleanup.step { check(com.xjtu.toolbox.data.DataCache.deleteDirectory(File(app.cacheDir, "data_cache$suffix"))) { "页面缓存没删干净" } }
         }
         for (name in listOf("avatar$suffix.jpg", "avatar$suffix.url")) {
-            if ("cache:$name" !in keep) runCatching { File(app.cacheDir, name).delete() }
+            if ("cache:$name" !in keep) cleanup.step { deleteFile(File(app.cacheDir, name)) }
         }
         // 单独的索引行可能没有对应的目录。回滚加号时，已有的索引和正文一起保留。
         if ("files:agent_sessions$suffix" !in keep) {
-            writeSessionIndex(File(app.filesDir, "agent_sessions$suffix/index.json"), null)
+            cleanup.step { writeSessionIndex(File(app.filesDir, "agent_sessions$suffix/index.json"), null) }
         }
-        if ("prefs:library_log" !in keep) LibraryLog.clearAccount(accountId)
+        if ("prefs:library_log" !in keep) cleanup.step { LibraryLog.clearAccount(accountId) }
         // 好友课表由所有账号共用一个 store，只能移除对应的两个键。
-        val friends = recordPreferences(app, "friend_timetables").edit()
-        for (key in friendKeys(suffix)) if ("friend:$key" !in keep) friends.remove(key)
-        check(friends.commit()) { "清理好友课表失败" }
+        cleanup.step {
+            val friends = recordPreferences(app, "friend_timetables").edit()
+            for (key in friendKeys(suffix)) if ("friend:$key" !in keep) friends.remove(key)
+            check(friends.commit()) { "清理好友课表失败" }
+        }
         // Removing login/cache data does not establish the outcome of a school request.
         for (name in accountFileNames(suffix)) {
-            if ("files:$name" !in keep) runCatching { File(app.filesDir, name).deleteRecursively() }
+            if ("files:$name" !in keep) cleanup.step { deleteFile(File(app.filesDir, name)) }
         }
         for (name in ACCOUNT_PREFS) {
             if (name != "library_log" && "prefs:$name" !in keep) {
                 // 有几个店名的后缀规则不同（见 AccountPreferences.stores），两种都清
                 for (key in (AccountPreferences.stores(name, accountId) + (name + suffix)).distinct()) {
-                    val prefs = recordPreferences(app, key)
-                    if (name in RECORD_PREFS) check(prefs.edit().clear().commit()) { "清理账号记录失败" }
-                    else runCatching { prefs.edit().clear().commit() }
+                    cleanup.step { check(recordPreferences(app, key).edit().clear().commit()) { "清理账号记录失败" } }
                 }
             }
         }
         // 共用存储里带这个账号后缀的键；加号失败回退（keep 非空）时原来就有数据，不动
-        if (keep.isEmpty()) {
-            val library = app.getSharedPreferences("library_favorites", Context.MODE_PRIVATE)
-            library.edit().apply { library.all.keys.filter { it.endsWith(suffix) }.forEach(::remove) }.commit()
-        }
+        if (keep.isEmpty()) cleanup.step { AccountPreferences.clearSharedKeys(accountId) }
         // 加密的 Agent 配置（API Key）：文件不存在就别为了清它去创建
         val secureName = "agent_config_secure$suffix"
         if ("secure" !in keep && File(app.applicationInfo.dataDir, "shared_prefs/$secureName.xml").exists()) {
-            runCatching { SecurePrefs.open(app, secureName).edit().clear().commit() }
+            // 密钥坏了会打不开，整个文件删掉也算清了
+            val cleared = runCatching { SecurePrefs.open(app, secureName).edit().clear().commit() }.getOrDefault(false)
+            if (!cleared) cleanup.step { check(app.deleteSharedPreferences(secureName)) { "清理小岱设置失败" } }
         }
         // 加密存储打不开时旧版会退回明文的 `<名>_fallback`，里面可能有 API Key（#1027）
         if ("secure" !in keep && File(app.applicationInfo.dataDir, "shared_prefs/${secureName}_fallback.xml").exists()) {
-            runCatching { app.getSharedPreferences("${secureName}_fallback", Context.MODE_PRIVATE).edit().clear().commit() }
+            cleanup.step { check(app.getSharedPreferences("${secureName}_fallback", Context.MODE_PRIVATE).edit().clear().commit()) { "清理小岱设置失败" } }
         }
         if ("room:custom_courses" !in keep) {
-            runCatching { AppDatabase.getInstance(app).customCourseDao().deleteByAccount(accountId) }
+            cleanup.step { AppDatabase.getInstance(app).customCourseDao().deleteByAccount(accountId) }
         }
         if (CALENDAR_STATE !in keep) {
-            runCatching { CalendarSyncIds.clearAccount(accountId) }
+            cleanup.step { CalendarSyncIds.clearAccount(accountId) }
         }
+        cleanup.finish()
     }
+
+    private fun deleteFile(file: File) = check(file.deleteRecursively()) { "${file.name} 没删干净" }
 
     /** [wipeAccountFiles] 会清的各项里，此刻已有内容的那些（键与 keep 参数同一口径）。 */
     private suspend fun existingAccountData(accountId: String): Set<String> {

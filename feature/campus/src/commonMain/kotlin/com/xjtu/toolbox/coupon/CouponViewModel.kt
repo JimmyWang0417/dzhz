@@ -33,6 +33,8 @@ internal class CouponViewModel(
     var isLoading by mutableStateOf(true); private set
     var isLoadingMore by mutableStateOf(false); private set
     var isRefreshing by mutableStateOf(false); private set
+    /** 正在从第一页重新拉（打开、换分类、下拉、领券之后）。这期间不翻页：两边会互相顶掉，接出来的页就跳了。 */
+    var isReloading by mutableStateOf(false); private set
     var errorMessage by mutableStateOf<String?>(null); private set
     /** 翻页失败只提示、停止自动翻页，保住已加载的列表。 */
     var loadMoreError by mutableStateOf<String?>(null); private set
@@ -60,17 +62,15 @@ internal class CouponViewModel(
     }
 
     fun loadMore() {
-        // 刷新会取消正在翻的页、翻页也会顶掉刷新，两边撞上就跳页
-        if (isLoadingMore || isLoading || isRefreshing) return
+        if (isLoadingMore || isReloading) return
         load(page = page + 1, append = true)
     }
 
     fun load(page: Int = 1, append: Boolean = false, silent: Boolean = false) {
         if (!append) job?.cancel()
-        when {
-            append -> isLoadingMore = true
-            !silent -> isLoading = true
-        }
+        isLoadingMore = append
+        isReloading = !append
+        if (!append && !silent) isLoading = true
         errorMessage = null
         loadMoreError = null
         val filter = filter
@@ -98,6 +98,7 @@ internal class CouponViewModel(
                 if (job === coroutineContext[kotlinx.coroutines.Job]) {
                     isLoading = false
                     isLoadingMore = false
+                    isReloading = false
                     isRefreshing = false
                 }
             }

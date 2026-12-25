@@ -71,12 +71,31 @@ class ToolCallContextTest {
     }
 
     @Test
+    fun `存档去掉原始块以后，重新打开仍记得搜过、搜到哪些`() {
+        val live = history("""[
+            {"role":"assistant","content":"有一场","${AgentAnthropicFormat.NATIVE_KEY}":[
+                {"type":"web_search_tool_result","tool_use_id":"s1","content":[{"type":"web_search_result","url":"https://example.com/talk"}]}]},
+            {"role":"assistant","content":"没搜过","${AgentAnthropicFormat.NATIVE_KEY}":[{"type":"text","text":"没搜过"}]}
+        ]""")
+        // 存一次、读一次都会过一遍
+        val archived = AgentAnthropicFormat.withoutNativeHistory(AgentAnthropicFormat.withoutNativeHistory(live))
+        assertFalse(AgentAnthropicFormat.NATIVE_KEY in archived.toString())
+        val context = AgentRunner.callContext(archived)
+        assertTrue(context.tainted)
+        assertEquals(setOf("https://example.com/talk"), context.searchedUrls)
+        assertFalse(AgentRunner.callContext(archived.drop(1)).tainted)
+    }
+
+    @Test
     fun `没沾过外部内容的对话不受影响`() {
         assertFalse(AgentRunner.callContext(history("""[{"role":"user","content":"你好"},{"role":"assistant","content":"你好"}]""")).tainted)
     }
 
     @Test
     fun `分享进来的材料算外部内容`() {
-        assertTrue(ToolReply.EXTERNAL_DATA in AgentAnnex.SHARED_MATERIAL)
+        // 材料接在说明后面：记号得写「下面」，写「上面」指的就成了我们自己的说明
+        assertTrue(AgentAnnex.SHARED_MATERIAL.endsWith(ToolReply.EXTERNAL_DATA_BELOW))
+        val content = (AgentAnnex.SHARED_MATERIAL + "材料").replace("\n", "\\n")
+        assertTrue(AgentRunner.callContext(history("""[{"role":"user","content":"$content"}]""")).tainted)
     }
 }

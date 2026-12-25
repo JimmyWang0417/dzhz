@@ -5,6 +5,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.xjtu.toolbox.auth.SessionKeepAlive
+import com.xjtu.toolbox.widget.SeatCancelActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -19,9 +20,11 @@ import kotlinx.coroutines.launch
 internal class AppForeground(private val app: Context, private val scope: CoroutineScope) : DefaultLifecycleObserver {
 
     override fun onStart(owner: LifecycleOwner) {
+        SessionKeepAlive.start()
+        // 从桌面卡片弹出来的确认框不是打开 App：下面这几笔都不记
+        if (SeatCancelActivity.showing) return
         // 匿名遥测：仅用户明确同意后、且非 debug 构建才上报每天一条活跃记录；失败静默入队重试。
         com.xjtu.toolbox.telemetry.TelemetryRecorder.onAppForeground()
-        SessionKeepAlive.start()
         scope.launch(Dispatchers.IO) { com.xjtu.toolbox.termreport.recordAppLaunch() }
         // 小岱「上次见还是十天前」：今天第一次回到前台时记下隔了几天
         scope.launch(Dispatchers.IO) { com.xjtu.toolbox.agent.ChatterFactsLoader.recordOpen() }

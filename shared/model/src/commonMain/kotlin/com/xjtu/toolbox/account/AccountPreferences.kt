@@ -42,26 +42,36 @@ object AccountPreferences {
     }
 
     /**
-     * 几个账号共用一份、键名后缀是账号的存储里，删掉这个账号的键：
-     * 图书馆的上次座位、校区、楼层，好友课表。
+     * 几个账号共用一份、键名里带账号的存储：删掉这个账号的键。
+     * 以账号结尾的是图书馆的上次座位和校区、好友课表、小岱按页面记的对话；以账号开头的是手账「学校没有这块」的记录。
      */
     fun clearSharedKeys(accountId: String) {
         val suffix = AccountContext.suffixFor(accountId)
-        for (name in listOf("library_favorites", "friend_timetables")) {
-            val store = keyValueStore(name)
-            store.keys().filter { it.endsWith(suffix) }.forEach(store::remove)
+        val cleanup = AccountCleanup()
+        for (name in listOf("library_favorites", "friend_timetables", "agent_page_sessions")) {
+            cleanup.step { removeKeys(name) { it.endsWith(suffix) } }
         }
+        cleanup.step { removeKeys("term_report_unavailable") { it.startsWith("$accountId|") } }
+        cleanup.finish()
+    }
+
+    /** 写到盘上才算删掉，写不进去会抛。 */
+    private fun removeKeys(name: String, mine: (String) -> Boolean) {
+        val store = keyValueStore(name)
+        store.keys().filter(mine).forEach { store.putStringDurably(it, null) }
     }
 
     fun clearSavedData(accountId: String, keep: Set<String> = emptySet(), savedIds: Collection<String>? = null) {
+        val cleanup = AccountCleanup()
         for (name in names) {
             if ("prefs:$name" in keep) continue
-            for (key in cleanupStores(name, accountId, savedIds)) {
+            for (key in cleanupStores(name, accountId, savedIds)) cleanup.step {
                 val retainCorruptCopy = name != "agent_shares"
                 val store = keyValueStore(key, retainCorruptCopy)
                 if (!retainCorruptCopy) store.erasePartition()
                 else if (store.keys().isNotEmpty()) store.clear()
             }
         }
+        cleanup.finish()
     }
 }
