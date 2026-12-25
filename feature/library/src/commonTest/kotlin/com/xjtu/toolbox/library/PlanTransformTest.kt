@@ -240,4 +240,15 @@ class PlanTransformTest {
         assertNear(atRelease.y, t.toScreen(Offset(500f, 200f)).y)
         assertEquals(0, t.quarterTurns)
     }
+
+    /** #1252：图刚好铺满可见区时，拖动的上下限因为舍入颠倒，缩放、拖动都会闪退。 */
+    @Test
+    fun exactFitDoesNotCrashOnRounding() {
+        val t = PlanTransform()
+        t.bind("area", 1080, 2400, Rect(47f, 57f, 560f, 1963f), clipToHome = true)
+        t.updateViewport(IntSize(1080, 2400))
+        t.updateInsets(top = 120, bottom = 160, gap = 48)
+        t.zoomAround(t.homeScale * 0.5f, Offset(540f, 1200f))
+        assertNear(107.4712f, t.offsetY, 0.01f)
+    }
 }

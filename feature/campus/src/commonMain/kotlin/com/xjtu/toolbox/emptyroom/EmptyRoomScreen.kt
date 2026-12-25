@@ -230,6 +230,8 @@ fun EmptyRoomScreen(
     val displayRooms = remember(rooms, smartFilter, effectivePeriod, startPeriod, endPeriod) {
         // 先按用户选定的节数区间过滤：所有选定节次均空闲
         val rangeFiltered = rooms.filter { room ->
+            // 没有节次数据的教室不知道空不空，不列出来
+            if (room.status.isEmpty()) return@filter false
             val start0 = (startPeriod - 1).coerceIn(0, room.status.lastIndex)
             val end0 = (endPeriod - 1).coerceIn(start0, room.status.lastIndex)
             (start0..end0).all { room.status.getOrNull(it) == 0 }
