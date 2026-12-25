@@ -101,7 +101,9 @@ internal fun ScheduleCalendarSheet(
                             "首次开启会先预览并请求日历权限"
                         },
                         checked = p.autoSyncEnabled,
-                        enabled = !sync.busy,
+                        enabled = p.autoSyncEnabled || !sync.busy,
+                        // 开着又正在同步：转圈，同步完才能关
+                        loading = p.autoSyncEnabled && sync.busy,
                         startAction = {
                             CouiSettingsIcon(Icons.Default.Sync, MiuixTheme.colorScheme.primary)
                         },

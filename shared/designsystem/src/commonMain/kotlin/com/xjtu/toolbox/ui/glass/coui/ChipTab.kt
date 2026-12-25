@@ -212,6 +212,9 @@ private class ChipSelectionAlpha(scope: CoroutineScope, selected: Boolean) {
         minimumVisibleChange = 1f / 256f
     }
 
-    fun select(selected: Boolean) { animation.animateTo(if (selected) 1f else 0f) }
+    fun select(selected: Boolean) {
+        val target = if (selected) 1f else 0f
+        if (animation.isRunning || value != target) animation.animateTo(target)
+    }
     fun dispose() { animation.cancel() }
 }

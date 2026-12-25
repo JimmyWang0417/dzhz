@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.ui.effect.StreamingText
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -278,13 +279,14 @@ internal fun AgentComposer(
                         .focusRequester(focusRequester)
                         .onFocusChanged { focused = it.isFocused },
                 )
-                if (input.isEmpty()) {
+                if (input.isEmpty() && !contextExhausted && voicePhase == VoicePhase.TRANSCRIBING) {
+                    StreamingText("正在识别…", style = MiuixTheme.textStyles.body1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                } else if (input.isEmpty()) {
                     Text(
                         when {
                             contextExhausted -> "这轮对话满了，新建一个吧"
                             voicePhase == VoicePhase.RECORDING && voiceArmed -> "松手取消"
                             voicePhase == VoicePhase.RECORDING -> "正在听，松手发送，上滑取消"
-                            voicePhase == VoicePhase.TRANSCRIBING -> "正在识别…"
                             holdHint -> "按住麦克风说话"
                             else -> placeholder
                         },

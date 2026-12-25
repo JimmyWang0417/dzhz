@@ -101,8 +101,8 @@ private fun ShellNavState.appRoute(): AppRoute? = (target as? ShellTarget.App)?.
 /** 当前页不是栏上的任何一格时，它的路由。 */
 internal fun ShellNavState.subPage(): AppRoute? = appRoute()?.takeIf { tabs.tabs.none { tab -> tab.target == target } }
 
-/** 从栏上跳到屏幕边走多久。 */
-private const val HOP_MS = 360
+/** 从栏上跳到屏幕边走多久。姿势要将近 300 毫秒变过去，得留够。 */
+private const val HOP_MS = 420
 
 /** 窄窗口的底栏一直在，边上那只的停靠范围到底栏上面为止。 */
 private val BAR_CLEARANCE = 72.dp

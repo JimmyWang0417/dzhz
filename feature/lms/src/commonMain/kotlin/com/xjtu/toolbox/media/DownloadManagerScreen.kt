@@ -100,7 +100,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 
 /**
  * 下载管理页面（共享屏）。
@@ -714,17 +714,11 @@ private fun DownloadedFileCard(
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun Modifier.downloadCardClicks(onClick: () -> Unit, onLongPress: (() -> Unit)?): Modifier {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     return fillMaxWidth()
         .clip(RoundedCornerShape(16.dp))
         .appCombinedClickable(
             onClick = onClick,
-            onLongClick = onLongPress?.let {
-                {
-                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                    it()
-                }
-            },
+            onLongClick = onLongPress,
         )
 }
 

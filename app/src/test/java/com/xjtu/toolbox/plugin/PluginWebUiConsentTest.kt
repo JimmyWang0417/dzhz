@@ -46,7 +46,7 @@ class PluginWebUiConsentTest {
         }
         compose.onNode(isToggleable()).performClick()
         compose.onNodeWithText("信任并启用").performClick()
-        compose.onNode(isToggleable()).assertHasNoClickAction()
+        compose.onNode(isToggleable()).assertIsNotEnabled()
         compose.onNodeWithText("需要重启应用").assertDoesNotExist()
         compose.runOnIdle { pending.complete(Unit) }
         compose.onNodeWithText("需要重启应用").assertIsDisplayed()
@@ -55,14 +55,14 @@ class PluginWebUiConsentTest {
 
         compose.runOnIdle { pending = CompletableDeferred() }
         compose.onNode(isToggleable()).performClick()
-        compose.onNode(isToggleable()).assertHasNoClickAction()
+        compose.onNode(isToggleable()).assertIsNotEnabled()
         compose.onNodeWithText("需要重启应用").assertDoesNotExist()
         compose.runOnIdle { pending.completeExceptionally(IllegalStateException("合成写入失败")) }
         compose.onNodeWithText("保存失败").assertIsDisplayed()
         compose.onNodeWithText("合成写入失败").assertIsDisplayed()
         compose.onNodeWithText("需要重启应用").assertDoesNotExist()
         compose.onNodeWithText("知道了").performClick()
-        compose.onNode(isToggleable()).assertIsOn().assertHasClickAction()
+        compose.onNode(isToggleable()).assertIsOn().assertIsEnabled()
 
         compose.runOnIdle { pending = CompletableDeferred() }
         compose.onNode(isToggleable()).performClick()

@@ -1,75 +1,66 @@
 package com.xjtu.toolbox.ui.components
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.glass.coui.CouiSwitch
+import com.xjtu.toolbox.ui.glass.coui.CouiSwitchArt
+import com.xjtu.toolbox.ui.glass.coui.CouiSwitchDefaults
 import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.ui.skin.LocalSkinTone
 import com.xjtu.toolbox.ui.skin.drawSkinArt
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorColors
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
+import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator as MiuixLinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.Switch as MiuixSwitch
 
 /*
- * 开关、进度条的统一入口：和 MIUIX 的同名、同参数，没选主题时就是它；选了主题才换上主题的零件。
+ * 开关、进度条的统一入口：开关是 COUI 的，进度条没选主题时就是 MIUIX 的；选了主题换上主题的零件。
  * 页面一律 import 这里的，不直接用 MIUIX 那两个，主题才换得到。
  */
 
-/** 开关。主题只换滑块上的图案和轨道颜色，点击、读屏、大小都不变。 */
+/**
+ * 开关。点一下或按住拖都能切；主题只换滑块上的图案和轨道颜色，手势、读屏、大小都不变。
+ *
+ * 要联网才生效的开关，等结果时传 [loading]：滑块换成转圈，这段时间点不动。
+ */
 @Composable
-fun Switch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun Switch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+) {
+    val dark = LocalIsDarkTheme.current
     val tone = LocalSkinTone.current
     val thumb = AppSkins.current?.switchThumb
-    if (tone == null || thumb == null) return MiuixSwitch(checked = checked, onCheckedChange = onCheckedChange, modifier = modifier, enabled = enabled)
-    val at by animateFloatAsState(if (checked) 1f else 0f, spring(dampingRatio = 0.72f, stiffness = 700f), label = "switchThumb")
-    val track by animateColorAsState(if (checked) tone.accent else lerp(tone.background, tone.ink, if (tone.dark) 0.24f else 0.20f), tween(180), label = "switchTrack")
-    Spacer(
-        modifier
-            .size(49.dp, 28.dp)
-            .alpha(if (enabled) 1f else 0.45f)
-            .then(
-                if (onCheckedChange == null) Modifier
-                else Modifier.toggleable(
-                    value = checked,
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    enabled = enabled,
-                    role = Role.Switch,
-                    onValueChange = onCheckedChange,
-                ),
-            )
-            .drawBehind {
-                drawRoundRect(track, cornerRadius = CornerRadius(size.height / 2f))
-                val r = 11.dp.toPx()
-                val x = size.height / 2f + (size.width - size.height) * at
-                drawCircle(Color.White, r, Offset(x, size.height / 2f))
-                val art = if (checked) thumb.on else thumb.off
-                val w = r * 1.45f
-                drawSkinArt(art, Offset(x - w / 2f, size.height / 2f - w / art.aspect / 2f), w)
-            },
-    )
+    val primary = tone?.accent ?: MiuixTheme.colorScheme.primary
+    val colors = remember(tone, primary, dark) {
+        val base = CouiSwitchDefaults.colors(primary, dark)
+        if (tone == null) base else base.copy(uncheckedTrack = lerp(tone.background, tone.ink, if (tone.dark) 0.24f else 0.20f))
+    }
+    val art: CouiSwitchArt? = remember(thumb) {
+        thumb?.let {
+            { bounds, on ->
+                val picture = if (on) it.on else it.off
+                val w = bounds.height * 0.725f
+                drawSkinArt(picture, Offset(bounds.center.x - w / 2f, bounds.center.y - w / picture.aspect / 2f), w)
+            }
+        }
+    }
+    CouiSwitch(checked, onCheckedChange, modifier, enabled, loading, dark, colors, art)
 }
 
 /** 直条进度。[progress] 为 null 是不知道进度的那种，照旧来回跑；有进度时主题的小东西站在走到的地方。 */

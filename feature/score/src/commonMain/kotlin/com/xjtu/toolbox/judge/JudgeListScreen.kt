@@ -40,7 +40,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 
 /** 评教列表的共享壳：两个 Tab（未评/已评）+ 课程卡。 */
 @Composable

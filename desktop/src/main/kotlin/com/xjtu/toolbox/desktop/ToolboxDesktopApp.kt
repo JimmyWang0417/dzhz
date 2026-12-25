@@ -147,6 +147,7 @@ import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.calculateIsWideLayout
 import com.xjtu.toolbox.ui.glass.GlassWindow
 import com.xjtu.toolbox.ui.glass.glassNavStyle
+import com.xjtu.toolbox.ui.theme.ThemeReveal
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import com.xjtu.toolbox.library.LibraryScreen
 import com.xjtu.toolbox.account.AccountManagerScreen
@@ -234,8 +235,12 @@ internal fun ToolboxDesktopApp(
 
     var appearanceTick by remember { mutableIntStateOf(0) }
     // 小岱改了设置（深色、底栏……）：外壳照设置页同一条路重读
-    SideEffect { (agent as? DesktopAgentHost)?.onSettingsChanged = { appearanceTick++ } }
     val darkModeOverride = remember(appearanceTick) { desktopSettings.darkMode }
+    SideEffect {
+        (agent as? DesktopAgentHost)?.onSettingsChanged = {
+            ThemeReveal.change(fromTouch = false, animate = desktopSettings.darkMode != darkModeOverride) { appearanceTick++ }
+        }
+    }
     val dynamicColor = remember(appearanceTick) { desktopSettings.dynamicColor }
     // 界面风格（`nav_bar_style`）：与深色模式同一条路 —— 设置页改完走 `onAppearanceChanged`（appearanceTick++）重读
     val navBarStyle = remember(appearanceTick) { desktopSettings.navBarStyle }

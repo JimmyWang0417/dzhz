@@ -47,7 +47,7 @@ import com.xjtu.toolbox.ui.components.TextField
 import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.preference.OverlaySpinnerPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import androidx.lifecycle.viewmodel.compose.viewModel

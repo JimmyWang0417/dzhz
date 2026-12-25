@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.community
 
+import androidx.compose.ui.graphics.Color
+import com.xjtu.toolbox.ui.glass.CouiMenuScope
 import com.xjtu.toolbox.ui.input.appSinkFeedback
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -113,28 +115,23 @@ fun MenuActionItems(actions: List<MenuAction>, close: () -> Unit) {
     }
 }
 
-/**
- * 长按一条回复弹出的面板：上面一排全部表情，下面是这条能做的事（回复、引用、分享、采纳、编辑、折叠、删除）。
- * 取代每楼底下那一排按钮和右边的「⋯」。
- */
+/** 把 [actions] 列进长按菜单；带 [MenuAction.options] 的展开成二级菜单。 */
+internal fun CouiMenuScope.menuActions(actions: List<MenuAction>, danger: Color) = actions.forEach { action ->
+    if (action.options.isEmpty()) option(action.label, iconTint = danger.takeIf { action.danger }, onClick = action.onClick)
+    else submenu(action.label) { action.options.forEach { (value, label) -> option(label) { action.onPick(value) } } }
+}
+
+/** 主帖的赞长按弹出的全部表情。 */
 @Composable
-fun CommentActionMenu(
+fun ReactionMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
     reactions: List<GithubReaction>,
     canReact: Boolean,
     onReact: (String) -> Unit,
-    actions: List<MenuAction>,
 ) {
     AppDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         ReactionPanel(reactions, canReact) { onDismiss(); onReact(it) }
-        if (actions.isNotEmpty()) {
-            Box(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(0.5.dp)
-                    .background(MiuixTheme.colorScheme.dividerLine),
-            )
-            MenuActionItems(actions, onDismiss)
-        }
     }
 }
 

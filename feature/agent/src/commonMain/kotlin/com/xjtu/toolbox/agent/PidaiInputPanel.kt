@@ -527,7 +527,7 @@ private fun PidaiSpeech(text: String?, onLeft: Boolean, modifier: Modifier) {
 private val HOP = 26.dp
 private const val HOP_MS = 170
 private const val DROP_MS = 230
-private const val BACK_MS = 300
+private const val BACK_MS = 320
 
 /** 小岱说的话停多久。 */
 private const val WHISPER_MS = 3_800L

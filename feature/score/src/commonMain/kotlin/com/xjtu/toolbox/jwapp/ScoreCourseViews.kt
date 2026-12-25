@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.jwapp
 
+import com.xjtu.toolbox.ui.effect.PrivacyKind
+import com.xjtu.toolbox.ui.effect.PrivateContent
 import com.xjtu.toolbox.ui.input.appSinkFeedback
 import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.compose.animation.animateContentSize
@@ -154,7 +156,9 @@ internal fun TermPanel(
             )
             termGpa?.let {
                 Text("GPA ", style = MiuixTheme.textStyles.footnote1, color = summary)
-                Text(formatFixed(it.gpa, precision), style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
+                PrivateContent(PrivacyKind.AMOUNTS, "${termName}GPA") {
+                    Text(formatFixed(it.gpa, precision), style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
+                }
             }
             if (reportEntry) {
                 Spacer(Modifier.width(8.dp))
@@ -211,7 +215,6 @@ internal fun ScoreRow(
     onClick: (() -> Unit)?,
     onLongPress: (() -> Unit)?,
 ) {
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val primary = MiuixTheme.colorScheme.primary
     val color = scoreColor(scoreItem)
     val meta = scoreMeta(scoreItem)
@@ -234,12 +237,7 @@ internal fun ScoreRow(
                 indication = appSinkFeedback(),
                 enabled = onClick != null || onLongPress != null,
                 onClick = { onClick?.invoke() },
-                onLongClick = onLongPress?.let { enter ->
-                    {
-                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                        enter()
-                    }
-                },
+                onLongClick = onLongPress,
             )
             .padding(horizontal = 16.dp, vertical = 13.dp),
     ) {
@@ -279,22 +277,24 @@ internal fun ScoreRow(
                 }
             }
             Spacer(Modifier.width(12.dp))
-            // 分数右对齐成一列，只用字色分档
-            Column(Modifier.widthIn(min = 48.dp), horizontalAlignment = Alignment.End) {
-                Text(
-                    scoreItem.score,
-                    style = MiuixTheme.textStyles.title3,
-                    fontWeight = FontWeight.SemiBold,
-                    color = color,
-                    maxLines = 1,
-                )
-                scoreSubline(scoreItem)?.let { sub ->
+            // 分数右对齐成一列，只用字色分档；遮住时颗粒不能跟着分档，否则看颜色就知道考得怎么样
+            PrivateContent(PrivacyKind.AMOUNTS, "${scoreItem.courseName}成绩") {
+                Column(Modifier.widthIn(min = 48.dp), horizontalAlignment = Alignment.End) {
                     Text(
-                        sub,
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = if (ScoreCalculator.isPassed(scoreItem)) MiuixTheme.colorScheme.onSurfaceVariantSummary else color,
+                        scoreItem.score,
+                        style = MiuixTheme.textStyles.title3,
+                        fontWeight = FontWeight.SemiBold,
+                        color = color,
                         maxLines = 1,
                     )
+                    scoreSubline(scoreItem)?.let { sub ->
+                        Text(
+                            sub,
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = if (ScoreCalculator.isPassed(scoreItem)) MiuixTheme.colorScheme.onSurfaceVariantSummary else color,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -366,7 +366,9 @@ private fun DetailBreakdown(items: List<ScoreDetailItem>) {
                     color = summary,
                     modifier = Modifier.padding(end = 16.dp),
                 )
-                Text(item.itemScore, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+                PrivateContent(PrivacyKind.AMOUNTS, "${item.itemName}成绩") {
+                    Text(item.itemScore, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
         // 按占比折算的算式：每一项都有分、占比加起来是 100% 才写，否则算式本身就是错的
@@ -377,12 +379,14 @@ private fun DetailBreakdown(items: List<ScoreDetailItem>) {
             Spacer(Modifier.height(10.dp))
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(MiuixTheme.colorScheme.dividerLine))
             Spacer(Modifier.height(8.dp))
-            Text(
-                items.joinToString(" + ") { "${trimNumber(it.itemScoreValue!!)}×${formatFixed(it.itemPercent * 100, 0)}%" } +
-                    " ≈ ${formatFixed(sum, 1)}",
-                style = MiuixTheme.textStyles.footnote1,
-                color = summary,
-            )
+            PrivateContent(PrivacyKind.AMOUNTS, "总评算式", color = summary) {
+                Text(
+                    items.joinToString(" + ") { "${trimNumber(it.itemScoreValue!!)}×${formatFixed(it.itemPercent * 100, 0)}%" } +
+                        " ≈ ${formatFixed(sum, 1)}",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = summary,
+                )
+            }
         }
     }
 }
@@ -440,11 +444,11 @@ internal fun GpaTrend(points: List<Pair<String, Double>>, precision: Int, textCo
         Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
             Text(points.first().first, style = MiuixTheme.textStyles.footnote2, color = textColor.copy(alpha = 0.5f))
             Spacer(Modifier.weight(1f))
-            Text(
-                "${points.last().first} · ${formatFixed(points.last().second, precision)}",
-                style = MiuixTheme.textStyles.footnote2,
-                color = textColor.copy(alpha = 0.7f),
-            )
+            val ink = textColor.copy(alpha = 0.7f)
+            Text("${points.last().first} · ", style = MiuixTheme.textStyles.footnote2, color = ink)
+            PrivateContent(PrivacyKind.AMOUNTS, "${points.last().first}GPA", color = ink) {
+                Text(formatFixed(points.last().second, precision), style = MiuixTheme.textStyles.footnote2, color = ink)
+            }
         }
     }
 }

@@ -220,7 +220,8 @@ internal class AndroidAgentHost(
                 val v = value.trim().lowercase()
                 if (v !in listOf("system", "light", "dark")) ToolReply.badValue("dark_mode", "system/light/dark")
                 else {
-                    cs.darkMode = v
+                    // 没有手指的位置，从屏幕中间铺开；界面没在前台就直接改
+                    com.xjtu.toolbox.ui.theme.ThemeReveal.change(fromTouch = false, animate = v != cs.darkMode) { cs.darkMode = v }
                     "已将深色模式设为 $v（已即时生效）。"
                 }
             }

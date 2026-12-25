@@ -53,7 +53,7 @@ import com.xjtu.toolbox.ui.components.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 import com.xjtu.toolbox.account.PROFILE_GAP
 import com.xjtu.toolbox.account.PROFILE_RADIUS
 import com.xjtu.toolbox.account.ProfileAccountsRow

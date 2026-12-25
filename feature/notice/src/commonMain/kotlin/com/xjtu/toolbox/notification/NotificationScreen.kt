@@ -21,7 +21,7 @@ import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.SnackbarResult
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.AnimatedVisibility
@@ -532,15 +532,11 @@ private fun NotificationCard(
     onClick: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Box {
         NotificationCardBody(
             notification = notification,
             showSource = showSource,
-            onLongPress = {
-                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                menuOpen = true
-            },
+            onLongPress = { menuOpen = true },
             onClick = onClick,
         )
         com.xjtu.toolbox.ui.components.AppDropdownMenu(

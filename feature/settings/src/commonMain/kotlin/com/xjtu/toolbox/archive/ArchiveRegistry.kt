@@ -81,6 +81,7 @@ object ArchiveRegistry {
         put("feedback", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
         put("games", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
         put("haptics_prefs", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
+        put("privacy_veil_prefs", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
         put("jiaocai1_reader_prefs", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
         put("feature_hints", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
         put("tips", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))

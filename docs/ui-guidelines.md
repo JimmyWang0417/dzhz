@@ -86,7 +86,7 @@
 - 页面一律用 `PageScaffold`（`shared/designsystem/.../ui/glass/PageScaffold.kt`），不直接用 MIUIX 的 `Scaffold`、`TopAppBar`。大标题要随滚动折叠就传 `scrollBehavior`，不传则钉住。
 - 浮层（`OverlayDialog`、`OverlayBottomSheet`、`OverlayDropdownPreference` 等）写在 `PageScaffold` 的内容作用域里，写在外面可能弹不出来；只想限制在当前页面范围内时传 `renderInRootScaffold = false`。
 - 短确认用 `OverlayDialog`；操作单、改名、编辑表单用 `OverlayBottomSheet`。
-- 设置行用 `SwitchPreference`、`ArrowPreference`、`OverlayDropdownPreference`。主滚动容器加 `overScrollVertical()`。MIUIX 有对应组件时不用 Material 组件。
+- 设置行用 `SwitchPreference`、`ArrowPreference`、`OverlayDropdownPreference`。主滚动容器加 `overScrollVertical()`，用 `ui/components` 里那个，到边会轻震；MIUIX 的同名函数不震，`OverscrollGuardTest` 会拦。MIUIX 有对应组件时不用 Material 组件。
 - 卡片底色用 `AppCardColor`，卡内嵌块用 `AppInsetColor`，其余取 `MiuixTheme.colorScheme`；状态色、分组色见上文「颜色」。
 - 选色用 `AppColorPicker`。MIUIX 的 `ColorPalette`、`ColorPicker` 内置透明度滑条且无法关闭，而颜色只存 `#RRGGBB`，拖出半透明色后色块与 Hex 对不上（#311）。
 
@@ -103,6 +103,27 @@
 - 不单独放默认的灰 `TextButton`：没给颜色、又没撑满宽度时，它是一块孤零零的灰胶囊。`PlainTextButtonGuardTest`（`app` 的单测）会拦；整行灰按钮和弹窗配色看场景，检查不管，写的时候照上表。
 - `TextLink` 自己占一块地方时传 `contentPadding = TextLinkDefaults.TouchPadding`，点按范围才不比 `TextButton` 小；超过四个字的再加 `fillMaxWidth()`。紧挨标题的用默认值。
 - 有底色的提示条里，`TextLink` 的 `color` 跟着提示条的文字色走，不用主色。
+
+### 选择与批量操作
+
+- 开关一律用 `SwitchPreference`（设置行）或 `SkinnedControls` 的 `Switch`，两者都是 COUI 开关、可以按住拖。要等结果回来才算生效的传 `loading = true`，期间不能再点。
+- 滚轮（时间、节次）用 `AppWheelPicker`，不自己拿列表拼。
+- 列表进入多选后，页面用 `AppSelectionBarHost` 包住：操作条由它画在底部，写法见函数说明。
+- 浮在内容上的按钮出现、消失用 `Modifier.couiScaleVisibility`；`AppSelectionBarHost` 的操作条已经带了。
+
+## 动效
+
+都在公共层，各端同一份；系统关了动画时直接到位，跑不动着色器时退成淡入淡出，页面不用判断。
+
+| 场景 | 用什么 | 注意 |
+|---|---|---|
+| 换主题、切深浅色 | `ThemeReveal.change(…) { … }` | 改主题的那几行都放进同一个 `change`，新画面画好才开始铺 |
+| 一两句话出场 | `BlurRevealText` | 切页签回来不重演 |
+| 边生成边显示的长文 | `MarkdownText(reveal = 正在生成)` | 只动新来的字；代码块、公式、表格不加 |
+| 单行状态（「正在查课表…」） | `StreamingText` | 传目前的全部文字，不是新增部分；只有一行 |
+| 震动 | `rememberHaptics()`、`LocalHapticFeedback` | 都受「触感反馈」开关和静音控制，不直接调系统的；长按自带一次，回调里不再震 |
+| 长按出菜单 | `PreviewMenu` + `Modifier.previewMenuAnchor` | `previewMenuAnchor` 排在点击修饰符前面；长按已经用来多选、排序的页面不挂 |
+| 余额、成绩、证件号 | `PrivateContent`，一页很多个时外面包 `PrivacyGroup` | 余额和成绩用 `PrivacyKind.AMOUNTS`，手机号和证件号用 `IDENTITY`，设置里各有一个开关，默认都关；`color` 传中性色，别把分数档位的颜色漏出来 |
 
 ## 没有内容时
 

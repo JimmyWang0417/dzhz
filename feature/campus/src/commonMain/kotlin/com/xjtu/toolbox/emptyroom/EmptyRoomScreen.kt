@@ -30,7 +30,7 @@ import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import androidx.compose.material.icons.filled.Tune
 import com.xjtu.toolbox.ui.components.SelectionTile
 import top.yukonga.miuix.kmp.utils.SinkFeedback
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi

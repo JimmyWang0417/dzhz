@@ -41,6 +41,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
+import com.xjtu.toolbox.ui.components.AppSelectionBarHost
+import com.xjtu.toolbox.ui.components.SelectionAction
 import com.xjtu.toolbox.ui.components.rememberRetainedLazyStaggeredGridState
 import com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid
 import com.xjtu.toolbox.ui.adaptive.fullLineItem
@@ -313,6 +315,30 @@ internal fun ActivityListPage(
             visible = filters.size > 2 && !selecting,
             modifier = Modifier.fillMaxSize(),
         ) {
+        // 能选的按当前筛选算；全选也只动看得见的这些
+        val pickable = filteredActivities.filter { it.type in BATCH_TYPES }
+        val allPicked = pickable.isNotEmpty() && pickable.all { it.id in picked }
+        AppSelectionBarHost(
+            selecting = selecting,
+            status = "已选 ${picked.size}",
+            actions = listOf(
+                if (allPicked) SelectionAction(BatchAction.PICK_ALL, "取消全选", Icons.Default.Deselect)
+                else SelectionAction(BatchAction.PICK_ALL, "全选", Icons.Default.SelectAll, enabled = pickable.isNotEmpty()),
+                SelectionAction(
+                    BatchAction.DOWNLOAD, if (LmsBatchDownload.isRunning) "下载中" else "下载", Icons.Default.Download,
+                    enabled = picked.isNotEmpty() && !LmsBatchDownload.isRunning,
+                ),
+            ),
+            onAction = { action ->
+                when (action) {
+                    BatchAction.PICK_ALL ->
+                        if (allPicked) picked.removeAll(pickable.map { it.id }.toSet())
+                        else pickable.forEach { if (it.id !in picked) picked.add(it.id) }
+                    BatchAction.DOWNLOAD -> showBatchDialog = true
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        ) {
         Box(Modifier.fillMaxSize()) {
             val hasContent = activities.isNotEmpty() || bulletins.isNotEmpty()
             when {
@@ -442,49 +468,17 @@ internal fun ActivityListPage(
                                 }
                             }
                         }
-                        if (selecting) fullLineItem(key = "select_bar_space") { Spacer(Modifier.height(88.dp)) }
                     }
                 }
             }
-            if (selecting) {
-                // 底部操作条：全选当前筛选下能下的 / 开始下载
-                val pickable = filteredActivities.filter { it.type in BATCH_TYPES }
-                val allPicked = pickable.isNotEmpty() && pickable.all { it.id in picked }
-                Row(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(com.xjtu.toolbox.ui.components.AppCardColor)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    com.xjtu.toolbox.ui.components.TextLink(
-                        text = if (allPicked) "取消全选" else "全选",
-                        onClick = {
-                            if (allPicked) picked.removeAll(pickable.map { it.id }.toSet())
-                            else pickable.forEach { if (it.id !in picked) picked.add(it.id) }
-                        },
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text("已选 ${picked.size}", style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    Spacer(Modifier.width(12.dp))
-                    Button(
-                        onClick = { showBatchDialog = true },
-                        enabled = picked.isNotEmpty() && !LmsBatchDownload.isRunning,
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) {
-                        Text(if (LmsBatchDownload.isRunning) "下载中" else "下载", color = MiuixTheme.colorScheme.onPrimary)
-                    }
-                }
-            }
+        }
         }
         }
     }
 }
+
+private enum class BatchAction { PICK_ALL, DOWNLOAD }
+
 /** 能批量下的活动：课件、作业有附件，课堂有回放。其余（讨论、问卷、页面…）没有文件。 */
 private val BATCH_TYPES = setOf(LmsActivityType.MATERIAL, LmsActivityType.HOMEWORK, LmsActivityType.LESSON)
 @Composable
@@ -690,7 +684,6 @@ private fun LmsActivityCard(
     onClick: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Box {
         LmsActivityCardBody(
             activity = activity,
@@ -700,12 +693,7 @@ private fun LmsActivityCard(
             submitted = submitted,
             selected = selected,
             enabled = enabled,
-            onLongPress = onAskAgent?.let {
-                {
-                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                    menuOpen = true
-                }
-            },
+            onLongPress = onAskAgent?.let { { menuOpen = true } },
             onClick = onClick,
         )
         if (onAskAgent != null) {

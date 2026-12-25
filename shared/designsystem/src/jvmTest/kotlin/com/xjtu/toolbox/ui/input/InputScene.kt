@@ -7,6 +7,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -36,6 +37,30 @@ internal class InputScene private constructor(
         now += ms
         scene.render(now * 1_000_000)
         clock.scheduler.runCurrent()
+    }
+
+    /** 看图用：给环境变量 `COUI_SCENE_DIR` 时存一张当前画面。 */
+    fun shot(name: String) {
+        val dir = System.getenv("COUI_SCENE_DIR") ?: return
+        now += 16
+        clock.scheduler.advanceTimeBy(16)
+        scene.render(now * 1_000_000).use { java.io.File(dir, "$name.png").writeBytes(it.encodeToData()!!.bytes) }
+    }
+
+    /** 当前画面上一点的亮度，0 黑 1 白。 */
+    fun luminance(x: Int, y: Int): Float {
+        now += 16
+        clock.scheduler.advanceTimeBy(16)
+        return scene.render(now * 1_000_000).use { androidx.compose.ui.graphics.Color(org.jetbrains.skia.Bitmap.makeFromImage(it).getColor(x, y)).luminance() }
+    }
+
+    /** 走一帧，取回整张画面的像素（BGRA）。 */
+    fun framePixels(): ByteArray {
+        clock.scheduler.advanceTimeBy(16)
+        now += 16
+        val pixels = scene.render(now * 1_000_000).use { image -> org.jetbrains.skia.Bitmap.makeFromImage(image).use { checkNotNull(it.readPixels()) } }
+        clock.scheduler.runCurrent()
+        return pixels
     }
 
     fun advance(ms: Long) = repeat((ms / 16).toInt() + 1) { frame() }
@@ -72,6 +97,17 @@ internal class InputScene private constructor(
         }
         scene.sendPointerEvent(PointerEventType.Release, to, timeMillis = now, type = type, buttons = PointerButtons(), button = button)
         advance(800)
+    }
+
+    /** 一根手指：按下、挪动、抬起分开送，中间可以停下来看状态。 */
+    fun touchDown(at: Offset) = touch(PointerEventType.Press, at, pressed = true)
+    fun touchMove(at: Offset) = touch(PointerEventType.Move, at, pressed = true)
+    fun touchUp(at: Offset) = touch(PointerEventType.Release, at, pressed = false)
+
+    private fun touch(event: PointerEventType, at: Offset, pressed: Boolean) {
+        scene.sendPointerEvent(event, at, timeMillis = now, type = PointerType.Touch,
+            buttons = PointerButtons(isPrimaryPressed = pressed), button = PointerButton.Primary)
+        frame()
     }
 
     fun wheel(at: Offset, deltaY: Float, ctrl: Boolean) {

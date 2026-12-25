@@ -28,7 +28,8 @@
 | 用在哪 | 第三方来源 | 许可证 |
 | --- | --- | --- |
 | 玻璃底栏及各处玻璃 | Kyant0/AndroidLiquidGlass（backdrop 库 + 示例 App） | Apache-2.0 |
-| COUI 底栏材质、浮层材质与跟手形变 | ItosEO/COUI-Kit 0.0.1-alpha10（源码并入 `shared/designsystem` 的 `commonMain/.../ui/glass/coui/`，投影网格在 `androidMain` 的同名包） | MPL-2.0 |
+| COUI 底栏材质、浮层材质与跟手形变，开关、滚轮、视频进度条、多选操作条、列表到边轻震 | ItosEO/COUI-Kit 0.0.1-alpha10、17.0.2（源码并入 `shared/designsystem` 的 `commonMain/.../ui/glass/coui/`，投影网格在 `androidMain` 的同名包） | MPL-2.0 |
+| 切主题铺开、文字由糊变清、单行流式文字、长按预览、隐私遮罩 | feice11/mochi-compose（`c3a44e2`，改写进 `shared/designsystem` 的 `ui/effect/`、`ui/theme/ThemeReveal*.kt`、`ui/overlay/PreviewMenu.kt`） | Apache-2.0 |
 
 社区（GitHub Discussions）：
 
@@ -391,8 +392,248 @@ MPL 2.0 全文附在本文末尾。
   `ShellTabHost` 为不透明页面垫底色，满足 COUI 材质对不透明 SDR 采样源的要求。
 - 安卓 14 及以下、桌面软件渲染、浏览器没有硬件加速时不跑着色器：安卓退成普通模糊和纯色，桌面和网页走经典底栏和实底顶栏。
 
+#### 17.0.2 起并入的部分
+
+同样来自 COUI-Kit（tag `v17.0.2`，MPL 2.0），在同一目录，各文件开头写明了原文件和改动：
+
+| 本项目文件 | 用在哪 |
+| --- | --- |
+| `CouiSwitch.kt`、`CouiSwitchDrag.kt`、`CouiSwitchMotion.kt` | 全应用的开关，主题自带的图案照旧由主题画 |
+| `CouiWheelPicker.kt`、`CouiWheelMotion.kt` | 待办时间、自定义课程的滚轮 |
+| `CouiProgressBar.kt`、`CouiSeekMotion.kt` | 视频进度条 |
+| `CouiFloatingToolbar.kt`、`CouiToolbarGeometry.kt` | 多选操作条 |
+| `CouiScaleVisibility.kt` | 缩放显隐 |
+| `NavigationItems.kt` 的按住左右拖 | 底栏选中胶囊与轻震 |
+
+列表到边轻震（`ui/components/EdgeOverscroll.kt`）只按上游的规则决定何时震，回弹仍是 MIUIX 的。
+上游的 `switch_loading` 图和系统图标不在 MPL 范围内，没有取用：开关「等待中」的圆环是自己画的。
+
+另外按上游的修复提交改了 alpha10 并入的文件：`b0e52f5`、`9356b74`、`1638415`、`411169a`、`5e87212`、`d8ccc1a`、
+`2dd3357`、`5c72d6b`、`c89be80`（甩动后长时间挂起闪退、顶栏空白穿透点击、菜单亮线与色带、光晕与轮廓少算一遍、
+搜索展开时旋转、底栏手势被打断等）。
+
 COUI-Kit 自有源码采用 MPL 2.0；ColorOS 及相关名称归 OPPO 所有，本项目与 OPPO 没有隶属、
 授权或背书关系。
+
+---
+
+## Mochi —— Apache-2.0
+
+五个效果改写自 [feice11/mochi-compose](https://github.com/feice11/mochi-compose) 的 `c3a44e2`，
+**Apache License 2.0**，Copyright 2026 mochi-compose contributors。没有引入它的依赖，也没有取用它的主题、图标和
+液态玻璃（`effect/glass/engine/` 没有开源许可）。每个文件开头都写明了出处和改动。
+
+| 本项目文件（`shared/designsystem` 的 `com/xjtu/toolbox/`） | Mochi 原文件（`ui/feice/mochi/`） | 主要改动 |
+| --- | --- | --- |
+| `ui/theme/ThemeReveal.kt` 及各端 `actual` | `effect/content/MochiThemeReveal.kt` | 画面由各端自己定格：安卓用 `PixelCopy`，其余端录自己的绘制；减少动态效果时直接换 |
+| `ui/effect/BlurReveal.kt` | `effect/content/MochiBlurRevealText.kt` | 改成挂在普通文字上的 `Modifier`，只动新来的字 |
+| `ui/effect/StreamingText.kt`、`Graphemes.kt` | `effect/content/MochiStreamingText.kt`、`MochiFlyInText.kt` | 断字不用 `java.text.BreakIterator` |
+| `ui/overlay/PreviewMenu.kt` | `basic/menu/ContextMenuPreview.kt`、`basic/MochiContextMenu.kt` | 菜单和背景模糊换成本项目的 COUI 实现 |
+| `ui/effect/PrivacyVeil.kt` | `effect/privacy/` | 只取颗粒一种；完全遮住时不绘制原内容 |
+
+```
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright [yyyy] [name of copyright owner]
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+```
 
 ---
 

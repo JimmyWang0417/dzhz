@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.ui.glass
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
@@ -55,7 +56,13 @@ fun ReportScrollOffset(
 ) = ReportScroll(offset, behavior) { reportScrollOffset(it) }
 
 @Composable
-private fun <T> ReportScroll(value: () -> T, behavior: CouiTopBarScrollBehavior?, report: CouiTopBarScrollBehavior.(T) -> Unit) {
+private fun <T> ReportScroll(
+    value: () -> T,
+    behavior: CouiTopBarScrollBehavior?,
+    /** 位置来自哪个滚动容器；顶栏替它接滚轮。 */
+    source: ScrollableState? = null,
+    report: CouiTopBarScrollBehavior.(T) -> Unit,
+) {
     if (behavior == null) return
     val active = LocalScrollReportActive.current
     val latest by rememberUpdatedState(value)
@@ -70,27 +77,31 @@ private fun <T> ReportScroll(value: () -> T, behavior: CouiTopBarScrollBehavior?
             behavior.reporterAttached(true)
             onDispose { behavior.reporterAttached(false) }
         }
+        if (source != null) DisposableEffect(behavior, source) {
+            behavior.wheelTarget = source
+            onDispose { if (behavior.wheelTarget === source) behavior.wheelTarget = null }
+        }
     }
 }
 
 @Composable
 fun ReportScrollPosition(state: LazyListState, behavior: CouiTopBarScrollBehavior? = LocalCouiScrollReporter.current) {
-    ReportScrollOffset({ if (state.firstVisibleItemIndex > 0) Float.MAX_VALUE else state.firstVisibleItemScrollOffset.toFloat() }, behavior)
+    ReportScroll({ if (state.firstVisibleItemIndex > 0) Float.MAX_VALUE else state.firstVisibleItemScrollOffset.toFloat() }, behavior, state) { reportScrollOffset(it) }
 }
 
 @Composable
 fun ReportScrollPosition(state: LazyGridState, behavior: CouiTopBarScrollBehavior? = LocalCouiScrollReporter.current) {
-    ReportScrollOffset({ if (state.firstVisibleItemIndex > 0) Float.MAX_VALUE else state.firstVisibleItemScrollOffset.toFloat() }, behavior)
+    ReportScroll({ if (state.firstVisibleItemIndex > 0) Float.MAX_VALUE else state.firstVisibleItemScrollOffset.toFloat() }, behavior, state) { reportScrollOffset(it) }
 }
 
 @Composable
 fun ReportScrollPosition(state: LazyStaggeredGridState, behavior: CouiTopBarScrollBehavior? = LocalCouiScrollReporter.current) {
-    ReportScrollOffset({ if (state.firstVisibleItemIndex > 0) Float.MAX_VALUE else state.firstVisibleItemScrollOffset.toFloat() }, behavior)
+    ReportScroll({ if (state.firstVisibleItemIndex > 0) Float.MAX_VALUE else state.firstVisibleItemScrollOffset.toFloat() }, behavior, state) { reportScrollOffset(it) }
 }
 
 @Composable
 fun ReportScrollPosition(state: ScrollState, behavior: CouiTopBarScrollBehavior? = LocalCouiScrollReporter.current) {
-    ReportScrollOffset({ state.value.toFloat() }, behavior)
+    ReportScroll({ state.value.toFloat() }, behavior, state) { reportScrollOffset(it) }
 }
 
 /** 页面正文用的滚动状态，位置顺手报给顶栏 [behavior]；等价于 `rememberScrollState()` + [ReportScrollPosition]。 */
@@ -126,7 +137,11 @@ fun Modifier.reportScrollToTopBar(
     if (gate != null) {
         DisposableEffect(gate, state) {
             gate.guards += state
-            onDispose { gate.guards -= state }
+            behavior.wheelTarget = state
+            onDispose {
+                gate.guards -= state
+                if (behavior.wheelTarget === state) behavior.wheelTarget = null
+            }
         }
         return this
     }

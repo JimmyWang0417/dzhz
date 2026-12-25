@@ -22,6 +22,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import com.xjtu.toolbox.ui.overlay.PreviewMenu
+import com.xjtu.toolbox.ui.overlay.previewMenuAnchor
+import com.xjtu.toolbox.ui.overlay.rememberPreviewMenu
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.MenuBook
@@ -105,7 +113,7 @@ import com.xjtu.toolbox.ui.components.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import com.xjtu.toolbox.ui.overlay.ElementAnchor
 import com.xjtu.toolbox.ui.overlay.MorphDialog
@@ -180,19 +188,19 @@ fun InboxScreen(
     var showSettings by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<InboxItem?>(null) }
-    var actions by remember { mutableStateOf<RowActions?>(null) }
-    // 弹窗关掉后还要留着画完「缩回那一行」的收起动画：关的是 detail / actions，画的是这两份，演完才清
+    var marks by remember { mutableStateOf<RowMarks?>(null) }
+    // 弹窗关掉后还要留着画完「缩回那一行」的收起动画：关的是 detail / marks，画的是这两份，演完才清
     var shownDetail by remember { mutableStateOf<InboxItem?>(null) }
-    var shownActions by remember { mutableStateOf<RowActions?>(null) }
+    var shownMarks by remember { mutableStateOf<RowMarks?>(null) }
     // 点出弹窗的那一行：弹窗从它长出来、收起时缩回它
     var detailAnchor by remember { mutableStateOf<ElementAnchor?>(null) }
-    var actionsAnchor by remember { mutableStateOf<ElementAnchor?>(null) }
+    var marksAnchor by remember { mutableStateOf<ElementAnchor?>(null) }
     val rowTap = InboxRowTap
 
-    fun showActions(a: RowActions) {
-        actionsAnchor = rowTap.take()
-        actions = a
-        shownActions = a
+    fun showMarks(m: RowMarks) {
+        marksAnchor = rowTap.take()
+        marks = m
+        shownMarks = m
     }
     /** 正在改截止的那条自建待办（`SelfTodoStore` 里的 id）；null = 没在改 */
     var editingDue by remember { mutableStateOf<String?>(null) }
@@ -416,29 +424,28 @@ fun InboxScreen(
                                     swipeLeft = swipe.actionOf(kind, left = true),
                                     swipeRight = swipe.actionOf(kind, left = false),
                                     onSwipe = { action -> swipeTodo(it, action) },
-                                    onLongClick = {
-                                        val selfId = SelfTodoRules.todoIdOf(it.id)
-                                        showActions(if (selfId != null) {
-                                            RowActions(
-                                                it,
-                                                listOf(
-                                                    RowAction("改截止") { editingDue = selfId },
-                                                    RowAction("标为完成") {
+                                    menu = SelfTodoRules.todoIdOf(it.id).let { selfId ->
+                                        RowMenu(
+                                            it.source,
+                                            buildList {
+                                                // 自建作业的颜色跟课，不单独挑
+                                                val canColor = selfId != null && it.course == null
+                                                add(RowAction(if (canColor) "颜色与重要程度" else "重要程度", Icons.Outlined.Flag) { showMarks(RowMarks(it, selfId.takeIf { canColor })) })
+                                                if (selfId != null) {
+                                                    add(RowAction("改截止", Icons.Default.EditCalendar) { editingDue = selfId })
+                                                    add(RowAction("标为完成", Icons.Outlined.TaskAlt) {
                                                         val snapshot = SelfTodoStore.all().firstOrNull { t -> t.id == selfId }
                                                         SelfTodoStore.complete(selfId)
                                                         if (snapshot != null) offerUndo("已完成") { SelfTodoStore.restore(snapshot) }
-                                                    },
-                                                    RowAction("删除", danger = true) {
+                                                    })
+                                                    add(RowAction("删除", Icons.Outlined.Delete, danger = true) {
                                                         val snapshot = SelfTodoStore.all().firstOrNull { t -> t.id == selfId }
                                                         val importance = SelfTodoStore.delete(selfId)
                                                         if (snapshot != null) offerUndo("已删除") { SelfTodoStore.restore(snapshot, importance) }
-                                                    },
-                                                ),
-                                                todoId = selfId,
-                                            )
-                                        } else {
-                                            RowActions(it, listOf(RowAction("忽略这条待办") { InboxStore.ignoreTodo(it.id) }))
-                                        })
+                                                    })
+                                                } else add(RowAction("忽略这条待办", Icons.Outlined.VisibilityOff) { InboxStore.ignoreTodo(it.id) })
+                                            },
+                                        )
                                     },
                                 ) { open(it) }
                             })
@@ -463,15 +470,15 @@ fun InboxScreen(
                             val category = g.latest.category
                             val pinned = category in data.pinned
                             val rowActions = buildList {
-                                if (g.unread) add(RowAction("标为已读") { InboxStore.markRead(g.ids) })
+                                if (g.unread) add(RowAction("标为已读", Icons.Default.DoneAll) { InboxStore.markRead(g.ids) })
                                 if (onForwardToAgent != null && category == InboxCategories.NOTICE) {
-                                    add(RowAction("问小岱") {
+                                    add(RowAction("问小岱", Icons.Default.AutoAwesome) {
                                         InboxStore.markRead(g.ids)
                                         onForwardToAgent(com.xjtu.toolbox.agent.AgentForward.inboxNotice(g.latest))
                                     })
                                 }
-                                add(RowAction(if (pinned) "取消置顶此类消息" else "置顶此类消息") { InboxStore.setPinned(category, !pinned) })
-                                add(RowAction("不再接收此类消息", danger = true) { muteCategory(category) })
+                                add(RowAction(if (pinned) "取消置顶此类消息" else "置顶此类消息", Icons.Outlined.PushPin) { InboxStore.setPinned(category, !pinned) })
+                                add(RowAction("不再接收此类消息", Icons.Outlined.NotificationsOff, danger = true) { muteCategory(category) })
                             }
                             return Entry(
                                 g.latest, g.latest.id, g.unread, g.count, dimmed = !g.unread,
@@ -479,7 +486,7 @@ fun InboxScreen(
                                 swipeLeft = swipe.actionOf(InboxSwipeKind.MESSAGE, left = true).takeUnless { it == InboxSwipeAction.READ && !g.unread } ?: InboxSwipeAction.NONE,
                                 swipeRight = swipe.actionOf(InboxSwipeKind.MESSAGE, left = false).takeUnless { it == InboxSwipeAction.READ && !g.unread } ?: InboxSwipeAction.NONE,
                                 onSwipe = { action -> swipeMessage(g.ids, action) },
-                                onLongClick = { showActions(RowActions(g.latest, rowActions, category = category)) },
+                                menu = RowMenu("此类：${InboxCategories.label(category)}", rowActions),
                             ) { open(g.latest, g.ids) }
                         }
                         if (pinnedGroups.isNotEmpty()) section("置顶", pinnedGroups.map(::messageEntry))
@@ -510,14 +517,14 @@ fun InboxScreen(
             ) { detail = null }
         }
     }
-    shownActions?.let { a ->
-        key(a) {
-            RowActionsDialog(
-                a,
-                show = actions === a,
-                anchor = actionsAnchor,
-                onDismissFinished = { if (actions == null) shownActions = null },
-            ) { actions = null }
+    shownMarks?.let { m ->
+        key(m) {
+            RowMarksDialog(
+                m,
+                show = marks === m,
+                anchor = marksAnchor,
+                onDismissFinished = { if (marks == null) shownMarks = null },
+            ) { marks = null }
         }
     }
     editingDue?.let { id ->
@@ -554,7 +561,8 @@ private class Entry(
     val accent: Color? = null,
     /** 用户标的重要程度（[InboxRules.IMPORTANCE_*]）：只在标题旁画个角标，不参与排序。 */
     val importance: Int = InboxRules.IMPORTANCE_NONE,
-    val onLongClick: (() -> Unit)? = null,
+    /** 长按出的菜单；null 就不响应长按。 */
+    val menu: RowMenu? = null,
     /** 手指往左 / 往右滑到底执行的动作，见 [InboxSwipeSettings]。 */
     val swipeLeft: InboxSwipeAction = InboxSwipeAction.NONE,
     val swipeRight: InboxSwipeAction = InboxSwipeAction.NONE,
@@ -563,7 +571,7 @@ private class Entry(
 )
 
 /**
- * 刚点 / 长按的是哪一行：行在点击回调里先记下自己，紧接着同步调用的 `open` / `showActions` 取走，
+ * 刚点 / 长按的是哪一行：行在点击回调里先记下自己，紧接着同步调用的 `open` / `showMarks` 取走，
  * 弹窗就从这一行长出来。取走即清，不留着已经离开的行。
  */
 private object InboxRowTap {
@@ -572,70 +580,55 @@ private object InboxRowTap {
     fun take(): ElementAnchor? = anchor.also { anchor = null }
 }
 
-/** 长按抽屉里的一个按钮；[danger] 是删除这类回不去的操作，画成红底。 */
-private class RowAction(val label: String, val danger: Boolean = false, val run: () -> Unit)
+/** 长按菜单里的一项；[danger] 是删除这类回不去的操作，图标画成红的。 */
+private class RowAction(val label: String, val icon: ImageVector, val danger: Boolean = false, val run: () -> Unit)
 
-/** 长按一条弹出的操作。 */
-private class RowActions(
-    val item: InboxItem,
-    val actions: List<RowAction>,
-    /** 自建待办在 `SelfTodoStore` 里的 id：只有这一种条目能在长按抽屉里改颜色。 */
-    val todoId: String? = null,
-    /** 消息所属分类：长按的是消息时抽屉标题下写明「此类」指哪一类，也不出重要程度（那是给待办的）。 */
-    val category: String? = null,
-)
+/** 长按一条弹出的菜单；[header] 写明它从哪来、「此类」指哪一类。 */
+private class RowMenu(val header: String, val actions: List<RowAction>)
+
+/** 对一条待办的标注：[todoId] 非 null 时能改颜色（只有自建待办有）。 */
+private class RowMarks(val item: InboxItem, val todoId: String?)
 
 /**
- * 长按抽屉：上半是「对这条待办的标注」（颜色、重要程度），下半是操作按钮。
+ * 待办的颜色和重要程度，从长按菜单里进。
  *
- * 颜色只有自建待办能改（存在 `SelfTodo` 上）；重要程度是所有待办都能标（存在
- * `InboxData.importance`，学校推来的那几条也算）—— 两者都**不影响排序**。
+ * 颜色存在 `SelfTodo` 上；重要程度所有待办都能标（存在 `InboxData.importance`，学校推来的那几条也算）——
+ * 两者都**不影响排序**。
  */
 @Composable
-private fun RowActionsDialog(
-    a: RowActions,
+private fun RowMarksDialog(
+    m: RowMarks,
     show: Boolean,
     anchor: ElementAnchor?,
     onDismissFinished: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val summary = a.category?.let { "此类：${InboxCategories.label(it)}" } ?: a.item.source
-    // 从长按的那一行长出来，关掉时缩回去（那一行被删 / 挪走了就原地淡出）
     MorphDialog(
         show = show,
-        title = a.item.title,
-        summary = summary,
+        title = m.item.title,
+        summary = m.item.source,
         anchor = anchor,
         onDismissRequest = onDismiss,
         onDismissFinished = onDismissFinished,
     ) {
         Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-            val todoId = a.todoId
-            // 自建作业的颜色跟课，不单独挑
-            if (todoId != null && a.item.course == null) {
-                var color by remember(todoId) { mutableStateOf(a.item.colorArgb) }
+            m.todoId?.let { todoId ->
+                var color by remember(todoId) { mutableStateOf(m.item.colorArgb) }
                 TodoColorField(current = color, onPick = {
                     color = it
                     SelfTodoStore.setColor(todoId, it)
                 })
                 Spacer(Modifier.height(12.dp))
             }
-            if (a.category == null) {
-                ImportanceRow(level = InboxRules.importanceOf(InboxStore.snapshot(), a.item.id)) {
-                    InboxStore.setImportance(a.item.id, it)
-                }
-                Spacer(Modifier.height(12.dp))
+            ImportanceRow(level = InboxRules.importanceOf(InboxStore.snapshot(), m.item.id)) {
+                InboxStore.setImportance(m.item.id, it)
             }
-            a.actions.forEach { action ->
-                TextButton(
-                    text = action.label,
-                    onClick = { action.run(); onDismiss() },
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    colors = if (action.danger) com.xjtu.toolbox.ui.components.appDangerTextButtonColors()
-                    else ButtonDefaults.textButtonColorsPrimary(),
-                )
-            }
-            TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            TextButton(
+                text = "完成",
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
         }
     }
 }
@@ -821,8 +814,22 @@ private fun InboxRow(e: Entry, first: Boolean, last: Boolean) {
     // 这一行交出自己的样子：点开的详情 / 长按的操作弹窗从这一行长出来、收起时缩回来。
     // 行本身没有底色和圆角，底是所在卡片的；贴着卡片上 / 下沿的那一行被卡片裁出了圆角，轮廓照卡片的给
     val anchor = rememberElementAnchor()
+    val preview = rememberPreviewMenu()
+    e.menu?.let { menu ->
+        val danger = MiuixTheme.colorScheme.error
+        PreviewMenu(preview, containerColor = CardDefaults.defaultColors().color, header = menu.header) {
+            menu.actions.forEach { action ->
+                option(action.label, icon = action.icon, iconTint = danger.takeIf { action.danger }) {
+                    // 菜单里点开的弹窗也从这一行长出来
+                    InboxRowTap.anchor = anchor
+                    action.run()
+                }
+            }
+        }
+    }
     Row(
         Modifier
+            .previewMenuAnchor(preview)
             .morphSource(
                 anchor,
                 containerColor = CardDefaults.defaultColors().color,
@@ -832,7 +839,7 @@ private fun InboxRow(e: Entry, first: Boolean, last: Boolean) {
             .fillMaxWidth()
             .appCombinedClickable(
                 onClick = { InboxRowTap.anchor = anchor; e.onClick() },
-                onLongClick = e.onLongClick?.let { longClick -> { InboxRowTap.anchor = anchor; longClick() } },
+                onLongClick = if (e.menu == null) null else preview::open,
             )
             .alpha(if (e.dimmed) 0.5f else 1f)
             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -1001,7 +1008,7 @@ private fun SettingsGroup(title: String, categories: List<InboxCategory>, data: 
     )
     com.xjtu.toolbox.ui.components.AppOptionGroup {
         categories.forEach { c ->
-            top.yukonga.miuix.kmp.preference.SwitchPreference(
+            com.xjtu.toolbox.ui.components.SwitchPreference(
                 title = c.label,
                 checked = c.key !in data.off,
                 onCheckedChange = { InboxStore.setEnabled(c.key, it) },

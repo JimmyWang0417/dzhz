@@ -1690,7 +1690,8 @@ internal fun DetailPage(
                             else -> "关闭后页面和小岱工具都不可用"
                         },
                         checked = usable,
-                        enabled = !broken && !savingEnabled && !uninstalling,
+                        enabled = !broken && !uninstalling,
+                        loading = savingEnabled,
                         onCheckedChange = { on ->
                             if (on && isWebUi && !record.enabled) confirmWebUi = true else saveEnabled(on)
                         },

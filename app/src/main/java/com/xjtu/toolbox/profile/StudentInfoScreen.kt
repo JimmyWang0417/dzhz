@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.profile
 
+import com.xjtu.toolbox.ui.effect.PrivacyKind
+import com.xjtu.toolbox.ui.effect.PrivacyVeilPrefs
+import com.xjtu.toolbox.ui.effect.PrivateContent
 import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.input.appCombinedClickable
@@ -63,7 +66,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 
 /**
  * 个人档案页（#857）。两个来源合成一份：hello.xjtu.edu.cn 给身份与老师，学工系统「基本信息」给其余字段（#721）。
@@ -293,13 +296,28 @@ private fun FieldCell(field: StudentInfoField, copyable: Boolean, modifier: Modi
     Column(if (copyable) modifier.copyOnLongPress(field.value, copy) else modifier) {
         Text(field.caption, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         Spacer(Modifier.height(2.dp))
-        Text(field.value, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface)
+        val value = @Composable {
+            Text(field.value, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface)
+        }
+        // 敏感信息里的证件号、电话
+        if (!copyable && field.value.count(Char::isDigit) >= 7) PrivateContent(PrivacyKind.IDENTITY, field.caption, content = value) else value()
     }
 }
 
 /** 个人级一行：默认打码，点一下看全（淡入淡出切换），再点收起。 */
 @Composable
 private fun MaskedLine(field: StudentInfoField) {
+    if (PrivacyVeilPrefs.hides(PrivacyKind.IDENTITY)) {
+        // 设置里开了「隐藏手机号和证件号」：整个值用颗粒遮住，不再露头尾几位
+        Column(Modifier.fillMaxWidth()) {
+            Text(field.caption, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Spacer(Modifier.height(2.dp))
+            PrivateContent(PrivacyKind.IDENTITY, field.caption) {
+                Text(field.value, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface)
+            }
+        }
+        return
+    }
     var shown by remember(field) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().clickable { shown = !shown }, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {

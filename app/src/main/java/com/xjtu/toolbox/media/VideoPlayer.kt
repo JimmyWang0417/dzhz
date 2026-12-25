@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.xjtu.toolbox.ui.glass.coui.CouiProgressBar
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -205,6 +206,7 @@ private fun DualVideoPlayer(
     var showControls by remember { mutableStateOf(true) }
     var currentPosition by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
+    var bufferedPosition by remember { mutableLongStateOf(0L) }
     var showSpeedMenu by remember { mutableStateOf(false) }
     var showSourceMenu by remember { mutableStateOf(false) }
     var isScrubbing by remember { mutableStateOf(false) }
@@ -369,7 +371,7 @@ private fun DualVideoPlayer(
         encoderPlayer?.playbackParameters = params
     }
 
-    LaunchedEffect(primaryPlayer, isScrubbing) {
+    LaunchedEffect(primaryPlayer, isScrubbing, instructorVisible, encoderVisible, audioSource) {
         while (true) {
             if (!isScrubbing) {
                 primaryPlayer?.let {
@@ -377,6 +379,11 @@ private fun DualVideoPlayer(
                     duration = it.duration.coerceAtLeast(0)
                 }
             }
+            // 两路一起跳，缓冲按慢的那路算；关掉的那路不下载，不算进来
+            bufferedPosition = listOfNotNull(
+                instructorPlayer?.takeIf { instructorVisible || audioSource != AudioSource.ENCODER },
+                encoderPlayer?.takeIf { encoderVisible || audioSource != AudioSource.INSTRUCTOR },
+            ).minOfOrNull { it.bufferedPosition } ?: 0L
             delay(250)
         }
     }
@@ -397,8 +404,8 @@ private fun DualVideoPlayer(
         }
     }
 
-    LaunchedEffect(showControls, isPlaying) {
-        if (showControls && isPlaying) {
+    LaunchedEffect(showControls, isPlaying, isScrubbing) {
+        if (showControls && isPlaying && !isScrubbing) {
             delay(4000)
             showControls = false
         }
@@ -586,27 +593,29 @@ private fun DualVideoPlayer(
                     if (!isLive) {
                         val fraction = if (isScrubbing) scrubFraction
                         else if (duration > 0) currentPosition.toFloat() / duration else 0f
-                        Slider(
-                            value = fraction.coerceIn(0f, 1f),
-                            onValueChange = { value ->
-                                isScrubbing = true
-                                scrubFraction = value
-                                currentPosition = (value * duration).toLong()
+                        CouiProgressBar(
+                            progress = fraction.coerceIn(0f, 1f),
+                            label = "播放进度",
+                            valueText = "${formatTime(currentPosition)}，共 ${formatTime(duration)}",
+                            bufferedProgress = if (duration > 0) (bufferedPosition.toFloat() / duration).coerceIn(0f, 1f) else null,
+                            onPreview = { value ->
+                                isScrubbing = value != null
+                                if (value != null) {
+                                    scrubFraction = value
+                                    currentPosition = (value * duration).toLong()
+                                }
                             },
-                            onValueChangeFinished = {
-                                val newPos = (scrubFraction * duration).toLong()
+                            onSeek = { value ->
+                                val newPos = (value * duration).toLong()
                                 instructorPlayer?.seekTo(newPos)
                                 encoderPlayer?.seekTo(newPos)
                                 currentPosition = newPos
-                                isScrubbing = false
                             },
                             // 播放器悬浮在视频画面上，主题色对比度不够，这里固定用白色
-                            colors = SliderDefaults.sliderColors(
-                                foregroundColor = Color.White,
-                                thumbColor = Color.White,
-                                backgroundColor = Color.White.copy(alpha = 0.32f),
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
+                            dark = true,
+                            color = Color.White,
+                            trackColor = Color.White.copy(alpha = 0.24f),
+                            modifier = Modifier.fillMaxWidth().height(32.dp),
                         )
                     }
 

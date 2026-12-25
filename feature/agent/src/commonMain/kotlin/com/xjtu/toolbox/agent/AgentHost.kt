@@ -181,6 +181,18 @@ fun interface AgentImagePicker {
 
 enum class VoicePhase { IDLE, RECORDING, TRANSCRIBING }
 
+/** 刚转写出来的一句：发出去的那条气泡据此把字一个个写出来，只演一次。 */
+internal object VoiceTranscript {
+    private var latest: String? = null
+
+    fun heard(text: String) { latest = text.trim().ifEmpty { null } }
+
+    fun take(message: String): Boolean {
+        val spoken = latest ?: return false
+        return message.trim().endsWith(spoken).also { if (it) latest = null }
+    }
+}
+
 /** 语音输入（[AgentCapability.VOICE_INPUT]）：点一下开始录，再点一下停下转成文字。 */
 interface AgentVoiceInput {
     /** 输入栏按它画麦克风；实现方要用 Compose 状态，变了才重画。 */

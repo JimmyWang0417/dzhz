@@ -89,8 +89,9 @@ class CouiMenuBlur internal constructor(
         // native 以设备像素决定网格, 而不是 dp 或未变形的菜单尺寸。
         val blocksX = ceil(deviceWidth / 16f).toInt().coerceAtLeast(1)
         val blocksY = ceil(deviceHeight / 16f).toInt().coerceAtLeast(1)
-        val captureSize = IntSize(blocksX * 8, blocksY * 8)
         val blurSize = IntSize(blocksX * 2, blocksY * 2)
+        // 图层不先画成图的端，缩小用的着色器会取到输入外面去：直接按小图录，后面九轮已经足够糊
+        val captureSize = if (couiLayersAreRasterized) IntSize(blocksX * 8, blocksY * 8) else blurSize
         updateEffects(captureSize, blurSize)
 
         layers[0].clipTo(captureSize)
@@ -141,8 +142,10 @@ class CouiMenuBlur internal constructor(
             layers[1].renderEffect = BlurEffect(sigma, sigma, TileMode.Clamp)
             return
         }
-        downsampleShader.setFloatUniform("inputSize", captureSize.width.toFloat(), captureSize.height.toFloat())
-        layers[0].renderEffect = RuntimeShaderEffect(downsampleShader, "child")
+        if (couiLayersAreRasterized) {
+            downsampleShader.setFloatUniform("inputSize", captureSize.width.toFloat(), captureSize.height.toFloat())
+            layers[0].renderEffect = RuntimeShaderEffect(downsampleShader, "child")
+        }
         val shader = blurShader
         repeat(9) { index ->
             shader.setFloatUniform("inputSize", blurSize.width.toFloat(), blurSize.height.toFloat())

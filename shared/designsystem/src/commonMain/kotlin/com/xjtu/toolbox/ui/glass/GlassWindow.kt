@@ -9,6 +9,7 @@ import com.xjtu.toolbox.ui.glass.coui.couiEffectsSupported
 import com.xjtu.toolbox.ui.glass.coui.menu.LocalCouiMenuBackdrop
 import com.xjtu.toolbox.ui.glass.coui.menu.ProvideCouiMenuBackdrop
 import com.xjtu.toolbox.ui.overlay.OverlayHost
+import com.xjtu.toolbox.ui.theme.ThemeRevealHost
 
 /**
  * 桌面和网页窗口的根部：覆盖层宿主（菜单、抽屉、对话框画在里面）包着整窗采样源（菜单的毛玻璃取它）。
@@ -18,7 +19,7 @@ import com.xjtu.toolbox.ui.overlay.OverlayHost
  */
 @Composable
 fun GlassWindow(glass: Boolean, content: @Composable () -> Unit) {
-    OverlayHost {
+    ThemeRevealHost { OverlayHost {
         ProvideCouiMenuBackdrop(isolateContent = false) { source ->
             Box(Modifier.fillMaxSize().then(source)) {
                 CompositionLocalProvider(
@@ -28,5 +29,5 @@ fun GlassWindow(glass: Boolean, content: @Composable () -> Unit) {
                 )
             }
         }
-    }
+    } }
 }

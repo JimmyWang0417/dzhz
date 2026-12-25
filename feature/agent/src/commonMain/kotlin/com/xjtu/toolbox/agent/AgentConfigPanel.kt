@@ -34,7 +34,7 @@ import com.xjtu.toolbox.ui.components.TextField
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.preference.OverlaySpinnerPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 
 @Composable
 internal fun ConfigPanel(
@@ -421,7 +421,7 @@ internal fun ConfigPanel(
                         }
                     )
                     if (supportsVoice) {
-                        top.yukonga.miuix.kmp.preference.SwitchPreference(
+                        com.xjtu.toolbox.ui.components.SwitchPreference(
                             title = "语音输入",
                             summary = "按住小岱或点麦克风说话，由 DeepSeek 识别成文字",
                             checked = voiceInputEnabled,
@@ -480,7 +480,7 @@ internal fun ConfigPanel(
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("MCP 远程工具", style = MiuixTheme.textStyles.title3)
                         Text("支持 Streamable HTTP（可带 Bearer 令牌），每次调用前需你确认。",style = MiuixTheme.textStyles.footnote1)
-                        top.yukonga.miuix.kmp.preference.SwitchPreference(
+                        com.xjtu.toolbox.ui.components.SwitchPreference(
                             title = "启用 MCP", checked = mcpEnabled,
                             onCheckedChange = { mcpEnabled = it; saveNow() },
                         )

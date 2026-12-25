@@ -10,6 +10,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
@@ -26,6 +27,8 @@ internal val LocalCouiToolbarOverlay = staticCompositionLocalOf<SharedTransition
  * 模糊和压暗在最后 [fadeHeight] 内按同一条二次曲线收到零，下沿不留硬边。
  * [backgroundAlpha] 在绘制阶段读，正文没压到顶栏下面时为 0，整块背景不画。
  * topExtension 在测量时读取，背景向上延伸并平移，不改变内容占位或触摸范围。
+ * [blockTouches] 为 true 时空白处也算点在顶栏上，按不到、也拖不动被它盖住的正文；
+ * 首页展开时顶栏下面就是问候区，要把触摸让给正文，传 false。
  */
 @Composable
 fun CouiTopAppBarSurface(
@@ -38,6 +41,7 @@ fun CouiTopAppBarSurface(
     bottomExtension: Dp = CouiTopAppBarDefaults.bottomExtension,
     backgroundAlpha: () -> Float = { 1f },
     topExtension: () -> Dp = { 0.dp },
+    blockTouches: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current.density
@@ -56,7 +60,9 @@ fun CouiTopAppBarSurface(
     val tint = Modifier.mobileTopBarTint(bandColor, fadeHeight)
     SharedTransitionScope { overlayModifier ->
         Layout(
-            modifier = modifier.then(overlayModifier),
+            modifier = modifier.then(overlayModifier)
+                // 空白处也参与命中，挡住下层正文，栏内控件照常自己处理事件
+                .then(if (blockTouches) Modifier.pointerInput(Unit) {} else Modifier),
             content = {
                 Box(Modifier.couiBackdrop(destination)) {
                     // 透明度为 0 时连子层都不画：否则页面一动，看不见的那两遍模糊照样重录重算

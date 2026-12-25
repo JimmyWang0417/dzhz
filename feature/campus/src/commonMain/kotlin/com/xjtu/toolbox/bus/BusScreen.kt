@@ -76,7 +76,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 
 /** 宽度够、又是横着的（手机横屏、平板）：筛选放左栏，时刻表占右边。 */
 private val TWO_PANE_MIN_WIDTH = 600.dp

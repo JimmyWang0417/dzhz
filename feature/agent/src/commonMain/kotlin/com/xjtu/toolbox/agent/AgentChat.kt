@@ -2,6 +2,11 @@
 
 package com.xjtu.toolbox.agent
 
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.foundation.layout.BoxWithConstraints
+import com.xjtu.toolbox.ui.effect.BlurRevealText
+import com.xjtu.toolbox.ui.effect.StreamingText
 import com.xjtu.toolbox.ui.input.appCombinedClickable
 import com.xjtu.toolbox.util.collapseWhitespace
 import com.xjtu.toolbox.nav.appRouteOf
@@ -76,7 +81,7 @@ import com.xjtu.toolbox.ui.adaptive.readableWidth
 import com.xjtu.toolbox.ui.markdown.MarkdownText
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 
 @Composable
 internal fun ChatPanel(
@@ -572,6 +577,7 @@ internal fun ChatPanel(
                 voice?.begin(config.voiceKey) { text ->
                     // 识别完之前卡片已经收起：作废，不发也不把卡片重新打开
                     if (panel?.closings != opened) return@begin
+                    VoiceTranscript.heard(text)
                     input = if (input.isBlank()) text else "${input.trimEnd()} $text"
                     if (vm.draftImages.isEmpty()) send()
                 }
@@ -677,6 +683,8 @@ private fun AgentTraceCard(
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 正在进行：摘要一个字一个字写出来，换下一步时旧的退开。 */
+    live: Boolean = false,
     leading: @Composable () -> Unit = {},
     trailing: @Composable () -> Unit = {},
     details: @Composable () -> Unit = {},
@@ -694,7 +702,14 @@ private fun AgentTraceCard(
             Row(Modifier.fillMaxWidth().heightIn(min = 22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 leading()
                 Text(label, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Bold, color = accent)
-                if (!expanded && summary.isNotBlank()) {
+                if (!expanded && live && summary.isNotBlank()) {
+                    StreamingText(
+                        summary,
+                        Modifier.weight(1f),
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = MiuixTheme.textStyles.footnote1,
+                    )
+                } else if (!expanded && summary.isNotBlank()) {
                     Text(
                         summary,
                         style = MiuixTheme.textStyles.footnote1,
@@ -790,6 +805,7 @@ private fun ToolCallNote(events: List<ChatMessage>, modifier: Modifier = Modifie
         expanded = expanded,
         onToggle = { expanded = !expanded },
         modifier = modifier,
+        live = running,
         leading = {
             if (running) {
                 CircularProgressIndicator(size = 11.dp, strokeWidth = 1.5.dp)
@@ -815,6 +831,26 @@ private fun ToolCallNote(events: List<ChatMessage>, modifier: Modifier = Modifie
         },
     )
 }
+/** 用户自己的一句。刚说出来的那句把字写出来：一行放得下就一个个飞进来，放不下的由糊变清；写完换回普通文字，能选字。 */
+@Composable
+private fun UserText(msg: ChatMessage, modifier: Modifier) {
+    val style = MiuixTheme.textStyles.body1
+    val ink = MiuixTheme.colorScheme.onPrimary
+    var spoken by remember(msg.timestamp) { mutableStateOf(VoiceTranscript.take(msg.content)) }
+    if (!spoken) {
+        Text(msg.content, modifier = modifier, style = style, color = ink)
+        return
+    }
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        val oneLine = remember(msg.content, constraints) {
+            measurer.measure(msg.content, style, constraints = Constraints(maxWidth = constraints.maxWidth)).lineCount == 1
+        }
+        if (oneLine) StreamingText(msg.content, color = ink, style = style, onSettled = { spoken = false })
+        else BlurRevealText(msg.content, color = ink, style = style)
+    }
+}
+
 @Composable
 private fun MessageBubble(
     msg: ChatMessage,
@@ -884,12 +920,7 @@ private fun MessageBubble(
                             ),
                     ) {
                         val body = @Composable {
-                            Text(
-                                msg.content,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                style = MiuixTheme.textStyles.body1,
-                                color = MiuixTheme.colorScheme.onPrimary
-                            )
+                            UserText(msg, Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
                         }
                         // 能改的那条长按是编辑，其余的长按选字
                         if (canEdit) body() else SelectionContainer { body() }
@@ -941,7 +972,8 @@ private fun MessageBubble(
                                     images = host.images,
                                     onLink = { url ->
                                         onNavigate(AppRoute.Browser(url))
-                                    }
+                                    },
+                                    reveal = generating,
                                 )
                             }
                             if (!generating) {

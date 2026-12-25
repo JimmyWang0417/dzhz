@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -35,6 +36,8 @@ sealed interface CouiMenuEntry {
         val enabled: Boolean = true,
         val icon: ImageVector? = null,
         val checked: Boolean? = null,
+        /** 图标颜色，删除这类给红色；null 跟文字走。 */
+        val iconTint: Color? = null,
         val onClick: () -> Unit,
     ) : CouiMenuEntry
 
@@ -65,6 +68,7 @@ class CouiMenuScope internal constructor() {
         selected: Boolean = false,
         enabled: Boolean = true,
         icon: ImageVector? = null,
+        iconTint: Color? = null,
         onClick: () -> Unit,
     ) {
         entries += CouiMenuEntry.Option(
@@ -72,6 +76,7 @@ class CouiMenuScope internal constructor() {
             selected = selected,
             enabled = enabled,
             icon = icon,
+            iconTint = iconTint,
             onClick = onClick,
         )
     }
@@ -185,7 +190,7 @@ private fun ToolbarButtonContent(icon: @Composable () -> Unit) {
 }
 
 /** DSL 条目 → COUI 菜单项。value 就是点击时要执行的动作。 */
-private fun List<CouiMenuEntry>.toCouiMenuItems(): List<CouiMenuItem<() -> Unit>> {
+internal fun List<CouiMenuEntry>.toCouiMenuItems(): List<CouiMenuItem<() -> Unit>> {
     val items = mutableListOf<CouiMenuItem<() -> Unit>>()
     // 分隔线记给下一项；COUI 的 Divider 是「下一项的 dividerBefore」
     var dividerBefore = false
@@ -199,6 +204,7 @@ private fun List<CouiMenuEntry>.toCouiMenuItems(): List<CouiMenuItem<() -> Unit>
                     selected = entry.selected,
                     enabled = entry.enabled,
                     checked = entry.checked,
+                    iconTint = entry.iconTint,
                     dividerBefore = dividerBefore,
                 )
                 dividerBefore = false

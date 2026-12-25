@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.settings
 
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.VisibilityOff
+import com.xjtu.toolbox.ui.effect.PrivacyKind
+import com.xjtu.toolbox.ui.effect.PrivacyVeilPrefs
 import androidx.compose.material.icons.filled.Style
 import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.ui.components.coveredPage
@@ -42,7 +46,9 @@ import com.xjtu.toolbox.ui.components.SwitchPreference
 import com.xjtu.toolbox.ui.components.HeroAppearanceRevision
 import com.xjtu.toolbox.ui.components.HomeHeroAppearanceDialog
 import com.xjtu.toolbox.ui.components.JiaoxiaoxiAvatar
+import androidx.compose.foundation.isSystemInDarkTheme
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import com.xjtu.toolbox.ui.theme.ThemeReveal
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.copyOnLongPress
 import com.xjtu.toolbox.platform.rememberCopyText
@@ -111,7 +117,7 @@ import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import com.xjtu.toolbox.ui.components.AppDropdownPreference
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 
 /**
  * 设置屏。窄屏首页只列组名，点进去是该组的二级页；宽屏左栏组名、右栏组内容。
@@ -268,18 +274,22 @@ fun SettingsScreen(
                         else -> ""
                     }
                     val colors = if (skin == null) store.colorsBeforeSkin else ""
-                    AppSkins.select(skin)
-                    customColorEnabled = colors == "custom"
-                    colorFromHomeWallpaper = colors == "wallpaper"
-                    dynamicColor = colors == "system" || colors == "wallpaper"
-                    store.customColorEnabled = customColorEnabled
-                    store.colorFromHomeWallpaper = colorFromHomeWallpaper
-                    store.dynamicColor = dynamicColor
-                    HomeLayoutRevision.bump()
-                    host.onAppearanceChanged()
+                    ThemeReveal.change {
+                        AppSkins.select(skin)
+                        customColorEnabled = colors == "custom"
+                        colorFromHomeWallpaper = colors == "wallpaper"
+                        dynamicColor = colors == "system" || colors == "wallpaper"
+                        store.customColorEnabled = customColorEnabled
+                        store.colorFromHomeWallpaper = colorFromHomeWallpaper
+                        store.dynamicColor = dynamicColor
+                        HomeLayoutRevision.bump()
+                        host.onAppearanceChanged()
+                    }
                 },
             )
             if (showDarkMode) {
+                val darkNow = LocalIsDarkTheme.current
+                val systemDark = isSystemInDarkTheme()
                 AppDropdownPreference(
                     title = "深色模式",
                     items = darkModeOptions,
@@ -287,9 +297,17 @@ fun SettingsScreen(
                     startAction = { SettingsIcon(Icons.Default.DarkMode, cPurple) },
                     onSelectedIndexChange = { idx ->
                         val v = darkModeValues[idx]
-                        darkMode = v
-                        store.darkMode = v
-                        host.onAppearanceChanged()
+                        // 例如系统正是浅色时从「浅色」改「跟随系统」：看不出变化，不演
+                        val toDark = when (v) {
+                            SettingsStore.DARK_MODE_LIGHT -> false
+                            SettingsStore.DARK_MODE_DARK -> true
+                            else -> systemDark
+                        }
+                        ThemeReveal.change(animate = toDark != darkNow) {
+                            darkMode = v
+                            store.darkMode = v
+                            host.onAppearanceChanged()
+                        }
                     }
                 )
                 if (SettingsRow.BROWSER_DARK in host.honoredRows && darkMode != SettingsStore.DARK_MODE_LIGHT) {
@@ -460,42 +478,53 @@ fun SettingsScreen(
         }
     }
 
-    val generalRows = showHaptics || showNetworkMode || launcherShortcuts != null
     // 通用一页：全局开关在前，只对某一个功能生效的按功能分小节
     val generalGroup: @Composable () -> Unit = {
-        if (generalRows) {
-            SmallTitle("通用")
-            SettingsCard {
-                // 触感开关自带偏好存储，不经 SettingsStore
-                if (showHaptics) HapticsSettingItem()
-                if (showNetworkMode) {
-                    AppDropdownPreference(
-                        title = "连接模式",
-                        items = networkOptions,
-                        selectedIndex = networkValues.indexOf(networkMode).coerceAtLeast(0),
-                        startAction = { SettingsIcon(Icons.Default.Wifi, cIndigo) },
-                        onSelectedIndexChange = { idx ->
-                            val v = networkValues[idx]
-                            networkMode = v
-                            store.networkMode = v
-                            host.onNetworkModeChanged?.invoke()
-                        }
-                    )
-                    SwitchPreference(
-                        title = "校外全部经 WebVPN（实验）",
-                        summary = "教务、校园卡、学堂等原本直连的服务在校外也经 WebVPN，只登一次网关；" +
-                            "网关出问题时这些服务也会一起用不了",
-                        checked = allSitesViaWebVpn,
-                        startAction = { SettingsIcon(Icons.Default.Wifi, cIndigo) },
-                        onCheckedChange = {
-                            allSitesViaWebVpn = it
-                            store.allSitesViaWebVpn = it
-                            host.onNetworkModeChanged?.invoke()
-                        }
-                    )
-                }
-                launcherShortcuts?.invoke()
+        SmallTitle("通用")
+        SettingsCard {
+            // 触感和下面两个隐藏的开关自带偏好存储，不经 SettingsStore
+            if (showHaptics) HapticsSettingItem()
+            SwitchPreference(
+                title = "隐藏手机号和证件号",
+                summary = "点按后显示",
+                checked = PrivacyVeilPrefs.hides(PrivacyKind.IDENTITY),
+                startAction = { SettingsIcon(Icons.Default.VisibilityOff, cGreen) },
+                onCheckedChange = { PrivacyVeilPrefs.setHides(PrivacyKind.IDENTITY, it) }
+            )
+            SwitchPreference(
+                title = "隐藏余额和成绩",
+                summary = "校园卡页和成绩页，点按后显示",
+                checked = PrivacyVeilPrefs.hides(PrivacyKind.AMOUNTS),
+                startAction = { SettingsIcon(Icons.Default.AccountBalanceWallet, cOrange) },
+                onCheckedChange = { PrivacyVeilPrefs.setHides(PrivacyKind.AMOUNTS, it) }
+            )
+            if (showNetworkMode) {
+                AppDropdownPreference(
+                    title = "连接模式",
+                    items = networkOptions,
+                    selectedIndex = networkValues.indexOf(networkMode).coerceAtLeast(0),
+                    startAction = { SettingsIcon(Icons.Default.Wifi, cIndigo) },
+                    onSelectedIndexChange = { idx ->
+                        val v = networkValues[idx]
+                        networkMode = v
+                        store.networkMode = v
+                        host.onNetworkModeChanged?.invoke()
+                    }
+                )
+                SwitchPreference(
+                    title = "校外全部经 WebVPN（实验）",
+                    summary = "教务、校园卡、学堂等原本直连的服务在校外也经 WebVPN，只登一次网关；" +
+                        "网关出问题时这些服务也会一起用不了",
+                    checked = allSitesViaWebVpn,
+                    startAction = { SettingsIcon(Icons.Default.Wifi, cIndigo) },
+                    onCheckedChange = {
+                        allSitesViaWebVpn = it
+                        store.allSitesViaWebVpn = it
+                        host.onNetworkModeChanged?.invoke()
+                    }
+                )
             }
+            launcherShortcuts?.invoke()
         }
         SmallTitle("日程")
         SettingsCard {

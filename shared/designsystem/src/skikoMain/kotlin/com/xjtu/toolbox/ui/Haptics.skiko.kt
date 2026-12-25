@@ -5,6 +5,10 @@ import androidx.compose.runtime.remember
 import com.xjtu.toolbox.platform.LocalSkikoWindow
 import com.xjtu.toolbox.platform.defaultSkikoWindow
 
+/** 静音由系统和原生窗口自己管，这里只看设置。 */
+@Composable
+internal actual fun rememberHapticsAllowed(): () -> Boolean = HapticsPrefs::isEnabled
+
 @Composable
 actual fun rememberHaptics(): HapticsController {
     val window = LocalSkikoWindow.current ?: defaultSkikoWindow()

@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.toSize
+import com.xjtu.toolbox.ui.glass.coui.couiEffectsSupported
 import com.xjtu.toolbox.ui.glass.coui.CouiBackdrop
 import com.xjtu.toolbox.ui.glass.coui.CouiTouchMotion
 import com.xjtu.toolbox.ui.glass.coui.CouiCornerWeight
@@ -156,6 +157,11 @@ internal fun couiMenuMaterial(
                     mergeLayer.alpha = blendProgress
                     drawLayer(mergeLayer)
                 }
+            }
+            if (!couiEffectsSupported) {
+                // 着色器里的混色跑不动，用混合模式补上：不然背后是什么颜色菜单就是什么颜色，字看不清
+                drawRect(mix, blendMode = BlendMode.Luminosity)
+                drawRect(blend, blendMode = BlendMode.Overlay)
             }
             if (themeTintEnabled) {
                 // 只引入页面色相, 保留材质亮度, 不让前景参与混色。

@@ -40,3 +40,5 @@ internal actual fun PopupProperties.withMenuInput(expanded: Boolean): PopupPrope
 )
 
 internal actual fun Modifier.menuGestureExclusion(properties: PopupProperties): Modifier = this
+
+internal actual val couiLayersAreRasterized: Boolean = false

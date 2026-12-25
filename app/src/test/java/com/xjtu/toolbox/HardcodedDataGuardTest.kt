@@ -46,6 +46,8 @@ class HardcodedDataGuardTest {
             "commonMain 同步编译的 AGSL/SkSL 着色器（MPL 2.0 COUI-Kit）",
         "shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/coui/CouiContour.kt" to
             "commonMain 同步编译的 AGSL/SkSL 着色器（MPL 2.0 COUI-Kit）",
+        "shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/effect/PrivacyVeil.kt" to
+            "commonMain 同步编译的 AGSL/SkSL 着色器（Apache-2.0 Mochi）",
         "shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/WallpaperGlass.kt" to
             "commonMain 同步编译的液态壁纸玻璃着色器",
         "web/src/wasmJsMain/kotlin/com/xjtu/toolbox/web/WebQrCamera.kt" to

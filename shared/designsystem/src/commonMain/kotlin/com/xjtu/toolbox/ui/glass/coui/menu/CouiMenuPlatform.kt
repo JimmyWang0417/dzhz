@@ -28,3 +28,10 @@ internal expect fun PopupProperties.withMenuInput(expanded: Boolean): PopupPrope
 
 /** 菜单压到屏幕边时不让系统的返回手势抢走；调用方关掉了、或没有这种手势的端什么都不做。 */
 internal expect fun Modifier.menuGestureExclusion(properties: PopupProperties): Modifier
+
+/**
+ * 图层是不是先按自己的大小画成一张图、再交给滤镜。
+ *
+ * 安卓是。Skia 各端不是：滤镜按最后上屏的那一块取输入，着色器往这块外面取样只能取到黑的。
+ */
+internal expect val couiLayersAreRasterized: Boolean

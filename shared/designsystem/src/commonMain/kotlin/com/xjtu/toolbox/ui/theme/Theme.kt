@@ -18,7 +18,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.xjtu.toolbox.settings.SettingsStore
-import com.xjtu.toolbox.ui.HapticsPrefs
+import com.xjtu.toolbox.ui.rememberHapticsAllowed
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -69,7 +69,8 @@ fun XJTUToolBoxTheme(
     val controller = remember(mode, seed, wallpaperSeed) { ThemeController(colorSchemeMode = mode, keyColor = seed ?: wallpaperSeed) }
     if (applySystemBars) PlatformSystemBars(darkTheme)
     val platformHaptics = LocalHapticFeedback.current
-    val gatedHaptics = remember(platformHaptics) { GatedHapticFeedback(platformHaptics) }
+    val hapticsAllowed = rememberHapticsAllowed()
+    val gatedHaptics = remember(platformHaptics, hapticsAllowed) { GatedHapticFeedback(platformHaptics, hapticsAllowed) }
     CompositionLocalProvider(LocalIsDarkTheme provides darkTheme, LocalInputProfile provides inputProfile, LocalHapticFeedback provides gatedHaptics) {
         MiuixTheme(controller = controller) {
             val baseTextStyles = MiuixTheme.textStyles
@@ -97,12 +98,12 @@ fun XJTUToolBoxTheme(
 }
 
 /**
- * 系统触感先过设置里的「触感反馈」开关。miuix 的开关、滑条、下拉刷新、滚到底的回弹
+ * 系统触感先过设置里的「触感反馈」开关和手机静音。miuix 的开关、滑条、下拉刷新、滚到底的回弹
  * 都直接调 LocalHapticFeedback，不经 [com.xjtu.toolbox.ui.rememberHaptics]，不拦就关不掉。
  */
-private class GatedHapticFeedback(private val inner: HapticFeedback) : HapticFeedback {
+private class GatedHapticFeedback(private val inner: HapticFeedback, private val allowed: () -> Boolean) : HapticFeedback {
     override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
-        if (HapticsPrefs.isEnabled()) inner.performHapticFeedback(hapticFeedbackType)
+        if (allowed()) inner.performHapticFeedback(hapticFeedbackType)
     }
 }
 

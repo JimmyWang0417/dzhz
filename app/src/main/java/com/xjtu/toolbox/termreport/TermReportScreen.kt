@@ -920,7 +920,7 @@ private fun ReportViewer(
                         addJavascriptInterface(object {
                             @android.webkit.JavascriptInterface
                             fun tick() {
-                                post { performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM) }
+                                post { if (com.xjtu.toolbox.ui.hapticsAllowed(context)) performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM) }
                             }
                         }, "DzHaptic")
                         webView = this

@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -68,21 +69,32 @@ fun Modifier.couiFabFeedback(dark: Boolean, interactionSource: MutableInteractio
     }
 }
 
-/** 原厂顶栏材质过滤 pressed 通知, 仅保留 hover/focus 蒙层; 按压形变独立处理。 */
+/**
+ * 原厂顶栏材质过滤 pressed 通知, 仅保留 hover/focus 蒙层; 按压形变独立处理。
+ * 操作条里的按钮没有自己的形变，用 [pressFeedback] 补一层按压蒙层；[maskInset] 为负时蒙层向两侧外扩。
+ */
 @Composable
 fun Modifier.couiToolbarFeedback(
     dark: Boolean,
     interactionSource: MutableInteractionSource,
     enabled: Boolean,
+    pressFeedback: Boolean = false,
+    maskInset: Dp = 0.dp,
 ): Modifier {
     val hovered by interactionSource.collectIsHoveredAsState()
     val focused by interactionSource.collectIsFocusedAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
     val hover = rememberMaskProgress(enabled && hovered)
     val focus = rememberMaskProgress(enabled && focused)
+    val press = rememberMaskProgress(enabled && pressFeedback && pressed)
     return hoverable(interactionSource, enabled).drawBehind {
-        val radius = CornerRadius(size.minDimension * 0.5f)
-        drawRoundRect(maskColor(hover.value, if (dark) 0x26FFFFFF else 0x14000000), cornerRadius = radius)
-        drawRoundRect(maskColor(focus.value, if (dark) 0x331A8CFF else 0x1F0080FF), cornerRadius = radius)
+        val side = maskInset.toPx()
+        val topLeft = Offset(side, 0f)
+        val maskSize = Size((size.width - side * 2f).coerceAtLeast(0f), size.height)
+        val radius = CornerRadius(maskSize.minDimension * 0.5f)
+        drawRoundRect(maskColor(hover.value, if (dark) 0x26FFFFFF else 0x14000000), topLeft, maskSize, radius)
+        drawRoundRect(maskColor(focus.value, if (dark) 0x331A8CFF else 0x1F0080FF), topLeft, maskSize, radius)
+        drawRoundRect(maskColor(press.value, if (dark) 0x33FFFFFF else 0x1F000000), topLeft, maskSize, radius)
     }
 }
 

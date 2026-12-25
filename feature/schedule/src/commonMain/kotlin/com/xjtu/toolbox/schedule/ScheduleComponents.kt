@@ -32,7 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.runtime.Composable
@@ -66,13 +66,17 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
+import com.xjtu.toolbox.ui.glass.CouiMenuScope
 import com.xjtu.toolbox.ui.overlay.LocalMorphViewport
+import com.xjtu.toolbox.ui.overlay.PreviewMenu
 import com.xjtu.toolbox.ui.overlay.Publish
 import com.xjtu.toolbox.ui.overlay.morphSource
 import com.xjtu.toolbox.ui.overlay.morphViewport
+import com.xjtu.toolbox.ui.overlay.previewMenuAnchor
 import com.xjtu.toolbox.ui.overlay.rememberMorphSource
 import com.xjtu.toolbox.ui.overlay.rememberMorphSharedText
 import com.xjtu.toolbox.ui.overlay.rememberMorphViewport
+import com.xjtu.toolbox.ui.overlay.rememberPreviewMenu
 import com.xjtu.toolbox.ui.theme.CompactTypography
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.SemanticColors
@@ -188,6 +192,8 @@ fun ScheduleGrid(
     onOverlayClick: (CourseItem) -> Unit = {},
     /** 纵向滚动位置。各周和全学期共用一份时，切周不会跳回顶上。 */
     scrollState: androidx.compose.foundation.ScrollState = rememberScrollState(),
+    /** 长按一格出的预览和菜单，null = 这一格不响应长按。 */
+    slotMenu: (ScheduleSlot) -> SlotMenu? = { null },
     onSlotClick: (ScheduleSlot) -> Unit = {}
 ) {
     // 周网格按实际滚动位置告诉顶栏要不要起雾。顶部留白为 0 = 网格上面隔着钉住的横幅、自己裁在视口里，
@@ -488,6 +494,7 @@ fun ScheduleGrid(
                                     tag = slotTag(slot),
                                     badge = slotBadge(slot),
                                     decoration = decor.overCell,
+                                    menu = slotMenu(slot),
                                     onClick = { onSlotClick(slot) }
                                 )
                             }
@@ -500,6 +507,7 @@ fun ScheduleGrid(
                                 showWeeks = showWeeks,
                                 slotBadge = slotBadge,
                                 decoration = decor.overCell,
+                                slotMenu = slotMenu,
                                 onSlotClick = onSlotClick
                             )
                         }
@@ -607,6 +615,7 @@ private fun FlippableCourseCell(
     showWeeks: Boolean,
     slotBadge: (ScheduleSlot) -> SlotMark? = { null },
     decoration: (DrawScope.(LayoutCoordinates) -> Unit)? = null,
+    slotMenu: (ScheduleSlot) -> SlotMenu?,
     onSlotClick: (ScheduleSlot) -> Unit
 ) {
     val pagerState = rememberPagerState(pageCount = { slots.size })
@@ -678,6 +687,7 @@ private fun FlippableCourseCell(
                         tag = slotTag(slot),
                         badge = slotBadge(slot),
                         decoration = pageDecoration,
+                        menu = slotMenu(slot),
                         onClick = { onSlotClick(slot) }
                     )
                 }
@@ -727,6 +737,12 @@ private fun DrawScope.drawFlipDots(count: Int, current: Int, width: Float, botto
  */
 data class SlotMark(val color: Color? = null)
 
+/**
+ * 长按一格：[preview] 是浮起来的那张大一点的（参数是这一格的颜色），[items] 是菜单。
+ * [items] 的参数等同于点这一格，详情照样从这一格长出来。
+ */
+class SlotMenu(val preview: @Composable (Color) -> Unit, val items: CouiMenuScope.(openDetail: () -> Unit) -> Unit)
+
 // ── 课程卡片 ──
 
 @Composable
@@ -745,6 +761,7 @@ fun CourseCell(
      * 课格长成详情弹层时它跟课格的内容一起交出去，弹层在课格那一端画出来和屏幕上一样。null = 没有。
      */
     decoration: (DrawScope.(LayoutCoordinates) -> Unit)? = null,
+    menu: SlotMenu? = null,
     onClick: () -> Unit = {}
 ) {
     val isDark = LocalIsDarkTheme.current
@@ -804,13 +821,18 @@ fun CourseCell(
     val contentPart: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit =
         remember(source) { { CourseCellContent(latestLook.value) } }
     source.Publish(cornerRadius = radius, decoration = decorationPart, background = backgroundPart, content = contentPart)
+    val preview = rememberPreviewMenu()
+    if (menu != null) {
+        PreviewMenu(preview, cornerRadius = radius, sourceColor = effectiveBg, preview = { menu.preview(color) }) { menu.items(this, source.clickHandler(onClick)) }
+    }
     // 玻璃单独重画，滚动时可以复用课格的文字层。
     Box(
         Modifier
             .fillMaxSize()
+            .previewMenuAnchor(preview)
             // 课格在网格里的位置（按压缩放之外）：网格装饰按它平移过来画
             .onPlaced { cellCoordinates[0] = it }
-            .morphSource(source, onClick = onClick)
+            .morphSource(source, onLongClick = if (menu == null) null else preview::open, onClick = onClick)
             .clip(shape),
     ) {
         CourseCellBackground(look)

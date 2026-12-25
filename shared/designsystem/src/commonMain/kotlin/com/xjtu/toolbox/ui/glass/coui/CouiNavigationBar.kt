@@ -75,7 +75,7 @@ internal fun CouiBarSurface(
 }
 
 /** 底栏那块玻璃的材质。 */
-private fun navigationMaterial(dark: Boolean, lightColor: Color, themeTint: Color, density: Density) = CouiFloatingMaterial(
+internal fun navigationMaterial(dark: Boolean, lightColor: Color, themeTint: Color, density: Density) = CouiFloatingMaterial(
     firstColor = if (dark) Color(0x80666666) else Color(0xA3666666),
     firstBlendMode = if (dark) BlendMode.Overlay else BlendMode.ColorDodge,
     secondColor = if (dark) Color(0xB3262626) else Color(0x80F0F0F0),
@@ -88,7 +88,7 @@ private fun navigationMaterial(dark: Boolean, lightColor: Color, themeTint: Colo
 )
 
 /** 与 COUI NavigationBar 菜单主体（shadows[1]）逐参数一致。 */
-private fun navigationShadow(dark: Boolean, lightColor: Color, density: Density, contour: Boolean): CouiFloatingShadow {
+internal fun navigationShadow(dark: Boolean, lightColor: Color, density: Density, contour: Boolean): CouiFloatingShadow {
     fun pixelOffset(dp: Float): Float = (dp * density.density).toInt().toFloat()
     fun pixelSize(dp: Float): Float {
         val px = dp * density.density

@@ -1,6 +1,10 @@
 package com.xjtu.toolbox.schedule
 
 
+import com.xjtu.toolbox.platform.rememberCopyText
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.ContentCopy
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import androidx.lifecycle.repeatOnLifecycle
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
@@ -31,7 +35,7 @@ import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.snapshotFlow
@@ -1470,6 +1474,24 @@ private fun ScheduleTabContent(
         }
     }
     val badgeOf = rememberSlotBadge(attendanceMarks)
+    val copy = rememberCopyText()
+    var recolor by remember { mutableStateOf<CourseItem?>(null) }
+    recolor?.let { course ->
+        CourseColorDialog(
+            course.courseName, rememberCourseColors(allNames).colorOf(course.courseName), agenda = course.courseType == "日程",
+        ) { recolor = null }
+    }
+    fun menuOf(slot: ScheduleSlot, occurrence: Occurrence?): SlotMenu? {
+        val course = slot as? CourseItem ?: return null
+        return SlotMenu(preview = { SlotPreview(course, it, occurrence) }) { openDetail ->
+            option("查看详情", icon = Icons.Outlined.Info, onClick = openDetail)
+            // 考试固定红色、系统日历固定一个色，改不了
+            if (host.rememberCourseNames && !course.isExam && !course.isSystemCalendar) {
+                option("更换颜色", icon = Icons.Outlined.Palette) { recolor = course }
+            }
+            if (course.location.isNotBlank()) option("复制地点", icon = Icons.Outlined.ContentCopy) { copy(course.location) }
+        }
+    }
 
     // 顶栏是玻璃、盖在内容上时：叠看好友课表的那一条钉在顶栏下面，由它先让出顶栏高度，
     // 网格不再重复留；没有它时，留白交给网格的纵向滚动，网格才能从顶栏下面滚过去。
@@ -1551,6 +1573,7 @@ private fun ScheduleTabContent(
                             onOverlayClick = { c ->
                                 showBriefMessage("$friendName：${c.courseName}" + c.location.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty())
                             },
+                            slotMenu = { slot -> menuOf(slot, w.dates?.getOrNull(slot.slotDayOfWeek - 1)?.let { Occurrence(it, weekN) }) },
                             onSlotClick = { item ->
                                 dispatchSlotClick(
                                     item, w.exam.slotToExam, w.cal.events, customCourses,
@@ -1594,6 +1617,7 @@ private fun ScheduleTabContent(
                 topPadding = gridTopPadding,
                 header = gridHeader,
                 scrollState = gridScroll,
+                slotMenu = { menuOf(it, null) },
                 onSlotClick = { item ->
                     dispatchSlotClick(
                         item, termExam.slotToExam, termCal.events, customCourses,
@@ -2130,6 +2154,30 @@ private fun CourseDetailMetadata(course: CourseItem, occurrence: Occurrence?, is
                     style = MiuixTheme.textStyles.body2,
                 )
             }
+        }
+    }
+}
+
+/** 长按课格浮起来的那一张：格子里放不下的课名全文、起止时间、地点、老师、周次。 */
+@Composable
+private fun SlotPreview(course: CourseItem, color: Color, occurrence: Occurrence?) {
+    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    Row(Modifier.width(300.dp).height(IntrinsicSize.Min)) {
+        Spacer(Modifier.width(6.dp).fillMaxHeight().background(color))
+        Column(Modifier.weight(1f).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(course.courseName, style = MiuixTheme.textStyles.headline2, fontWeight = FontWeight.Bold)
+            // 自建日程和系统日历按钟点说；课按节次，知道是哪天时再补上那天作息的钟点
+            val isAgenda = course.courseType == "日程" || course.isSystemCalendar
+            val clock = occurrence?.takeIf { !isAgenda }?.let {
+                val (start, end) = course.clockMinutes(XjtuTime.isSummerTime(it.date.monthNumber))
+                " ${minuteOfDayText(start)}-${minuteOfDayText(end)}"
+            }.orEmpty()
+            listOf(
+                courseDetailTime(course, occurrence, isAgenda) + clock,
+                course.location,
+                course.teacher,
+                course.getWeeks().takeIf { it.isNotEmpty() }?.let { TermWeeks.formatRanges(it) + "周" }.orEmpty(),
+            ).filter { it.isNotBlank() }.forEach { Text(it, style = MiuixTheme.textStyles.body2, color = summary) }
         }
     }
 }

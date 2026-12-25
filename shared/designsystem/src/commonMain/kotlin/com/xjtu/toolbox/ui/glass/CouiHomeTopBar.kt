@@ -54,6 +54,7 @@ fun CouiHomeTopBarSurface(
             modifier = modifier,
             backdrop = backdrop,
             backgroundAlpha = backgroundAlpha,
+            blockTouches = false,
             content = content,
         )
     }

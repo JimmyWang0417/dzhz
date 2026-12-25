@@ -70,7 +70,7 @@ import top.yukonga.miuix.kmp.basic.*
 import com.xjtu.toolbox.ui.components.TextField
 import top.yukonga.miuix.kmp.window.WindowDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 
 @Composable
 fun DiscussionsScreen(
