@@ -18,18 +18,22 @@
 
 零平台依赖、零 UI 耦合，最不容易和上游 UI 重构撞车，可直接迁入 `:shared:*`：
 
-- [ ] **加密与插件校验契约**（iOS 直连和插件最优先需要）：
-  - `CasCrypto.kt`（`casRsaPkcs1` / `casSha256` / `casMd5` / `casAesCbc128`）
-  - `PluginCrypto.kt`（`verifyPluginEcdsa` / `pluginStreamSha256`）
-  - `PluginArchive.kt`、`BoundedZip.kt`、`SelectedZip.kt`
-- [ ] **下载、离线任务与分行存储规则**：
-  - `RowDocuments.kt`（14 KB，分行文档结构与迁移规则）
-  - `ReplayTaskStore.kt`（7.9 KB，思源回放任务状态/合并/重试）
+- [x] **加密与插件校验契约（已抽入共享层）**：
+  - `CasCrypto.kt` → `shared/data/src/commonMain/kotlin/com/xjtu/toolbox/auth/CasCrypto.kt`（`CasCrypto.ohos.kt` 的 `aesCfb128` 别名已移除，调用方统一改用 `webVpnAesCfb128`）
+  - `PluginCrypto.kt` → `shared/data/src/commonMain/kotlin/com/xjtu/toolbox/plugin/PluginCrypto.kt`
+  - `BoundedZip.kt`、`SelectedZip.kt` → `shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/{BoundedZip.kt,SelectedZip.kt}`
+- [ ] **插件归档（保持排除/不改动）**：
+  - `PluginArchive.kt`（仍留在 `harmony/client/src/commonMain/kotlin/`，插件工作本轮排除）
+- [x] **分行存储与事务契约（已抽入共享层）**：
+  - `RowDocuments.kt`、`SnapshotTransaction.kt`、`ReplayDatabase.kt`（自 `ReplayTaskStore.kt` 拆出 `ReplayRow` / `ReplayDatabase`）→ `shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/{RowDocuments.kt,SnapshotTransaction.kt,ReplayDatabase.kt}`
+- [ ] **下载与离线任务规则（仍在 `harmony/client/src/commonMain/kotlin/`）**：
+  - `ReplayTaskStore.kt`（7.9 KB，因使用 `Dispatchers.IO` 暂留 `harmony/client/src/commonMain/kotlin/`，仅复用共享 `ReplayRow` / `ReplayDatabase`）
   - `AssetChunks.kt` / `AssetPartition.kt`（9.2 KB，分片下载管理）
-  - `SnapshotTransaction.kt`（事务快照）
-- [ ] **会话隔离与冷启动规则**：
+- [x] **身份监控契约（已抽入共享层）**：
+  - `IdentityMonitors.kt` → `shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/IdentityMonitors.kt`
+- [ ] **会话隔离与冷启动规则（仍在 `harmony/client/src/commonMain/kotlin/`）**：
   - `PhoneSession.kt`（`LaunchSession`、`LmsIdentity`、session 存储命名与过期清理）
-  - `IdentityMonitors.kt`、`LauncherRegistry.kt`、`StackForm.kt`、`Campus.kt`
+  - `LauncherRegistry.kt`、`StackForm.kt`、`Campus.kt`
 - [x] **社区/Markdown 图片 `commonMain`/`ohosMain` 解耦**：
   - `CommunityImages.kt`、`MarkdownPicturesBinding.kt` 已改为 `expect` 声明，具体调用迁至 `ohosMain/CommunityImages.ohos.kt`（`actual`），使 `shared/data/src/ktorMain` 干净留在 `ohosMain`（仅薄绑定保留）。
 
@@ -45,14 +49,17 @@
   - `feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/LmsAgentQueries.kt` 新增 `saveAttachment`（配套 `LmsAgentQueriesTest.kt`）。
   - `feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/ReviewedAcademicTools.kt` 已对齐 `preference`、`todo` 写、`add_schedule_event`、`read_current_page`、`save_file`、`activity` 写，以及 `honoredCapabilities`、`allowsPostProposal`、`executeTodoAdd`、`executeConfirmedActivity`（配套 `ReviewedAcademicToolsTest.kt`）。
   - `core/src/commonMain/kotlin/com/xjtu/toolbox/agent/MobileAgentModules.kt` 已接入 `venue` 与 `mobileAddScheduleEvent`（配套 `MobileAgentModulesTest.kt`）；`core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileApplication.kt` 已按生命周期激活/停用 `PidaiPageHost`。
-  - 鸿蒙侧 `ZyxfAgent.ohos.kt`（`canSave = true`）、`AgentActivities.ohos.kt`、`PhoneAgent.kt`、`PhoneAccounts.kt` 已收敛为薄接线，配套 `harmony/tests/src/jvmTest/kotlin/AgentSharedContractsTest.kt`。
+  - 鸿蒙侧 `ZyxfAgent.ohos.kt`（`canSave = true`）、`PhoneAgent.kt`、`PhoneAccounts.kt` 已收敛为薄接线；`AgentActivities.ohos.kt` 已删除并迁入 `shared/data/src/ktorMain/kotlin/com/xjtu/toolbox/agent/KtorAgentActivities.kt`（配套 `harmony/tests/src/jvmTest/kotlin/AgentSharedContractsTest.kt`、`KtorAdaptersTest.kt`）。
+- [x] **Agent Ktor 适配器（已抽入 `shared/data/src/ktorMain/kotlin/com/xjtu/toolbox/agent/`）**：
+  - `KtorAgentTitleGen.kt`（`PhoneAgent.generateTitle` 委托）、`KtorAgentGrades.kt`（`AgentGrades.ohos.kt` 已删除）、`KtorAgentActivities.kt`（`AgentActivities.ohos.kt` 已删除，并修复 `writeAgentActivity` 使用 `interactive = true`）。
 - [ ] 其余待统一收进 `:feature:agent` / `:core` 的纯委托式适配器与文件桥接：
-  - `ScheduleAgent.ohos.kt`、`AgentAttendance.ohos.kt`、`CouponAgent.ohos.kt`、`TextbookAgent.ohos.kt`、`FacultyAgent.ohos.kt`、`SchoolCourseAgent.ohos.kt`、`FitnessAgent.ohos.kt`、`AgentGrades.ohos.kt`
+  - `ScheduleAgent.ohos.kt`、`AgentAttendance.ohos.kt`、`CouponAgent.ohos.kt`、`TextbookAgent.ohos.kt`、`FacultyAgent.ohos.kt`、`SchoolCourseAgent.ohos.kt`、`FitnessAgent.ohos.kt`
   - `AgentFiles.ohos.kt`（7.7 KB）：仅收数据与工具注入，UI 侧随上游。
 
 #### P1 — 通知、后台轮询与提醒规则（纯后台逻辑）
+- [x] `ReminderSession.ohos.kt` 已删除并合入 `shared/data/src/ktorMain/kotlin/com/xjtu/toolbox/auth/ReminderSession.kt`（默认 `CampusWebVpnCodec(::webVpnAesCfb128)` 并提供 `withReminderSession`）。
 - [ ] `NoticeDelivery.kt`（13.0 KB）：站内通知订阅、拉取、去重与派发逻辑。
-- [ ] `LibraryReminders.ohos.kt`（6.2 KB）、`CampusReminders.ohos.kt`（3.9 KB）、`ScheduleNotice.ohos.kt`（3.7 KB）、`LocalReminders.ohos.kt`（1.9 KB）、`ReminderSession.ohos.kt`（0.4 KB）：与 Android `*WatchWorker.kt` 共享检测/去重规则。
+- [ ] `LibraryReminders.ohos.kt`（6.2 KB）、`CampusReminders.ohos.kt`（3.9 KB）、`ScheduleNotice.ohos.kt`（3.7 KB）、`LocalReminders.ohos.kt`（1.9 KB）：与 Android `*WatchWorker.kt` 共享检测/去重规则。
 - [ ] `PhoneInbox.kt`（3.6 KB）：消息中心状态同步。
 
 #### P1 — 离线教材、回放下载、插件宿主与归档（纯数据/文件状态机）
@@ -62,7 +69,8 @@
 - [ ] `PluginHost.ohos.kt`（8.3 KB）、`PluginFiles.ohos.kt`（2.7 KB）：插件安装、解压与状态管理（**本轮排除/不改动**）。
 
 #### P2 — 各业务页数据源装配（Host / Source）
-- [ ] `PhoneSourcesLms.kt`（9.7 KB）、`Schedule.kt`（7.3 KB）、`PhoneCalendar.kt`（6.8 KB）、`Study.kt`（4.9 KB）、`Sports.ohos.kt`（4.8 KB）、`PhoneSources.kt`（4.5 KB）、`CalendarImages.ohos.kt`（4.3 KB）、`CampusHostsLibrary.kt`（4.3 KB）、`HomeSources.ohos.kt`（3.8 KB）、`Match.ohos.kt`（1.7 KB）、`PhoneUpdates.ohos.kt`（1.0 KB）、`MorePages.kt`（2.1 KB）。（注：`KtorDirectory.kt` 会话边界与 `PhoneAccounts.kt` 清理接线已随上述批次对齐，见下文。）
+- [x] `Sports.ohos.kt` 的 `HarmonySports` / `phoneFitnessSource` 已委托至 `shared/data/src/ktorMain/kotlin/com/xjtu/toolbox/account/KtorSports.kt`（含 `ktorFitnessSource`）。
+- [ ] `PhoneSourcesLms.kt`（9.7 KB）、`Schedule.kt`（7.3 KB）、`PhoneCalendar.kt`（6.8 KB）、`Study.kt`（4.9 KB）、`PhoneSources.kt`（4.5 KB）、`CalendarImages.ohos.kt`（4.3 KB）、`CampusHostsLibrary.kt`（4.3 KB）、`HomeSources.ohos.kt`（3.8 KB）、`Match.ohos.kt`（1.7 KB）、`PhoneUpdates.ohos.kt`（1.0 KB）、`MorePages.kt`（2.1 KB）。（注：`KtorDirectory.kt` 会话边界与 `PhoneAccounts.kt` 清理接线已随上述批次对齐，见下文。）
 
 #### 暂缓（涉及 UI / 壳层，等上游 UI 稳定后再对齐，不提前重写）
 - [ ] `PhoneApp.kt`（100.7 KB）：涉及主壳、`PhoneSettings`、页面槽位和乐跑/浏览器内嵌壳，**明确暂缓，跟随上游 `dev` 的 UI 演进再薄化，不提前重写**。
@@ -81,11 +89,23 @@
 ### 本轮已在当前工作树完成的收口与对齐（非插件、非 UI 壳）
 
 - [x] **设置全量非凭据归档导入**：`feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/archive/SharedArchiveImport.kt` + `SharedArchiveImportTest.kt`、`MobileArchivePreference.kt`（`FullArchiveImportPreference`）、`ArchiveBackends.ohos.kt` 薄映射 + `ArchiveImportContractTest.kt`。
-- [x] **Agent 共享工具与鸿蒙薄接线**：`CommunityPostAgentTools.kt`（移至 `data/src/commonMain/kotlin/com/xjtu/toolbox/agent/` 并加入 `portableSources`）、`LmsAgentQueries.saveAttachment`（+ `LmsAgentQueriesTest.kt`）、`ReviewedAcademicTools.kt`（`preference` / `todo` 写 / `add_schedule_event` / `read_current_page` / `save_file` / `activity` 写 / `honoredCapabilities` / `allowsPostProposal` / `executeTodoAdd` / `executeConfirmedActivity`，+ `ReviewedAcademicToolsTest.kt`）、`MobileAgentModules.kt`（`venue` / `mobileAddScheduleEvent`，+ `MobileAgentModulesTest.kt`）、`core/.../MobileApplication.kt`（生命周期激活 `PidaiPageHost`）、`ZyxfAgent.ohos.kt`（`canSave = true`）、`AgentActivities.ohos.kt`、`PhoneAgent.kt`、`PhoneAccounts.kt` + `AgentSharedContractsTest.kt`。
+- [x] **Agent 共享工具与鸿蒙薄接线**：`CommunityPostAgentTools.kt`（移至 `data/src/commonMain/kotlin/com/xjtu/toolbox/agent/` 并加入 `portableSources`）、`LmsAgentQueries.saveAttachment`（+ `LmsAgentQueriesTest.kt`）、`ReviewedAcademicTools.kt`（`preference` / `todo` 写 / `add_schedule_event` / `read_current_page` / `save_file` / `activity` 写 / `honoredCapabilities` / `allowsPostProposal` / `executeTodoAdd` / `executeConfirmedActivity`，+ `ReviewedAcademicToolsTest.kt`）、`MobileAgentModules.kt`（`venue` / `mobileAddScheduleEvent`，+ `MobileAgentModulesTest.kt`）、`core/.../MobileApplication.kt`（生命周期激活 `PidaiPageHost`）、`ZyxfAgent.ohos.kt`（`canSave = true`）、`PhoneAgent.kt`、`PhoneAccounts.kt` + `AgentSharedContractsTest.kt`（原 `AgentActivities.ohos.kt` 已删除并迁至下方 `KtorAgentActivities.kt`）。
 - [x] **思源浏览器会话交接与扫码边界**：`BrowserSessionHandoff.kt`（`BrowserLoginScope.LMS_WEB`）+ `CampusSession.lmsBrowserCookies`、`SchoolLinksRules.kt`（+ `SchoolLinksRulesTest.kt`）、`PhoneBrowser.kt`（`silent` 静默拦截提示）与 `KtorDirectory.kt`（`browserCarriesCampusSession` / `BrowserLoginScope`）、`SessionManager.qrTransport` 移至 `app/src/main/java/com/xjtu/toolbox/qrlogin/AppCasQrTransport.kt` + `LmsBrowserCookiesTest.kt`。
 - [x] **Android Room ↔ Harmony RDB 对齐**：`shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/CollectionRows.kt`、`ArchiveBackends.ohos.kt`（`isInternalRowNamespace`）、`app/src/main/java/com/xjtu/toolbox/data/RecordCodec.kt`（`calendar_sync_*`、`agent_shares`、`v2_*`）+ `RecordCodecTest.kt`、`RecordArchiveTest.kt`、`ReplayTaskStoreTest.kt`。
 - [x] **社区图片 `commonMain`/`ohosMain` 解耦与协程导入修正**：`CommunityImages.kt` / `MarkdownPicturesBinding.kt`（`expect`）+ `CommunityImages.ohos.kt`（`actual`），`shared/data/src/ktorMain` 保持在 `ohosMain`；`BundledText.ohos.kt` 补齐 `import kotlinx.coroutines.IO`。
 - [x] **场馆闭馆提示异常共享恢复**：`shared/data/src/commonMain/kotlin/com/xjtu/toolbox/venue/VenueApiCore.kt` 已恢复 `isClosedNotice` 判断与默认 `VenueClosedNoticeException`（`closedError`），`shared/data/src/jvmAndAndroidMain/kotlin/com/xjtu/toolbox/venue/VenueApi.kt` 保留 `VenueClosedException` 并委托传入。
+- [x] **纯 `commonMain` 与 `ktorMain` 抽离收口（含构建脚本清理）**：
+  - `shared/data/src/commonMain/kotlin/com/xjtu/toolbox/auth/CasCrypto.kt`（已移除 `CasCrypto.ohos.kt` 的 `aesCfb128` 别名，调用方统一改用 `webVpnAesCfb128`）、`shared/data/src/commonMain/kotlin/com/xjtu/toolbox/plugin/PluginCrypto.kt`（`PluginArchive.kt` 仍按插件排除未动）。
+  - `shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/{BoundedZip.kt,SelectedZip.kt,IdentityMonitors.kt,RowDocuments.kt,SnapshotTransaction.kt,ReplayDatabase.kt}`（`ReplayTaskStore.kt` 因使用 `Dispatchers.IO` 暂留 `harmony/client/src/commonMain/kotlin/` 并复用 `ReplayRow` / `ReplayDatabase`）。
+  - `shared/data/src/ktorMain/kotlin/com/xjtu/toolbox/agent/{KtorAgentTitleGen.kt,KtorAgentGrades.kt,KtorAgentActivities.kt}`（`AgentGrades.ohos.kt` 与 `AgentActivities.ohos.kt` 已删除；修复 `writeAgentActivity` 使用 `interactive = true`；`PhoneAgent.generateTitle` 委托 `KtorAgentTitleGen`）。
+  - `shared/data/src/ktorMain/kotlin/com/xjtu/toolbox/account/KtorSports.kt`（`Sports.ohos.kt` 委托 `KtorSports` / `ktorFitnessSource`）。
+  - `shared/data/src/ktorMain/kotlin/com/xjtu/toolbox/auth/ReminderSession.kt`（合入已删除的 `ReminderSession.ohos.kt`，默认 `CampusWebVpnCodec(::webVpnAesCfb128)` 并新增 `withReminderSession`）；配套新增 `harmony/tests/src/jvmTest/kotlin/KtorAdaptersTest.kt`。
+  - 退役 `harmony/cas-sources.txt`：`harmony/client/build.gradle.kts` 与 `harmony/tests/build.gradle.kts` 改为直接引入 `shared/data/src/commonMain/kotlin` 全量目录，`harmony/tests/build.gradle.kts` 移除已抽离文件及过期 `**/archive/ArchivePaths.kt`。
+- [x] **Wave 1–2 接线与缺陷修复（RDB / 归档 / Agent / 浏览器 / 日历 / 会话 / 首页 / SmartCard / 提醒）**：
+  - **RDB 与归档**：`CollectionRows.kt` 放宽单段后缀匹配并修复空 `sbh` 键值判断，新增 `rowKeys` / `lastRow` / `prepend` / `appendBounded`；`Host.kt` 接入 `LibraryLogRowBackend` 与 `FeedbackStore.prependTicket`；`ReplayRdb.ohos.kt` 对齐 `FileStore(path, retainCorrupt)`；`ArchiveRegistry.kt` 补齐 `library_log` / `major_history` / `lms_submit_log` / `lms_due`；`ArchiveBackends.ohos.kt` 改为 `store.withFreshSnapshot` 逐键读取；`AppSkins.reload()` 与 `LmsSubmitLog.clearAccount` 补齐接线（`PhoneAccounts.kt` 同步清理 `LibraryLog` 与 `LmsSubmitLog`）。
+  - **Agent**：`AgentViewModel.kt` 补齐可见 MCP 工具按配置/账号缓存与回合归属校验；`AgentWelcomeFacts.kt` 接入 `ChatterFactsLoader.of`；`ReviewedAcademicTools.kt` / `RoomAgentQueries.kt` 透传 `hasRoomLocation` / `here`；`PhoneAgent.kt` 接入 `Dispatchers.IO`、`greetingName`、`generateTitle` 与公网 HTTPS `PhoneAgentImages`（+ `AgentSessionLifecycleTest.kt` / `ReviewedAcademicToolsTest.kt` / `AgentSharedContractsTest.kt`）。
+  - **浏览器与日历**：`PhoneBrowser.kt` 与 `Index.ets` 对齐 `APP_UA` 自定义 UA、`httpsSubdomain` 裸域边界、`silent` 非手势外链拦截与手势来源判断；`WebFiles.ets` 补充 `image/*` / `video/*` / `audio/*` / `text/*` 通配符扩展名映射；`PhoneCalendar.kt` / `CalendarRead.ets` 补齐 `openAppSettings()` / `calendarReadSettings`（+ `bridge.test.mjs`）。
+  - **会话 / 首页 / SmartCard / 提醒**：`CampusSession.kt` 补齐资料/考勤等会话调用（+ `CampusSessionTest.kt`）；`MobileDashboard.kt` 新增 `previewLoaded`、`MobileHomeAccountStats.kt` 使用 `formatFixed(n, 1)`、`MobileApplication.kt` 接入 `PageWallpaperHost` 与 `AppSkins.current`；`HomeSources.ohos.kt` 接入 `LibraryPages.parseCards` / `LibraryLog` / 座位卡片登记计划；`SmartForm.ohos.kt`、`LauncherForms.ohos.kt`、`LauncherUpdates.ets` 补齐 `SmartCard` 餐时与课程/待办边界刷新及 `FormCalendar` 传入（+ `launcher-updates.test.mjs`）；`CampusReminderWork.kt` / `CampusReminders.ohos.kt` / `LibraryReminders.ohos.kt` 接入 `quietUntil`（`AutoQuietPolicy.combineBulletinDeadlines` + `PluginQuietRequests.focusUntilMs`）、`TermReportGrades.recordGraded` 与卡片更新触发；`LmsDeadlineCache.kt` 按 `WITH_SOURCE` / `KEY` 读写并同步单测。
 - 范围保持：`PhoneApp.kt` / `PhoneBrowser.kt` UI 壳继续暂缓；所有插件相关改造继续忽略/未改动。
 
 ---

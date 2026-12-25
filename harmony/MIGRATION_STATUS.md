@@ -1023,16 +1023,21 @@ Android 的 19 个内置站点中，8 个默认跟随网络，11 个仅在打开
 
 ### 当前验证与交付
 
+- **本轮非真机阻塞接线与修复（Wave 1–2，不含插件与 UI 壳重写）**：
+  - **RDB / 存储 / 归档**：`CollectionRows` 后缀正则改为 `_[a-zA-Z0-9_]+` 并修复空 `sbh` 键冲突；`ReplayRdb.ohos.kt` 不再对旧存储强制 `requireReadable = true`；`RowDocuments`、`SnapshotTransaction`、`ReplayDatabase`（`ReplayRow`）迁至 `shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/`，修复 `erasePartition()` 删除旧文件及清理 `activity_sanitization`，并在 `migrate()` 对墓碑 `"-"` 提前返回；`ArchiveRegistry` 注册 `library_log`、`major_history`、`lms_submit_log`、`lms_due`；`PhoneArchiveFiles.scheduleRecords` 改读 `keyValueStore(namespace)`；`LmsDeadlineCache` 兼容 `lms_due_items_v2`；`PhoneAccounts.deleteData` 清理 `LibraryLog` 与 `LmsSubmitLog`（`StudyCounters.kt`）；`Host.kt` 接入 `LibraryLog.markBackend` 与 `FeedbackStore.prependTicket`（无 `OH_Rdb_*`/`ReplayRdb` 引用）。
+  - **Agent 与 Ktor 共享收口**：修复 `AgentViewModel` `visible != null` 分支未接入 `host.mcpTools`（含确认、`ToolResultReview.beforeSend`、`ownsTurn()`）；`PhoneAgent` 接入 `Dispatchers.IO`、`greetingName`、`KtorAgentTitleGen`、安全公网 HTTPS `PhoneAgentImages`；`ReviewedAcademicTools` 接入 `hasRoomLocation = true`；`PhoneApp.kt` 薄接入 `greetingName`、`appGuide`、`foregroundFix(500)`（`campus_map` / `RoomAgentQueries`）、`preferredCampus`、`ensureSchedule` 与 `ChatterFactsLoader.of`；`KtorAgentTitleGen`、`KtorAgentGrades`、`KtorAgentActivities`（修复 `writeAgentActivity` 必须传 `interactive = true` 并前置校验 `action`）及 `KtorSports` 下沉至 `shared/data/src/ktorMain`，删除 `AgentGrades.ohos.kt`、`AgentActivities.ohos.kt`、`ReminderSession.ohos.kt`（并入 `ReminderSession.kt`）、移除 `CasCrypto.ohos.kt` 的 `aesCfb128` 别名并退役 `harmony/cas-sources.txt`。
+  - **浏览器 / 日历 / 会话预热 / 首页 / 提醒**：`#1198` `Index.ets` 非手势非 `http(s)` 探针发 `'silent'`；修复 `httpsSubdomain` 裸校内域正则；`APP_UA` 经 `setCustomUserAgent` 透传；正常校内 `isolated`/`handoff != null` 页放开 `tel:`/`intent://` 回退（静态/插件/定位/乐跑仍拦截）；`WebFiles.ets` 补通配 MIME；`PhoneApp.kt` 解包 WebVPN URL 再判定 `LMS_WEB`；`PhoneCalendar.openAppSettings()` 经 `CalendarRead.ets` `calendarReadSettings`（`requestPermissionOnSetting`）接通；`CampusSession.warmExistingSite` 安全扩展至 `SS`/`DZPZ`/`JWAPP`/`ATTENDANCE`/`YWTB`/`CAMPUS_CARD`/`QMS`（非交互、失败关闭）；`AppSkins.reload()` 接外观/全量归档导入；`MobileApplication` 顶栏键含 `AppSkins.current` 并为二级页包裹 `PageWallpaperHost`；`MobileDashboard.previewLoaded` 保护冷启动快照；`degreeHomeStat` 十分位舍入；`HomeSources` 接 `onMyPage`；`SmartForm`/`LauncherForms` 支持场景边界与只读 `FormCalendar`；`LauncherUpdates.ets` 允许 `NoticeCard` 刷新 `SmartCard`；`CampusReminderWork` 输出 `form`、`quietUntil` 并调用 `TermReportGrades.recordGraded`；`MobileCachePreference` 传入 `refresh = { Host.post("updateForms", "") }`。
 - **测试与编译回归**：
-  - 主仓 11 个模块共 3,818 项测试（3,808 通过、0 失败、10 跳过）；
+  - 主仓 11 个模块共 3,824 项测试（3,814 通过、0 失败、0 错误、10 跳过：`app` 984/991、`shared:data` 665/665、`shared:model` 599/599、`feature:agent` 360/360、`data` 271/271、`shared:designsystem` 217/217、`core` 196/196、`desktop` 175/175、`shared:network` 160/163、`feature:settings` 113/113、`shared:navigation` 74/74）；
   - `:web:compileKotlinWasmJs` 通过；
   - iOS Arm64 klib 编译（`:shared:{data,designsystem,network}`、`:core`、`:ios`）通过；
-  - `harmony/tests` JVM 758/758 通过（在 `VenueApiCore.kt`/`VenueApi.kt` 恢复 `VenueClosedException`/`isClosedNotice` 后重新通过 `VenueTransportTest`）；
-  - Python 策略检查（`check_shell.py`、`harmony/tests/policy` 45 通过 / 1 跳过、`test_*.py`）通过；
-  - Node 离线套件 343/343 通过。
-- **最终默认 ARM64 HAP**（`bash harmony/tools/build.sh --skip-tests arm64-v8a`）：**71,363,275 字节（68.06 MiB）**，SHA-256 `5ca30bdc2b3546db4176c5060422a657a88843e60747b622cadc4a7de74d2c07`，`build_id` `4d2bed06a360cae10fa7fb94496bac9afb17b3e6`，`verify.py` 通过。
-- **`x86_64` 模拟器 HAP**（`harmony/tools/package-simulator.sh x86_64`）：**69,591,985 字节（66.37 MiB）**，SHA-256 `0ebcafda9b8317fe68bdfb7792dd8e4486f9aaaccf4f40f1b52f8ef7377a3198`，`build_id` `3c7179b16baf95116229a428dd6f215d1b42f960`，`verify.py` 通过（记录摘要后已立即删除 `harmony/build/artifacts/x86_64`）。
-- **设备验证限制**：当前 VM 缺少 `/dev/kvm`，未启动 Android 或鸿蒙模拟器，也未执行鸿蒙真机安装或运行检查；`compressNativeLibs: true` 与 `buildMode=release`（未启用混淆）仍需真机安装及冷启动验证。
+  - `harmony/tests` `launcherProfile` 通过，`jvmTest` **116 套件、773/773 通过、0 失败、0 跳过**（含 `KtorAdaptersTest`、`CampusSessionTest`、`ReplayTaskStoreTest`、`ArchiveImportContractTest`、`AgentSharedContractsTest` 等）；
+  - Python `check_shell.py` 退出 0、`harmony/tests/policy` 46 项（45 通过 / 1 跳过）、全部 Python `test_*.py` **42/42 通过**；
+  - Node 全部 `.test.mjs`（bridge / forms / device）：**379/379 通过**。
+- **最终默认 ARM64 HAP**（`bash harmony/tools/build.sh --skip-tests arm64-v8a`，Debug K/N + Release Hvigor）：**71,480,262 字节（68.17 MiB，相对未压缩基线 191,015,804 B / 182.17 MiB −62.58%）**，SHA-256 `b048aaa60d8b8e34545cb93145d0b364daa7ae01da405eb57961c35243ace39b`，`build_id` `a23d9bd9817668d036debf92005786cd5b31d5a9`，`.rodata` `f010f4d8fdbd74307fdb60a42f76f0688dcb32f2b757a2cead2a96806e9aaaac`，`.text` `04af96bdb08094d0e961e361c309410a1e6dee2bfd93768ad8d4294f20f9b078`，`verify.py` 通过（`HAP validation passed arm64-v8a`）。
+- **历史上一版默认优化 ARM64 HAP**（提交 `c30e19cf` 体积优化基线）：71,363,275 字节（68.06 MiB），SHA-256 `5ca30bdc2b3546db4176c5060422a657a88843e60747b622cadc4a7de74d2c07`，`build_id` `4d2bed06a360cae10fa7fb94496bac9afb17b3e6`。
+- **`x86_64` 模拟器 HAP**（上一版 `c30e19cf` 验证）：69,591,985 字节（66.37 MiB），SHA-256 `0ebcafda9b8317fe68bdfb7792dd8e4486f9aaaccf4f40f1b52f8ef7377a3198`，`build_id` `3c7179b16baf95116229a428dd6f215d1b42f960`，`verify.py` 通过（已删除 `harmony/build/artifacts/x86_64`）。
+- **设备验证限制**：当前 VM 缺少 `/dev/kvm`，未启动模拟器，也未执行鸿蒙真机安装或运行检查；`compressNativeLibs: true` 与 `buildMode=release`（未启用混淆）、真实校内/GitHub 服务、`H19e` 星闪（未加 `ohos.permission.ACCESS_NEARLINK`）及双机 RF、`AgentGenerationService` 后台保活仍待后续实机/审批验收。
 
 ### 历史验证记录
 
