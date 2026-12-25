@@ -35,9 +35,16 @@ out="$(mktemp -d "$PWD/build/artifacts/.$abi.XXXXXX")"
 trap 'rm -rf -- "$out"' EXIT
 # Always ask Gradle to resolve the link task. Reusing an arbitrary libkn.so on disk
 # can silently put yesterday's UI inside today's ArkTS package.
-tools/gradle.sh ":client:$link_task" | sed -u '/^\[CAdapterGenerator\] No module filtering configured/d'
+gradle_extra=()
+if [[ ${CI:-false} == true ]]; then
+    gradle_extra+=(--no-daemon)
+    # Separate compilation from native linking on CI so the compile JVM exits and
+    # releases its heap before Kotlin/Native + LLVM linking peaks in RAM.
+    tools/gradle.sh "${gradle_extra[@]}" ":client:compileKotlin${target^}"
+fi
+tools/gradle.sh ${gradle_extra[@]+"${gradle_extra[@]}"} ":client:$link_task" | sed -u '/^\[CAdapterGenerator\] No module filtering configured/d'
 # The static manifest is rendered from the same compiled catalog as the mobile settings row.
-../gradlew -p tests launcherProfile
+../gradlew -p tests ${gradle_extra[@]+"${gradle_extra[@]}"} launcherProfile
 # Hvigor writes unquoted absolute paths in summary.cmake. Keep the host build
 # in a fresh private directory even when the checkout path contains spaces.
 project="$PWD"

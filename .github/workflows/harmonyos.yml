@@ -109,11 +109,28 @@ jobs:
       # The mascot has its own license. Forks opt in with a repository variable.
       DZHZ_ARTWORK_AUTHORIZED: ${{ github.repository == 'xjtu-dzhz/dzhz' || vars.DZHZ_ARTWORK_AUTHORIZED == 'true' }}
     steps:
-      - name: Free space for LLVM, SDK and native linking on the hosted runner
+      - name: Free space and configure swap for LLVM, SDK and native linking
         run: |
           for dir in /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup; do
             if [[ -d "$dir" ]]; then sudo rm -r -- "$dir"; fi
           done
+          free -h
+          swapon --show || true
+          swap_mb=$(awk '/SwapTotal:/ {print int($2/1024)}' /proc/meminfo)
+          if (( swap_mb < 16384 )); then
+            sudo rm -f /swapfile-ci
+            if ! (sudo fallocate -l 16G /swapfile-ci && sudo chmod 600 /swapfile-ci && sudo mkswap /swapfile-ci && sudo swapon /swapfile-ci); then
+              sudo swapoff /swapfile-ci 2>/dev/null || true
+              sudo rm -f /swapfile-ci
+              sudo dd if=/dev/zero of=/swapfile-ci bs=1M count=16384 status=none
+              sudo chmod 600 /swapfile-ci
+              sudo mkswap /swapfile-ci
+              sudo swapon /swapfile-ci
+            fi
+            sudo sysctl -w vm.swappiness=60 || true
+          fi
+          free -h
+          swapon --show || true
           df -h .
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -135,6 +152,12 @@ jobs:
           key: harmony-linux-${{ hashFiles('harmony/**/oh-package-lock.json5', 'harmony/tools/build.sh', 'harmony/tools/sdk.sh', 'harmony/tools/sources.sh', 'harmony/gradle.properties', 'harmony/client/build.gradle.kts', 'harmony/client/c_export_entry_points.txt') }}
       - name: Compile Kotlin/Native, package and validate the unsigned HAP
         run: harmony/tools/build.sh --skip-tests "$ABI"
+      - name: Report runner memory and disk usage
+        if: always()
+        run: |
+          free -h
+          swapon --show || true
+          df -h .
       - name: Record the checked-out source and workflow run
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
