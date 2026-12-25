@@ -13,7 +13,13 @@ class RoomAgentQueriesTest {
     private val now = LocalDateTime(2026, 11, 10, 8, 5)
     private val args = buildJsonObject { put("campus", "兴庆"); put("building", "主楼A") }
 
-    private class Source(val supportsLive: Boolean = false) : EmptyRoomSource by DemoEmptyRoomSource(Clock.System) {
+    private class Source(
+        val supportsLive: Boolean = false,
+        private val roomRows: List<RoomInfo> = listOf(
+            RoomInfo("主楼A-101", 36, listOf(0, 0, 0, 1)),
+            RoomInfo("主楼A-102", 42, listOf(0, 1, 0, 1)),
+        ),
+    ) : EmptyRoomSource by DemoEmptyRoomSource(Clock.System) {
         override val availableSources = if (supportsLive) listOf(RoomSource.LIVE, RoomSource.CDN) else listOf(RoomSource.CDN)
         var liveCalls = 0
         val requests = mutableListOf<Triple<String, Set<String>, String>>()
@@ -32,10 +38,7 @@ class RoomAgentQueriesTest {
         ): List<RoomInfo> {
             requests += Triple(campus, buildings, date)
             failure?.let { throw it }
-            return listOf(
-                RoomInfo("主楼A-101", 36, listOf(0, 0, 0, 1)),
-                RoomInfo("主楼A-102", 42, listOf(0, 1, 0, 1)),
-            )
+            return roomRows
         }
     }
 
@@ -125,5 +128,81 @@ class RoomAgentQueriesTest {
         assertContains(result.text, "课表查询失败")
         assertFalse("private-url" in result.text)
         assertNull(result.widget)
+    }
+
+    @Test fun untilFiltersRoomsByTodaysStayAndFormatsEmptyReply() = runTest {
+        // 冬季作息（11 月）：08:05 第 1 节上课中；第 2 节 09:00 开始，第 5 节 14:00 开始。
+        val source = Source(
+            supportsLive = true,
+            roomRows = listOf(
+                RoomInfo("主楼A-101", 36, List(11) { if (it == 4) 1 else 0 }),
+                RoomInfo("主楼A-102", 42, List(11) { if (it == 1) 1 else 0 }),
+                RoomInfo("主楼A-103", 50, List(11) { 0 }),
+                RoomInfo("主楼A-104", 30, List(4) { 0 }),
+            ),
+        )
+        val result = RoomAgentQueries.query(source, buildJsonObject {
+            put("campus", "兴庆")
+            put("building", "主楼A")
+            put("until", "11:00")
+        }, now = now)
+        val widget = assertIs<RoomWidget>(result.widget)
+        assertEquals(listOf("主楼A-103", "主楼A-101"), widget.rooms.map { it.name })
+        assertContains(result.text, "能坐到11:00")
+        assertContains(result.text, "主楼A-101｜36 座｜空闲节次 1,2,3,4,6,7,8,9,10,11｜按课表能坐到 14:00")
+        assertContains(result.text, "主楼A-103｜50 座｜空闲节次 1,2,3,4,5,6,7,8,9,10,11｜按课表今天后面都空")
+        assertFalse("主楼A-102" in result.text)
+        assertFalse("主楼A-104" in result.text)
+        assertEquals(0, source.liveCalls)
+
+        val none = RoomAgentQueries.query(
+            Source(roomRows = listOf(RoomInfo("主楼A-101", 36, List(11) { if (it == 4) 1 else 0 }))),
+            buildJsonObject {
+                put("campus", "兴庆")
+                put("building", "主楼A")
+                put("until", "15:00")
+            },
+            now = now,
+        )
+        assertContains(none.text, "; until: 15:00")
+        assertNull(none.widget)
+    }
+
+    @Test fun untilRejectedOnTomorrowAndPastOrCurrentTime() = runTest {
+        val source = Source(supportsLive = true)
+        val tomorrow = RoomAgentQueries.query(source, buildJsonObject {
+            put("campus", "兴庆")
+            put("building", "主楼A")
+            put("date", "明天")
+            put("until", "11:00")
+        }, now = now)
+        assertEquals(ToolReply.badValue("date", "今天（until 只看今天）"), tomorrow.text)
+        assertNull(tomorrow.widget)
+
+        for (badUntil in listOf("08:05", "08:00")) {
+            val past = RoomAgentQueries.query(source, buildJsonObject {
+                put("campus", "兴庆")
+                put("building", "主楼A")
+                put("until", badUntil)
+            }, now = now)
+            assertEquals(ToolReply.outOfRange("until", "晚于现在"), past.text)
+            assertNull(past.widget)
+        }
+        assertTrue(source.requests.isEmpty())
+        assertEquals(0, source.liveCalls)
+    }
+
+    @Test fun mySeatLineIsEmittedInHeaderRightAfterOrigin() = runTest {
+        val seat = "my_seat: 主楼A-101（按课表能坐到 14:00）\n"
+        val timetableResult = RoomAgentQueries.query(Source(), args, now = now, mySeatLine = { seat })
+        val lines = timetableResult.text.lines()
+        assertTrue(lines[0].startsWith("origin:"))
+        assertEquals(seat.trimEnd(), lines[1])
+
+        val liveResult = RoomAgentQueries.query(Source(true), args, now = now, mySeatLine = { seat })
+        val liveLines = liveResult.text.lines()
+        assertTrue(liveLines[0].startsWith("origin:"))
+        assertEquals(seat.trimEnd(), liveLines[1])
+        assertTrue(liveLines[2].startsWith("实时状态（"))
     }
 }

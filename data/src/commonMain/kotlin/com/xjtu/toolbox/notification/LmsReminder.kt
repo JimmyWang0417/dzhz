@@ -68,7 +68,8 @@ class LmsReminder(
         notifications: List<LmsNotification>,
         seen: Set<String>,
         dueEnabled: Boolean,
-        owner: String? = null,
+        /** 收件账号。安卓没有它就不发通知，所以不给默认值。 */
+        owner: String?,
     ): List<Batch> {
         val since = clock().toEpochMilliseconds() - MESSAGE_WINDOW_MS
         return notifications.asSequence()

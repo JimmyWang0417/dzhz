@@ -75,7 +75,6 @@ class TextbookQueryTest {
     @Test
     fun portalStopsAtUnrecognizedTargetsAndPropagatesCancellation() = runTest {
         for (url in listOf(
-            "http://jiaocai1.lib.xjtu.edu.cn/", "https://jiaocai1.lib.xjtu.edu.cn:9088/x",
             "https://login.xjtu.edu.cn@outside.test/", "https://user@login.xjtu.edu.cn/",
             "https://portal.chaoxing.com/",
         )) {

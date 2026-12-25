@@ -1,8 +1,11 @@
 package com.xjtu.toolbox.fitness
 
 /** The sports portal shares the fitness CAS session, but has separate course/run contracts. */
+@kotlinx.serialization.Serializable
 data class SportsTerm(val id: String, val name: String, val current: Boolean = false)
+@kotlinx.serialization.Serializable
 data class SportsField(val label: String, val value: String)
+@kotlinx.serialization.Serializable
 data class SportsInformation(val title: String, val fields: List<SportsField>, val runCounts: SportsRunCounts? = null)
 
 enum class SportsCourseList { MINE, AVAILABLE, NEXT_TERM, FAVORITES }
@@ -36,6 +39,7 @@ data class SportsCourseDetail(
     val canFavorite: Boolean,
 )
 
+@kotlinx.serialization.Serializable
 data class SportsRunRecord(
     val id: String,
     val year: String,
@@ -48,6 +52,7 @@ data class SportsRunRecord(
     val detailAvailable: Boolean = true,
 )
 
+@kotlinx.serialization.Serializable
 data class SportsRunRecords(
     val summary: List<SportsField>,
     val items: List<SportsRunRecord>,

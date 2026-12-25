@@ -32,11 +32,13 @@ class MainCachePersistenceTest {
     private val homeStatCouponKey = "home_stat_coupon"
     private val homeStatStampKey = "home_stat_at4_lms_start_time"
     private val scoreAllTermsKey = "score_all_terms"
+    private val pagePrefix = "page_"
 
     private fun isPersistedMainKey(key: String): Boolean =
         key == homeSnapshotKey ||
             (key.startsWith("home_stat_") && key.length > "home_stat_".length) ||
-            key == scoreAllTermsKey
+            key == scoreAllTermsKey ||
+            (key.startsWith(pagePrefix) && key.length > pagePrefix.length)
 
     private fun namespace(accountId: String): String =
         "mobile_schedule_account_" + base64UrlEncode(accountId.encodeToByteArray())
@@ -110,6 +112,11 @@ class MainCachePersistenceTest {
             rawA.putStringDurably("unrelated_keep", "keep")
             cacheB.writeJson(homeSnapshotKey, """{"coupon":{"value":"9 张","count":9}}""")
 
+            assertEquals(true, isPersistedMainKey("page_attendance"))
+            assertEquals(false, isPersistedMainKey("page_"))
+            val pageKey = "page_attendance"
+            cacheA.writeJson(pageKey, """{"term":"2026秋"}""")
+            cacheB.writeJson(pageKey, """{"term":"other"}""")
             // Reopen from a copied directory to force reading from disk.
             root.copyRecursively(reopened, overwrite = true)
             keyValueStoreRootOverride = reopened
@@ -119,6 +126,7 @@ class MainCachePersistenceTest {
             assertEquals(snapshotJson, reopenedCacheA.readJson(homeSnapshotKey, JwappScoreCache.DEFAULT_TTL_MS))
             assertEquals(statJson, reopenedCacheA.readJson(homeStatCouponKey, JwappScoreCache.DEFAULT_TTL_MS))
             assertEquals("1000", reopenedCacheA.readJson(homeStatStampKey, JwappScoreCache.DEFAULT_TTL_MS))
+            assertEquals("""{"term":"2026秋"}""", reopenedCacheA.readJsonStale(pageKey))
             assertEquals(scores, StoreJwappScoreCache(reopenedCacheA).read(JwappScoreCache.DEFAULT_TTL_MS))
             assertEquals(1_000L, reopenedCacheA.ageMsOfJson(scoreAllTermsKey))
             assertTrue(isPersistedMainKey(homeSnapshotKey))
@@ -136,16 +144,21 @@ class MainCachePersistenceTest {
             assertNull(reopenedCacheA.readJsonStale(homeStatCouponKey))
             assertNull(reopenedCacheA.readJsonStale(homeStatStampKey))
             assertNull(reopenedCacheA.readJsonStale(scoreAllTermsKey))
+            assertNull(reopenedCacheA.readJsonStale(pageKey))
             assertEquals("keep", reopenedRawA.getString("unrelated_keep"))
             assertNotNull(reopenedCacheB.readJsonStale(homeSnapshotKey))
+            assertEquals("""{"term":"other"}""", reopenedCacheB.readJsonStale(pageKey))
 
             // clearAccount wipes the target account partition without touching other accounts.
             reopenedCacheA.writeJson(homeSnapshotKey, snapshotJson)
             reopenedCacheA.writeJson(scoreAllTermsKey, "[]")
+            reopenedCacheA.writeJson(pageKey, """{"term":"again"}""")
             reopenedRawA.clear()
             assertNull(reopenedCacheA.readJsonStale(homeSnapshotKey))
             assertNull(reopenedCacheA.readJsonStale(scoreAllTermsKey))
+            assertNull(reopenedCacheA.readJsonStale(pageKey))
             assertNotNull(reopenedRawB.getString(homeSnapshotKey))
+            assertEquals("""{"term":"other"}""", reopenedRawB.getString(pageKey)?.substringAfter('\n'))
         } finally {
             keyValueStoreRootOverride = previous
             root.deleteRecursively()

@@ -103,6 +103,7 @@ class PrivateScheduleStorage(
         private const val HOME_STATS_SNAPSHOT_KEY = "home_stats_snapshot"
         private const val HOME_STAT_PREFIX = "home_stat_"
         private const val SCORE_ALL_TERMS_KEY = "score_all_terms"
+        private const val PAGE_PREFIX = "page_"
 
         internal fun storesCacheKey(key: String): Boolean =
             ScheduleCache.isTimetableKey(key) ||
@@ -110,7 +111,8 @@ class PrivateScheduleStorage(
                 key == OFFICIAL_DIRECTORY_INDEX ||
                 key == HOME_STATS_SNAPSHOT_KEY ||
                 (key.startsWith(HOME_STAT_PREFIX) && key.length > HOME_STAT_PREFIX.length) ||
-                key == SCORE_ALL_TERMS_KEY
+                key == SCORE_ALL_TERMS_KEY ||
+                (key.startsWith(PAGE_PREFIX) && key.length > PAGE_PREFIX.length)
 
         private fun namespace(accountId: String?): String =
             if (accountId.isNullOrEmpty()) "mobile_schedule_guest"

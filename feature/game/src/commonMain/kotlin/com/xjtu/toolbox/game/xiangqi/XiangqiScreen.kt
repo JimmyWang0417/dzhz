@@ -671,8 +671,9 @@ private fun XiangqiOnlineSection(
     val game = match.game
     val version = match.version
     val mySide = match.mySide
-    val disconnectedReason = match.disconnectedReason
     val status = remember(game, version) { game.status() }
+    // 分出胜负后对方退出不算断开：结果要留在屏上
+    val disconnectedReason = match.disconnectedReason.takeIf { status !is XiangqiStatus.Over }
     val playing = status is XiangqiStatus.Playing && disconnectedReason == null
     val meRed = mySide == Side.RED
 

@@ -4,7 +4,7 @@ import com.xjtu.toolbox.degree.*
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-class DemoDegreeSource(private val student: DemoStudent, private val schedule: DemoScheduleSource) : DegreeSource {
+class DemoDegreeSource(private val student: DemoStudent, private val schedule: DemoScheduleSource) : com.xjtu.toolbox.cache.DemoData, DegreeSource {
     private val primary = DegreePlanSummary("demo-cs", "计算机科学与技术（示例）", student.department, "2026")
     private val alternative = DegreePlanSummary("demo-se", "软件工程（示例）", "软件学院", "2026")
 

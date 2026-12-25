@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.browser
 
 import com.xjtu.toolbox.util.decodeUrlComponentOrNull
-import com.xjtu.toolbox.util.safeDocumentName
 
 /** 下载提示只携带文件名。地址、Cookie 和 Referer 留在所属的网页会话。 */
 sealed interface BrowserDownload {
@@ -46,7 +45,7 @@ fun isBrowserOneShotDownload(url: String): Boolean {
         val value = field.substringAfter('=', "")
         when (field.substringBefore('=').lowercase()) {
             "codevalue" -> if (value.isNotBlank()) hasCode = true
-            "urltype" -> if (value.equals("news.DownloadAttachUrl", ignoreCase = true)) attachment = true
+            "urltype" -> if (value.endsWith("DownloadAttachUrl", ignoreCase = true)) attachment = true
         }
     }
     return attachment && hasCode
@@ -151,11 +150,21 @@ private fun dispositionName(header: String?): String? {
         }
     }
     val raw = plain?.trim() ?: return null
-    val decoded = decodeName(raw) ?: raw
+    // 服务器认不出中文时会把名字写成 `????.docx`：换成下划线，扩展名还在。带 `=` 的是网址参数，照旧不用
+    val decoded = (decodeName(raw) ?: raw).let { if ('=' in it) it else it.replace('?', '_') }
     // 一些服务器将 UTF-8 文件名直接写入按 Latin-1 读取的响应头。
     if (decoded.all { it.code <= 255 } && decoded.any { it.code >= 128 }) {
         val repaired = ByteArray(decoded.length) { decoded[it].code.toByte() }.decodeToString()
         if ('\uFFFD' !in repaired) return cleanName(repaired)
     }
     return cleanName(decoded)
+}
+
+/** File name suggested to a system save dialog. The destination still belongs to the user. */
+private fun safeDocumentName(name: String): String {
+    val clean = name.map {
+        if (it.isISOControl() || it in "\\/:*?\"<>|" || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069') '_' else it
+    }.joinToString("").trim()
+    require(clean.isNotEmpty() && clean != "." && clean != "..") { "文件名无效" }
+    return clean
 }

@@ -95,7 +95,7 @@ class ReminderChecks(
                 emptyList()
             }
             if (!current()) return
-            reminder.messageBatches(recent, state.seen(ReminderKind.LMS_MESSAGE).toSet(), dueOn)
+            reminder.messageBatches(recent, state.seen(ReminderKind.LMS_MESSAGE).toSet(), dueOn, account)
                 .forEach { deliver(ReminderKind.LMS_MESSAGE, it) }
             recent
         } else {

@@ -94,7 +94,7 @@ class DemoStudent(private val schedule: JwxtScheduleSource, private val clock: C
         }
     }
 
-    val attendance: AttendanceSource = object : AttendanceSource {
+    val attendance: AttendanceSource = object : AttendanceSource, com.xjtu.toolbox.cache.DemoData {
         override suspend fun getStudentInfo(): Map<String, Any> = mapOf("name" to name)
         override suspend fun getTermList() = schedule.termList().map { term ->
             val start = schedule.termStartDate(term)

@@ -27,6 +27,7 @@ import com.xjtu.toolbox.platform.KeyValueStore
 internal class NotificationViewModel(
     private val api: NoticeSource,
     preferences: KeyValueStore = noticePreferences(AccountContext.activeAccountId),
+    private val pages: com.xjtu.toolbox.cache.SavedPages? = null,
 ) : ViewModel() {
 
     private val ruleStore = NoticeRuleStore(preferences)
@@ -108,6 +109,9 @@ internal class NotificationViewModel(
     var hasMorePages by mutableStateOf(true); private set
     private var page = 1
 
+    /** 正显示着这组来源上次的第一页，它是什么时候的。 */
+    var savedAt by mutableStateOf<Long?>(null); private set
+
     var searchResults by mutableStateOf<List<Notification>?>(null); private set
     var searchLoading by mutableStateOf(false); private set
     var searchNotice by mutableStateOf<String?>(null); private set
@@ -119,6 +123,8 @@ internal class NotificationViewModel(
     private val cache = mutableMapOf<String, List<Notification>>()
     /** 与 [cache] 同步：缓存里那份列表翻到了第几页。一条都没拉到、退回缓存时页码跟着退回，翻页才接得上。 */
     private val cachedPages = mutableMapOf<String, Int>()
+    /** 与 [cache] 同步：缓存里那份还是本机存的上次的，它是什么时候的；取到新的就去掉。 */
+    private val cachedSavedAt = mutableMapOf<String, Long>()
     // 枚举的自然序就是 ordinal 序，只当缓存 map 的键用。
     private val cacheKey: String get() = selectedSources.sorted().joinToString(",")
     val searching get() = searchQuery.isNotBlank()
@@ -159,8 +165,21 @@ internal class NotificationViewModel(
         hasMorePages = true
         loadMoreFailed = false
         isLoadingMore = false
-        cache[cacheKey]?.let { notifications = it }
+        val key = cacheKey
+        cache[key]?.let { notifications = it }
+        savedAt = cachedSavedAt[key]
+        // 屏上还是上一组来源的：读本机、等第一页期间不能接着翻页，不然两组会混在一起
+        if (cache[key] == null) isLoading = true
         requests.restart {
+            if (cache[key] == null) pages?.read<List<Notification>>(PAGE_KEY + key)?.let { last ->
+                if (!isCurrent || last.value.isEmpty()) return@let
+                cache[key] = last.value
+                cachedPages[key] = 1
+                cachedSavedAt[key] = last.at
+                notifications = last.value
+                savedAt = last.at
+                isLoading = false
+            }
             load(page = 1, append = false, showLoading = showLoading)
             if (isCurrent) reloadGeneration++
         }
@@ -172,7 +191,7 @@ internal class NotificationViewModel(
     }
 
     fun loadMore() {
-        if (searching || isLoading || isLoadingMore || !hasMorePages || notifications.isEmpty() || !tagAutoLoad) return
+        if (searching || isLoading || isLoadingMore || savedAt != null || !hasMorePages || notifications.isEmpty() || !tagAutoLoad) return
         isLoadingMore = true
         if (filtering) tagPagesLoaded++
         requests.current.launch { load(page = page + 1, append = true) }
@@ -222,6 +241,11 @@ internal class NotificationViewModel(
             cache[key] = notifications
             cachedPages[key] = page
             this@NotificationViewModel.page = page
+            if (!append) {
+                savedAt = null
+                cachedSavedAt.remove(key)
+                pages?.write(PAGE_KEY + key, notifications.take(MAX_SAVED))
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -268,3 +292,6 @@ internal fun noticeTagOptions(notices: List<Notification>): List<String> =
     notices.flatMap { it.tags }.groupingBy { it }.eachCount().entries
         .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
         .map { it.key }
+
+private const val PAGE_KEY = "notices_"
+private const val MAX_SAVED = 60

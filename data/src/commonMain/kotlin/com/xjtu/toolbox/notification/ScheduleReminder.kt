@@ -164,13 +164,13 @@ class ScheduleReminder(
                     examsChanged()
                 }
                 val now = clock().toLocalDateTime(CampusTimeZone)
-                val allDue = ReminderRules.dueExams(items, now) { false }
-                val receipt = state.pendingExamKeys(account, allDue.map { ReminderRules.examId(it.exam) })
-                if (receipt != null) {
+                val seen = state.seenExams(account)
+                val due = ReminderRules.dueExams(items, now) { it in seen }
+                if (due.isNotEmpty()) {
+                    val receipt = state.pendingExamKey(account, due.map { ReminderRules.examId(it.exam) })
                     // 新到期的才发，但正文写全这几天没考的：同一个通知位，只写新的会把之前提醒过、还没考的那场顶掉
-                    ReminderRules.examMessage(allDue)?.let { message ->
-                        send(message.copy(key = receipt))
-                    }
+                    val message = if (receipt != null) ReminderRules.examMessage(ReminderRules.dueExams(items, now) { false }) else null
+                    if (message != null && receipt != null) send(message.copy(key = receipt))
                 }
             },
         )

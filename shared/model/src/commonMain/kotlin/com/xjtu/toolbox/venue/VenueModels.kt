@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
 /** 体育场馆的数据模型。 */
 
 /** 场馆（从 product/index.html 解析） */
+@kotlinx.serialization.Serializable
 data class Venue(
     val id: Int,
     val name: String,
@@ -81,6 +82,7 @@ data class BookingResult(
 }
 
 /** 一个订单明细（一个日期/时段/场地）。 */
+@kotlinx.serialization.Serializable
 data class OrderDetail(
     val date: String,
     val timeSlot: String,
@@ -91,6 +93,7 @@ data class OrderDetail(
 )
 
 /** 订单信息。状态值与场馆服务端保持一致：0 预订中、1 预订成功、2 预订取消。 */
+@kotlinx.serialization.Serializable
 data class OrderInfo(
     val orderId: String,
     val status: Int,

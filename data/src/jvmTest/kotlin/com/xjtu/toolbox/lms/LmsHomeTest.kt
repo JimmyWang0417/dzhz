@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.lms
 
 import com.xjtu.toolbox.auth.AccountSwitchedException
-import com.xjtu.toolbox.home.PublicHomeCards
 import com.xjtu.toolbox.nav.AppRoute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
@@ -42,7 +41,7 @@ class LmsHomeTest {
     @Test fun emptyActivityListRetainsCourseLinksAndLimit() = runTest {
         val stat = loadLmsHome({ (1..12).map { course(it) } }, { emptyList() }, { true }) {}
         assertEquals("12 门课程", stat?.value)
-        assertEquals(PublicHomeCards.TILE_LINES, stat?.lines?.size)
+        assertEquals(LMS_HOME_TILE_LINES, stat?.lines?.size)
         assertEquals("app:" + AppRoute.Lms(1).id, stat?.lines?.first()?.link)
     }
 

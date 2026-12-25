@@ -13,6 +13,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.nav.PendingBrowserReturn
 import com.xjtu.toolbox.auth.AuthExpiredException
+import com.xjtu.toolbox.cache.SavedPages
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -26,7 +27,11 @@ internal fun ownsActivityAction(
 internal val SsActivityDetail.canSignOnSite: Boolean
     get() = applied && onsiteSignIn && base.status != SsActivityStatus.ENDED
 
-internal class SsActivityViewModel(site: SsActivitySite) : ViewModel() {
+internal class SsActivityViewModel(site: SsActivitySite, private val pages: SavedPages? = null) : ViewModel() {
+    /** 正显示着上次的活动列表、报名记录，各是什么时候的。 */
+    var savedAt by mutableStateOf<Long?>(null); private set
+    var mineSavedAt by mutableStateOf<Long?>(null); private set
+
     private val api = SsActivityApi(site)
     private val webReturn = PendingBrowserReturn()
     private var mineJob: Job? = null
@@ -100,8 +105,25 @@ internal class SsActivityViewModel(site: SsActivitySite) : ViewModel() {
         loadJob = viewModelScope.launch {
             if (silent) refreshing = true else loading = true
             error = null
+            // 只存默认的那种排法，搜索和别的排法每次现查
+            // 读上次那份要等一会儿，期间还能接着输入：这一轮查什么先定下来
+            val groupProof = groupProof
+            val keyword = keyword
+            val order = order
+            val plain = !groupProof && keyword.isBlank() && order == SsActivityApi.Order.TIME
+            if (plain && activities.isEmpty()) pages?.read<List<SsActivity>>(LIST_PAGE)?.takeIf { it.value.isNotEmpty() }?.let {
+                currentCoroutineContext().ensureActive()
+                ensureCurrentAccount()
+                activities = it.value
+                savedAt = it.at
+                endReached = true
+            } else if (!plain) savedAt = null
             attempt { io { if (groupProof) api.groupProofCandidates() else api.list(keyword, order, 1, PAGE) } }
-                .onSuccess { activities = it.distinctBy { a -> a.id }; page = 1; endReached = groupProof || it.size < PAGE }
+                .onSuccess {
+                    activities = it.distinctBy { a -> a.id }; page = 1; endReached = groupProof || it.size < PAGE
+                    savedAt = null
+                    if (plain) pages?.write(LIST_PAGE, activities)
+                }
                 .onFailure { error = message(it) }
             loading = false; refreshing = false
         }
@@ -129,8 +151,14 @@ internal class SsActivityViewModel(site: SsActivitySite) : ViewModel() {
         mineJob = viewModelScope.launch {
             if (refresh) mineRefreshing = true
             mineError = null
+            if (mine == null) pages?.read<List<SsMyApply>>(MINE_PAGE)?.takeIf { it.value.isNotEmpty() }?.let {
+                currentCoroutineContext().ensureActive()
+                ensureCurrentAccount()
+                mine = it.value
+                mineSavedAt = it.at
+            }
             attempt { io { api.myApplies() } }
-                .onSuccess { mine = it }
+                .onSuccess { mine = it; mineSavedAt = null; pages?.write(MINE_PAGE, it) }
                 .onFailure { mineError = message(it) }
             mineRefreshing = false
         }
@@ -245,3 +273,6 @@ internal class SsActivityViewModel(site: SsActivitySite) : ViewModel() {
 
     companion object { const val PAGE = 20 }
 }
+
+private const val LIST_PAGE = "ss_activities"
+private const val MINE_PAGE = "ss_mine"

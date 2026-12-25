@@ -96,10 +96,6 @@ import top.yukonga.miuix.kmp.utils.SinkFeedback
 import com.xjtu.toolbox.ui.glass.toPaddingValues
 import com.xjtu.toolbox.nav.AppRoute
 
-/** 管理页与代码插件、工具和 Web 插件的运行入口分开。 */
-val AppRoute.isPluginManagement: Boolean
-    get() = this == AppRoute.Plugins || this is AppRoute.PluginDetail
-
 @Composable
 fun MobilePluginManagement(
     route: AppRoute,

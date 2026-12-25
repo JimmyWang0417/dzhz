@@ -52,25 +52,7 @@ private const val SYNC_INTERVAL_MS = 2500L
 //  显示模式
 // ════════════════════════════════════════
 
-/** 画面模式 */
-enum class DisplayMode(val label: String) {
-    SINGLE("单画面"),
-    DUAL("双画面")
-}
-
-/** 单画面时 — 选哪个视频源 */
-enum class VideoSource(val label: String) {
-    INSTRUCTOR("教师直播"),
-    ENCODER("电脑屏幕")
-}
-
-/** 音频选择 */
-enum class AudioSource(val label: String) {
-    INSTRUCTOR("教师音频"),
-    ENCODER("电脑音频"),
-    BOTH("双音轨"),
-    MUTE("静音")
-}
+// DisplayMode / VideoSource / AudioSource 已迁至 :feature:lms MobileVideoPlayer.kt（同包复用）。
 
 // ════════════════════════════════════════
 //  入口 — 直接传入 URL（支持 HLS/MP4）

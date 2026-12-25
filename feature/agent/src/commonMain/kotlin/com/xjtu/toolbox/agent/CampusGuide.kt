@@ -1,8 +1,8 @@
 package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.platform.readBundledText
-import kotlin.concurrent.Volatile
 import kotlinx.serialization.json.JsonObject
+import kotlin.concurrent.Volatile
 
 /** 校园指南的一条：所在节、条目名、整行正文（去掉了 Markdown 粗体）。 */
 internal data class CampusGuideEntry(val section: String, val title: String, val text: String)

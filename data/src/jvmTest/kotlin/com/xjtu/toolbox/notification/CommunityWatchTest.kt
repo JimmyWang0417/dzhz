@@ -62,6 +62,18 @@ class CommunityWatchTest {
         assertEquals(listOf("a/community:a", "a/community:c"), delivered)
     }
 
+    /** 从老版升上来：老版见过的不再报，没见过的照报；只接一次，换个账号仍从头建基线。 */
+    @Test fun upgradeContinuesFromTheOldCursor() = runBlocking {
+        val old = ReminderState(store)
+        watch.setEnabled(REPLY, true)
+        old.markSeen(ReminderKind.COMMUNITY_REPLY, listOf("old"))
+        old.setBaselined(ReminderKind.COMMUNITY_REPLY)
+        poll(event("old"), event("new"))
+        poll(event("old"), event("new"))
+        poll(event("x"), owner = "b")
+        assertEquals(listOf("a/community:new"), delivered)
+    }
+
     @Test fun accountAndViewerIsolation() = runBlocking {
         watch.setEnabled(REPLY, true)
         poll()

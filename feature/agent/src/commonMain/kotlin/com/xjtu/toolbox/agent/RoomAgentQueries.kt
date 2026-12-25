@@ -11,7 +11,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.*
 import kotlinx.serialization.json.JsonObject
 
-/** 楼栋别名、步行排序、状态与课表回退、节次条件和卡片均由同一份查询生成。 */
+/** 空教室查询结果：文本和卡片来自同一次读取，宿主决定何时展示或发送。 */
+data class RoomAgentResult(val text: String, val widget: AgentWidget? = null)
+
+/** 课表视角下「能坐到几点」的统一说法。 */
+fun roomStayText(stay: RoomStay): String = if (stay == RoomStay.Unknown) stay.text else "按课表${stay.text}"
+
+/** 楼栋别名、步行排序、状态与课表回退、节次与驻留条件和卡片均由同一份查询生成。 */
 class RoomAgentQueries(
     private val timetable: suspend (String, Set<String>, String, Boolean) -> RoomTimetable,
     private val liveSnapshot: suspend (String) -> LiveSnapshot?,
@@ -20,6 +26,9 @@ class RoomAgentQueries(
     private val preferredCampus: () -> String? = { null },
     private val profileCampus: () -> String? = { null },
     private val sourcePref: String? = null,
+    private val mySeatLine: () -> String = { "" },
+    /** 失败原因怎么跟模型说；不给就只说失败。 */
+    private val reasonOf: (Exception) -> String? = { null },
 ) {
     companion object {
         suspend fun query(
@@ -27,6 +36,8 @@ class RoomAgentQueries(
             preferredCampus: String? = null, profileCampus: String? = null,
             now: LocalDateTime = nowOnCampus(),
             here: suspend () -> Pair<Double, Double>? = { null },
+            mySeatLine: () -> String = { "" },
+            reasonOf: (Exception) -> String? = { null },
         ): ScheduleAgentResult {
             val request = agentRoomRequest(args)
             return RoomAgentQueries(
@@ -38,6 +49,8 @@ class RoomAgentQueries(
                 },
                 here = here,
                 preferredCampus = { preferredCampus }, profileCampus = { profileCampus },
+                mySeatLine = mySeatLine,
+                reasonOf = reasonOf,
             ).runQuery(
                 args.argStr("campus"), args.argStr("building"), args.argInt("section"), args.argStr("date"),
                 request.view, request.sections, request.minimum, args.argStr("from"), now, request.until,
@@ -64,11 +77,6 @@ class RoomAgentQueries(
         /** 创新港的楼在课表里写作「1-2050」、在楼栋表里是「1号巨构」：纯数字补成后者，其余原样。 */
         private fun roomBuildingKey(name: String): String = if (name.isNotEmpty() && name.all { it.isDigit() }) "${name}号巨构" else name
 
-        /** 正在上的或接下来的那一节（从 0 数）；当天的课都上完了是 11。 */
-        private fun nextPeriodIndex(): Int =
-            XjtuTime.getAllTimes(XjtuTime.isSummerTime(now.month.number))
-                .firstOrNull { (_, t) -> now.hour * 60 + now.minute <= t.end.hour * 60 + t.end.minute }?.first?.minus(1) ?: 11
-
         /** 当前节次的 0 基索引；不在上课时段返回 -1。 */
         private fun currentPeriodIndex(): Int {
             val isSummer = XjtuTime.isSummerTime(now.month.number)
@@ -78,6 +86,13 @@ class RoomAgentQueries(
                 nowMinute in (ct.start.hour * 60 + ct.start.minute)..(ct.end.hour * 60 + ct.end.minute)
             }
             return (section ?: 0) - 1
+        }
+
+        /** 正在上的或接下来的那一节（从 0 数）；当天的课都上完了是 11。 */
+        private fun nextPeriodIndex(): Int {
+            val nowMinute = now.hour * 60 + now.minute
+            return XjtuTime.getAllTimes(XjtuTime.isSummerTime(now.month.number))
+                .firstOrNull { (_, t) -> nowMinute <= t.end.hour * 60 + t.end.minute }?.first?.minus(1) ?: 11
         }
 
         /** 模型常写"兴庆""创新港"，补成 [CAMPUS_BUILDINGS] 的键。 */
@@ -95,7 +110,7 @@ class RoomAgentQueries(
          * 卡片同样只放这两类——上课中的教室列出来也进不去。
          */
         private fun liveRoomsReply(
-            snap: com.xjtu.toolbox.emptyroom.LiveSnapshot,
+            snap: LiveSnapshot,
             campus: String,
             buildings: List<String>?,
             walk: Map<String, Int> = emptyMap(),
@@ -195,6 +210,10 @@ class RoomAgentQueries(
                     if (building.isNullOrBlank() && walk.isNotEmpty()) append("; buildings: 最近 ${queried.size} 栋")
                     if (isToday) append("; now_section: ${(currentPeriodIndex() + 1).takeIf { it > 0 } ?: "非上课时间"}")
                     append('\n')
+                    mySeatLine().takeIf { it.isNotEmpty() }?.let { line ->
+                        append(line)
+                        if (!line.endsWith('\n')) append('\n')
+                    }
                 }
 
                 val nowSection = currentPeriodIndex() + 1
@@ -216,24 +235,24 @@ class RoomAgentQueries(
                 } catch (_: NoDataException) {
                     // A missing timetable is distinct from a failed request or a fully booked building.
                     RoomTimetable(emptyList(), direct = false)
-                } catch (e: kotlinx.coroutines.CancellationException) {
+                } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     if (e is AccountSwitchedFailure) throw e
-                    return ToolReply.failed("get_empty_rooms", "课表查询失败" +
+                    return ToolReply.failed("get_empty_rooms", "课表查询失败" + reasonOf(e)?.let { "：$it" }.orEmpty() +
                         if (liveSnapshot != null) "；实时状态已取得" else "")
                 }
                 val basis = head + (live.note?.let { "$it\n" } ?: "")
                 val allRooms = timetable.rooms
                 if (allRooms.isEmpty()) return basis + ToolReply.empty("empty_rooms_data; date: $dateStr; campus: $targetCampus")
 
-                fun walkOf(r: com.xjtu.toolbox.emptyroom.RoomInfo) = walk[queried.firstOrNull { r.name.startsWith(it) } ?: roomBuildingKey(CampusMaps.buildingOf(r.name))]
+                fun walkOf(r: RoomInfo) = walk[queried.firstOrNull { r.name.startsWith(it) } ?: roomBuildingKey(CampusMaps.buildingOf(r.name))]
                 // 课间、午休按下一节算；末节课后没有下一节，谁也不靠前
                 val from0 = if (isToday) nextPeriodIndex() else 0
-                fun freeRun(r: com.xjtu.toolbox.emptyroom.RoomInfo) = r.status.drop(from0).takeWhile { it == 0 }.size
+                fun freeRun(r: RoomInfo) = r.status.drop(from0).takeWhile { it == 0 }.size
                 val selected = allRooms.freeFor(section, sections, minimum)
                     .filter { until == null || RoomStay.of(it.status, now).lastsUntil(until) }
-                    .sortedWith(compareBy<com.xjtu.toolbox.emptyroom.RoomInfo> { walkOf(it) ?: Int.MAX_VALUE }.thenByDescending { freeRun(it) })
+                    .sortedWith(compareBy<RoomInfo> { walkOf(it) ?: Int.MAX_VALUE }.thenByDescending { freeRun(it) })
                 if (selected.isEmpty()) return basis + ToolReply.empty(
                     "empty_rooms; date: $dateStr; campus: $targetCampus" +
                         (building?.let { "; building: $it" } ?: "") +
@@ -265,19 +284,16 @@ class RoomAgentQueries(
                     shown.forEach { r ->
                         val freeSlots = r.status.mapIndexedNotNull { i, s -> if (s == 0) i + 1 else null }
                         append("${r.name}｜${r.size} 座｜空闲节次 ${freeSlots.joinToString(",")}")
-                        if (isToday) {
-                            val stay = RoomStay.of(r.status, now)
-                            append("｜${if (stay == RoomStay.Unknown) stay.text else "按课表${stay.text}"}")
-                        }
+                        if (isToday) append("｜${roomStayText(RoomStay.of(r.status, now))}")
                         walkOf(r)?.let { append("｜步行约 $it 分钟") }
                         append('\n')
                     }
                 }.trimEnd()
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (e is AccountSwitchedFailure) throw e
-                ToolReply.failed("get_empty_rooms", null)
+                ToolReply.failed("get_empty_rooms", reasonOf(e))
             }
         }
 
@@ -288,7 +304,7 @@ class RoomAgentQueries(
                 throw e
             } catch (e: Exception) {
                 if (e is AccountSwitchedFailure) throw e
-                return LiveStep(note = "basis: timetable; live: unavailable（查询失败）")
+                return LiveStep(note = "basis: timetable; live: unavailable（${reasonOf(e)?.take(60) ?: "查询失败"}）")
             } ?: return LiveStep(note = "basis: timetable; live: unavailable（${liveUnavailable()}）")
             val reply = liveRoomsReply(snap, campus, buildings, walk)
                 ?: return LiveStep(note = "basis: timetable; live: unavailable（实时平台没有${buildings?.joinToString("、") ?: "这些楼"}）")
@@ -296,7 +312,7 @@ class RoomAgentQueries(
         }
 
         /** [section] 节空闲（没指定就全天任一节空闲）、[sections] 各节都空、且最长连续空闲不少于 [minimum] 节的教室。 */
-        private fun List<com.xjtu.toolbox.emptyroom.RoomInfo>.freeFor(section: Int?, sections: List<Int>, minimum: Int) =
+        private fun List<RoomInfo>.freeFor(section: Int?, sections: List<Int>, minimum: Int) =
             filter { r ->
                 (if (section != null && section in 1..11) r.status.getOrElse(section - 1) { 1 } == 0 else r.status.any { it == 0 }) &&
                     sections.all { r.status.getOrNull(it - 1) == 0 } &&

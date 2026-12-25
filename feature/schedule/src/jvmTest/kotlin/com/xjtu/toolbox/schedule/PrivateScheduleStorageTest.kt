@@ -246,6 +246,37 @@ class PrivateScheduleStorageTest {
         }
     }
 
+    @Test fun savedPagesKeysPersistEvictAndClearWithAccount() = runTest {
+        inStorageRoot { root ->
+            val owner = "acct-pages"
+            val other = "acct-other"
+            var active = true
+            val pageKey = "page_attendance"
+            assertEquals(true, PrivateScheduleStorage.storesCacheKey(pageKey))
+            assertEquals(false, PrivateScheduleStorage.storesCacheKey("page_"))
+            val ownerCache = cache(schedule(owner) { active })
+            val otherCache = cache(schedule(other))
+            ownerCache.writeJson(pageKey, """{"term":"2026秋"}""")
+            otherCache.writeJson(pageKey, """{"term":"other"}""")
+
+            val reopened = files.newFolder()
+            root.copyRecursively(reopened, overwrite = true)
+            keyValueStoreRootOverride = reopened
+            val restored = cache(schedule(owner) { active })
+            assertEquals("""{"term":"2026秋"}""", restored.readJsonStale(pageKey))
+            assertTrue(restored.visitCache(clear = false) > 0L)
+            assertTrue(restored.visitCache(clear = true) > 0L)
+            assertNull(restored.readJsonStale(pageKey))
+            assertEquals("""{"term":"other"}""", cache(schedule(other)).readJsonStale(pageKey))
+
+            restored.writeJson(pageKey, """{"term":"again"}""")
+            active = false
+            PrivateScheduleStorage.clearAccount(owner)
+            assertNull(cache(schedule(owner)).readJsonStale(pageKey))
+            assertEquals("""{"term":"other"}""", cache(schedule(other)).readJsonStale(pageKey))
+        }
+    }
+
     @Test fun retiredSettingsCannotClearTheNextSession() = runTest {
         inStorageRoot {
             var current = true

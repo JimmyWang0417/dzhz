@@ -18,6 +18,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** 活动列表里的一条。 */
+@kotlinx.serialization.Serializable
 data class SsActivity(
     val id: String,
     val title: String,
@@ -99,6 +100,7 @@ data class SsActivityDetail(
 }
 
 /** 我的报名里的一条。 */
+@kotlinx.serialization.Serializable
 data class SsMyApply(
     val activityId: String, val title: String, val review: String, val activityStatus: String, val start: String,
     val cover: String? = null,

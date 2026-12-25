@@ -211,9 +211,9 @@ class SchoolInboxCoreTest {
         override fun setSchoolFetchedAt(at: Long, account: String?) {
             data[account] = get(account).copy(schoolFetchedAt = at)
         }
-        override fun todos(category: String, account: String?) = get(account).todos[category].orEmpty()
         override fun setTodos(category: String, items: List<InboxItem>, account: String?) {
             data[account] = get(account).let { it.copy(todos = it.todos + (category to items)) }
         }
+        override fun todos(category: String, account: String?) = get(account).todos[category].orEmpty()
     }
 }

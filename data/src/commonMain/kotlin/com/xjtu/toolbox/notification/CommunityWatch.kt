@@ -10,13 +10,14 @@ import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.platform.DeferredTask
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-/** 两个开关沿用原设置。旧游标没有账号归属，升级后按校园账号和 GitHub 身份分别建立基线。 */
+/** 两个开关沿用原设置。游标按校园账号和 GitHub 身份分开；旧游标没有账号归属，升级后由第一个检查的接着用一次。 */
 class CommunityWatch(
     private val store: KeyValueStore = keyValueStore(PREFS),
     private val deliver: (List<InboxItem>, String) -> Unit = { items, owner -> InboxStore.postDurably(items, owner) },
@@ -81,6 +82,7 @@ class CommunityWatch(
         context.ensureActive()
         val items = result.getOrElse {
             if (it is kotlinx.coroutines.CancellationException) throw it
+            Log.w("CommunityWatch", "社区本轮跳过：${it.message}")
             return
         }
         if (!current()) return
@@ -95,8 +97,15 @@ class CommunityWatch(
             val cursors = unchanged.mapValues { (kind, version) ->
                 store.getString(key(kind))?.lines()?.takeIf { it.first() == version.toString() }
             }
-            val seen = cursors.mapValues { it.value.orEmpty().drop(1) }
-            val delta = communityDelta(items, unchanged.keys, seen, cursors.filterValues { it != null }.keys)
+            // 老版记过的接着用，升级前后这几小时的回复和 @ 不会漏
+            val legacy = unchanged.keys.filterTo(mutableSetOf()) {
+                store.getString(key(it)) == null && store.getBoolean("baselined_${it.reminder.key}", false)
+            }
+            val seen = cursors.mapValues { (kind, cursor) ->
+                if (kind in legacy) store.getString("seen_${kind.reminder.key}").orEmpty().lines().filter { it.isNotBlank() }
+                else cursor.orEmpty().drop(1)
+            }
+            val delta = communityDelta(items, unchanged.keys, seen, cursors.filterValues { it != null }.keys + legacy)
             context.ensureActive()
             if (!current()) return@edit
             if (delta.fresh.isNotEmpty()) deliver(delta.fresh.map(OwnInbox::community), account)
@@ -108,6 +117,7 @@ class CommunityWatch(
                 val merged = ids + seen.getValue(kind).filterNot { it in visible }.take(200)
                 val lines = listOf(unchanged.getValue(kind).toString()) + merged
                 if (lines != cursors[kind]) store.putString(key(kind), lines.joinToString("\n"))
+                if (kind in legacy) store.remove("baselined_${kind.reminder.key}")
             }
         }
     }

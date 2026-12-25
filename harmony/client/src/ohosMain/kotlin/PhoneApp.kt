@@ -132,8 +132,22 @@ internal val phoneSession: @Composable (SettingsStore, () -> Unit) -> MobileSess
     val active = identity.active
     DisposableEffect(accounts) {
         com.xjtu.toolbox.inbox.InboxWidgetHook.onTodosChanged = { Host.post("updateForms", "TodoCard") }
+        com.xjtu.toolbox.cache.SavedPagesHost.open = { accountId ->
+            val epoch = AccountContext.switchEpoch
+            val owner = accountId.orEmpty()
+            val files = PrivateScheduleStorage(owner) {
+                val snapshot = mobileAccounts.state.value
+                snapshot.ready && !snapshot.unavailable &&
+                    AccountContext.switchEpoch == epoch &&
+                    owner != com.xjtu.toolbox.account.DEMO_ACCOUNT_ID &&
+                    if (owner.isEmpty()) snapshot.active == null && AccountContext.activeAccountId == null
+                    else mobileAccounts.ownsSession(epoch, owner)
+            }
+            KeyValueScheduleCacheStore(com.xjtu.toolbox.platform.FileStore(), timetable = files)
+        }
         installStudySeatHooks()
         onDispose {
+            com.xjtu.toolbox.cache.SavedPagesHost.open = null
             com.xjtu.toolbox.inbox.InboxWidgetHook.onTodosChanged = null
             clearStudySeatHooks()
         }
@@ -683,6 +697,7 @@ private fun bindPhoneAccount(
                         preferredCampus = agent.memory().all().firstOrNull { (k, _) -> "校区" in k }?.second?.takeIf { it.isNotBlank() },
                         profileCampus = profileData?.value?.campusName,
                         here = agentLocate,
+                        reasonOf = { com.xjtu.toolbox.error.FriendlyError.of(it, "查询") },
                     ) },
                     yellowPage = { query, category, limit -> com.xjtu.toolbox.agent.yellowPageAgentQuery(
                         schedule.publicFeeds.yellowPage, query, category, limit,
@@ -1831,7 +1846,7 @@ private fun bindPhoneAccount(
                                 topBarActions = {
                                     com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(
                                         onClick = {
-                                            val superAppUrl = com.xjtu.toolbox.officialservices.SUPERAPP_HOME_URL
+                                            val superAppUrl = com.xjtu.toolbox.officialservices.OfficialServicesQuery.ORIGIN
                                             directory.openInBrowser(superAppUrl, { visible.value }) { destination ->
                                                 navigate(
                                                     AppRoute.Browser(destination),

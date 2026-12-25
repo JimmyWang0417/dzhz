@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.cache.SavedPages
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.safeStringOrNull
@@ -43,8 +44,8 @@ object DegreeConfirmations {
     }
 }
 
-/** 成绩和进度都不落盘：每次进页面现查。 */
-internal class DegreeViewModel(private val source: DegreeSource) : ViewModel() {
+/** 自己的方案先显示上次的、再现查；别的方案每次现查。 */
+internal class DegreeViewModel(private val source: DegreeSource, private val pages: SavedPages? = null) : ViewModel() {
     private val demo = source is com.xjtu.toolbox.demo.DemoDegreeSource
     private var raw: DegreeRaw? = null
     private var mine: DegreeRaw? = null
@@ -53,6 +54,9 @@ internal class DegreeViewModel(private val source: DegreeSource) : ViewModel() {
     var progress by mutableStateOf<DegreeProgress?>(null); private set
     var isLoading by mutableStateOf(true); private set
     var error by mutableStateOf<Throwable?>(null); private set
+
+    /** 正显示着上次存下来的那份，它是什么时候的。 */
+    var savedAt by mutableStateOf<Long?>(null); private set
     var recalculating by mutableStateOf(false); private set
     var notice by mutableStateOf<String?>(null); private set
     var confirmed by mutableStateOf(DegreeConfirmations.load(demo)); private set
@@ -92,10 +96,21 @@ internal class DegreeViewModel(private val source: DegreeSource) : ViewModel() {
                     raw = fresh
                     rebuild(fresh)
                 } else {
+                    if (mine == null) pages?.read<DegreeRaw>(PAGE_KEY)?.let { last ->
+                        raw = last.value
+                        mine = last.value
+                        savedAt = last.at
+                        rebuild(last.value)
+                    }
                     val fresh = source.fetch()
+                    // 成绩这次没取到：上次的更全，留着上次的
+                    if (fresh.gradesMissing && savedAt != null) throw IllegalStateException("成绩暂时没取到")
                     raw = fresh
                     mine = fresh
+                    savedAt = null
                     rebuild(fresh)
+                    isLoading = false
+                    if (!fresh.gradesMissing) pages?.write(PAGE_KEY, fresh)
                 }
                 isLoading = false
             } catch (e: CancellationException) {
@@ -188,5 +203,9 @@ internal class DegreeViewModel(private val source: DegreeSource) : ViewModel() {
         confirmed = value
         DegreeConfirmations.save(value, demo)
         raw?.let(::rebuild)
+    }
+
+    private companion object {
+        const val PAGE_KEY = "degree"
     }
 }

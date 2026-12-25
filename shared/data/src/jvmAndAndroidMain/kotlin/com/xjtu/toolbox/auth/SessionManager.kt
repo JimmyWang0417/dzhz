@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit
  * - MFA 流程串行化：[activeMfaRequest] 是 StateFlow，同一时刻只可能有一个 MFA 询问处于挂起。
  * - 网络切换不破坏对端 cookies，仅切换 active mode 指针。
  */
-class SessionManager {
+class SessionManager : MfaDialogSource {
 
     private val backendsLock = Any()
 
@@ -447,9 +447,9 @@ class SessionManager {
 
     // ── MFA 状态机宿主 ──────────────────────────────────
     val mfaCoordinator = MfaCoordinator()
-    val activeMfaRequest get() = mfaCoordinator.activeMfaRequest
+    override val activeMfaRequest get() = mfaCoordinator.activeMfaRequest
     val awaitingMfaInput get() = mfaCoordinator.awaitingMfaInput
-    fun attachMfaHost() = mfaCoordinator.attachMfaHost()
+    override fun attachMfaHost() = mfaCoordinator.attachMfaHost()
 
     @Throws(IOException::class)
     suspend fun verifyMfaWithUser(siteKey: String, siteName: String, ctx: MFAContext): Boolean =

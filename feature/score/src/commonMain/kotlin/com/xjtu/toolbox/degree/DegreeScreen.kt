@@ -110,7 +110,7 @@ fun DegreeScreen(
     /** 让小岱看。没接小岱的端传 null，入口不出现。 */
     onAskAgent: ((AgentForward) -> Unit)? = null,
 ) {
-    val vm: DegreeViewModel = viewModel { DegreeViewModel(source) }
+    val vm: DegreeViewModel = viewModel { DegreeViewModel(source, com.xjtu.toolbox.cache.savedPages(source)) }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val gridState = rememberLazyStaggeredGridState()
     val scope = rememberCoroutineScope()
@@ -146,6 +146,7 @@ fun DegreeScreen(
 
     PageScaffold(
         title = "学业进度",
+        subtitle = com.xjtu.toolbox.cache.savedSubtitle(vm.savedAt.takeIf { !vm.browsing }, updating = vm.isLoading),
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         actions = {
@@ -158,7 +159,7 @@ fun DegreeScreen(
     ) { page ->
         Box(Modifier.fillMaxSize()) {
             when {
-                progress == null && vm.isLoading -> SkeletonList(Modifier.fillMaxSize().padding(top = page.top), rows = 7, rowHeight = 84.dp)
+                progress == null && vm.isLoading -> SkeletonList(Modifier.fillMaxSize().padding(top = page.top), rows = 7, rowHeight = 84.dp, slowMessage = "正在对照培养方案和成绩…")
                 progress == null -> ErrorState(
                     message = FriendlyError.of(vm.error ?: RuntimeException("没有数据"), "加载培养方案"),
                     onRetry = vm::load,
@@ -166,6 +167,8 @@ fun DegreeScreen(
                 )
                 else -> AppPullToRefresh(
                     isRefreshing = vm.isLoading,
+                    // 先显示着上次的时不自己转圈，顶栏那行字说明在更新
+                    indicateBackgroundLoad = vm.savedAt == null,
                     onRefresh = vm::load,
                     scrollBehavior = scrollBehavior,
                     topPadding = page.top,

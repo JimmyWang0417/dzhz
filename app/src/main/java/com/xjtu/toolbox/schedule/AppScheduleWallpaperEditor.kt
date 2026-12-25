@@ -13,7 +13,11 @@ internal fun ScheduleWallpaperEditor(courses: List<CourseItem>, week: Int, onDis
     val metrics = context.resources.displayMetrics
     val height = context.getSystemService(android.view.WindowManager::class.java)?.maximumWindowMetrics?.bounds?.height()
         ?: metrics.heightPixels
-    ScheduleWallpaperEditor(courses, week, onDismiss, IntSize(metrics.widthPixels, height),
+    ScheduleWallpaperEditor(
+        courses,
+        week,
+        onDismiss,
+        IntSize(metrics.widthPixels, height),
         saveImage = { image, name ->
             withContext(Dispatchers.IO) { check(AndroidWallpaper.save(context, image.asAndroidBitmap(), name)) }
             true

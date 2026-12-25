@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.venue
 
+import com.xjtu.toolbox.FakeCampusProxy
 import com.xjtu.toolbox.auth.MfaCancelledException
 import com.xjtu.toolbox.auth.MfaRequiredException
 import com.xjtu.toolbox.auth.SessionBackend
@@ -9,6 +10,7 @@ import com.xjtu.toolbox.auth.VenueSession
 import com.xjtu.toolbox.auth.withSiteLogins
 import com.xjtu.toolbox.venue.VenueFakeUpstream.Companion.VENUE_A_NAME
 import com.xjtu.toolbox.util.todayOnCampus
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -18,6 +20,12 @@ import kotlinx.datetime.plus
 import okhttp3.Response
 
 class AppVenueAgentToolsJvmTest {
+
+    @BeforeTest
+    fun installFakeUpstreams() {
+        // 必须早于 SessionManager() 触发进程级 HttpClients.base 初始化，避免抄走系统默认 ProxySelector。
+        FakeCampusProxy.installFakeUpstreams()
+    }
 
     @Test
     fun `登录后经真实接口层查到明天的空场，不碰验证码`() = withSiteLogins(VenueSession()) { manager, _, fake ->

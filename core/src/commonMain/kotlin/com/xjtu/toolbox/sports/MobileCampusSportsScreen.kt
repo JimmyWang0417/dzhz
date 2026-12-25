@@ -252,6 +252,7 @@ fun MobileCampusSportsScreen(
     val currentTermStart = rememberUpdatedState(loadTermStart)
     val vm: CampusSportsViewModel = viewModel(key = "campus_sports_$accountKey") {
         CampusSportsViewModel(source, writeStore, enrollYear = { currentEnrollYear.value() },
+            savedPages = com.xjtu.toolbox.cache.savedPages(source),
             termStart = { currentTermStart.value(it) })
     }
     LaunchedEffect(vm, source, vm.busy) {
@@ -335,7 +336,7 @@ fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestination, onB
     }
     PageScaffold(
         title = target.title(), onBack = { vm.back(onBack) }, scrollBehavior = scroll,
-        subtitle = terms.firstOrNull { it.id == selectedTerm }?.name,
+        subtitle = com.xjtu.toolbox.cache.savedSubtitle(state.savedAt, updating = state.loading, normal = terms.firstOrNull { it.id == selectedTerm }?.name),
         actions = {
             if (target is SportsDestination.Run) CouiToolbarActionButton(onClick = { vm.open(SportsDestination.RunRules) }) {
                 Icon(Icons.Outlined.Info, contentDescription = "学校乐跑规则")
@@ -368,7 +369,7 @@ fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestination, onB
     ) { page ->
         val top = page.top
         AppPullToRefresh(
-            isRefreshing = state.loading && !state.loadingMore && state.data != null,
+            isRefreshing = state.loading && !state.loadingMore && state.data != null && state.savedAt == null,
             onRefresh = { vm.load(refresh = true) },
             scrollBehavior = scroll, topPadding = top,
             modifier = Modifier.fillMaxSize(),

@@ -568,6 +568,47 @@ class CampusSportsViewModelTest {
         assertEquals("已刷新学校数据", briefs.last())
     }
 
+    /** 打开先显示上次的；成绩没更新到就还是上次那份，时间也留着，重试再失败也一样。 */
+    @Test fun aPartialUpdateKeepsTheSavedRunAndItsTime() {
+        val pages = com.xjtu.toolbox.cache.SavedPages(MemoryCache())
+        var failScore = false
+        val source = object : CampusSportsSource by FakeSource() {
+            override suspend fun runScore(termId: String): SportsInformation {
+                if (failScore) error("成绩暂不可用")
+                return SportsInformation("乐跑成绩", emptyList(), SportsRunCounts(1, 0))
+            }
+        }
+        val first = CampusSportsViewModel(source, savedPages = pages)
+        first.open(SportsDestination.Run())
+        until { !first.state.loading && kotlinx.coroutines.runBlocking { pages.read<kotlinx.serialization.json.JsonElement>("sports_run") } != null }
+        failScore = true
+        val vm = CampusSportsViewModel(source, savedPages = pages)
+        vm.open(SportsDestination.Run())
+        repeat(2) {
+            until { !vm.state.loading }
+            val page = vm.state.data as SportsPage.Run
+            assertNotNull(page.score)
+            assertNotNull(page.records)
+            assertNotNull(page.scoreError)
+            assertNotNull(vm.state.savedAt)
+            vm.load(refresh = true)
+        }
+        until { !vm.state.loading }
+        failScore = false
+        vm.load(refresh = true)
+        until { !vm.state.loading }
+        assertNull(vm.state.savedAt)
+    }
+
+    private class MemoryCache : com.xjtu.toolbox.schedule.ScheduleCacheStore {
+        private val values = java.util.concurrent.ConcurrentHashMap<String, String>()
+        override fun readJson(key: String, ttlMs: Long) = values[key]
+        override fun writeJson(key: String, json: String) { values[key] = json }
+        override fun readJsonStale(key: String) = values[key]
+        override fun dropJson(key: String) { values.remove(key) }
+        override fun ageMsOfJson(key: String): Long? = if (values.containsKey(key)) 60_000L else null
+    }
+
     @Test fun failedScoreRefreshStillUsesTheNewSuccessfulCalendarStart() {
         var failScore = false
         var termStart = LocalDate(2026, 9, 7)

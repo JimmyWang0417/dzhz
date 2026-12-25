@@ -43,7 +43,7 @@ val sharedTests = tasks.register<Sync>("sharedTests") {
     }
     from("../../shared/network/src/commonTest/kotlin") { include("**/browser/SchoolLinksRulesTest.kt", "**/plugin/MarketIndexParserTest.kt") }
     from("../../shared/model/src/jvmTest/kotlin") { include("**/media/DownloadByteRangeTest.kt") }
-    from("../../shared/model/src/commonTest/kotlin") { include("**/schedule/SystemCalendarSyncTest.kt", "**/bulletin/MobileUpdatesTest.kt") }
+    from("../../shared/model/src/commonTest/kotlin") { include("**/schedule/SystemCalendarSyncTest.kt", "**/bulletin/MobileUpdatesTest.kt", "**/cache/SavedPagesTest.kt") }
     from("../../shared/data/src/jvmTest/kotlin") {
         include("**/sports/RunSessionTest.kt", "**/sports/RunStartDetectorTest.kt")
         include("**/bulletin/BulletinFileRequestTest.kt", "**/inbox/SchoolInboxCoreTest.kt")

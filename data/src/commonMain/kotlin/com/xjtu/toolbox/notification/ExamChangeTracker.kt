@@ -22,6 +22,8 @@ suspend fun <T> withExamReminderCacheCleared(account: String, remove: suspend ()
     ExamChangeTracker().withCacheCleared(account) {
         ReminderState().clearExamAndBalance(account)
         GradeCursorStore.clearAccount(account)
+        // 键里带着学号和 GitHub 用户名，不删会留在本机
+        CommunityWatch().clearAccount(account)
         remove()
     }
 

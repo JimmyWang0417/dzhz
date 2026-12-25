@@ -74,18 +74,6 @@ fun publishAttendanceChange(stats: List<CourseAttendanceStat>, account: String?)
     return alert
 }
 
-fun publishGradeChange(terms: List<TermScore>, account: String?, onNew: (Int) -> Unit = {}): Int {
-    val total = terms.sumOf { it.scoreList.size }
-    if (total == 0) return 0
-    val fresh = GradeCursorStore.advance(terms, account)
-    if (fresh.isNotEmpty()) {
-        onNew(fresh.size)
-        val names = fresh.map { NewGradeCursor.displayName(it.courseName) }
-        InboxStore.post(OwnInbox.grade(fresh.size, total, names), account)
-    }
-    return fresh.size
-}
-
 /** 沿用首页成绩的空结果退避。没有成绩时不查学期，也不推进成绩游标。 */
 suspend fun loadScoreHome(
     grades: suspend () -> List<TermScore>,

@@ -7,6 +7,7 @@ import kotlinx.datetime.plus
 import kotlin.math.ceil
 
 enum class SportsRunKind { A, B }
+@kotlinx.serialization.Serializable
 data class SportsRunCounts(val normal: Int, val b: Int) {
     init { require(normal >= 0 && b >= 0 && normal <= 100_000 && b <= 100_000) }
     val points: Double get() = normal + b * .5

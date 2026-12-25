@@ -86,7 +86,7 @@ private val CARD_SHAPE = RoundedCornerShape(18.dp)
 /** 校车查询：今明后三天的时刻表。时间打头，一眼看到下一班和余量；字都放在卡片里，换日期时整表重新入场。 */
 @Composable
 fun BusScreen(source: BusSource, onBack: () -> Unit) {
-    val vm: BusViewModel = viewModel { BusViewModel(source) }
+    val vm: BusViewModel = viewModel { BusViewModel(source, pages = com.xjtu.toolbox.cache.savedPages(source)) }
     val listState = rememberLazyStaggeredGridState()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
@@ -120,13 +120,14 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
             filter("日期", if (isToday) "今天（现在 $nowHhmm）" else vm.date)
             filter("线路", vm.category)
             filter("搜索", vm.query)
-            section(if (isToday) "还没发车" else "班次", upcoming) { r -> "${r.time}｜${r.lineName}｜${r.from} → ${r.to}｜余座 ${r.seats - r.usedSeats}/${r.seats}" }
+            section(if (isToday) "还没发车" else "班次", upcoming) { r -> "${r.time}｜${r.lineName}｜${r.from} → ${r.to}｜" + if (r.seats == 0) "余座还没查到" else "余座 ${r.seats - r.usedSeats}/${r.seats}" }
             if (departed.isNotEmpty()) note("今天已发车 ${departed.size} 班")
         }
     }
 
     PageScaffold(
         title = "校车查询",
+        subtitle = com.xjtu.toolbox.cache.savedSubtitle(vm.savedAt, updating = vm.isLoading),
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
@@ -142,6 +143,8 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
                 }
                 AppPullToRefresh(
                     isRefreshing = vm.isLoading && vm.runs != null,
+                    // 先显示着上次的时不自己转圈，顶栏那行字说明在更新
+                    indicateBackgroundLoad = vm.savedAt == null,
                     onRefresh = vm::load,
                     scrollBehavior = scrollBehavior,
                     topPadding = page.top,
@@ -162,7 +165,7 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
                         }
                         when {
                             vm.runs == null && vm.error == null -> fullLineItem(key = "loading") {
-                                SkeletonList(Modifier.fillMaxWidth().height(480.dp), rows = 6, rowHeight = 72.dp)
+                                SkeletonList(Modifier.fillMaxWidth().height(480.dp), rows = 6, rowHeight = 72.dp, slowMessage = "正在查班次…")
                             }
                             vm.error != null && vm.runs.isNullOrEmpty() -> fullLineItem(key = "error") {
                                 ErrorState(
@@ -381,6 +384,11 @@ private fun SeatBadge(run: BusRun, departed: Boolean) {
     Column(horizontalAlignment = Alignment.End) {
         when {
             departed -> Text("已发车", style = MiuixTheme.textStyles.footnote1, color = color)
+            // 上次存的班次，座位数还没查到：不显示旧的
+            run.seats == 0 -> {
+                Text("—", style = MiuixTheme.textStyles.title4, color = cs.onSurfaceVariantSummary)
+                Text("余座", style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
+            }
             run.isFull -> Text("已满", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, color = color)
             else -> {
                 RollingNumberText(

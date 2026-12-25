@@ -576,7 +576,8 @@ private fun GoOnlineSection(
     val turn = match.turn
     val result = match.result
     val resignedWinner = match.resignedWinner
-    val disconnectedReason = match.disconnectedReason
+    // 分出胜负后对方退出不算断开：结果要留在屏上
+    val disconnectedReason = match.disconnectedReason.takeIf { match.result == null && match.resignedWinner == null }
 
     fun sendMove(move: OnlineMove) {
         scope.launch { activeSession.sendLocalMove(match.adapter.encodeMove(move)) }

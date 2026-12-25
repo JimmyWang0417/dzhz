@@ -59,6 +59,7 @@ class BrowserDownloadTest {
         val latin1 = "中文.txt".encodeToByteArray().map { (it.toInt() and 255).toChar() }.joinToString("")
         assertEquals("中文.txt", name("filename=$latin1"))
         assertEquals("a;b.pdf", name("filename=\"a;b.pdf\""))
+        assertEquals("____.docx", name("filename=\"????.docx\""))
         assertEquals("ok.pdf", name("filename*=UTF-8''%ZZ; filename=ok.pdf"))
         assertEquals(".._a_b_c.pdf", name("filename=\"../a\u202eb\nc.pdf\""))
         assertEquals("a+b c.pdf", name("filename=.."))

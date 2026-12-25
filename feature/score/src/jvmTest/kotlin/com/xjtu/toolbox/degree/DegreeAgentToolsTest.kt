@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.degree
 
-import com.xjtu.toolbox.agent.ToolReply
 import com.xjtu.toolbox.auth.StaleSessionOperation
 import kotlinx.coroutines.test.runTest
 import kotlin.test.*
@@ -72,7 +71,9 @@ class DegreeAgentToolsTest {
     @Test
     fun errorsDoNotReturnTransportDetails() = runTest {
         val fixture = Fixture().apply { afterFetch = { error("private transport diagnostics") } }
-        assertEquals(ToolReply.failed("get_degree_progress", null),
-            DegreeAgentTools(fixture).execute("get_degree_progress", "{}"))
+        assertFalse("private" in DegreeAgentTools(fixture).execute("get_degree_progress", "{}"))
+        // 写给用户看的原因照说，不然小岱只会怪网络
+        fixture.afterFetch = { error("到网页版教务首页把身份切换成「学生」后再试") }
+        assertTrue("切换成「学生」" in DegreeAgentTools(fixture).execute("get_degree_progress", "{}"))
     }
 }

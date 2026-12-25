@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import com.xjtu.toolbox.platform.Log
 import kotlinx.coroutines.CancellationException
 
 class LoadedCalendarImage(
@@ -45,7 +46,8 @@ fun SchoolCalendarImageSlot(
             source.refresh()
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("SchoolCalendar", "校历图片列表获取失败", e)
             emptyList()
         }
         if (fresh.isNotEmpty() && fresh != calendarImages) calendarImages = fresh
@@ -63,7 +65,8 @@ fun SchoolCalendarImageSlot(
             source.load(image)
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("SchoolCalendar", "校历图片下载失败：${image.year}", e)
             null
         }
         failed = image.takeIf { loadedImage == null }

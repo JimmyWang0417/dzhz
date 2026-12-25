@@ -71,13 +71,14 @@ fun CouponScreen(
     onSummary: (summary: String, detail: String?, count: Int?) -> Unit = { _, _, _ -> },
 ) {
     val authExpiry = LocalAuthExpiry.current
-    val vm: CouponViewModel = viewModel(key = "coupon") { CouponViewModel(source, onSummary) }
+    val vm: CouponViewModel = viewModel(key = "coupon") { CouponViewModel(source, com.xjtu.toolbox.cache.savedPages(source), onSummary) }
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.Coupon, onBack) } }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val selectedFilter = vm.filter
 
     PageScaffold(
         title = "加餐券",
+        subtitle = com.xjtu.toolbox.cache.savedSubtitle(vm.savedAt, updating = vm.isLoading || vm.isRefreshing),
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         bottomContent = {
@@ -122,10 +123,10 @@ fun CouponScreen(
                 ) { tabPage ->
                 when {
                     tabPage != filterIndex -> SkeletonList(Modifier.fillMaxSize().padding(top = page.top), rowHeight = 96.dp)
-                    vm.isLoading -> FullPageState(Modifier.fillMaxSize().padding(top = page.top)) {
+                    vm.isLoading && vm.savedAt == null -> FullPageState(Modifier.fillMaxSize().padding(top = page.top)) {
                         SkeletonList(Modifier.fillMaxSize(), rowHeight = 96.dp)
                     }
-                    vm.errorMessage != null -> FullPageState(Modifier.fillMaxSize().padding(top = page.top)) {
+                    vm.errorMessage != null && vm.savedAt == null -> FullPageState(Modifier.fillMaxSize().padding(top = page.top)) {
                         ErrorState(
                             message = vm.errorMessage ?: "加载失败",
                             onRetry = { vm.load() },
@@ -144,7 +145,7 @@ fun CouponScreen(
                     else -> CouponList(
                         source = source,
                         records = vm.records,
-                        canReceive = source.canActivate,
+                        canReceive = source.canActivate && vm.savedAt == null,
                         total = vm.total,
                         filter = selectedFilter,
                         statusMessage = vm.statusMessage,

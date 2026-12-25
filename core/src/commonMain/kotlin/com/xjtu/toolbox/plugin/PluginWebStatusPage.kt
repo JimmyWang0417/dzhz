@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.xjtu.toolbox.ui.components.EmptyState
+import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
@@ -23,7 +23,7 @@ fun PluginWebStatusPage(title: String, error: String?, onBack: () -> Unit) {
     ) { page ->
         Box(Modifier.fillMaxSize().padding(page.toPaddingValues()), contentAlignment = Alignment.Center) {
             if (error != null) {
-                EmptyState(title = "打不开这个网页", subtitle = error)
+                ErrorState(title = "打不开这个网页", message = error)
             } else {
                 LoadingState(message = "正在打开网页…")
             }

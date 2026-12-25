@@ -49,6 +49,12 @@ class LmsReminderTest {
         }
     }
 
+    /** 安卓没有收件账号就不发通知：每一批都得带着。 */
+    @Test fun messagesCarryTheirRecipient() {
+        val batches = reminder.messageBatches(listOf(message(1)), emptySet(), false, owner)
+        assertEquals(listOf<String?>(owner), batches.map { it.message.recipient })
+    }
+
     @Test fun disablingDueDuringFetchKeepsMessagesAndRejectsOldDueData() = runBlocking {
         val work = CampusReminderWork(state)
         val result = work.learning(owner, { true }, null) { active, dueActive, messageActive, _ ->

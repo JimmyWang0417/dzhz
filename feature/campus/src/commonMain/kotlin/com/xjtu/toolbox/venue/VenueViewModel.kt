@@ -34,6 +34,7 @@ internal class VenueViewModel(
     /** 本端的取数 + 收藏实现（Android = `AppVenueSource`，Web = `CampusVenueApi`）。 */
     private val source: VenueSource,
     private val payment: PendingBrowserReturn = PendingBrowserReturn(),
+    private val pages: com.xjtu.toolbox.cache.SavedPages? = null,
 ) : ViewModel() {
     private val eventChannel = Channel<VenueEvent>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
@@ -42,6 +43,9 @@ internal class VenueViewModel(
 
     var venues by mutableStateOf<List<Venue>>(emptyList()); private set
     var venueLoading by mutableStateOf(true); private set
+    /** 正显示着上次的场馆列表、订单，各是什么时候的。空闲时段不存：看着空着的可能早被订了。 */
+    var venuesSavedAt by mutableStateOf<Long?>(null); private set
+    var ordersSavedAt by mutableStateOf<Long?>(null); private set
     var venueRefreshing by mutableStateOf(false); private set
     var venueError by mutableStateOf<String?>(null); private set
     var favoriteIds by mutableStateOf<Set<Int>>(emptySet()); private set
@@ -91,7 +95,14 @@ internal class VenueViewModel(
         venueError = null
         viewModelScope.launch {
             try {
+                if (venues.isEmpty()) pages?.read<List<Venue>>(VENUES_PAGE)?.takeIf { it.value.isNotEmpty() }?.let { last ->
+                    if (!isActive || !payment.isCurrent()) return@launch
+                    venues = last.value
+                    venuesSavedAt = last.at
+                }
                 venues = source.venues()
+                venuesSavedAt = null
+                pages?.write(VENUES_PAGE, venues)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -341,6 +352,11 @@ internal class VenueViewModel(
             try {
                 if (!payment.isCurrent()) return@launch
                 val target = returningOrderId.takeIf { reset }
+                if (reset && target == null && orders == null) pages?.read<List<OrderInfo>>(ORDERS_PAGE)?.takeIf { it.value.isNotEmpty() }?.let { last ->
+                    if (!isActive || !payment.isCurrent() || ordersStale) return@launch
+                    orders = last.value
+                    ordersSavedAt = last.at
+                }
                 var result = source.orders(page = page, pageSize = 20)
                 if (!isActive || !payment.isCurrent() || ordersStale) return@launch
                 val rows = result.orders.toMutableList()
@@ -354,10 +370,14 @@ internal class VenueViewModel(
                     if (!isActive || !payment.isCurrent() || ordersStale) return@launch
                     rows.addAll(result.orders)
                 }
+                ordersSavedAt = null
                 orders = (if (reset) rows else orders.orEmpty() + rows).distinctBy { it.orderId }
                 nextOrderPage = result.page + 1
                 ordersHasMore = result.hasMore
-                if (reset) returningOrderId = null
+                if (reset) {
+                    returningOrderId = null
+                    pages?.write(ORDERS_PAGE, rows.take(20))
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -376,7 +396,7 @@ internal class VenueViewModel(
     private var ordersStale = false
 
     fun loadOrdersOnce() {
-        if (orders == null && !ordersLoading) loadOrders(reset = true)
+        if ((orders == null || ordersSavedAt != null) && !ordersLoading) loadOrders(reset = true)
     }
 
     fun cancelOrder(order: OrderInfo) {
@@ -408,3 +428,6 @@ internal class VenueViewModel(
         }
     }
 }
+
+private const val VENUES_PAGE = "venues"
+private const val ORDERS_PAGE = "venue_orders"

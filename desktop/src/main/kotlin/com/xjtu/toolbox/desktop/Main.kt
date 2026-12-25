@@ -77,6 +77,7 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
     val lock = InstanceLock.acquire("desktop")
     if (!lock.isOwner) StoreWriteGate.goReadOnly(lock.readOnlyReason.orEmpty())
     val readOnlyReason = lock.readOnlyReason
+    com.xjtu.toolbox.cache.SavedPagesHost.open = ::desktopAccountCache
 
     // 会话管家 + 凭据存储 + 登录状态：必须活得比任何一屏长（登录、取数、提醒排程共用）。
     val auth = DesktopAuth()

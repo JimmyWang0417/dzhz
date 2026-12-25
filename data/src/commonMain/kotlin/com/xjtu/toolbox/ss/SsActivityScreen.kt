@@ -104,7 +104,7 @@ fun SsActivityScreen(
     locate: (suspend (maxErrorMeters: Int) -> Pair<Double, Double>?)? = null,
     onSchoolSessionLink: (String) -> Unit = onOpenWeb,
 ) {
-    val vm: SsActivityViewModel = viewModel { SsActivityViewModel(site) }
+    val vm: SsActivityViewModel = viewModel { SsActivityViewModel(site, com.xjtu.toolbox.cache.savedPages(site)) }
     val authExpiry = LocalAuthExpiry.current
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.SsActivity, onBack) } }
     LaunchedEffect(vm.toast) {
@@ -146,6 +146,8 @@ fun SsActivityScreen(
     LaunchedEffect(vm, visible, resumed) { vm.refreshAfterWeb(visible, resumed) }
     PageScaffold(
         title = "活动报名",
+        subtitle = if (tab == 0) com.xjtu.toolbox.cache.savedSubtitle(vm.savedAt, updating = vm.loading || vm.refreshing)
+        else com.xjtu.toolbox.cache.savedSubtitle(vm.mineSavedAt, updating = vm.mineError == null),
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         bottomContent = {
@@ -212,8 +214,8 @@ private fun ActivityList(vm: SsActivityViewModel, padding: PaddingValues, glassT
             }
         }
         when {
-            vm.loading -> item(key = "loading") { SkeletonList(Modifier.fillMaxWidth().height(400.dp)) }
-            vm.error != null -> item(key = "error") {
+            vm.loading && vm.savedAt == null -> item(key = "loading") { SkeletonList(Modifier.fillMaxWidth().height(400.dp)) }
+            vm.error != null && vm.savedAt == null -> item(key = "error") {
                 ErrorState(message = vm.error.orEmpty(), onRetry = { vm.reload() }, modifier = Modifier.fillMaxWidth().height(320.dp))
             }
             vm.activities.isEmpty() -> item(key = "empty") {
@@ -223,7 +225,8 @@ private fun ActivityList(vm: SsActivityViewModel, padding: PaddingValues, glassT
                 items(vm.activities, key = { "activity:${it.id}" }) { a ->
                     LaunchedEffect(a.id) { vm.prefetch(a.id) }
                     ActivityCard(a, vm, vm.cardInfo[a.id]) { vm.open(a.id) }
-                    if (a.id == vm.activities.last().id) LaunchedEffect(a.id) { vm.loadMore() }
+                    // 更新期间翻不了页，更新完最后一条没变也要再试一次
+                    if (a.id == vm.activities.last().id) LaunchedEffect(a.id, vm.endReached, vm.loading || vm.refreshing) { vm.loadMore() }
                 }
                 if (!vm.endReached) item(key = "more") {
                     Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(size = 24.dp) }
@@ -237,7 +240,7 @@ private fun ActivityList(vm: SsActivityViewModel, padding: PaddingValues, glassT
 private fun MineList(vm: SsActivityViewModel, padding: PaddingValues, glassTop: androidx.compose.ui.unit.Dp) {
     val mine = vm.mine
     when {
-        vm.mineError != null -> FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) {
+        vm.mineError != null && vm.mineSavedAt == null -> FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) {
             ErrorState(message = vm.mineError.orEmpty(), onRetry = { vm.loadMine() }, modifier = Modifier.fillMaxSize())
         }
         mine == null -> FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) { SkeletonList(Modifier.fillMaxSize()) }

@@ -1,11 +1,12 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.util.collapseWhitespace
 import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.campusmap.CampusMaps
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
-import com.xjtu.toolbox.campusmap.CampusMaps
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.emptyroom.CAMPUS_BUILDINGS
 import com.xjtu.toolbox.emptyroom.EmptyRoomApi
@@ -19,19 +20,23 @@ import com.xjtu.toolbox.emptyroom.StudySeatHooks
 import com.xjtu.toolbox.emptyroom.StudySeatRules
 import com.xjtu.toolbox.emptyroom.StudySeatStore
 import com.xjtu.toolbox.emptyroom.lastsUntil
-import com.xjtu.toolbox.emptyroom.text
 import com.xjtu.toolbox.faculty.FacultyApi
+import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.CustomCourseStore
 import com.xjtu.toolbox.schedule.JwxtScheduleApi
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.XjtuTime
+import com.xjtu.toolbox.util.CampusZoneId
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.toJavaTime
+import com.xjtu.toolbox.util.toKx
+import com.xjtu.toolbox.util.weekdayZh
 import com.xjtu.toolbox.yellowpage.YellowPageSource
-import kotlinx.datetime.number
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 
 /**
  * 手机端与 serve 端共用的取数工具：时间与校历、课表、考试、空教室、黄页、教师检索。
@@ -68,8 +73,43 @@ abstract class CampusAgentTools(
     /** 学籍档案里的校区；没有时 null。 */
     protected open fun profileCampus(): String? = null
 
+    /** 课表里的课对应的思源课程与待交作业；[asOf] 是待交数据的采集时刻。 */
+    protected class LmsLinks(val asOf: String?, val of: (CourseItem) -> String?)
+
     /** 只读本机缓存（思源课程表、作业截止记录），不联网；这一端没有时为 null。 */
-    protected open suspend fun lmsLinks(): ScheduleAgentQueries.LmsLinks? = null
+    protected open suspend fun lmsLinks(): LmsLinks? = null
+
+    /** 一周的课按天分段，标出今天；法定假日停课、思源配对附在行尾。 */
+    private fun StringBuilder.appendWeekCourses(
+        weekCourses: List<CourseItem>,
+        monday: LocalDate,
+        today: LocalDate,
+        holidays: Map<LocalDate, String>,
+        lms: LmsLinks?,
+    ) {
+        var lastDay = 0
+        weekCourses.forEach { c ->
+            val day = monday.plusDays((c.dayOfWeek - 1).toLong())
+            if (c.dayOfWeek != lastDay) {
+                lastDay = c.dayOfWeek
+                append("${weekdayZh(c.dayOfWeek)} $day" + (if (day == today) "（今天）" else "") + "\n")
+            }
+            append(agentCourseLine(c, XjtuTime.isSummerTime(day.monthValue)))
+            if (!c.isUserCreated) holidays[day]?.let { append("｜停课（$it）") }
+            lms?.of(c)?.let { append("｜$it") }
+            append('\n')
+        }
+    }
+
+    /** 创新港的楼在课表里写作「1-2050」、在楼栋表里是「1号巨构」：纯数字补成后者，其余原样。 */
+    private fun roomBuildingKey(name: String): String = if (name.isNotEmpty() && name.all { it.isDigit() }) "${name}号巨构" else name
+
+    /** 「；下学期 X 于 Y 开始」，校历拿不到时空串。 */
+    protected suspend fun nextTermNote(today: LocalDate): String = runCatching {
+        val day = today.toKx()
+        (demo?.schoolCalendar ?: calendar).terms().filter { it.startDate > day }.minByOrNull { it.startDate }
+            ?.let { "下学期 ${it.termName} ${it.startDate} 开始。" }
+    }.getOrNull().orEmpty()
 
     /** 偏好里记的校区（键名含「校区」的那条）。 */
     protected fun preferredCampus(): String? =
@@ -109,6 +149,18 @@ abstract class CampusAgentTools(
         if (sink != null) sink.state[SITE_ERROR] = error else sharedSiteError = error
     }
 
+    /** 当前节次的 0 基索引；不在上课时段返回 -1。 */
+    protected fun currentPeriodIndex(): Int {
+        val now = java.time.LocalDateTime.now(CampusZoneId)
+        val isSummer = XjtuTime.isSummerTime(now.monthValue)
+        val nowMinute = now.hour * 60 + now.minute
+        val section = (1..11).firstOrNull { s ->
+            val ct = XjtuTime.getClassTime(s, isSummer) ?: return@firstOrNull false
+            nowMinute in (ct.start.hour * 60 + ct.start.minute)..(ct.end.hour * 60 + ct.end.minute)
+        }
+        return (section ?: 0) - 1
+    }
+
     /**
      * 取一个已登录的子系统会话。
      *
@@ -133,6 +185,14 @@ abstract class CampusAgentTools(
         null
     }
 
+    /** 模型常写"兴庆""创新港"，补成 [CAMPUS_BUILDINGS] 的键。 */
+    protected fun normalizeCampus(campus: String?): String {
+        val c = campus?.trim().orEmpty()
+        if (c.isEmpty()) return "兴庆校区"
+        if (c in CAMPUS_BUILDINGS) return c
+        return CAMPUS_BUILDINGS.keys.firstOrNull { it.startsWith(c.removeSuffix("校区")) } ?: c
+    }
+
     /**
      * 登录失败的结果：只给系统名和原因，写成字段。怎么跟用户说、让用户做什么由模型自己判断。
      *
@@ -140,16 +200,134 @@ abstract class CampusAgentTools(
      */
     protected suspend fun loginHint(type: LoginType): String = loginFailureReply(type, lastSiteError())
 
-    protected suspend fun findFaculty(args: kotlinx.serialization.json.JsonObject): String =
-        FacultyAgentQuery.query(args, failure = { ToolReply.failed("find_faculty", it.message) }) { request, count ->
-            faculty.searchAll(request, count)
+    /**
+     * 查教师主页。
+     *
+     * 不需要任何登录——faculty.xjtu.edu.cn 是公开站点。
+     *
+     * 结果按精确同名优先重排：服务端的 `teacherName` 是模糊匹配且规则不可推断
+     * （实测「刘」255 条、「刘进军」234 条，加字反而变多），直接取前几条经常
+     * 给出的是别人。同名的按点击量排，通常是用户想找的那位。
+     *
+     * 只回文本字段，不回头像；联系方式照原样给出——这是学校公开发布的信息，
+     * 不做二次加工也不猜哪个电话是私人的。
+     */
+    protected suspend fun findFaculty(name: String, college: String?, limit: Int): String {
+        if (name.isBlank()) return ToolReply.missing("name")
+        val n = limit.coerceIn(1, 8)
+        val all = try {
+            faculty.searchAll(
+                query = com.xjtu.toolbox.faculty.FacultySearchQuery(name = name),
+                limit = 60,
+            )
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            return ToolReply.failed("find_faculty", e.message)
+        }
+        val members = college?.takeIf { it.isNotBlank() }
+            ?.let { c -> all.filter { it.collegeName.contains(c) }.ifEmpty { all } }
+            ?: all
+        if (members.isEmpty()) return ToolReply.empty("name: $name")
+
+        val exact = members.filter { it.name == name }
+        val picked = (if (exact.isNotEmpty()) exact else members)
+            .sortedByDescending { it.clickTimes }
+            .take(n)
+
+        return buildString {
+            if (exact.isEmpty()) {
+                append("无同名，相近结果：\n")
+            } else if (exact.size > 1) {
+                append("有 ${exact.size} 位同名老师：\n")
+            }
+            picked.forEachIndexed { i, m ->
+                if (i > 0) append("\n")
+                append("【${m.name}】")
+                listOfNotNull(
+                    m.collegeName.takeIf { it.isNotBlank() },
+                    m.proRank.takeIf { it.isNotBlank() },
+                    m.tutorLabel.takeIf { it.isNotBlank() },
+                ).takeIf { it.isNotEmpty() }?.let { append(" " + it.joinToString(" · ")) }
+                append("\n")
+                m.researchDirections.takeIf { it.isNotEmpty() }?.let {
+                    append("研究方向：${it.joinToString("、")}\n")
+                }
+                m.officeLocation.takeIf { it.isNotBlank() }?.let { append("办公地点：$it\n") }
+                m.email.takeIf { it.isNotBlank() }?.let { append("邮箱：$it\n") }
+                listOfNotNull(
+                    m.phone.takeIf { it.isNotBlank() },
+                    m.mobilePhone.takeIf { it.isNotBlank() },
+                    m.contact.takeIf { it.isNotBlank() },
+                ).distinct().takeIf { it.isNotEmpty() }?.let {
+                    append("电话：${it.joinToString(" / ")}\n")
+                }
+                m.homepageUrl.takeIf { it.isNotBlank() }?.let { append("主页：$it\n") }
+                m.profile.takeIf { it.isNotBlank() }?.let {
+                    append("简介：${it.collapseWhitespace().take(200)}\n")
+                }
+            }
+        }.trim()
+    }
+
+    protected fun getCurrentTime(): String {
+        val now = LocalDateTime.now(CampusZoneId)
+        val today = now.toLocalDate()
+        val isSummer = XjtuTime.isSummerTime(today.monthValue)
+        val nowMinute = now.hour * 60 + now.minute
+
+        val currentSection = (1..11).firstOrNull { s ->
+            val ct = XjtuTime.getClassTime(s, isSummer) ?: return@firstOrNull false
+            nowMinute in (ct.start.hour * 60 + ct.start.minute)..(ct.end.hour * 60 + ct.end.minute)
+        }
+        val nextSection = (1..11).firstOrNull { s ->
+            val ct = XjtuTime.getClassTime(s, isSummer) ?: return@firstOrNull false
+            ct.start.hour * 60 + ct.start.minute > nowMinute
         }
 
-    private fun calendarQueries() = CalendarAgentQueries(
-        dataCache, demo?.schoolCalendar ?: calendar, demo?.schoolCalendar?.currentTerm?.totalWeeks,
-    )
+        val termCode = cachedTermCode()
+        val termLabel = termCode?.let { code ->
+            com.xjtu.toolbox.schedule.ScheduleTermStore.officialName(
+                code,
+                live = emptyMap(),
+                disk = com.xjtu.toolbox.schedule.ScheduleTermStore.read(dataCache),
+            )
+        }
+        val weekInfo = termCode?.let {
+            cachedStartDate(it)?.let { sd ->
+                val startStr = sd.toString()
+                val daysSince = java.time.temporal.ChronoUnit.DAYS.between(sd, today).toInt()
+                val w = com.xjtu.toolbox.schedule.TermWeeks.weekOf(sd.toKx(), today.toKx())
+                // 含起始日与已过天数，便于推算"整学期"区间（如校园卡整学期账单天数）
+                val maxWeek = demo?.schoolCalendar?.currentTerm?.totalWeeks ?: 25
+                if (w in 1..maxWeek) "第${w}周（起始 $startStr，开学至今 $daysSince 天）" else null
+            }
+        }
+        val weekend = today.dayOfWeek.value >= 6
+        val weekKnown = termCode != null && cachedStartDate(termCode) != null
+        val outOfTerm = weekKnown && weekInfo == null
 
-    protected suspend fun getCalendar(args: kotlinx.serialization.json.JsonObject): String = calendarQueries().query(args)
+        return buildString {
+            append("当前：${now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}，${weekdayZh(today.dayOfWeek.value)}")
+            if (termCode != null) {
+                append("，学期 $termCode")
+                termLabel?.takeIf { it != termCode }?.let { append("（$it）") }
+            }
+            weekInfo?.let { append("，$it") }
+            if (outOfTerm) append("，不在教学周内")
+            // 作息表上的节次，不代表本人这节有课
+            when {
+                outOfTerm || weekend -> {}
+                currentSection != null -> append("，作息：第${currentSection}节（${XjtuTime.getClassStartStr(currentSection, isSummer)} 开始）")
+                nextSection != null -> append("，作息：课间，下一节第${nextSection}节 ${XjtuTime.getClassStartStr(nextSection, isSummer)}")
+                else -> append("，作息：今天各节已结束")
+            }
+            // 今天适用的作息表：用户问「第 9 节几点」时不必再猜冬季还是夏季
+            append("\n作息（${if (isSummer) "夏季，5–9 月" else "冬季，10–4 月"}）：")
+            append((1..11).mapNotNull { s ->
+                XjtuTime.getClassTime(s, isSummer)?.let { "$s ${it.start}–${it.end}" }
+            }.joinToString("｜"))
+        }
+    }
 
     /**
      * 本学期，和日程页、首页、小组件认同一个键（[ScheduleCache.readCurrentTerm]）。
@@ -160,10 +338,88 @@ abstract class CampusAgentTools(
 
     protected fun cachedStartDate(term: String): LocalDate? = ScheduleCache.readStartDate(dataCache, term)?.toJavaTime()
 
+    protected suspend fun getSchoolCalendar(term: String?): String {
+        return try {
+            val terms = (demo?.schoolCalendar ?: calendar).terms()
+            if (terms.isEmpty()) return ToolReply.empty("school_calendar")
+            val today = com.xjtu.toolbox.util.todayOnCampus()
+            val selected = if (term.isNullOrBlank()) {
+                if (demo != null) {
+                    terms[com.xjtu.toolbox.calendar.defaultTermIndex(terms, today)]
+                } else {
+                    terms.firstOrNull { today in it.startDate..it.endDate }
+                        ?: terms.lastOrNull { it.startDate <= today }
+                        ?: terms.last()
+                }
+            } else {
+                terms.firstOrNull {
+                    it.id.contains(term, ignoreCase = true) ||
+                        it.termName.contains(term, ignoreCase = true) ||
+                        it.yearName.contains(term, ignoreCase = true)
+                } ?: return ToolReply.notFound("term", term, terms.takeLast(6).map { it.termName })
+            }
+            val week = selected.currentWeek(today)
+            buildString {
+                append("${selected.termName}校历：\n")
+                append("• 学期：${selected.startDate} 至 ${selected.endDate}，共${selected.totalWeeks}周")
+                if (week > 0) append("；今天是第${week}周")
+                else if (term.isNullOrBlank()) {
+                    append("；今天（$today）不在学期内")
+                    terms.filter { it.startDate > today }.minByOrNull { it.startDate }
+                        ?.let { append("；下学期 ${it.termName} ${it.startDate} 开始") }
+                }
+                append("\n")
+                if (selected.events.isEmpty()) {
+                    append("重要事件：无")
+                } else {
+                    append("重要事件：\n")
+                    selected.events.forEach { event ->
+                        append("• ${event.name}：${event.startDate}")
+                        if (event.endDate != event.startDate) append(" 至 ${event.endDate}")
+                        if (event.days > 0) append("（${event.days}天）")
+                        if (event.remark.isNotBlank()) append("；${event.remark}")
+                        append("\n")
+                    }
+                }
+            }.trimEnd()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ToolReply.failed("get_calendar", e.message)
+        }
+    }
 
     protected suspend fun searchYellowPage(query: String?, category: String?, limit: Int): String {
         return try {
-            yellowPageAgentQuery(yellowPage(), query, category, limit)
+            val data = yellowPage().getData()
+            val categoryId = category?.takeIf { it.isNotBlank() }?.let { name ->
+                data.categories.firstOrNull {
+                    it.name == name || it.name.contains(name) || name.contains(it.name)
+                }?.id ?: return ToolReply.notFound("category", name, data.categories.map { it.name })
+            }
+            val keyword = query.orEmpty().trim()
+            val result = data.departments.asSequence()
+                .filter { categoryId == null || it.categoryId == categoryId }
+                .filter {
+                    keyword.isBlank() ||
+                        it.name.contains(keyword, ignoreCase = true) ||
+                        it.phone.contains(keyword, ignoreCase = true)
+                }
+                .take(limit.coerceIn(1, 20))
+                .toList()
+            if (result.isEmpty()) return ToolReply.empty("yellow_page")
+            buildString {
+                append("校园黄页")
+                if (data.updateTime.isNotBlank()) append("（更新于${data.updateTime}）")
+                append("：\n")
+                result.forEach { department ->
+                    val categoryName = data.categories.firstOrNull { it.id == department.categoryId }?.name
+                    append("${department.name}｜${department.phone}")
+                    categoryName?.let { append("｜$it") }
+                    append("\n")
+                }
+                if (result.size == limit.coerceIn(1, 20)) append("（已按 limit 截断）")
+            }.trimEnd()
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             ToolReply.failed("search_yellow_page", e.message)
@@ -171,13 +427,17 @@ abstract class CampusAgentTools(
     }
 
     /**
+     * 确保课表（学期 / 课程 / 起始日）就绪：缓存缺失时**直接在线拉取并写缓存**，
+     * 而不是让用户「先去打开课表页同步」。需教务系统登录。返回 null 表示就绪，否则为错误提示。
+     */
+    /**
      * 确保某学期（[targetTerm] 为空则当前学期）的课表 + 起始日就绪：缺失则在线拉取并写缓存。
      * 返回 null 表示就绪，否则为错误提示。
      */
-    protected suspend fun ensureScheduleLoaded(targetTerm: String? = null): String? =
-        scheduleQueries().ensureScheduleLoaded(targetTerm)
+    protected suspend fun ensureScheduleLoaded(targetTerm: String? = null): String? {
+        val term = targetTerm?.takeIf { it.isNotBlank() }
+        if (ScheduleCache.isReady(dataCache, term)) return null
 
-    private suspend fun loadMissingSchedule(term: String?): String? {
         if (demo != null) {
             val source = checkNotNull(demo.session.source)
             if (term == null || term !in source.termList()) return ToolReply.notFound("term", term.orEmpty())
@@ -195,32 +455,142 @@ abstract class CampusAgentTools(
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException || e is com.xjtu.toolbox.error.AccountSwitchedFailure) throw e
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ToolReply.failed("get_schedule", e.message)
         }
     }
 
-    private fun scheduleQueries() = ScheduleAgentQueries(
-        cache = dataCache,
-        custom = { term ->
-            customCourses.getByTerm(demo?.login?.accountId ?: com.xjtu.toolbox.account.AccountContext.activeAccountId.orEmpty(), term)
-        },
-        readHolidays = {
+    protected suspend fun getSchedule(dateStr: String?, term: String? = null): String {
+        val requested = term?.takeIf { it.isNotBlank() }
+        ensureScheduleLoaded(requested)?.let { return it }
+
+        // 单次读取学期代码，避免重复打开缓存文件
+        val currentTerm = cachedTermCode() ?: return ToolReply.failed("get_schedule", "no_term_code")
+        val termCode = requested ?: currentTerm
+        val isHistorical = termCode != currentTerm
+
+        val cachedCourses = ScheduleCache.readCourses(dataCache, termCode, rememberCourseNames = demo == null)
+            ?: return ToolReply.failed("get_schedule", "bad_cache")
+        // 合并该学期用户手动添加的日程（历史学期同样按该学期读取）
+        val customCourses = runCatching {
+            customCourses
+                .getByTerm(demo?.login?.accountId ?: com.xjtu.toolbox.account.AccountContext.activeAccountId.orEmpty(), termCode)
+                .map { it.toCourseItem() }
+        }.getOrDefault(emptyList())
+        val courses = cachedCourses + customCourses
+        val changeNote = if (demo == null) scheduleChangeNote(termCode, courses) else null
+
+        // 指定历史学期且未指定日期：给整学期总览（"本周"对历史学期无意义）
+        if (isHistorical && dateStr == null) {
+            if (courses.isEmpty()) return "${termCode}学期没有课程记录。"
+            pendingWidgets.emitWidget(ScheduleWidget("${termCode}学期课表", courses))
+            return buildString {
+                // 一门课一周上几次、临时换过教室，都会是好几条；"共几门"按课程数，不按条数
+                val courseCount = courses.map { it.courseCode.ifBlank { it.courseName } }.distinct().size
+                append("${termCode}学期课表（共${courseCount}门，含手动添加${customCourses.size}）：\n")
+                // 历史学期跨冬夏两套作息，只给节次不给钟点
+                courses.sortedWith(compareBy({ it.dayOfWeek }, { it.startSection })).forEach {
+                    append("${it.courseName}｜${weekdayZh(it.dayOfWeek)} ${it.startSection}–${it.endSection}节｜${agentWeekRange(it).trim()}｜${it.location}\n")
+                }
+            }.withAgentChangeNote(changeNote)
+        }
+
+        val startDate = runCatching {
+            cachedStartDate(termCode)
+        }.getOrNull() ?: return ToolReply.failed("get_schedule", "no_term_start_date")
+
+        val holidays = runCatching {
             if (demo != null) demo.holidays.peekCached(dataCache)
             else com.xjtu.toolbox.schedule.HolidayApi.getHolidayDates(dataCache)
-        },
-        changes = { term -> if (demo == null) com.xjtu.toolbox.schedule.ScheduleSourceRouter.changeEvents(term) else emptyList() },
-        rememberCourseNames = demo == null,
-        lmsLinks = ::lmsLinks,
-        systemCalendarNote = { from, days, term, start -> systemCalendarNote(from.toJavaTime(), days, term, start.toJavaTime()) },
-        nextTermNote = { calendarQueries().nextTermNote(it) },
-        loadMissing = ::loadMissingSchedule,
-    )
+        }
+            .getOrDefault(emptyMap())
+            .mapKeys { it.key.toJavaTime() }
 
-    protected suspend fun getSchedule(dateStr: String?, term: String? = null): String {
-        val result = scheduleQueries().schedule(dateStr, term)
-        result.widget?.let { pendingWidgets.emitWidget(it) }
-        return result.text
+        if (dateStr != null) {
+            val targetDate = runCatching { LocalDate.parse(dateStr) }.getOrElse { return ToolReply.badFormat("date", "yyyy-MM-dd") }
+            val weekNum = com.xjtu.toolbox.schedule.TermWeeks.weekOf(startDate.toKx(), targetDate.toKx())
+            val targetSummer = XjtuTime.isSummerTime(targetDate.monthValue)
+            val dayCourses = courses.filter { it.dayOfWeek == targetDate.dayOfWeek.value && it.isInWeek(weekNum) }
+                .sortedBy { it.clockMinutes(targetSummer).first }
+            val holiday = holidays[targetDate]
+            val calendarNote = systemCalendarNote(targetDate, 1, termCode, startDate)
+            if (dayCourses.isEmpty()) {
+                return "${targetDate} 第${weekNum}周${weekdayZh(targetDate.dayOfWeek.value)}｜无课" +
+                    (holiday?.let { "｜法定假日 $it" } ?: "") + calendarNote.ifNotEmpty { "\n$it" }
+            }
+            pendingWidgets.emitWidget(ScheduleWidget("${targetDate} 第${weekNum}周${weekdayZh(targetDate.dayOfWeek.value)}", dayCourses))
+            return buildString {
+                append("${targetDate} 第${weekNum}周${weekdayZh(targetDate.dayOfWeek.value)}")
+                holiday?.let { h ->
+                    append("｜法定假日 $h")
+                    if (dayCourses.any { !it.isUserCreated }) append("，教务课程停课，自建日程照常")
+                }
+                append("\n")
+                val lms = if (isHistorical) null else lmsLinks()
+                lms?.asOf?.let { append("lms_due_as_of: $it\n") }
+                dayCourses.forEach { c ->
+                    append(agentCourseLine(c, targetSummer, withTeacher = true))
+                    lms?.of(c)?.let { append("｜$it") }
+                    append('\n')
+                }
+                append(calendarNote)
+            }.withAgentChangeNote(changeNote)
+        } else {
+            val today = LocalDate.now(CampusZoneId)
+            val weekNum = com.xjtu.toolbox.schedule.TermWeeks.weekOf(startDate.toKx(), today.toKx())
+            if (weekNum <= 0) return "今天（$today）不在学期 $termCode 的教学周内。" + nextTermNote(today)
+            // 每门课按它那天的日期算作息，跨月那周也不会错
+            val monday = com.xjtu.toolbox.schedule.TermWeeks.dateOf(startDate.toKx(), weekNum, 1).toJavaTime()
+            val weekCourses = courses.filter { it.isInWeek(weekNum) }
+                .sortedWith(compareBy({ it.dayOfWeek }, {
+                    it.clockMinutes(XjtuTime.isSummerTime(monday.plusDays((it.dayOfWeek - 1).toLong()).monthValue)).first
+                }))
+            val calendarNote = systemCalendarNote(monday, 7, termCode, startDate)
+            if (weekCourses.isEmpty()) return "第${weekNum}周没有课。" + calendarNote.ifNotEmpty { "\n$it" }
+            pendingWidgets.emitWidget(ScheduleWidget("第${weekNum}周课表", weekCourses))
+            val lms = lmsLinks()
+            return buildString {
+                append("第${weekNum}周（${monday} 至 ${monday.plusDays(6)}，今天 $today ${weekdayZh(today.dayOfWeek.value)}）：\n")
+                lms?.asOf?.let { append("lms_due_as_of: $it\n") }
+                appendWeekCourses(weekCourses, monday, today, holidays, lms)
+                append(calendarNote)
+            }.withAgentChangeNote(changeNote)
+        }
+    }
+
+    /**
+     * 教务的调停课记录（课表已按它合并过），只提这次列出的课相关的；报太多反而像凑数，
+     * 取最后 3 条（记录按申请时间排）。
+     */
+    protected fun scheduleChangeNote(termCode: String, courses: List<CourseItem>): String? {
+        val codes = courses.map { it.courseCode }.toSet()
+        val relevant = com.xjtu.toolbox.schedule.ScheduleSourceRouter.changeEvents(termCode)
+            .filter { it.courseCode.isBlank() || it.courseCode in codes }
+            .takeLast(3)
+        if (relevant.isEmpty()) return null
+        return "调课记录：" + relevant.joinToString("；") { "${it.courseName}${it.describe()}" }
+    }
+
+    /** 考试按日期排，分未考、已考（今天的考完结束时刻才算已考）、日期认不出。 */
+    private fun examScheduleText(exams: List<com.xjtu.toolbox.schedule.ExamItem>): String {
+        val cd = com.xjtu.toolbox.schedule.ExamCountdown
+        val now = com.xjtu.toolbox.util.nowOnCampus()
+        val groups = exams.sortedWith(compareBy({ cd.parseDate(it.examDate) ?: kotlinx.datetime.LocalDate(9999, 1, 1) }, { it.examTime }))
+            .groupBy { e ->
+                when (cd.phaseOf(e, now)) {
+                    com.xjtu.toolbox.schedule.ExamCountdown.ExamPhase.ENDED -> "已考"
+                    com.xjtu.toolbox.schedule.ExamCountdown.ExamPhase.UNDATED -> "日期不明"
+                    else -> "未考"
+                }
+            }
+        return buildString {
+            append("考试安排（${exams.size}场，今天 ${now.date}）\n")
+            listOf("未考", "已考", "日期不明").forEach { g ->
+                val list = groups[g] ?: return@forEach
+                append("$g（${list.size}）：\n")
+                list.forEach { e -> append("${e.courseName}｜${e.examDate} ${e.examTime}｜${e.location}｜座位 ${e.seatNumber.ifBlank { "待定" }}\n") }
+            }
+        }
     }
 
     protected suspend fun getExamSchedule(): String {
@@ -228,17 +598,17 @@ abstract class CampusAgentTools(
             val source = demo?.session?.source ?: JwxtScheduleApi(
                 ensureSite(LoginType.JWXT) ?: return loginHint(LoginType.JWXT),
             )
-            val result = scheduleQueries().loadExams(source)
-            val widget = result.widget ?: return result.text
-            pendingWidgets.emitWidget(widget)
-            dataCache.writeJson("agent_exam", result.text)
-            result.text
+            val exams = source.examSchedule()
+            if (exams.isEmpty()) return ToolReply.empty("exams")
+            pendingWidgets.emitWidget(ExamWidget(exams))
+            val text = examScheduleText(exams)
+            dataCache.writeJson("agent_exam", text)
+            text
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (e is com.xjtu.toolbox.error.AccountSwitchedFailure) throw e
             agentStaleFallback(dataCache, "agent_exam", ToolReply.failed("get_exam_schedule", e.message))
         }
     }
@@ -248,18 +618,7 @@ abstract class CampusAgentTools(
         sections: List<Int> = emptyList(), minimum: Int = 1, from: String? = null, until: Int? = null,
     ): String {
         val result = RoomAgentQueries(
-            timetable = { campusKey, buildings, day, direct ->
-                demo?.let {
-                    RoomTimetable(
-                        it.emptyRooms.rooms(campusKey, buildings, day, false, false) { _, _ -> }, false,
-                    )
-                } ?: com.xjtu.toolbox.emptyroom.queryRoomTimetable(
-                    campusKey, buildings, day, EmptyRoomApi(emptyRoomStore), preferDirect = direct,
-                ) {
-                    val directClient = ensureSite(LoginType.JWXT)?.client ?: error("教务登录失败")
-                    EmptyRoomDirectQuery(directClient, emptyRoomStore)
-                }
-            },
+            timetable = { campusKey, buildings, day, direct -> roomTimetable(campusKey, buildings, day, direct) },
             liveSnapshot = { campusKey ->
                 demo?.emptyRooms?.liveSnapshot(campusKey, false)
                     ?: ensureSiteKey(com.xjtu.toolbox.auth.JsSession.SITE_KEY)?.let {
@@ -269,43 +628,27 @@ abstract class CampusAgentTools(
             liveUnavailable = { lastSiteError()?.javaClass?.simpleName ?: "未登录" },
             here = ::here, preferredCampus = ::preferredCampus, profileCampus = ::profileCampus,
             sourcePref = emptyRoomSourcePref(),
+            mySeatLine = ::mySeatLine,
+            reasonOf = { com.xjtu.toolbox.error.FriendlyError.of(it, "查询") },
         ).runQuery(campus, building, section, date, view, sections, minimum, from, until = until)
         result.widget?.let { pendingWidgets.emitWidget(it) }
-        return mySeatLine() + result.text
+        return result.text
     }
 
     /** 某天这些楼的课表：先 CDN，拿不到直连教务（用户选了直查就直接直连）。 */
-    private suspend fun roomTimetable(campus: String, buildings: Set<String>, date: String): RoomTimetable =
+    private suspend fun roomTimetable(
+        campus: String,
+        buildings: Set<String>,
+        date: String,
+        preferDirect: Boolean = emptyRoomSourcePref() == "direct",
+    ): RoomTimetable =
         demo?.let { RoomTimetable(it.emptyRooms.rooms(campus, buildings, date, false, false) { _, _ -> }, false) }
             ?: com.xjtu.toolbox.emptyroom.queryRoomTimetable(
-                campus, buildings, date, EmptyRoomApi(emptyRoomStore), preferDirect = emptyRoomSourcePref() == "direct",
+                campus, buildings, date, EmptyRoomApi(emptyRoomStore), preferDirect = preferDirect,
             ) {
                 val directClient = ensureSite(LoginType.JWXT)?.client ?: error("教务登录失败")
                 EmptyRoomDirectQuery(directClient, emptyRoomStore)
             }
-
-    /** 创新港的楼在课表里写作「1-2050」、在楼栋表里是「1号巨构」：纯数字补成后者，其余原样。 */
-    private fun roomBuildingKey(name: String): String =
-        if (name.isNotEmpty() && name.all { it.isDigit() }) "${name}号巨构" else name
-
-    /** 模型常写"兴庆""创新港"，补成 [CAMPUS_BUILDINGS] 的键。 */
-    private fun normalizeCampus(campus: String?): String {
-        val c = campus?.trim().orEmpty()
-        if (c.isEmpty()) return "兴庆校区"
-        if (c in CAMPUS_BUILDINGS) return c
-        return CAMPUS_BUILDINGS.keys.firstOrNull { it.startsWith(c.removeSuffix("校区")) } ?: c
-    }
-
-    /** 当前节次的 0 基索引；不在上课时段返回 -1。 */
-    private fun currentPeriodIndex(now: kotlinx.datetime.LocalDateTime): Int {
-        val isSummer = XjtuTime.isSummerTime(now.month.number)
-        val nowMinute = now.hour * 60 + now.minute
-        val section = (1..11).firstOrNull { s ->
-            val ct = XjtuTime.getClassTime(s, isSummer) ?: return@firstOrNull false
-            nowMinute in (ct.start.hour * 60 + ct.start.minute)..(ct.end.hour * 60 + ct.end.minute)
-        }
-        return (section ?: 0) - 1
-    }
 
     /** 「我坐这儿」记在哪个账号名下；演示账号单独一份。 */
     protected val seatAccount: String? get() = if (demo != null) demo.login.accountId else com.xjtu.toolbox.account.AccountContext.activeAccountId
@@ -313,7 +656,7 @@ abstract class CampusAgentTools(
     private fun mySeatLine(): String =
         StudySeatStore.current(seatAccount)?.let { "my_seat: ${it.room}（${stayText(it.stay)}）\n" }.orEmpty()
 
-    private fun stayText(stay: RoomStay) = if (stay == RoomStay.Unknown) stay.text else "按课表${stay.text}"
+    private fun stayText(stay: RoomStay) = roomStayText(stay)
 
     /** 按教室名在今天的课表里找这一间；找不到时 [reply] 是给模型的原因。 */
     private class RoomLookup(val room: RoomInfo? = null, val reply: String = "")
@@ -349,7 +692,7 @@ abstract class CampusAgentTools(
         val found = lookUpRoom(name, campus)
         val room = found.room ?: return mySeatLine() + found.reply
         val now = nowOnCampus()
-        pendingWidgets.emitWidget(RoomWidget("${room.name} ${now.date}", listOf(room), currentPeriodIndex(now), display = WidgetDisplay(view = "slots")))
+        pendingWidgets.emitWidget(RoomWidget("${room.name} ${now.date}", listOf(room), currentPeriodIndex(), display = WidgetDisplay(view = "slots")))
         val free = room.status.mapIndexedNotNull { i, s -> if (s == 0) i + 1 else null }
         val stay = RoomStay.of(room.status, now)
         val asked = until?.let { "｜${if (stay.lastsUntil(it)) "能" else "不能"}一直坐到 ${minuteOfDayText(it)}" }.orEmpty()

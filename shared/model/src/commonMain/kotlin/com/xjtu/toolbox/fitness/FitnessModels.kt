@@ -5,12 +5,14 @@ import com.xjtu.toolbox.util.formatFixed
 
 /** 体测模型 + 学年排序/解析工具。 */
 
+@kotlinx.serialization.Serializable
 data class FitnessYear(
     val yearNum: String,
     val name: String,
     val checked: Boolean,
 )
 
+@kotlinx.serialization.Serializable
 data class FitnessScore(
     val studentNumber: String,
     val studentName: String,
@@ -23,6 +25,7 @@ data class FitnessScore(
     val items: List<FitnessItem>,
 )
 
+@kotlinx.serialization.Serializable
 data class FitnessItem(
     val name: String,
     val value: String,

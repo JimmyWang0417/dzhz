@@ -63,6 +63,7 @@ data class AttendanceWaterRecord(
 /**
  * 打卡流水（考勤记录之外的原始刷卡数据）
  */
+@kotlinx.serialization.Serializable
 data class AttendanceStream(
     val id: String,
     val location: String,
@@ -73,6 +74,7 @@ data class AttendanceStream(
 /**
  * 学期信息
  */
+@kotlinx.serialization.Serializable
 data class TermInfo(
     val bh: String,
     /** 人类可读展示名，如"2026-2027 第一学期"，仅供 UI 展示，不参与匹配。 */
@@ -90,6 +92,7 @@ data class TermInfo(
 /**
  * 按课程的考勤统计
  */
+@kotlinx.serialization.Serializable
 data class CourseAttendanceStat(
     val subjectName: String,
     val subjectCode: String,
