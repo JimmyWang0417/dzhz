@@ -1180,4 +1180,37 @@ class ReviewedAcademicToolsTest {
         assertEquals("标题", card.title)
         assertEquals("功能建议", card.category)
     }
+
+    @Test fun hasRoomLocationControlsEmptyRoomLocationHint() = runBlocking {
+        fun roomDefinition(hasLocation: Boolean): String {
+            val bound = AcademicQueries(
+                queries.schedule,
+                queries.grades,
+                rooms = { ScheduleAgentResult("rooms") },
+                hasRoomLocation = hasLocation,
+            )
+            val tools = ReviewedAcademicTools(bound, { true }) { false }
+            return Json.parseToJsonElement(tools.toolDefinitions).jsonArray.single {
+                AgentToolDeck.nameOf(it.jsonObject) == "get_empty_rooms"
+            }.toString()
+        }
+        val withoutLocation = roomDefinition(hasLocation = false)
+        assertFalse("我的位置" in withoutLocation)
+        assertContains(withoutLocation, "需提供地点名称")
+
+        val withLocation = roomDefinition(hasLocation = true)
+        assertContains(withLocation, "我的位置")
+        assertFalse("需提供地点名称" in withLocation)
+
+        val defaultBound = AcademicQueries(queries.schedule, queries.grades, rooms = { ScheduleAgentResult("rooms") })
+        assertFalse(defaultBound.hasRoomLocation)
+        val reviews = mutableListOf<String>()
+        val tools = ReviewedAcademicTools(
+            AcademicQueries(queries.schedule, queries.grades, rooms = { ScheduleAgentResult("room-loc") }, hasRoomLocation = true),
+            { true },
+        ) { reviews += it; false }
+        val wire = Wire("get_empty_rooms")
+        assertFailsWith<CancellationException> { AgentRunner(tools, wire).run(transcript(), AgentConfig()) }
+        assertContains(reviews.single(), "room-loc")
+    }
 }

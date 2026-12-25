@@ -25,6 +25,7 @@ class RoomAgentQueries(
             source: EmptyRoomSource, args: JsonObject,
             preferredCampus: String? = null, profileCampus: String? = null,
             now: LocalDateTime = nowOnCampus(),
+            here: suspend () -> Pair<Double, Double>? = { null },
         ): ScheduleAgentResult {
             val request = agentRoomRequest(args)
             return RoomAgentQueries(
@@ -34,6 +35,7 @@ class RoomAgentQueries(
                 liveSnapshot = { campus ->
                     if (RoomSource.LIVE in source.availableSources) source.liveSnapshot(campus, false) else null
                 },
+                here = here,
                 preferredCampus = { preferredCampus }, profileCampus = { profileCampus },
             ).runQuery(
                 args.argStr("campus"), args.argStr("building"), args.argInt("section"), args.argStr("date"),

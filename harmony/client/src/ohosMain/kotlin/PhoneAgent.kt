@@ -17,6 +17,13 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.AppJson
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -28,7 +35,10 @@ internal fun agentMemoryStore(accountId: String) = keyValueStore(
 
 /** One host per account lifetime, owned by the same navigation entry as its view model. */
 internal class PhoneAgent(private val epoch: Long, override val accountId: String) : AgentHost {
+    override val io: CoroutineDispatcher = Dispatchers.IO
     override val supportsOfflineSpeech = true
+    override var greetingName: String by mutableStateOf("")
+    override val images: AgentImageLoader = PhoneAgentImages
     private val speechSettings = speechPreferences(accountId)
     private val files = PhoneAgentFiles(accountId, ::isCurrentAccount)
     private val conversations = AgentFileSessions(files, newId = { Uuid.random().toString() },
@@ -134,9 +144,9 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
         else -> "模型配置和密钥按账号保存在系统安全库，偏好按账号保存在本机。"
     }
     override val configHint get() = "请配置模型和 API Key，自定义地址需使用 HTTPS。$storageHint"
-    override val gapNote get() = "对话和照片保存在本机。发送可见对话和所选图片。${storageHint}" +
+    override val gapNote get() = "对话和照片保存在本机。发送可见对话和所选图片；自动标题仅发送首条问题摘要，回复内联图片仅加载公网 HTTPS。${storageHint}" +
         "语音默认在本机离线识别。仅当你选择 DeepSeek 时，松手后才会上传该段录音。识别文字留在草稿里。" +
-        "暂不支持系统闹钟、插件工具、后台生成保活、联网搜索、公众号搜索、定时任务、文档正文读取、定位、图书馆切校区、分享图片、页面截图和角色提示词。" +
+        "暂不支持系统闹钟、插件工具、后台生成保活、联网搜索、公众号搜索、定时任务、文档正文读取、图书馆切校区、分享图片、页面截图和角色提示词。" +
         (academicQueries?.disclosure ?: "未连接校园查询。")
     override fun captureSession(): () -> Boolean = ::isCurrentAccount
     override fun sessions(): AgentSessionPersistence = if (isCurrentAccount()) conversations else AgentSessionPersistence.None
@@ -183,6 +193,11 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
     }
     override suspend fun fetchModels(config: AgentConfig) = visibleChatTransport.models(config)
 
+    override suspend fun generateTitle(config: AgentConfig, userMsg: String, assistantMsg: String): String? {
+        if (!isCurrentAccount()) return null
+        return KtorAgentTitleGen.generate(config, userMsg, assistantMsg, current = ::isCurrentAccount)
+    }
+
     override val supportsMcp get() = accountId.isNotBlank() && accountId != DEMO_ACCOUNT_ID && !vaultReadFailed
     private fun mcpConfigIsCurrent(expected: AgentConfig? = null): Boolean {
         if (!supportsMcp || !isCurrentAccount()) return false
@@ -213,6 +228,65 @@ private val chatClient by lazy {
             socketTimeoutMillis = 60_000
             requestTimeoutMillis = 180_000
         }
+    }
+}
+
+private object PhoneAgentImages : AgentImageLoader {
+    private const val MAX_BYTES = 8L * 1024 * 1024
+    private const val TARGET_PX = 1080
+    private const val MAX_CACHE_ENTRIES = 24
+    private const val MAX_FAILED_ENTRIES = 128
+
+    private val cache = MutableStateFlow<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap())
+    private val failed = MutableStateFlow<Set<String>>(emptySet())
+    private val client by lazy {
+        HttpClient(toolboxEngine()) {
+            expectSuccess = false
+            followRedirects = false
+            install(HttpTimeout) {
+                connectTimeoutMillis = 8_000
+                socketTimeoutMillis = 15_000
+                requestTimeoutMillis = 20_000
+            }
+        }
+    }
+
+    override fun cached(url: String): androidx.compose.ui.graphics.ImageBitmap? = cache.value[url]
+
+    override fun hasFailed(url: String): Boolean = url in failed.value
+
+    override suspend fun load(url: String): androidx.compose.ui.graphics.ImageBitmap? {
+        if (safeHttpsImageUrl(url) == null || url in failed.value) return null
+        cache.value[url]?.let { return it }
+        val bytes = withContext(Dispatchers.IO) {
+            fetchSafeHttpsImageBytes(url, client, MAX_BYTES)
+        }
+        val bitmap = if (bytes == null) null else try {
+            withContext(Dispatchers.Default) {
+                val size = com.xjtu.toolbox.platform.decodeImageSize(bytes) ?: return@withContext null
+                com.xjtu.toolbox.platform.decodeImage(bytes, size, TARGET_PX)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        if (bitmap != null) {
+            cache.update { prev ->
+                val base = if (prev.size >= MAX_CACHE_ENTRIES) {
+                    prev.entries.drop(prev.size - MAX_CACHE_ENTRIES + 1).associate { it.key to it.value }
+                } else prev
+                base + (url to bitmap)
+            }
+        } else {
+            failed.update { prev ->
+                val base = if (prev.size >= MAX_FAILED_ENTRIES) {
+                    prev.drop(prev.size - MAX_FAILED_ENTRIES + 1).toSet()
+                } else prev
+                base + url
+            }
+        }
+        return bitmap
     }
 }
 

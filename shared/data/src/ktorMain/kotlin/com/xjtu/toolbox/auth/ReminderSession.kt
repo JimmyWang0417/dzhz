@@ -5,6 +5,7 @@ import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.platform.SecureStoreUnavailable
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
 import com.xjtu.toolbox.webvpn.WebVpnCodec
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -36,7 +37,7 @@ internal class ReminderAccess(private val active: () -> Boolean) {
 
 /** No foreground restore, session publication, MFA host or credential writes in scheduler processes. */
 internal class ReminderSessions(
-    private val vpn: WebVpnCodec?,
+    private val vpn: WebVpnCodec? = CampusWebVpnCodec(::webVpnAesCfb128),
     private val store: AccountStore = AccountStore(),
     private val networkMode: () -> String = { SettingsStore().networkMode },
     private val allSites: () -> Boolean = { SettingsStore().allSitesViaWebVpn },
@@ -93,3 +94,9 @@ internal class ReminderSessions(
         }
     }
 }
+
+internal suspend fun <T> withReminderSession(
+    owner: String,
+    enabled: () -> Boolean,
+    block: suspend (CampusSession) -> T,
+): T? = ReminderSessions().read(owner, enabled, block)

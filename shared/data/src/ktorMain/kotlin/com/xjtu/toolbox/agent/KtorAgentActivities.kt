@@ -1,9 +1,6 @@
-package com.xjtu.toolbox.harmony
+package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.account.KtorAccounts
-import com.xjtu.toolbox.agent.SsActivityAgentQuery
-import com.xjtu.toolbox.agent.ToolReply
-import com.xjtu.toolbox.agent.argStr
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.error.AccountSwitchedFailure
@@ -11,6 +8,7 @@ import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.ss.SsActivityApi
 import com.xjtu.toolbox.ss.SsActivitySite
 import com.xjtu.toolbox.util.nowOnCampus
+import com.xjtu.toolbox.util.safeStringOrNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -26,7 +24,10 @@ internal suspend fun readAgentActivities(
     if (!accounts.ownsSession(epoch, accountId)) throw StaleSessionOperation()
     val api = SsActivityApi(SsActivitySite(accounts, epoch, interactive = false))
     val text = SsActivityAgentQuery(api).query(
-        args.argStr("action").orEmpty(), args.argStr("keyword"), args.argStr("id"), args.argStr("order"),
+        args["action"].safeStringOrNull().orEmpty(),
+        args["keyword"].safeStringOrNull(),
+        args["id"].safeStringOrNull(),
+        args["order"].safeStringOrNull(),
     )
     if (!accounts.ownsSession(epoch, accountId)) throw StaleSessionOperation()
     text
@@ -47,7 +48,8 @@ internal suspend fun writeAgentActivity(
     }
     ensureOwner()
     val hd = id.trim().takeIf { it.isNotEmpty() } ?: return@withContext ToolReply.missing("id")
-    val api = SsActivityApi(SsActivitySite(accounts, epoch, interactive = false))
+    if (action !in setOf("apply", "cancel")) return@withContext ToolReply.badValue("action", "apply, cancel")
+    val api = SsActivityApi(SsActivitySite(accounts, epoch, interactive = true))
     val text = try {
         val detail = api.detail(hd)
         currentCoroutineContext().ensureActive()

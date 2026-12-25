@@ -6,7 +6,7 @@ plugins {
 // Compile the production parsers and original model against JVM actuals, without the SDK or AGP.
 val campusSources = tasks.register<Sync>("campusSources") {
     from("../../feature/webvpn/src/commonMain/kotlin") { include("**/browser/BrowserDownload.kt", "**/browser/BrowserPreferences.kt", "**/browser/ShareableUrl.kt", "**/browser/BrowserBack.kt", "**/browser/BrowserDestination.kt") }
-    from("../client/src/commonMain/kotlin") { include("RowDocuments.kt", "ReplayTaskStore.kt", "LauncherRegistry.kt", "StackForm.kt", "SnapshotTransaction.kt", "PluginArchive.kt", "AssetChunks.kt", "AssetPartition.kt", "Campus.kt", "PhoneSession.kt") }
+    from("../client/src/commonMain/kotlin") { include("ReplayTaskStore.kt", "LauncherRegistry.kt", "StackForm.kt", "PluginArchive.kt", "AssetChunks.kt", "AssetPartition.kt", "Campus.kt", "PhoneSession.kt") }
     from("../../feature/lms/src/commonMain/kotlin") {
         include(
             "**/media/DownloadModels.kt", "**/media/DownloadedFilesHost.kt", "**/media/ExportedFileHistory.kt",
@@ -14,12 +14,10 @@ val campusSources = tasks.register<Sync>("campusSources") {
             "**/media/JsonDownloadTaskStore.kt",
         )
     }
-    from("../../feature/settings/src/commonMain/kotlin") { include("**/archive/ArchivePaths.kt", "**/archive/StoredArchiveZip.kt") }
+    from("../../feature/settings/src/commonMain/kotlin") { include("**/archive/StoredArchiveZip.kt") }
     from("../../data/src/commonMain/kotlin") { include("**/archive/ArchiveIo.kt") }
     from("../../feature/schedule/src/commonMain/kotlin") { include("**/ScheduleExport.kt", "**/ScheduleDiff.kt") }
-    from("../../shared/data/src/commonMain/kotlin") {
-        include(file("../cas-sources.txt").readLines())
-    }
+    from("../../shared/data/src/commonMain/kotlin")
     from("../../shared/navigation/src/commonMain/kotlin") { include("**/home/AppServices.kt", "**/home/EnrollmentCertificate.kt", "**/nav/AppRoute.kt", "**/nav/NoticeCardRoute.kt", "**/nav/TodoCardRoute.kt", "**/widget/StackWidgetCard.kt", "**/widget/smart/*.kt") }
     from("../../shared/network/src/commonMain/kotlin") {
         include("**/plugin/*.kt", "**/qrlogin/CasQrLogin.kt", "**/library/SeatQrLink.kt", "**/media/KtorDownloadChunks.kt", "**/officialservices/OfficialServicesQuery.kt")

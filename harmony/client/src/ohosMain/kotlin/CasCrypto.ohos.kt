@@ -164,9 +164,6 @@ internal actual fun webVpnAesCfb128(key: ByteArray, input: ByteArray, decrypt: B
     return aes128("AES128|CFB|NoPadding", key, key, input, decrypt).also { check(it.size == input.size) }
 }
 
-internal fun aesCfb128(key: ByteArray, input: ByteArray, decrypt: Boolean): ByteArray =
-    webVpnAesCfb128(key, input, decrypt)
-
 internal actual fun casAesCbc128(key: ByteArray, iv: ByteArray, input: ByteArray, decrypt: Boolean): ByteArray =
     aes128("AES128|CBC|PKCS7", key, iv, input, decrypt)
 

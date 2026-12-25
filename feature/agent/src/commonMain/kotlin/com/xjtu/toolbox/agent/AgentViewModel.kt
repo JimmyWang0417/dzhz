@@ -22,8 +22,10 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.auth.checkSessionGuard
 import com.xjtu.toolbox.auth.withSessionGuard
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.json.jsonPrimitive
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.singletonState
 import kotlin.time.Clock
@@ -211,6 +213,10 @@ class AgentViewModel internal constructor(
     private var toolsMcpConfig: Triple<Boolean, String, String>? = null
     /** 工具注册表里的 DataCache 构造时绑定账号，换账号必须重建，否则工具读写的是旧账号缓存。 */
     private var toolsAccountId: String? = null
+    private var visibleMcpTools: AgentTools? = null
+    private var visibleMcpConfig: Triple<Boolean, String, String>? = null
+    private var visibleMcpAccountId: String? = null
+    private var visibleTurnOwns: (() -> Boolean)? = null
 
     /**
      * 上一次为补全用户画像联网时的登录态。登录态没变就不再重试，
@@ -308,6 +314,7 @@ class AgentViewModel internal constructor(
         binding = owner
         currentSessionId = null
         messages.clear(); llmHistory = mutableListOf(); userContextProbe = null
+        tools = null; visibleMcpTools = null; visibleMcpConfig = null; visibleMcpAccountId = null
         // 清空会话只看索引里的标记，不逐份读正文（历史多、对话长时首屏要读几百 KB）
         val listed = if (owner.current()) owner.store.list().takeIf { owner.current() }.orEmpty() else emptyList()
         val empties = listed.filter { it.empty && it.id != AgentPushFocus.SESSION_ID && !it.locked }.map { it.id }
@@ -328,7 +335,7 @@ class AgentViewModel internal constructor(
         if (store == null) return
         currentJob?.cancel(); applyLoading(false)   // 取消进行中的生成，避免写入新会话造成错乱
         currentSessionId = null
-        messages.clear(); llmHistory = mutableListOf(); tools = null; errorMessage = null
+        messages.clear(); llmHistory = mutableListOf(); tools = null; visibleMcpTools = null; visibleMcpConfig = null; visibleMcpAccountId = null; errorMessage = null
         lastTotalTokens = null; contextExhausted = false; contextExhaustedJustTriggered = false
         refreshSessions()
     }
@@ -371,7 +378,7 @@ class AgentViewModel internal constructor(
         contextExhausted = convo.contextExhausted
         contextExhaustedJustTriggered = false
         // 落盘的 system prompt 原样沿用，缺了才在下一轮生成（见 sendMessage）
-        tools = null; errorMessage = null
+        tools = null; visibleMcpTools = null; visibleMcpConfig = null; visibleMcpAccountId = null; errorMessage = null
     }
 
     private fun release(draft: AgentInputDraft) {
@@ -655,6 +662,27 @@ class AgentViewModel internal constructor(
         ).also { tools = it }
     }
 
+    private fun visibleMcpToolsFor(config: AgentConfig): AgentTools? {
+        if (!config.mcpEnabled || !host.supportsMcp) {
+            visibleMcpTools = null
+            visibleMcpConfig = null
+            visibleMcpAccountId = null
+            return null
+        }
+        val accountNow = AccountContext.activeAccountId
+        val mcpConfig = Triple(config.mcpEnabled, config.mcpEndpoint, config.mcpToken)
+        if (visibleMcpConfig != mcpConfig || visibleMcpAccountId != accountNow) {
+            visibleMcpTools = null
+            visibleMcpConfig = mcpConfig
+            visibleMcpAccountId = accountNow
+        }
+        return visibleMcpTools ?: host.mcpTools(config) { endpoint, tool, arguments ->
+            val guard = visibleTurnOwns ?: return@mcpTools false
+            if (!guard()) return@mcpTools false
+            confirmExternalTool(endpoint, tool, arguments) && guard()
+        }.takeUnless { it === AgentTools.None }?.also { visibleMcpTools = it }
+    }
+
     private inner class ChatTurn(
         private val input: PendingInput,
         private val current: () -> Boolean,
@@ -732,21 +760,73 @@ class AgentViewModel internal constructor(
                     val sources = host.academicQueries
                     fun ownsTurn() = current() && isLatestTurn() && currentSessionId == turnSid &&
                         (sources == null || host.academicQueries === sources)
-                    val reviewed = if (sources == null) AgentTools.None else ReviewedAcademicTools(sources, ::ownsTurn, pageOpener) { body ->
+                    val turnOwner: () -> Boolean = ::ownsTurn
+                    suspend fun reviewAndApprove(body: String): Boolean {
+                        if (!ownsTurn()) return false
                         val destination = config.effectiveBaseUrl.substringAfter("://").substringBefore('/').substringAfterLast('@')
                         val allowed = ask(ExternalToolRequest(
-                            endpoint = destination, tool = "academic", arguments = body,
+                            endpoint = destination, tool = if (sources == null) "mcp" else "academic", arguments = body,
                             title = "发送本次查询结果？",
                             summary = "以下内容将随本轮对话发送给 ${config.effectiveModel}（$destination）。拒绝将停止本轮请求。",
                             body = body,
                         ))
-                        if (allowed) reviewedReply = true
-                        allowed
+                        if (allowed && ownsTurn()) {
+                            reviewedReply = true
+                            return true
+                        }
+                        return false
                     }
-                    runner = AgentRunner(reviewed, visible, host::imageDataUri)
+                    val reviewed: AgentTools = if (sources == null) AgentTools.None
+                        else ReviewedAcademicTools(sources, turnOwner, pageOpener, ::reviewAndApprove)
+                    val mcp = visibleMcpToolsFor(config)
+                    val activeTools: AgentTools = if (mcp == null) {
+                        reviewed
+                    } else {
+                        val combined = CompositeAgentTools(reviewed, listOf(mcp))
+                        object : AgentTools by combined, ToolResultReview {
+                            override suspend fun execute(name: String, argsJson: String): String {
+                                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                if (!ownsTurn()) throw StaleSessionOperation()
+                                val result = try {
+                                    combined.execute(name, argsJson)
+                                } catch (failure: Exception) {
+                                    failure.checkAgentSessionFailure()
+                                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                    if (!ownsTurn()) throw StaleSessionOperation()
+                                    throw failure
+                                }
+                                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                if (!ownsTurn()) throw StaleSessionOperation()
+                                return result
+                            }
+
+                            override suspend fun beforeSend(history: List<JsonElement>) {
+                                if (reviewed is ToolResultReview) {
+                                    reviewed.beforeSend(history)
+                                    return
+                                }
+                                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                if (!ownsTurn()) throw StaleSessionOperation()
+                                val results = history.mapNotNull { element ->
+                                    val message = element.jsonObject
+                                    if (message["role"]?.jsonPrimitive?.content != "tool") return@mapNotNull null
+                                    message.getValue("content").jsonPrimitive.content
+                                }
+                                if (results.isEmpty()) return
+                                if (!reviewAndApprove(results.joinToString("\n\n"))) {
+                                    throw kotlinx.coroutines.CancellationException("已取消发送查询结果")
+                                }
+                                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                if (!ownsTurn()) throw StaleSessionOperation()
+                            }
+                        }
+                    }
+                    visibleTurnOwns = turnOwner
+                    runner = AgentRunner(activeTools, visible, host::imageDataUri)
                     try {
-                        reply = withSessionGuard(::ownsTurn) { runAgent(runner, null, transcript) }
+                        reply = withSessionGuard(turnOwner) { runAgent(runner, null, transcript) }
                     } finally {
+                        if (visibleTurnOwns === turnOwner) visibleTurnOwns = null
                         transcript.clear()
                     }
                 } else {

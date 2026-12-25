@@ -11,9 +11,6 @@ import com.xjtu.toolbox.platform.reconciliationStore
 import com.xjtu.toolbox.sports.SportsWriteJournal
 import com.xjtu.toolbox.sports.SportsWriteStore
 import com.xjtu.toolbox.util.toHex
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 
 /** Only the current browser instance may supply observations to the shared detector. */
 internal class RunWindow(
@@ -69,35 +66,15 @@ internal class RunWindow(
     fun leave() { if (current()) close(visited) }
 }
 
-internal class HarmonySports(private val accounts: KtorAccounts, private val epoch: Long) {
-    suspend fun runEntry(accountId: String): Result<String> = try {
-        if (!accounts.ownsSession(epoch, accountId)) throw CancellationException("账号已切换")
-        val entry = accounts.withAccount(epoch) { it.sportsRunEntry() }
-        currentCoroutineContext().ensureActive()
-        if (!accounts.ownsSession(epoch, accountId)) throw CancellationException("账号已切换")
-        Result.success(entry)
-    } catch (cancel: CancellationException) {
-        throw cancel
-    } catch (_: Exception) {
-        currentCoroutineContext().ensureActive()
-        Result.failure(IllegalStateException("校园体育登录未完成，请返回后重试。"))
-    }
-
-    val sports: CampusSportsSource = CampusSportsService(object : CampusSportsTransport {
-        override suspend fun moduleUrl(module: SportsFitnessModule) =
-            accounts.withAccount(epoch) { it.sportsModule(module) }
-
-        override suspend fun request(path: String, fields: Map<String, Any>, legacy: Boolean, write: Boolean) =
-            accounts.withAccount(epoch) { it.sportsCall(path, fields, legacy, write) }
-    })
-
-    val fitness = phoneFitnessSource(accounts, epoch)
+internal class HarmonySports(accounts: KtorAccounts, epoch: Long) {
+    private val delegate = com.xjtu.toolbox.account.KtorSports(accounts, epoch)
+    suspend fun runEntry(accountId: String): Result<String> = delegate.runEntry(accountId)
+    val sports: CampusSportsSource get() = delegate.sports
+    val fitness: FitnessSource get() = delegate.fitness
 }
 
 internal fun phoneFitnessSource(accounts: KtorAccounts, epoch: Long, interactive: Boolean = true): FitnessSource =
-    FitnessScoreSource { path, fields, legacy ->
-        accounts.withAccount(epoch) { it.fitnessScoreBody(path, fields, legacy, interactive) }
-    }
+    com.xjtu.toolbox.account.ktorFitnessSource(accounts, epoch, interactive)
 
 private fun journalName(accountId: String): String {
     require(accountId.isNotBlank())

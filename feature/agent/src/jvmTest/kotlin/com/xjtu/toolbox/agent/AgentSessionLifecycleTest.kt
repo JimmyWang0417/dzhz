@@ -2,6 +2,10 @@ package com.xjtu.toolbox.agent
 
 import kotlin.test.*
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
@@ -452,6 +456,206 @@ class AgentSessionLifecycleTest {
         assertEquals(3, requests.size)
         assertFalse("echo-97" in requests.last().toString())
         assertFalse("synthetic-score-97" in requests.last().toString())
+    }
+
+    @Test fun visibleChatWiresMcpToolsWithConfirmationReviewAndLocalOnly() {
+        val requests = mutableListOf<JsonObject>()
+        var mcpCalls = 0
+        var mcpFactoryCalls = 0
+        val host = object : AgentHost by AgentHost.None {
+            override val supportsMcp = true
+            override val academicQueries = AcademicQueries(
+                schedule = { _, _ -> error("unexpected") },
+                grades = { AgentGradesResult("grade-ok") },
+            )
+            override fun mcpTools(
+                config: AgentConfig,
+                confirm: suspend (String, String, String) -> Boolean,
+            ): AgentTools {
+                mcpFactoryCalls++
+                return object : AgentTools by AgentTools.None {
+                    override val toolDefinitions = kotlinx.serialization.json.JsonArray(
+                        listOf(agentTool("mcp_call_tool", "remote mcp")),
+                    ).toString()
+                    override fun isExternalSource(toolName: String) = true
+                    override suspend fun execute(name: String, argsJson: String): String {
+                        val allowed = confirm("https://mcp.invalid", "lookup", argsJson)
+                        if (!allowed) return "denied"
+                        mcpCalls++
+                        return "mcp-secret-42"
+                    }
+                }
+            }
+            override val visibleChatTransport = object : AgentTransport {
+                override suspend fun stream(
+                    config: AgentConfig, reqBody: JsonObject, onDelta: suspend (String) -> Unit,
+                    onReasoningDelta: suspend (String) -> Unit,
+                ): AgentStreamResult {
+                    requests.add(reqBody)
+                    return when (requests.size) {
+                        1 -> AgentStreamResult("", "", listOf(AgentToolCall("s1", AgentToolDeck.SEARCH, """{"query":"mcp"}""")), "tool_calls", null)
+                        2 -> AgentStreamResult("", "", listOf(AgentToolCall("m1", "mcp_call_tool", "{}")), "tool_calls", null)
+                        else -> {
+                            onDelta("mcp-done")
+                            AgentStreamResult("mcp-done", "", emptyList(), "stop", null)
+                        }
+                    }
+                }
+            }
+        }
+        val store = Sessions()
+        val vm = AgentViewModel(host, writes)
+        vm.bind(store)
+        val config = AgentConfig(apiKey = "fixture", mcpEnabled = true, mcpEndpoint = "https://mcp.invalid")
+        vm.sendMessage("调用远程工具", config)
+        awaitUntil { dispatcher.scheduler.advanceUntilIdle(); vm.externalToolRequest != null || !vm.isLoading }
+        val searchReview = assertNotNull(vm.externalToolRequest)
+        assertEquals("academic", searchReview.tool)
+        assertContains(searchReview.body.orEmpty(), "mcp_call_tool")
+        assertEquals(0, mcpCalls)
+        assertEquals(1, requests.size)
+        val initialTools = requests[0].getValue("tools").jsonArray.map { it.jsonObject }
+        val searchDef = assertNotNull(initialTools.find { it["name"]?.jsonPrimitive?.content == AgentToolDeck.SEARCH })
+        assertNull(searchDef["defer_loading"])
+        val mcpDef = assertNotNull(initialTools.find { it["name"]?.jsonPrimitive?.content == "mcp_call_tool" })
+        assertEquals(true, mcpDef["defer_loading"]?.jsonPrimitive?.booleanOrNull)
+        assertFalse(AgentAnthropicFormat.usesToolAddition(requests[0]))
+        vm.answerExternalTool(searchReview, true)
+
+        awaitUntil { dispatcher.scheduler.advanceUntilIdle(); vm.externalToolRequest != null || !vm.isLoading }
+        val mcpConfirm = assertNotNull(vm.externalToolRequest)
+        assertEquals("https://mcp.invalid", mcpConfirm.endpoint)
+        assertEquals("lookup", mcpConfirm.tool)
+        assertEquals(0, mcpCalls)
+        assertEquals(2, requests.size)
+        assertTrue(AgentAnthropicFormat.usesToolAddition(requests[1]))
+        assertContains(requests[1]["messages"].toString(), "mcp_call_tool")
+        vm.answerExternalTool(mcpConfirm, true)
+
+        awaitUntil { dispatcher.scheduler.advanceUntilIdle(); vm.externalToolRequest != null || !vm.isLoading }
+        val review = assertNotNull(vm.externalToolRequest)
+        assertEquals("academic", review.tool)
+        assertContains(review.body.orEmpty(), "mcp-secret-42")
+        assertEquals(1, mcpCalls)
+        assertEquals(2, requests.size)
+        vm.answerExternalTool(review, true)
+
+        awaitUntil { dispatcher.scheduler.advanceUntilIdle(); !vm.isLoading }
+        assertEquals(1, mcpFactoryCalls)
+        assertEquals(3, requests.size)
+        assertContains(requests.last().toString(), "mcp-secret-42")
+        val id = assertNotNull(vm.currentSessionId)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertTrue(assertNotNull(store.load(id)).messages.last().localOnly)
+    }
+
+    @Test fun visibleChatMcpRespectsOwnsTurnAndWorksWithoutAcademicQueries() {
+        val disabledRequests = mutableListOf<JsonObject>()
+        var disabledFactoryCalls = 0
+        val disabledHost = object : AgentHost by AgentHost.None {
+            override val supportsMcp = false
+            override fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools {
+                disabledFactoryCalls++
+                error("must not be called")
+            }
+            override val visibleChatTransport = object : AgentTransport {
+                override suspend fun stream(
+                    config: AgentConfig, reqBody: JsonObject, onDelta: suspend (String) -> Unit,
+                    onReasoningDelta: suspend (String) -> Unit,
+                ): AgentStreamResult {
+                    disabledRequests += reqBody
+                    return AgentStreamResult("ok", "", emptyList(), "stop", null)
+                }
+            }
+        }
+        val disabledVm = AgentViewModel(disabledHost, writes)
+        disabledVm.bind(Sessions())
+        disabledVm.sendMessage("hi", AgentConfig(apiKey = "fixture", mcpEnabled = true, mcpEndpoint = "https://mcp.invalid"))
+        awaitUntil { dispatcher.scheduler.advanceUntilIdle(); !disabledVm.isLoading }
+        assertEquals(0, disabledFactoryCalls)
+        assertFalse("mcp_call_tool" in disabledRequests.single().toString())
+
+        var activeSources: AcademicQueries? = AcademicQueries({ _, _ -> error("unexpected") }, { error("unexpected") })
+        var mcpCalls = 0
+        val staleHost = object : AgentHost by AgentHost.None {
+            override val supportsMcp = true
+            override val academicQueries get() = activeSources
+            override fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools =
+                object : AgentTools by AgentTools.None {
+                    override val toolDefinitions = kotlinx.serialization.json.JsonArray(
+                        listOf(agentTool("mcp_call_tool", "remote mcp")),
+                    ).toString()
+                    override suspend fun execute(name: String, argsJson: String): String {
+                        if (!confirm("https://mcp.invalid", "run", argsJson)) return "denied"
+                        mcpCalls++
+                        return "should-not-run"
+                    }
+                }
+            override val visibleChatTransport = object : AgentTransport {
+                override suspend fun stream(
+                    config: AgentConfig, reqBody: JsonObject, onDelta: suspend (String) -> Unit,
+                    onReasoningDelta: suspend (String) -> Unit,
+                ): AgentStreamResult =
+                    AgentStreamResult("", "", listOf(AgentToolCall("m1", "mcp_call_tool", "{}")), "tool_calls", null)
+            }
+        }
+        val staleVm = AgentViewModel(staleHost, writes)
+        staleVm.bind(Sessions())
+        staleVm.sendMessage("stale", AgentConfig(apiKey = "fixture", apiFormat = AgentConfig.API_CHAT, mcpEnabled = true, mcpEndpoint = "https://mcp.invalid"))
+        awaitUntil { dispatcher.scheduler.advanceUntilIdle(); staleVm.externalToolRequest != null || !staleVm.isLoading }
+        val staleConfirm = assertNotNull(staleVm.externalToolRequest)
+        assertEquals("https://mcp.invalid", staleConfirm.endpoint)
+        activeSources = AcademicQueries({ _, _ -> error("unexpected") }, { error("unexpected") })
+        staleVm.answerExternalTool(staleConfirm, true)
+        awaitUntil { dispatcher.scheduler.advanceUntilIdle(); !staleVm.isLoading }
+        assertEquals(0, mcpCalls)
+
+        val mcpOnlyRequests = mutableListOf<JsonObject>()
+        var mcpOnlyCalls = 0
+        val mcpOnlyHost = object : AgentHost by AgentHost.None {
+            override val supportsMcp = true
+            override fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools =
+                object : AgentTools by AgentTools.None {
+                    override val toolDefinitions = kotlinx.serialization.json.JsonArray(
+                        listOf(agentTool("mcp_call_tool", "remote mcp")),
+                    ).toString()
+                    override suspend fun execute(name: String, argsJson: String): String {
+                        if (!confirm("https://mcp.invalid", "solo", argsJson)) return "denied"
+                        mcpOnlyCalls++
+                        return "solo-mcp-result"
+                    }
+                }
+            override val visibleChatTransport = object : AgentTransport {
+                override suspend fun stream(
+                    config: AgentConfig, reqBody: JsonObject, onDelta: suspend (String) -> Unit,
+                    onReasoningDelta: suspend (String) -> Unit,
+                ): AgentStreamResult {
+                    mcpOnlyRequests += reqBody
+                    if (mcpOnlyRequests.size == 1) {
+                        return AgentStreamResult("", "", listOf(AgentToolCall("m1", "mcp_call_tool", "{}")), "tool_calls", null)
+                    }
+                    onDelta("done")
+                    return AgentStreamResult("done", "", emptyList(), "stop", null)
+                }
+            }
+        }
+        val soloStore = Sessions()
+        val soloVm = AgentViewModel(mcpOnlyHost, writes)
+        soloVm.bind(soloStore)
+        soloVm.sendMessage("solo", AgentConfig(apiKey = "fixture", apiFormat = AgentConfig.API_CHAT, mcpEnabled = true, mcpEndpoint = "https://mcp.invalid"))
+        awaitUntil { dispatcher.scheduler.advanceUntilIdle(); soloVm.externalToolRequest != null || !soloVm.isLoading }
+        val soloConfirm = assertNotNull(soloVm.externalToolRequest)
+        assertEquals("https://mcp.invalid", soloConfirm.endpoint)
+        soloVm.answerExternalTool(soloConfirm, true)
+        awaitUntil { dispatcher.scheduler.advanceUntilIdle(); soloVm.externalToolRequest != null || !soloVm.isLoading }
+        val soloReview = assertNotNull(soloVm.externalToolRequest)
+        assertEquals("mcp", soloReview.tool)
+        assertContains(soloReview.body.orEmpty(), "solo-mcp-result")
+        soloVm.answerExternalTool(soloReview, false)
+        awaitUntil { dispatcher.scheduler.advanceUntilIdle(); !soloVm.isLoading }
+        assertEquals(1, mcpOnlyCalls)
+        assertEquals(1, mcpOnlyRequests.size)
+        assertFalse("solo-mcp-result" in mcpOnlyRequests.single().toString())
     }
 
     private class Sessions : AgentSessionPersistence {

@@ -68,9 +68,7 @@ val embedQaDictionary = tasks.register("embedQaDictionary") {
 // Compile only dependencies needed by the mobile screens. No generated code is committed.
 val portableSources = tasks.register<Sync>("portableSources") {
     inputs.file(buildFile)
-    from(repo.resolve("shared/data/src/commonMain/kotlin")) {
-        include(rootProject.file("cas-sources.txt").readLines())
-    }
+    from(repo.resolve("shared/data/src/commonMain/kotlin"))
     from(repo.resolve("feature/community/src/commonMain/kotlin")) {
         include("**/feedback/*.kt", "**/community/*.kt", "**/social/MatchScreen.kt")
         exclude("**/community/CommunityCoil.kt")

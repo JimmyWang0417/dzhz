@@ -313,6 +313,7 @@ class AcademicQueries(
     internal val allowTodoWrite: Boolean = false,
     internal val liveRoomStatus: Boolean = false,
     internal val calendarSharing: Boolean = false,
+    internal val hasRoomLocation: Boolean = false,
     cachedStudentInfo: (() -> com.xjtu.toolbox.profile.StudentInfoDoc?)? = null,
     memory: AgentMemory? = null,
     addScheduleEvent: (suspend (JsonObject) -> String)? = null,
@@ -517,7 +518,7 @@ private class AcademicToolSet(
                 if (navigate != null) add(AgentCapability.OPEN_PAGE)
                 addAll(queries.honoredCapabilities)
             },
-            settingKeys = AgentAppSettings.keys, readFiles = false, systemCalendar = queries.calendarSharing, roomLocation = false,
+            settingKeys = AgentAppSettings.keys, readFiles = false, systemCalendar = queries.calendarSharing, roomLocation = queries.hasRoomLocation,
             liveRoomStatus = queries.liveRoomStatus, switchLibraryCampus = false,
             readOnlyActivities = "activity" in queries.available && !queries.canWriteActivity,
         )).jsonArray

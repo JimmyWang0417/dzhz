@@ -65,6 +65,8 @@ suspend fun cachedWelcomeFacts(
     custom: CustomCourseStore,
     holidaySource: HolidaySource,
     current: () -> Boolean,
+    installedOn: LocalDate? = null,
+    profile: ChatterFactsLoader.Profile? = null,
 ): WelcomeFacts = guardedWelcomeFacts(current) {
     val holidays = holidaySource.peekCached(cache)
     val agenda = TermAgenda.load(cache, custom, accountId, holidays, rememberCourseNames = false)
@@ -72,10 +74,7 @@ suspend fun cachedWelcomeFacts(
     val card = BalanceCardStore(accountId).current(now.date)
     localWelcomeFacts(
         now, agenda,
-        chatter = ChatterFacts(
-            todayHoliday = holidays[now.date],
-            nextHoliday = nextWelcomeHoliday { holidays[now.date.plus(it, DateTimeUnit.DAY)] },
-        ),
+        chatter = ChatterFactsLoader.of(agenda, exams, holidays, now.date, installedOn, profile),
         exam = ExamCountdown.next(exams, now),
         balance = card.balance,
         todaySpend = card.todaySpend,
