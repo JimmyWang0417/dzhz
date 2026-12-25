@@ -392,8 +392,8 @@ private fun NoticeListBody(
                 if (!searching && !vm.tagAutoLoad && vm.hasMorePages && !vm.isLoadingMore) {
                     fullLineItem(key = "keep_looking") {
                         com.xjtu.toolbox.ui.components.TextLink(
-                            text = "继续往前找",
-                            onClick = vm::keepLookingForTag,
+                            text = if (vm.loadMoreFailed) "没加载出来，点击重试" else "继续往前找",
+                            onClick = if (vm.loadMoreFailed) vm::retryLoadMore else vm::keepLookingForTag,
                         )
                     }
                 }

@@ -178,6 +178,9 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
             // 后者省掉 `GET https://login.xjtu.edu.cn/cas/jwt/publicKey` 那一枪。
             sessionManager.fpVisitorId = credentials.fpVisitorId
             sessionManager.cachedRsaKey = credentials.rsaPublicKey
+            // 等短信这段时间里，账号管理那头可能已经切到别的账号（见 [adoptAccount]）：之后的收尾都不能再动当前账号
+            val epoch = AccountContext.switchEpoch
+            fun replaced() = AccountContext.switchEpoch != epoch || AccountContext.activeAccountId != user
 
             return try {
                 // 用教务 + 一网通办验证凭据（与桌面、安卓同一判据）：这两个站校外也能直连。
@@ -193,15 +196,20 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
                         }
                 }
 
+                if (replaced()) return LoginOutcome.Failed(REPLACED_MESSAGE, retryable = true)
                 // 成功才记住（学号密码 + 设备指纹 + 公钥）
                 credentials.save(user, password)
                 sessionManager.fpVisitorId?.let { credentials.fpVisitorId = it }
                 sessionManager.cachedRsaKey?.let { credentials.rsaPublicKey = it }
+                // 学校那边改过密码、这里用新密码登上了：账号表里那份也换新，不然切走再切回来又拿旧密码去登。
+                // 只在真登成功时换：冷启动恢复的那份没验证过，可能比表里的旧（桌面版在同一张表上改过密码）
+                runCatching { accountTable.update(user) { if (it.password == password) it else it.copy(password = password) } }
                 loggedIn = true
                 LoginOutcome.Success
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (replaced()) return LoginOutcome.Failed(REPLACED_MESSAGE, retryable = true)
                 // 没登上去就别占着命名空间：否则所有按账号分目录的存储会开始写一个不存在的账号
                 AccountContext.activeAccountId = null
                 sessionManager.reconfigureForAnonymous()
@@ -221,6 +229,11 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
     /** 退出登录：凭据、cookie、站点快照一起删（与 `DesktopAuth.logout` 逐条同源）。 */
     fun logout() {
         val suffix = AccountContext.suffixFor(AccountContext.activeAccountId)
+        // 登录页登进来、由我们自己补进账号表的那条一起移走，密码不留；用户手动加的、桌面版加的不动
+        AccountContext.activeAccountId?.takeIf { it in autoListed() }?.let { id ->
+            runCatching { accountTable.remove(id) }
+            listedStore.putStringSet(KEY_AUTO_LISTED, autoListed() - id)
+        }
         sessionManager.clearCredentials()
         sessionManager.forgetAllSites()
         sessionManager.reconfigureForAnonymous()
@@ -228,6 +241,19 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
         runCatching { SessionBackend.wipe(suffix) }
         credentials.clear()
         loggedIn = false
+    }
+
+    /** 账号表：和桌面版共用同一份。 */
+    private val accountTable get() = com.xjtu.toolbox.account.AccountStore()
+    private val listedStore get() = com.xjtu.toolbox.platform.secureKeyValueStore(AccessToken.STORE_NAME)
+    private fun autoListed(): Set<String> = listedStore.getStringSet(KEY_AUTO_LISTED).orEmpty()
+
+    /** 记下 [id] 是我们自己补进账号表的，退出登录时要移走。 */
+    internal fun noteAutoListed(id: String) = listedStore.putStringSet(KEY_AUTO_LISTED, autoListed() + id)
+
+    /** [id] 从账号表删掉了：之后用户自己再加回来的，退出登录时不该移走。 */
+    internal fun forgetAutoListed(id: String) {
+        if (id in autoListed()) listedStore.putStringSet(KEY_AUTO_LISTED, autoListed() - id)
     }
 
     /** 弹窗出现时取回绑定手机号（顺带设下 `verifyCode` 要用的 `gid`）。 */
@@ -328,6 +354,8 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
         /** 学生评教（`qms`）。`/api/jwxt/evaluations*` 进门时用它。 */
         const val QMS_SITE_KEY = QmsSession.SITE_KEY
 
+        private const val REPLACED_MESSAGE = "登录过程中切换了账号，这次登录已取消"
+
         /** 登录时用来验证账号的站点，必须成功。 */
         private val VERIFY_SITE_KEYS = listOf(JWXT_SITE_KEY, YWTB_SITE_KEY)
 
@@ -356,3 +384,4 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
     }
 }
 
+private const val KEY_AUTO_LISTED = "auto_listed_accounts"

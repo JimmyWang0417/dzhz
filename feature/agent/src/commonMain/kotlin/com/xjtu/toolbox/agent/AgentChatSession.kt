@@ -74,8 +74,8 @@ interface AgentChatSession {
     /** 停止正在生成的那一轮。 */
     fun stop()
 
-    /** 改掉最后一条用户消息并重发。 */
-    fun replaceLastUserAndSend(newText: String, config: AgentConfig)
+    /** 改掉最后一条用户消息并重发；原来的图片照带，[addedImages] 是改的时候新加的。 */
+    fun replaceLastUserAndSend(newText: String, config: AgentConfig, addedImages: List<String> = emptyList())
 
     /** 发一条用户消息。 */
     fun sendMessage(

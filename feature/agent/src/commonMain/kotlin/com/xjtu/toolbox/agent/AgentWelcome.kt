@@ -77,7 +77,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.LocalTime
+import kotlinx.datetime.plus
 import com.xjtu.toolbox.util.formatFixed
 import com.xjtu.toolbox.util.formatTwoDigits
 import top.yukonga.miuix.kmp.basic.Icon
@@ -118,8 +118,9 @@ private val TintRose = Color(0xFFF43F5E)
 val TintViolet = Color(0xFF8B5CF6)
 private val TintGreen = Color(0xFF22C55E)
 
-private fun hhmm(t: LocalTime?): String =
-    t?.let { "${formatTwoDigits(it.hour)}:${formatTwoDigits(it.minute)}" } ?: ""
+/** 这节课或日程那天几点开始。自建日程按存的钟点，不按节次查作息表。 */
+private fun startText(c: com.xjtu.toolbox.schedule.CourseItem, date: LocalDate): String =
+    com.xjtu.toolbox.util.minuteOfDayText(c.clockMinutes(XjtuTime.isSummerTime(date.monthNumber)).first)
 
 /** 输入框的占位示范问题，每次打开换一句。 */
 internal val COMPOSER_HINTS = listOf(
@@ -359,7 +360,7 @@ private fun buildBrief(f: WelcomeFacts, now: LocalDateTime): List<BriefLine> {
         )
         f.nextToday != null -> {
             val c = f.nextToday
-            val t = hhmm(XjtuTime.getClassTime(c.startSection)?.start)
+            val t = startText(c, now.date)
             lines += BriefLine(
                 Icons.Outlined.EventNote, "下节课",
                 listOf(t, c.courseName, c.location).filter { it.isNotBlank() }.joinToString(" · ") +
@@ -371,7 +372,7 @@ private fun buildBrief(f: WelcomeFacts, now: LocalDateTime): List<BriefLine> {
             val first = f.tomorrow.first()
             lines += BriefLine(
                 Icons.Outlined.EventNote, "明天",
-                "${f.tomorrow.size} 节 · ${hhmm(XjtuTime.getClassTime(first.startSection)?.start)} ${first.courseName}",
+                "${f.tomorrow.size} 节 · ${startText(first, now.date.plus(1, kotlinx.datetime.DateTimeUnit.DAY))} ${first.courseName}",
                 "明天有哪些课？几点开始，要不要定个闹钟？",
             )
         }

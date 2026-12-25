@@ -121,6 +121,11 @@ internal external fun installArgbHelper()
   const cameras = globalThis.__xjtuToolboxCameras || (globalThis.__xjtuToolboxCameras = {});
   const streams = globalThis.__xjtuToolboxCameraStreams || (globalThis.__xjtuToolboxCameraStreams = {});
 
+  // 权限框还没答时页面可能已经离开（见 cameraClose）：之后拿到的流直接停掉，不再弹取景
+  const waiting = globalThis.__xjtuToolboxCameraWaiting || (globalThis.__xjtuToolboxCameraWaiting = {});
+  const ticket = {};
+  waiting[key] = ticket;
+
   const cleanup = () => {
     const s = cameras[key];
     if (!s) { return; }
@@ -176,8 +181,11 @@ internal external fun installArgbHelper()
     return;
   }
   window.navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
-    .then((stream) => open(stream, true))
-    .catch((e) => fail((e && e.name) ? e.name : '', (e && e.message) ? e.message : ''));
+    .then((stream) => {
+      if (waiting[key] !== ticket) { stream.getTracks().forEach((t) => t.stop()); return; }
+      open(stream, true);
+    })
+    .catch((e) => { if (waiting[key] === ticket) fail((e && e.name) ? e.name : '', (e && e.message) ? e.message : ''); });
 }
 """,
 )
@@ -220,6 +228,7 @@ private external fun cameraGrab(key: String): JsPixelFrame?
 @JsFun(
     """
 (key) => {
+  if (globalThis.__xjtuToolboxCameraWaiting) { delete globalThis.__xjtuToolboxCameraWaiting[key]; }
   const s = (globalThis.__xjtuToolboxCameras || {})[key];
   if (!s) { return; }
   if (s.video) {

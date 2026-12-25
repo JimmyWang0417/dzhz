@@ -78,7 +78,7 @@ fun main(args: Array<String>) {
         override fun deleteSession(id: String) {}
         override fun renameSession(id: String, title: String) {}
         override fun stop() { isLoading = false }
-        override fun replaceLastUserAndSend(newText: String, config: AgentConfig) {}
+        override fun replaceLastUserAndSend(newText: String, config: AgentConfig, addedImages: List<String>) {}
         override fun sendMessage(
             userText: String,
             config: AgentConfig,

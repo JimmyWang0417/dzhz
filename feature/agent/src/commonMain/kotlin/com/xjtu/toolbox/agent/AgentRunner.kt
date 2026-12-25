@@ -157,6 +157,11 @@ class AgentRunner(
         fun wrapExternal(toolName: String, body: String): String =
             "$EXTERNAL_OPEN\"$toolName\">\n$body\n$EXTERNAL_CLOSE\n${ToolReply.EXTERNAL_DATA}"
 
+        /** 服务端搜索结果块里每条的 `url` 字段。 */
+        private fun nativeResultUrls(block: JsonObject): List<String> =
+            (block["content"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.get("url")?.stringValue }
+                .flatMap { ToolCallContext.urlsIn(it) }
+
         /**
          * 这段对话此刻的出网口径：工具结果里出现过外部定界、或用户消息里带着外部快照（[AgentForward]），就算沾了外部内容；
          * 联网搜索结果里的地址单独收起来，抓它们不用再问。
@@ -178,6 +183,17 @@ class AgentRunner(
                         if (text.startsWith("$EXTERNAL_OPEN\"web_search\"")) searched += ToolCallContext.urlsIn(text)
                     }
                     role == "user" && ToolReply.EXTERNAL_DATA in text -> tainted = true
+                    // 用户自己写在消息里的网址就是让打开的，不用再问；带着页面内容的不算
+                    role == "user" -> if (!isSyntheticUser(m) && AgentAnnex.PAGE_CONTENT !in text && AgentAnnex.SNAPSHOT !in text) {
+                        searched += ToolCallContext.urlsIn(text)
+                    }
+                    // 模型在服务端搜的结果不走工具消息，留在原样保存的块里
+                    role == "assistant" -> (m[AgentAnthropicFormat.NATIVE_KEY] as? JsonArray)?.forEach { block ->
+                        if ((block as? JsonObject)?.get("type")?.stringValue?.endsWith("_tool_result") == true) {
+                            tainted = true
+                            searched += nativeResultUrls(block)
+                        }
+                    }
                 }
             }
             return ToolCallContext(tainted, searched)
@@ -496,7 +512,7 @@ class AgentRunner(
             // 这一批每个调用读到的图，按调用顺序收（各自的格子里取，不经共用缓冲）
             val roundImages = ArrayList<String>()
             val prefetched = if (displayBatch) emptyMap()
-                else prefetchParallel(sr.toolCalls, deck, surfaced, attached, native, toolCallCount, prefetchJobs, callContext(messages))
+                else prefetchParallel(sr.toolCalls, deck, surfaced, attached, native, toolCallCount, prefetchJobs, callContext(messages + assistantMsg))
             try {
             for ((callIndex, tc) in sr.toolCalls.withIndex()) {
                 activeCallIndex = callIndex
@@ -531,7 +547,7 @@ class AgentRunner(
                 com.xjtu.toolbox.auth.checkSessionGuard()
                 // 出网 / 持久写入先问用户（见 AgentTools.approvalFor）；不同意或没人能问就不执行
                 val gate = if (call.early == null && pre == null && name !in LOCAL_TOOLS)
-                    tools.approvalFor(name, args, callContext(messages + toolResults)) else null
+                    tools.approvalFor(name, args, callContext(messages + assistantMsg + toolResults)) else null
                 val refused = gate?.let { approval ->
                     when {
                         approve == null -> "status: not_executed; reason: needs_user_approval; 这里没有用户能确认，这件事做不了，告诉用户到对话里再提"

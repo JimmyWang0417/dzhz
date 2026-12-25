@@ -115,7 +115,8 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
     var version by remember { mutableIntStateOf(0) }
     var selected by remember { mutableStateOf<Position?>(null) }
     var pendingDraw by remember { mutableStateOf(false) }
-    var resultRecorded by remember { mutableIntStateOf(-1) }
+    var resultShown by remember { mutableIntStateOf(-1) }
+    var gameRecorded by remember { mutableStateOf(false) }
     var resultDialogOpen by remember { mutableStateOf(false) }
     var online by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -132,8 +133,8 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
     val status = snapshot.status
 
     // 终局只记一次战绩：状态是由 version 推出来的，重组会反复走到这儿。
-    if (status is XiangqiStatus.Over && resultRecorded != version) {
-        resultRecorded = version
+    if (status is XiangqiStatus.Over && resultShown != version) {
+        resultShown = version
         resultDialogOpen = true
         // 战绩从红方（西交）视角记：红胜 WIN，黑胜 LOSS，和棋 DRAW。
         val result = when (status.winner) {
@@ -142,7 +143,9 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
             null -> GameResult.DRAW
         }
         GameSound.play(if (status.winner == null) Sfx.UH_OH else Sfx.TADA)
-        GameStore.recordResult(GameIds.XIANGQI, "local", result)
+        // 终局后悔棋再走完还是同一局，不重复记
+        if (!gameRecorded) GameStore.recordResult(GameIds.XIANGQI, "local", result)
+        gameRecorded = true
     }
 
     fun bump() {
@@ -152,7 +155,8 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
     fun restart() {
         game.reset()
         selected = null
-        resultRecorded = -1
+        resultShown = -1
+        gameRecorded = false
         bump()
     }
 
@@ -246,7 +250,7 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
                     GameAction("悔棋", enabled = snapshot.canUndo) {
                         if (game.undo()) {
                             selected = null
-                            resultRecorded = -1
+                            resultShown = -1
                             bump()
                         }
                     },
@@ -589,7 +593,9 @@ private class XiangqiOnlineMatch {
 
     fun recordIfFinished() {
         val status = game.status()
-        if (status !is XiangqiStatus.Over || recorded) return
+        if (status !is XiangqiStatus.Over) return
+        pendingDrawFromPeer = false
+        if (recorded) return
         recorded = true
         val result = when (status.winner) {
             mySide -> GameResult.WIN
@@ -622,7 +628,7 @@ private class XiangqiOnlineMatch {
                     game.resign(peerSide)
                     version += 1
                 }
-                OnlineGameEvent.DrawRequested -> pendingDrawFromPeer = true
+                OnlineGameEvent.DrawRequested -> if (game.status() !is XiangqiStatus.Over) pendingDrawFromPeer = true
                 is OnlineGameEvent.DrawAnswered -> if (ev.accepted) {
                     game.agreeDraw()
                     version += 1

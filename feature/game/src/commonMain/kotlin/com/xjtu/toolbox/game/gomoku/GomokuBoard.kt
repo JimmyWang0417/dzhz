@@ -123,3 +123,9 @@ class GomokuBoard(val size: Int = GOMOKU_BOARD_SIZE) {
 
     fun opponentOf(player: Int): Int = if (player == GOMOKU_XJTU) GOMOKU_SJTU else GOMOKU_XJTU
 }
+
+/**
+ * 点一次「悔棋」撤几手。人机模式撤到轮到玩家为止：轮到玩家时最后一手是 AI 的，连同玩家自己那手一起撤；
+ * 玩家刚下完就赢了（轮到 AI）时只撤玩家这一手。输给 AI 时也是轮到玩家，只撤一手的话 AI 会立刻再赢一次。
+ */
+internal fun gomokuUndoSteps(versusAi: Boolean, playersTurn: Boolean): Int = if (versusAi && playersTurn) 2 else 1

@@ -62,9 +62,11 @@ class PidaiJobWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 runWeekly(app, engine, today)
             }
             PidaiTaskStore.due(now).forEach { task ->
+                // 零点后补跑的记在前一天名下，不和当天正常那次抢同一条收纳
+                val day = PidaiTaskStore.dueDate(now, task) ?: now.date
                 PidaiTaskStore.markRun(task.id, Clock.System.now().toEpochMilliseconds())
                 if (!PidaiJobBudget.take(app, today)) return@forEach
-                runBrief(app, engine, taskSpec(task.prompt), "task:${task.id}", "今天：$today\n任务：${task.prompt}")
+                runBrief(app, engine, taskSpec(task.prompt), "task:${task.id}", "今天：$today\n任务：${task.prompt}", day)
             }
             Result.success()
         } catch (e: CancellationException) {
@@ -75,13 +77,13 @@ class PidaiJobWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
     }
 
-    private suspend fun runBrief(context: Context, engine: AgentInsightEngine, spec: InsightSpec, key: String, input: String) {
+    private suspend fun runBrief(context: Context, engine: AgentInsightEngine, spec: InsightSpec, key: String, input: String, day: kotlinx.datetime.LocalDate = nowOnCampus().date) {
         if (key == "morning" || key == "evening") PidaiJobBudget.take(context, nowOnCampus().date.toString())
         val ok = engine.run(spec, input, force = true) as? InsightOutcome.Ok ?: return
         val title = InboxRules.markdownToPlain(ok.json["title"].safeStringOrNull().orEmpty())
         val body = InboxRules.markdownToPlain(ok.json["body"].safeStringOrNull().orEmpty())
         if (title.isEmpty() || body.isEmpty()) return
-        post(context, key, title, body)
+        post(context, key, title, body, day)
     }
 
     /** 周报：数据行照本机缓存原样写，模型只补一句点评；没配 Key、额度用完或失败时用模板句。 */
@@ -98,11 +100,11 @@ class PidaiJobWorker(context: Context, params: WorkerParameters) : CoroutineWork
     }
 
     /** 进收纳箱「小岱简报」、记入推送记录并发通知。 */
-    private fun post(context: Context, key: String, title: String, body: String) {
+    private fun post(context: Context, key: String, title: String, body: String, day: kotlinx.datetime.LocalDate = nowOnCampus().date) {
         val at = Clock.System.now().toEpochMilliseconds()
         InboxStore.post(
             InboxItem(
-                id = "pidai:$key:${nowOnCampus().date}",
+                id = "pidai:$key:$day",
                 category = InboxCategories.PIDAI,
                 source = "小岱",
                 title = title,

@@ -89,7 +89,9 @@ internal class NotificationViewModel(
      */
     private var tagPagesLoaded by mutableIntStateOf(0)
     private val filtering: Boolean get() = selectedTag != null || rulesActive || focusedSource != null
-    val tagAutoLoad: Boolean get() = !filtering || tagPagesLoaded < MAX_TAG_PAGES
+    val tagAutoLoad: Boolean get() = !loadMoreFailed && (!filtering || tagPagesLoaded < MAX_TAG_PAGES)
+    /** 上一次翻页没拉到：停下自动翻页，列表末尾给「重试」，不当成翻到底了。 */
+    var loadMoreFailed by mutableStateOf(false); private set
 
     fun selectTag(tag: String?) {
         selectedTag = tag
@@ -159,12 +161,18 @@ internal class NotificationViewModel(
     private fun restart(showLoading: Boolean) {
         page = 1
         hasMorePages = true
+        loadMoreFailed = false
         isLoadingMore = false
         cache[cacheKey]?.let { notifications = it }
         requests.restart {
             load(page = 1, append = false, showLoading = showLoading)
             if (isCurrent) reloadGeneration++
         }
+    }
+
+    fun retryLoadMore() {
+        loadMoreFailed = false
+        loadMore()
     }
 
     fun loadMore() {
@@ -186,6 +194,10 @@ internal class NotificationViewModel(
             if (!isCurrent) return
             skippedSourceNotice = fetched.skipped.takeIf { it.isNotEmpty() }
                 ?.joinToString("、") { it.displayName }?.let { "$it 暂不可达，可能是网络问题或站点维护" }
+            if (append && fetched.nothingFetched()) {
+                loadMoreFailed = true
+                return
+            }
             if (append) {
                 val seen = notifications.mapTo(HashSet()) { it.link }
                 val fresh = fetched.items.filter { it.link !in seen }
@@ -218,7 +230,7 @@ internal class NotificationViewModel(
             throw e
         } catch (e: Exception) {
             if (!isCurrent) return
-            if (append) hasMorePages = false else errorMessage = FriendlyError.of(e, "加载通知")
+            if (append) loadMoreFailed = true else errorMessage = FriendlyError.of(e, "加载通知")
         } finally {
             // 只有当前这一轮能收起加载态：旧轮结束时新轮可能还在加载
             if (isCurrent) {

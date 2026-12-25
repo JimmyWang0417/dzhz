@@ -118,11 +118,15 @@ internal fun ChatPanel(
         }
     }
     var editingLast by rememberSaveable { mutableStateOf(false) }
+    // 「改上一条」只对点它的那段对话有效：带着这个状态切到别的对话，一发送就会删掉那边的最后一轮
+    var editingIn by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(vm.currentSessionId) { if (editingLast && editingIn != vm.currentSessionId) editingLast = false }
     LaunchedEffect(vm.draft) {
         vm.draft?.let {
             input = it
             // 收起前正改着上一句的，接着改；中间换了会话或来了别的草稿就不算
             editingLast = panel?.keptEdit == vm.currentSessionId to it
+            editingIn = vm.currentSessionId
             panel?.keptEdit = null
             vm.draft = null
         }
@@ -181,12 +185,14 @@ internal fun ChatPanel(
         pageTitle != null -> pageAsk(com.xjtu.toolbox.ui.components.PidaiPageContext.current()?.hint)
         else -> composerHint
     }
+    // 改上一句时原来的图跟着重发：算进「能不能发」和「还能加几张」
+    val keptImages = if (editingLast && editingIn == vm.currentSessionId) vm.messages.lastOrNull { it.role == "user" }?.images?.size ?: 0 else 0
     fun send() {
         val typed = input.trim()
         val images = vm.draftImages + attachments
         val bySuggestion = typed.isEmpty() && images.isEmpty() && suggestion != null
         val text = if (bySuggestion) suggestion!! else typed
-        if ((text.isBlank() && images.isEmpty()) || vm.contextExhausted) return
+        if ((text.isBlank() && images.isEmpty() && keptImages == 0) || vm.contextExhausted) return
         // 问这页：没带着页面内容的话，现在把这一页带上
         if (bySuggestion && pageTitle != null && vm.draftContext == null) {
             com.xjtu.toolbox.ui.components.PidaiPageContext.describe()?.let { (title, snapshot) ->
@@ -211,9 +217,9 @@ internal fun ChatPanel(
         vm.draftImages = emptyList()
         keyboard?.hide()
         panel?.expand(false)
-        if (editingLast) {
+        if (editingLast && editingIn == vm.currentSessionId) {
             editingLast = false
-            vm.replaceLastUserAndSend(text, config)
+            vm.replaceLastUserAndSend(text, config, images)
         } else {
             val context = vm.draftContext
             vm.draftContext = null
@@ -387,6 +393,7 @@ internal fun ChatPanel(
                         onEdit = {
                             input = row.msg.content
                             editingLast = true
+                            editingIn = vm.currentSessionId
                         },
                     )
                     is AgentRow.Assistant -> PushFlash(
@@ -536,13 +543,14 @@ internal fun ChatPanel(
             contextExhausted = vm.contextExhausted,
             bottomReserve = bottomReserve,
             attachments = vm.draftImages + attachments,
+            keptImages = keptImages,
             visionEnabled = visionEnabled,
             onPickImage = {
                 // 压好落盘那一步在宿主那边（`:app` = AgentVision.attach）：选中的图直接给本地路径。
-                imagePicker.pick((AgentVision.MAX_IMAGES_PER_MESSAGE - attachments.size - vm.draftImages.size).coerceAtLeast(0)) { added ->
+                imagePicker.pick((AgentVision.MAX_IMAGES_PER_MESSAGE - keptImages - attachments.size - vm.draftImages.size).coerceAtLeast(0)) { added ->
                     if (added.isEmpty()) showBriefMessage("图片读取失败")
                     else {
-                        val room = (AgentVision.MAX_IMAGES_PER_MESSAGE - vm.draftImages.size - attachments.size).coerceAtLeast(0)
+                        val room = (AgentVision.MAX_IMAGES_PER_MESSAGE - keptImages - vm.draftImages.size - attachments.size).coerceAtLeast(0)
                         attachments = attachments + added.take(room)
                         host.deleteImageFiles(added.drop(room))
                     }

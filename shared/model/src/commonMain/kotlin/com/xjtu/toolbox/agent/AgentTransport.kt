@@ -161,13 +161,13 @@ interface AgentTools {
 
 /**
  * 一次调用发生时的上下文：[tainted] = 这段对话里已经有外部来源的内容（见 [AgentTools.isExternalSource]）；
- * [searchedUrls] = 之前联网搜索结果里出现过的地址。
+ * [searchedUrls] = 联网搜索结果里出现过的、或用户自己写在消息里的地址。
  */
 class ToolCallContext(
     val tainted: Boolean = false,
     val searchedUrls: Set<String> = emptySet(),
 ) {
-    /** 出网调用的统一口径：没沾外部内容不问；沾了就问，除非目标地址来自搜索结果。 */
+    /** 出网调用的统一口径：没沾外部内容不问；沾了就问，除非目标地址来自搜索结果或用户自己写的。 */
     fun outbound(title: String, detail: String, url: String? = null): ToolApproval? = when {
         !tainted -> null
         url != null && url.trim().trimEnd('/') in searchedUrls -> null

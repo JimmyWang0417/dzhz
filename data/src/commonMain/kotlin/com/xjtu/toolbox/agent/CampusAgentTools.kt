@@ -155,6 +155,13 @@ abstract class CampusAgentTools(
         if (sink != null) sink.state[SITE_ERROR] = error else sharedSiteError = error
     }
 
+    /** 正在上的或接下来的那一节（从 0 数）；当天的课都上完了是 11。 */
+    private fun nextPeriodIndex(): Int {
+        val now = java.time.LocalDateTime.now(CampusZoneId)
+        return XjtuTime.getAllTimes(XjtuTime.isSummerTime(now.monthValue))
+            .firstOrNull { (_, t) -> now.hour * 60 + now.minute <= t.end.hour * 60 + t.end.minute }?.first?.minus(1) ?: 11
+    }
+
     /** 当前节次的 0 基索引；不在上课时段返回 -1。 */
     protected fun currentPeriodIndex(): Int {
         val now = java.time.LocalDateTime.now(CampusZoneId)
@@ -757,7 +764,8 @@ abstract class CampusAgentTools(
             if (allRooms.isEmpty()) return head + ToolReply.empty("empty_rooms_data; date: $dateStr; campus: $targetCampus")
 
             fun walkOf(r: com.xjtu.toolbox.emptyroom.RoomInfo) = walk[queried.firstOrNull { r.name.startsWith(it) } ?: roomBuildingKey(CampusMaps.buildingOf(r.name))]
-            val from0 = if (isToday) (nowSection - 1).coerceAtLeast(0) else 0
+            // 课间、午休按下一节算；末节课后没有下一节，谁也不靠前
+            val from0 = if (isToday) nextPeriodIndex() else 0
             fun freeRun(r: com.xjtu.toolbox.emptyroom.RoomInfo) = r.status.drop(from0).takeWhile { it == 0 }.size
             val selected = allRooms.freeFor(section, sections, minimum)
                 .filter { until == null || RoomStay.of(it.status, now).lastsUntil(until) }

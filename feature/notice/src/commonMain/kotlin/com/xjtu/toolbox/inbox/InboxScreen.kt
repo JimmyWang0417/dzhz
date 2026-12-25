@@ -717,7 +717,9 @@ fun InboxBell(
     showBadge: Boolean = true,
 ) {
     val data = InboxStore.snapshot()
-    val count = remember(data) { InboxRules.badge(data, Clock.System.now().toEpochMilliseconds()) }
+    // 键里带分钟：条目过了截止，角标也要减
+    val now = com.xjtu.toolbox.ui.rememberCampusNow()
+    val count = remember(data, now.date, now.hour, now.minute) { InboxRules.badge(data, Clock.System.now().toEpochMilliseconds()) }
     Box {
         if (clickable) {
             IconButton(onClick = onClick) {
@@ -757,7 +759,9 @@ fun InboxBell(
 @Composable
 fun InboxUnreadBadge(modifier: Modifier = Modifier) {
     val data = InboxStore.snapshot()
-    val count = remember(data) { InboxRules.badge(data, Clock.System.now().toEpochMilliseconds()) }
+    // 键里带分钟：条目过了截止，角标也要减
+    val now = com.xjtu.toolbox.ui.rememberCampusNow()
+    val count = remember(data, now.date, now.hour, now.minute) { InboxRules.badge(data, Clock.System.now().toEpochMilliseconds()) }
     if (count > 0) UnreadBadge(count, modifier)
 }
 
@@ -796,6 +800,8 @@ private fun timeLabel(epoch: Long): String {
     val at = campusDateTimeOf(epoch)
     val minutes = (Clock.System.now().toEpochMilliseconds() - epoch) / 60_000
     return when {
+        // 来源只给日期的（多数教务通知）落在零点整，说不出几点几分
+        at.hour == 0 && at.minute == 0 && at.second == 0 -> if (at.date == todayOnCampus()) "今天" else dayText(at.date)
         minutes < 1 -> "刚刚"
         minutes < 60 -> "$minutes 分钟前"
         at.date == todayOnCampus() -> clockText(at)

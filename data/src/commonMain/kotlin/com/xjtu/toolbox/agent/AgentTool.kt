@@ -223,9 +223,11 @@ class AgentToolRegistry(
 
         val lines = mutableListOf<String>()
         name?.let { lines.add("- 姓名：$it") }
-        if (sid.isNotBlank()) {
-            lines.add(studentIdLine(sid))
-            com.xjtu.toolbox.account.ProvinceCode.of(sid)?.let { lines.add("- 生源地：${it}省（学号省码${sid.substring(3, 5)}）") }
+        // 登录名是手机号时不当学号写进画像，也不从里面推年级和生源地
+        val enrolled = com.xjtu.toolbox.account.ProvinceCode.enrollYear(sid, com.xjtu.toolbox.util.todayOnCampus().year)
+        if (sid.isNotBlank() && !(sid.length == 11 && sid.startsWith("1"))) {
+            lines.add(studentIdLine(sid, enrolled))
+            if (enrolled != null) com.xjtu.toolbox.account.ProvinceCode.of(sid)?.let { lines.add("- 生源地：${it}省（学号省码${sid.substring(3, 5)}）") }
         }
         college?.let { lines.add("- 学院：$it") }
 
@@ -274,13 +276,12 @@ class AgentToolRegistry(
     }
 
     /** 学号一行：入学年，以及按课表缓存的当前学期算好的年级与学期。 */
-    private fun studentIdLine(sid: String): String = buildString {
-        val enrollYear = sid.getOrNull(1)?.let { a -> sid.getOrNull(2)?.let { b -> "20$a$b" } }
+    private fun studentIdLine(sid: String, enrollYear: Int?): String = buildString {
         append("- 学号：$sid")
         enrollYear?.let { append("（${it} 级，$it 年秋入学）") }
         // 年级和学期直接算好写出来，不让模型从入学年自己推（跨年、春季学期最容易推错）。
         // 以课表缓存里的当前学期代码为准，如 2025-2026-2 → 学年起始 2025、第 2 学期
-        val y = enrollYear?.toIntOrNull()
+        val y = enrollYear
         val term = cachedTermCode()?.split("-")
         val termStart = term?.getOrNull(0)?.toIntOrNull()
         val termNo = term?.getOrNull(2)?.toIntOrNull()

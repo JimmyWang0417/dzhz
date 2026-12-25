@@ -184,6 +184,10 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
      * viewModelScope 是 Main.immediate，协程体可能在 currentJob 赋值前就开始跑。
      */
     private var turnGeneration = 0
+    /** 正在跑的那一轮，离开对话时用它收尾（见 [leaveTurn]）。 */
+    private var currentTurn: ChatTurn? = null
+    /** 每段对话被重新打开或删掉过几次：离开它之后又动过，就不再拿离开时的那份去覆盖。 */
+    private val reads = mutableMapOf<String, Int>()
     private data class PendingInput(val text: String, val config: AgentConfig, val annex: String?, val images: List<String>, val contextLabel: String?, val pageTitle: String? = null)
     private val pendingInputs = ArrayDeque<PendingInput>()
 
@@ -193,16 +197,17 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     override fun replaceLastUserAndSend(
         newText: String,
         config: AgentConfig,
+        addedImages: List<String>,
     ) {
         val text = newText.trim()
-        if (text.isBlank()) return
         // 改的是文字，图片跟着这条消息一起重发：用户点"改上一条"是想换个问法，
         // 不是想把图撤回——丢掉图会让新问题突然没了上下文。
         val keptImages = messages.lastOrNull { it.role == "user" }?.images.orEmpty()
+        if (text.isBlank() && keptImages.isEmpty() && addedImages.isEmpty()) return
         currentJob?.cancel()
         applyLoading(false)
         dropLastUserTurn()
-        sendMessage(text, config, images = keptImages)
+        sendMessage(text, config, images = keptImages + addedImages)
     }
 
     private fun dropLastUserTurn() {
@@ -265,7 +270,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         clearDraftImages()
         pendingInputs.clear()
         if (store == null) return
-        currentJob?.cancel(); applyLoading(false)   // 取消进行中的生成，避免写入新会话造成错乱
+        leaveTurn()   // 取消进行中的生成，避免写入新会话造成错乱
         currentSessionId = null
         draftContext = null
         messages.clear(); llmHistory = mutableListOf(); tools = null; errorMessage = null
@@ -276,11 +281,13 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     override fun switchSession(id: String) {
         pendingInputs.clear()
         val store = store ?: return
-        if (id == currentSessionId && messages.isNotEmpty() && !isLoading) return
-        currentJob?.cancel(); applyLoading(false)   // 切换前停掉旧生成，避免两个会话内容串台
+        // 点的就是眼前这段：正在生成也不打断它
+        if (id == currentSessionId && messages.isNotEmpty()) return
+        leaveTurn()   // 切换前停掉旧生成，避免两个会话内容串台
         // 还排在写盘队列里没落地的那份比盘上的新
         val convo = unwritten[id] ?: store.load(id) ?: return
         clearDraftImages()
+        reads[id] = (reads[id] ?: 0) + 1
         currentSessionId = id
         draftContext = null
         messages.clear()
@@ -310,6 +317,19 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         tools = null; errorMessage = null
     }
 
+    /**
+     * 离开正在生成的这一轮。已出的半截回答先存回原对话；这一轮收完尾（Runner 把已经做完的工具写进历史）再存一次，
+     * 不然回来只剩问题，模型也不知道日程、待办已经建过。
+     */
+    private fun leaveTurn() {
+        val job = currentJob
+        val turn = currentTurn
+        currentTurn = null
+        if (isLoading && job != null) turn?.detach(job)
+        job?.cancel()
+        applyLoading(false)
+    }
+
     private fun clearDraftImages() {
         host.deleteImageFiles(draftImages)
         draftImages = emptyList()
@@ -334,11 +354,15 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         val store = store ?: return
         // 和写盘排在同一队：先删再被还没写完的那次存回来，会话就「删不掉」
         sessions.removeAll { it.id == id }
+        reads[id] = (reads[id] ?: 0) + 1
         onDisk(store) {
             unwritten = unwritten - id
             store.delete(id)
         }
         if (currentSessionId == id) {
+            // 正在生成的也不要了：先放开当前会话再取消，这一轮收尾时才不会把它又存回去
+            currentSessionId = null
+            currentJob?.cancel(); applyLoading(false)
             val next = sessions.firstOrNull()
             if (next != null) switchSession(next.id) else newSession()
         }
@@ -412,17 +436,20 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
      * 把当前会话写盘。保留 tool_event 工具调用记录（下次进入不丢）；标题已锁定时不自动覆盖。
      * 主线程只取快照，遮挡和写文件在写盘队列里做（见 [onDisk]）。
      */
-    private fun persist(id: String? = currentSessionId) {
+    private fun persist(
+        id: String? = currentSessionId,
+        shot: List<ChatMessage> = messages.toList(),
+        rawHistory: List<JsonElement> = llmHistory,
+        tokens: Long? = lastTotalTokens,
+        exhausted: Boolean = contextExhausted,
+    ) {
         val store = store ?: return
         id ?: return
-        val shot = messages.toList()
-        val history = AgentAnthropicFormat.withoutNativeHistory(llmHistory)
+        val history = AgentAnthropicFormat.withoutNativeHistory(rawHistory)
         val lockedTitle = sessions.firstOrNull { it.id == id }?.takeIf { it.locked }?.title
-        val tokens = lastTotalTokens
-        val exhausted = contextExhausted
         var merged = false
         lateinit var convo: StoredConversation
-        onDisk(store, onWritten = { if (merged) reloadSession(id) }) {
+        onDisk(store, onWritten = { if (merged && currentSessionId == id) reloadSession(id) }) {
             val stored = shot.map {
                 // 会话存档里个人级学生信息存遮挡值（#721）：明文只在当前对话里活着
                 StoredMessage(
@@ -553,6 +580,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
 
         val pageTitle = com.xjtu.toolbox.ui.components.PidaiPageContext.title()
         val turn = ChatTurn(PendingInput(userText, config, llmAnnex, images, contextLabel, pageTitle), current, accountEpoch)
+        currentTurn = turn
         currentJob = viewModelScope.launch { turn.run(this) }
     }
 
@@ -627,16 +655,47 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         }
         private val toolBubbleIndices = mutableListOf<Int>()
         private var turnUserMsg: JsonElement? = null
-        private fun markInterrupted(marker: String) {
-            if (currentSessionId != turnSid) return
+        private fun markBubbleInterrupted(marker: String) {
             if (streamIdx in messages.indices) {
                 val previous = messages[streamIdx]
                 messages[streamIdx] = previous.copy(content = previous.content.trimEnd().let { if (it.isEmpty()) marker else "$it\n\n$marker" })
             } else messages.add(ChatMessage("assistant", marker))
+        }
+        private fun markInterrupted(marker: String) {
+            if (currentSessionId != turnSid) return
+            markBubbleInterrupted(marker)
             // 初始化、认证阶段也可能中断，尚未进入 Runner 时补一个普通 assistant 状态。
             val lastRole = llmHistory.lastOrNull()?.jsonObject?.get("role")?.stringValue
             if (lastRole == "user" && llmHistory.lastOrNull() === turnUserMsg) {
                 llmHistory.add(buildJsonObject { put("role", "assistant"); put("content", marker) })
+            }
+        }
+
+        /** 用户切走或新建对话：截下这段对话存回原处，之后这一轮不再碰界面。 */
+        fun detach(job: kotlinx.coroutines.Job) {
+            val sid = turnSid ?: return
+            if (currentSessionId != sid || !isLatestTurn() || !current() || AccountContext.switchEpoch != accountEpoch) return
+            flushStream()
+            toolBubbleIndices.forEach { settleToolAt(it, false, "已中断") }
+            toolBubbleIndices.clear()
+            clearMfaBubble()
+            val marker = "[用户打断]"
+            markBubbleInterrupted(marker)
+            turnGeneration++
+            val shot = messages.toList()
+            val history = llmHistory
+            // 收尾那次存盘时界面已经是别的对话了，这两样也得现在截下
+            val tokens = lastTotalTokens
+            val exhausted = contextExhausted
+            val read = reads[sid]
+            // 还没有回答时补一个中断状态。只补在存盘的那份里：Runner 收尾时还要往原来的列表接着写
+            fun settled() = history.toList().let {
+                if (it.lastOrNull() === turnUserMsg) it + buildJsonObject { put("role", "assistant"); put("content", marker) } else it
+            }
+            persist(sid, shot, settled(), tokens, exhausted)
+            job.invokeOnCompletion {
+                // 已经回到这段对话、删了它，或换了账号：不再覆盖。取消可能当场就收完尾，这时 currentSessionId 还没换，不能拿它判断
+                if (reads[sid] == read && AccountContext.switchEpoch == accountEpoch) persist(sid, shot, settled(), tokens, exhausted)
             }
         }
 

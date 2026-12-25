@@ -173,6 +173,11 @@ fun DiscussionDetailScreen(
     }
     LaunchedEffect(vm.scrollToEnd, comments.loading, comments.items.size) {
         if (vm.scrollToEnd && !comments.loading && comments.items.isNotEmpty()) {
+            // 楼层按页拉，新回复在最后一页：没到底就接着拉，拉不动了再停在已有的最后一楼
+            if (comments.cursor != null && !comments.failed) {
+                loader.fetch(false)
+                return@LaunchedEffect
+            }
             // 按新回复在排好的列表里的位置滚：有置顶的采纳回答时，「最新」的第一条并不是它。前面有主帖和「评论」两项
             val newest = comments.items.last().id
             val at = shown.indexOfFirst { it.id == newest }.takeIf { it >= 0 } ?: (comments.items.size - 1)

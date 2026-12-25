@@ -86,9 +86,34 @@ object AgentDocReader {
             ?.joinToString("\n")
             .orEmpty()
 
-    private fun xlsxText(bytes: ByteArray): String =
-        zipEntries(bytes) { it == "xl/sharedStrings.xml" || (it.startsWith("xl/worksheets/sheet") && it.endsWith(".xml")) }
-            .joinToString("\n") { (_, xml) -> (xmlTexts(xml, "t") + Regex("""<v>([^<]*)</v>""").findAll(xml).map { it.groupValues[1] }).joinToString(" ") }
+    /** 一行一行读：同一行的单元格用制表符隔开，文本单元格（`t="s"`）里是共享字符串表的序号，要换成表里的字。 */
+    internal fun xlsxText(bytes: ByteArray): String {
+        val parts = zipEntries(bytes) { it == "xl/sharedStrings.xml" || (it.startsWith("xl/worksheets/sheet") && it.endsWith(".xml")) }
+        val shared = parts.firstOrNull { it.first == "xl/sharedStrings.xml" }?.second.orEmpty()
+            .let { xml -> Regex("""<si(?:\s[^>]*)?>(.*?)</si>""", RegexOption.DOT_MATCHES_ALL).findAll(xml).map { xmlTexts(it.groupValues[1], "t").joinToString("") }.toList() }
+        return parts.filter { it.first != "xl/sharedStrings.xml" }
+            .sortedBy { (name, _) -> Regex("""sheet(\d+)\.xml""").find(name)?.groupValues?.get(1)?.toIntOrNull() ?: 0 }
+            .joinToString("\n") { (_, xml) -> sheetRows(xml, shared) }
+    }
+
+    private val XLSX_ROW = Regex("""<row(?:\s[^>]*)?>(.*?)</row>""", RegexOption.DOT_MATCHES_ALL)
+    private val XLSX_CELL = Regex("""<c(\s[^>]*?)?(?:/>|>(.*?)</c>)""", RegexOption.DOT_MATCHES_ALL)
+
+    private val XLSX_REF = Regex("""\br="([A-Z]{1,3})\d+"""")
+
+    private fun sheetRows(xml: String, shared: List<String>): String = XLSX_ROW.findAll(xml).map { row ->
+        val cells = mutableListOf<String>()
+        XLSX_CELL.findAll(row.groupValues[1]).forEach { cell ->
+            // 空单元格在文件里常常整个不写，按 r="C2" 的列号补上空位，后面的列才不会往前挪
+            val column = XLSX_REF.find(cell.groupValues[1])?.groupValues?.get(1)?.fold(0) { n, c -> n * 26 + (c - 'A' + 1) }
+            while (column != null && cells.size < column - 1) cells += ""
+            val body = cell.groupValues[2]
+            val value = Regex("""<v>([^<]*)</v>""").find(body)?.groupValues?.get(1)?.let(::unescape)
+            cells += if ("t=\"s\"" in cell.groupValues[1]) value?.toIntOrNull()?.let(shared::getOrNull).orEmpty()
+            else value ?: xmlTexts(body, "t").joinToString("")
+        }
+        cells.joinToString("\t").trimEnd()
+    }.filter { it.isNotBlank() }.joinToString("\n")
 
     private fun zipEntries(bytes: ByteArray, want: (String) -> Boolean): List<Pair<String, String>> {
         val out = mutableListOf<Pair<String, String>>()

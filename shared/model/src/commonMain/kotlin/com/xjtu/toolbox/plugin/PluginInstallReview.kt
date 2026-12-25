@@ -34,5 +34,6 @@ fun pluginShouldStartEnabled(manifest: PluginManifest, previous: PluginRecord?):
     manifest.isWebUi -> previous?.manifest?.isWebUi == true &&
         previous.manifest.webUiTarget == manifest.webUiTarget && previous.enabled
     previous?.manifest?.isWebUi == true -> false
-    else -> true
+    // 更新沿用原来的开关：停用过的不因为更新又开起来
+    else -> previous?.enabled ?: true
 }

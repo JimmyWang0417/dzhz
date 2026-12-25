@@ -57,7 +57,12 @@ class DiscussionDetailViewModel(
      * 这期间整帖或楼层刷新过，界面上已是服务端的真实状态（这次没生效），不能拿点击前的快照盖回去。
      */
 
+    /** 还没回来的回应（对象 id 与表情）：连点时加和撤两个请求会乱序到达，界面和 GitHub 就对不上了。 */
+    private val reacting = mutableSetOf<Pair<String, String>>()
+
     fun reactDiscussion(content: String) {
+        val key = discussion.id to content
+        if (!reacting.add(key)) return
         val before = discussion.reactions
         val optimistic = before.toggled(content)
         discussion = discussion.copy(reactions = optimistic)
@@ -66,11 +71,14 @@ class DiscussionDetailViewModel(
                 if (discussion.reactions == optimistic) discussion = discussion.copy(reactions = before)
                 fail("回应", it)
             }
+            reacting -= key
         }
     }
 
     /** 楼层和楼中楼都走这里：按 id 找到界面上那一条，两边一起改。 */
     fun reactComment(comment: GithubDiscussionComment, content: String) {
+        val key = comment.id to content
+        if (!reacting.add(key)) return
         val before = comment.reactions
         val optimistic = before.toggled(content)
         patchComment((findComment(comment.id) ?: comment).copy(reactions = optimistic))
@@ -79,6 +87,7 @@ class DiscussionDetailViewModel(
                 findComment(comment.id)?.takeIf { it.reactions == optimistic }?.let { patchComment(it.copy(reactions = before)) }
                 fail("回应", it)
             }
+            reacting -= key
         }
     }
 

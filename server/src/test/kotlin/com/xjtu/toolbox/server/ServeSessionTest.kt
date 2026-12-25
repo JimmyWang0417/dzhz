@@ -144,6 +144,18 @@ class ServeSessionTest {
     }
 
     @Test
+    fun `真登录成功后，账号表里那份旧密码换成新的`() = withServeSession { serve ->
+        val table = com.xjtu.toolbox.account.AccountStore()
+        table.upsert(com.xjtu.toolbox.account.Account(accountId = LibraryFakeUpstream.USERNAME, password = "old", accountType = com.xjtu.toolbox.auth.AccountType.UNDERGRADUATE))
+        try {
+            assertEquals(200, serve.login().statusCode())
+            assertEquals(LibraryFakeUpstream.PASSWORD, table.get(LibraryFakeUpstream.USERNAME)?.password)
+        } finally {
+            table.remove(LibraryFakeUpstream.USERNAME)
+        }
+    }
+
+    @Test
     fun `登出：凭据、cookie 一起清掉，authenticated 变 false`() = withServeSession { serve ->
         assertEquals(200, serve.login().statusCode())
         val jar = serve.session.sessionManager.backend(AccessMode.NORMAL).cookieJar

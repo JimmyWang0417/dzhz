@@ -79,6 +79,8 @@ internal fun AgentComposer(
     placeholderSends: Boolean = false,
     /** 待发送的图片路径。空列表表示这个模型不支持图片，连按钮都不显示。 */
     attachments: List<String> = emptyList(),
+    /** 改上一句时跟着重发的原图张数：不在 [attachments] 里，但算数。 */
+    keptImages: Int = 0,
     /** 给不给图片入口：模型认图片**且这一端有相册**（调用点把两件合成这一个布尔）。 */
     visionEnabled: Boolean = false,
     onPickImage: () -> Unit = {},
@@ -103,7 +105,7 @@ internal fun AgentComposer(
         }
     }
     // 只发图不打字是合理的（「这是什么」「帮我看看这张课表」）。
-    val canSend = (input.isNotBlank() || attachments.isNotEmpty() || placeholderSends) && !contextExhausted
+    val canSend = (input.isNotBlank() || attachments.isNotEmpty() || keptImages > 0 || placeholderSends) && !contextExhausted
     val actionEnabled = isLoading || canSend
     var focused by remember { mutableStateOf(false) }
     val panel = LocalAgentPanel.current
@@ -233,14 +235,14 @@ internal fun AgentComposer(
                         .clip(CircleShape)
                         .clickable(
                             enabled = !contextExhausted &&
-                                attachments.size < AgentVision.MAX_IMAGES_PER_MESSAGE
+                                attachments.size + keptImages < AgentVision.MAX_IMAGES_PER_MESSAGE
                         ) { onPickImage() },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         Icons.Default.Image,
                         contentDescription = "添加图片",
-                        tint = if (attachments.size < AgentVision.MAX_IMAGES_PER_MESSAGE) {
+                        tint = if (attachments.size + keptImages < AgentVision.MAX_IMAGES_PER_MESSAGE) {
                             MiuixTheme.colorScheme.onSurfaceVariantSummary
                         } else {
                             MiuixTheme.colorScheme.onSurface.copy(alpha = 0.25f)

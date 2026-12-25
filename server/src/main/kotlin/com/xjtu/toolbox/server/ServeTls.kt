@@ -100,7 +100,9 @@ internal object ServeTls {
     /** 生成一张自签证书库（PKCS12）并把它与密码文件的权限收到 `0600`。 */
     fun generateSelfSigned(keyStore: File, alias: String, host: String) {
         val keytool = keytoolExecutable()
-        val password = newPassword()
+        // 读的时候环境变量优先（见 [resolvePassword]）：设了就用它生成，不然生成完自己都打不开
+        val fromEnv = System.getenv(ENV_PASSWORD)?.takeIf { it.isNotEmpty() }?.toCharArray()
+        val password = fromEnv ?: newPassword()
         keyStore.absoluteFile.parentFile?.mkdirs()
         val command = listOf(
             keytool.path,
@@ -132,7 +134,7 @@ internal object ServeTls {
             throw ServeTlsException("生成自签证书失败（keytool 退出码 $code）：${output.trim()}")
         }
         restrictToOwner(keyStore)
-        writePasswordFile(keyStore, password)
+        if (fromEnv == null) writePasswordFile(keyStore, password)
     }
 
     /** 自签证书的 SAN：永远有 `dns:localhost` 与 `ip:127.0.0.1`，另外 [host] 是一个具体地址时把它也加上（`--host 192.168.1.5` 那种对外服务的用法少一条「名字对不上」的抱怨）。 */

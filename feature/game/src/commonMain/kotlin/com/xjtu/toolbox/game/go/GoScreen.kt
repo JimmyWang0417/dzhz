@@ -290,7 +290,7 @@ private fun GoResultDialog(state: GoGameState, onDismiss: () -> Unit) {
             Text(
                 if (r != null) {
                     "黑 ${r.blackArea} 子，贴 3.75 子后 ${formatTwoDecimals(r.blackFinal)}\n" +
-                        "白 ${r.whiteArea} 子\n胜 ${formatTwoDecimals(r.margin)} 子"
+                        "白 ${r.whiteArea} 子，加 3.75 子后 ${formatTwoDecimals(r.whiteFinal)}\n胜 ${formatTwoDecimals(r.margin)} 子"
                 } else {
                     "对方中途认输"
                 },
@@ -473,8 +473,11 @@ private class GoOnlineMatch {
 
     val peerColor: Stone get() = if (myColor == Stone.BLACK) Stone.WHITE else Stone.BLACK
 
+    private val finished get() = result != null || resignedWinner != null
+
     fun recordIfFinished() {
         val winner = result?.winner ?: resignedWinner ?: return
+        pendingDrawFromPeer = false
         if (recorded) return
         recorded = true
         GameSound.play(if (winner == myColor) Sfx.TADA else Sfx.SAD_TROMBONE)
@@ -490,6 +493,8 @@ private class GoOnlineMatch {
         s.events.collect { ev ->
             when (ev) {
                 is OnlineGameEvent.RemoteMove -> {
+                    // 我认输时对方那一手可能已经在路上：分出胜负后不再接着走，两次虚手也不重新数子
+                    if (finished) return@collect
                     val move = adapter.decodeMove(ev.code)
                     val legal = turn == peerColor && move != null &&
                         adapter.applyIfLegal(board, move, peerColor.ordinal)
@@ -511,8 +516,9 @@ private class GoOnlineMatch {
                     }
                 }
                 OnlineGameEvent.Resigned -> resignedWinner = myColor
-                OnlineGameEvent.DrawRequested -> pendingDrawFromPeer = true
-                is OnlineGameEvent.DrawAnswered -> if (ev.accepted) result = GoScoring.score(board, emptySet())
+                // 已经分出胜负的不再数子，不然认输的一方会被改判
+                OnlineGameEvent.DrawRequested -> if (!finished) pendingDrawFromPeer = true
+                is OnlineGameEvent.DrawAnswered -> if (ev.accepted && !finished) result = GoScoring.score(board, emptySet())
                 else -> Unit
             }
             recordIfFinished()
