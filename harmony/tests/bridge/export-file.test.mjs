@@ -404,3 +404,121 @@ test('text import accepts any user-selected suffix and a missing save name never
   assert.equal(closed, 1)
   await assert.rejects(dispatch({}, 'save', 'layout'), /文件名无效/)
 })
+
+function setupDownload({
+  api = 12,
+  hasDownloadMode = true,
+  downloadResult = ['file://docs/storage/Users/currentUser/Download/com.xjtu.toolbox'],
+  downloadThrows = false,
+  saveAsResult = [uri],
+  failOpenPath = '',
+  failSource = false,
+  beforeDownloadPick = () => {},
+  afterDownloadPick = () => {},
+  size = 4096,
+} = {}) {
+  const opened = new Set(), calls = [], pickerCalls = [], truncated = []
+  const context = { filesDir: '/private' }
+  let saved = 0
+  const pickerObj = {
+    DocumentViewPicker: class {
+      async save(options) {
+        if (options && options.pickerMode !== undefined) {
+          pickerCalls.push({ mode: 'download', pickerMode: options.pickerMode })
+          beforeDownloadPick()
+          if (downloadThrows) throw Error('download mode unsupported')
+          afterDownloadPick()
+          return downloadResult
+        }
+        pickerCalls.push({ mode: 'saveAs', newFileNames: options?.newFileNames })
+        return saveAsResult
+      }
+    },
+  }
+  if (hasDownloadMode) pickerObj.DocumentPickerMode = { DEFAULT: 0, DOWNLOAD: 1 }
+  const dispatch = runInNewContext(script, {
+    deviceInfo: { sdkApiVersion: api },
+    picker: pickerObj,
+    fs: {
+      OpenMode: { READ_ONLY: 0, WRITE_ONLY: 1, TRUNC: 2, CREATE: 4 },
+      async open(path, flags) {
+        if (failSource && path === staged) throw Error('missing stage')
+        if (failOpenPath && path === failOpenPath) throw Error('open dest failed')
+        calls.push([path, flags])
+        opened.add(path)
+        return { fd: path }
+      },
+      async close({ fd }) { assert.ok(opened.delete(fd)) },
+      async stat(fd) { return { size: fd === staged ? size : saved } },
+      async copyFile(from, to) {
+        assert.equal(from, staged)
+        saved = size
+        assert.ok(to.startsWith('file://docs/'))
+      },
+      async fsync() {},
+      async truncate(fd) { truncated.push(fd) },
+    },
+  })
+  return { dispatch: (...args) => dispatch(context, ...args), opened, calls, pickerCalls, truncated }
+}
+
+test('exportDownload uses DocumentPickerMode.DOWNLOAD on API 12+ with CREATE flag and trailing slash handling', async () => {
+  const expected = 'file://docs/storage/Users/currentUser/Download/com.xjtu.toolbox/' + name
+  for (const dir of [
+    'file://docs/storage/Users/currentUser/Download/com.xjtu.toolbox',
+    'file://docs/storage/Users/currentUser/Download/com.xjtu.toolbox/',
+  ]) {
+    const host = setupDownload({ api: 12, downloadResult: [dir] })
+    assert.equal(await host.dispatch('exportDownload', token, name), expected)
+    assert.deepEqual(host.pickerCalls, [{ mode: 'download', pickerMode: 1 }])
+    assert.deepEqual(host.calls, [[staged, 0], [expected, 7]])
+    assert.equal(host.opened.size, 0)
+  }
+})
+
+test('exportDownload falls back to saveAs when DOWNLOAD is unavailable, fails, returns empty/unsupported URI, or open fails', async () => {
+  const downloadFile = 'file://docs/storage/Users/currentUser/Download/com.xjtu.toolbox/' + name
+  for (const options of [
+    { api: 11 },
+    { api: 12, hasDownloadMode: false },
+    { api: 12, downloadThrows: true },
+    { api: 12, downloadResult: [] },
+    { api: 12, downloadResult: ['file://app/secret'] },
+    { api: 12, downloadResult: ['file://docs/storage/../other'] },
+    { api: 12, downloadResult: ['file://docs/storage/..'] },
+    { api: 12, failOpenPath: downloadFile },
+  ]) {
+    const host = setupDownload(options)
+    assert.equal(await host.dispatch('exportDownload', token, name), uri, JSON.stringify(options))
+    assert.equal(host.pickerCalls.at(-1).mode, 'saveAs', JSON.stringify(options))
+    assert.equal(host.pickerCalls.at(-1).newFileNames[0], name)
+    assert.deepEqual(host.calls.at(-1), [uri, 3])
+    assert.equal(host.opened.size, 0)
+  }
+})
+
+test('exportDownload rejects invalid token/traversal, skips fallback on missing stage, and honors cancellation', async () => {
+  const bad = setupDownload()
+  await assert.rejects(bad.dispatch('exportDownload', '../bad', name), /文件名无效/)
+  await assert.rejects(bad.dispatch('exportDownload', token, '../bad.pdf'), /文件名无效/)
+  assert.equal(bad.pickerCalls.length, 0)
+
+  const missingStage = setupDownload({ failSource: true })
+  await assert.rejects(missingStage.dispatch('exportDownload', token, name), /missing stage/)
+  assert.deepEqual(missingStage.pickerCalls, [{ mode: 'download', pickerMode: 1 }])
+
+  let active = true
+  const cancelledDuringPick = setupDownload({ afterDownloadPick: () => { active = false } })
+  assert.equal(await cancelledDuringPick.dispatch('exportDownload', token, name, () => active), '')
+  assert.deepEqual(cancelledDuringPick.pickerCalls, [{ mode: 'download', pickerMode: 1 }])
+  assert.deepEqual(cancelledDuringPick.calls, [])
+
+  active = true
+  const cancelledOnThrow = setupDownload({
+    downloadThrows: true,
+    beforeDownloadPick: () => { active = false },
+  })
+  assert.equal(await cancelledOnThrow.dispatch('exportDownload', token, name, () => active), '')
+  assert.deepEqual(cancelledOnThrow.pickerCalls, [{ mode: 'download', pickerMode: 1 }])
+})
+

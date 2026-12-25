@@ -6,12 +6,16 @@ import com.xjtu.toolbox.account.BrowserLoginScope
 import com.xjtu.toolbox.account.BrowserSessionHandoff
 import com.xjtu.toolbox.account.browserCookieInstalls
 import com.xjtu.toolbox.archive.StoredArchiveZip
+import com.xjtu.toolbox.browser.SCHOOL_COOKIE_HOSTS
+import com.xjtu.toolbox.browser.keepOutOfWebView
 import com.xjtu.toolbox.officialservices.OfficialServicesQuery
+import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
 import com.xjtu.toolbox.platform.BoundedZip
 import com.xjtu.toolbox.platform.JvmZipCodec
 import com.xjtu.toolbox.platform.keyValueStore
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.cookies.AcceptAllCookiesStorage
 import io.ktor.http.Cookie
 import io.ktor.http.HttpHeaders
 import io.ktor.http.Url
@@ -101,10 +105,11 @@ class SchoolWhitelistBrowserCookiesTest {
                 nowMs = nowMs,
             )
             // Every exported URL must be strictly https://*.xjtu.edu.cn/ and pass BrowserCookieInstall.forSchoolHost.
+            val allowedHosts = SCHOOL_COOKIE_HOSTS.toSet() + "sub.xjtu.edu.cn"
             assertTrue(exported.isNotEmpty())
             for ((url, line) in exported) {
                 assertTrue(url.startsWith("https://") && url.endsWith(".xjtu.edu.cn/"), url)
-                val install = assertNotNull(BrowserCookieInstall.forSchoolHost(url, line), "Rejected: $url -> $line")
+                val install = assertNotNull(BrowserCookieInstall.forSchoolHost(url, line, allowedHosts), "Rejected: $url -> $line")
                 assertFalse("cas-tgc" in install.toString() || "vpn-ticket" in install.toString())
             }
             val byName = exported.groupBy({ it.second.substringBefore('=') }, { it })
@@ -242,8 +247,76 @@ class SchoolWhitelistBrowserCookiesTest {
             "https://jwxt.xjtu.edu.cn/" to "sid=1; Path=/; Partitioned",
             "https://jwxt.xjtu.edu.cn/" to "sid=1\r\nSet-Cookie: a=b; Path=/",
             "https://jwxt.xjtu.edu.cn/" to "sid=1; Path=/; Unknown=1",
+            "https://unlisted.xjtu.edu.cn/" to "sid=1; Path=/; SameSite=Lax",
         )) {
             assertNull(BrowserCookieInstall.forSchoolHost(url, line), "Should reject $url -> $line")
+        }
+        assertNotNull(
+            BrowserCookieInstall.forSchoolHost(
+                "https://unlisted.xjtu.edu.cn/",
+                "sid=1; Path=/; SameSite=Lax",
+                SCHOOL_COOKIE_HOSTS.toSet() + "unlisted.xjtu.edu.cn",
+            ),
+        )
+        assertFalse(keepOutOfWebView("TGC", null, "login.xjtu.edu.cn"))
+        assertTrue(keepOutOfWebView("SESSION", null, "login.xjtu.edu.cn"))
+        assertTrue(keepOutOfWebView("SESSION", "cas.xjtu.edu.cn", "cas.xjtu.edu.cn"))
+        assertFalse(keepOutOfWebView("SESSION", ".xjtu.edu.cn", "login.xjtu.edu.cn"))
+        assertFalse(keepOutOfWebView("JSESSIONID", "jwxt.xjtu.edu.cn", "jwxt.xjtu.edu.cn"))
+    }
+
+    @Test
+    fun schoolWhitelistSelectsOnlyTargetSiteWithoutLeakingUnrelatedGateways() = runTest {
+        val vpn = CampusWebVpnCodec(::webVpnAesCfb128)
+        val directStorage = AcceptAllCookiesStorage()
+        val jwxtStorage = AcceptAllCookiesStorage()
+        val ywtbStorage = AcceptAllCookiesStorage()
+        directStorage.addCookie(Url("https://jwxt.xjtu.edu.cn/"), Cookie(name = "DIRECT_ONLY", value = "direct-val", path = "/"))
+        directStorage.addCookie(Url("https://unlisted.xjtu.edu.cn/"), Cookie(name = "UNLISTED_DIRECT", value = "u-val", path = "/"))
+        jwxtStorage.addCookie(Url("https://jwxt.xjtu.edu.cn/"), Cookie(name = "JWXT_VPN", value = "jwxt-val", path = "/"))
+        ywtbStorage.addCookie(Url("https://ywtb.xjtu.edu.cn/"), Cookie(name = "YWTB_VPN", value = "ywtb-val", path = "/"))
+
+        val directClient = CasClient.create(cookies = directStorage, engine = MockEngine { respond("") })
+        val jwxtVpnClient = CasClient.create(
+            cookies = jwxtStorage,
+            engine = MockEngine { respond("") },
+            isolatedOrigins = AcademicOrigins(LoginType.JWXT, vpn),
+        )
+        val ywtbVpnClient = CasClient.create(
+            cookies = ywtbStorage,
+            engine = MockEngine { respond("") },
+            isolatedOrigins = AcademicOrigins(LoginType.YWTB, vpn),
+        )
+        val session = CampusSession(
+            Account("fixture", "synthetic"),
+            MfaCoordinator(),
+            directClient,
+            gatewayCodec = vpn,
+        )
+        try {
+            session.sites[LoginType.JWXT] = JwxtLogin(jwxtVpnClient)
+            session.sites[LoginType.YWTB] = YwtbLogin(ywtbVpnClient)
+
+            val ywtbInstalls = session.schoolWhitelistBrowserCookies(vpn.toVpnUrl("https://ywtb.xjtu.edu.cn/"))
+            assertTrue(ywtbInstalls.any { it.line.startsWith("YWTB_VPN=ywtb-val;") })
+            assertTrue(ywtbInstalls.none { "JWXT_VPN" in it.line || "DIRECT_ONLY" in it.line })
+
+            val jwxtInstalls = session.schoolWhitelistBrowserCookies(vpn.toVpnUrl("https://jwxt.xjtu.edu.cn/"))
+            assertTrue(jwxtInstalls.any { it.line.startsWith("JWXT_VPN=jwxt-val;") })
+            assertTrue(jwxtInstalls.none { "YWTB_VPN" in it.line || "DIRECT_ONLY" in it.line })
+
+            val fallbackInstalls = session.schoolWhitelistBrowserCookies(vpn.toVpnUrl("https://ehall.xjtu.edu.cn/"))
+            assertTrue(fallbackInstalls.any { it.line.startsWith("JWXT_VPN=jwxt-val;") })
+            assertTrue(fallbackInstalls.none { "YWTB_VPN" in it.line || "DIRECT_ONLY" in it.line })
+
+            val directInstalls = session.schoolWhitelistBrowserCookies("https://unlisted.xjtu.edu.cn/")
+            assertTrue(directInstalls.any { it.line.startsWith("DIRECT_ONLY=direct-val;") })
+            assertTrue(directInstalls.any { it.url == "https://unlisted.xjtu.edu.cn/" && it.line.startsWith("UNLISTED_DIRECT=u-val;") })
+            assertTrue(directInstalls.none { "JWXT_VPN" in it.line || "YWTB_VPN" in it.line })
+        } finally {
+            ywtbVpnClient.close()
+            jwxtVpnClient.close()
+            session.close()
         }
     }
 

@@ -21,8 +21,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.overlay.MorphSheet
 import com.xjtu.toolbox.util.CampusTimeZone
@@ -114,13 +117,15 @@ internal fun SystemCalendarEventSheet(
     onDismiss: () -> Unit,
 ) {
     val event = entry.item
+    val eventTitle = stripDatePrefix(event.title)
+    val clipboard = LocalClipboardManager.current
     MorphSheet(
         visible = entry.show.value,
         onDismissRequest = { entry.show.value = false },
         onDismissed = onDismiss,
         anchor = entry.anchor,
         // 格子 / 卡片上的那一行标题飞成弹层标题
-        title = stripDatePrefix(event.title),
+        title = eventTitle,
     ) {
         DetailFacts {
             FactRow(Icons.Default.CalendarMonth, calendarEventWhenText(event))
@@ -140,6 +145,22 @@ internal fun SystemCalendarEventSheet(
                 colors = ButtonDefaults.textButtonColorsPrimary(),
             )
         }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "如需删除此系统日程，请在系统日历详情页点击删除；返回后课表会自动刷新",
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+        Spacer(Modifier.height(8.dp))
+        TextButton(
+            text = "复制日程标题",
+            onClick = {
+                clipboard.setText(AnnotatedString(eventTitle))
+                showBriefMessage("已复制日程标题")
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
+        )
         if (onSave != null) {
             Spacer(Modifier.height(8.dp))
             TextButton(

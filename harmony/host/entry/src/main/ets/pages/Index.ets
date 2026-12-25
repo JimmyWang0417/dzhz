@@ -1,6 +1,7 @@
 import { marketUpdate } from './MarketUpdates'
 import { notificationManager } from '@kit.NotificationKit'
 import { WebLocationLease } from './WebLocationLease'
+import { SPORTS_BG_GEO_SCRIPT, SportsBgLocationBridge } from './SportsBgLocation'
 import { WindowCorners } from './WindowCorners'
 import { WebDownloads } from './WebDownloads'
 import { WebHistory } from './WebHistory'
@@ -11,9 +12,10 @@ import { capturePageSnapshot } from './PageSnapshot'
 import { updateDeferredSchedule } from '../entryability/DeferredSchedule'
 import { registerReportSurface, reportCommand, reportOutput } from './LocalReport'
 import { VideoSurfaces, VideoWindow, registerVideoSurface, unregisterVideoSurface } from './VideoSurface'
-import { BackgroundTransfer, TransientLease } from './BackgroundTransfer'
+import { BackgroundTransfer, LegacyContinuousTaskCoordinator, TransientLease } from './BackgroundTransfer'
 import { ScheduleNotice } from './ScheduleNotice'
-import { prunePluginReminders, publishAgentAlarm, syncLocalReminders, syncPluginReminder } from './PluginNotice'
+import { prunePluginReminders, publishAgentAlarm, syncLocalReminders, syncPluginReminder, syncScheduleProxyReminders } from './PluginNotice'
+import { shortcutsSupported, shortcutsSync } from './Shortcuts'
 import { ArkUIViewController, Compose } from '@cpf-kmp-cmp/compose'
 import { abilityAccessCtrl, bundleManager, common, Permissions } from '@kit.AbilityKit'
 import { ColorMetrics, Theme } from '@kit.ArkUI'
@@ -52,23 +54,34 @@ interface BackRequest {
   steps: number
 }
 
+interface OverlayOrigin {
+  x: number
+  y: number
+  width: number
+  height: number
+  cornerPx: number
+}
+
 interface BrowserArea {
   x: number
   y: number
   width: number
   height: number
+  origin?: OverlayOrigin
   hidden: boolean
   staticLink: boolean
   downloadOrigin?: string
   followLinks?: boolean
   isolated?: boolean
   domain: string
+  cookieHosts?: string[]
   desktopWidth: number
   locationOrigin?: string
   observation?: string
   leaveGuard?: string
   backHook?: string
   covered?: boolean
+  bgLocationBridge?: boolean
   locationLimit?: number
   origins?: string[]
   allowSubdomains?: boolean
@@ -88,6 +101,30 @@ function browserArea(body: string): BrowserArea {
     typeof area.desktop !== 'boolean' || typeof area.dark !== 'boolean') {
     throw new Error('网页显示区域无效')
   }
+  if (area.origin !== undefined) {
+    const origin = area.origin
+    if (!origin || typeof origin !== 'object' || Array.isArray(origin) ||
+      !Number.isFinite(origin.x) || !Number.isFinite(origin.y) ||
+      !Number.isFinite(origin.width) || !Number.isFinite(origin.height) ||
+      !Number.isFinite(origin.cornerPx) ||
+      origin.width <= 0 || origin.height <= 0 || origin.cornerPx < 0) {
+      throw new Error('网页动画起点无效')
+    }
+  }
+  if (area.cookieHosts !== undefined) {
+    if (!Array.isArray(area.cookieHosts) || area.cookieHosts.length > 32) {
+      throw new Error('网页会话来源无效')
+    }
+    const seenHosts: Set<string> = new Set()
+    for (const host of area.cookieHosts) {
+      if (typeof host !== 'string' || host.length === 0 || host.length > 253 ||
+        host !== host.toLowerCase() || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) ||
+        !httpsSubdomain('https://' + host + '/', area.domain, true) || seenHosts.has(host)) {
+        throw new Error('网页会话来源无效')
+      }
+      seenHosts.add(host)
+    }
+  }
   if (area.userAgent !== undefined && (typeof area.userAgent !== 'string' ||
     area.userAgent.length === 0 || area.userAgent.length > 512 || /[\r\n\x00-\x1f]/.test(area.userAgent))) {
     throw new Error('网页用户代理无效')
@@ -102,6 +139,8 @@ function browserArea(body: string): BrowserArea {
   }
   if (area.covered !== undefined && (typeof area.covered !== 'boolean' || !area.leaveGuard ||
     !area.locationOrigin)) throw new Error('网页遮罩无效')
+  if (area.bgLocationBridge !== undefined && (typeof area.bgLocationBridge !== 'boolean' ||
+    !area.locationOrigin)) throw new Error('网页后台定位配置无效')
   if (area.locationOrigin !== undefined && (area.origins?.length !== 1 ||
     area.origins[0] !== area.locationOrigin || area.allowSubdomains !== false ||
     !httpsSubdomain(area.locationOrigin + '/', area.domain))) throw new Error('网页定位来源无效')
@@ -167,9 +206,10 @@ struct Index {
   private controllerReady: boolean = false
   private subscription?: HostSubscription
   private deferredCommands: Command[] = []
+  private readonly legacyTasks: LegacyContinuousTaskCoordinator = new LegacyContinuousTaskCoordinator()
   private transfer: BackgroundTransfer = new BackgroundTransfer(() => {
     if (!this.pageVisible) this.stop()
-  })
+  }, this.legacyTasks)
   private exports: Set<number> = new Set()
   private foregroundWaiters: Map<number, (ready: boolean) => void> = new Map()
   private lastHiddenAt: number = -1
@@ -179,7 +219,30 @@ struct Index {
   private gameRestart: number = 0
   @State private webRequests: Command[] = []
   @State private browser: BrowserArea | undefined = undefined
+  private windowCornerPx: number = 0
+  private overlayAnimGen: number = 0
+  private closingAnimTimer: number = -1
+  @State private overlayRect: OverlayOrigin | undefined = undefined
+  @State private overlayCornerPx: number = 0
   @State private error: string = ''
+
+  private cancelOverlayAnim(): void {
+    this.overlayAnimGen++
+    if (this.closingAnimTimer !== -1) {
+      clearTimeout(this.closingAnimTimer)
+      this.closingAnimTimer = -1
+    }
+    this.overlayRect = undefined
+    this.overlayCornerPx = 0
+  }
+
+  private runAnimateTo(duration: number, update: () => void): void {
+    try {
+      this.getUIContext().animateTo({ duration, curve: Curve.FastOutSlowIn }, update)
+    } catch (_) {
+      update()
+    }
+  }
 
   private displayGame(area: GameArea): void {
     if (!Number.isInteger(area.token) || area.token >= 0 || !Number.isFinite(area.width) ||
@@ -213,7 +276,7 @@ struct Index {
 
   private failGame(token: number): void {
     if (this.gameArea?.token !== token) return
-    this.closeWeb(false)
+    this.closeWeb(false, true)
     native.receive(token, 6, '')
   }
 
@@ -459,9 +522,44 @@ struct Index {
     catch (_) { return false }
   }
 
-  private readonly webLease: WebLocationLease = new WebLocationLease()
+  private readonly webLease: WebLocationLease = new WebLocationLease(this.legacyTasks)
+  private readonly bgGeo: SportsBgLocationBridge = new SportsBgLocationBridge()
   @State private locationHeld: boolean = false
   private locationAccepted: boolean = false
+
+  private syncBgGeo(command?: Command): void {
+    const origin = this.browser?.locationOrigin
+    if (!command || command.op !== 'web' || this.webRequests[0]?.id !== command.id ||
+      this.pageVisible || !this.locationHeld || !origin || this.browser?.bgLocationBridge !== true ||
+      this.browser?.hidden || !this.controllerReady) {
+      this.bgGeo.stop()
+      return
+    }
+    const view = this.web
+    const isAllowed = (): boolean => {
+      try {
+        return !this.pageVisible && this.locationHeld && this.controllerReady &&
+          this.web === view && this.webRequests[0]?.id === command.id &&
+          this.browser?.locationOrigin === origin && this.browser?.bgLocationBridge === true &&
+          !this.browser?.hidden && matchesOrigin(view.getUrl(), [origin], false)
+      } catch (_) {
+        return false
+      }
+    }
+    if (!isAllowed()) {
+      this.bgGeo.stop()
+      return
+    }
+    this.bgGeo.start(isAllowed, (script: string) => {
+      if (!isAllowed()) {
+        this.bgGeo.stop()
+        return
+      }
+      try {
+        view.runJavaScript(script).catch(() => {})
+      } catch (_) {}
+    })
+  }
 
   private observeLocation(command: Command): void {
     const origin = this.browser?.locationOrigin
@@ -504,10 +602,13 @@ struct Index {
       else if (this.locationHeld && interrupted) this.browserEvent(command, 22, this.pageVisible ? 'unavailable' : 'interrupted')
       else if (requested && this.pageVisible) this.browserEvent(command, 22, 'unavailable')
       requested = false
+      if (!active) this.bgGeo.stop()
       if (this.locationHeld === active) return
       this.locationHeld = active
       if (!this.pageVisible && !active) {
         try { view.onInactive() } catch (_) {}
+      } else if (!this.pageVisible && active) {
+        this.syncBgGeo(command)
       }
     }, canHold, limit)
   }
@@ -600,10 +701,13 @@ struct Index {
       next.userAgent !== browser.userAgent ||
       next.isolated !== browser.isolated || next.staticLink !== browser.staticLink || next.downloadOrigin !== browser.downloadOrigin ||
       next.allowSubdomains !== browser.allowSubdomains ||
-      JSON.stringify(next.origins) !== JSON.stringify(browser.origins)) return
+      JSON.stringify(next.origins) !== JSON.stringify(browser.origins) ||
+      JSON.stringify(next.cookieHosts) !== JSON.stringify(browser.cookieHosts) ||
+      JSON.stringify(next.origin) !== JSON.stringify(browser.origin)) return
     if (next.hidden) {
       this.gestureSource = ''
       this.locationGeneration++
+      this.bgGeo.stop()
       this.webLease.invalidate()
     }
     if (next.hidden || browser.desktop !== next.desktop) {
@@ -611,6 +715,8 @@ struct Index {
       this.finishWebFiles()
     }
     this.browser = next
+    if (next.hidden || next.bgLocationBridge !== true) this.bgGeo.stop()
+    else if (!this.pageVisible && this.locationHeld) this.syncBgGeo(current)
     if (browser.desktop === next.desktop) return
     if (next.desktop) this.applyDesktop(current)
     else this.reloadBrowser(command)
@@ -727,7 +833,10 @@ struct Index {
   private corners: WindowCorners = new WindowCorners()
 
   private observeWindow(): void {
-    this.corners.start(this.context(), (radius: number) => native.receive(0, 51, String(radius)))
+    this.corners.start(this.context(), (radius: number) => {
+      this.windowCornerPx = radius
+      native.receive(0, 51, String(radius))
+    })
   }
 
   private brandResource?: ResourceColor
@@ -753,6 +862,7 @@ struct Index {
 
   aboutToAppear(): void {
     this.lastBrand = undefined
+    this.windowCornerPx = 0
     try {
       this.video = new VideoSurfaces()
       registerVideoSurface(this.video)
@@ -812,7 +922,7 @@ struct Index {
       const text = native.read()
       if (!text) return
       const command = JSON.parse(text) as Command
-      if (command.op === 'localReminderSync') this.handle(command)
+      if (command.op === 'localReminderSync' || command.op === 'scheduleProxyReminderSync') this.handle(command)
       else this.deferredCommands.push(command)
     } while (Date.now() - started < HOST_BATCH_MS)
   }
@@ -860,7 +970,7 @@ struct Index {
         const command = JSON.parse(text) as Command
         if (command.op === 'cancel' || command.op === 'reset' || command.op === 'backgroundTransfer' ||
           command.op === 'agentKeepAlive' ||
-          command.op === 'localReminderSync' || command.op === 'pluginReminderSync' || command.op === 'pluginReminderPrune' ||
+          command.op === 'localReminderSync' || command.op === 'scheduleProxyReminderSync' || command.op === 'pluginReminderSync' || command.op === 'pluginReminderPrune' ||
           (this.pageVisible && this.deferredCommands.length === 0)) this.handle(command)
         else this.deferredCommands.push(command)
       } else {
@@ -933,13 +1043,15 @@ struct Index {
     }
     this.deferredCommands = []
     this.transfer.clear(this.context())
+    this.legacyTasks.clear(this.context())
     this.agentLease.stop()
+    this.bgGeo.stop()
     this.offlineOcr.cancel()
     this.scheduleNotice.reset()
     this.resumeForegroundWaiters(false)
     for (const id of this.exports) native.receive(id, 1, '')
     this.exports.clear()
-    this.closeWeb(false)
+    this.closeWeb(false, true)
     // Keep the barrier raised across failures, including resets with no mounted Web.
     this.sessionInUse = true
     this.clearSession()
@@ -954,11 +1066,12 @@ struct Index {
     this.sessionInUse = false
   }
 
-  private isValidSchoolCookie(url: string, line: string, rootDomain: string): boolean {
+  private isValidSchoolCookie(url: string, line: string, rootDomain: string, cookieHosts?: string[]): boolean {
     if (!httpsSubdomain(url, rootDomain, true) || /[\r\n\x00-\x1f]/.test(line)) return false
     const match = /^https:\/\/([^/:?#]+)(?::443)?(?:[/?#]|$)/i.exec(url)
     if (!match) return false
     const host = match[1].toLowerCase()
+    if (cookieHosts !== undefined && !cookieHosts.includes(host)) return false
     const parts = line.split(';')
     const eq = parts[0].indexOf('=')
     if (eq <= 0 || eq === parts[0].length - 1) return false
@@ -1033,7 +1146,7 @@ struct Index {
       const entries = JSON.parse(payload) as PrivateCookie[]
       if (!Array.isArray(entries) || !entries.every((entry: PrivateCookie) =>
         typeof entry.url === 'string' && typeof entry.line === 'string' &&
-        this.isValidSchoolCookie(entry.url, entry.line, area.domain))) throw new Error('会话来源无效')
+        this.isValidSchoolCookie(entry.url, entry.line, area.domain, area.cookieHosts))) throw new Error('会话来源无效')
       for (const entry of entries) {
         webview.WebCookieManager.configCookieSync(entry.url, entry.line, true, true)
       }
@@ -1043,9 +1156,32 @@ struct Index {
     }
   }
 
-  private closeWeb(success: boolean): void {
+  private closeWeb(success: boolean, immediate: boolean = false): void {
     const command = this.webRequests[0]
-    if (!command) return
+    if (!command) {
+      this.cancelOverlayAnim()
+      return
+    }
+    if (!immediate && this.closingAnimTimer === -1 && success && this.pageVisible &&
+      this.browser?.origin && !this.browser?.hidden && command.op === 'web') {
+      const origin = this.browser.origin
+      const gen = ++this.overlayAnimGen
+      this.overlayCornerPx = this.windowCornerPx
+      this.runAnimateTo(220, () => {
+        if (this.overlayAnimGen === gen) {
+          this.overlayRect = origin
+          this.overlayCornerPx = origin.cornerPx
+        }
+      })
+      this.closingAnimTimer = setTimeout(() => {
+        if (this.overlayAnimGen !== gen || this.webRequests[0]?.id !== command.id) return
+        this.closingAnimTimer = -1
+        this.closeWeb(true, true)
+      }, 220)
+      return
+    }
+    this.cancelOverlayAnim()
+    this.bgGeo.stop()
     this.webLease.close()
     this.guardDocument = ''
     this.locationAccepted = false
@@ -1155,6 +1291,15 @@ struct Index {
         case 'localReminderSync':
           response = await syncLocalReminders(this.context(), command.body ?? '')
           break
+        case 'scheduleProxyReminderSync':
+          response = await syncScheduleProxyReminders(this.context(), command.body ?? '')
+          break
+        case 'shortcutsSupported':
+          response = shortcutsSupported()
+          break
+        case 'shortcutsSync':
+          response = await shortcutsSync(command.value)
+          break
         case 'pluginReminderPrune':
           await prunePluginReminders(this.context(), command.value)
           return
@@ -1177,7 +1322,7 @@ struct Index {
           this.exports.delete(id)
           this.foregroundWaiters.get(id)?.(false)
           this.foregroundWaiters.delete(id)
-          if (this.webRequests[0]?.id === id) this.closeWeb(false)
+          if (this.webRequests[0]?.id === id) this.closeWeb(false, true)
           return
         case 'speechLocal': {
           if (!this.pageVisible || !this.controllerReady) throw new Error('页面已关闭')
@@ -1262,7 +1407,7 @@ struct Index {
           this.displayGame(JSON.parse(command.value) as GameArea)
           return
         case 'gameClose':
-          if (this.gameArea?.token === Number(command.value)) this.closeWeb(false)
+          if (this.gameArea?.token === Number(command.value)) this.closeWeb(false, true)
           return
         case 'web': {
           const area = browserArea(command.body ?? '')
@@ -1270,7 +1415,9 @@ struct Index {
           const active = this.webRequests[0]
           if (active) {
             if (active.op !== 'web' || command.id <= active.id) throw new Error('请先关闭已经打开的页面')
-            this.closeWeb(false)
+            this.closeWeb(false, true)
+          } else {
+            this.cancelOverlayAnim()
           }
           this.bindSession(command, area)
           this.browser = area
@@ -1279,6 +1426,23 @@ struct Index {
           this.hasLanded = false
           this.webRequests = [command]
           this.bindGuard(command, command.value)
+          if (area.origin && !area.hidden && this.pageVisible) {
+            this.overlayRect = area.origin
+            this.overlayCornerPx = area.origin.cornerPx
+            const gen = ++this.overlayAnimGen
+            setTimeout(() => {
+              if (this.overlayAnimGen !== gen || this.webRequests[0]?.id !== command.id ||
+                !this.pageVisible || this.browser?.hidden) return
+              this.runAnimateTo(280, () => {
+                if (this.overlayAnimGen !== gen) return
+                this.overlayRect = undefined
+                this.overlayCornerPx = this.windowCornerPx
+              })
+            }, 0)
+          } else {
+            this.overlayRect = undefined
+            this.overlayCornerPx = 0
+          }
           return
         }
         case 'webFallback':
@@ -1391,6 +1555,33 @@ struct Index {
           }
           break
         }
+        case 'calendarReadOpenEvent': {
+          const owner = this.subscription
+          if (!owner || !this.pageVisible || !this.controllerReady || command.id <= 0) break
+          this.exports.add(command.id)
+          let result = 'fallback'
+          try {
+            result = await calendarReadOperation(this.context(), command.op, command.value,
+              () => this.exports.has(command.id) && this.controllerReady &&
+                owner === this.subscription && this.pageVisible)
+          } catch (_) {
+            result = 'fallback'
+          } finally {
+            if (!this.exports.delete(command.id)) return
+          }
+          if (result === 'opened') {
+            response = 'opened'
+            break
+          }
+          if (!this.pageVisible || !this.controllerReady || owner !== this.subscription) break
+          this.exports.add(command.id)
+          try {
+            response = await this.openCalendar(command.id) ? '1' : ''
+          } finally {
+            if (!this.exports.delete(command.id)) return
+          }
+          break
+        }
         case 'calendarReadSettings':
           if (this.pageVisible) {
             response = await calendarReadOperation(this.context(), command.op, command.value, () => this.pageVisible)
@@ -1477,6 +1668,7 @@ struct Index {
         case 'savePng':
         case 'sharePng':
         case 'exportFile':
+        case 'exportDownload':
           this.exports.add(command.id)
           try {
             response = await fileOperation(this.context(), command.op, command.value, command.body,
@@ -1504,7 +1696,7 @@ struct Index {
         if (command.id !== 0) native.receive(command.id, 0, 'PDF 文件无法处理，可能已损坏或设备不支持')
         return
       }
-      if (command.op === 'localReminderSync' || command.op === 'deferredSchedule' || command.op.startsWith('scheduleNotice') || command.op.startsWith('textNotice')) {
+      if (command.op === 'localReminderSync' || command.op === 'scheduleProxyReminderSync' || command.op === 'deferredSchedule' || command.op.startsWith('scheduleNotice') || command.op.startsWith('textNotice')) {
         if (command.id !== 0) native.receive(command.id, 0, '系统通知操作未完成')
         return
       }
@@ -1512,7 +1704,7 @@ struct Index {
         if (command.id !== 0) native.receive(command.id, 0, '无法读取所选图片')
         return
       }
-      if (command.op === 'exportFile' || command.op === 'openFile' || command.op === 'shareFile' || command.op === 'sharePng' || command.op === 'savePng') {
+      if (command.op === 'exportFile' || command.op === 'exportDownload' || command.op === 'openFile' || command.op === 'shareFile' || command.op === 'sharePng' || command.op === 'savePng') {
         if (command.id !== 0) native.receive(command.id, 0, '文件操作未完成')
         return
       }
@@ -1544,6 +1736,7 @@ struct Index {
           Web({ src: command.value, controller: this.web, incognitoMode: true })
             .layoutWeight(1).width('100%')
             .javaScriptAccess(true).domStorageAccess(command.op !== 'gameSurface').fileAccess(false)
+            .javaScriptOnDocumentStart(command.op === 'web' && this.browser?.locationOrigin !== undefined && this.browser?.bgLocationBridge === true ? [{ script: SPORTS_BG_GEO_SCRIPT, scriptRules: [this.browser.locationOrigin + '/*'] }] : [])
             .blockNetwork(false)
             .onlineImageAccess(command.op !== 'gameSurface')
             .zoomAccess(command.op !== 'gameSurface')
@@ -1583,7 +1776,7 @@ struct Index {
             })
             .onRenderExited(() => {
               if (command.op === 'gameSurface') this.failGame(command.id)
-              else if (this.webRequests[0]?.id === command.id) this.closeWeb(false)
+              else if (this.webRequests[0]?.id === command.id) this.closeWeb(false, true)
             })
             .onTitleReceive((event) => {
               if (event) this.browserEvent(command, 10, event.title)
@@ -1643,6 +1836,7 @@ struct Index {
               if (this.webRequests[0]?.id === command.id) {
                 this.locationGeneration++
                 this.locationAccepted = false
+                this.bgGeo.stop()
                 this.webLease.invalidate()
               }
               if (this.webRequests[0]?.id === command.id && command.op === 'web') this.finishWebFiles()
@@ -1654,10 +1848,14 @@ struct Index {
               this.browserEvent(command, 13, 'tls')
             })
         }
-        .width(this.getUIContext().px2vp((this.gameArea ?? this.browser)?.width ?? 0))
-        .height(this.getUIContext().px2vp((this.gameArea ?? this.browser)?.height ?? 0))
-        .position({ x: this.getUIContext().px2vp((this.gameArea ?? this.browser)?.x ?? 0),
-          y: this.getUIContext().px2vp((this.gameArea ?? this.browser)?.y ?? 0) })
+        .width(this.getUIContext().px2vp(this.overlayRect?.width ?? (this.gameArea ?? this.browser)?.width ?? 0))
+        .height(this.getUIContext().px2vp(this.overlayRect?.height ?? (this.gameArea ?? this.browser)?.height ?? 0))
+        .position({
+          x: this.getUIContext().px2vp(this.overlayRect?.x ?? (this.gameArea ?? this.browser)?.x ?? 0),
+          y: this.getUIContext().px2vp(this.overlayRect?.y ?? (this.gameArea ?? this.browser)?.y ?? 0)
+        })
+        .borderRadius(this.getUIContext().px2vp(this.overlayRect ? this.overlayCornerPx : 0))
+        .clip(this.overlayRect !== undefined)
         // A Compose overlay blocks interaction without suspending or reloading the underlying document.
         .opacity(this.browser?.covered ? 0 : 1)
         .hitTestBehavior(this.browser?.covered ? HitTestMode.None : HitTestMode.Default)
@@ -1679,9 +1877,19 @@ struct Index {
     this.lastHiddenAt = Date.now()
     this.waitingForHide.clear()
     this.pageVisible = false
+    if (this.closingAnimTimer !== -1) this.closeWeb(true, true)
     if (this.locationHeld) {
-      try { this.web.onActive() } catch (_) { this.webLease.invalidate() }
-    } else this.webLease.invalidate()
+      try {
+        this.web.onActive()
+        this.syncBgGeo(this.webRequests[0])
+      } catch (_) {
+        this.bgGeo.stop()
+        this.webLease.invalidate()
+      }
+    } else {
+      this.bgGeo.stop()
+      this.webLease.invalidate()
+    }
     this.video.visibility(false)
     deviceOperation(this.context(), 'deviceWindowHide', '')
     this.syncGame()
@@ -1700,6 +1908,7 @@ struct Index {
 
   onPageShow(): void {
     this.pageVisible = true
+    this.bgGeo.stop()
     this.webLease.retry(this.context()).catch(() => {})
     if (this.browser?.locationOrigin) {
       this.bindGuard(this.webRequests[0], this.guardDocument)
@@ -1719,6 +1928,7 @@ struct Index {
 
   aboutToDisappear(): void {
     this.gestureSource = ''
+    this.bgGeo.stop()
     this.webLease.close()
     this.corners.stop()
     this.downloads?.clear()
@@ -1726,6 +1936,7 @@ struct Index {
     this.finishQueuedReminders()
     this.hostToken = 0
     this.transfer.clear(this.context())
+    this.legacyTasks.clear(this.context())
     this.agentLease.stop()
     this.deferredCommands = []
     this.speech.cancel()
@@ -1738,7 +1949,8 @@ struct Index {
     this.pageVisible = false
     this.controllerReady = false
     this.stop()
-    if (this.gameArea || this.sessionInUse) this.closeWeb(false)
+    if (this.gameArea || this.sessionInUse) this.closeWeb(false, true)
+    else this.cancelOverlayAnim()
   }
   onBackPress(): boolean {
     if (this.gameArea || this.webRequests.length === 0 || this.browser?.hidden || this.browser?.covered) {

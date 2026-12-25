@@ -22,6 +22,7 @@ enum class ScheduleTiming(val summary: String) {
     EXACT("已经允许在课程和日程开始时切换"),
     APPROXIMATE("还没允许精确闹钟，后台切换可能晚一点，倒计时照常更新"),
     FOREGROUND("应用在前台时按课程时间切换，离开应用后系统会收起过期通知"),
+    PROXY("前台动态刷新，离开应用后通过系统代理提醒覆盖未来 72 小时内最多 12 条日程"),
 }
 
 @Composable
@@ -87,7 +88,7 @@ fun DynamicSchedulePreferenceContent(
             bulletinQuiet.openSceneSettings?.let { openScene ->
                 ArrowPreference(
                     title = "系统情景模式（全局免打扰）",
-                    summary = "同步课表到系统日历后，可在「设置 → 情景模式 → 学习模式 / 免打扰」按定时、地点或课程表静音来电与其他应用",
+                    summary = "先将课表同步到系统日历，再前往「设置 → 情景模式 → 学习模式 / 免打扰」添加定时、地点或日程条件，即可系统级静音来电与其他应用通知",
                     startAction = { SettingsIcon(Icons.Default.Tune, SettingsColors.Indigo) },
                     onClick = openScene,
                 )

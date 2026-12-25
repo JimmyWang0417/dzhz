@@ -172,7 +172,10 @@ function setup({
     ScheduleNotice: scheduleNotice,
     syncLocalReminders,
     BackgroundTransfer: backgroundTransfer,
+    LegacyContinuousTaskCoordinator: class { clear() {} },
     WebLocationLease: class { watch() {} close() {} invalidate() {} async retry() {} },
+    SPORTS_BG_GEO_SCRIPT: '',
+    SportsBgLocationBridge: class { start() {} stop() {} },
     VideoSurfaces: class { visibility() {} destroy() {} },
     VideoWindow: class { update() {} },
     registerVideoSurface() {},
@@ -593,16 +596,25 @@ if (baseline) {
     })
     const profile = JSON.parse(readFileSync(new URL('../build/profiles/shortcuts_config.json', import.meta.url), 'utf8'))
     const expected = ['payment_code', 'agent', 'schedule', 'campus_card'].map(id => 'xjtu://' + id)
-    assert.deepEqual(profile.shortcuts.map(shortcut => shortcut.label), ['付款码', '小岱', '日程', '校园卡'])
-    assert.deepEqual(profile.shortcuts.map(shortcut => shortcut.shortcutId), expected.map(uri => 'route-' + uri.slice(7)))
-    assert.deepEqual(profile.shortcuts.map(shortcut => shortcut.wants[0].parameters.dzhzShortcut), expected)
+    const visible = profile.shortcuts.filter(shortcut => shortcut.visible !== false)
+    assert.deepEqual(visible.map(shortcut => shortcut.label), ['付款码', '小岱', '日程', '校园卡'])
+    assert.deepEqual(visible.map(shortcut => shortcut.shortcutId), expected.map(uri => 'route-' + uri.slice(7)))
+    assert.deepEqual(visible.map(shortcut => shortcut.wants[0].parameters.dzhzShortcut), expected)
 
-    const host = setup()
-    for (const [index, shortcut] of profile.shortcuts.entries()) {
-      const [{ parameters, abilityName, moduleName, bundleName }] = shortcut.wants
+    for (const shortcut of profile.shortcuts) {
+      assert.match(shortcut.shortcutId, /^route-[a-z_]{1,32}$/)
+      assert.equal(typeof shortcut.visible, 'boolean')
+      assert.equal(shortcut.wants.length, 1)
+      const [{ abilityName, moduleName, bundleName, parameters }] = shortcut.wants
       assert.equal(abilityName, ability.name)
       assert.equal(moduleName, manifest.name)
       assert.equal(bundleName, 'com.xjtu.toolbox.harmony')
+      assert.equal(parameters.dzhzShortcut, 'xjtu://' + shortcut.shortcutId.slice(6))
+    }
+
+    const host = setup()
+    for (const [index, shortcut] of visible.entries()) {
+      const [{ parameters }] = shortcut.wants
       await host.acceptWant(index === 0 ? { parameters } : { action: 'ohos.want.action.home', parameters })
       if (index === 0) host.show()
       await host.flush()
@@ -804,6 +816,59 @@ if (baseline) {
       request.id++
       assert.equal(writes.length, 2)
     }
+    host.page.closeWeb(true)
+  })
+
+  test('cookieHosts validates school subdomains, stays immutable, and rejects unlisted hosts in bindSession', async () => {
+    const writes = []
+    const host = setup({ configCookieSync: (...args) => writes.push(args) })
+    const allowed = ['login.xjtu.edu.cn', 'jwxt.xjtu.edu.cn', 'ehall.xjtu.edu.cn']
+    const validUrl = 'https://ehall.xjtu.edu.cn/app'
+    const validLine = 'sid=synthetic; Domain=xjtu.edu.cn; Path=/; Secure; HttpOnly; SameSite=Lax'
+    const unlistedUrl = 'https://unlisted.xjtu.edu.cn/app'
+    host.show()
+
+    // Reject malformed, non-subdomain, duplicate, uppercase, and over-limit cookieHosts lists.
+    const tooMany = Array.from({ length: 33 }, (_, i) => `h${i}.xjtu.edu.cn`)
+    for (const badHosts of [
+      'jwxt.xjtu.edu.cn',
+      ['xjtu.edu.cn'],
+      ['evil.example.org'],
+      ['JWXT.xjtu.edu.cn'],
+      ['jwxt.xjtu.edu.cn', 'jwxt.xjtu.edu.cn'],
+      ['jwxt.xjtu.edu.cn:443'],
+      tooMany,
+    ]) {
+      host.enqueue({ ...web(1), body: webArea({ isolated: true, cookieHosts: badHosts }) })
+      await host.flush()
+      assert.equal(host.page.webRequests.length, 0)
+    }
+
+    // Listed host passes, and cookieHosts cannot be widened by subsequent webBounds.
+    host.native.readSession = () => JSON.stringify([{ url: validUrl, line: validLine }])
+    host.enqueue({ ...web(2), body: webArea({ isolated: true, cookieHosts: allowed }) })
+    await host.flush()
+    assert.deepEqual(writes, [[validUrl, validLine, true, true]])
+
+    host.enqueue({
+      id: 0,
+      op: 'webBounds',
+      value: '2',
+      body: webArea({ isolated: true, cookieHosts: [...allowed, 'unlisted.xjtu.edu.cn'], y: 99 }),
+    })
+    await host.flush()
+    assert.deepEqual([...host.page.browser.cookieHosts], allowed)
+    assert.equal(host.page.browser.y, 56)
+
+    // Unlisted *.xjtu.edu.cn target host is rejected when cookieHosts is provided, clearing session.
+    host.native.readSession = () => JSON.stringify([
+      { url: validUrl, line: validLine },
+      { url: unlistedUrl, line: 'other=synthetic; Path=/; Secure; SameSite=Lax' },
+    ])
+    host.enqueue({ ...web(3), body: webArea({ isolated: true, cookieHosts: allowed }) })
+    await host.flush()
+    assert.equal(writes.length, 1)
+    assert.equal(host.page.sessionInUse, true)
     host.page.closeWeb(true)
   })
 

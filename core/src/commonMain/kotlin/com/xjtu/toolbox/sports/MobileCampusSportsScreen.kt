@@ -13,6 +13,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -24,6 +26,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.draw.clip
@@ -31,12 +35,15 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LocationOff
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.background
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -45,25 +52,171 @@ import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.*
 import com.xjtu.toolbox.ui.glass.*
+import kotlin.math.abs
 import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import com.xjtu.toolbox.ui.overlay.MorphDialog
 import com.xjtu.toolbox.ui.overlay.morphSource
 import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
 
+/** 全黑 OLED 省电防误触遮罩：拦截所有触摸事件，仅在长按或右滑 >= 120.dp 时解锁。 */
+@Composable
+fun SportsDarkScreenCover(
+    visible: Boolean,
+    onUnlock: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (!visible) return
+    val currentOnUnlock by rememberUpdatedState(onUnlock)
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .semantics { contentDescription = "省电防误触暗屏已开启，长按或右滑解锁" }
+            .testTag("sports-dark-screen-cover")
+            .pointerInput(Unit) {
+                val thresholdPx = 120.dp.toPx()
+                val touchSlop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    val startX = down.position.x
+                    val startY = down.position.y
+                    val pointerId = down.id
+                    var unlocked = false
+                    var lifted = false
+                    var dragged: androidx.compose.ui.input.pointer.PointerInputChange? = null
+                    withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            event.changes.forEach { it.consume() }
+                            val change = event.changes.firstOrNull { it.id == pointerId }
+                            if (change == null || !change.pressed) {
+                                lifted = true
+                                break
+                            }
+                            val dx = change.position.x - startX
+                            val dy = change.position.y - startY
+                            if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
+                                dragged = change
+                                break
+                            }
+                        }
+                    }
+                    val moved = dragged
+                    if (moved == null && !lifted) {
+                        unlocked = true
+                        currentOnUnlock()
+                    } else if (moved != null) {
+                        val initialDx = moved.position.x - startX
+                        val initialDy = moved.position.y - startY
+                        if (initialDx >= thresholdPx && abs(initialDy) <= initialDx) {
+                            unlocked = true
+                            currentOnUnlock()
+                        }
+                        while (!unlocked) {
+                            val event = awaitPointerEvent()
+                            event.changes.forEach { it.consume() }
+                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                            if (!change.pressed) break
+                            val dx = change.position.x - startX
+                            val dy = change.position.y - startY
+                            if (dx >= thresholdPx && abs(dy) <= dx) {
+                                unlocked = true
+                                currentOnUnlock()
+                            }
+                        }
+                    }
+                    if (unlocked) {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            event.changes.forEach { it.consume() }
+                            if (event.changes.none { it.pressed }) break
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "省电防误触暗屏已开启 · 长按或右滑解锁",
+            color = Color.White.copy(alpha = 0.28f),
+            style = MiuixTheme.textStyles.footnote1,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 32.dp),
+        )
+    }
+}
+
+/** 实时乐跑顶栏操作：重新开启暗屏、切换实验性后台原生定位桥接。 */
+@Composable
+fun SportsRunToolbarActions(
+    bgLocationEnabled: Boolean,
+    onEnableDarkScreen: () -> Unit,
+    onToggleBgLocation: () -> Unit,
+) {
+    CouiToolbarTextButton(text = "暗屏", onClick = onEnableDarkScreen)
+    CouiToolbarActionButton(onClick = onToggleBgLocation) {
+        if (bgLocationEnabled) {
+            Icon(
+                Icons.Outlined.LocationOn,
+                contentDescription = "关闭后台定位（实验）",
+                tint = MiuixTheme.colorScheme.primary,
+            )
+        } else {
+            Icon(
+                Icons.Outlined.LocationOff,
+                contentDescription = "开启后台定位（实验）",
+            )
+        }
+    }
+}
+
+/** 开启实验性后台原生定位桥接前的风险确认框。 */
+@Composable
+fun SportsBgLocationConfirmDialog(
+    show: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    OverlayDialog(
+        show = show,
+        title = "开启后台定位（实验）？",
+        summary = "开启后，仅在已确认开始跑步且应用处于后台或息屏期间，将系统真实 WGS-84 定位桥接给学校乐跑页面；不会伪造轨迹，也不会申请后台定位权限。\n\n此功能为实验性方案，是否有效需学校客户端实测核验。返回前台后自动交回网页定位，停止跑步或离开页面时立即解除。",
+        onDismissRequest = onDismiss,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextButton("取消", onDismiss, modifier = Modifier.fillMaxWidth())
+            TextButton(
+                "确认开启",
+                onConfirm,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
+        }
+    }
+}
+
 /** 由账号和会话标识限定生命周期。入口含登录参数，仅保留在本次组合内。 */
 @Composable
 fun MobileSportsRunWebScreen(
     entry: () -> String,
     onClose: (Boolean) -> Unit,
+    darkScreenActive: Boolean = false,
+    onUnlockDarkScreen: (() -> Unit)? = null,
     browser: @Composable (String) -> Unit,
 ) {
     val launch = remember { runCatching(entry) }
     Box(Modifier.fillMaxSize().testTag("sports-run-web")) {
         val url = launch.getOrNull()
-        if (url != null) browser(url)
-        else Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        if (url != null) {
+            browser(url)
+            if (onUnlockDarkScreen != null) {
+                SportsDarkScreenCover(visible = darkScreenActive, onUnlock = onUnlockDarkScreen)
+            }
+        } else Column(Modifier.fillMaxSize().statusBarsPadding()) {
             IconButton(onClick = { onClose(false) }, modifier = Modifier.padding(8.dp)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
             }

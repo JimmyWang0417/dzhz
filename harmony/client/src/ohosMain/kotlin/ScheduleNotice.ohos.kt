@@ -102,4 +102,25 @@ internal class ScheduleNotifications {
             }
         }
     }
+
+    suspend fun syncProxyReminders(
+        events: List<ScheduleProxyReminderPlan.ScheduleProxyEvent>,
+        nowMs: Long,
+        enabled: Boolean,
+        current: (() -> Boolean)?,
+    ) {
+        val guardedEnqueue: ((() -> Unit) -> Unit)? = if (current == null) null else { enqueue ->
+            mobileAccounts.withIdentityLock { if (current()) enqueue() }
+        }
+        val payload = if (!enabled) "[]" else {
+            ScheduleProxyReminderPlan.encodeProxyReminders(
+                ScheduleProxyReminderPlan.planProxyReminders(events, nowMs),
+            )
+        }
+        try {
+            Host.call("scheduleProxyReminderSync", "", payload, enqueueWith = guardedEnqueue)
+        } catch (_: HostError) {
+            // Transient failures retry on next foreground or schedule revision without dropping live timers.
+        }
+    }
 }

@@ -84,7 +84,7 @@ internal class PhoneScheduleHost(
     }
 
     private val calendar = PhoneCalendarWriter(::isCurrent)
-    override val systemCalendarOpener = SystemCalendarOpener.Home(calendar.visitCalendar)
+    override val systemCalendarOpener = SystemCalendarOpener.Exact { event -> calendar.openEvent(event) }
     override val systemCalendarWriter = calendar.takeIf { accountId.isNotEmpty() }
 
     override suspend fun systemCalendarEvents(from: Instant, to: Instant): List<SystemCalendarEvent> {

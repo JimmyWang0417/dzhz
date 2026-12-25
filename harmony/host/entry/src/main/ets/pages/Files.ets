@@ -1,5 +1,6 @@
 import { common, wantConstant } from '@kit.AbilityKit'
 import { util } from '@kit.ArkTS'
+import { deviceInfo } from '@kit.BasicServicesKit'
 import { fileIo as fs, fileUri, picker } from '@kit.CoreFileKit'
 import { photoAccessHelper } from '@kit.MediaLibraryKit'
 import { filePreview } from '@kit.PreviewKit'
@@ -261,13 +262,60 @@ async function exportFile(context: common.UIAbilityContext, token: string, name:
   return copyExport(context.filesDir + '/export-' + token + '.part', uri, active)
 }
 
-async function copyExport(path: string, uri: string, active: () => boolean): Promise<string> {
+// Save non-sensitive courseware via DocumentPickerMode.DOWNLOAD on API 12+, falling back to saveAs.
+async function saveDownload(context: common.UIAbilityContext, token: string, name: string,
+  active: () => boolean): Promise<string> {
+  if (!exportToken.test(token) || documentName(name) !== name) throw new Error('文件名无效')
+  if (!active()) return ''
+  if (deviceInfo.sdkApiVersion >= 12 && picker.DocumentPickerMode?.DOWNLOAD !== undefined) {
+    let target = ''
+    try {
+      const files = await new picker.DocumentViewPicker(context).save({
+        pickerMode: picker.DocumentPickerMode.DOWNLOAD
+      })
+      if (!active()) return ''
+      const dirUri = files[0] ?? ''
+      if (dirUri && localExport(dirUri) && !dirUri.endsWith('/..')) {
+        const base = dirUri.endsWith('/') ? dirUri.slice(0, -1) : dirUri
+        const candidate = base + '/' + name
+        if (localExport(candidate)) target = candidate
+      }
+    } catch (_) {
+      target = ''
+    }
+    if (!active()) return ''
+    if (target) {
+      let destFailed = false
+      try {
+        return await copyExport(context.filesDir + '/export-' + token + '.part', target, active, true,
+          () => { destFailed = true })
+      } catch (err) {
+        if (!active() || !destFailed) throw err instanceof Error ? err : new Error(String(err))
+        // Fall back to standard saveAs when opening or writing in the Download folder fails.
+      }
+    }
+  }
+  if (!active()) return ''
+  return exportFile(context, token, name, active)
+}
+
+async function copyExport(path: string, uri: string, active: () => boolean,
+  create: boolean = false, onDestError?: () => void): Promise<string> {
   const source = await fs.open(path, fs.OpenMode.READ_ONLY)
   try {
     const expected = (await fs.stat(source.fd)).size
     if (expected <= 0) throw new Error('文件为空')
     if (!active()) return ''
-    const dest = await fs.open(uri, fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC)
+    const mode = create
+      ? fs.OpenMode.WRITE_ONLY | fs.OpenMode.CREATE | fs.OpenMode.TRUNC
+      : fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC
+    let dest: fs.File
+    try {
+      dest = await fs.open(uri, mode)
+    } catch (err) {
+      onDestError?.()
+      throw err instanceof Error ? err : new Error(String(err))
+    }
     try {
       if (!active()) throw new Error('已取消保存')
       await fs.copyFile(source.fd, dest.fd)
@@ -278,6 +326,7 @@ async function copyExport(path: string, uri: string, active: () => boolean): Pro
       // Never delete a selected document. A failed copy must not look complete.
       try { await fs.truncate(dest.fd, 0) } catch (_) {}
       if (!active()) return ''
+      onDestError?.()
       throw new Error('文件写入失败')
     } finally {
       await fs.close(dest)
@@ -321,6 +370,8 @@ export async function fileOperation(context: common.UIAbilityContext, op: string
       return pickImages(value, body ?? '', active, ready)
     case 'exportFile':
       return exportFile(context, value, body ?? '', active)
+    case 'exportDownload':
+      return saveDownload(context, value, body ?? '', active)
     case 'savePng':
     case 'sharePng':
       return presentPng(context, value, body ?? '', active, op === 'savePng', ready)

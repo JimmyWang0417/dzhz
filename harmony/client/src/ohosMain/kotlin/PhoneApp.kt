@@ -326,6 +326,72 @@ private fun bindPhoneAccount(
                 scheduleNotifications::refreshAccess, scheduleNotifications::show,
             )
         }
+        LaunchedEffect(
+            lifecycle, schedule, scheduleNotifications.settingsRevision,
+            scheduleNotifications.controls.enabled, scheduleNoticeSource,
+            active?.accountId, identity.ready, identity.unavailable,
+        ) {
+            val source = scheduleNoticeSource
+            val enabled = scheduleNotifications.controls.enabled
+            val isCurrent = { accounts.ownsSession(epoch, schedule.accountId) }
+            if (source == null) {
+                if (active == null && identity.ready && !identity.unavailable) {
+                    scheduleNotifications.syncProxyReminders(
+                        events = emptyList(),
+                        nowMs = kotlin.time.Clock.System.now().toEpochMilliseconds(),
+                        enabled = false,
+                        current = { AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == null },
+                    )
+                }
+                return@LaunchedEffect
+            }
+            if (!enabled) {
+                scheduleNotifications.syncProxyReminders(
+                    events = emptyList(),
+                    nowMs = kotlin.time.Clock.System.now().toEpochMilliseconds(),
+                    enabled = false,
+                    current = isCurrent,
+                )
+                return@LaunchedEffect
+            }
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val canPost = scheduleNotifications.refreshAccess()
+                if (!canPost || !isCurrent()) {
+                    scheduleNotifications.syncProxyReminders(
+                        events = emptyList(),
+                        nowMs = kotlin.time.Clock.System.now().toEpochMilliseconds(),
+                        enabled = false,
+                        current = isCurrent,
+                    )
+                    return@repeatOnLifecycle
+                }
+                combine(schedule.cacheRevision, com.xjtu.toolbox.schedule.KeyValueCustomCourseStore.revisions) { a, b -> a to b }
+                    .collect {
+                        if (!isCurrent()) return@collect
+                        val nowMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
+                        val term = ScheduleCache.readCurrentTerm(schedule.screenCache)
+                        if (term == null) {
+                            scheduleNotifications.syncProxyReminders(emptyList(), nowMs, enabled = false, current = isCurrent)
+                            return@collect
+                        }
+                        val termStart = ScheduleCache.readStartDate(schedule.screenCache, term)
+                        val baseCourses = ScheduleCache.readOptimizedCourses(schedule.screenCache, term, Long.MAX_VALUE)
+                            ?: ScheduleCache.readRawCourses(schedule.screenCache, term, Long.MAX_VALUE).orEmpty()
+                        val custom = schedule.customCourses.observeByTerm(schedule.accountId, term).first()
+                        val exams = ScheduleCache.readExams(schedule.screenCache, term).orEmpty()
+                        val holidays = schedule.holidays.peekCached(schedule.screenCache).keys
+                        val events = ScheduleProxyReminderPlan.eventsFromSchedule(
+                            courses = baseCourses + custom.map { it.toCourseItem() },
+                            termStart = termStart,
+                            exams = exams,
+                            holidays = holidays,
+                            nowMs = nowMs,
+                            digest = { casSha256(it.encodeToByteArray()).toHexString().lowercase() },
+                        )
+                        scheduleNotifications.syncProxyReminders(events, nowMs, enabled = true, current = isCurrent)
+                    }
+            }
+        }
         val couponPage = remember(schedule) { MobileHomeSummaries.coupons(schedule.screenCache) }
         val publicFeeds = schedule.publicFeeds
         val homeReady = identity.ready && !identity.unavailable && (!loggedIn || homeAccount != null)
@@ -760,9 +826,15 @@ private fun bindPhoneAccount(
             val session = if (parent != null && active != null) {
                 directory.browserSession(targets.url, BrowserLoginScope.DIRECTORY_TAP)
             } else defaultScope?.let { directory.browserSession(targets.url, it) } ?: handoff
+            val originRect = if (parent == null) {
+                com.xjtu.toolbox.nav.ExpandOrigins.originOf(AppRoute.Browser::class)?.let { origin ->
+                    val bounds = origin.bounds
+                    OverlayOriginRect(bounds.left, bounds.top, bounds.width, bounds.height, origin.cornerPx).sanitized()
+                }
+            } else null
             browser = PhoneBrowser(targets.url, targets.then, staticLink, epoch, active?.accountId,
                 handoff = session, exports = studyHost.files, parentPage = parent, publicEntry = publicEntry,
-                followLinks = followLinks, canContinue = targets::canContinue)
+                followLinks = followLinks, originRect = originRect, canContinue = targets::canContinue)
             if (parent == null) navigator.land(mainTabs, browserPage, asPage = true) { }
             onOpened()
         }
@@ -834,8 +906,11 @@ private fun bindPhoneAccount(
                     open(route)
                 } else if (!notices.handle(intent.text, ::open, ::forwardToAgent)) {
                     val link = com.xjtu.toolbox.nav.XjtuDeepLink.parse(intent.text)
-                    if (link == null) Host.notify("无法识别该链接")
-                    else {
+                    if (link == null) {
+                        val shortcut = intent.text.takeIf { it.startsWith("xjtu://") }
+                            ?.let { uri -> LauncherShortcutPreferences.candidates().firstOrNull { it.route.id == uri.removePrefix("xjtu://") }?.route }
+                        if (shortcut != null) open(shortcut) else Host.notify("无法识别该链接")
+                    } else {
                         link.prompt?.takeIf { it.isNotBlank() }?.let {
                             AgentPendingPrompt.offer(AgentPendingPrompt.Pending(
                                 it, draftOnly = true, isCurrent = agent::isCurrentAccount,
@@ -1526,15 +1601,29 @@ private fun bindPhoneAccount(
                                             val launch by produceState<Result<String>?>(null, services) {
                                                 value = services.runEntry(accountId)
                                             }
+                                            var darkScreenActive by remember(accountId) { mutableStateOf(true) }
+                                            var bgLocationEnabled by remember(accountId) {
+                                                mutableStateOf(SportsRunPreferences.bgLocationBridgeEnabled())
+                                            }
+                                            var showBgBridgeConfirm by remember { mutableStateOf(false) }
+                                            var runFailed by remember(accountId) { mutableStateOf(false) }
                                             val result = launch
                                             if (result == null) LoadingState(modifier = Modifier.fillMaxSize())
-                                            else MobileSportsRunWebScreen(entry = { result.getOrThrow() }, onClose = onClose) { entry ->
+                                            else MobileSportsRunWebScreen(
+                                                entry = { result.getOrThrow() },
+                                                onClose = onClose,
+                                                darkScreenActive = darkScreenActive && !runFailed,
+                                                onUnlockDarkScreen = { darkScreenActive = false },
+                                            ) { entry ->
                                                 val close by rememberUpdatedState(onClose)
                                                 val run = remember {
                                                     RunWindow(accounts, epoch, accountId) { close(it) }
                                                 }
                                                 val page = remember {
-                                                    PhoneBrowser(entry, "", true, epoch, accountId, runWindow = run)
+                                                    PhoneBrowser(entry, "", true, epoch, accountId, runWindow = run).apply {
+                                                        darkCover = darkScreenActive
+                                                        bgLocationBridge = bgLocationEnabled
+                                                    }
                                                 }
                                                 com.xjtu.toolbox.platform.KeepScreenOn(run.running && page.failure == null)
                                                 com.xjtu.toolbox.platform.BackHandler { page.guardedBack() }
@@ -1542,16 +1631,48 @@ private fun bindPhoneAccount(
                                                     snapshotFlow { page.bounds }.first { !it.isEmpty }
                                                     if (page.show()) run.leave()
                                                 }
+                                                LaunchedEffect(page, page.failure) {
+                                                    runFailed = page.failure != null
+                                                }
                                                 val dark = LocalIsDarkTheme.current
-                                                LaunchedEffect(page, dark, page.pendingLeave, page.bounds, page.failure) {
+                                                LaunchedEffect(page, dark, page.pendingLeave, page.bounds, page.failure, darkScreenActive, bgLocationEnabled) {
+                                                    page.darkCover = darkScreenActive && page.failure == null
+                                                    page.bgLocationBridge = bgLocationEnabled
                                                     page.updateArea(dark)
                                                 }
-                                                PageScaffold(title = "实时乐跑", onBack = { page.guardedBack() }) { padding ->
+                                                PageScaffold(
+                                                    title = "实时乐跑",
+                                                    subtitle = if (bgLocationEnabled) "后台定位（实验）已开启" else null,
+                                                    onBack = { page.guardedBack() },
+                                                    actions = {
+                                                        com.xjtu.toolbox.sports.SportsRunToolbarActions(
+                                                            bgLocationEnabled = bgLocationEnabled,
+                                                            onEnableDarkScreen = { darkScreenActive = true },
+                                                            onToggleBgLocation = {
+                                                                if (bgLocationEnabled) {
+                                                                    bgLocationEnabled = false
+                                                                    SportsRunPreferences.setBgLocationBridgeEnabled(false)
+                                                                } else {
+                                                                    showBgBridgeConfirm = true
+                                                                }
+                                                            },
+                                                        )
+                                                    },
+                                                ) { padding ->
                                                     Box(Modifier.fillMaxSize().padding(padding.toPaddingValues())
                                                         .onGloballyPositioned { page.bounds = it.boundsInWindow() }) {
                                                         page.failure?.let { ErrorState(it, page::retry, modifier = Modifier.fillMaxSize()) }
                                                     }
                                                 }
+                                                com.xjtu.toolbox.sports.SportsBgLocationConfirmDialog(
+                                                    show = showBgBridgeConfirm,
+                                                    onDismiss = { showBgBridgeConfirm = false },
+                                                    onConfirm = {
+                                                        showBgBridgeConfirm = false
+                                                        bgLocationEnabled = true
+                                                        SportsRunPreferences.setBgLocationBridgeEnabled(true)
+                                                    },
+                                                )
                                                 com.xjtu.toolbox.browser.BrowserLeaveDialog(
                                                     page.pendingLeave != null, SportsRunWeb.LEAVE_MESSAGE,
                                                     page::dismissLeave, page::confirmLeave,
@@ -1852,7 +1973,54 @@ private class PhoneSettings(
     override val hasChannelBanner = homeChannel(PHONE_VERSION) != null
     override val hasSystemPalette = true
     override val serviceIcon = { route: AppRoute -> HomeIcons.of(route) }
-    override val launcherShortcutPreference: @Composable () -> Unit = { LauncherPreference() }
+    override val launcherShortcutPreference: @Composable () -> Unit = {
+        val scope = rememberCoroutineScope()
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        val candidates = remember { LauncherShortcutPreferences.candidates() }
+        var supported by remember { mutableStateOf(false) }
+        var editing by remember { mutableStateOf(false) }
+        var selectedIds by remember { mutableStateOf(LauncherShortcutPreferences.selectedIds(catalog = candidates)) }
+        LaunchedEffect(lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                val ok = try {
+                    Host.call("shortcutsSupported", "") == "1"
+                } catch (_: HostError) {
+                    false
+                }
+                supported = ok
+                if (ok) {
+                    val current = LauncherShortcutPreferences.selectedIds(catalog = candidates)
+                    selectedIds = current
+                    try {
+                        Host.call("shortcutsSync", LauncherShortcutPreferences.toShortcutIdsCsv(current))
+                    } catch (_: HostError) {
+                    }
+                }
+            }
+        }
+        LauncherPreference(edit = if (supported) ({ editing = true }) else null)
+        if (editing && supported) {
+            LauncherShortcutEditor(
+                services = candidates,
+                selectedIds = selectedIds.toSet(),
+                onSave = { next ->
+                    editing = false
+                    val saved = LauncherShortcutPreferences.saveIds(next, catalog = candidates)
+                    selectedIds = saved
+                    scope.launch {
+                        try {
+                            val result = Host.call("shortcutsSync", LauncherShortcutPreferences.toShortcutIdsCsv(saved))
+                            if (result == "ok") showBriefMessage("已更新桌面快捷方式")
+                            else if (result != "unsupported") showBriefMessage("桌面快捷方式同步失败，下次打开时重试")
+                        } catch (_: HostError) {
+                            showBriefMessage("桌面快捷方式同步失败，下次打开时重试")
+                        }
+                    }
+                },
+                onDismiss = { editing = false },
+            )
+        }
+    }
     override val noticeSection: @Composable () -> Unit = {
         val scope = rememberCoroutineScope()
         val supported = scheduleNotifications.access != "unsupported"
@@ -1878,7 +2046,7 @@ private class PhoneSettings(
                         }.invokeOnCompletion { if (it != null) finish(null) }
                     },
                     openNotificationSettings = { scope.launch { scheduleNotifications.openSettings() } },
-                    timing = ScheduleTiming.FOREGROUND,
+                    timing = if (supported) ScheduleTiming.PROXY else ScheduleTiming.FOREGROUND,
                     available = supported,
                     bulletinQuiet = BulletinQuietPreference(
                         checked = quietEnabled,

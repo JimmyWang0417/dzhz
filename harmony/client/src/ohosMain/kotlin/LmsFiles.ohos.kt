@@ -75,7 +75,7 @@ internal class HarmonyLmsFiles(
                     it.saveLmsAttachment(url, job.name, job.mimeType, campusPublicClient, sink)
                 }.also { requireCurrent() }
             }) { token, attachment ->
-                val uri = Host.call("exportFile", token, name, enqueueWith = { enqueue ->
+                val uri = Host.call("exportDownload", token, name, enqueueWith = { enqueue ->
                     accounts.withIdentityLock { if (current()) enqueue() }
                 })
                 requireCurrent()

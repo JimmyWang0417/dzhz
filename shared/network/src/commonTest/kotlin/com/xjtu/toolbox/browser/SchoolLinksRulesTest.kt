@@ -210,4 +210,30 @@ class SchoolLinksRulesTest {
         assertNull(browserLoadErrorMessage(false, -8))
         assertTrue(browserLoadErrorMessage(true, -8)!!.contains("超时"))
     }
+
+    @Test
+    fun schoolCookieHostsAndKeepOutOfWebViewMatchPolicy() {
+        assertEquals(16, SCHOOL_COOKIE_HOSTS.size)
+        assertEquals(
+            setOf(
+                "login.xjtu.edu.cn", "cas.xjtu.edu.cn", "org.xjtu.edu.cn",
+                "jwxt.xjtu.edu.cn", "ywtb.xjtu.edu.cn",
+                "kq.xjtu.edu.cn", "bk-kq.xjtu.edu.cn", "yjs-kq.xjtu.edu.cn",
+                "ncard.xjtu.edu.cn", "rg.lib.xjtu.edu.cn", "jwapp.xjtu.edu.cn",
+                "lg.xjtu.edu.cn", "lms-new.xjtu.edu.cn", "lms-h5.xjtu.edu.cn", "webvpn.xjtu.edu.cn",
+                "identity1.xjtu.edu.cn",
+            ),
+            SCHOOL_COOKIE_HOSTS.toSet(),
+        )
+        assertFalse(keepOutOfWebView("TGC", null, "login.xjtu.edu.cn"))
+        assertFalse(keepOutOfWebView("TGC", ".cas.xjtu.edu.cn", "cas.xjtu.edu.cn"))
+        assertTrue(keepOutOfWebView("SESSION", null, "login.xjtu.edu.cn"))
+        assertTrue(keepOutOfWebView("SESSION", " LOGIN.XJTU.EDU.CN ", "login.xjtu.edu.cn"))
+        assertTrue(keepOutOfWebView("JSESSIONID", null, "cas.xjtu.edu.cn."))
+        assertTrue(keepOutOfWebView("CASTGC_EXTRA", "cas.xjtu.edu.cn", "cas.xjtu.edu.cn"))
+        assertFalse(keepOutOfWebView("SESSION", ".xjtu.edu.cn", "login.xjtu.edu.cn"))
+        assertFalse(keepOutOfWebView("SESSION", "xjtu.edu.cn", "cas.xjtu.edu.cn"))
+        assertFalse(keepOutOfWebView("SESSION", null, "identity1.xjtu.edu.cn"))
+        assertFalse(keepOutOfWebView("JSESSIONID", "jwxt.xjtu.edu.cn", "jwxt.xjtu.edu.cn"))
+    }
 }

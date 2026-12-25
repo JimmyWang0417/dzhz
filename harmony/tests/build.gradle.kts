@@ -6,7 +6,7 @@ plugins {
 // Compile the production parsers and original model against JVM actuals, without the SDK or AGP.
 val campusSources = tasks.register<Sync>("campusSources") {
     from("../../feature/webvpn/src/commonMain/kotlin") { include("**/browser/BrowserDownload.kt", "**/browser/BrowserPreferences.kt", "**/browser/ShareableUrl.kt", "**/browser/BrowserBack.kt", "**/browser/BrowserDestination.kt") }
-    from("../client/src/commonMain/kotlin") { include("ReplayTaskStore.kt", "LauncherRegistry.kt", "StackForm.kt", "PluginArchive.kt", "AssetChunks.kt", "AssetPartition.kt", "Campus.kt", "PhoneSession.kt", "WebDavAutoSync.kt", "TermCalendarPolicy.kt", "StudySeatReminderPlan.kt", "ExternalBrowserUrl.kt", "SwipeReminderWork.kt") }
+    from("../client/src/commonMain/kotlin") { include("ReplayTaskStore.kt", "LauncherRegistry.kt", "LauncherShortcutPreferences.kt", "OverlayOriginRect.kt", "StackForm.kt", "PluginArchive.kt", "AssetChunks.kt", "AssetPartition.kt", "Campus.kt", "PhoneSession.kt", "WebDavAutoSync.kt", "TermCalendarPolicy.kt", "StudySeatReminderPlan.kt", "ScheduleProxyReminderPlan.kt", "ExternalBrowserUrl.kt", "SwipeReminderWork.kt", "SportsRunPreferences.kt") }
     from("../../feature/lms/src/commonMain/kotlin") {
         include(
             "**/media/DownloadModels.kt", "**/media/DownloadedFilesHost.kt", "**/media/ExportedFileHistory.kt",
@@ -20,7 +20,7 @@ val campusSources = tasks.register<Sync>("campusSources") {
     from("../../shared/data/src/commonMain/kotlin")
     from("../../shared/navigation/src/commonMain/kotlin") { include("**/home/AppServices.kt", "**/home/EnrollmentCertificate.kt", "**/nav/AppRoute.kt", "**/nav/NoticeCardRoute.kt", "**/nav/TodoCardRoute.kt", "**/widget/StackWidgetCard.kt", "**/widget/smart/*.kt") }
     from("../../shared/network/src/commonMain/kotlin") {
-        include("**/plugin/*.kt", "**/qrlogin/CasQrLogin.kt", "**/library/SeatQrLink.kt", "**/media/KtorDownloadChunks.kt", "**/officialservices/OfficialServicesQuery.kt")
+        include("**/browser/*.kt", "**/plugin/*.kt", "**/qrlogin/CasQrLogin.kt", "**/library/SeatQrLink.kt", "**/media/KtorDownloadChunks.kt", "**/officialservices/OfficialServicesQuery.kt")
     }
     from("../../data/src/commonMain/kotlin") {
         include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt")
@@ -41,7 +41,7 @@ val sharedTests = tasks.register<Sync>("sharedTests") {
     from("../../feature/lms/src/commonTest/kotlin") {
         include("**/media/ExportedFileHistoryTest.kt", "**/media/DownloadManagerTest.kt")
     }
-    from("../../shared/network/src/commonTest/kotlin") { include("**/plugin/MarketIndexParserTest.kt") }
+    from("../../shared/network/src/commonTest/kotlin") { include("**/browser/SchoolLinksRulesTest.kt", "**/plugin/MarketIndexParserTest.kt") }
     from("../../shared/model/src/jvmTest/kotlin") { include("**/media/DownloadByteRangeTest.kt") }
     from("../../shared/model/src/commonTest/kotlin") { include("**/schedule/SystemCalendarSyncTest.kt", "**/bulletin/MobileUpdatesTest.kt") }
     from("../../shared/data/src/jvmTest/kotlin") {

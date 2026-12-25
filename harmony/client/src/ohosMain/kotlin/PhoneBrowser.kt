@@ -11,6 +11,7 @@ import com.xjtu.toolbox.account.BrowserCookieInstall
 import com.xjtu.toolbox.auth.webVpnAesCfb128
 import com.xjtu.toolbox.browser.BrowserDocument
 import com.xjtu.toolbox.browser.BrowserPreferences
+import com.xjtu.toolbox.browser.SCHOOL_COOKIE_HOSTS
 import com.xjtu.toolbox.browser.SCHOOL_ROOT
 import com.xjtu.toolbox.browser.browserHost
 import com.xjtu.toolbox.browser.browserPublicActionUrl
@@ -51,6 +52,7 @@ internal class PhoneBrowser(
     val parentPage: PhoneBrowser? = null,
     val publicEntry: String? = null,
     private val followLinks: Boolean = false,
+    private val originRect: OverlayOriginRect? = null,
     canContinue: (String) -> Boolean = { !isBrowserAuthHop(it) },
 ) {
     init {
@@ -135,9 +137,17 @@ internal class PhoneBrowser(
     private var generation = 0
     var bounds by mutableStateOf(Rect.Zero)
     var menuOpen by mutableStateOf(false)
+    var darkCover by mutableStateOf(false)
+    var bgLocationBridge by mutableStateOf(false)
     private val document = BrowserDocument(startUrl)
     private val continuation = com.xjtu.toolbox.webvpn.BrowserContinuation(thenUrl, canContinue)
     private val gatewayLogin = BrowserPreferences.allowsGatewayLogin(startUrl, restricted = staticLink)
+    private val cookieHosts: List<String>? = if (handoff != null && !staticLink) {
+        val host = browserHost(startUrl).removeSuffix(".")
+        (SCHOOL_COOKIE_HOSTS + listOfNotNull(host.takeIf { it != SCHOOL_ROOT && isSchoolHost(it) })).distinct()
+    } else {
+        null
+    }
     private var mainFrameGet = false
     val url: String get() = document.url
     val actionLocation: String get() = document.actionLocation
@@ -175,6 +185,7 @@ internal class PhoneBrowser(
         put("y", bounds.top)
         put("width", bounds.width)
         put("height", bounds.height)
+        originRect?.sanitized()?.let { put("origin", it.toJsonObject()) }
         put("hidden", bounds.isEmpty || menuOpen || failure != null)
         put("staticLink", staticLink)
         downloadOrigin?.let { put("downloadOrigin", it) }
@@ -184,6 +195,7 @@ internal class PhoneBrowser(
         if (directoryOrigin != null) put("followLinks", true)
         put("isolated", handoff != null)
         put("domain", SCHOOL_ROOT)
+        cookieHosts?.let { put("cookieHosts", JsonArray(it.map(::JsonPrimitive))) }
         put("desktopWidth", BrowserPreferences.DESKTOP_WIDTH)
         put("userAgent", APP_UA)
         target?.let {
@@ -194,7 +206,8 @@ internal class PhoneBrowser(
             put("origins", JsonArray(listOf(JsonPrimitive(SportsRunWeb.ORIGIN))))
             put("allowSubdomains", false)
             put("locationOrigin", SportsRunWeb.ORIGIN)
-            put("covered", pendingLeave != null)
+            put("covered", pendingLeave != null || darkCover)
+            put("bgLocationBridge", bgLocationBridge)
             put("leaveGuard", com.xjtu.toolbox.sports.sportsRunBackConfirmationScript())
             // The shared detector gates this lease until its APK-aligned start
             // signal is observed. The host maps the generic location capability.

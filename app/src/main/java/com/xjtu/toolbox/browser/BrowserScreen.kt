@@ -141,7 +141,7 @@ internal fun serializeCookieForWebView(cookie: okhttp3.Cookie): String = buildSt
  * 按 cookie 自己的域判断：挂在 `xjtu.edu.cn` 整个域上的 cookie 不受影响。
  */
 internal fun keepOutOfWebView(cookie: okhttp3.Cookie): Boolean =
-    (cookie.domain == "login.xjtu.edu.cn" || cookie.domain == "cas.xjtu.edu.cn") && cookie.name != "TGC"
+    keepOutOfWebView(cookie.name, cookie.domain, cookie.domain)
 
 /** 把 [cookie] 从 WebView 里删掉的 Set-Cookie：同名、同 Domain/Path、立即过期。 */
 internal fun expireCookieForWebView(cookie: okhttp3.Cookie): String = buildString {
@@ -179,18 +179,8 @@ internal fun syncCookiesToWebView(
     try {
         val jar = client.cookieJar
         if (jar is com.xjtu.toolbox.network.PersistentCookieJar) {
-            // 使用 PersistentCookieJar：向常见域名查询 cookies（固定清单全是 xjtu.edu.cn 下的学校域名）
-            val fixed = listOf(
-                "login.xjtu.edu.cn", "cas.xjtu.edu.cn", "org.xjtu.edu.cn",
-                "jwxt.xjtu.edu.cn", "ywtb.xjtu.edu.cn",
-                // 考勤：门户 kq，本科业务 bk-kq，研究生业务 yjs-kq
-                "kq.xjtu.edu.cn", "bk-kq.xjtu.edu.cn", "yjs-kq.xjtu.edu.cn",
-                "ncard.xjtu.edu.cn", "rg.lib.xjtu.edu.cn", "jwapp.xjtu.edu.cn",
-                "lg.xjtu.edu.cn", "lms-new.xjtu.edu.cn", "lms-h5.xjtu.edu.cn", "webvpn.xjtu.edu.cn",
-                // 学堂（含 h5 作业提交页）的统一认证经 identity1 中转，它自己的 SSO 会话 cookie 也要带上
-                "identity1.xjtu.edu.cn",
-            )
-            val domains = (fixed + browserCookieDomains(extraDomains, restrictToSchool)).distinct()
+            // 使用 PersistentCookieJar：向共享学校域名清单与额外允许域名查询 cookies
+            val domains = (SCHOOL_COOKIE_HOSTS + browserCookieDomains(extraDomains, restrictToSchool)).distinct()
             var count = 0
             for (domain in domains) {
                 // 用 loadAllForHost 而不是 loadForRequest：后者会按请求路径过滤，而这里只能

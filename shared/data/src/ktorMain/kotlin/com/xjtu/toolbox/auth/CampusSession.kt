@@ -6,6 +6,7 @@ import com.xjtu.toolbox.account.freshRsaPublicKey
 import com.xjtu.toolbox.attendance.AttendanceLogin
 import com.xjtu.toolbox.attendance.AttendanceRead
 import com.xjtu.toolbox.browser.BrowserDestination
+import com.xjtu.toolbox.browser.SCHOOL_COOKIE_HOSTS
 import com.xjtu.toolbox.card.CampusCardContract
 import com.xjtu.toolbox.coupon.CouponFilter
 import com.xjtu.toolbox.coupon.CouponProtocol
@@ -713,10 +714,15 @@ internal class CampusSession(
                         add("https://${XJTULogin.CAS_HOST}/cas/login")
                         add("https://cas.xjtu.edu.cn/cas/login")
                     }
-                    pages.flatMap { page ->
+                    val official = pages.flatMap { page ->
                         login.client.officialBrowserCookies(page)
                             .mapNotNull { line -> BrowserCookieInstall.forIssuer(page, line) }
                     }
+                    val identityOrigin = "https://identity1.xjtu.edu.cn/"
+                    val identityCookies = login.client.schoolWhitelistCookies()
+                        .filter { (url, _) -> url == identityOrigin }
+                        .mapNotNull { (url, line) -> BrowserCookieInstall.forSchoolHost(url, line) }
+                    official + identityCookies
                 }
                 currentCoroutineContext().ensureActive()
                 lifetime.ensureActive()
@@ -725,12 +731,13 @@ internal class CampusSession(
         }
     }
 
-    /** Snapshot school-whitelist cookies (direct client + initialized non-venue gateway jars). */
+    /** Snapshot school-whitelist cookies for the single target site session (matching AppNavHost parity). */
     internal suspend fun schoolWhitelistBrowserCookies(destination: String): List<BrowserCookieInstall> {
         val target = casUrlOrNull(destination)?.takeIf { it.isCasOrigin() } ?: return emptyList()
         val host = target.host.lowercase()
         val isGateway = host == WEBVPN_HOST
         val extra = if (isGateway) emptyList() else listOf(host)
+        val allowedHosts = (SCHOOL_COOKIE_HOSTS + extra).map { it.lowercase().removeSuffix(".") }.toSet()
         return inSession {
             val raw = lock.withLock {
                 val out = linkedMapOf<Pair<String, String>, String>()
@@ -746,22 +753,23 @@ internal class CampusSession(
                         if (key !in out) out[key] = line
                     }
                 }
-                if (isGateway) {
-                    val original = gatewayCodec?.fromVpnUrl(destination)
-                    val preferredSite = original?.let { BrowserDestination(it, "").site }
-                    preferredSite?.takeIf { it != LoginType.VENUE }?.let { type ->
-                        sites[type]?.client?.takeIf { it.isolatedOrigins?.throughVpn == true }
-                            ?.let { collect(it.schoolWhitelistCookies(extra)) }
-                    }
-                    for ((type, lazyClient) in gateways) {
-                        if (type != LoginType.VENUE && lazyClient.isInitialized()) {
-                            collect(lazyClient.value.schoolWhitelistCookies(extra))
-                        }
-                    }
+                val preferredSite = (if (isGateway) gatewayCodec?.fromVpnUrl(destination) else destination)
+                    ?.let { BrowserDestination(it, "").site }
+                    ?.takeIf { it != LoginType.VENUE }
+                val targetClient = if (isGateway) {
+                    preferredSite?.let { type ->
+                        // LibraryLogin reuses the shared client with isolatedOrigins == null.
+                        sites[type]?.client?.takeIf { it.isolatedOrigins?.throughVpn == true || type == LoginType.LIBRARY }
+                    } ?: sites[LoginType.JWXT]?.client?.takeIf { it.isolatedOrigins?.throughVpn == true }
+                        ?: client
+                } else {
+                    preferredSite?.let { type -> sites[type]?.client?.takeIf { it.isolatedOrigins == null } }
+                        ?: sites[LoginType.JWXT]?.client?.takeIf { it.isolatedOrigins == null }
+                        ?: client
                 }
-                collect(client.schoolWhitelistCookies(extra))
+                collect(targetClient.schoolWhitelistCookies(extra))
                 out.entries.mapNotNull { (key, line) ->
-                    BrowserCookieInstall.forSchoolHost(key.first, line)
+                    BrowserCookieInstall.forSchoolHost(key.first, line, allowedHosts)
                 }
             }
             currentCoroutineContext().ensureActive()

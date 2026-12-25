@@ -90,6 +90,7 @@ internal fun revokeLocalReminders() {
     currentNotificationAllowed = false
     Host.post("scheduleNoticeCancel", com.xjtu.toolbox.notification.LibraryReminderDeadline.NOTICE_ID.toString())
     Host.post("localReminderSync", "", "[]")
+    Host.post("scheduleProxyReminderSync", "", "[]")
     com.xjtu.toolbox.notification.CampusWatch.entries.flatMap { watch -> watch.kinds.flatMap(watch::notificationIds) }.forEach {
         Host.post("scheduleNoticeCancel", it.toString())
     }

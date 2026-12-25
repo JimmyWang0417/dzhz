@@ -59,7 +59,7 @@ interface AutoDndAccess {
 
 /** 日历详情只暴露打开能力。只能进入主页的宿主不接收日程内容或编号。 */
 sealed interface SystemCalendarOpener {
-    class Exact(val open: (SystemCalendarEvent) -> Boolean) : SystemCalendarOpener
+    class Exact(val open: suspend (SystemCalendarEvent) -> Boolean) : SystemCalendarOpener
     class Home(val visit: suspend (requestedAtMs: Long, launchBeforeMs: Long) -> Boolean) : SystemCalendarOpener
 }
 

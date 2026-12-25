@@ -1,4 +1,5 @@
 import { abilityAccessCtrl, common, Permissions } from '@kit.AbilityKit'
+import { deviceInfo } from '@kit.BasicServicesKit'
 import { calendarManager as cal } from '@kit.CalendarKit'
 
 const OWN_PERMISSION: Permissions = 'ohos.permission.READ_CALENDAR'
@@ -89,6 +90,41 @@ export async function readRows(context: common.Context, value: string, alive: ()
   return alive() && readScope(context) === scope ? JSON.stringify(rows) : '[]'
 }
 
+async function openCalendarEvent(context: common.Context, value: string, alive: () => boolean): Promise<string> {
+  if (!/^[1-9]\d*$/.test(value)) return 'fallback'
+  const eventId = Number(value)
+  if (!Number.isSafeInteger(eventId) || eventId <= 0) return 'fallback'
+  const scope = readScope(context)
+  if (!alive() || deviceInfo.sdkApiVersion < 26 || scope === 'none') return 'fallback'
+  try {
+    const calendars = await cal.getCalendarManager(context).getAllCalendars()
+    if (!alive() || readScope(context) !== scope) return 'fallback'
+    const owned = calendars.filter((calendar: cal.Calendar) => ownedCalendar(calendar))
+    const external = scope === 'whole' ? calendars.filter((calendar: cal.Calendar) => !ownedCalendar(calendar)) : []
+    const candidates = owned.concat(external)
+    const filter = cal.EventFilter.filterById([eventId])
+    for (const calendar of candidates) {
+      if (!alive() || readScope(context) !== scope) return 'fallback'
+      let events: cal.Event[] = []
+      try {
+        events = await calendar.getEvents(filter, ['id'])
+      } catch (_) {
+        continue
+      }
+      if (events.some((event: cal.Event) => event.id === eventId)) {
+        if (!alive() || readScope(context) !== scope || typeof calendar.openEventEditPage !== 'function') {
+          return 'fallback'
+        }
+        await calendar.openEventEditPage(eventId)
+        return 'opened'
+      }
+    }
+    return 'fallback'
+  } catch (_) {
+    return 'fallback'
+  }
+}
+
 export async function calendarReadOperation(context: common.UIAbilityContext, op: string, value: string,
   alive: () => boolean): Promise<string> {
   if (!alive() || !canIUse('SystemCapability.Applications.CalendarData')) return ''
@@ -111,6 +147,8 @@ export async function calendarReadOperation(context: common.UIAbilityContext, op
     }
     case 'calendarReadWindow':
       return readRows(context, value, alive)
+    case 'calendarReadOpenEvent':
+      return openCalendarEvent(context, value, alive)
     case 'calendarReadSettings': {
       try {
         await abilityAccessCtrl.createAtManager().requestPermissionOnSetting(

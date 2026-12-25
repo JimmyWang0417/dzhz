@@ -110,6 +110,21 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
         call("calendarOpen", "$requestedAt,$launchBefore") == "1"
     }
 
+    val openEvent: suspend (SystemCalendarEvent) -> Boolean = { event ->
+        val opened = if (event.eventId > 0L) {
+            val reply = call("calendarReadOpenEvent", event.eventId.toString())
+            reply == "opened" || reply == "1"
+        } else {
+            val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+            visitCalendar(now, now + 1500L)
+        }
+        if (opened && isCurrent()) {
+            PhoneCalendar.changes.value++
+            Host.post("updateForms", "schedule")
+        }
+        opened
+    }
+
     override suspend fun authorize(readOnly: Boolean): Boolean =
         call("calendarSyncPermission", if (readOnly) "read" else "write") == "1"
 

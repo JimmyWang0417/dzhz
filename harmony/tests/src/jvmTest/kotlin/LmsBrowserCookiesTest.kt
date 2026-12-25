@@ -112,22 +112,25 @@ class LmsBrowserCookiesTest {
             client.exchange(CasRequest(lmsNewCourse), followRedirects = false)
             assertEquals(1, authorizeCalls)
 
+            val identityOrigin = "https://identity1.xjtu.edu.cn/"
             val newInstalls = session.browserCookieInstalls("$lmsNewCourse#tools", BrowserLoginScope.LMS_WEB)
             assertEquals(
                 listOf(
                     lmsNewCourse to "session=server-session; Path=/; Secure; HttpOnly; SameSite=Strict",
                     casLogin to "TGC=cas-tgc; Path=/cas; Secure; HttpOnly; SameSite=Strict",
                     legacyCasLogin to "TGC=legacy-tgc; Path=/cas; Secure; HttpOnly; SameSite=Strict",
+                    identityOrigin to "SESSION=identity; Path=/; Secure; HttpOnly; SameSite=Lax",
                 ),
                 newInstalls.map { it.url to it.line },
             )
-            assertTrue(newInstalls.none { "server-session" in it.toString() || "cas-tgc" in it.toString() })
+            assertTrue(newInstalls.none { "server-session" in it.toString() || "cas-tgc" in it.toString() || "identity" in it.toString() })
 
             val h5Installs = session.lmsBrowserCookies("$lmsH5Homework#submit")
             assertEquals(
                 listOf(
                     casLogin to "TGC=cas-tgc; Path=/cas; Secure; HttpOnly; SameSite=Strict",
                     legacyCasLogin to "TGC=legacy-tgc; Path=/cas; Secure; HttpOnly; SameSite=Strict",
+                    identityOrigin to "SESSION=identity; Path=/; Secure; HttpOnly; SameSite=Lax",
                 ),
                 h5Installs.map { it.url to it.line },
             )
@@ -342,5 +345,62 @@ class LmsBrowserCookiesTest {
         assertTrue(ua.isNotEmpty())
         assertTrue(ua.length <= 512)
         assertTrue(ua.none { it == '\r' || it == '\n' || it.code in 0..0x1f })
+    }
+
+    @Test
+    fun directLmsWebExportsIdentity1DeepPathSsoCookiesWithoutLeakingSessionToH5() = runTest {
+        val client = CasClient.create(engine = MockEngine { request ->
+            val url = request.url
+            when {
+                url.toString().substringBefore('?') == LmsLogin.AUTH_URL -> {
+                    val state = requireNotNull(url.parameters["state"])
+                    respond(
+                        "",
+                        HttpStatusCode.Found,
+                        headersOf(
+                            HttpHeaders.Location to listOf("${LmsLogin.REDIRECT_URI}?code=synthetic&state=$state"),
+                            HttpHeaders.SetCookie to listOf(
+                                "SESSION=id1-root; Path=/; Secure; HttpOnly",
+                                "KEYCLOAK_IDENTITY=kc-ticket; Path=/auth/realms/xjtu/; Secure; HttpOnly",
+                            ),
+                        ),
+                    )
+                }
+                url.encodedPath == "/auth/callback" -> respond("callback")
+                url == Url(LmsLogin.TOKEN_URL) -> respond("""{"access_token":"synthetic-token"}""")
+                url == Url(LmsLogin.SESSION_URL) -> respond(
+                    "",
+                    headers = headersOf(LmsLogin.SESSION_HEADER, "synthetic-session"),
+                )
+                url == Url(lmsNewCourse) -> respond(
+                    "course",
+                    headers = headersOf(HttpHeaders.SetCookie, "session=lms-new-only; Path=/; Secure; HttpOnly"),
+                )
+                url == Url(lmsH5Homework) -> respond(
+                    "homework",
+                    headers = headersOf(HttpHeaders.SetCookie, "session=lms-h5-only; Path=/; Secure; HttpOnly"),
+                )
+                else -> error("Unexpected request: $url")
+            }
+        })
+        val session = CampusSession(account(), MfaCoordinator(), client, gatewayCodec = vpn)
+        try {
+            session.loginSite(LoginType.LMS, interactive = false)
+            client.exchange(CasRequest(lmsNewCourse), followRedirects = false)
+            client.exchange(CasRequest(lmsH5Homework), followRedirects = false)
+
+            val h5 = session.lmsBrowserCookies(lmsH5Homework).map { it.url to it.line }
+            assertEquals(
+                listOf(
+                    "https://identity1.xjtu.edu.cn/" to "SESSION=id1-root; Path=/; Secure; HttpOnly; SameSite=Lax",
+                    "https://identity1.xjtu.edu.cn/" to "KEYCLOAK_IDENTITY=kc-ticket; Path=/auth/realms/xjtu/; Secure; HttpOnly; SameSite=Lax",
+                ),
+                h5,
+            )
+            assertTrue(h5.none { (_, line) -> line.startsWith("session=") })
+            assertTrue(h5.none { (url, _) -> url.contains("lms-new") || url.contains("lms-h5") })
+        } finally {
+            session.close()
+        }
     }
 }

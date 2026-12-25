@@ -15,6 +15,23 @@ const val SCHOOL_ROOT = "xjtu.edu.cn"
  */
 const val VENUE_BROWSER_HOST = "202.117.17.144"
 
+/** Exact 16 school whitelist hosts shared across Android and HarmonyOS browser cookie sync. */
+val SCHOOL_COOKIE_HOSTS: List<String> = listOf(
+    "login.xjtu.edu.cn", "cas.xjtu.edu.cn", "org.xjtu.edu.cn",
+    "jwxt.xjtu.edu.cn", "ywtb.xjtu.edu.cn",
+    "kq.xjtu.edu.cn", "bk-kq.xjtu.edu.cn", "yjs-kq.xjtu.edu.cn",
+    "ncard.xjtu.edu.cn", "rg.lib.xjtu.edu.cn", "jwapp.xjtu.edu.cn",
+    "lg.xjtu.edu.cn", "lms-new.xjtu.edu.cn", "lms-h5.xjtu.edu.cn", "webvpn.xjtu.edu.cn",
+    "identity1.xjtu.edu.cn",
+)
+
+/** CAS hosts export only TGC; domain-wide xjtu.edu.cn and non-CAS cookies pass. */
+fun keepOutOfWebView(name: String, domain: String?, host: String): Boolean {
+    val effectiveDomain = domain?.trim()?.removePrefix(".")?.lowercase()?.takeIf { it.isNotEmpty() }
+        ?: host.trim().lowercase().removeSuffix(".")
+    return (effectiveDomain == "login.xjtu.edu.cn" || effectiveDomain == "cas.xjtu.edu.cn") && name != "TGC"
+}
+
 /** 经严格校验与规范化后的 HTTP(S) URL 视图，用于替代 `okhttp3.HttpUrl` 实现跨平台规则判定。 */
 internal data class ParsedHttpUrl(
     val scheme: String,

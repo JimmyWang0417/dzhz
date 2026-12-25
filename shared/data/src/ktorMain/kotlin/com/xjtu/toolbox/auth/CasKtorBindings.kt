@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.browser.SCHOOL_COOKIE_HOSTS
+import com.xjtu.toolbox.browser.keepOutOfWebView
 import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.lms.LmsLogin
 import com.xjtu.toolbox.network.APP_UA
@@ -239,16 +241,6 @@ private class CasCookies(
     }
 }
 
-/** Exact 16 school whitelist hosts from Android BrowserScreen.kt. */
-internal val SCHOOL_COOKIE_HOSTS = listOf(
-    "login.xjtu.edu.cn", "cas.xjtu.edu.cn", "org.xjtu.edu.cn",
-    "jwxt.xjtu.edu.cn", "ywtb.xjtu.edu.cn",
-    "kq.xjtu.edu.cn", "bk-kq.xjtu.edu.cn", "yjs-kq.xjtu.edu.cn",
-    "ncard.xjtu.edu.cn", "rg.lib.xjtu.edu.cn", "jwapp.xjtu.edu.cn",
-    "lg.xjtu.edu.cn", "lms-new.xjtu.edu.cn", "lms-h5.xjtu.edu.cn", "webvpn.xjtu.edu.cn",
-    "identity1.xjtu.edu.cn",
-)
-
 internal fun isSchoolCookieHost(raw: String): Boolean {
     val host = raw.trim().lowercase().removeSuffix(".")
     return host.length <= 253 && host.all { it.code < 128 } && universityHost.matches(host)
@@ -257,13 +249,6 @@ internal fun isSchoolCookieHost(raw: String): Boolean {
 internal fun isSchoolCookieSubdomain(raw: String): Boolean {
     val host = raw.trim().lowercase().removeSuffix(".")
     return host.endsWith(".xjtu.edu.cn") && isSchoolCookieHost(host)
-}
-
-/** Matches Android keepOutOfWebView: CAS hosts export only TGC; domain-wide xjtu.edu.cn cookies pass. */
-internal fun keepOutOfWebView(name: String, domain: String?, host: String): Boolean {
-    val effectiveDomain = domain?.trim()?.removePrefix(".")?.lowercase()?.takeIf { it.isNotEmpty() }
-        ?: host.trim().lowercase().removeSuffix(".")
-    return (effectiveDomain == "login.xjtu.edu.cn" || effectiveDomain == "cas.xjtu.edu.cn") && name != "TGC"
 }
 
 private fun Cookie.isExpiredAt(nowMs: Long): Boolean =

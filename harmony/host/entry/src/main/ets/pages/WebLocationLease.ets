@@ -1,12 +1,28 @@
 import { common, wantAgent } from '@kit.AbilityKit'
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit'
 import { deviceInfo } from '@kit.BasicServicesKit'
+import { LegacyContinuousTaskCoordinator } from './BackgroundTransfer'
 
 // The shared page decides whether its foreground activity qualifies. No coordinates cross this bridge.
 export class WebLocationLease {
+  private readonly legacy?: LegacyContinuousTaskCoordinator
+  private legacyToken: number = -1
+  private nextLegacyToken: number = 1
   private timer: number = -1
   private generation: number = 0
   private revision: number = 0
+
+  constructor(legacy?: LegacyContinuousTaskCoordinator) {
+    this.legacy = legacy
+  }
+
+  private isLegacy(): boolean {
+    return deviceInfo.sdkApiVersion >= 17 && deviceInfo.sdkApiVersion < 21 && this.legacy !== undefined
+  }
+
+  private hasActiveTask(): boolean {
+    return this.task >= 0 || this.legacyToken >= 0
+  }
   private limit: number = -1
   private pending: boolean = false
   private acquiring?: Set<number>
@@ -123,8 +139,13 @@ export class WebLocationLease {
     }
     const task = this.task
     this.task = -1
+    const legacyToken = this.legacyToken
+    this.legacyToken = -1
     this.changed?.(false, interrupted)
     if (task >= 0 && this.owner) this.release = this.stopTask(this.owner, task)
+    if (legacyToken >= 0 && this.owner && this.legacy) {
+      this.release = this.legacy.release(this.owner, legacyToken).catch(() => {})
+    }
   }
 
   close(): void {
@@ -138,7 +159,7 @@ export class WebLocationLease {
   }
 
   private async acquire(context: common.UIAbilityContext, current: () => boolean, limitMs: number): Promise<void> {
-    if (this.task >= 0 || this.acquiring || this.recovering) return
+    if (this.hasActiveTask() || this.acquiring || this.recovering) return
     const cancelled = new Set<number>()
     this.acquiring = cancelled
     const timeout = setTimeout(() => {
@@ -150,6 +171,26 @@ export class WebLocationLease {
       await this.release
       if (this.unfinished.size > 0 || this.unresolved.size > 0) throw new Error('Pending task release')
       if (!current()) return
+      if (this.isLegacy()) {
+        const legacy = this.legacy!
+        const token = this.nextLegacyToken++
+        await legacy.acquire(context, 'location', token, () => {
+          if (this.legacyToken === token) {
+            this.legacyToken = -1
+            this.invalidate(true)
+          }
+        })
+        if (!current()) {
+          await legacy.release(context, token)
+          return
+        }
+        this.legacyToken = token
+        if (limitMs > 0) this.limit = setTimeout(() => {
+          if (this.legacyToken === token) this.invalidate(true)
+        }, limitMs)
+        this.changed?.(true, false)
+        return
+      }
       const info = context.abilityInfo
       const target = await wantAgent.getWantAgent({
         wants: [{ bundleName: info.bundleName, moduleName: info.moduleName, abilityName: info.name }],
@@ -187,7 +228,7 @@ export class WebLocationLease {
       clearTimeout(timeout)
       if (this.acquiring === cancelled) {
         this.acquiring = undefined
-        if (this.task < 0) this.invalidate()
+        if (!this.hasActiveTask()) this.invalidate()
       }
     }
   }
@@ -196,15 +237,15 @@ export class WebLocationLease {
     sample: () => Promise<string>, observe: (raw: string, foreground: boolean) => boolean,
     changed: (active: boolean, interrupted: boolean) => void, canHold: () => boolean = valid, limitMs: number = 0): void {
     this.close()
-    if (deviceInfo.sdkApiVersion < 21) return
+    if (deviceInfo.sdkApiVersion < 21 && !this.isLegacy()) return
     const generation = this.generation
     this.owner = context
     this.reset = () => { observe('', false) }
     this.changed = changed
     this.timer = setInterval(() => {
       if (generation !== this.generation || this.pending) return
-      if (!valid() || (this.task >= 0 && !canHold()) || (!visible() && this.task < 0)) {
-        this.invalidate(this.task >= 0)
+      if (!valid() || (this.hasActiveTask() && !canHold()) || (!visible() && !this.hasActiveTask())) {
+        this.invalidate(this.hasActiveTask())
         return
       }
       const revision = this.revision
@@ -215,7 +256,7 @@ export class WebLocationLease {
         if (!current()) return
         if (!valid() || !observe(raw, visible())) {
           // A normal idle sample is part of the shared detector's history.
-          if (this.task >= 0 || this.acquiring || !valid()) this.invalidate()
+          if (this.hasActiveTask() || this.acquiring || !valid()) this.invalidate()
           return
         }
         if (!canHold()) {

@@ -612,3 +612,162 @@ export async function publishAgentAlarm(context: common.UIAbilityContext, body: 
   }
 }
 
+// Schedule proxy reminders own 0x810000..0x81000f, strictly disjoint from plugin
+// (0x500000..0x6fffff), local (0x700000..0x7fffff), and agent alarm (0x800000..0x80ffff) ranges.
+const PROXY_BASE = 0x810000
+const PROXY_MAX = 0x81000f
+const PROXY_MAX_ITEMS = 12
+const PROXY_TITLE_MAX = 80
+const PROXY_TEXT_MAX = 160
+
+interface ScheduleProxyReminder {
+  id: number
+  key: string
+  deadlineMs: number
+  title: string
+  text: string
+  clickUri: string
+}
+
+interface ScheduleProxyResult {
+  scheduled: number
+  cancelled: number
+  limited: boolean
+  retry: boolean
+}
+
+let proxyQueue: Promise<void> = Promise.resolve()
+
+function proxyId(id: number): boolean {
+  return Number.isInteger(id) && id >= PROXY_BASE && id <= PROXY_MAX
+}
+
+function proxyGroup(item: ScheduleProxyReminder): string {
+  return 'sched-proxy-' + item.key + '-' + item.deadlineMs
+}
+
+function proxySnapshot(body: string): Map<number, ScheduleProxyReminder> {
+  const items = JSON.parse(body) as ScheduleProxyReminder[]
+  if (!Array.isArray(items) || items.length > PROXY_MAX_ITEMS) throw new Error('无效的日程代理提醒列表')
+  const snapshot = new Map<number, ScheduleProxyReminder>()
+  const keys = new Set<string>()
+  for (const item of items) {
+    if (!item || !proxyId(item.id) || snapshot.has(item.id) ||
+      typeof item.key !== 'string' || !/^[a-f0-9]{64}$/.test(item.key) || keys.has(item.key) ||
+      !Number.isSafeInteger(item.deadlineMs) ||
+      typeof item.title !== 'string' || item.title.length === 0 || item.title.length > PROXY_TITLE_MAX ||
+      typeof item.text !== 'string' || item.text.length > PROXY_TEXT_MAX ||
+      typeof item.clickUri !== 'string' || !/^xjtu:\/\/[a-z_]{1,32}$/.test(item.clickUri)) {
+      throw new Error('无效的日程代理提醒')
+    }
+    snapshot.set(item.id, item)
+    keys.add(item.key)
+  }
+  return snapshot
+}
+
+async function replaceScheduleProxy(
+  context: common.UIAbilityContext,
+  snapshot: Map<number, ScheduleProxyReminder>,
+): Promise<ScheduleProxyResult> {
+  const result: ScheduleProxyResult = { scheduled: 0, cancelled: 0, limited: false, retry: false }
+  const retained = new Set<number>()
+  let allowed = false
+  if (snapshot.size > 0) {
+    try {
+      allowed = await notificationManager.isNotificationEnabled()
+    } catch (_) {
+      result.retry = true
+      return result
+    }
+  }
+  const activeSnapshot = allowed ? snapshot : new Map<number, ScheduleProxyReminder>()
+  let quota = false
+  try {
+    const live = await reminderAgentManager.getAllValidReminders()
+    for (const row of live) {
+      const req = row.reminderReq
+      const id = req.notificationId
+      if (id === undefined || !proxyId(id)) continue
+      const item = activeSnapshot.get(id)
+      if (item && req.groupId === proxyGroup(item) && !retained.has(id) &&
+        req.title === item.title && req.content === item.text) {
+        retained.add(id)
+        continue
+      }
+      try {
+        await cancelReminder(row.reminderId)
+        result.cancelled++
+      } catch (_) {
+        result.retry = true
+      }
+    }
+  } catch (error) {
+    if ((error as BusinessError)?.code === 1700002) {
+      quota = true
+      result.limited = true
+    } else {
+      result.retry = true
+    }
+    return result
+  }
+
+  if (!allowed || activeSnapshot.size === 0 || quota) return result
+  const info = context.abilityInfo
+  for (const item of activeSnapshot.values()) {
+    if (retained.has(item.id)) continue
+    const seconds = Math.ceil((item.deadlineMs - Date.now()) / 1000)
+    if (seconds <= 0) continue
+    const request: reminderAgentManager.ReminderRequestTimer = {
+      reminderType: reminderAgentManager.ReminderType.REMINDER_TYPE_TIMER,
+      triggerTimeInSeconds: seconds,
+      notificationId: item.id,
+      groupId: proxyGroup(item),
+      title: item.title,
+      content: item.text,
+      slotType: notificationManager.SlotType.OTHER_TYPES,
+      wantAgent: {
+        pkgName: info.bundleName,
+        abilityName: info.name,
+        uri: item.clickUri,
+        parameters: { dzhzShortcut: item.clickUri }
+      }
+    }
+    try {
+      await reminderAgentManager.publishReminder(request)
+      result.scheduled++
+    } catch (error) {
+      const code = (error as BusinessError)?.code
+      if (code === 1700002) {
+        result.limited = true
+        break
+      }
+      if (code === 201 || code === 401 || code === 1700001) {
+        result.limited = true
+      }
+      result.retry = true
+    }
+  }
+  return result
+}
+
+export function syncScheduleProxyReminders(context: common.UIAbilityContext, body: string): Promise<string> {
+  const operation = proxyQueue.then(async () => {
+    const snapshot = proxySnapshot(body)
+    let result: ScheduleProxyResult = { scheduled: 0, cancelled: 0, limited: false, retry: true }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) await new Promise<void>(resolve => { setTimeout(resolve, 150 * attempt) })
+      try {
+        result = await replaceScheduleProxy(context, snapshot)
+      } catch (_) {
+        result = { scheduled: result.scheduled, cancelled: result.cancelled, limited: result.limited, retry: true }
+      }
+      if (snapshot.size > 0 || !result.retry) break
+    }
+    return JSON.stringify(result)
+  })
+  proxyQueue = operation.then(() => {}, () => {})
+  return operation
+}
+
+

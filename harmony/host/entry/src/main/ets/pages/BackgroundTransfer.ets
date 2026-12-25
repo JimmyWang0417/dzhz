@@ -14,9 +14,221 @@ interface TransferProgress {
   total: number
 }
 
+// Coordinates the single API 12+ continuous task allowed per UIAbility on API 17-20.
+export class LegacyContinuousTaskCoordinator {
+  private readonly owners: Map<number, 'dataTransfer' | 'location'> = new Map()
+  private readonly cancelCallbacks: Map<number, () => void> = new Map()
+  private work: Promise<void> = Promise.resolve()
+  private started: boolean = false
+  private activeModes: string[] = []
+  private taskId: number = -1
+  private listening: boolean = false
+  private generation: number = 0
+  private acquiring?: Set<number>
+  private acquiringCancelAny: boolean = false
+
+  private supported(): boolean {
+    return deviceInfo.sdkApiVersion >= 17 && deviceInfo.sdkApiVersion < 21
+  }
+
+  private modes(): string[] {
+    let hasData = false
+    let hasLocation = false
+    this.owners.forEach((mode: 'dataTransfer' | 'location') => {
+      if (mode === 'dataTransfer') hasData = true
+      if (mode === 'location') hasLocation = true
+    })
+    const result: string[] = []
+    if (hasData) result.push('dataTransfer')
+    if (hasLocation) result.push('location')
+    return result
+  }
+
+  private sameModes(a: string[], b: string[]): boolean {
+    if (a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] !== b[i]) return false
+    }
+    return true
+  }
+
+  private serialize(action: () => Promise<void>): Promise<void> {
+    const task = this.work.then(action)
+    this.work = task.catch(() => {})
+    return task
+  }
+
+  private listen(): void {
+    if (this.listening) return
+    try {
+      backgroundTaskManager.on('continuousTaskCancel', this.onCancel)
+      this.listening = true
+    } catch (_) {
+      // Older or restricted builds may not deliver cancel events.
+    }
+  }
+
+  private unlisten(): void {
+    if (!this.listening) return
+    try {
+      backgroundTaskManager.off('continuousTaskCancel', this.onCancel)
+      this.listening = false
+    } catch (_) {
+      // Keep the reference so later cleanup can retry removal.
+    }
+  }
+
+  private readonly onCancel = (info: backgroundTaskManager.ContinuousTaskCancelInfo): void => {
+    if (this.acquiring) {
+      if (Number.isSafeInteger(info.id) && info.id >= 0) this.acquiring.add(info.id)
+      else this.acquiringCancelAny = true
+    }
+    if (!this.started) return
+    if (this.taskId >= 0 && info.id !== this.taskId) return
+    this.generation++
+    this.started = false
+    this.taskId = -1
+    this.activeModes = []
+    this.owners.clear()
+    const callbacks = Array.from(this.cancelCallbacks.values())
+    this.cancelCallbacks.clear()
+    this.unlisten()
+    for (const cb of callbacks) {
+      try { cb() } catch (_) {}
+    }
+  }
+
+  private async stopRaw(context: common.UIAbilityContext): Promise<void> {
+    if (!this.started) {
+      this.unlisten()
+      return
+    }
+    try {
+      await backgroundTaskManager.stopBackgroundRunning(context)
+    } finally {
+      this.started = false
+      this.taskId = -1
+      this.activeModes = []
+      this.unlisten()
+    }
+  }
+
+  acquire(context: common.UIAbilityContext, mode: 'dataTransfer' | 'location', token: number,
+    onCancel?: () => void): Promise<void> {
+    if (!this.supported()) return Promise.resolve()
+    const generation = this.generation
+    this.owners.set(token, mode)
+    if (onCancel) this.cancelCallbacks.set(token, onCancel)
+    else this.cancelCallbacks.delete(token)
+    return this.serialize(async () => {
+      if (generation !== this.generation || !this.owners.has(token)) return
+      const desired = this.modes()
+      if (desired.length === 0) return
+      if (!this.started) {
+        const info = context.abilityInfo
+        const cancelled = new Set<number>()
+        try {
+          const destination: WantAgent = await wantAgent.getWantAgent({
+            wants: [{ bundleName: info.bundleName, moduleName: info.moduleName, abilityName: info.name }],
+            actionType: wantAgent.OperationType.START_ABILITY,
+            requestCode: 0,
+            actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
+          })
+          if (generation !== this.generation || !this.owners.has(token)) return
+          this.listen()
+          this.acquiring = cancelled
+          this.acquiringCancelAny = false
+          const grant = await backgroundTaskManager.startBackgroundRunning(context, desired, destination)
+          const rawId = grant?.continuousTaskId ?? -1
+          const id = Number.isSafeInteger(rawId) && rawId >= 0 ? rawId : -1
+          const wasCancelled = this.acquiringCancelAny || (id >= 0 && cancelled.has(id))
+          this.acquiring = undefined
+          this.acquiringCancelAny = false
+          if (wasCancelled) {
+            this.started = false
+            this.taskId = -1
+            this.activeModes = []
+            this.owners.delete(token)
+            this.cancelCallbacks.delete(token)
+            this.unlisten()
+            throw new Error('Continuous task cancelled')
+          }
+          this.started = true
+          this.taskId = id
+          this.activeModes = desired.slice()
+          if (generation !== this.generation || this.owners.size === 0) {
+            try { await this.stopRaw(context) } catch (_) {}
+          }
+        } catch (err) {
+          this.acquiring = undefined
+          this.acquiringCancelAny = false
+          this.owners.delete(token)
+          this.cancelCallbacks.delete(token)
+          if (!this.started) this.unlisten()
+          throw err instanceof Error ? err : new Error(String(err))
+        }
+        return
+      }
+      if (this.sameModes(this.activeModes, desired)) return
+      try {
+        await backgroundTaskManager.updateBackgroundRunning(context, desired)
+        this.activeModes = desired.slice()
+      } catch (err) {
+        this.owners.delete(token)
+        this.cancelCallbacks.delete(token)
+        throw err instanceof Error ? err : new Error(String(err))
+      }
+    })
+  }
+
+  release(context: common.UIAbilityContext, token: number): Promise<void> {
+    if (!this.supported()) return Promise.resolve()
+    this.owners.delete(token)
+    this.cancelCallbacks.delete(token)
+    return this.serialize(async () => {
+      if (!this.started) {
+        this.unlisten()
+        return
+      }
+      const desired = this.modes()
+      if (desired.length === 0) {
+        try {
+          await this.stopRaw(context)
+        } catch (_) {
+          // stopRaw resets local state in finally.
+        }
+        return
+      }
+      if (this.sameModes(this.activeModes, desired)) return
+      try {
+        await backgroundTaskManager.updateBackgroundRunning(context, desired)
+        this.activeModes = desired.slice()
+      } catch (_) {
+        // Keep the existing task running with its previous active modes.
+      }
+    })
+  }
+
+  clear(context: common.UIAbilityContext): Promise<void> {
+    if (!this.supported()) return Promise.resolve()
+    this.generation++
+    this.owners.clear()
+    this.cancelCallbacks.clear()
+    return this.serialize(async () => {
+      try {
+        await this.stopRaw(context)
+      } catch (_) {
+        // stopRaw resets local state in finally.
+      }
+    })
+  }
+}
+
 // One system task for the active in-process transfers. The bridge carries only counters.
 export class BackgroundTransfer {
   private readonly transfers: Map<number, TransferProgress | undefined> = new Map()
+  private readonly legacyTokens: Map<number, number> = new Map()
+  private nextLegacyToken: number = -1
   private work: Promise<void> = Promise.resolve()
   private systemId: number = -1
   private grantGeneration: number = -1
@@ -30,9 +242,15 @@ export class BackgroundTransfer {
   private acquiring?: Set<number>
 
   private readonly idle: () => void
+  private readonly legacy?: LegacyContinuousTaskCoordinator
 
-  constructor(idle: () => void) {
+  constructor(idle: () => void, legacy?: LegacyContinuousTaskCoordinator) {
     this.idle = idle
+    this.legacy = legacy
+  }
+
+  private isLegacy(): boolean {
+    return deviceInfo.sdkApiVersion >= 17 && deviceInfo.sdkApiVersion < 21 && this.legacy !== undefined
   }
 
   get active(): boolean {
@@ -68,9 +286,35 @@ export class BackgroundTransfer {
   }
 
   start(context: common.UIAbilityContext, token: number, foreground: boolean): Promise<void> {
-    if (deviceInfo.sdkApiVersion < 21 || (!foreground && !this.active)) return Promise.resolve()
+    const useLegacy = this.isLegacy()
+    if ((deviceInfo.sdkApiVersion < 21 && !useLegacy) || (!foreground && !this.active)) return Promise.resolve()
     const generation = this.generation
     this.transfers.set(token, undefined)
+    if (useLegacy) {
+      let legacyToken = this.legacyTokens.get(token)
+      if (legacyToken === undefined) {
+        legacyToken = this.nextLegacyToken--
+        this.legacyTokens.set(token, legacyToken)
+      }
+      const ownerToken = legacyToken
+      const coordinator = this.legacy!
+      return this.serialize(async () => {
+        if (!this.active || generation !== this.generation || !this.transfers.has(token)) return
+        try {
+          await coordinator.acquire(context, 'dataTransfer', ownerToken, () => {
+            if (generation === this.generation && this.active) {
+              this.legacyTokens.clear()
+              this.reset()
+            }
+          })
+        } catch (_) {
+          if (generation === this.generation) {
+            this.reset()
+            await this.release(context)
+          }
+        }
+      })
+    }
     return this.serialize(async () => {
       if (!this.active || generation !== this.generation) return
       if (this.systemId >= 0) {
@@ -292,6 +536,12 @@ export class BackgroundTransfer {
     const wasTransferring = this.transfers.get(token) !== undefined
     if (!this.transfers.delete(token)) return Promise.resolve()
     if (!this.active) return this.clear(context)
+    const legacyToken = this.legacyTokens.get(token)
+    if (legacyToken !== undefined && this.isLegacy()) {
+      this.legacyTokens.delete(token)
+      const coordinator = this.legacy!
+      return this.serialize(() => coordinator.release(context, legacyToken))
+    }
     if (wasTransferring) return this.publish(context, true)
     return Promise.resolve()
   }
@@ -309,6 +559,15 @@ export class BackgroundTransfer {
   }
 
   private async release(context: common.UIAbilityContext): Promise<void> {
+    if (this.isLegacy()) {
+      const tokens = Array.from(this.legacyTokens.values())
+      this.legacyTokens.clear()
+      const coordinator = this.legacy!
+      for (const token of tokens) {
+        try { await coordinator.release(context, token) } catch (_) {}
+      }
+      return
+    }
     if (this.systemId < 0 || deviceInfo.sdkApiVersion < 21) {
       this.unlisten()
       return

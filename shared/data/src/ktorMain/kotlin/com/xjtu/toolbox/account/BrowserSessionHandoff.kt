@@ -4,14 +4,14 @@ import com.xjtu.toolbox.auth.schoolBrowserCookies
 import com.xjtu.toolbox.auth.venueBrowserCookies
 
 import com.xjtu.toolbox.auth.CampusSession
-import com.xjtu.toolbox.auth.SCHOOL_COOKIE_HOSTS
 import com.xjtu.toolbox.auth.XJTULogin
 import com.xjtu.toolbox.auth.casUrlOrNull
 import com.xjtu.toolbox.auth.isCasOrigin
 import com.xjtu.toolbox.auth.isSchoolCookieHost
 import com.xjtu.toolbox.auth.isSchoolCookieSubdomain
-import com.xjtu.toolbox.auth.keepOutOfWebView
 import com.xjtu.toolbox.auth.officialLoginCookie
+import com.xjtu.toolbox.browser.SCHOOL_COOKIE_HOSTS
+import com.xjtu.toolbox.browser.keepOutOfWebView
 import com.xjtu.toolbox.webvpn.WebVpnUrl
 import io.ktor.http.Url
 import kotlinx.coroutines.CancellationException
@@ -50,14 +50,19 @@ internal class BrowserCookieInstall private constructor(val url: String, val lin
 
         /**
          * Validates a serialized school-whitelist cookie (matching Android BrowserScreen rules):
-         * HTTPS `*.xjtu.edu.cn:443` target only, no CAS `SESSION`/non-`TGC`, validated optional
-         * `Domain=` inside `xjtu.edu.cn` matching target host hierarchy, safe `Path=`, `SameSite`
-         * (`Strict`/`Lax`, or `None` only with `Secure`), positive `Max-Age`, and no `Partitioned`.
+         * HTTPS `*.xjtu.edu.cn:443` target present in normalized lowercase [allowedHosts] only,
+         * no CAS `SESSION`/non-`TGC`, validated optional `Domain=` inside `xjtu.edu.cn` matching
+         * target host hierarchy, safe `Path=`, `SameSite` (`Strict`/`Lax`, or `None` only with
+         * `Secure`), positive `Max-Age`, and no `Partitioned`.
          */
-        fun forSchoolHost(url: String, line: String): BrowserCookieInstall? {
+        fun forSchoolHost(
+            url: String,
+            line: String,
+            allowedHosts: Set<String> = SCHOOL_COOKIE_HOSTS.toSet(),
+        ): BrowserCookieInstall? {
             val target = validatedBrowserTarget(url) ?: return null
             val host = target.host.lowercase()
-            if (!isSchoolCookieSubdomain(host)) return null
+            if (!isSchoolCookieSubdomain(host) || host !in allowedHosts) return null
             if (line.isEmpty() || line.any { it == '\r' || it == '\n' || it.isISOControl() }) return null
 
             val parts = line.split(';')
