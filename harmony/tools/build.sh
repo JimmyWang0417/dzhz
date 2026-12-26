@@ -80,7 +80,9 @@ if [[ ${GITHUB_REPOSITORY:-} == JimmyWang0417/dzhz && ${GITHUB_EVENT_NAME:-} == 
     (
         while true; do
             free -m | awk '/^Mem:|^Swap:/ {print "LTO MiB", $1, $3, "used of", $2}'
-            grep '^oom' /sys/fs/cgroup/memory.events || true
+            ps -C java -o rss=,args= | awk '{ for (i=2;i<=NF;i++) if ($i ~ /^-Xmx[[:digit:]]+[gGmM]$/) print "LTO Java RSS KiB", $1, $i }' || true
+            ps -C clang++,ld.lld -o comm=,rss= || true
+            grep '^oom_kill ' /proc/vmstat || true
             sleep 30
         done
     ) &
@@ -94,6 +96,6 @@ record "SHA256 $(sha256sum "$out/dzhz-$abi-unsigned.hap")"
 record "SUCCESS $abi unsigned (device execution untested)"
 if [[ -n ${monitor:-} ]]; then
     kill "$monitor" || true
-    grep '^oom' /sys/fs/cgroup/memory.events || true
+    grep '^oom_kill ' /proc/vmstat || true
     python3 harmony/tools/lto_metrics.py
 fi

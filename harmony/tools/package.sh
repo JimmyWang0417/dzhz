@@ -42,7 +42,12 @@ if [[ ${CI:-false} == true ]]; then
     # releases its heap before Kotlin/Native + LLVM linking peaks in RAM.
     tools/gradle.sh "${gradle_extra[@]}" ":client:compileKotlin${target^}"
 fi
-tools/gradle.sh ${gradle_extra[@]+"${gradle_extra[@]}"} ":client:$link_task" | sed -u '/^\[CAdapterGenerator\] No module filtering configured/d'
+# Kotlin/Native launches a separate JVM for the optimized link (3 GiB by default).
+link_args=()
+if [[ $abi == arm64-v8a && $build_type == release && ${DZHZ_FULL_LTO:-false} == true ]]; then
+    link_args+=("-Pkotlin.native.jvmArgs=-Xmx12g -XX:+UseG1GC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:G1PeriodicGCInterval=30000")
+fi
+tools/gradle.sh ${gradle_extra[@]+"${gradle_extra[@]}"} "${link_args[@]}" ":client:$link_task" | sed -u '/^\[CAdapterGenerator\] No module filtering configured/d'
 # The static manifest is rendered from the same compiled catalog as the mobile settings row.
 ../gradlew -p tests ${gradle_extra[@]+"${gradle_extra[@]}"} launcherProfile
 # Hvigor writes unquoted absolute paths in summary.cmake. Keep the host build
