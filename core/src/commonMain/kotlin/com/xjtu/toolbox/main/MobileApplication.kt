@@ -6,6 +6,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import com.xjtu.toolbox.nav.MobileNavDisplay
 import com.xjtu.toolbox.nav.StableNavScope
 import com.xjtu.toolbox.nav.SettlingGate
@@ -53,6 +54,9 @@ class MobileWindowBindings(
     val overlays: @Composable () -> Unit,
     val sheets: @Composable () -> Unit,
     val toolsSearchBar: @Composable () -> Unit,
+    val accountId: String? = null,
+    val passwordRejected: Boolean = false,
+    val onAuthExpired: ((AppRoute, () -> Unit) -> Unit)? = null,
     val content: @Composable MobilePageFrame.() -> MobileContent,
 )
 
@@ -88,7 +92,7 @@ fun MobileApplication(
     val revision = appearance
     val onboarding = remember { FirstRunOnboarding(settings) }
     XJTUToolBoxTheme(settings.darkMode, settings.dynamicColor, settings.themeSeedHex(false),
-        settings.themeSeedHex(true), useHomeWallpaperSeed = settings.colorFromHomeWallpaper,
+        settings.themeSeedHex(true), useHomeWallpaperSeed = true,
         systemPaletteSeed = systemPaletteSeed) {
         if (!mobileAgreementAccepted({ settings.eulaAccepted }, onboarding::acceptEula)) return@XJTUToolBoxTheme
         val user = session(settings) { appearance++ }
@@ -160,15 +164,55 @@ fun MobileApplication(
                     com.xjtu.toolbox.ui.components.PidaiPageContext.deactivate(pidaiPageHost)
                 }
             }
-            CompositionLocalProvider(com.xjtu.toolbox.ui.components.LocalPidaiPageHost provides pidaiPageHost) {
+            val openAgentSettingsLatest by rememberUpdatedState<() -> Unit> {
+                com.xjtu.toolbox.nav.AgentSettingsRequest.request()
+                host.open(AppRoute.Agent)
+            }
+            val openAgentSettings = remember { { openAgentSettingsLatest() } }
+            val authExpiryLatest by rememberUpdatedState<com.xjtu.toolbox.auth.AuthExpiryHandler>(
+                com.xjtu.toolbox.auth.AuthExpiryHandler { route, onBack ->
+                    host.onAuthExpired?.invoke(route, onBack) ?: onBack()
+                },
+            )
+            val authExpiry = remember {
+                com.xjtu.toolbox.auth.AuthExpiryHandler { route, onBack ->
+                    authExpiryLatest.onAuthExpired(route, onBack)
+                }
+            }
+            val toastState = remember { com.xjtu.toolbox.ui.components.AppToastState() }
+            val toastScope = rememberCoroutineScope()
+            DisposableEffect(toastState, toastScope) {
+                val sink: (String) -> Unit = { msg -> toastScope.launch { toastState.show(msg) } }
+                com.xjtu.toolbox.platform.BriefMessages.sink = sink
+                onDispose {
+                    if (com.xjtu.toolbox.platform.BriefMessages.sink === sink) {
+                        com.xjtu.toolbox.platform.BriefMessages.sink = null
+                    }
+                }
+            }
+            CompositionLocalProvider(
+                com.xjtu.toolbox.ui.components.LocalPidaiPageHost provides pidaiPageHost,
+                com.xjtu.toolbox.nav.LocalOpenAgentSettings provides openAgentSettings,
+                com.xjtu.toolbox.auth.LocalAuthExpiry provides authExpiry,
+            ) {
                 MobileWindow(settings.navBarStyle, settings.reducedEffects) {
-                    OverlayHost(
-                        modifier = Modifier.fillMaxSize().feedPidaiTouch().background(MiuixTheme.colorScheme.surface),
-                        predictiveBack = false,
-                    ) {
-                        host.overlays()
-                        SingleWindowPages(navigator, nav, host, root == home && search.expanded) {
-                            mainTabs.pageBack(navigator::popBackStack)
+                    com.xjtu.toolbox.ui.theme.ThemeRevealHost {
+                        OverlayHost(
+                            modifier = Modifier.fillMaxSize().feedPidaiTouch().background(MiuixTheme.colorScheme.surface),
+                            predictiveBack = false,
+                        ) {
+                            com.xjtu.toolbox.ui.glass.coui.menu.ProvideCouiMenuBackdrop(isolateContent = false) { windowSource ->
+                                Box(Modifier.fillMaxSize().then(windowSource)) {
+                                    host.overlays()
+                                    SingleWindowPages(navigator, nav, host, root == home && search.expanded) {
+                                        mainTabs.pageBack(navigator::popBackStack)
+                                    }
+                                    MobilePasswordInvalidatedDialog(host.accountId, host.passwordRejected) {
+                                        host.open(AppRoute.Settings)
+                                    }
+                                }
+                            }
+                            com.xjtu.toolbox.ui.components.AppToastHost(toastState, Modifier.imePadding())
                         }
                     }
                 }
@@ -192,6 +236,41 @@ private fun mobileFallbackRouteTitle(route: AppRoute): String? = when (route) {
 }
 
 @Composable
+private fun MobilePasswordInvalidatedDialog(
+    accountId: String?,
+    passwordRejected: Boolean,
+    onUpdatePassword: () -> Unit,
+) {
+    var dismissedFor by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(accountId, passwordRejected) {
+        if (!passwordRejected && dismissedFor == accountId) dismissedFor = null
+    }
+    if (accountId.isNullOrBlank() || !passwordRejected || dismissedFor == accountId) return
+    val dismiss = { dismissedFor = accountId }
+    com.xjtu.toolbox.platform.BackHandler(onBack = dismiss)
+    top.yukonga.miuix.kmp.overlay.OverlayDialog(
+        show = true,
+        title = "登录密码可能已变更",
+        summary = "统一认证已拒绝当前密码，已暂停自动登录以免账号被锁，请更新密码。",
+        onDismissRequest = dismiss,
+    ) {
+        Row(Modifier.fillMaxWidth()) {
+            top.yukonga.miuix.kmp.basic.TextButton(text = "稍后", onClick = dismiss, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(20.dp))
+            top.yukonga.miuix.kmp.basic.TextButton(
+                text = "去更新密码",
+                onClick = {
+                    dismiss()
+                    onUpdatePassword()
+                },
+                modifier = Modifier.weight(1f),
+                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColorsPrimary(),
+            )
+        }
+    }
+}
+
+@Composable
 private fun SingleWindowPages(navigator: AppNavigator, nav: ShellNavState, host: MobileWindowBindings, searchingHome: Boolean, back: () -> Unit) {
     val savedTabs = rememberSaveableStateHolder()
     val owners = nav.tabs.tabs.associate { tab -> tab.id to key(tab.id) { rememberMobilePageOwner() } }
@@ -203,6 +282,20 @@ private fun SingleWindowPages(navigator: AppNavigator, nav: ShellNavState, host:
     val agentHeader = remember { AgentPageHeader() }
     val stack = navigator.backStack
     DisposableEffect(navigator) { onDispose { ExpandOrigins.clear() } }
+    val barNow by rememberUpdatedState(nav.tabs.tabs)
+    val targetNow by rememberUpdatedState(nav.target)
+    val onSelectNow by rememberUpdatedState(nav.onSelect)
+    val titleSwipeStep: ((Int) -> Unit)? = if (nav.tabs.tabs.size > 1) {
+        remember {
+            { step: Int ->
+                val currentIndex = barNow.indexOfFirst { it.target == targetNow }
+                val nextIndex = if (currentIndex < 0) -1 else (currentIndex + step).coerceIn(0, barNow.lastIndex)
+                if (nextIndex >= 0 && nextIndex != currentIndex) {
+                    barNow.getOrNull(nextIndex)?.let(onSelectNow)
+                }
+            }
+        }
+    } else null
     val renderPage: @Composable (ShellPage, ShellPageInsets) -> Unit = { page, insets ->
         val tab = page.tab
         val route = page.mobileRoute
@@ -237,7 +330,10 @@ private fun SingleWindowPages(navigator: AppNavigator, nav: ShellNavState, host:
         val visible = remember(transition, stack) {
             PageSignal { stack.size == 1 && transition.relativeDepth <= 0.001f }
         }
-        CompositionLocalProvider(LocalPageVisible provides visible) {
+        CompositionLocalProvider(
+            LocalPageVisible provides visible,
+            com.xjtu.toolbox.ui.components.LocalTitleSwipeStep provides titleSwipeStep,
+        ) {
             MobileMainShell(
                 nav = nav, glassStyle = LocalGlassStyle.current,
                 agent = agentHeader, schedule = scheduleHeader, scrollFor = ::scrollFor,

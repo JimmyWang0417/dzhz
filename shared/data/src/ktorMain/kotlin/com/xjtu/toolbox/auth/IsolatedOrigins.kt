@@ -15,12 +15,14 @@ internal abstract class IsolatedOrigins(private val vpn: WebVpnCodec?) {
 
     val throughVpn: Boolean get() = vpn != null
 
+    protected open fun acceptsGatewayPath(path: String): Boolean = false
+
     fun logical(url: Url): Url? {
         if (!url.isHttps || url.port != 443 || url.user != null || url.password != null) return null
         val host = url.host.lowercase()
         if (host == WebVpnUrl.INSTITUTION) {
             if (vpn == null) return null
-            if (WebVpnUrl.isGatewayRoot(url.encodedPath)) return url
+            if (WebVpnUrl.isGatewayRoot(url.encodedPath) || acceptsGatewayPath(url.encodedPath)) return url
             val plain = vpn.fromVpnUrl(url.toString())?.let(::casUrlOrNull) ?: return null
             return plain.takeIf(::accepts)
         }

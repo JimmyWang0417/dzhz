@@ -53,7 +53,15 @@ fun MobileSearchField(search: MobileHomeSearch) {
                 placeholder = "搜索功能", fullWidth = constraints.maxWidth.toFloat(),
             )
         }
-        TextLink(text = "取消", onClick = { search.expanded = false }, contentPadding = TextLinkDefaults.TouchPadding)
+        TextLink(
+            text = "取消",
+            onClick = {
+                search.query = ""
+                search.expanded = false
+                search.keyboard?.hide()
+            },
+            contentPadding = TextLinkDefaults.TouchPadding,
+        )
     }
 }
 

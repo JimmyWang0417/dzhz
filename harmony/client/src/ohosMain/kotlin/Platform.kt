@@ -20,7 +20,7 @@ actual fun code128Modules(text: String) = Code128Codec.encode(text)
 actual fun qrDecodeArgb(pixels: IntArray, width: Int, height: Int) = QrReader.decodeArgb(pixels, width, height)
 actual fun deflateBytes(raw: ByteArray): ByteArray? = ZlibCodec.deflate(raw)
 actual fun inflateBytes(bytes: ByteArray, maxBytes: Int) = ZlibCodec.inflate(bytes, maxBytes)
-actual fun showBriefMessage(message: String) = Host.notify(message)
+actual fun showBriefMessage(message: String) = BriefMessages.sink?.invoke(message) ?: Host.notify(message)
 actual fun platformLog(level: LogLevel, tag: String, message: String, error: Throwable?) {
     // Shared logs can include private URLs and response snippets.
     if (level == LogLevel.ERROR) println("Dzhz: $tag ${error?.let { it::class.simpleName } ?: "error"}")

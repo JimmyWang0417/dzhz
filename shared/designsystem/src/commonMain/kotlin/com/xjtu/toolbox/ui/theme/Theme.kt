@@ -62,7 +62,7 @@ fun XJTUToolBoxTheme(
     val tone = AppSkins.current?.tone(darkTheme, accent = seed)
     // A host with no provider uses MIUIX's own system palette. A failed provider
     // falls back to the shared light/dark theme, not the Skiko sample palette.
-    val useSystem = tone == null && dynamicColor && seed == null && !useHomeWallpaperSeed
+    val useSystem = tone == null && dynamicColor && seed == null && wallpaperSeed == null
     val keyColor = seed ?: wallpaperSeed ?: if (useSystem) systemPaletteSeed?.invoke() else null
     val monet = tone == null && (keyColor != null || (dynamicColor && systemPaletteSeed == null))
     val mode = when {

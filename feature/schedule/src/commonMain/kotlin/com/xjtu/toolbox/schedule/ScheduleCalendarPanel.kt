@@ -79,7 +79,7 @@ internal fun ScheduleCalendarSheet(
         contentPadding = PaddingValues(top = 14.dp, bottom = 16.dp),
     ) {
         Column(Modifier.fillMaxWidth()) {
-            if (sync.hasWriter) {
+            if (sync.supportsTermSync) {
                 val p = sync.prefs
                 val summary = sync.currentTermSummary()
                 val semColors = SemanticColors.current

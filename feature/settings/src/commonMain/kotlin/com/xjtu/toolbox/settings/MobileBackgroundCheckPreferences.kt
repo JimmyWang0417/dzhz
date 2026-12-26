@@ -34,6 +34,7 @@ internal class BackgroundCheckRow(
 internal val mobileBackgroundChecks = listOf(
     BackgroundCheckRow(ReminderKind.LIBRARY, "签到快超时、暂离未返座", Icons.Default.EventSeat, SettingsColors.Teal),
     BackgroundCheckRow(ReminderKind.SCHEDULE, "调课、停课、考前 3 天", Icons.Default.CalendarMonth, SettingsColors.Blue),
+    BackgroundCheckRow(ReminderKind.SWIPE, "快下课仍未检测到刷卡记录时提醒", Icons.Default.Notifications, SettingsColors.Green),
     BackgroundCheckRow(ReminderKind.LMS, "作业截止前 48 小时未交", Icons.AutoMirrored.Filled.Assignment, SettingsColors.Indigo),
     BackgroundCheckRow(ReminderKind.LMS_MESSAGE, "作业退回、成绩、讨论回复、公告等", Icons.Default.Notifications, SettingsColors.Indigo),
     BackgroundCheckRow(ReminderKind.GRADE, "出分后推送课名，不显示分数", Icons.Default.Star, SettingsColors.Purple),

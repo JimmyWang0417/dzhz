@@ -21,6 +21,7 @@ import com.xjtu.toolbox.jiaocai1.Jiaocai1ApiCore
 import com.xjtu.toolbox.judge.QmsProtocol
 import com.xjtu.toolbox.jwapp.JwappEndpoints
 import com.xjtu.toolbox.library.LibraryBookingQuery
+import com.xjtu.toolbox.library.LibraryPages
 import com.xjtu.toolbox.lms.LmsIndexProfile
 import com.xjtu.toolbox.lms.LmsLogin
 import com.xjtu.toolbox.lms.lmsMediaLocation
@@ -87,6 +88,7 @@ internal class CampusSession(
     internal val client: CasClient,
     private val textbookClientFactory: ((Boolean) -> CasClient)? = null,
     private val venueClientFactory: (() -> CasClient)? = null,
+    private val libraryClientFactory: (() -> CasClient)? = null,
     private val classroomClientFactory: ((Boolean) -> CasClient)? = null,
     internal val gatewayCodec: WebVpnCodec? = null,
     private val gatewayFactory: ((RestrictedCasOrigins) -> CasClient)? = null,
@@ -112,6 +114,19 @@ internal class CampusSession(
         }
     }
     internal val venueClient get() = venueClientLazy.value
+    private val libraryClientLazy = lazy {
+        val scoped = libraryClientFactory?.invoke()
+            ?: CasClient.create(
+                cookies = gatewayTickets.siteStorage(),
+                isolatedOrigins = LibraryOrigins(checkNotNull(gatewayCodec)),
+            )
+        scoped.withHooks(client.hooks).also { isolated ->
+            lifetime.invokeOnCompletion { isolated.close() }
+            check(isolated.isolatedOrigins is LibraryOrigins)
+        }
+    }
+    internal val libraryClient get() = libraryClientLazy.value
+    internal val usesLibraryGateway: Boolean get() = libraryClientFactory != null || gatewayCodec != null
     internal val lifetime = Job()
     private val gatewayTickets = AccountGatewayTickets().also { tickets ->
         lifetime.invokeOnCompletion { tickets.close() }
@@ -392,7 +407,9 @@ internal class CampusSession(
             return venueClientLazy.isInitialized() && venueClientLazy.value.hasLoginTicket(WEBVPN_LOGIN_URL)
         }
         if (type == LoginType.LIBRARY) {
-            return client.hasLoginTicket(WEBVPN_LOGIN_URL)
+            return if (usesLibraryGateway) {
+                libraryClientLazy.isInitialized() && libraryClientLazy.value.hasLoginTicket(WEBVPN_LOGIN_URL)
+            } else client.hasLoginTicket(WEBVPN_LOGIN_URL)
         }
         val followsNetwork = followsCampusNetwork(type.followsNetworkByDefault, allSitesViaWebVpn)
         val forcedOffCampus = followsNetwork && CampusNetworkCheck.forcedOnCampus(networkMode()) == false
@@ -408,6 +425,9 @@ internal class CampusSession(
             ?.value?.let { return it }
         if (venueClientLazy.isInitialized() && venueClientLazy.value.hasLoginTicket(WEBVPN_LOGIN_URL)) {
             return venueClientLazy.value
+        }
+        if (libraryClientLazy.isInitialized() && libraryClientLazy.value.hasLoginTicket(WEBVPN_LOGIN_URL)) {
+            return libraryClientLazy.value
         }
         textbookSessions[true]?.client?.takeIf { it.hasLoginTicket(WEBVPN_LOGIN_URL) }?.let { return it }
         return client.takeIf { it.hasLoginTicket(WEBVPN_LOGIN_URL) }
@@ -569,18 +589,24 @@ internal class CampusSession(
             }
         }
         is LibraryLogin -> {
-            val probeUrl = "$LIBRARY_GATEWAY/seat/"
+            val viaOrigins = transport.isolatedOrigins != null
+            val probeUrl = if (viaOrigins) "${LibraryPages.BASE_URL}/seat/" else "$LIBRARY_GATEWAY/seat/"
             val gatewayPrefix = Url(LIBRARY_GATEWAY).encodedPath.trimEnd('/') + "/"
             val response = transport.exchange(
                 CasRequest(probeUrl, mapOf(HttpHeaders.Referrer to probeUrl)),
                 followRedirects = false,
             )
             val text = response.casText()
+            val atLibrary = if (viaOrigins) {
+                response.casUrl.host.equals(Url(LibraryPages.BASE_URL).host, ignoreCase = true)
+            } else {
+                response.casUrl.host.equals(WEBVPN_HOST, ignoreCase = true) &&
+                    response.casUrl.encodedPath.startsWith(gatewayPrefix)
+            }
             when {
                 response.code >= 500 -> ProbeResult.ERROR
                 response.code == 200 &&
-                    response.casUrl.host.equals(WEBVPN_HOST, ignoreCase = true) &&
-                    response.casUrl.encodedPath.startsWith(gatewayPrefix) &&
+                    atLibrary &&
                     !WebVpnUrl.isLoginLanding(response.casUrl) &&
                     !XJTULogin.isCasLoginUrl(response.casUrl) &&
                     !LibraryBookingQuery.isRedirectedToLogin(text, response.casUrl.toString()) &&
@@ -918,7 +944,7 @@ internal class CampusSession(
                 currentCoroutineContext().ensureActive()
                 lifetime.ensureActive()
                 sites[type]?.let { if (!fresh) return@withLock it }
-                if (type == LoginType.LIBRARY && webVpnExpired) {
+                if (type == LoginType.LIBRARY && !usesLibraryGateway && webVpnExpired) {
                     // 网关可能已续期但业务页返回非 2xx，先探测再决定是否重新走 CAS 登录网关。
                     val resumed = client.exchange(CasRequest(WEBVPN_LOGIN_URL))
                     if (needsWebVpnLogin(resumed.casUrl)) {
@@ -970,7 +996,13 @@ internal class CampusSession(
                 ensureGateway(venueClient, interactive)
                 VenueLogin(venueClient, visitor, key, requireHttpsCredentials = true)
             }
-            LoginType.LIBRARY -> LibraryLogin(client, visitor, key, LIBRARY_GATEWAY)
+            LoginType.LIBRARY -> if (usesLibraryGateway) {
+                ensureGateway(libraryClient, interactive)
+                webVpnExpired = false
+                LibraryLogin(libraryClient, visitor, key, LibraryPages.BASE_URL)
+            } else {
+                LibraryLogin(client, visitor, key, LIBRARY_GATEWAY)
+            }
             else -> siteExtension?.createLogin(type, transport, visitor, key, identity)
                 ?: error("${type.label}暂未接入")
         }
@@ -1363,6 +1395,10 @@ internal class CampusSession(
 
     internal suspend fun invalidateSite(type: LoginType, site: XJTULogin) = lock.withLock {
         if (sites[type] === site) removeSite(type)
+    }
+
+    internal suspend fun invalidateSite(type: LoginType) = lock.withLock {
+        removeSite(type)
     }
 
     internal fun removeSite(type: LoginType) {

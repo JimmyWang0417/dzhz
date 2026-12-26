@@ -57,6 +57,7 @@ internal fun clearStudySeatHooks() {
 internal fun requestStudySeatReminderSync(account: String? = null) {
     if (account == null || account == AccountContext.activeAccountId) {
         seatSyncChanges.value++
+        Host.post("updateForms", "SmartCard")
     }
 }
 

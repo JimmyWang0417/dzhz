@@ -71,6 +71,44 @@ internal fun confirmQuietSeatAtDesk(owner: String?, booking: MyBookingInfo, conf
     }
 }
 
+internal fun loadLibraryTimer(owner: String?): LibraryBookingTimer? {
+    if (owner.isNullOrBlank()) return null
+    return runCatching {
+        val prefs = smartPrefs(owner)
+        val raw = prefs.withFreshSnapshot { prefs.getString("timer") } ?: return@runCatching null
+        val obj = Json.parseToJsonElement(raw).jsonObject
+        val seatId = obj["seatId"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@runCatching null
+        val kindName = obj["kind"]?.jsonPrimitive?.contentOrNull ?: return@runCatching null
+        val kind = LibraryCountdownKind.entries.firstOrNull { it.name == kindName } ?: return@runCatching null
+        val observedAt = obj["observedAt"]?.jsonPrimitive?.longOrNull ?: return@runCatching null
+        val deadline = obj["deadline"]?.jsonPrimitive?.longOrNull
+        val area = obj["area"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        LibraryBookingTimer(seatId = seatId, area = area, kind = kind, deadlineEpochMs = deadline, observedAtEpochMs = observedAt)
+    }.getOrNull()
+}
+
+internal fun saveLibraryTimer(owner: String?, timer: LibraryBookingTimer?) {
+    if (owner.isNullOrBlank()) return
+    runCatching {
+        val prefs = smartPrefs(owner)
+        prefs.withFreshSnapshot {
+            if (timer == null) {
+                prefs.remove("timer")
+            } else {
+                val encoded = buildJsonObject {
+                    put("seatId", timer.seatId)
+                    timer.area?.let { put("area", it) }
+                    put("kind", timer.kind.name)
+                    timer.deadlineEpochMs?.let { put("deadline", it) }
+                    put("observedAt", timer.observedAtEpochMs)
+                }.toString()
+                prefs.putString("timer", encoded)
+            }
+        }
+    }
+    Host.post("updateForms", "SmartCard")
+}
+
 private fun nextSmartRefreshAt(nowMs: Long, facts: SmartFacts): Long {
     val today = campusDateTimeOf(nowMs).date
     val dayStartMs = campusEpochMsOf(LocalDateTime(today, LocalTime(0, 0)))
@@ -93,7 +131,10 @@ private fun nextSmartRefreshAt(nowMs: Long, facts: SmartFacts): Long {
             todo.expiresAt,
         )
     }
-    return (minuteBoundaries + todoBoundaries + midnightMs)
+    val seatBoundary = facts.studySeat?.untilMinute?.takeIf { it in 0..1439 }?.let {
+        listOf(dayStartMs + it * 60_000L)
+    }.orEmpty()
+    return (minuteBoundaries + todoBoundaries + seatBoundary + midnightMs)
         .filter { it > nowMs }
         .minOrNull() ?: midnightMs
 }
@@ -124,6 +165,9 @@ private fun facts(owner: String?, at: Long, calendar: FormCalendar? = null): Sma
             runCatching { Json.decodeFromString<LibrarySeatFact>(raw) }.getOrNull()
         }
     }
+    val studySeat = owner?.let {
+        runCatching { com.xjtu.toolbox.emptyroom.StudySeatStore.current(it, now) }.getOrNull()
+    }
     return SmartFacts(
         nowMinute = now.hour * 60 + now.minute, nowMs = at, date = now.date.toString(),
         courses = today, attendance = attendance, todos = pendingForLauncher(owner, at),
@@ -132,6 +176,7 @@ private fun facts(owner: String?, at: Long, calendar: FormCalendar? = null): Sma
         holiday = term?.holidays?.get(now.date), scheduleSynced = term != null,
         scheduleDiff = runCatching { com.xjtu.toolbox.schedule.ScheduleDiff.pendingForWidget(owner) }.getOrNull(),
         nextClass = ScheduleCards.nextForSmartCard(term, now.date, today),
+        studySeat = studySeat,
     ).withCachedStatus(
         checkedAt = reading?.checkedAt,
         card = card,

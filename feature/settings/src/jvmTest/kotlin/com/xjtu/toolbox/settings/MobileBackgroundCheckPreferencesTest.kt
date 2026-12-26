@@ -8,7 +8,7 @@ class MobileBackgroundCheckPreferencesTest {
     @Test
     fun onlySchoolChecksAppearInAndroidOrderAndOnlyGradesDefaultOn() {
         assertEquals(
-            listOf(ReminderKind.LIBRARY, ReminderKind.SCHEDULE, ReminderKind.LMS,
+            listOf(ReminderKind.LIBRARY, ReminderKind.SCHEDULE, ReminderKind.SWIPE, ReminderKind.LMS,
                 ReminderKind.LMS_MESSAGE, ReminderKind.GRADE, ReminderKind.CAMPUS_CARD),
             mobileBackgroundCheckKinds,
         )

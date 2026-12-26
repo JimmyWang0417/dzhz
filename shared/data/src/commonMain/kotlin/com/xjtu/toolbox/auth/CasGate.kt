@@ -45,16 +45,26 @@ object CasGate {
 
     /** 账号 → 被拒那个密码的指纹（不存明文）。 */
     private val rejected = mutableMapOf<String, String>()
+    private val _rejectedAccounts = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
+    val rejectedAccounts: kotlinx.coroutines.flow.StateFlow<Set<String>> = _rejectedAccounts
 
     /** 统一认证明确拒绝了这组账号密码。 */
     fun markRejected(username: String, password: String) {
         val hash = fingerprint(password)
-        synchronizedBlock(rejected) { rejected[username] = hash }
+        val snapshot = synchronizedBlock(rejected) {
+            rejected[username] = hash
+            rejected.keys.toSet()
+        }
+        _rejectedAccounts.value = snapshot
     }
 
     /** 这个账号换了密码、或用户亲手确认要再验一次：放行。 */
     fun forgetRejected(username: String) {
-        synchronizedBlock(rejected) { rejected.remove(username) }
+        val snapshot = synchronizedBlock(rejected) {
+            rejected.remove(username)
+            rejected.keys.toSet()
+        }
+        _rejectedAccounts.value = snapshot
     }
 
     private fun isRejected(credential: Pair<String, String>?): Boolean =

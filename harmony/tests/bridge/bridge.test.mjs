@@ -139,7 +139,11 @@ function setup({
   }
   let documentId = 0
   const context = createContext({
-    util: { generateRandomUUID: () => 'fixture-' + ++documentId },
+    util: {
+      generateRandomUUID: () => 'fixture-' + ++documentId,
+      TextDecoder: { create: () => ({ decodeToString: bytes => Buffer.from(bytes).toString('utf8') }) },
+      Base64Helper: class { encodeToStringSync(bytes) { return Buffer.from(bytes).toString('base64') } },
+    },
     deviceInfo: { sdkApiVersion: screen.api ?? 22 }, display: screen.display,
     notificationManager: { isNotificationEnabledSync: () => true },
     abilityAccessCtrl: { createAtManager: () => locationAccess, GrantStatus: { PERMISSION_GRANTED: 0 } },
@@ -206,8 +210,12 @@ function setup({
         historyDepth = 0
         stopped = false
         scripts = []
+        loadedData = []
         registerJavaScriptProxy(bridge, name, methods) { this.proxy = { bridge, name, methods } }
         deleteJavaScriptRegister(name) { if (this.proxy?.name === name) this.proxy = undefined }
+        loadData(data, mimeType, encoding, baseUrl, historyUrl) {
+          this.loadedData.push({ data, mimeType, encoding, baseUrl, historyUrl, hadProxy: !!this.proxy })
+        }
         setCustomUserAgent(ua) { this.customUserAgent = ua }
         async runJavaScript(source) { this.scripts.push(source) }
         stop() { this.stopped = true }
@@ -240,8 +248,18 @@ function setup({
   const launchModule = launch.runInContext(context)
   Object.assign(context, launchModule)
   const page = index.runInContext(context)
+  const rawMergeRoot = new URL('../../../app/src/main/assets/', import.meta.url)
   page.getUIContext = () => ({
-    getHostContext: () => ({ windowStage: screen.stage, filesDir: '/fixture', resourceManager: {}, openLink, startAbility, applicationInfo: { accessTokenId: 99 } }),
+    getHostContext: () => ({
+      windowStage: screen.stage,
+      filesDir: '/fixture',
+      resourceManager: {
+        getRawFileContentSync: path => new Uint8Array(readFileSync(new URL(path, rawMergeRoot))),
+      },
+      openLink,
+      startAbility,
+      applicationInfo: { accessTokenId: 99 },
+    }),
     getPromptAction: () => ({ showToast: ({ message }) => toasts.push([clock.now, message]) }),
   })
   return {
@@ -2021,28 +2039,43 @@ if (!baseline) {
   })
 }
 
-test('H22d accepts only the fixed rawfile entry and packaged game assets', () => {
-  const { gameEntry, localAsset } = new Script(stripTypeScriptTypes(gameSource) +
-    '\n;({gameEntry,localAsset})').runInNewContext()
-  const root = 'resource://rawfile/games/merge/'
-  for (const dark of [false, true]) {
-    const entry = gameEntry(dark)
-    assert.equal(entry, root + 'index.html' + (dark ? '?dark=1' : ''))
-    assert.equal(localAsset(entry, entry, true), true)
-    for (const path of ['matter.min.js', 'index.js', 'img/game_c9_xjtu.webp']) {
-      assert.equal(localAsset(entry, root + path, false), true)
-      assert.equal(localAsset(entry, root + path, true), false)
-    }
-    for (const url of [root + '../secret', root + '%2e%2e/other', root + 'index.js?script',
-      root + 'index.html#x', root + 'img/../index.js', root + 'img/game_c9_1.webp\n',
-      'file:///data/app', 'https://example.com', 'javascript:evil()', 'data:text/html,x', 'about:blank']) {
-      assert.equal(localAsset(entry, url, true), false, url)
-      assert.equal(localAsset(entry, url, false), false, url)
-    }
+test('H22d accepts only about:blank, the synthetic game document, and inlined webp images', () => {
+  const { GAME_DOCUMENT, localAsset, buildLocalGameHtml } = new Script(
+    stripTypeScriptTypes(gameSource) + '\n;({GAME_DOCUMENT, localAsset, buildLocalGameHtml})',
+    {
+      filename: 'LocalGame.ets',
+    },
+  ).runInNewContext({
+    util: {
+      TextDecoder: { create: () => ({ decodeToString: bytes => Buffer.from(bytes).toString('utf8') }) },
+      Base64Helper: class { encodeToStringSync(bytes) { return Buffer.from(bytes).toString('base64') } },
+    },
+  })
+  assert.equal(GAME_DOCUMENT, 'https://dzhz-game.invalid/merge')
+  assert.equal(localAsset('about:blank', 'about:blank', true), true)
+  assert.equal(localAsset('about:blank', GAME_DOCUMENT, true), true)
+  assert.equal(localAsset(GAME_DOCUMENT, GAME_DOCUMENT, true), true)
+  assert.equal(localAsset('about:blank', 'data:image/webp;base64,UklGR', false), true)
+  assert.equal(localAsset('about:blank', 'data:image/webp;base64,UklGR', true), false)
+  for (const url of ['resource://rawfile/games/merge/index.html', 'file:///data/app', 'https://example.com',
+    'javascript:evil()', 'data:text/html,x', 'data:image/png;base64,AA']) {
+    assert.equal(localAsset('about:blank', url, true), false, url)
+    assert.equal(localAsset('about:blank', url, false), false, url)
   }
+  const rawMergeRoot = new URL('../../../app/src/main/assets/', import.meta.url)
+  const html = buildLocalGameHtml({
+    resourceManager: { getRawFileContentSync: path => new Uint8Array(readFileSync(new URL(path, rawMergeRoot))) },
+  }, true)
+  assert.ok(html.startsWith('<!DOCTYPE html>'))
+  assert.ok(html.includes('<html lang="zh-CN" class="dark">'))
+  assert.ok(html.includes("default-src 'none'"))
+  assert.ok(html.includes('data:image/webp;base64,'))
+  assert.ok(html.includes('./img/game_c9_xjtu.webp'))
+  assert.ok(!html.includes('src="./matter.min.js"'))
+  assert.ok(!html.includes('src="./index.js"'))
 })
 
-test('H22d owns five callbacks, lifecycle pause, one restart and cleanup under delayed callbacks', async () => {
+test('H22d attaches seven bridge callbacks before loadData, ignores about:blank pageEnd, and cleans up', async () => {
   const host = setup()
   host.show()
   const page = host.page
@@ -2053,23 +2086,38 @@ test('H22d owns five callbacks, lifecycle pause, one restart and cleanup under d
   }
   await render(false, 0)
   const controller = page.web
+  assert.equal(page.webRequests[0].value, 'about:blank')
   page.attachGame(page.webRequests[0])
+  assert.equal(controller.loadedData.length, 1)
+  assert.equal(controller.loadedData[0].hadProxy, true)
+  assert.equal(controller.loadedData[0].baseUrl, 'https://dzhz-game.invalid/merge')
   const { name, methods, bridge } = controller.proxy
   assert.equal(name, 'AndroidGameBridge')
-  assert.deepEqual([...methods], ['progress', 'submitScore', 'bestScore', 'finishRun', 'playSound'])
+  assert.deepEqual([...methods], [
+    'progress', 'submitScore', 'bestScore', 'clearBestScore', 'restoreBestScore', 'finishRun', 'playSound',
+  ])
   assert.equal(bridge.bestScore(), 17)
-  page.gameLoaded = true
+  page.gameLoaded = false
   page.syncGame()
   bridge.progress(24, false)
   bridge.progress(25, true)
   bridge.submitScore(25)
+  assert.equal(bridge.bestScore(), 25)
+  bridge.clearBestScore()
+  assert.equal(bridge.bestScore(), 0)
+  assert.equal(bridge.restoreBestScore(21), 21)
+  assert.equal(bridge.bestScore(), 21)
   bridge.finishRun(25)
   bridge.playSound('POP', 1.5)
   bridge.playSound('POP', Infinity)
   bridge.playSound('POP);evil()', 1)
   bridge.finishRun(-2)
   bridge.progress(1.5, false)
-  assert.deepEqual(host.replies, [[-1, 1, '24'], [-1, 2, '25'], [-1, 3, '25'], [-1, 4, '25'], [-1, 5, 'POP:1.5']])
+  assert.deepEqual(host.replies, [
+    [-1, 1, '24'], [-1, 2, '25'], [-1, 3, '25'], [-1, 7, ''], [-1, 8, '21'], [-1, 4, '25'], [-1, 5, 'POP:1.5'],
+  ])
+  page.gameLoaded = true
+  page.syncGame()
   page.onPageHide()
   assert.equal(controller.scripts.at(-1), 'window.pauseGame();')
   bridge.finishRun(20)
@@ -2089,7 +2137,7 @@ test('H22d owns five callbacks, lifecycle pause, one restart and cleanup under d
   assert.equal(page.gameArea.token, -2)
   page.aboutToDisappear()
   assert.equal(page.webRequests.length, 0)
-  assert.equal(host.replies.length, 5)
+  assert.equal(host.replies.length, 7)
 })
 
 test('H22d a failed local renderer returns once and does not bind to ordinary browsing', async () => {
@@ -2123,6 +2171,8 @@ test('H22d the Web node uses the same allowlist for navigation and subresource i
   assert.match(code, /\.domStorageAccess\(command\.op !== 'gameSurface'\)\.fileAccess\(false\)/)
   assert.match(code, /\.onInterceptRequest\([\s\S]*?localAsset\(command\.value, requestUrl, event\.request\.isMainFrame\(\)\)[\s\S]*?denied\.setResponseCode\(403\)/)
   assert.match(code, /\.onLoadIntercept\([\s\S]*?!localAsset\(command\.value, url, event\.data\.isMainFrame\(\)\)/)
+  assert.match(code, /\.onPageEnd\([\s\S]*?event\?\.url === GAME_DOCUMENT/)
+  assert.match(code, /\.onHttpErrorReceive\([\s\S]*?command\.op === 'gameSurface'[\s\S]*?this\.failGame\(command\.id\)/)
 })
 
 test('system brand follows theme and foreground without polling or opening a deep link', () => {

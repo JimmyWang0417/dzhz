@@ -189,6 +189,8 @@ function reportSurface(args: ReportArgs) {
   ReportSurface({ token: args.token, html: args.html })
 }"""
 REPORT_ORIGIN = "const REPORT_DOCUMENT = 'https://dzhz-report.invalid/report'"
+GAME_ARKTS = 'host/entry/src/main/ets/pages/LocalGame.ets'
+GAME_ORIGIN = "const GAME_DOCUMENT = 'https://dzhz-game.invalid/merge'"
 
 
 def without_approved_report_slots(path, text):
@@ -196,6 +198,8 @@ def without_approved_report_slots(path, text):
         return text.replace(REPORT_MOUNT, '', 1)
     if path == REPORT_ARKTS and NATIVE_REPORT_SLOT in text:
         return text.replace(NATIVE_REPORT_SLOT, '', 1).replace(REPORT_ORIGIN, '', 1)
+    if path == GAME_ARKTS:
+        return text.replace(GAME_ORIGIN, '', 1)
     return text
 
 

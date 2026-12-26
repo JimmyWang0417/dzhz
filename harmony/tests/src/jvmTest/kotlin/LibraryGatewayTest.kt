@@ -2,6 +2,7 @@ package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.library.*
 import com.xjtu.toolbox.library.LibraryRequest.Mode
+import io.ktor.client.engine.mock.respond
 import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
@@ -93,5 +94,94 @@ class LibraryGatewayTest {
         reject(cookie.copy(url = cookie.url.replace("/my/", "/modify")))
         reject(cookie.copy(url = cookie.url + "&vpn_timestamp=1"))
         reject(cookie.copy(form = fields.toList()))
+    }
+
+    @Test fun libraryColdStartCompletesWebVpnCasAndUnwrapsActionLinks() = runBlocking {
+        val vpn = com.xjtu.toolbox.webvpn.CampusWebVpnCodec(::webVpnAesCfb128)
+        val keyPair = java.security.KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val pubKey = java.util.Base64.getEncoder().encodeToString(keyPair.public.encoded)
+        val casLoginUrl = "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fwebvpn.xjtu.edu.cn%2Flogin%3Fcas_login%3Dtrue"
+        val wrappedCas = vpn.toVpnUrl(casLoginUrl)
+        val wrappedCasPath = io.ktor.http.Url(wrappedCas).encodedPathAndQuery
+        var hasTicket = false
+        var casLogins = 0
+        var detectCalls = 0
+        val engine = io.ktor.client.engine.mock.MockEngine { request ->
+            val raw = request.url.toString()
+            val logical = if (request.url.host == host && !com.xjtu.toolbox.webvpn.WebVpnUrl.isGatewayRoot(request.url.encodedPath)) {
+                vpn.fromVpnUrl(raw) ?: raw
+            } else raw
+            when {
+                raw == com.xjtu.toolbox.webvpn.WebVpnUrl.LOGIN_URL -> {
+                    if (hasTicket) {
+                        respond("gateway-home")
+                    } else {
+                        respond(
+                            "",
+                            io.ktor.http.HttpStatusCode.Found,
+                            io.ktor.http.headersOf(io.ktor.http.HttpHeaders.Location, wrappedCasPath),
+                        )
+                    }
+                }
+                logical.startsWith("https://login.xjtu.edu.cn/cas/login") && request.method == io.ktor.http.HttpMethod.Get -> {
+                    respond(
+                        """<html><form id="fm1"><input name="execution" value="e1s1"/></form></html>""",
+                        headers = io.ktor.http.headersOf(io.ktor.http.HttpHeaders.ContentType, "text/html"),
+                    )
+                }
+                logical == "https://login.xjtu.edu.cn/cas/mfa/detect" -> {
+                    detectCalls++
+                    respond("""{"code":0,"data":{"state":"NONE","need":false}}""")
+                }
+                logical.startsWith("https://login.xjtu.edu.cn/cas/login") && request.method == io.ktor.http.HttpMethod.Post -> {
+                    casLogins++
+                    hasTicket = true
+                    respond(
+                        "",
+                        io.ktor.http.HttpStatusCode.Found,
+                        io.ktor.http.headersOf(
+                            io.ktor.http.HttpHeaders.Location to listOf("https://$host/"),
+                            io.ktor.http.HttpHeaders.SetCookie to listOf(
+                                "wengine_vpn_ticketwebvpn_xjtu_edu_cn=tok; Domain=webvpn.xjtu.edu.cn; Path=/; Secure; HttpOnly",
+                            ),
+                        ),
+                    )
+                }
+                raw == "https://$host/" -> respond("gateway-ok")
+                logical == "${LibraryPages.BASE_URL}/seat/" -> {
+                    assertTrue(hasTicket, "Library seat must not be requested before WebVPN ticket is acquired")
+                    respond("<div class=\"btn-group\">座位</div>")
+                }
+                logical == "${LibraryPages.BASE_URL}/my/" -> {
+                    val cancelHref = vpn.toVpnUrl("${LibraryPages.BASE_URL}/my/?cancel=1&ri=12345")
+                    respond(
+                        """<html><body><div class="well"><h3>已预约</h3><hr/>东一楼&nbsp;A01<a href="$cancelHref">取消预约</a></div></body></html>""",
+                    )
+                }
+                else -> error("unexpected request: $raw (logical=$logical)")
+            }
+        }
+        val session = CampusSession(
+            com.xjtu.toolbox.account.Account("fixture", "synthetic", rsaPublicKey = pubKey, rsaKeyTime = System.currentTimeMillis(), fpVisitorId = "vis"),
+            MfaCoordinator(),
+            CasClient.create(engine = io.ktor.client.engine.mock.MockEngine { error("Library must use isolated LibraryOrigins client") }),
+            libraryClientFactory = { CasClient.create(engine = engine, isolatedOrigins = LibraryOrigins(vpn)) },
+            gatewayCodec = vpn,
+        )
+        try {
+            val response = session.libraryRequest(LibraryRequests.page(LibraryRequests.MY, interactive = false))
+            assertEquals(200, response.code)
+            assertEquals(1, casLogins)
+            assertEquals(1, detectCalls)
+            val parsed = LibraryPages.parseMyPage(response.text, response.url)
+            val booked = assertIs<LibraryPages.MyPage.Booked>(parsed)
+            assertEquals("${LibraryPages.BASE_URL}/my/?cancel=1&ri=12345", booked.info.actionUrls["取消预约"])
+            assertEquals(
+                io.ktor.http.Url("https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fwebvpn.xjtu.edu.cn%2Flogin%3Fcas_login%3Dtrue"),
+                casPlainUrl(io.ktor.http.Url(wrappedCas)),
+            )
+        } finally {
+            session.close()
+        }
     }
 }

@@ -309,6 +309,12 @@ class ShellChecks(unittest.TestCase):
         self.assertIn('Compose Mount', findings(REPORT_KOTLIN, kotlin.replace(
             'background = Color.Transparent', 'background = Color.White')))
 
+    def test_local_game_only_exempts_synthetic_document_origin(self):
+        path = 'host/entry/src/main/ets/pages/LocalGame.ets'
+        source = (ROOT / path).read_text()
+        self.assertEqual(list(findings(path, source)), [])
+        self.assertIn('URL https://other.example', findings(path, source + "\nconst x = 'https://other.example'"))
+
     def test_report_music_uses_shared_policy_and_anonymous_transport(self):
         mobile = ROOT / 'client/src/ohosMain/kotlin'
         phone = (mobile / 'PhoneApp.kt').read_text()

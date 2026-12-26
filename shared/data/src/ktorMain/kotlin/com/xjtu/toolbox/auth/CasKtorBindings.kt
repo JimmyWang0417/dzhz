@@ -74,7 +74,11 @@ internal actual fun CasUrl.casLastParameter(key: String): String? = parameters.g
 internal actual fun casService(url: String): String = Url(url).parameters["service"].orEmpty()
 internal actual fun casUrlEncoded(value: String): String = value.encodeURLParameter(spaceToPlus = true)
 internal actual fun casUrlOrNull(url: String): CasUrl? = runCatching { Url(url) }.getOrNull()
-internal actual fun casPlainUrl(url: CasUrl): CasUrl = url
+private val casWebVpnCodec by lazy { com.xjtu.toolbox.webvpn.CampusWebVpnCodec(::webVpnAesCfb128) }
+internal actual fun casPlainUrl(url: CasUrl): CasUrl =
+    if (url.isCasOrigin() && url.host.equals(WebVpnUrl.INSTITUTION, ignoreCase = true)) {
+        casWebVpnCodec.fromVpnUrl(url.toString())?.let(::casUrlOrNull) ?: url
+    } else url
 internal actual fun casAtSite(url: String, host: String): Boolean =
     casUrlOrNull(url)?.let { it.isCasOrigin() && it.host.equals(host, ignoreCase = true) } == true
 
@@ -148,6 +152,11 @@ internal class CasClientHooks(
     },
     val accessGuard: (() -> Unit)? = null,
     val reminder: ReminderAccess? = null,
+    val upgradeHttpRedirect: (source: CasUrl, next: CasUrl) -> CasUrl? = { source, next ->
+        if (source.host.equals(CampusOAuth.HOST, ignoreCase = true) &&
+            next.protocol == URLProtocol.HTTP && next.port == 80
+        ) JwappLogin.codeCallbackHttps(next) else null
+    },
 )
 
 internal fun officialLoginCookie(host: String): String? = defaultOfficialLoginCookie(host)
@@ -356,7 +365,9 @@ internal class AccountGatewayTickets {
             }
             // 网关反代的业务响应不能为其他站点植入网关票据。
             if (!requestUrl.isCasOrigin() || !WebVpnUrl.isGatewayRoot(requestUrl.encodedPath)) return
-            if (cookie.secure && cookie.path == "/" && cookie.domain.isNullOrEmpty()) {
+            if (cookie.secure && cookie.path == "/" &&
+                (cookie.domain.isNullOrEmpty() || cookie.domain.equals(WebVpnUrl.INSTITUTION, ignoreCase = true))
+            ) {
                 tickets.value?.addCookie(requestUrl, cookie)
             } else {
                 // 非标准作用域的票据仅留在当前站点存储，不覆盖账号级网关票据。
@@ -785,7 +796,10 @@ actual class CasClient internal constructor(
     ): HopOutcome {
         val location = response.headers[HttpHeaders.Location] ?: throw IOException("认证跳转缺少地址")
         if (policy != null && location.any { it == '\\' || it.isISOControl() }) throw CasOriginRejected()
-        val next = target.casResolve(location) ?: throw CasOriginRejected()
+        val rawNext = target.casResolve(location) ?: throw CasOriginRejected()
+        val next = if (policy == null && rawNext.protocol == URLProtocol.HTTP) {
+            hooks.upgradeHttpRedirect(logical, rawNext) ?: rawNext
+        } else rawNext
         val nextWire = resolveWire(next, policy)
         val nextLogical = nextWire?.let { resolveLogical(it, policy) }
         val sameOrigin = isSameOrigin(nextLogical, logical)

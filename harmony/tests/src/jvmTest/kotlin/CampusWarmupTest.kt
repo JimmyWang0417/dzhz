@@ -75,7 +75,8 @@ class CampusWarmupTest {
                             else -> respond("<html>login</html>", headers = headersOf(HttpHeaders.ContentType, "text/html"))
                         }
                     }
-                    rawUrl == "${CampusSession.LIBRARY_GATEWAY}/seat/" -> {
+                    logicalUrl == "${com.xjtu.toolbox.library.LibraryPages.BASE_URL}/seat/" ||
+                        rawUrl == "${CampusSession.LIBRARY_GATEWAY}/seat/" -> {
                         calls += "library"
                         assertEquals(HttpMethod.Get, req.method)
                         when (mode) {
@@ -174,6 +175,9 @@ class CampusWarmupTest {
             venueClientFactory = {
                 CasClient.create(engine = mockEngine, isolatedOrigins = VenueOrigins(vpn))
             },
+            libraryClientFactory = {
+                CasClient.create(engine = mockEngine, isolatedOrigins = LibraryOrigins(vpn))
+            },
             gatewayCodec = vpn,
             gatewayFactory = { origins -> CasClient.create(engine = mockEngine, isolatedOrigins = origins) },
             validationClock = clock,
@@ -205,9 +209,9 @@ class CampusWarmupTest {
             sites.forEach { session.warmExistingSite(it) }
             assertTrue(calls.isEmpty())
 
-            // Expired window without tickets sends no probe (Venue holds a WebVPN ticket from ensureGateway).
+            // Expired window without tickets sends no probe (Venue and Library hold a WebVPN ticket from ensureGateway).
             clock += 5.minutes
-            (sites - LoginType.VENUE).forEach { session.warmExistingSite(it) }
+            (sites - setOf(LoginType.VENUE, LoginType.LIBRARY)).forEach { session.warmExistingSite(it) }
             assertTrue(calls.isEmpty())
 
             // Seed direct TGC (shared client + isolated textbook jar) and WebVPN ticket.

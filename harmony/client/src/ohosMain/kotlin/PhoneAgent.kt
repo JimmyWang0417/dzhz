@@ -121,6 +121,31 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
         }
     }
 
+    override fun transport(): AgentTransport = object : AgentTransport {
+        override suspend fun stream(
+            config: AgentConfig,
+            body: kotlinx.serialization.json.JsonObject,
+            onDelta: (String) -> Unit,
+            onReasoningDelta: (String) -> Unit,
+        ): AgentTransportReply {
+            if (!isCurrentAccount()) throw StaleSessionOperation()
+            return visibleChatTransport.stream(config, body, onDelta, onReasoningDelta)
+        }
+    }
+
+    override fun tools(config: AgentConfig): AgentTools {
+        if (!isCurrentAccount()) return AgentTools.None
+        val current = ::isCurrentAccount
+        val list = mutableListOf<AgentTools>()
+        academicQueries?.let { list += readOnlyAcademicTools(queries = it, current = current) }
+        val wechat = KtorWechatSearch(current = current)
+        list += wechat
+        config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key ->
+            list += KtorDeepSeekWebTools(apiKey = key, localFetch = wechat::readArticle, current = current)
+        }
+        return CompositeAgentTools(list)
+    }
+
     override fun interactiveTools(config: AgentConfig): AgentTools = CardActionTools(
         queries = { academicQueries },
         current = ::isCurrentAccount,

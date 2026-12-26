@@ -31,9 +31,23 @@ class JwappLogin(
     }
 
     companion object {
+        internal const val HOST = "jwapp.xjtu.edu.cn"
         internal const val TOKEN_HEADER = "Authorization"
-        private const val CALLBACK = "http://jwapp.xjtu.edu.cn/app/index"
+        private const val CALLBACK = "http://$HOST/app/index"
         private val callback = Url(CALLBACK)
+
+        /** 开放平台 authorizesw 回调 http://jwapp.xjtu.edu.cn/app/index?code=...，安全升级为 HTTPS 换取 token。 */
+        internal fun codeCallbackHttps(url: CasUrl): CasUrl? {
+            val plain = casPlainUrl(url)
+            if (plain.host != callback.host || plain.casEncodedPath != callback.encodedPath) return null
+            val target = Url(plain.toString())
+            if (target.user != null || target.password != null || target.fragment.isNotEmpty() ||
+                (target.protocol != URLProtocol.HTTP && target.protocol != URLProtocol.HTTPS) ||
+                target.port != target.protocol.defaultPort ||
+                target.parameters.getAll("code")?.singleOrNull().isNullOrBlank()
+            ) return null
+            return if (target.protocol == URLProtocol.HTTPS) plain else plain.casHttpsHost(callback.host)
+        }
 
         /** OkHttp 看到网关包装地址，Ktor 看到逻辑目标地址；保留原始编码令牌。 */
         internal fun landingToken(url: CasUrl): String? {

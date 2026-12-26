@@ -128,6 +128,8 @@ internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : Syste
     override suspend fun authorize(readOnly: Boolean): Boolean =
         call("calendarSyncPermission", if (readOnly) "read" else "write") == "1"
 
+    override val supportsTermSync: Boolean = false
+
     // Calendar.ets has no non-interactive auth check or timetable batch write op.
     override fun hasAuthorization(readOnly: Boolean): Boolean = false
 

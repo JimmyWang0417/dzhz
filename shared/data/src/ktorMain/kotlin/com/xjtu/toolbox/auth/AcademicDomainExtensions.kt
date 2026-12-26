@@ -16,6 +16,7 @@ internal object AcademicDomainsSiteHooks : AcademicSiteHooks {
     override fun acceptsSite(type: LoginType, url: Url): Boolean =
         type == LoginType.JWAPP && (
             JwappLogin.landingToken(url) != null ||
+                (url.isHttps && JwappLogin.codeCallbackHttps(url) == url) ||
                 JwappEndpoints.matches(url.toString(), post = false) ||
                 JwappEndpoints.matches(url.toString(), post = true)
             )
@@ -23,7 +24,7 @@ internal object AcademicDomainsSiteHooks : AcademicSiteHooks {
     override fun canPostSite(type: LoginType, url: Url): Boolean =
         type == LoginType.JWAPP && JwappEndpoints.matches(url.toString(), post = true)
 
-    // HTTP 回调地址只是票据载体，绝不作为请求目标；这里仅还原为逻辑 URL 供落地拦截识别。
+    // HTTP 回调地址只是票据载体，绝不作为请求目标；?token= 仅在内存识别，?code= 安全升级为 HTTPS。
     override fun filterRedirectHeaders(
         type: LoginType,
         source: Url,
@@ -32,8 +33,10 @@ internal object AcademicDomainsSiteHooks : AcademicSiteHooks {
         vpn: WebVpnCodec,
     ): Headers? {
         if (type != LoginType.JWAPP) return null
-        if (source.host != CampusOAuth.HOST && source.host != XJTULogin.CAS_HOST) return null
-        val target = resolveJwappHttpLanding(headers, vpn) ?: return null
+        if (source.host != CampusOAuth.HOST && source.host != XJTULogin.CAS_HOST && source.host != JwappLogin.HOST) {
+            return null
+        }
+        val target = resolveJwappRedirect(source, headers, vpn) ?: return null
         return Headers.build {
             headers.forEach { name, values ->
                 if (!name.equals(HttpHeaders.Location, true)) appendAll(name, values)
@@ -42,13 +45,20 @@ internal object AcademicDomainsSiteHooks : AcademicSiteHooks {
         }
     }
 
-    private fun resolveJwappHttpLanding(headers: Headers, vpn: WebVpnCodec): Url? {
+    private fun resolveJwappRedirect(source: Url, headers: Headers, vpn: WebVpnCodec): Url? {
         val raw = headers.getAll(HttpHeaders.Location)?.singleOrNull() ?: return null
         if (raw.any { it == '\\' || it.isWhitespace() || it.isISOControl() }) return null
         val absolute = if (raw.startsWith("/http")) "${WebVpnUrl.GATEWAY_ORIGIN}$raw" else raw
         val plain = if (absolute.startsWith("https://", true)) vpn.fromVpnUrl(absolute) else absolute
         val target = plain?.let(::casUrlOrNull) ?: return null
-        return target.takeIf { it.protocol == URLProtocol.HTTP && JwappLogin.landingToken(it) != null }
+        if (target.protocol == URLProtocol.HTTP &&
+            target.host.equals(JwappLogin.HOST, ignoreCase = true) &&
+            JwappLogin.landingToken(target) != null
+        ) return target
+        if (source.host == CampusOAuth.HOST && target.protocol == URLProtocol.HTTP) {
+            return JwappLogin.codeCallbackHttps(target)
+        }
+        return null
     }
 
     override fun filterHeader(type: LoginType, name: String, value: String, vpn: WebVpnCodec): String? =

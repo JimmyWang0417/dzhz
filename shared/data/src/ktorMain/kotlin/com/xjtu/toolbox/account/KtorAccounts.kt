@@ -406,6 +406,12 @@ internal class KtorAccounts(
         committed.value?.unregisterPluginSites(pluginId)
     }
 
+    suspend fun invalidateSite(epoch: Long, type: LoginType) {
+        withAccount(epoch) { session ->
+            session.invalidateSite(type)
+        }
+    }
+
     fun checkins(epoch: Long, interactive: Boolean) = com.xjtu.toolbox.iclassface.AppIclassfaceSource(
         object : com.xjtu.toolbox.auth.IclassfaceSite({ request ->
             withAccount(epoch) { it.checkinRecords(request, interactive) }

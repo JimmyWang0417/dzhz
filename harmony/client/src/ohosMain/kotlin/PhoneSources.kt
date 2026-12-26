@@ -45,7 +45,10 @@ private class CardMemory(private val epoch: Long, private val owner: String?) : 
             // A launcher cache failure must not discard a successful card query.
             return
         }
-        if (validOwner(account)) Host.post("updateForms", "BalanceCard")
+        if (validOwner(account)) {
+            Host.post("updateForms", "BalanceCard")
+            Host.post("updateForms", "SmartCard")
+        }
     }
 
     // 首页请求发出后，详情页可能已写入更近的数据。

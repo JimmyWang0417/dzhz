@@ -278,7 +278,7 @@ object LibraryPages {
                 // 网关改写过的站内地址：[finalUrl] 已还原成原站，这里也要还原才对得上
                 path.startsWith("/http-") || path.startsWith("/http/") || path.startsWith("/https") ->
                     casUrlOrNull(WebVpnUrl.GATEWAY_ORIGIN + path)?.let { casPlainUrl(it).toString() }.orEmpty()
-                else -> base?.casResolve(path)?.toString().orEmpty()
+                else -> base?.casResolve(path)?.let(::casPlainUrl)?.toString().orEmpty()
             }
         }
         collectInteractiveActions(doc, resolve, actionUrls)

@@ -64,10 +64,14 @@ internal class GameSurface(private val session: MergeGameSession, private val lo
                 if (rate in 0.5f..2f) target.playSound(value.substringBefore(':'), rate)
                 return
             }
+            if (event == 7) {
+                com.xjtu.toolbox.game.merge.clearMergeGameBestScore()
+                return
+            }
             val score = value.toIntOrNull()?.takeIf { it >= 0 } ?: return
             when (event) {
                 1, 2 -> target.progress(score, event == 2)
-                3 -> target.submitScore(score)
+                3, 8 -> target.submitScore(score)
                 4 -> target.finishRun(score)
             }
         }

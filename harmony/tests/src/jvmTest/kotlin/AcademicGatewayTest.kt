@@ -134,6 +134,70 @@ class AcademicGatewayTest {
         }
     }
 
+    @Test fun jwappCodeCallbackUpgradesToHttpsWithoutPlaintextRequests() = runTest {
+        val authorizesw = "https://org.xjtu.edu.cn/openplatform/oauth/authorizesw?redirect_uri=http://jwapp.xjtu.edu.cn/app/index&code=OC-1&state=1234"
+        val httpCode = "http://jwapp.xjtu.edu.cn/app/index?code=SW-123&state=1234"
+        val httpsCode = "https://jwapp.xjtu.edu.cn/app/index?code=SW-123&state=1234"
+        val httpToken = "http://jwapp.xjtu.edu.cn/app/index?token=synthetic%2Fcode-tok"
+        val wrappedToken = vpn.toVpnUrl(httpToken)
+        for (tokenLocation in listOf(httpToken, wrappedToken, Url(wrappedToken).encodedPathAndQuery)) {
+            var codeCalls = 0
+            withGateway({ type, request, url ->
+                assertEquals(LoginType.JWAPP, type)
+                assertTrue(url.startsWith("https://"), "Plaintext HTTP must never be sent: $url")
+                when (url) {
+                    Url(JwappLogin.JWAPP_URL).toString() ->
+                        respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, authorizesw))
+                    authorizesw ->
+                        respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, httpCode))
+                    httpsCode -> {
+                        codeCalls++
+                        respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, tokenLocation))
+                    }
+                    JwappEndpoints.TERM_SCORE -> {
+                        assertEquals("synthetic%2Fcode-tok", request.headers["Authorization"])
+                        respond("score-ok")
+                    }
+                    else -> error("unexpected WebVPN request: $url")
+                }
+            }) { session ->
+                assertEquals("score-ok", session.readScores(JwappEndpoints.TERM_SCORE, "{}", false))
+                assertEquals(1, codeCalls)
+            }
+        }
+        // Direct mode also upgrades http://jwapp.../app/index?code=... to https:// with zero plaintext requests.
+        var directCodeCalls = 0
+        val directSession = CampusSession(
+            Account("fixture", "synthetic", rsaPublicKey = publicKey, rsaKeyTime = System.currentTimeMillis()),
+            MfaCoordinator(),
+            CasClient.create(engine = MockEngine { request ->
+                val url = request.url.toString()
+                assertTrue(request.url.isHttps, "Direct mode must never send plaintext HTTP: $url")
+                when (url) {
+                    Url(JwappLogin.JWAPP_URL).toString() ->
+                        respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, authorizesw))
+                    authorizesw ->
+                        respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, httpCode))
+                    httpsCode -> {
+                        directCodeCalls++
+                        respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, httpToken))
+                    }
+                    JwappEndpoints.TERM_SCORE -> {
+                        assertEquals("synthetic%2Fcode-tok", request.headers["Authorization"])
+                        respond("direct-score-ok")
+                    }
+                    else -> error("unexpected direct request: $url")
+                }
+            }),
+        )
+        try {
+            assertEquals("direct-score-ok", directSession.readScores(JwappEndpoints.TERM_SCORE, "{}", false))
+            assertEquals(1, directCodeCalls)
+        } finally {
+            directSession.close()
+        }
+    }
+
     @Test fun ywtbProfileInboxDirectoryAndQrShareOnlyThePortalSession() = runTest {
         val payload = Base64.getUrlEncoder().withoutPadding().encodeToString("""{"idToken":"fixture"}""".toByteArray())
         val ticket = "https://ywtb.xjtu.edu.cn/?ticket=fixture.$payload"

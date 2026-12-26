@@ -309,12 +309,15 @@ internal suspend fun CampusSession.libraryRequest(call: LibraryRequest): Library
     require(!accessGuardActive() || call.mode == LibraryRequest.Mode.READ)
     val type = LoginType.LIBRARY
     val proxy = LibraryGateway(CampusSession.LIBRARY_GATEWAY, CampusSession.WEBVPN_HOST)
-    val request = proxy.request(call)
+    val wireRequest = proxy.request(call)
+    val logicalRequest = CasRequest(call.url, call.headers, form = call.form)
     val mayRetry = call.mode == LibraryRequest.Mode.READ || call.mode == LibraryRequest.Mode.IMAGE
     val attempts = if (mayRetry) 2 else 1
     repeat(attempts) { attempt ->
         val site = ensure(type, call.interactive)
-        val reply = followLibraryRequest(proxy, call, request, mayRetry)
+        val useOrigins = site.client.isolatedOrigins != null
+        val initial = if (useOrigins) logicalRequest else wireRequest
+        val reply = followLibraryRequest(site.client, useOrigins, proxy, call, initial, mayRetry)
         if (reply != null) return@inSession reply
         lock.withLock {
             if (sites[type] === site) {
@@ -328,6 +331,8 @@ internal suspend fun CampusSession.libraryRequest(call: LibraryRequest): Library
 }
 
 private suspend fun CampusSession.followLibraryRequest(
+    transport: CasClient,
+    useOrigins: Boolean,
     proxy: LibraryGateway,
     call: LibraryRequest,
     initial: CasRequest,
@@ -335,18 +340,20 @@ private suspend fun CampusSession.followLibraryRequest(
 ): LibraryResponse? {
     var next = initial
     for (hop in 0..5) {
-        val response = client.exchange(next, followRedirects = false)
+        val response = transport.exchange(next, followRedirects = false)
         currentCoroutineContext().ensureActive()
         lifetime.ensureActive()
         val location = response.casHeader(HttpHeaders.Location)
         val redirect = if (response.code in 300..399 && location != null) {
-            proxy.resolve(response, location)
+            if (useOrigins) response.casUrl.casResolve(location) else proxy.resolve(response, location)
         } else null
         if (isLibraryExpired(call, response, redirect)) return null
         if (redirect != null && mayRetry && response.code in setOf(301, 302, 303, 307, 308)) {
             val canonical = proxy.libraryUrl(redirect) ?: throw IOException("图书馆跳转地址无效")
+            val nextCall = call.copy(url = canonical)
             // GET 重定向只允许继续读取同一图书馆服务。
-            next = proxy.request(call.copy(url = canonical))
+            val validated = proxy.request(nextCall)
+            next = if (useOrigins) CasRequest(nextCall.url, nextCall.headers, form = nextCall.form) else validated
         } else {
             return proxy.response(response, redirect, call.mode)
         }
@@ -356,7 +363,9 @@ private suspend fun CampusSession.followLibraryRequest(
 }
 
 private fun isLibraryExpired(call: LibraryRequest, response: CasResponse, redirect: Url?): Boolean {
-    if (response.code == 401 || WebVpnUrl.isLoginLanding(response.casUrl)) return true
+    if (response.code == 401 || WebVpnUrl.isLoginLanding(response.casUrl) || XJTULogin.isCasLoginUrl(response.casUrl)) {
+        return true
+    }
     if (redirect != null && (WebVpnUrl.isLoginLanding(redirect) || XJTULogin.isCasLoginUrl(redirect))) return true
     return call.mode != LibraryRequest.Mode.IMAGE &&
         LibraryBookingQuery.isRedirectedToLogin(response.casText(), response.casUrl.toString())

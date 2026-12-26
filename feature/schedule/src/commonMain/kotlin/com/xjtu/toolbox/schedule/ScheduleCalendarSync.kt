@@ -108,6 +108,7 @@ internal class ScheduleCalendarSync(
     private var loadedAccountId: String = ""
 
     val hasWriter: Boolean get() = host.systemCalendarWriter != null
+    val supportsTermSync: Boolean get() = host.systemCalendarWriter?.supportsTermSync == true
     val canRename: Boolean get() = host.systemCalendarWriter?.renameCalendar != null
 
     fun refreshPreferences() {
@@ -136,7 +137,7 @@ internal class ScheduleCalendarSync(
         vm.startOfTerm != null && vm.accountId.isNotEmpty() && vm.accountId == host.login.accountId &&
         vm.courses.any { it.isTeachingIn(vm.currentWeek) }
 
-    fun hasTermTimetable() = host.systemCalendarWriter != null && !busy && !vm.isLoading && !vm.isSwitching &&
+    fun hasTermTimetable() = host.systemCalendarWriter?.supportsTermSync == true && !busy && !vm.isLoading && !vm.isSwitching &&
         vm.startOfTerm != null && vm.accountId.isNotEmpty() && vm.accountId == host.login.accountId &&
         CalendarSyncKey.isValidTermCode(vm.selectedTermCode) &&
         vm.courses.any { !it.isUserCreated && !it.isExam && !it.isSystemCalendar }
@@ -160,6 +161,7 @@ internal class ScheduleCalendarSync(
     }
 
     fun loadWritableCalendars(requestPermission: Boolean = false) {
+        if (!supportsTermSync) return
         val writer = host.systemCalendarWriter ?: return
         val account = vm.accountId.ifEmpty { host.login.accountId }
         val captured = vm.captureScheduleSession()
@@ -263,6 +265,7 @@ internal class ScheduleCalendarSync(
     }
 
     fun setAutoSyncEnabled(enabled: Boolean) {
+        if (!supportsTermSync && enabled) return
         val account = vm.accountId.ifEmpty { host.login.accountId }
         if (account.isEmpty()) return
         if (!enabled) {
@@ -276,6 +279,7 @@ internal class ScheduleCalendarSync(
     }
 
     fun prepareTermTimetable(enableAutoSyncOnConfirm: Boolean = false) {
+        if (!supportsTermSync) return
         val writer = host.systemCalendarWriter ?: return
         val captured = vm.captureScheduleSession()
         val start = vm.startOfTerm ?: run {
@@ -523,6 +527,7 @@ internal class ScheduleCalendarSync(
 
     /** 由课表数据/节假日/学期变更触发（绝不监听系统日历 ContentObserver，避免自触发回环）。 */
     suspend fun runAutoSyncIfNeeded() {
+        if (!supportsTermSync) return
         val writer = host.systemCalendarWriter ?: return
         if (busy || vm.isLoading || vm.isSwitching) return
         val start = vm.startOfTerm ?: return

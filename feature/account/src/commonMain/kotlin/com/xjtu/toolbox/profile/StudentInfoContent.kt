@@ -304,16 +304,40 @@ private const val SHORT_CAPTION = 6
 @Composable
 private fun FieldCell(field: StudentInfoField, copyable: Boolean, modifier: Modifier) {
     val copy = rememberCopyText()
+    val value: @Composable () -> Unit = {
+        Text(field.value, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface)
+    }
     Column(if (copyable) modifier.copyOnLongPress(field.value, copy) else modifier) {
         Text(field.caption, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         Spacer(Modifier.height(2.dp))
-        Text(field.value, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface)
+        if (!copyable && field.value.count(Char::isDigit) >= 7) {
+            com.xjtu.toolbox.ui.effect.PrivateContent(
+                com.xjtu.toolbox.ui.effect.PrivacyKind.IDENTITY,
+                field.caption,
+                content = value,
+            )
+        } else {
+            value()
+        }
     }
 }
 
 /** 个人级一行：默认打码，点一下看全（淡入淡出切换），再点收起。 */
 @Composable
 private fun MaskedLine(field: StudentInfoField) {
+    if (com.xjtu.toolbox.ui.effect.PrivacyVeilPrefs.hides(com.xjtu.toolbox.ui.effect.PrivacyKind.IDENTITY)) {
+        Column(Modifier.fillMaxWidth()) {
+            Text(field.caption, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Spacer(Modifier.height(2.dp))
+            com.xjtu.toolbox.ui.effect.PrivateContent(
+                com.xjtu.toolbox.ui.effect.PrivacyKind.IDENTITY,
+                field.caption,
+            ) {
+                Text(field.value, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface)
+            }
+        }
+        return
+    }
     var shown by remember(field) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().clickable { shown = !shown }, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {

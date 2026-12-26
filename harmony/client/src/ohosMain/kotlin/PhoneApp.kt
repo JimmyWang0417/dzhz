@@ -131,7 +131,10 @@ internal val phoneSession: @Composable (SettingsStore, () -> Unit) -> MobileSess
     LaunchedEffect(accounts) { accounts.restore() }
     val active = identity.active
     DisposableEffect(accounts) {
-        com.xjtu.toolbox.inbox.InboxWidgetHook.onTodosChanged = { Host.post("updateForms", "TodoCard") }
+        com.xjtu.toolbox.inbox.InboxWidgetHook.onTodosChanged = {
+            Host.post("updateForms", "TodoCard")
+            Host.post("updateForms", "SmartCard")
+        }
         com.xjtu.toolbox.cache.SavedPagesHost.open = { accountId ->
             val epoch = AccountContext.switchEpoch
             val owner = accountId.orEmpty()
@@ -903,6 +906,25 @@ private fun bindPhoneAccount(
         fun web(url: String) = open(AppRoute.Browser(url))
         val openSettingsWeb by rememberUpdatedState<(String) -> Unit>(::web)
         fun forwardToAgent(forward: AgentForward) = sendToPidai(forward, ::open, agent::isCurrentAccount)
+        val openAgentLatest by rememberUpdatedState<(AppRoute) -> Unit>(::open)
+        DisposableEffect(agent, homeAccount?.accountId) {
+            val engine = if (homeAccount != null && agent.isCurrentAccount()) {
+                AgentInsightEngine(agent) { prompt, snapshot ->
+                    if (agent.isCurrentAccount()) {
+                        AgentPendingPrompt.offer(
+                            AgentPendingPrompt.Pending(prompt, snapshot, isCurrent = agent::isCurrentAccount),
+                        )
+                        openAgentLatest(AppRoute.Agent)
+                    }
+                }
+            } else {
+                AgentInsights.None
+            }
+            AgentInsightHub.insights = engine
+            onDispose {
+                if (AgentInsightHub.insights === engine) AgentInsightHub.insights = AgentInsights.None
+            }
+        }
         fun locateDownload(uri: String) = open(AppRoute.DownloadManager(focusFileUri = uri))
         val handleIntent: (Host.Intent) -> Unit = { intent ->
             if (agent.isCurrentAccount() && intent.generation == Host.launches.generation()) {
@@ -1075,11 +1097,42 @@ private fun bindPhoneAccount(
             }
         }
         val pokes = remember(agent) { PidaiPokeState() }
+        val rejectedAccounts by CasGate.rejectedAccounts.collectAsState()
+        val authReopenAt = remember(epoch, active?.accountId) { mutableMapOf<String, Long>() }
+        val onAuthExpired: (AppRoute, () -> Unit) -> Unit = { route, onBack ->
+            val type = route.loginType
+            val owner = homeAccount?.accountId
+            val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+            val last = authReopenAt[route.id]
+            when {
+                type == null || owner == null -> onBack()
+                last != null && now - last <= 2_000L -> onBack()
+                last != null && now - last <= 30_000L -> {
+                    scope.launch { accounts.invalidateSite(epoch, type) }
+                    showBriefMessage("重新登录后仍然无法访问，请稍后再试")
+                    onBack()
+                }
+                else -> {
+                    authReopenAt[route.id] = now
+                    onBack()
+                    scope.launch {
+                        accounts.invalidateSite(epoch, type)
+                        if (accounts.ownsSession(epoch, owner)) {
+                            delay(250L)
+                            if (accounts.ownsSession(epoch, owner)) open(route)
+                        }
+                    }
+                }
+            }
+        }
         MobileWindowBindings(
             pokes = pokes,
             open = ::open, login = ::loginSession, online = ::defaultNetworkOnline,
             scheduleKey = schedule, voice = voice,
             holdStart = { (::beginAgentVoice).takeIf { agent.voiceAvailable(agent.loadConfig()) } },
+            accountId = homeAccount?.accountId,
+            passwordRejected = homeAccount?.accountId?.let { it in rejectedAccounts } == true,
+            onAuthExpired = onAuthExpired,
             overlays = {
                 if (homeReady) announcements.Dialog()
                 if (showPaymentCode && homeReady) {
@@ -1437,10 +1490,11 @@ private fun bindPhoneAccount(
                                             saveImage = { image, name -> savePngToAlbum(image, name, current) },
                                             saveAndViewImage = { image, name -> saveAndViewPng(image, name, current) })
                                     },
-                                    systemCalendarPanel = { load, _, dismiss ->
-                                        SystemCalendarPanel(
+                                    systemCalendarPanel = { load, export, dismiss ->
+                                        com.xjtu.toolbox.settings.SystemCalendarPanelContent(
                                             load, dismiss,
                                             rememberPicker = { phoneIcsPicker(it) },
+                                            onExport = export,
                                             preferences = { SystemCalendarReadPreferences(PhoneCalendar) },
                                         )
                                     },
@@ -1939,6 +1993,7 @@ private fun bindPhoneAccount(
                                 },
                                 onBack = ::back, onNavigate = ::open, onAskAgent = ::forwardToAgent,
                                 library = { provide ->
+                                    val timerOwner = homeAccount?.accountId
                                     provide(MobileLibrary(
                                         seatRequests = navigator.seatRequests,
                                         source = library.source,
@@ -1946,6 +2001,12 @@ private fun bindPhoneAccount(
                                         onDeskBookingConfirmed = library::confirmDeskBooking,
                                         reAuthenticate = { accounts.withAccount(epoch) { it.refreshLibraryLogin() } },
                                         scanner = scanner,
+                                        initialTimer = remember(epoch, timerOwner) { loadLibraryTimer(timerOwner) },
+                                        onTimerChanged = { timer ->
+                                            if (timerOwner != null && accounts.ownsSession(epoch, timerOwner)) {
+                                                saveLibraryTimer(timerOwner, timer)
+                                            }
+                                        },
                                     ))
                                 },
                                 accountType = { accountType }, rooms = { schedule.roomPage },
@@ -2007,7 +2068,15 @@ private fun bindPhoneAccount(
                                         val owner = active?.accountId
                                         harmonyMealReportExport { owner != null && accounts.ownsSession(epoch, owner) }
                                     }
-                                    render(MobileCard(campusCard, couponStat = { couponPage.entry() }, export = export))
+                                    render(MobileCard(
+                                        campusCard,
+                                        couponStat = { couponPage.entry() },
+                                        export = export,
+                                        balanceChanged = {
+                                            Host.post("updateForms", "BalanceCard")
+                                            Host.post("updateForms", "SmartCard")
+                                        },
+                                    ))
                                 },
                                 attendance = {
                                     remember(epoch, active?.accountId) {

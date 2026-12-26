@@ -23,7 +23,7 @@ import { webview } from '@kit.ArkWeb'
 import { systemShare } from '@kit.ShareKit'
 import native from 'libentry.so'
 import { updateForms } from '../forms/LauncherUpdates'
-import { GameArea, LocalGameBridge, gameEntry, localAsset } from './LocalGame'
+import { GAME_DOCUMENT, GameArea, LocalGameBridge, buildLocalGameHtml, localAsset } from './LocalGame'
 import { calendarOperation, calendarSyncPermission, previewCalendarEvent, writeCalendarEvent } from './Calendar'
 import { calendarReadOperation } from './CalendarRead'
 import { ForegroundGatt } from './BleGatt'
@@ -272,7 +272,7 @@ struct Index {
     if (!active) {
       this.gameLoaded = false
       this.gameRestart = area.restart
-      this.webRequests = [{ id: area.token, op: 'gameSurface', value: gameEntry(area.dark) }]
+      this.webRequests = [{ id: area.token, op: 'gameSurface', value: 'about:blank' }]
     }
     this.syncGame()
   }
@@ -287,7 +287,9 @@ struct Index {
     })
     try {
       this.web.registerJavaScriptProxy(bridge, 'AndroidGameBridge',
-        ['progress', 'submitScore', 'bestScore', 'finishRun', 'playSound'])
+        ['progress', 'submitScore', 'bestScore', 'clearBestScore', 'restoreBestScore', 'finishRun', 'playSound'])
+      const html = buildLocalGameHtml(this.getUIContext().getHostContext(), area.dark)
+      this.web.loadData(html, 'text/html', 'UTF-8', GAME_DOCUMENT, GAME_DOCUMENT)
     } catch (_) {
       this.failGame(command.id)
     }
@@ -1887,12 +1889,20 @@ struct Index {
               this.documentLoadError(command, event.request)
             })
             .onHttpErrorReceive((event) => {
+              if (command.op === 'gameSurface') {
+                if (event && event.request.isMainFrame() && event.response.getResponseCode() >= 400) {
+                  this.failGame(command.id)
+                }
+                return
+              }
               if (event) this.documentHttpError(command, event)
             })
             .onPageEnd((event) => {
               if (this.gameArea?.token === command.id) {
-                this.gameLoaded = true
-                this.syncGame()
+                if (event?.url === GAME_DOCUMENT) {
+                  this.gameLoaded = true
+                  this.syncGame()
+                }
                 return
               }
               if (event) this.endDocument(command, event.url)

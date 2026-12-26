@@ -327,6 +327,49 @@ class AcademicQueries(
     private val validTodoAccount = todoAccount?.takeIf { it.isNotBlank() && it != DEMO_ACCOUNT_ID }
     internal val canWriteTodo = validTodoAccount != null && allowTodoWrite
     internal val canWriteActivity = activity != null && activityWrite != null
+    private val readOnlyCopy by lazy {
+        AcademicQueries(
+            schedule = schedule,
+            grades = grades,
+            welcome = welcome,
+            calendar = calendar,
+            textbooks = textbooks,
+            notices = notices,
+            rooms = rooms,
+            yellowPage = yellowPage,
+            schoolCourses = schoolCourses,
+            attendance = attendance,
+            fitness = fitness,
+            coupons = coupons,
+            library = library,
+            card = card,
+            materials = materials,
+            faculty = faculty,
+            lms = lms,
+            appGuide = appGuide,
+            advisor = advisor,
+            settings = null,
+            modules = modules,
+            activity = activity,
+            activityWrite = null,
+            publicProfile = null,
+            todoAccount = todoAccount,
+            allowTodoWrite = false,
+            liveRoomStatus = liveRoomStatus,
+            calendarSharing = calendarSharing,
+            hasRoomLocation = hasRoomLocation,
+            cachedStudentInfo = null,
+            memory = null,
+            addScheduleEvent = null,
+            readCurrentPage = null,
+            saveFile = null,
+            switchLibraryCampus = switchLibraryCampus,
+            readZyxfFile = readZyxfFile,
+            canReadFiles = canReadFiles,
+        )
+    }
+
+    internal fun asReadOnly(): AcademicQueries = readOnlyCopy
 
     internal class Query(val title: String, val run: suspend (JsonObject) -> ScheduleAgentResult)
     internal val available = buildMap<String, Query> {
@@ -668,3 +711,15 @@ internal class ReviewedAcademicTools private constructor(
         checkOwner()
     }
 }
+
+/** Public read-only view of [ReviewedAcademicTools] for non-interactive hosts such as insight cards. */
+fun readOnlyAcademicTools(
+    queries: AcademicQueries,
+    current: () -> Boolean,
+): AgentTools = ReviewedAcademicTools(
+    queries = queries.asReadOnly(),
+    current = current,
+    navigate = null,
+    approve = { false },
+)
+
