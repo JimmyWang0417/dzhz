@@ -1,0 +1,157 @@
+--- a/harmony/client/src/ohosMain/kotlin/Host.kt
++++ b/harmony/client/src/ohosMain/kotlin/Host.kt
+@@ -57,4 +57,5 @@
+             body?.let { put("body", it) }
+         }.toString().encodeToByteArray()
++        if (op == "agentPdf" || op == "riveNumber") com.xjtu.toolbox.harmony.perfSample(op, bytes.size.toLong())
+         val signal = synchronized(outgoingLock) {
+             outgoing.addLast(id to bytes)
+@@ -360,4 +361,5 @@
+     Host.databaseDirectory = requireNotNull(database).toKString()
+     com.xjtu.toolbox.platform.discardLegacyCampusCaches(Host.directory)
++    com.xjtu.toolbox.harmony.perfSample("controller")
+     initMainHandler(env)
+     val rootBack = RootBack()
+@@ -470,2 +472,7 @@
+     }.getOrDefault(false)
+ }
++
++private val perfOrigin = kotlin.time.TimeSource.Monotonic.markNow()
++internal fun perfSample(label: String, value: Long = 1L) {
++    println("DZHZ_PERF ${perfOrigin.elapsedNow().inWholeMicroseconds} $label $value")
++}
+--- a/core/src/commonMain/kotlin/com/xjtu/toolbox/home/MobileDashboard.kt
++++ b/core/src/commonMain/kotlin/com/xjtu/toolbox/home/MobileDashboard.kt
+@@ -196,5 +196,8 @@
+                     )
+                 }
+-                if (current()) value = loaded
++                if (current()) {
++                    value = loaded
++                    com.xjtu.toolbox.harmony.perfSample("preview")
++                }
+             }
+         }
+@@ -259,5 +262,8 @@
+                 )
+             }
+-            if (current()) value = fresh
++            if (current()) {
++                value = fresh
++                com.xjtu.toolbox.harmony.perfSample("dashboard")
++            }
+         }
+         // 预读和公开卡片可能晚于第一次组合，早于书架或自建课订阅。完整数据到达后不再使用首屏摘要。
+--- a/core/src/commonMain/kotlin/com/xjtu/toolbox/home/PublicHomeFeeds.kt
++++ b/core/src/commonMain/kotlin/com/xjtu/toolbox/home/PublicHomeFeeds.kt
+@@ -203,5 +203,8 @@
+         LaunchedEffect(round) { round.observeExpiry() }
+         LaunchedEffect(round) { round.observeAcademicNotices() }
+-        LaunchedEffect(round) { round.refresh(false) }
++        LaunchedEffect(round) {
++            round.refresh(false)
++            com.xjtu.toolbox.harmony.perfSample("refresh")
++        }
+         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+             scope.launch { round.refresh(false) }
+--- a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeHead.kt
++++ b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeHead.kt
+@@ -301,4 +301,8 @@
+                 onDrawWithContent {
+                     drawContent()
++                    val hidden = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
++                        stage.scroll.value >= size.height + stage.pullPx
++                    }
++                    com.xjtu.toolbox.harmony.perfSample(if (hidden) "head_hidden" else "head_visible")
+                     drawRect(fade, blendMode = BlendMode.DstIn)
+                 }
+--- a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/coui/CouiNavigationBar.kt
++++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/coui/CouiNavigationBar.kt
+@@ -141,4 +141,5 @@
+                 .couiPressMotion(press, true).then(lightInput)
+                 .drawWithContent {
++                    com.xjtu.toolbox.harmony.perfSample("glass_record", contentLayer.hashCode().toLong())
+                     contentLayer.record { this@drawWithContent.drawContent() }
+                 }.clip(shape)
+--- a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleComponents.kt
++++ b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleComponents.kt
+@@ -262,4 +262,13 @@
+         }
+     }
++    val gridProbe = androidx.compose.runtime.remember { intArrayOf(0, 0) }
++    androidx.compose.runtime.SideEffect {
++        val heightKey = rowHeights.hashCode()
++        if (gridProbe[0] != 0) {
++            com.xjtu.toolbox.harmony.perfSample(if (gridProbe[1] == heightKey) "grid_same" else "grid_changed")
++        }
++        gridProbe[0] = 1
++        gridProbe[1] = heightKey
++    }
+     val rowTops = rowHeights.runningFold(0.dp) { top, h -> top + h }
+     val gridHeight = rowTops.last()
+--- a/harmony/client/src/ohosMain/kotlin/LocalTextbooks.ohos.kt
++++ b/harmony/client/src/ohosMain/kotlin/LocalTextbooks.ohos.kt
+@@ -170,5 +170,8 @@
+     }
+
+-    private suspend fun render(ssno: String, index: Int, width: Int): ByteArray? = renders.withLock {
++    private suspend fun render(ssno: String, index: Int, width: Int): ByteArray? {
++        val waiting = kotlin.time.TimeSource.Monotonic.markNow()
++        return renders.withLock {
++        com.xjtu.toolbox.harmony.perfSample("lock_us", waiting.elapsedNow().inWholeMicroseconds)
+         val id = LocalPdfPolicy.idOf(ssno) ?: return null
+         val directory = pageDirectory(id)
+@@ -192,4 +195,6 @@
+     }
+
++    }
++
+     private fun readPage(path: String): ByteArray? {
+         val input = fopen(path, "rb") ?: return null
+@@ -201,4 +206,5 @@
+             val bytes = ByteArray(size.toInt())
+             val total = bytes.usePinned { fread(it.addressOf(0), 1uL, bytes.size.toULong(), input) }
++            com.xjtu.toolbox.harmony.perfSample("page_bytes", total.toLong())
+             if (total != bytes.size.toULong() || bytes[0] != 0xff.toByte() || bytes[1] != 0xd8.toByte()) return null
+             if (bytes[bytes.lastIndex - 1] != 0xff.toByte() || bytes.last() != 0xd9.toByte()) return null
+--- a/harmony/client/src/ohosMain/kotlin/CameraPreview.ohos.kt
++++ b/harmony/client/src/ohosMain/kotlin/CameraPreview.ohos.kt
+@@ -29,5 +29,7 @@
+     if (owner.token != token || pixels == null || width <= 0 || height <= 0 ||
+         width.toLong() * height > 1920 * 1080) return
++    com.xjtu.toolbox.harmony.perfSample("camera_offer")
+     owner.slot.offer {
++        com.xjtu.toolbox.harmony.perfSample("camera_copy", width.toLong() * height * 4)
+         owner.frames.trySend(PreviewFrame(width, height, pixels.readBytes(width * height * 4))).isSuccess
+     }
+--- a/harmony/client/src/ohosMain/kotlin/ScheduleForms.ohos.kt
++++ b/harmony/client/src/ohosMain/kotlin/ScheduleForms.ohos.kt
+@@ -37,4 +37,5 @@
+ internal fun launcherAgenda(owner: String?): Pair<TermAgenda?, KeyValueScheduleCacheStore> {
+     val files = PrivateScheduleStorage(owner) { true }
++    com.xjtu.toolbox.harmony.perfSample("agenda_reload")
+     files.reloadExternal()
+     val cache = KeyValueScheduleCacheStore(FileStore(), timetable = files)
+--- a/harmony/client/src/ohosMain/kotlin/CommunityImages.ohos.kt
++++ b/harmony/client/src/ohosMain/kotlin/CommunityImages.ohos.kt
+@@ -1,5 +1,8 @@
+ package com.xjtu.toolbox.community
+
+-internal actual suspend fun communityPicture(url: String): ByteArray? = communityClient?.picture(url)
++internal actual suspend fun communityPicture(url: String): ByteArray? {
++    com.xjtu.toolbox.harmony.perfSample("public_download")
++    return communityClient?.picture(url)
++}
+
+ internal actual fun supportsCommunityPicture(url: String): Boolean = communityClient?.supportsPicture(url) != false
+--- a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/platform/PublicImageLoads.kt
++++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/platform/PublicImageLoads.kt
+@@ -18,4 +18,7 @@
+         decode: suspend (ByteArray) -> T?,
+     ): T? = decodes.join("$variant:$url") {
+-        downloads.join(url) { load(url) }?.let { decode(it) }
++        downloads.join(url) { load(url) }?.let {
++            com.xjtu.toolbox.harmony.perfSample("public_decode")
++            decode(it)
++        }
+     }
