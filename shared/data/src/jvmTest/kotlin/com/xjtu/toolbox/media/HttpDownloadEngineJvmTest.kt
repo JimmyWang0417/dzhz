@@ -13,6 +13,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -41,7 +42,9 @@ class HttpDownloadEngineJvmTest {
             exchange.requestHeaders.getFirst("If-Range")?.let { seenIfRange.add(it) }
             exchange.responseHeaders.add("ETag", "\"v1\"")
             val total = body.size.toLong()
+            val ifRange = exchange.requestHeaders.getFirst("If-Range")
             val start = exchange.requestHeaders.getFirst("Range")
+                ?.takeIf { ifRange == null || ifRange == "\"v1\"" }
                 ?.substringAfter("bytes=", "")?.substringBefore('-')?.toLongOrNull()
             if (start != null && start >= total) {
                 exchange.responseHeaders.add("Content-Range", "bytes */$total")
@@ -153,6 +156,27 @@ class HttpDownloadEngineJvmTest {
 
         assertContentEquals(body, target.readBytes())
         assertEquals(listOf("bytes=5000-"), seenRanges)
+    }
+
+    @Test
+    fun `文件换版后首次进度回调暂停再恢复不会拼入旧内容`() = runBlocking {
+        val target = tempFile("changed.mp4")
+        val part = File(HttpDownloadEngine.partPathOf(target.absolutePath))
+        part.writeText("OLD")
+        File(HttpDownloadEngine.tagPathOf(target.absolutePath)).writeText("\"old\"")
+        val engine = HttpDownloadEngine()
+        val request = DownloadRequest(url("/file.mp4"), target.absolutePath)
+        assertFailsWith<CancellationException> {
+            engine.download(request) { downloaded, _ ->
+                assertEquals(0L, downloaded)
+                throw CancellationException("暂停")
+            }
+        }
+
+        engine.download(request) { _, _ -> }
+        assertContentEquals(body, target.readBytes())
+        assertEquals(listOf("bytes=3-"), seenRanges)
+        assertEquals(listOf("\"old\""), seenIfRange)
     }
 
     @Test

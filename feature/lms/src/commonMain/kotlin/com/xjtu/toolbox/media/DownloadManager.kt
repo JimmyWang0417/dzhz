@@ -120,15 +120,19 @@ class DownloadManager(
             rows.forEach { taken[it.filePath] = com.xjtu.toolbox.lms.replayDownloadKey(it.videoUrl) }
             val courseDir = joinPath(fileSystem.downloadRoot, sanitizeFileName(courseName))
             fileSystem.ensureDirectory(courseDir)
+            // 同一批的重复键也复用第一次排队的任务，避免两个写入者共用同一路径。
+            val batchIds = mutableMapOf<String, Long>()
             videos.map { item ->
                 val key = com.xjtu.toolbox.lms.replayDownloadKey(item.url)
-                // 旧版本可能给同一个视频留了几行：认最新的那行
-                val existing = byKey[key]?.maxByOrNull { it.createTime }
-                when {
-                    existing == null -> store.insert(newTask(item, key, courseDir, courseName, activityTitle, activityId, taken))
-                    existing.status == DownloadStatus.COMPLETED && fileSystem.fileSize(existing.filePath) > 0L -> existing.id
-                    existing.status == DownloadStatus.DOWNLOADING || existing.status == DownloadStatus.PENDING -> existing.id
-                    else -> existing.id.also { store.requeue(it, item.url) }
+                batchIds.getOrPut(key) {
+                    // 旧版本可能给同一个视频留了几行：认最新的那行
+                    val existing = byKey[key]?.maxByOrNull { it.createTime }
+                    when {
+                        existing == null -> store.insert(newTask(item, key, courseDir, courseName, activityTitle, activityId, taken))
+                        existing.status == DownloadStatus.COMPLETED && fileSystem.fileSize(existing.filePath) > 0L -> existing.id
+                        existing.status == DownloadStatus.DOWNLOADING || existing.status == DownloadStatus.PENDING -> existing.id
+                        else -> existing.id.also { store.requeue(it, item.url) }
+                    }
                 }
             }
         }

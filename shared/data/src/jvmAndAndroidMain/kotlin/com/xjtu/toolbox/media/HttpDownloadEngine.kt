@@ -130,12 +130,12 @@ class HttpDownloadEngine(
             ?: -1L
         // 强校验头才能拿来做 If-Range（弱 ETag 不行）
         val validator = response.header("ETag")?.takeIf { !it.startsWith("W/") } ?: response.header("Last-Modified")
-        if (validator != null) tag.writeText(validator) else tag.delete()
-        onProgress(startBytes, total)
-
         var downloaded = startBytes
         RandomAccessFile(part, "rw").use { output ->
+            // 先丢弃旧版本内容。发布新校验头后，首次进度回调就可能挂起或取消。
             if (resumed) output.seek(startBytes) else output.setLength(0)
+            if (validator != null) tag.writeText(validator) else tag.delete()
+            onProgress(startBytes, total)
             response.body.byteStream().use { input ->
                 val buffer = ByteArray(COPY_BUFFER_BYTES)
                 var lastProgressAt = 0L

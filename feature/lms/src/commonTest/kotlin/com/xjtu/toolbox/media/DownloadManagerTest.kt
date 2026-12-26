@@ -254,6 +254,31 @@ class DownloadManagerTest {
     }
 
     @Test
+    fun `同批不同签名的同一回放只启动一个写入者并保留返回顺序`() = runTest {
+        val store = FakeStore()
+        val gate = CompletableDeferred<Unit>()
+        val engine = FakeEngine { _, _ ->
+            gate.await()
+            DownloadOutcome(6, 6)
+        }
+        val manager = DownloadManager(store, engine, FakeFileSystem(), scope = this)
+        val first = DownloadItem("encoder", "https://example.invalid/lesson.mp4?sig=1")
+        val other = DownloadItem("instructor", "https://example.invalid/other.mp4")
+        val duplicate = DownloadItem("encoder", "https://example.invalid/lesson.mp4?sig=2")
+
+        val ids = manager.enqueueDownloads("课", "活动", 1, listOf(first, other, duplicate))
+        runCurrent()
+        assertEquals(listOf(ids[0], ids[1], ids[0]), ids)
+        assertTrue(ids[0] != ids[1])
+        assertEquals(2, store.rows.size)
+        assertEquals(1, engine.requests.count { it.url == first.url })
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(2, engine.requests.size)
+        assertEquals(2, engine.requests.map { it.filePath }.distinct().size)
+    }
+
+    @Test
     fun `同一批连排两次：只有一组任务，下完的不重下`() = runTest {
         val store = FakeStore()
         val fs = FakeFileSystem()
