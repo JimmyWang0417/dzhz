@@ -235,7 +235,7 @@ object InboxRules {
     /** 来源、标题相同的消息只显示最新一条；过期、被关掉的分类、读过超过 7 天的不显示。按最新时间倒序。 */
     fun groups(data: InboxData, now: Long): List<InboxGroup> =
         data.messages
-            .filter { m -> m.category !in data.off && m.id !in data.cleared && visible(m, now) && data.readAt[m.id].let { it == null || now - it < FINISHED_KEEP_MS } }
+            .filter { m -> showMessage(m, data, now) }
             .groupBy { it.category to it.title }
             .values
             .map { same ->
@@ -247,7 +247,7 @@ object InboxRules {
     /** 还没办的待办（忽略的除外），快截止的排前面。 */
     fun todos(data: InboxData, now: Long): List<InboxItem> =
         data.todos.filterKeys { it !in data.off }.values.flatten()
-            .filter { it.availableAt <= now && visible(it, now) && it.id !in data.ignored }
+            .filter { showTodo(it, data, now) }
             .sortedWith(compareBy<InboxItem> { it.expiresAt.takeIf { e -> e > 0 } ?: Long.MAX_VALUE }.thenByDescending { it.time })
 
     /**
@@ -295,9 +295,29 @@ object InboxRules {
     fun finished(data: InboxData, now: Long): List<FinishedTodo> =
         data.finished.filter { it.item.category !in data.off && now - it.at < FINISHED_KEEP_MS }.sortedByDescending { it.at }
 
+    private fun showMessage(m: InboxItem, data: InboxData, now: Long): Boolean =
+        m.category !in data.off && m.id !in data.cleared && visible(m, now) &&
+            data.readAt[m.id].let { it == null || now - it < FINISHED_KEEP_MS }
+
+    private fun showTodo(item: InboxItem, data: InboxData, now: Long): Boolean =
+        item.availableAt <= now && visible(item, now) && item.id !in data.ignored
+
     /** 角标：未读的消息组 + 没看过的待办。看过还没办的不再催，列表里照常留着。 */
-    fun badge(data: InboxData, now: Long): Int =
-        groups(data, now).count { it.unread } + todos(data, now).count { it.id !in data.seenTodos }
+    fun badge(data: InboxData, now: Long): Int {
+        val latest = mutableMapOf<Pair<String, String>, InboxItem>()
+        for (item in data.messages) {
+            if (!showMessage(item, data, now)) continue
+            val key = item.category to item.title
+            val previous = latest[key]
+            // 与 groups 的稳定排序一致，同一时刻保留先出现的消息。
+            if (previous == null || previous.time < item.time) latest[key] = item
+        }
+        var count = latest.values.count { it.id !in data.readAt }
+        for ((category, items) in data.todos) {
+            if (category !in data.off) count += items.count { showTodo(it, data, now) && it.id !in data.seenTodos }
+        }
+        return count
+    }
 
     /**
      * 某个来源的待办整块换成 [items]。上次还在、这次没了、又没到截止的，就是办完了，挪进「已完成」；

@@ -381,6 +381,9 @@ fun mainController(env: napi_env, directory: CPointer<ByteVar>?, database: CPoin
         val density = LocalDensity.current
         val phoneWindow = remember(window, density) { PhoneWindowInfo(window, density) }
         CompositionLocalProvider(
+            com.xjtu.toolbox.ui.components.LocalBuildNotices provides remember {
+                com.xjtu.toolbox.settings.BuildNotices(isDevApp = com.xjtu.toolbox.home.homeChannel(PHONE_VERSION) == "Dev")
+            },
             LocalWindowInfo provides phoneWindow,
             com.xjtu.toolbox.platform.LocalWindowCornerRadiusPx provides Host.windowCornerRadiusPx.floatValue,
             top.yukonga.miuix.kmp.utils.LocalSystemCornerRadiusPx provides Host.windowCornerRadiusPx.floatValue,

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.ui.components.BuildNotice
+import com.xjtu.toolbox.ui.components.LocalBuildNotices
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.VisibilityOff
 import com.xjtu.toolbox.ui.effect.PrivacyKind
@@ -793,6 +795,7 @@ fun SettingsScreen(
             when (shownAboutChild) {
                 CHANGELOG_PAGE -> SettingsSubPage(title = "更新日志", onBack = close) { ChangelogBody(host.changelog) }
                 EULA_PAGE -> SettingsSubPage(title = "用户协议与隐私政策", onBack = close) {
+                    BuildNotice(LocalBuildNotices.current.eula, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     com.xjtu.toolbox.legal.Eula.Body(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 }
                 STORY_PAGE -> SettingsSubPage(title = STORY_TITLE, onBack = close) { host.projectStoryPage?.invoke() }

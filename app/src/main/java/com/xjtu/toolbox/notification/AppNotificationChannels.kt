@@ -15,6 +15,7 @@ import androidx.core.content.getSystemService
  * - [CHANNEL_SILENT]  静默备份通道，LOW importance，不响不弹，纯抽屉里落一条
  * - [CHANNEL_DYNAMIC_SCHEDULE] 动态课程与日程，静默更新同一条通知
  * - [CHANNEL_AGENT]   小岱生成回复期间的前台服务通知
+ * - [CHANNEL_STUDY]   小岱督学期间的常驻通知
  * - [CHANNEL_UPDATE]  更新包的下载进度与结果
  *
  * 必须在 [Application.onCreate] 调一次 [ensureChannels]，否则 8.0+ 发通知会被系统丢弃。
@@ -39,6 +40,7 @@ object AppNotificationChannels {
 
     /** 小岱生成中：前台服务必须带的那条通知，静默。 */
     const val CHANNEL_AGENT = "agent_generation"
+    const val CHANNEL_STUDY = "pidai_study"
 
     /** 更新包的下载进度与结果，静默。 */
     const val CHANNEL_UPDATE = "app_update"
@@ -63,6 +65,13 @@ object AppNotificationChannels {
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService<NotificationManager>() ?: return
         ensureLmsChannels(nm)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_STUDY, "小岱督学", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "督学期间常驻，点按停止"
+                setShowBadge(false)
+                setSound(null, null)
+            }
+        )
 
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_AGENT, "小岱回复中", NotificationManager.IMPORTANCE_LOW).apply {

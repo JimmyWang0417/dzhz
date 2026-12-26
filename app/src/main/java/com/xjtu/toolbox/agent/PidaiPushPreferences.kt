@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.report.WeeklyReport
+import com.xjtu.toolbox.settings.SettingsSubPage
 import com.xjtu.toolbox.ui.components.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -43,6 +44,16 @@ fun PidaiPushPreferences() {
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
+            StudySettingsEntry(StudyReminderService.running) { close ->
+                SettingsSubPage(title = "小岱督学", onBack = close) {
+                    Column(
+                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        StudyPreferences()
+                    }
+                }
+            }
     }
 }
 

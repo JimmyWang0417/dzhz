@@ -59,6 +59,10 @@
 - 输出必须字节稳定：`keys` 按 key 码点升序，`set` 去重升序；注入固定时钟后两次导出字节相同。
 - `store`、`suffix` 字段与文件路径一致。
 
+### 督学应用名单
+
+[小岱督学](pidai.md#小岱督学android)将所选应用的包名集合存为全局设置 `pidai_study/targets`，随存档导入导出，也参与 WebDAV 同步（`CORE_SYNC`）。实验性无障碍选项仅在内存中保留。存档和同步都不包含系统授权或督学运行状态，恢复名单不会切换检测方式、授予权限或启动督学。
+
 ## `optional/appearance.json`
 
 鸿蒙的偏好导出只含部分显示设置。如果将这些键声明为完整的 `global/stores/app_settings.json`，旧版镜像导入会删除未列出的本机设置。因此这里使用独立的可选路径，沿用 v1 的类型编码（`store=app_settings`，空后缀），不列入清单的 `stores` 和 `files`。只枚举标准路径的旧读取端会跳过该文件。

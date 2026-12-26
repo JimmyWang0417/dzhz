@@ -18,6 +18,35 @@ class StoreArchiveImportTest {
     private val suffix = ArchiveFixture.SUFFIX
     private val now = ArchiveFixture.FIXED_NOW
 
+    @Test
+    fun `督学目标经网页和桌面中转回 Android 后仍是字符串集合，兼容旧字符串档案`() {
+        val base = "pidai_study"
+        val path = ArchivePaths.storePath(base, "")
+        fun snapshot(value: StoreValue) = StoreSnapshot(base, mapOf("targets" to value))
+        fun export(platform: String, value: StoreValue) =
+            StoreArchive.export(emptyList(), platform, "test", listOf(snapshot(value)), emptyList())
+        fun restore(entries: Map<String, String>): StoreValue.SetValue {
+            val target = MemoryTarget()
+            assertEquals(ImportResult.Ok(1, 0, 0), StoreArchive.import(archiveSourceOf(entries), target))
+            return assertIs<StoreValue.SetValue>(target.store(base)?.keys?.get("targets"))
+        }
+
+        for (packages in listOf(emptyList(), listOf("org.example.one"), listOf("org.example.one", "org.example.two"))) {
+            val expected = StoreValue.SetValue(packages)
+            val original = restore(export("android", expected))
+            for ((platform, separator) in listOf("web" to ",", "desktop-linux" to "\u0000")) {
+                // 模拟宿主写入再投影：网页读回逗号串，桌面只有多项带 NUL 才能推断出集合。
+                val raw = original.v.joinToString(separator)
+                val projected = if ('\u0000' in raw) StoreValue.SetValue(raw.split('\u0000')) else StoreValue.S(raw)
+                val entries = export(platform, projected)
+                assertEquals(expected, ArchiveCodec.decodeStore(entries.getValue(path)).snapshot.keys["targets"], platform)
+                assertEquals(expected, restore(entries), platform)
+
+                val legacy = ArchiveCodec.encodeStore(snapshot(StoreValue.S(raw)), base, "")
+                assertEquals(expected, restore(entries + (path to legacy)), platform)
+            }
+        }
+    }
 
     @Test
     fun `A6 逐键裁决：at 新者胜、任一方缺 at 本端胜、本端独有保持不变、set 覆盖不并集`() {

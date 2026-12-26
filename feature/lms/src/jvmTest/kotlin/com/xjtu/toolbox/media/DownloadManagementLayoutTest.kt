@@ -39,7 +39,8 @@ class DownloadManagementLayoutTest {
             val target = records[18]
             val scan = CompletableDeferred<Unit>()
             val tasks = FixtureTasks(null)
-            val files = FixtureFiles(records, scan)
+            val events = MutableSharedFlow<Unit>(replay = 1).apply { tryEmit(Unit) }
+            val files = FixtureFiles(records, scan, events)
             val scene = ImageComposeScene(390, 820, Density(1f)) {
                 XJTUToolBoxTheme(darkModeOverride = "light") {
                     DownloadManagerScreen(
@@ -69,6 +70,15 @@ class DownloadManagementLayoutTest {
                 render()
                 assertTrue(displayed(target.name))
                 assertFalse(displayed(records.first().name))
+                val reads = files.reads
+                tasks.reportFailure()
+                render()
+                assertEquals(1, tasks.failedSnapshots)
+                assertEquals(reads, files.reads)
+                events.tryEmit(Unit)
+                render()
+                assertEquals(reads + 1, files.reads)
+                assertTrue(displayed(target.name))
                 val screenshot = File("build/reports/layout/download-file-location.png")
                 screenshot.parentFile.mkdirs()
                 screenshot.writeBytes(assertNotNull(scene.render(time).encodeToData()).bytes)
@@ -204,9 +214,16 @@ class DownloadManagementLayoutTest {
         config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
             config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
 
-    private class FixtureFiles(private var records: List<DownloadedFile>, private val ready: CompletableDeferred<Unit>) : DownloadedFilesHost {
+    private class FixtureFiles(
+        private var records: List<DownloadedFile>,
+        private val ready: CompletableDeferred<Unit>,
+        private val events: MutableSharedFlow<Unit>? = null,
+    ) : DownloadedFilesHost {
+        override fun fileChanges(taskChanges: kotlinx.coroutines.flow.Flow<Unit>) = events
+        var reads = 0
         val deleted = mutableListOf<String>()
         override suspend fun list(): List<DownloadedFile> {
+            reads++
             ready.await()
             return records
         }

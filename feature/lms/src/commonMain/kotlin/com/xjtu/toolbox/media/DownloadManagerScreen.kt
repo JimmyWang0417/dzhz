@@ -224,8 +224,9 @@ fun DownloadManagerScreen(
         }
     }
 
+    val independentFiles = remember(fileRefreshes) { host?.let { files?.fileChanges(it.changes) } }
     LaunchedEffect(fileRefreshes) {
-        fileRefreshes.trySend(Unit)
+        if (independentFiles == null) fileRefreshes.trySend(Unit)
         fileRefreshes.receiveAsFlow().collect {
             val records = files?.list().orEmpty()
             ensureActive()
@@ -235,7 +236,13 @@ fun DownloadManagerScreen(
     }
 
     LaunchedEffect(host, taskRefreshes, fileRefreshes) {
-        host?.changes?.collect { loadTasks() }
+        host?.changes?.collect {
+            if (independentFiles == null) loadTasks() else taskRefreshes?.trySend(Unit)
+        }
+    }
+
+    LaunchedEffect(fileRefreshes, independentFiles) {
+        independentFiles?.collect { fileRefreshes.trySend(Unit) }
     }
 
     LaunchedEffect(host) {

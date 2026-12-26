@@ -23,6 +23,7 @@ import androidx.compose.ui.preferredFrameRate
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xjtu.toolbox.data.AppearanceSettings
 import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.ui.components.LocalBuildNotices
 import com.xjtu.toolbox.ui.components.LocalReducedEffects
 import com.xjtu.toolbox.ui.glass.coui.menu.ProvideCouiMenuBackdrop
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
@@ -88,6 +89,7 @@ abstract class AppWindowActivity : ComponentActivity() {
             ) {
                 // 主题转场和覆盖层都在页面外，简化光效需要从窗口根部传入。
                 CompositionLocalProvider(
+                    LocalBuildNotices provides buildNotices,
                     LocalWindowCornerRadiusPx provides rememberScreenCornerPx(),
                     LocalReducedEffects provides reducedEffects,
                 ) {

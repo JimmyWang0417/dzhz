@@ -2,6 +2,8 @@
     <string name="app_name">岱宗盒子</string>
     <string name="pidai_reader_name">小岱</string>
     <string name="pidai_share_name">小岱收纳</string>
+    <string name="study_accessibility_name">小岱督学（实验性）</string>
+    <string name="study_accessibility_description">仅供小岱督学使用。手动开始实验模式后，窗口切换时只读取应用包名，在本机判断是否需要提醒。不读取屏幕内容，不操作手机，不保存或上传切换记录。停止督学即停止监听，可随时在系统无障碍设置中关闭此服务。</string>
     <string name="schedule_widget_2x2_name">日程（2x2）</string>
     <string name="schedule_widget_4x2_name">日程（4x2）</string>
     <string name="schedule_widget_desc">显示今日日程与下一项安排</string>

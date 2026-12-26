@@ -1,7 +1,9 @@
 package com.xjtu.toolbox.archive.sync
 
 import com.xjtu.toolbox.archive.ArchiveAccount
+import com.xjtu.toolbox.archive.ArchiveCodec
 import com.xjtu.toolbox.archive.ArchiveFile
+import com.xjtu.toolbox.archive.ArchivePaths
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
@@ -17,6 +19,31 @@ class ThreeWayMergerTest {
     private val accountA = ArchiveAccount("2210000001", "_2210000001", "UNDERGRADUATE", 1_000L)
     private val accountB = ArchiveAccount("2210000002", "_2210000002", "UNDERGRADUATE", 1_000L)
     private val defaultConfig = MergeConfig(DeviceFormFactor.MOBILE_COMPACT)
+
+    @Test
+    fun `督学名单从旧网页快照恢复为集合，相同的本机名单不会重复同步`() {
+        val base = "pidai_study"
+        val path = ArchivePaths.storePath(base, "")
+        val packages = listOf("org.example.one", "org.example.two")
+        val web = StoreSnapshot(base, mapOf("targets" to StoreValue.S(packages.joinToString(","))))
+        val legacy = ArchiveCodec.encodeStore(web, base, "").encodeToByteArray()
+        val remote = SyncLegacyMigration.bundleFromArchiveEntries(
+            mapOf(path to legacy), null, null, emptyMap(), syncMedia = false,
+        )
+        val first = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(null, SyncBundle(), remote, defaultConfig))
+        val targets = StoreValue.SetValue(packages)
+        assertEquals(targets, first.localKeyMutations.single().value)
+
+        val webStores = SyncBundleBuilder.normalizeStores(
+            listOf(web), emptyList(), false, mutableMapOf(), mutableMapOf(),
+        )
+        val android = SyncBundle(stores = listOf(StoreSnapshot(base, mapOf("targets" to targets))))
+        val next = assertIs<MergeOutcome.Ok>(
+            ThreeWayMerger.merge(first.nextBaseline, SyncBundle(stores = webStores), android, defaultConfig),
+        )
+        assertFalse(next.localChanged)
+        assertFalse(next.remoteChanged)
+    }
 
     private fun baselineOf(
         local: SyncBundle,

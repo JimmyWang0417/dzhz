@@ -2,12 +2,25 @@ package com.xjtu.toolbox.media
 
 import android.content.Context
 import android.content.Intent
+import android.database.ContentObserver
+import android.provider.MediaStore
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.yield
 import android.util.Log
 import android.webkit.MimeTypeMap
 import com.xjtu.toolbox.lms.LmsDownloadStore
 import com.xjtu.toolbox.media.matchesUpload
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private const val TAG = "AppDownloads"
@@ -17,19 +30,73 @@ class AppDownloadedFilesHost(context: Context) : DownloadedFilesHost {
 
     private val appContext = context.applicationContext
 
+    // 只在下载页订阅。先注册再发送首个快照，避免错过首屏加载期间的文件变动。
+    override fun fileChanges(taskChanges: Flow<Unit>): Flow<Unit> = callbackFlow {
+        val resolver = appContext.contentResolver
+        val observer = object : ContentObserver(null) {
+            override fun onChange(selfChange: Boolean) { trySend(Unit) }
+        }
+        val registered = try {
+            resolver.registerContentObserver(MediaStore.Downloads.EXTERNAL_CONTENT_URI, true, observer)
+            true
+        } catch (_: SecurityException) {
+            false
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+        // 无法观察目录时仍监听本地历史，并保留旧版跟随任务刷新的行为。
+        val fallback = if (registered) null else launch { taskChanges.collect { trySend(Unit) } }
+        val history = launch { LmsDownloadStore.changes.collect { trySend(Unit) } }
+        awaitClose {
+            history.cancel()
+            fallback?.cancel()
+            if (registered) resolver.unregisterContentObserver(observer)
+        }
+    }.conflate()
+
+    private class LookupBatch {
+        val lock = Mutex()
+        var records: List<DownloadedFile>? = null
+        var revision = -1L
+    }
+
+    private val pending = AtomicReference(LookupBatch())
+
     override suspend fun list(): List<DownloadedFile> = withContext(Dispatchers.IO) {
+        var failed = false
+        val files = LmsDownloadStore.listForDownloadManager(appContext) { failed = true }
+        if (!failed) return@withContext files
+        delay(500)
         LmsDownloadStore.listForDownloadManager(appContext)
     }
 
     /** 思源附件卡用它判「这份已经下过了」，判中了就打开而不是再下一份。 */
-    override suspend fun findDownloaded(name: String, size: Long): DownloadedFile? =
-        withContext(Dispatchers.IO) {
-            // 记录还在不代表文件还在：用户可能在系统文件管理器里删了。打不开就不算下过，
-            // 附件卡才会重新给「下载」；确认文件没了的顺手把记录也清掉（#1008）
-            LmsDownloadStore.getAll(appContext)
-                .filter { it.matchesUpload(name, size) }
-                .firstOrNull { record -> fileStillThere(record.uri) }
+    override suspend fun findDownloaded(name: String, size: Long): DownloadedFile? {
+        val batch = pending.get()
+        // 同一轮组合中的附件先登记。开始读取前封批，后续打开、重试及下载后的查询都走新批次。
+        yield()
+        return withContext(Dispatchers.IO) {
+            batch.lock.withLock {
+                ensureActive()
+                if (pending.get() === batch) pending.compareAndSet(batch, LookupBatch())
+                val revision = LmsDownloadStore.changes.value
+                val records = batch.records?.takeIf { batch.revision == revision } ?: run {
+                    var failed = false
+                    LmsDownloadStore.attachmentList(appContext) { failed = true }.also {
+                        batch.records = if (failed) null else it
+                        batch.revision = revision
+                    }
+                }
+                records.firstOrNull { record ->
+                    ensureActive()
+                    record.matchesUpload(name, size) && fileStillThere(record.uri).also { available ->
+                        // 文件缺失时历史会补位；权限错误也要允许下一次重新扫描。
+                        if (!available) batch.records = null
+                    }
+                }
+            }
         }
+    }
 
     private fun fileStillThere(ref: String): Boolean = try {
         appContext.contentResolver.openFileDescriptor(android.net.Uri.parse(ref), "r")?.use { true } ?: false
