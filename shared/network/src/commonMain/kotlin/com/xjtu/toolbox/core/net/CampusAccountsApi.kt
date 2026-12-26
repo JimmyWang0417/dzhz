@@ -120,6 +120,7 @@ class CampusAccountsApi(
 /** 把 `GET /api/accounts` 的 `data`（或写端点里的 `snapshot`）解成 [ServeAccounts]。 */
 internal fun JsonObject.toServeAccounts(): ServeAccounts = ServeAccounts(
     authenticated = this["authenticated"].safeBoolean(),
+    activeScheduleKey = this["activeScheduleKey"].safeStringOrNull()?.takeIf { it.isNotBlank() },
     // 缺这一格按「不可写」处理：能力开关的默认值必须是保守的那一侧。
     readOnly = this["readOnly"].safeBoolean(default = true),
     accounts = this.arr(ACCOUNTS_KEY).orEmpty().mapNotNull { element ->
@@ -143,6 +144,8 @@ data class ServeAccounts(
     val authenticated: Boolean,
     val readOnly: Boolean,
     val accounts: List<ServeAccount>,
+    /** 旧版 Serve 不提供，不能回退到可能重复的打码显示名。 */
+    val activeScheduleKey: String? = null,
 )
 
 /** 账号表里的一行（只读投影，不含密码）。 */

@@ -46,6 +46,7 @@ object ArchiveRegistry {
     private val excludedNames = setOf(
         "data_cache_meta",
         "serve",
+        "serve_schedule",
         "agent_config_fallback",
         WEBDAV_CREDENTIALS_STORE,
         WEBDAV_SYNC_STORE,
@@ -131,6 +132,7 @@ object ArchiveRegistry {
         put("xjtu_cookies", Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true))
         put("github_community", Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true))
         put("serve", Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true, excluded = true))
+        put("serve_schedule", Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true, excluded = true))
         put(WEBDAV_CREDENTIALS_STORE, Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true, excluded = true))
         put(WEBDAV_SYNC_STORE, Entry(Scope.GLOBAL, Carrier.PLAIN_KV, excluded = true))
         put(WRITTEN_AT_STORE, Entry(Scope.GLOBAL, Carrier.PLAIN_KV, excluded = true, syncClass = SyncClass.EXCLUDED))

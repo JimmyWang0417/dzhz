@@ -338,6 +338,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                         route = t.route,
                         client = client,
                         mode = pageMode,
+                        serveAuthorized = serveAuthorized,
                         demo = demo,
                         visibleRouteIds = visibleRouteIds,
                         session = session,
@@ -610,6 +611,7 @@ private fun AppPage(
     client: HttpClient,
     /** 这一份 `:web` 在对谁说话（见 [ApiMode]）：所有 `Campus*Api` 都按它选解析形状与基址。 */
     mode: ApiMode,
+    serveAuthorized: Boolean,
     demo: DemoScheduleHost?,
     visibleRouteIds: Set<String>,
     session: WebGithubSession,
@@ -624,11 +626,10 @@ private fun AppPage(
     when (route) {
         AppRoute.Accounts -> accountsPage()
         AppRoute.Settings -> settingsPage()
-        AppRoute.Schedule -> Column(Modifier.fillMaxSize()) {
-            if (demo == null) WebScheduleGapNote(mode)
+        AppRoute.Schedule -> WebSchedulePage(client, mode, serveAuthorized, demo) { host ->
             Box(Modifier.weight(1f)) {
                 ScheduleScreen(
-                    host = demo ?: remember(client, mode) { WebScheduleHost(client, mode) },
+                    host = host,
                     // 这一屏在底栏第二格（不是压栈进来的）⇒ 与 `:app` 同一写法：不画返回动作。
                     onBack = {},
                     contentBottomPadding = insets.bottomBarReserve,

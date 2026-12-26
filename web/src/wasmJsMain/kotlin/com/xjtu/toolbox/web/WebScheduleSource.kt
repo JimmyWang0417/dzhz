@@ -19,6 +19,7 @@ import io.ktor.client.HttpClient
 internal class WebScheduleSource(
     private val client: HttpClient,
     private val mode: ApiMode,
+    private val access: WebScheduleAccess? = null,
 ) : JwxtScheduleSource {
 
     private val api = CampusApi(client, API_BASE, mode)
@@ -41,6 +42,14 @@ internal class WebScheduleSource(
     override suspend fun currentTerm(): String = current ?: api.term().also { current = it }
 
     override suspend fun schedule(term: String?): SourceSchedule {
+        // 拉取中途也可能在别处切号。响应通过复核后才能交给共享层上屏和写缓存。
+        access?.verify()
+        val result = loadSchedule(term)
+        access?.verify()
+        return result
+    }
+
+    private suspend fun loadSchedule(term: String?): SourceSchedule {
         val code = term?.trim().orEmpty().ifEmpty { currentTerm() }
         // serve 形态：直接问 `/api/jwxt/schedule?merged=1` —— 服务端端的是 `:data` 的
         // `JwxtScheduleApi.schedule()`，调停补课（调/停/补）已经合进格子（见类 KDoc）。
@@ -63,11 +72,11 @@ internal class WebScheduleSource(
     // 下面三条都先看 `serve`：`CampusJwxtScheduleApi` 只在 serve 形态答数（campus-api 里没有这三条）
     /** 调停补课（`/api/jwxt/changes?term=`）：说明面记录（`ScheduleChangeEvent`）。 */
     override suspend fun changes(term: String): List<ScheduleChangeEvent> =
-        if (serve) jwxt.changes(term) else emptyList()
+        if (serve) jwxt.changes(term).also { access?.verify() } else emptyList()
 
     /** 考试安排（`/api/jwxt/exams?term=`）：六格原样，行序 = 上游序。 */
     override suspend fun examSchedule(term: String?): List<ExamItem> =
-        if (serve) jwxt.examSchedule(term) else emptyList()
+        if (serve) jwxt.examSchedule(term).also { access?.verify() } else emptyList()
 
     override suspend fun termStart(term: String): TermStartData {
         val code = term.trim()
@@ -90,7 +99,7 @@ internal class WebScheduleSource(
 
     /** 教材（`/api/jwxt/textbooks?term=`） */
     override suspend fun textbooks(studentId: String, term: String?): List<TextbookItem> =
-        if (serve) jwxt.textbooks(term) else emptyList()
+        if (serve) jwxt.textbooks(term).also { access?.verify() } else emptyList()
 
     private suspend fun loadTerms() {
         if (names.isNotEmpty()) return

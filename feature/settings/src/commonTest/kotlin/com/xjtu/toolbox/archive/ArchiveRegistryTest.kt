@@ -28,6 +28,9 @@ class ArchiveRegistryTest {
     fun `端内私有项标为 excluded：换包判据 门禁令牌 迁移残留`() {
         assertTrue(ArchiveRegistry.isExcluded("data_cache_meta"))
         assertTrue(ArchiveRegistry.isExcluded("serve"))
+        assertTrue(ArchiveRegistry.isCredential("serve_schedule"))
+        assertTrue(ArchiveRegistry.isExcluded("serve_schedule"))
+        assertEquals(ArchiveRegistry.SyncClass.EXCLUDED, ArchiveRegistry.syncClassForKey("serve_schedule", "web_schedule_secret"))
         assertTrue(ArchiveRegistry.isExcluded("agent_config_fallback"))
         assertFalse(ArchiveRegistry.isExcluded("app_settings"))
     }

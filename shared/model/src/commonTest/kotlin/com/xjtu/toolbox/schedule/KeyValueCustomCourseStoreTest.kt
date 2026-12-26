@@ -1,9 +1,17 @@
 package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.util.AppJson
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 /** 桌面那份自建日程：读不全时不能拿空表把原文盖掉。 */
 class KeyValueCustomCourseStoreTest {
@@ -69,5 +77,128 @@ class KeyValueCustomCourseStoreTest {
 
         assertEquals("{not json", prefs.getString(KeyValueCustomCourseStore.BROKEN_KEY))
         assertEquals(listOf("物理（假）"), store.getByTerm("a", "t").map { it.courseName })
+    }
+
+    @Test
+    fun claimOnlyConfirmedUnassignedRowsAndKeepOtherFields() = runTest {
+        val prefs = MapPrefs()
+        val store = KeyValueCustomCourseStore(prefs)
+        val id = store.insert(course("旧日程").copy(accountId = ""))
+        store.insert(course("他人日程").copy(accountId = "other"))
+        val key = KeyValueCustomCourseStore.KEY
+        prefs.putString(key, prefs.getString(key)!!.replaceFirst("{", """{"future":42,"""))
+        val expected = store.snapshotForAppend("")
+        assertTrue(store.getByTerm("current", "t").isEmpty())
+        val raw = prefs.getString(key)
+        assertFailsWith<IllegalStateException> { store.claimUnassigned("current", expected) { false } }
+        assertEquals(raw, prefs.getString(key))
+        store.claimUnassigned("current", expected) { true }
+        assertTrue(store.getByTerm("current", "t").single().id > id)
+        assertEquals("他人日程", store.getByTerm("other", "t").single().courseName)
+        assertTrue(store.getAll("").isEmpty())
+        assertTrue(""""future":42""" in prefs.getString(key)!!)
+        assertFailsWith<IllegalStateException> { store.claimUnassigned("other", expected) { true } }
+    }
+
+    @Test
+    fun doNotClaimNewlyArrivedRowsOrOverwriteMalformedData() = runTest {
+        val prefs = MapPrefs()
+        val store = KeyValueCustomCourseStore(prefs)
+        store.insert(course("旧一").copy(accountId = ""))
+        val expected = store.snapshotForAppend("")
+        store.insert(course("旧二").copy(accountId = ""))
+        assertFailsWith<IllegalStateException> { store.claimUnassigned("current", expected) { true } }
+        assertEquals(2, store.getAll("").size)
+        prefs.putString(KeyValueCustomCourseStore.KEY, "[{}]")
+        assertFailsWith<IllegalArgumentException> { store.claimUnassigned("current", expected) { true } }
+        assertEquals("[{}]", prefs.getString(KeyValueCustomCourseStore.KEY))
+    }
+
+    @Test
+    fun claimedRowsSurviveLegacyIdOnlyEditsAndDeletes() = runTest {
+        val prefs = MapPrefs()
+        val store = KeyValueCustomCourseStore(prefs)
+        val first = store.insert(course("旧一").copy(accountId = ""))
+        val other = store.insert(course("他人").copy(accountId = "other"))
+        val second = store.insert(course("旧二").copy(accountId = "", termCode = "另一学期"))
+        val current = store.insert(course("本人").copy(accountId = "current"))
+        val expected = store.snapshotForAppend("")
+        store.claimUnassigned("current", expected) { true }
+        val claimed = store.snapshotForAppend("current")
+        assertEquals(listOf(current + 1, current + 2, current), claimed.map { it.id })
+        assertEquals(expected, claimed.take(2).mapIndexed { i, row -> row.copy(id = expected[i].id, accountId = "") })
+
+        // 旧版标签页提交时重读当前数据，只看 ID，不知道归属已变化。
+        val key = KeyValueCustomCourseStore.KEY
+        val rows = AppJson.decodeFromString<List<CustomCourse>>(prefs.getString(key)!!)
+        val staleWrite = rows.filterNot { it.id == first }.map { if (it.id == second) expected[1] else it }
+        prefs.putString(key, AppJson.encodeToString(staleWrite))
+        assertEquals(claimed, store.snapshotForAppend("current"))
+        assertEquals(other, store.getAll("other").single().id)
+        assertTrue(store.getAll("").isEmpty())
+    }
+
+    @Test
+    fun claimNotifiesObserversWhenOnlyTheTimestampWriteFailed() = runTest {
+        val prefs = MapPrefs()
+        val store = KeyValueCustomCourseStore(object : KeyValueStore by prefs {
+            override fun putStringDurably(key: String, value: String?) {
+                prefs.putString(key, value)
+                error("时间戳超配额")
+            }
+        })
+        store.insert(course("旧日程").copy(accountId = ""))
+        val observed = async(start = CoroutineStart.UNDISPATCHED) {
+            store.observeByTerm("current", "t").first { it.isNotEmpty() }
+        }
+        store.claimUnassigned("current", store.snapshotForAppend("")) { true }
+        assertEquals("旧日程", withTimeout(1000) { observed.await() }.single().courseName)
+        assertTrue(store.getAll("").isEmpty())
+    }
+
+    @Test
+    fun claimDoesNotHideRealWriteFailuresOrCancellation() = runTest {
+        val prefs = MapPrefs()
+        val backing = KeyValueCustomCourseStore(prefs)
+        backing.insert(course("旧日程").copy(accountId = ""))
+        val expected = backing.snapshotForAppend("")
+        for (failure in listOf(IllegalStateException("主表超配额"), CancellationException("取消"))) {
+            val store = KeyValueCustomCourseStore(object : KeyValueStore by prefs {
+                override fun putStringDurably(key: String, value: String?) {
+                    if (failure is CancellationException) prefs.putString(key, value)
+                    throw failure
+                }
+            })
+            assertEquals(failure, assertFailsWith<Exception> { store.claimUnassigned("current", expected) { true } })
+            if (failure !is CancellationException) assertEquals(expected, store.snapshotForAppend(""))
+        }
+    }
+
+    @Test
+    fun assigningIdsRefusesToWrapAround() = runTest {
+        val prefs = MapPrefs()
+        val store = KeyValueCustomCourseStore(prefs)
+        val rows = listOf(course("他人").copy(id = Long.MAX_VALUE), course("旧日程").copy(id = 1, accountId = ""))
+        val key = KeyValueCustomCourseStore.KEY
+        val raw = AppJson.encodeToString(rows)
+        prefs.putString(key, raw)
+        assertFailsWith<IllegalStateException> { store.claimUnassigned("current", store.snapshotForAppend("")) { true } }
+        assertFailsWith<IllegalStateException> { store.insert(course("新增")) }
+        assertFailsWith<IllegalStateException> { store.saveTogether(listOf(course("新增")), emptyList()) }
+        assertEquals(raw, prefs.getString(key))
+    }
+
+    @Test
+    fun reusedIdCannotBeEditedDeletedOrReplacedFromAnotherAccount() = runTest {
+        val store = KeyValueCustomCourseStore(MapPrefs())
+        val original = course("本人")
+        val saved = original.copy(id = store.insert(original))
+        val stale = saved.copy(accountId = "other", courseName = "别人的旧编辑器")
+        store.update(stale)
+        store.delete(stale)
+        assertFailsWith<IllegalStateException> { store.saveTogether(listOf(stale), emptyList()) }
+        assertFailsWith<IllegalStateException> { store.saveTogether(listOf(stale.copy(id = 0)), listOf(stale)) }
+        assertEquals(listOf(saved), store.getAll("a"))
+        assertTrue(store.getAll("other").isEmpty())
     }
 }

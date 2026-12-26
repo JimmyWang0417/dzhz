@@ -21,10 +21,15 @@ internal object WebArchiveRows {
     fun of(relPath: String): ArchiveRowFamilies.Family? =
         ArchiveRowFamilies.of(relPath)?.takeIf { family -> family in LANDED_STORES }
 
+    private fun rowStore(family: ArchiveRowFamilies.Family, storeOf: (String) -> KeyValueStore): KeyValueStore {
+        val store = storeOf(LANDED_STORES.getValue(family))
+        return if (family == ArchiveRowFamilies.Family.CUSTOM_COURSES) WebCourseRowsStore(store) else store
+    }
+
     fun rowsOf(
         family: ArchiveRowFamilies.Family,
         storeOf: (String) -> KeyValueStore = { keyValueStore(it) },
-    ): String? = storeOf(LANDED_STORES.getValue(family)).getString(family.key)
+    ): String? = rowStore(family, storeOf).getString(family.key)
 
     /** 导出：有行的族 → `files/` 条目。 */
     fun filesOf(
@@ -43,7 +48,7 @@ internal object WebArchiveRows {
     ): Boolean {
         if (suffix.isNotEmpty()) return false
         val family = of(relPath) ?: return false
-        storeOf(LANDED_STORES.getValue(family)).putString(family.key, content)
+        rowStore(family, storeOf).putString(family.key, content)
         return true
     }
 
@@ -55,7 +60,7 @@ internal object WebArchiveRows {
     ): Boolean {
         if (suffix.isNotEmpty()) return false
         val family = of(relPath) ?: return false
-        storeOf(LANDED_STORES.getValue(family)).remove(family.key)
+        rowStore(family, storeOf).remove(family.key)
         return true
     }
 }

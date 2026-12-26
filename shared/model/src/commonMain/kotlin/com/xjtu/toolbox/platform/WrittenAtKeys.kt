@@ -8,6 +8,7 @@ private val WRITTEN_AT_EXCLUDED_STORES = setOf(
     "webdav_sync",
     "data_cache_meta",
     "serve",
+    "serve_schedule",
     "agent_config_fallback",
     "archive_written_at",
     "xjtu_credentials",

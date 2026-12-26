@@ -1104,7 +1104,9 @@ private fun SchedulePageHeader(
             UnscheduledBanner(
                 pending,
                 onDismiss = { vm.dismissUnscheduled(it.id) },
-                onFill = { vm.draftFromUnscheduled(it); s.showAddCourseDialog = true },
+                onFill = if (ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored) {
+                    { vm.draftFromUnscheduled(it); s.showAddCourseDialog = true }
+                } else null,
                 credits = vm.credits,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             )
@@ -1215,7 +1217,7 @@ private fun TodayPage(
             upcoming = d.upcomingItems,
             todayHomework = vm.homeworkDue,
             dueHomeworkGap = d.dueHomeworkGap,
-            onAddPlan = vm::addPlanItems,
+            onAddPlan = vm::addPlanItems.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored },
             onNavigate = onNavigate,
             calendarEvents = d.calendarEvents,
             onCalendarClick = s::openEvent,
@@ -1358,7 +1360,7 @@ private fun ScheduleSidePane(
                 upcoming = d.upcomingItems,
                 todayHomework = vm.homeworkDue,
                 dueHomeworkGap = d.dueHomeworkGap,
-                onAddPlan = vm::addPlanItems,
+                onAddPlan = vm::addPlanItems.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored },
                 onNavigate = onNavigate,
                 calendarEvents = d.calendarEvents,
                 onCalendarClick = s::openEvent,
@@ -2278,7 +2280,7 @@ internal fun unscheduledCreditLabel(course: UnscheduledCourse, credits: Map<Stri
 private fun UnscheduledBanner(
     courses: List<UnscheduledCourse>,
     onDismiss: (UnscheduledCourse) -> Unit,
-    onFill: (UnscheduledCourse) -> Unit,
+    onFill: ((UnscheduledCourse) -> Unit)?,
     credits: Map<String, Double> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
@@ -2310,7 +2312,9 @@ private fun UnscheduledBanner(
                         onClick = { onDismiss(u) },
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
-                    com.xjtu.toolbox.ui.components.TextLink(text = "填时间", onClick = { onFill(u) })
+                    if (onFill != null) {
+                        com.xjtu.toolbox.ui.components.TextLink(text = "填时间", onClick = { onFill(u) }, color = accent)
+                    }
                 }
             }
         }

@@ -3,6 +3,7 @@ package com.xjtu.toolbox.schedule
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.AppJson
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -13,6 +14,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import com.xjtu.toolbox.util.safeStringOrNull
 import kotlinx.serialization.json.encodeToJsonElement
@@ -83,9 +85,16 @@ class KeyValueCustomCourseStore(private val store: KeyValueStore) : CustomCourse
         }
         .sortedBy { it.startMinuteOfDay }
 
+    /** 新编号按整张表分配，不能与其他账号或未归属日程相撞，也不能溢出。 */
+    private fun List<CustomCourse>.checkedLastId(adding: Int): Long {
+        val last = maxOf(0L, maxOfOrNull { it.id } ?: 0L)
+        check(last <= Long.MAX_VALUE - adding) { "日程编号已用尽" }
+        return last
+    }
+
     override suspend fun insert(course: CustomCourse): Long = lock.withLock {
         val rows = all()
-        val id = (rows.maxOfOrNull { it.id } ?: 0L) + 1
+        val id = rows.checkedLastId(1) + 1
         write(rows + course.copy(id = id))
         id
     }
@@ -98,6 +107,33 @@ class KeyValueCustomCourseStore(private val store: KeyValueStore) : CustomCourse
 
     suspend fun snapshotForAppend(accountId: String): List<CustomCourse> = lock.withLock {
         strictSnapshot().second.filter { it.accountId == accountId }
+    }
+
+    /** 只在用户确认后认领旧日程。保留未来版本字段和其他账号的所有行。 */
+    suspend fun claimUnassigned(
+        accountId: String,
+        expected: List<CustomCourse>,
+        current: () -> Boolean,
+    ) = lock.withLock {
+        require(accountId.isNotBlank() && expected.isNotEmpty())
+        val (raw, rows) = strictSnapshot()
+        check(rows.filter { it.accountId.isEmpty() } == expected) { "待归属的日程已变化" }
+        // 旧标签页的编辑器只按 ID 更新或删除。认领时换成全表未使用的新 ID，让旧引用失效。
+        var id = rows.checkedLastId(expected.size)
+        val claimed = JsonArray(raw.mapIndexed { index, row ->
+            if (rows[index].accountId.isNotEmpty()) return@mapIndexed row
+            JsonObject(row.jsonObject + mapOf("accountId" to JsonPrimitive(accountId), "id" to JsonPrimitive(++id)))
+        }).toString()
+        currentCoroutineContext().ensureActive()
+        check(current()) { "当前账号已变化" }
+        try {
+            store.putStringDurably(KEY, claimed)
+        } catch (failure: Throwable) {
+            // Web 先写主表再写 #written_at。后者超配额时主表可能已落盘，必须按实际内容报告结果。
+            if (failure is CancellationException || failure is Error || store.getString(KEY) != claimed) throw failure
+        } finally {
+            version.value++
+        }
     }
 
     suspend fun appendIfUnchanged(
@@ -128,8 +164,7 @@ class KeyValueCustomCourseStore(private val store: KeyValueStore) : CustomCourse
         val targets = rows.filter { it.id in updates }
         check(targets.all { it.accountId == accountId } && targets.map { it.id }.toSet() == updates.keys &&
             targets.size == updates.size) { "自建日程归属冲突" }
-        var id = maxOf(0L, rows.maxOfOrNull { it.id } ?: 0L)
-        check(id <= Long.MAX_VALUE - additions.size)
+        var id = rows.checkedLastId(additions.size)
         val retained = raw.mapIndexed { i, row ->
             val update = updates[rows[i].id] ?: return@mapIndexed row
             JsonObject(row.jsonObject + AppJson.encodeToJsonElement(update).jsonObject + ("id" to row.jsonObject.getValue("id")))
@@ -149,24 +184,36 @@ class KeyValueCustomCourseStore(private val store: KeyValueStore) : CustomCourse
     ): List<CustomCourse>? = lock.withLock {
         val rows = all()
         val first = courses.first()
-        val termRows = rows.filter { it.accountId == first.accountId && it.termCode == first.termCode }
+        fun sameTerm(row: CustomCourse) = row.accountId == first.accountId && row.termCode == first.termCode
+        require(courses.all(::sameTerm) && replacing.all(::sameTerm))
+        val termRows = rows.filter(::sameTerm)
         conflictsToReview(termRows)?.let { return@withLock it }
-        var lastId = rows.maxOfOrNull { it.id } ?: 0L
+        val additions = courses.filter { it.id == 0L }
+        var lastId = rows.checkedLastId(additions.size)
         val replacedIds = replacing.map { it.id }.toSet()
         val updated = courses.filter { it.id != 0L }.associateBy { it.id }
-        val remaining = rows.filterNot { it.id in replacedIds }.map { updated[it.id] ?: it }
-        val added = courses.filter { it.id == 0L }.map { it.copy(id = ++lastId) }
+        val targets = replacedIds + updated.keys
+        check(termRows.mapTo(mutableSetOf()) { it.id }.containsAll(targets)) { "日程已删除或归属已变化" }
+        val remaining = rows.filterNot { sameTerm(it) && it.id in replacedIds }
+            .map { if (sameTerm(it)) updated[it.id] ?: it else it }
+        val added = additions.map { it.copy(id = ++lastId) }
         store.putStringDurably(KEY, AppJson.encodeToString(remaining + added))
         version.value++
         null
     }
 
     override suspend fun update(course: CustomCourse) = lock.withLock {
-        write(all().map { if (it.id == course.id) course else it })
+        val rows = all().toMutableList()
+        val index = rows.indexOfFirst { it.id == course.id && it.accountId == course.accountId }
+        if (index < 0) return@withLock
+        rows[index] = course
+        write(rows)
     }
 
     override suspend fun delete(course: CustomCourse) = lock.withLock {
-        write(all().filterNot { it.id == course.id })
+        val rows = all()
+        val remaining = rows.filterNot { it.id == course.id && it.accountId == course.accountId }
+        if (remaining.size != rows.size) write(remaining)
     }
 
     override suspend fun getAll(accountId: String): List<CustomCourse> =

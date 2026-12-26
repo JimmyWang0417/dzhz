@@ -125,6 +125,7 @@ class ArchiveCodecTest {
             StoreSnapshot("agent_config_secure${ArchiveFixture.SUFFIX}", mapOf("api_key" to StoreValue.S("k"))),
             StoreSnapshot("github_community", mapOf("token" to StoreValue.S("t"))),
             StoreSnapshot("serve", mapOf("access_token" to StoreValue.S("s"))),
+            StoreSnapshot("serve_schedule", mapOf("web_schedule_secret" to StoreValue.S("private"))),
             ArchiveFixture.appSettings, // 对照：非凭据
         )
         val out = StoreArchive.export(
@@ -152,6 +153,7 @@ class ArchiveCodecTest {
             ExportOptions(includeCredentials = true, now = { ArchiveFixture.FIXED_NOW }),
         )
         assertTrue(withCred.containsKey("global/stores/xjtu_credentials.json"))
+        assertFalse(withCred.keys.any { it.contains("serve_schedule") })
         assertTrue(withCred.containsKey("accounts/_2253415556/stores/agent_config_secure.json"))
         assertTrue(ArchiveCodec.decodeManifest(withCred.getValue("manifest.json")).redacted.isEmpty())
     }
