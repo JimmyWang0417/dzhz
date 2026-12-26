@@ -23,28 +23,31 @@ fun List<PluginRecord>.withPluginEnabled(id: String, enabled: Boolean): List<Plu
 
 /** Pure-KMP URL validation for supported web-ui targets. */
 fun isWebUiTargetUrl(target: String, url: String): Boolean {
-    if (target != WEB_UI_SPORTS_RUN) return false
-    if (!url.startsWith("https://")) return false
+    if (target != WEB_UI_SPORTS_RUN || !url.startsWith("https://")) return false
     if (url.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) return false
 
     val afterScheme = url.substring("https://".length)
-    val authorityEnd = afterScheme.indexOfFirst { it == '/' || it == '?' || it == '#' }
-        .let { if (it < 0) afterScheme.length else it }
-    val authority = afterScheme.substring(0, authorityEnd)
-    if ('@' in authority) return false
-    if (authority != SPORTS_RUN_HOST && authority != SPORTS_RUN_HOST_WITH_PORT) return false
-
+    val authorityEnd = afterScheme.indexOrLength(0, '/', '?', '#')
+    if (!hasValidSportsRunAuthority(afterScheme, authorityEnd)) return false
     if (authorityEnd >= afterScheme.length || afterScheme[authorityEnd] != '/') return false
-    val pathStart = authorityEnd
-    val pathEnd = afterScheme.indexOfAny(charArrayOf('?', '#'), startIndex = pathStart)
-        .let { if (it < 0) afterScheme.length else it }
-    val rawPath = afterScheme.substring(pathStart, pathEnd)
-    if (!rawPath.startsWith(SPORTS_RUN_PATH_PREFIX)) return false
 
+    val pathEnd = afterScheme.indexOrLength(authorityEnd, '?', '#')
+    return hasValidSportsRunPath(afterScheme.substring(authorityEnd, pathEnd))
+}
+
+private fun String.indexOrLength(startIndex: Int, vararg chars: Char): Int =
+    indexOfAny(chars, startIndex).let { if (it < 0) length else it }
+
+private fun hasValidSportsRunAuthority(afterScheme: String, authorityEnd: Int): Boolean {
+    val authority = afterScheme.substring(0, authorityEnd)
+    return '@' !in authority && (authority == SPORTS_RUN_HOST || authority == SPORTS_RUN_HOST_WITH_PORT)
+}
+
+private fun hasValidSportsRunPath(rawPath: String): Boolean {
+    if (!rawPath.startsWith(SPORTS_RUN_PATH_PREFIX)) return false
     val lowerPath = rawPath.lowercase()
     if (FORBIDDEN_ENCODED_SEQUENCES.any { it in lowerPath }) return false
-    if (rawPath.split('/').any { it == "." || it == ".." }) return false
-    return true
+    return rawPath.split('/').none { it == "." || it == ".." }
 }
 
 /** Verified web-ui script snapshot captured before injection into the target page. */
@@ -72,7 +75,8 @@ data class VerifiedWebUiScript(
             (function(){
               if(location.protocol!=='https:'||location.hostname!=='tyxylp.xjtu.edu.cn'||
                 (location.port&&location.port!=='443')||
-                !location.pathname.startsWith('/bdlp_h5_fitness_test/view/h5xajt/'))return false;
+                !location.pathname.startsWith('/bdlp_h5_fitness_test/view/h5xajt/')||
+                /%(?:2e|2f|5c|00|25)/i.test(location.pathname))return false;
               try{return (($source)($theme))===true;}catch(e){return false;}
             })();
         """.trimIndent()

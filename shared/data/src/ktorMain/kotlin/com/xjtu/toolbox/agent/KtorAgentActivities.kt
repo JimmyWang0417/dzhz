@@ -43,39 +43,71 @@ internal suspend fun writeAgentActivity(
     isCurrent: () -> Boolean = { true },
     now: () -> LocalDateTime = ::nowOnCampus,
 ): String = withContext(Dispatchers.IO) {
-    fun ensureOwner() {
+    val ensureOwner = {
         if (!isCurrent() || !accounts.ownsSession(epoch, accountId)) throw StaleSessionOperation()
     }
     ensureOwner()
     val hd = id.trim().takeIf { it.isNotEmpty() } ?: return@withContext ToolReply.missing("id")
-    if (action !in setOf("apply", "cancel")) return@withContext ToolReply.badValue("action", "apply, cancel")
+    if (action != "apply" && action != "cancel") return@withContext ToolReply.badValue("action", "apply, cancel")
     val api = SsActivityApi(KtorSsActivitySite(accounts, epoch, interactive = true))
-    val text = try {
+    val text = executeActivityWrite(api, action, hd, ensureOwner, now)
+    ensureOwner()
+    text
+}
+
+private suspend fun executeActivityWrite(
+    api: SsActivityApi,
+    action: String,
+    hd: String,
+    ensureOwner: () -> Unit,
+    now: () -> LocalDateTime,
+): String {
+    var applyStarted = false
+    return try {
         val detail = api.detail(hd)
         currentCoroutineContext().ensureActive()
         ensureOwner()
-        when (action) {
-            "apply" -> {
-                detail.applyBlocker(now())?.let { return@withContext ToolReply.failed("apply", it) }
-                api.apply(hd) { ensureOwner() }
-                "ok: applied; ${detail.base.title}${if (detail.needReview) "; 需审核，结果看 mine" else ""}"
-            }
-            "cancel" -> {
-                if (!detail.applied) return@withContext ToolReply.failed("cancel", "还没报名")
-                if (!detail.canCancel) return@withContext ToolReply.failed("cancel", "这个活动不允许取消报名")
-                ensureOwner()
-                api.cancel(hd)
-                "ok: cancelled; ${detail.base.title}"
-            }
-            else -> ToolReply.badValue("action", "apply, cancel")
+        if (action == "apply") {
+            executeApply(api, detail, hd, now, ensureOwner) { applyStarted = true }
+        } else {
+            executeCancel(api, detail, hd, ensureOwner)
         }
     } catch (e: AuthExpiredException) {
         throw e
     } catch (e: Exception) {
         if (e is CancellationException || e is SessionExpiredFailure || e is AccountSwitchedFailure) throw e
         ensureOwner()
-        ToolReply.failed(action, e.message)
+        if (applyStarted) unknownApplyOutcome(e.message) else ToolReply.failed(action, e.message)
     }
-    ensureOwner()
-    text
 }
+
+private suspend fun executeApply(
+    api: SsActivityApi,
+    detail: com.xjtu.toolbox.ss.SsActivityDetail,
+    hd: String,
+    now: () -> LocalDateTime,
+    ensureOwner: () -> Unit,
+    onStarted: () -> Unit,
+): String {
+    detail.applyBlocker(now())?.let { return ToolReply.failed("apply", it) }
+    onStarted()
+    api.apply(hd) { ensureOwner() }
+    val suffix = if (detail.needReview) "; 需审核，结果看 mine" else ""
+    return "ok: applied; ${detail.base.title}$suffix"
+}
+
+private suspend fun executeCancel(
+    api: SsActivityApi,
+    detail: com.xjtu.toolbox.ss.SsActivityDetail,
+    hd: String,
+    ensureOwner: () -> Unit,
+): String {
+    if (!detail.applied) return ToolReply.failed("cancel", "还没报名")
+    if (!detail.canCancel) return ToolReply.failed("cancel", "这个活动不允许取消报名")
+    ensureOwner()
+    api.cancel(hd)
+    return "ok: cancelled; ${detail.base.title}"
+}
+
+private fun unknownApplyOutcome(detail: String?): String =
+    "error: outcome_unknown; action: apply; message: ${detail?.takeIf { it.isNotBlank() } ?: "提交结果未确认，请先用 mine 核对"}"

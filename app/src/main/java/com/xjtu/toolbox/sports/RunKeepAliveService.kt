@@ -11,15 +11,20 @@ import android.content.pm.ServiceInfo
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.ServiceCompat
 import com.xjtu.toolbox.R
+import com.xjtu.toolbox.platform.showBriefMessage
 
 /** The school WebView owns positioning. This service never requests, reads or stores fixes. */
 class RunKeepAliveService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var token: String? = null
     private var deadline = 0L
+
+    /** 锁屏后 CPU 一睡，学校跑步页就停记轨迹。跟着这次跑步拿、跟着放，另有 [LIMIT_MS] 兜底。 */
+    private var wakeLock: PowerManager.WakeLock? = null
     private val alarm = AlarmManager.OnAlarmListener { end() }
     private val checkLease = object : Runnable {
         override fun run() {
@@ -48,6 +53,13 @@ class RunKeepAliveService : Service() {
                     AlarmManager.ELAPSED_REALTIME_WAKEUP, deadline, CHANNEL, alarm, main,
                 )
                 token = action
+                wakeLock = getSystemService(PowerManager::class.java)
+                    ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:$CHANNEL")
+                    ?.also { lock ->
+                        lock.setReferenceCounted(false)
+                        // 拿不到也照样跑，只是锁屏后可能断，得说一声
+                        runCatching { lock.acquire(LIMIT_MS) }.onFailure { showBriefMessage("锁屏后可能停止记录，跑步时请保持亮屏") }
+                    }
                 main.post(checkLease)
                 true
             } catch (_: RuntimeException) {
@@ -90,6 +102,8 @@ class RunKeepAliveService : Service() {
 
     internal fun shutdown() {
         token = null
+        wakeLock?.let { runCatching { it.release() } }
+        wakeLock = null
         main.removeCallbacks(checkLease)
         runCatching { getSystemService(AlarmManager::class.java)?.cancel(alarm) }
         stopForeground(STOP_FOREGROUND_REMOVE)

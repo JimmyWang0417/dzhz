@@ -142,7 +142,7 @@ object MobileHomeSummaries {
         }
         if (snapshot != null) put(AppRoute.CampusCard.id, MobileHomeSummary.cardStat(snapshot))
         mergeScheduleStats(this, HomeScheduleStats.of(cache, termCode, now.date))
-        withDetailLines(cache, this, notices, shelf)
+        withDetailLines(cache, this, notices, shelf, now.date)
         if (games != null) put(AppRoute.Games.id, games)
         withScheduleLines(agenda, holidays, now, this)
     }
@@ -171,8 +171,9 @@ object MobileHomeSummaries {
         out: MutableMap<String, HomeStat>,
         notices: List<NoticeCard.Entry>,
         shelf: List<Jiaocai1ShelfRecord>,
+        today: LocalDate,
     ) {
-        withNoticeLines(out, notices)
+        withNoticeLines(out, notices, today)
         withShelfLines(out, shelf)
         runCatching {
             val data = cache.readStaleAs<com.xjtu.toolbox.yellowpage.YellowPageData>(com.xjtu.toolbox.yellowpage.YellowPageApi.CACHE_KEY)
@@ -181,9 +182,11 @@ object MobileHomeSummaries {
         }
     }
 
-    private fun withNoticeLines(out: MutableMap<String, HomeStat>, notices: List<NoticeCard.Entry>) {
-        out.lines(AppRoute.Notification.id, notices.firstOrNull()?.title.orEmpty(), null,
-            notices.take(4).map { HomeLine(it.title, it.link) })
+    private fun withNoticeLines(out: MutableMap<String, HomeStat>, notices: List<NoticeCard.Entry>, today: LocalDate) {
+        val lines = notices.take(4).map { HomeLine(it.shortLabel(today), it.link) }
+        val headline = lines.firstOrNull()?.text ?: return
+        val key = AppRoute.Notification.id
+        out[key] = (out[key] ?: HomeStat()).copy(value = headline, lines = lines)
     }
 
     /** 完整课表与订阅到齐之前，先用已到达的本地记录补上明细。 */
@@ -197,7 +200,7 @@ object MobileHomeSummaries {
     ): Map<String, HomeStat> = buildMap {
         putAll(initial)
         if (now != null) withScheduleLines(null, holidays, now, this)
-        if (notices != null) withNoticeLines(this, notices)
+        if (notices != null) withNoticeLines(this, notices, now?.date ?: com.xjtu.toolbox.util.todayOnCampus())
         if (games != null) put(AppRoute.Games.id, games) else remove(AppRoute.Games.id)
         if (shelf != null) withShelfLines(this, shelf)
     }
@@ -242,22 +245,8 @@ object MobileHomeSummaries {
         }
         runCatching {
             val agenda = agenda ?: return@runCatching
-            agenda.start ?: return@runCatching
-            val nowMin = now.hour * 60 + now.minute
-            val summer = com.xjtu.toolbox.schedule.XjtuTime.isSummerTime(today.monthNumber)
-            val left = agenda.coursesOn(today)
-                .mapNotNull { c ->
-                    val (start, end) = c.clockMinutes(summer)
-                    if (end <= nowMin) null
-                    else "${com.xjtu.toolbox.util.minuteOfDayText(start)}  ${c.courseName}"
-                }
-                .sorted()
-            // 只恢复了学期起点、还没有教务课表时，不能凭空断定今天已经没课。
-            if (left.isEmpty() && !agenda.synced) return@runCatching
             val key = AppRoute.Schedule.id
-            out[key] = (out[key] ?: HomeStat("今天", null)).copy(
-                lines = left.ifEmpty { listOf("今天的课都上完了") }.map { HomeLine(it) },
-            )
+            HomeScheduleStats.withToday(out[key], agenda, now)?.let { out[key] = it }
         }
     }
 }

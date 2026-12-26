@@ -17,16 +17,65 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>6.6.6</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.xjtu.toolbox</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>xjtu</string>
+			</array>
+		</dict>
+	</array>
+	<!-- 后台刷新：编号与 IosBackground.kt 里登记的一致，对不上时系统不接受登记，后台检查不会运行 -->
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.xjtu.toolbox.refresh</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
+	<!-- 权限弹窗里的用途说明 -->
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>用于在日程中显示系统日历，并将课表写入系统日历。</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>用于在日程中显示系统日历，并将课表写入系统日历。</string>
+	<key>NSCameraUsageDescription</key>
+	<string>用于扫描电脑登录码、图书馆座位码和联机对战二维码，以及在网页中拍照上传。</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>用于选择图片，以及识别图片中的二维码。</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>用于将图片保存到相册。</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>用于语音输入，以及在网页中录制视频。</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>用于将语音转换为文字。</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>用于与附近的手机联机下棋。</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>用于确认活动签到位置、查找附近教室，以及网页定位。</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UILaunchScreen</key>
 	<dict/>
+	<!-- 下载的课件、资料可以在「文件」App 里看到 -->
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+	<!-- 手机上平时只有竖屏，横屏只给视频全屏用，由 AppDelegate 控制 -->
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>
@@ -39,8 +88,36 @@
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<!--
-	  ATS 保持默认（只许 HTTPS）。直连学校时要按站点加例外：rg.lib、gste、jiaocai1.lib 等子域是明文 HTTP；
-	  裸 IP 202.117.17.144 也是明文，而 ATS 的域名例外不支持 IP，要另行处理。
+	  ATS 默认只许 HTTPS。仍是明文 HTTP 的站点按域名逐个放行：教材旧阅读器、图书馆座位、研究生系统、我去云打印；
+	  域名例外不支持 IP，裸 IP 的站点要另行处理。
 	-->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>jiaocai1.lib.xjtu.edu.cn</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+			<key>rg.lib.xjtu.edu.cn</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+			<key>gste.xjtu.edu.cn</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+			<key>woquyun.com</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+				<key>NSIncludesSubdomains</key>
+				<true/>
+			</dict>
+		</dict>
+	</dict>
 </dict>
 </plist>

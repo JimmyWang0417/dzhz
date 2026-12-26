@@ -2,6 +2,11 @@
 // 显示什么由 HomeHeadline.kt 的规则定，这里只管画。
 package com.xjtu.toolbox.home
 
+import androidx.compose.runtime.collectAsState
+import com.xjtu.toolbox.ui.rememberCampusNow
+import com.xjtu.toolbox.weather.CampusWeatherStore
+import kotlin.time.Clock
+
 import com.xjtu.toolbox.ui.effect.BlurRevealText
 import com.xjtu.toolbox.ui.skin.AppSkins
 import androidx.compose.ui.graphics.luminance
@@ -326,6 +331,13 @@ internal fun HomeGreeting(
     drawn: Boolean = true,
 ) {
     val name = host.greetingName
+    val weatherLabel = if (host.showsCampusWeather) {
+        val weather by CampusWeatherStore.snapshots.collectAsState()
+        val minute = rememberCampusNow()
+        remember(weather, minute) {
+            weather?.takeIf { it.isUsable(Clock.System.now()) }?.current?.label
+        }
+    } else null
     val greeting = AppSkins.greeting()
     val bright = look.lightInk || LocalIsDarkTheme.current
     Column(modifier.then(if (touchable) Modifier.tabTitleSwipe() else Modifier.clearAndSetSemantics {})) {
@@ -335,6 +347,7 @@ internal fun HomeGreeting(
             Text(
                 listOfNotNull(
                     if (week != null) "第 $week 周 · ${WEEKDAY_NAMES_ZH[today.dayOfWeek.ordinal]}" else host.dateLabel,
+                    weatherLabel,
                     SolarTerms.today(),
                 ).joinToString(" · "),
                 fontSize = 13.sp,

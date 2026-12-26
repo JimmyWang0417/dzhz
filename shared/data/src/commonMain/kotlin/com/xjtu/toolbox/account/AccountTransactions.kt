@@ -127,7 +127,9 @@ class AccountTransactions(
                 return@withLock Result.failure(IllegalArgumentException("该账号已存在"))
             }
             changingIdentity {
-                val result = withContext(io) { addLocked(Account(user, password, accountType, lastUsedAt = now())) }
+                val result = AccountContext.verifying(user) {
+                    withContext(io) { addLocked(Account(user, password, accountType, lastUsedAt = now())) }
+                }
                 result.exceptionOrNull()?.let(host::onAddFailure)
                 result
             }

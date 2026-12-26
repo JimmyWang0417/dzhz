@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.auth
 
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -20,6 +22,10 @@ class MfaRequest(
     override val siteName: String,
     val mfaContext: MFAContext,
 ) : MfaDialogRequest {
+    /** 这一次询问的编号：同一个站点前后两次询问，隔着网络也分得清。 */
+    @OptIn(ExperimentalUuidApi::class)
+    val id: String = Uuid.random().toString()
+
     override suspend fun getPhoneNumber(): String =
         withContext(Dispatchers.IO) { mfaContext.getPhoneNumber() }
 

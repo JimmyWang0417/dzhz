@@ -115,10 +115,10 @@ class SmartWidgetLayoutBudgetTest {
     fun `按宽度收字，够就不动、不够才截`() {
         assertEquals("高等数学(甲)", SmartLayout.clampWidth("高等数学(甲)", 144, SmartLayout.SIZE_TITLE))
         assertEquals("高等数…", SmartLayout.clampWidth("高等数学(甲)", 82, SmartLayout.SIZE_TITLE))
-        // 数字和冒号按窄字符算：「迟到 · 08:05 查过」里的时刻保得住
+        // 数字和冒号按窄字符算：「未查到刷卡 · 08:05」里的时刻保得住
         assertEquals(
-            "迟到 · 08:05 查过",
-            SmartLayout.clampWidth("迟到 · 08:05 查过", 144, SmartLayout.SIZE_STATUS),
+            "未查到刷卡 · 08:05",
+            SmartLayout.clampWidth("未查到刷卡 · 08:05", 144, SmartLayout.SIZE_STATUS),
         )
     }
 

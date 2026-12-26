@@ -42,8 +42,10 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +86,7 @@ import com.xjtu.toolbox.update.AppUpdateInfo
 import com.xjtu.toolbox.update.AppUpdater
 import com.xjtu.toolbox.update.AutoUpdateDialog
 import com.xjtu.toolbox.update.PrBuild
+import com.xjtu.toolbox.update.UpdateDownloads
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -93,6 +96,7 @@ import com.xjtu.toolbox.archive.ArchiveImportMode
 import com.xjtu.toolbox.archive.ArchiveImportOutcome
 import com.xjtu.toolbox.archive.ArchiveImportPrompt
 import com.xjtu.toolbox.archive.ArchiveImportDialog
+import com.xjtu.toolbox.archive.ArchiveIo
 import java.io.File
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -467,7 +471,8 @@ private fun DataPrivacySection(
                     val message = if (dir == null) {
                         "导出失败"
                     } else {
-                        "已导出 zip，同时落了一份目录副本（${dir.path}）"
+                        val tooBig = ArchiveIo.tooBigToImport(archive.size, archive.values.sumOf { it.size.toLong() })
+                        "已导出 zip，同时落了一份目录副本（${dir.path}）" + if (tooBig) ArchiveIo.TOO_BIG_NOTE else ""
                     }
                     com.xjtu.toolbox.platform.showBriefMessage(message)
                 }
@@ -603,7 +608,7 @@ private fun DataPrivacySection(
                 if (planned != null) {
                     importBusy = true
                     scope.launch {
-                        val outcome = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.finishImport(planned) }.getOrNull() }
+                        val outcome = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.finishImport(context, planned) }.getOrNull() }
                         importBusy = false
                         closeImport()
                         com.xjtu.toolbox.platform.showBriefMessage(
@@ -750,13 +755,39 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                 }
             )
         }
+        var prefetch by remember { mutableStateOf(credentialStore.prefetchUpdateOnWifi) }
+        SwitchPreference(
+            title = "Wi-Fi 下提前下载更新包",
+            summary = "发现新版本时先下载，安装前仍会询问",
+            checked = prefetch,
+            startAction = { SettingsIcon(Icons.Default.Wifi, SettingsColors.Green) },
+            onCheckedChange = {
+                prefetch = it
+                credentialStore.prefetchUpdateOnWifi = it
+            }
+        )
         var checkingUpdate by remember { mutableStateOf(false) }
+        // 提前下的不算：用户没点过下载，这里照常是「检查更新」
+        val download = UpdateDownloads.state.collectAsState().value
+            ?.takeUnless { it is UpdateDownloads.State.Running && it.quiet }
         ArrowPreference(
             title = "立即检查更新",
-            summary = if (checkingUpdate) "正在检查…" else null,
+            summary = when {
+                checkingUpdate -> "正在检查…"
+                download is UpdateDownloads.State.Running -> "正在下载 ${download.info.version} · ${download.percent}%"
+                download is UpdateDownloads.State.Ready -> "${download.info.version} 已下载，点按安装"
+                download is UpdateDownloads.State.Failed -> "${download.info.version} 下载中断，点按继续"
+                else -> null
+            },
             startAction = { SettingsIcon(Icons.Default.Refresh, SettingsColors.Teal) },
             onClick = {
                 if (checkingUpdate) return@ArrowPreference
+                when (download) {
+                    is UpdateDownloads.State.Running -> pendingUpdate = download.info
+                    is UpdateDownloads.State.Ready, is UpdateDownloads.State.Failed -> UpdateDownloads.start(context, download.info)
+                    null -> Unit
+                }
+                if (download != null) return@ArrowPreference
                 checkingUpdate = true
                 scope.launch {
                     val result = runCatching {

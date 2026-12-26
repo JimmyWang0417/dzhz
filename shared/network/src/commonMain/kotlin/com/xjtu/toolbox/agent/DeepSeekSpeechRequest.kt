@@ -31,7 +31,7 @@ suspend fun HttpClient.requestSpeechTranscript(apiKey: String, wav: ByteArray): 
             setBody(MultiPartFormDataContent(formData {
                 append(DeepSeekSpeech.FIELD, wav, Headers.build {
                     append(HttpHeaders.ContentType, DeepSeekSpeech.CONTENT_TYPE)
-                    append(HttpHeaders.ContentDisposition, "filename=" + DeepSeekSpeech.FILENAME)
+                    append(HttpHeaders.ContentDisposition, "filename=\"${DeepSeekSpeech.FILENAME}\"")
                 })
             }))
         }.execute { response ->

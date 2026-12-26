@@ -323,6 +323,7 @@ class AcademicQueries(
     internal val switchLibraryCampus: Boolean = false,
     readZyxfFile: (suspend (JsonObject) -> ScheduleAgentResult)? = null,
     internal val canReadFiles: Boolean = readZyxfFile != null,
+    internal val canReadLmsAttachments: Boolean = false,
 ) {
     private val validTodoAccount = todoAccount?.takeIf { it.isNotBlank() && it != DEMO_ACCOUNT_ID }
     internal val canWriteTodo = validTodoAccount != null && allowTodoWrite
@@ -569,6 +570,7 @@ private class AcademicToolSet(
             settingKeys = AgentAppSettings.keys, readFiles = queries.canReadFiles, systemCalendar = queries.calendarSharing, roomLocation = queries.hasRoomLocation,
             liveRoomStatus = queries.liveRoomStatus, switchLibraryCampus = queries.switchLibraryCampus,
             readOnlyActivities = "activity" in queries.available && !queries.canWriteActivity,
+            readLmsAttachments = queries.canReadLmsAttachments,
         )).jsonArray
         val definitions = all.filter {
             val name = AgentToolDeck.nameOf(it.jsonObject)

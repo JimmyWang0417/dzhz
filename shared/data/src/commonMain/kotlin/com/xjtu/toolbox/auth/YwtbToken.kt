@@ -24,7 +24,8 @@ object YwtbToken {
         val code = (root["code"] as? JsonPrimitive)?.intOrNull
         if (code == 0) return false
         if (code == -1001 || code == 401) return true
-        val message = (root["message"] as? JsonPrimitive)?.contentOrNull ?: return false
-        return message.contains("未登录") || message.contains("登录过期")
+        // 消息、事务、预约几家后端共用这个令牌，说明写在 message 还是 msg 里不一样
+        return listOf("message", "msg").mapNotNull { (root[it] as? JsonPrimitive)?.contentOrNull }
+            .any { "未登录" in it || "登录过期" in it }
     }
 }

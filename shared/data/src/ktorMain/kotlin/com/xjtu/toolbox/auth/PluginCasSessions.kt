@@ -143,65 +143,95 @@ internal suspend fun CampusSession.pluginWebBrowserCookies(
     throughVpn: Boolean,
     allowedHosts: Set<String>,
 ): List<BrowserCookieInstall> {
-    if (!destination.startsWith("https://")) return emptyList()
-    if (destination.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) return emptyList()
-    val target = casUrlOrNull(destination)?.takeIf { it.isCasOrigin() } ?: return emptyList()
-    val host = target.host.lowercase()
-    val authority = destination.drop(8).takeWhile { it !in "/?#" }.lowercase()
-    if (authority != host && authority != "$host:443") return emptyList()
-
+    val host = validatedPluginBrowserHost(destination) ?: return emptyList()
     return inSession {
         val result = linkedMapOf<Pair<String, String>, BrowserCookieInstall>()
-        fun record(install: BrowserCookieInstall) {
-            val name = install.line.substringBefore('=')
-            val attrs = install.line.substringAfter(';', "").split(';')
-            val domain = attrs.firstOrNull { it.trim().startsWith("Domain=", true) }
-                ?.substringAfter('=')?.trim()?.lowercase().orEmpty()
-            val path = attrs.firstOrNull { it.trim().startsWith("Path=", true) }
-                ?.substringAfter('=')?.trim() ?: "/"
-            val key = install.url to "$name|$domain|$path"
-            if (key !in result) result[key] = install
-        }
-
-        if (throughVpn) {
-            if (!host.equals(CampusSession.WEBVPN_HOST, ignoreCase = true)) return@inSession emptyList()
-            val issuer = destination.substringBefore('#')
-            val clients = pluginCasLock.withLock {
-                buildList {
-                    pluginWebVpnClient?.let(::add)
-                    pluginCasSessions.values
-                        .filter { it.pluginId == pluginId && it.versionCode == versionCode && it.throughVpn }
-                        .forEach { add(it.client) }
-                }.distinct()
-            }
-            for (c in clients) {
-                for (line in c.officialBrowserCookies(issuer)) {
-                    BrowserCookieInstall.forIssuer(issuer, line)?.let(::record)
-                }
-            }
+        val record: (BrowserCookieInstall) -> Unit = { recordBrowserCookieInstall(result, it) }
+        val ok = if (throughVpn) {
+            collectPluginVpnCookies(pluginId, versionCode, destination, host, record)
         } else {
-            if (allowedHosts.isEmpty() || sites.isEmpty()) return@inSession emptyList()
-            val clients = pluginCasLock.withLock {
-                pluginCasSessions.values
-                    .filter {
-                        it.pluginId == pluginId &&
-                            it.versionCode == versionCode &&
-                            !it.throughVpn &&
-                            it.site in sites
-                    }
-                    .map { it.client }
-                    .distinct()
-            }
-            for (c in clients) {
-                for ((url, line) in c.pluginSiteCookies(allowedHosts)) {
-                    BrowserCookieInstall.forPluginSite(url, line, allowedHosts)?.let(::record)
-                }
-            }
+            collectPluginDirectCookies(pluginId, versionCode, sites, allowedHosts, record)
         }
+        if (!ok) return@inSession emptyList()
         currentCoroutineContext().ensureActive()
         lifetime.ensureActive()
         result.values.toList()
     }
+}
+
+private fun validatedPluginBrowserHost(destination: String): String? {
+    if (!destination.startsWith("https://")) return null
+    if (destination.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) return null
+    val target = casUrlOrNull(destination)?.takeIf { it.isCasOrigin() } ?: return null
+    val host = target.host.lowercase()
+    val authority = destination.drop(8).takeWhile { it !in "/?#" }.lowercase()
+    return host.takeIf { authority == host || authority == "$host:443" }
+}
+
+private fun recordBrowserCookieInstall(
+    result: MutableMap<Pair<String, String>, BrowserCookieInstall>,
+    install: BrowserCookieInstall,
+) {
+    val name = install.line.substringBefore('=')
+    val attrs = install.line.substringAfter(';', "").split(';')
+    val domain = attrs.firstOrNull { it.trim().startsWith("Domain=", true) }
+        ?.substringAfter('=')?.trim()?.lowercase().orEmpty()
+    val path = attrs.firstOrNull { it.trim().startsWith("Path=", true) }
+        ?.substringAfter('=')?.trim() ?: "/"
+    val key = install.url to "$name|$domain|$path"
+    if (key !in result) result[key] = install
+}
+
+private suspend fun CampusSession.collectPluginVpnCookies(
+    pluginId: String,
+    versionCode: Int,
+    destination: String,
+    host: String,
+    record: (BrowserCookieInstall) -> Unit,
+): Boolean {
+    if (!host.equals(CampusSession.WEBVPN_HOST, ignoreCase = true)) return false
+    val issuer = destination.substringBefore('#')
+    val clients = pluginCasLock.withLock {
+        buildList {
+            pluginWebVpnClient?.let(::add)
+            pluginCasSessions.values
+                .filter { it.pluginId == pluginId && it.versionCode == versionCode && it.throughVpn }
+                .forEach { add(it.client) }
+        }.distinct()
+    }
+    for (c in clients) {
+        for (line in c.officialBrowserCookies(issuer)) {
+            BrowserCookieInstall.forIssuer(issuer, line)?.let(record)
+        }
+    }
+    return true
+}
+
+private suspend fun CampusSession.collectPluginDirectCookies(
+    pluginId: String,
+    versionCode: Int,
+    sites: List<PluginCasSite>,
+    allowedHosts: Set<String>,
+    record: (BrowserCookieInstall) -> Unit,
+): Boolean {
+    if (allowedHosts.isEmpty() || sites.isEmpty()) return false
+    val clients = pluginCasLock.withLock {
+        pluginCasSessions.values
+            .filter {
+                it.pluginId == pluginId &&
+                    it.versionCode == versionCode &&
+                    !it.throughVpn &&
+                    it.site in sites
+            }
+            .map { it.client }
+            .distinct()
+    }
+    for (c in clients) {
+        for ((url, line) in c.pluginSiteCookies(allowedHosts)) {
+            BrowserCookieInstall.forPluginSite(url, line, allowedHosts)?.let(record)
+        }
+    }
+    return true
 }
 
 /** 注销并关闭指定插件的全部隔离站点会话（在锁外关闭底层客户端）。 */

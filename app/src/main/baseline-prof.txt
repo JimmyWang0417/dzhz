@@ -7,16 +7,7 @@
 # 都能在安装时 AOT 编译，不必等 JIT 预热。
 HSPLcom/xjtu/toolbox/auth/AppLoginStateKt*;->**(**)**
 HSPLcom/xjtu/toolbox/auth/ComposableSingletons$AppLoginStateKt*;->**(**)**
-HSPLcom/xjtu/toolbox/main/AppRootKt*;->**(**)**
-HSPLcom/xjtu/toolbox/main/ComposableSingletons$AppRootKt*;->**(**)**
-HSPLcom/xjtu/toolbox/main/AppRouterKt*;->**(**)**
-HSPLcom/xjtu/toolbox/main/ComposableSingletons$AppRouterKt*;->**(**)**
-HSPLcom/xjtu/toolbox/main/LaunchNoticesKt*;->**(**)**
-HSPLcom/xjtu/toolbox/main/ComposableSingletons$LaunchNoticesKt*;->**(**)**
-HSPLcom/xjtu/toolbox/main/MainScreenKt*;->**(**)**
-HSPLcom/xjtu/toolbox/main/ComposableSingletons$MainScreenKt*;->**(**)**
-HSPLcom/xjtu/toolbox/main/MainNavigationBarsKt*;->**(**)**
-HSPLcom/xjtu/toolbox/main/ComposableSingletons$MainNavigationBarsKt*;->**(**)**
+HSPLcom/xjtu/toolbox/main/**;->**(**)**
 HSPLcom/xjtu/toolbox/nav/AppNavHostKt*;->**(**)**
 HSPLcom/xjtu/toolbox/nav/ComposableSingletons$AppNavHostKt*;->**(**)**
 HSPLcom/xjtu/toolbox/nav/AppRouteKt*;->**(**)**

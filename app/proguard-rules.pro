@@ -1,35 +1,10 @@
+# Android (:app R8) 专有规则；与桌面端共用的规则在 gradle/proguard-common.pro。
+
 # ── 调试信息 ──────────────────────────
--keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
-# ── OkHttp ────────────────────────────
-# OkHttp 自带 consumer 规则；-dontwarn 防止缺失的可选依赖让 R8 失败
--dontwarn okhttp3.**
--dontwarn okio.**
-
-# ── OkHttp Brotli ─────────────────────
--keep class okhttp3.brotli.** { *; }
--keep class org.brotli.** { *; }
--dontwarn org.brotli.**
-
-# ── Jsoup ─────────────────────────────
-# 不按名反射，无需 keep
--dontwarn org.jsoup.**
-
-# ── flexmark HTML→Markdown（web_fetch，对应 smolagents markdownify）──
--dontwarn com.vladsch.flexmark.**
-
-# ── Kotlin ────────────────────────────
+# ── Kotlin 元数据 ─────────────────────
 -keep class kotlin.Metadata { *; }
--dontwarn kotlin.**
--keepclassmembers class **$WhenMappings { <fields>; }
-
-# ── Compose ───────────────────────────
--dontwarn androidx.compose.**
-
-# ── Miuix UI Library ──────────────────
-# 不按名反射，无需 keep
--dontwarn top.yukonga.miuix.**
 
 # ── AndroidX Security (EncryptedSharedPreferences) ──
 # 保留整包 keep，不要动：AccountStore 在 Tink/security-crypto 初始化失败时会清掉
@@ -43,13 +18,6 @@
     public static int d(...);
     public static int v(...);
 }
-
-# ── miuix-nav 返回栈（nav/AppRoute.kt）──
-# 返回栈用 kotlinx.serialization 存进 rememberSaveable，切后台时序列化、进程被杀后读回来。
-# 库自带的规则覆盖了常规写法，这里再显式留住整个路由层级和生成的序列化器当保险：
-# 预览版与正式版现在用同一套 R8 规则，这类问题能在预览阶段就提前暴露。
--keep class com.xjtu.toolbox.nav.AppRoute { *; }
--keep class com.xjtu.toolbox.nav.AppRoute$* { *; }
 
 # ── 插件 API（plugin/api）──
 # 插件 APK 单独编译，按原类名引用这些接口；宿主 R8 改了名，插件就找不到宿主。

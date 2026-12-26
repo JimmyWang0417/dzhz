@@ -119,7 +119,7 @@ private fun NoticeWidgetView(w: NoticeWidget, modifier: Modifier, onNavigate: (A
             w.items.take(w.display.limit).forEach { n ->
                 com.xjtu.toolbox.ui.components.NoticePickItem(
                     title = n.title,
-                    metadata = listOf(n.source.takeIf { w.display.shows("source") }, n.date.takeIf { w.display.shows("date") })
+                    metadata = listOf(n.source.takeIf { w.display.shows("source") }, n.dateText.takeIf { w.display.shows("date") })
                         .filterNotNull().filter { it.isNotBlank() }.joinToString(" · "),
                     why = n.why.ifBlank { n.excerpt }.takeIf { w.display.shows("why") }.orEmpty(), level = n.level,
                     enabled = n.link.startsWith("https://") || n.link.startsWith("http://"),

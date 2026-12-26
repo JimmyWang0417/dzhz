@@ -20,6 +20,7 @@ class FacultyKtorTest {
                     assertEquals(FacultyUrls.FACULTY_HOST, req.headers["Referer"])
                     respond(byteArrayOf(0, 1, 2))
                 }
+                "/missing" -> respond("", HttpStatusCode.NotFound)
                 "/large" -> respond(ByteArray(8 * 1024 * 1024 + 1))
                 else -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "https://example.invalid/"))
             }
@@ -30,7 +31,8 @@ class FacultyKtorTest {
             val homepage = FacultyUrls.HOMEPAGE_HOST
             assertEquals("检索", transport.get(FacultyDirectRequest("$site/test", emptyMap())).body)
             assertContentEquals(byteArrayOf(0, 1, 2), transport.photo("$homepage/photo"))
-            assertNull(transport.photo("$site/redirect"))
+            assertFailsWith<IOException> { transport.photo("$site/redirect") }
+            assertNull(transport.photo("$site/missing"))
             assertFailsWith<IOException> { transport.photo("$site/large") }
             for (url in listOf(
                 "http://gr.xjtu.edu.cn/photo", "$site.example.invalid/photo", "$site:8443/photo",
@@ -43,7 +45,7 @@ class FacultyKtorTest {
                     transport.get(FacultyDirectRequest("$site/test", mapOf(key to "fixture")))
                 }
             }
-            assertEquals(4, sent)
+            assertEquals(5, sent)
         } finally { transport.close(); engine.close() }
     }
 }

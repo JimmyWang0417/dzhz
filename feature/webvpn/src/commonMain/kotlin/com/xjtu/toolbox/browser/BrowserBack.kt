@@ -10,7 +10,8 @@ fun isBrowserAuthHop(url: String): Boolean {
     val uri = runCatching { Url(url) }.getOrNull() ?: return false
     if (uri.protocol != URLProtocol.HTTP && uri.protocol != URLProtocol.HTTPS) return false
     val host = uri.host.lowercase()
-    val params = uri.encodedQuery.split('&').map { it.substringBefore('=') }
+    // 解码参数名，避免把 %74icket 这样的回调当成可重载的普通页面。
+    val params = uri.parameters.names().map { it.lowercase() }
     return host == "login.xjtu.edu.cn" || host == "cas.xjtu.edu.cn" ||
         "ticket" in params || ("code" in params && "state" in params) ||
         authPath.containsMatchIn(uri.encodedPath.lowercase())

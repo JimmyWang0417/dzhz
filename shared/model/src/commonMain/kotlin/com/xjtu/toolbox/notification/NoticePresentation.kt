@@ -16,10 +16,12 @@ class NoticePresentation private constructor(
     tags: Map<String, String>,
 ) {
     private fun label(item: Notification, tags: Map<String, String>) =
-        NoticeAiTags.decorate(item.title, tags[item.link])
+        NoticeAiTags.decorate(noticeShortTitle(item.title, source = item.source), tags[item.link])
 
     val title = if (count == 1) shown.first().source.displayName else "教务通知"
     val text = if (count == 1) label(shown.first(), tags) else "$count 条新通知"
+    /** 只有一条时展开看的完整标题；多条为 null，展开看 [lines]。 */
+    val fullText = if (count == 1) NoticeAiTags.decorate(shown.first().title, tags[shown.first().link]) else null
     val lines = shown.map { "${it.source.displayName}  ${label(it, tags)}" }
     val singleLink = shown.singleOrNull()?.link?.takeIf { it.startsWith("http") }
     val inboxIds = shown.map { "notice:${it.link}" }

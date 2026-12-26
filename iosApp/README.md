@@ -1,20 +1,24 @@
 # iosApp
 
-岱宗盒子的 iOS 壳（骨架阶段）。界面是 Compose Multiplatform，与安卓、桌面、网页共用同一套屏；本目录只有一层很薄的 SwiftUI 外壳。
+岱宗盒子的 iOS 端。界面是 Compose Multiplatform，与安卓、桌面、网页共用同一套屏；本目录是一层很薄的 SwiftUI 外壳，加上主屏小组件。
 
 ## 现状
 
-- **还不能登录学校账号**，只有演示账号：打开后点「进入演示账号」，不联网也能看。
-- **已接入**：首页、课表（含考试）、成绩、考勤、全校课程、学业进度、校历、教材、思源学堂、校园卡、图书馆、校车、空闲教室、小贴士、账号管理、设置、我的。其余功能显示「iOS 暂不支持」。
-- **没接**：通知、数据存档、更新、小岱、深链；二维码与条码生成、图片裁剪返回空；版本号是占位。
+**功能代码已写，没有在 iPhone、模拟器或 iDroid 上运行过。** 先按下面「首次试用」走一遍再说能不能用。
 
-## 接真实数据
+- **已写**：手机直连学校登录（短信验证、多账号、重开保持登录、校外走 WebVPN）；课表、成绩、学业进度、全校课程、考勤、评教、成绩单、体测、校历；校园卡、付款码、加餐券、图书馆、场馆、空闲教室、校车、黄页、教师主页、通知、收纳、活动报名；思源学堂、教材、学辅、下载、视频；内置浏览器、官方服务、WebVPN 转换；社区、反馈、匹配、小游戏、蓝牙联机、扫一扫；小岱；学期手账与年度手账；提醒、后台检查、系统日历、小组件；存档、WebDAV 同步。
+- **没有**：插件（iOS 不允许加载安卓代码）、应用内更新、上课自动勿扰、研究生评教、校园体育的课程与阳光跑、学籍信息、校园链接；「我的」只有基本的几行，等公共版。
+- 主界面用公共手机外壳，见 [`docs/mobile-shell.md`](../docs/mobile-shell.md)。
+- 演示账号不联网，用来看界面。
 
-在手机上直连学校，不经过 `:server`。登录与取数用鸿蒙端抽出来的那套公共代码（Ktor），等它合进 `dev` 后，iOS 这边补三样：
+## 首次试用
 
-- 网络引擎：Ktor 的 Darwin 引擎，`:shared:network` 里已经接好；
-- 加密和安全存储：对应的 `actual`，密码存钥匙串；
-- 登录页：放在 `IosGuest.kt`，各页在 `IosPages.kt` 里把数据源换成 `demo?.xxx ?: 真实数据源`，页面本身不用动。
+1. 登录学校账号。失败时停在原处，不会自动再试；点几次就发几次，别连着点。
+2. 看课表，再彻底退出重开，确认还在登录状态。
+3. 依次打开成绩、校园卡、图书馆、思源学堂、官方服务。
+4. 退出登录、切换账号，确认看不到上一个账号的内容。
+
+装不上带小组件的安装包时，用同一次构建里的 `dzhz-ios-no-widget.ipa`。
 
 ## 跑起来
 
@@ -25,12 +29,17 @@
 
 | 位置 | 内容 |
 |---|---|
-| `ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/` | iOS 壳：入口 `MainViewController`、外壳 `ToolboxIosApp`、路由表 `IosPages`、演示账号入口 `IosGuest` |
+| `ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/` | iOS 壳：入口 `MainViewController`、最外层 `IosRoot`、接公共外壳的 `IosMainShell` 与 `IosShell`、路由表 `IosPages`、登录页 `IosGuest` |
+| `shared/data/src/iosMain/…/campus/` | 学校数据源的公开入口。取数本身在 `ktorMain`，是内部实现，`:ios` 从这里拿 |
 | `shared/*/src/iosMain`、`feature/*/src/iosMain` | 共享层里平台相关的 iOS 实现（`expect` 的 `actual`），以 `.ios.kt` 结尾 |
 | `iosApp/` | XcodeGen 配置 `project.yml`、SwiftUI 入口 `iOSApp.swift`、`Info.plist` |
+| `iosApp/Widget/` | 主屏与锁屏小组件（SwiftUI）。数据由 `IosWidgets.kt` 写进 App Group，字段名两边要一起改 |
 
 ## 开发提示
 
+- 密码和令牌只进钥匙串（`secureKeyValueStore`）。当前环境没有钥匙串时只在内存里存，退出应用要重新登录。
+- 明文 HTTP 的站点在 `Info.plist` 里逐个放行，不要全局关掉。
+- `:data` 没有 iOS 目标，用得上又不碰 Java 的文件由 `ios/build.gradle.kts` 的 `portableData` 直接编进来；改这些文件时别引入 Java 接口。
 - Kotlin 代码用 Android Studio 或 IntelliJ IDEA 写；Xcode 只负责运行和调试 Swift 外壳。
 - 在 Xcode 里给 Kotlin 代码下断点，需要装 Touchlab 的 [xcode-kotlin](https://github.com/touchlab/xcode-kotlin) 插件。
 - iOS 代码在 Windows、Linux 上也能编到 klib（`./gradlew :ios:compileKotlinIosArm64`），能查出缺 `actual`、签名不对、iOS API 调错这类问题；链接、打包、运行必须在 Mac 上。

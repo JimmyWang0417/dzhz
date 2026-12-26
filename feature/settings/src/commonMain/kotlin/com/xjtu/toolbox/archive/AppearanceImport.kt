@@ -3,6 +3,7 @@ package com.xjtu.toolbox.archive
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.home.BottomBarRules
 import com.xjtu.toolbox.home.HomeLayoutStore
+import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.platform.ProcessSnapshotStore
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.components.HeroAppearance
@@ -41,6 +42,9 @@ class AppearanceImport private constructor(
                     else -> error("不支持的设置")
                 }
             }
+            if (SettingsStore.KEY_APP_LANGUAGE in changes) {
+                AppLocale.reloadFromStore()
+            }
             check(current()) { "导入已取消，请重新预览" }
         }
     }
@@ -61,6 +65,11 @@ class AppearanceImport private constructor(
             "nav_bar_style" to mapOf(
                 SettingsStore.NAV_STYLE_CLASSIC to "底栏 · 经典",
                 SettingsStore.NAV_STYLE_FLOATING to "底栏 · 玻璃",
+            ),
+            SettingsStore.KEY_APP_LANGUAGE to mapOf(
+                SettingsStore.APP_LANGUAGE_SYSTEM to "语言 · 跟随系统",
+                SettingsStore.APP_LANGUAGE_ZH_CN to "语言 · 简体中文",
+                SettingsStore.APP_LANGUAGE_EN to "语言 · English",
             ),
         )
         private val flags = mapOf(

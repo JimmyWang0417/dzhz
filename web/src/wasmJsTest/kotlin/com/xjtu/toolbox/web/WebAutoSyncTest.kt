@@ -191,6 +191,8 @@ class WebAutoSyncTest {
                     failNext -> """{"code":1,"message":"boom"}"""
                     req.method == HttpMethod.Get && path == "/api/sync/config" -> configuredJson
                     req.method == HttpMethod.Post && path == "/api/sync/config" -> configuredJson
+                    req.method == HttpMethod.Post && path == "/api/sync/test" ->
+                        """{"code":0,"data":{"exists":true,"fileName":"state.json","sizeBytes":2048,"dirExists":true}}"""
                     req.method == HttpMethod.Delete && path == "/api/sync/config" -> clearedJson
                     req.method == HttpMethod.Post && path == "/api/sync/run" ->
                         """{"code":0,"data":{"status":"SYNCED","rev":6,"uploaded":true,"appliedKeys":1,"deletedKeys":0,"appliedFiles":0,"message":"ok"}}"""
@@ -230,6 +232,16 @@ class WebAutoSyncTest {
             options = SyncOptions(enabled = true, intervalMinutes = 15),
         ).getOrThrow()
         assertEquals(2, proxy.configRevision)
+
+        val saveRequestsBeforeTest = requests.count { it.first == HttpMethod.Post && it.second == "/api/sync/config" }
+        val meta = host.channel.testConnection().getOrThrow()
+        assertTrue(meta.exists)
+        assertEquals("state.json", meta.fileName)
+        assertEquals(
+            saveRequestsBeforeTest,
+            requests.count { it.first == HttpMethod.Post && it.second == "/api/sync/config" },
+            "testConnection 不应再次发送 POST /api/sync/config",
+        )
 
         val synced = assertIs<SyncOutcome.Synced>(proxy.runSync(SyncTrigger.MANUAL_SYNC, force = true).getOrThrow())
         assertEquals(6L, synced.rev)

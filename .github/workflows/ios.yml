@@ -4,7 +4,8 @@ name: iOS Build
 # 产物两份：
 #   dzhz-ios-simulator —— 模拟器包（Debug，arm64），有 Mac 的人解压后拖进 Simulator 就能跑；
 #   dzhz-ios-ipa       —— 真机 ipa（Debug，arm64，临时签名 ad-hoc，不需要 Apple Developer 账号），
-#                         装不进真 iPhone，但能装进 iDroid 这类不验签的环境试用。
+#                         装不进真 iPhone，但能装进 iDroid 这类不验签的环境试用。里面有两个：
+#                         dzhz-ios.ipa 带主屏小组件；dzhz-ios-no-widget.ipa 去掉了扩展，给装不了扩展的环境。
 # PR 上只在 iOS 自己的文件变动时跑，其余靠手动触发：一次约半小时，macOS runner 又常要排队，
 # 共享层的 PR 都跑会和桌面打包抢机器。代价是共享层改坏 iOS 时，要等下一次运行才会发现。
 
@@ -62,14 +63,25 @@ jobs:
 
       # 先单独编 klib：缺 actual、iOS API 调错这类错误在这里报，比从 Xcode 脚本里报好读
       - name: Kotlin 编译（iosArm64 / iosSimulatorArm64）
-        # :ios 还没依赖 :shared:data，要单独点名，否则它的 iOS 部分编不过也看不出来
-        run: ./gradlew :ios:compileKotlinIosArm64 :ios:compileKotlinIosSimulatorArm64 :shared:data:compileKotlinIosArm64 :shared:data:compileKotlinIosSimulatorArm64 --continue --stacktrace
+        run: ./gradlew :ios:compileKotlinIosArm64 :ios:compileKotlinIosSimulatorArm64 --continue --stacktrace
+
+      # 版本号只在安卓那边维护，这里读出来传给 xcodebuild，盖过 project.yml 里的默认值
+      - name: 读版本号
+        run: |
+          set -eu
+          name=$(sed -n 's/^ *versionName = "\([0-9][0-9.]*\)".*/\1/p' app/build.gradle.kts | head -n 1)
+          code=$(sed -n 's/^ *versionCode = \([0-9][0-9]*\).*/\1/p' app/build.gradle.kts | head -n 1)
+          [ -n "$name" ]
+          [ -n "$code" ]
+          echo "IOS_VERSION_NAME=$name" >> "$GITHUB_ENV"
+          echo "IOS_VERSION_CODE=$code" >> "$GITHUB_ENV"
 
       - name: 生成 Xcode 工程
         working-directory: iosApp
         run: xcodegen
 
       # Kotlin 只出 arm64 的模拟器 framework，所以 ARCHS 锁 arm64（generic 目标默认还会编 x86_64）
+      # 模拟器包也要临时签名：不签就没有 entitlements，钥匙串和 App Group 都用不了
       - name: 模拟器包（Debug）
         run: |
           set -o pipefail
@@ -77,7 +89,8 @@ jobs:
           xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp \
             -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/xcode ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build/xcode-simulator.log
+            MARKETING_VERSION="$IOS_VERSION_NAME" CURRENT_PROJECT_VERSION="$IOS_VERSION_CODE" \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES build 2>&1 | tee build/xcode-simulator.log
 
       # 先用 Debug：Release 链接（整程序优化）在 7 GB 的 runner 上 Java heap space（`linkReleaseFrameworkIosArm64`），
       # 而 Debug 链接模拟器包已经跑通。Debug 包运行慢一些，装进 iDroid 试用够了；Release 等精简依赖或换大 runner 再开。
@@ -90,6 +103,7 @@ jobs:
           xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp \
             -configuration Debug -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath build/xcode ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            MARKETING_VERSION="$IOS_VERSION_NAME" CURRENT_PROJECT_VERSION="$IOS_VERSION_CODE" \
             CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build/xcode-device.log
 
       # 不用证书的临时签名（ad-hoc），再按 ipa 的结构（Payload/<名字>.app）打包
@@ -102,6 +116,7 @@ jobs:
           # Compose 资源由 embedAndSign 同步进 .app，漏了不会报错、只会运行时缺图，所以在这里核对
           test -d "$sim/compose-resources"
           test -s "$sim/content/campus-guide.md"
+          test -d "$sim/PlugIns/DaizongBoxWidgets.appex"
           ditto -c -k --keepParent "$sim" build/out/dzhz-ios-simulator.zip
 
           app=$(ls -d build/xcode/Build/Products/Debug-iphoneos/*.app)
@@ -110,18 +125,55 @@ jobs:
           # Info.plist 里手写的键要原样进包（Compose 要求的高刷新率开关、显示名）
           plutil -extract CADisableMinimumFrameDurationOnPhone raw "$app/Info.plist"
           [ "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = "岱宗盒子" ]
-          codesign --force --sign - --timestamp=none "$app"
+          [ "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "$IOS_VERSION_NAME" ]
+
+          # 小组件扩展要在包里，版本和主 App 一致，否则系统不收
+          widget="$app/PlugIns/DaizongBoxWidgets.appex"
+          test -d "$widget"
+          [ "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$widget/Info.plist")" = "com.apple.widgetkit-extension" ]
+          [ "$(plutil -extract CFBundleIdentifier raw "$widget/Info.plist")" = "com.xjtu.toolbox.widget" ]
+          [ "$(plutil -extract CFBundleShortVersionString raw "$widget/Info.plist")" = "$IOS_VERSION_NAME" ]
+          [ "$(plutil -extract CFBundleVersion raw "$widget/Info.plist")" = "$IOS_VERSION_CODE" ]
+
+          # 没有开发者账号，$(AppIdentifierPrefix) 没人替换，填一个固定的占位前缀
+          mkdir -p build/sign
+          sed 's/\$(AppIdentifierPrefix)/DZHZLOCAL0./' iosApp/iosApp/iosApp.entitlements > build/sign/app.entitlements
+          cp iosApp/Widget/Widget.entitlements build/sign/widget.entitlements
+          plutil -lint build/sign/app.entitlements build/sign/widget.entitlements
+          if grep -q 'AppIdentifierPrefix' build/sign/app.entitlements; then exit 1; fi
+
+          # 由里到外签：先动态库（Debug 包可能带），再扩展，最后主 App；外层签名会把里层的一起封进去
+          sign() { codesign --force --sign - --timestamp=none "$@"; }
+          find "$app" -name '*.dylib' -type f -print0 | while IFS= read -r -d '' lib; do sign "$lib"; done
+          sign --entitlements build/sign/widget.entitlements "$widget"
+          sign --entitlements build/sign/app.entitlements "$app"
+          codesign --verify --deep --strict "$app"
+          codesign -d --entitlements - "$app"
+          codesign -d --entitlements - "$widget"
           lipo -archs "$app/$(plutil -extract CFBundleExecutable raw "$app/Info.plist")"
+          lipo -archs "$widget/$(plutil -extract CFBundleExecutable raw "$widget/Info.plist")"
           plutil -p "$app/Info.plist"
+
           mkdir -p build/ipa/Payload
-          cp -R "$app" build/ipa/Payload/
+          ditto "$app" "build/ipa/Payload/$(basename "$app")"
           (cd build/ipa && zip -qry ../out/dzhz-ios.ipa Payload)
+
+          # 去掉扩展的一份：包的内容变了，主 App 要重签
+          mkdir -p build/ipa-no-widget/Payload
+          plain="build/ipa-no-widget/Payload/$(basename "$app")"
+          ditto "$app" "$plain"
+          rm -rf "$plain/PlugIns"
+          sign --entitlements build/sign/app.entitlements "$plain"
+          codesign --verify --deep --strict "$plain"
+          (cd build/ipa-no-widget && zip -qry ../out/dzhz-ios-no-widget.ipa Payload)
           ls -lh build/out
 
       - uses: actions/upload-artifact@v4
         with:
           name: dzhz-ios-ipa
-          path: build/out/dzhz-ios.ipa
+          path: |
+            build/out/dzhz-ios.ipa
+            build/out/dzhz-ios-no-widget.ipa
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4

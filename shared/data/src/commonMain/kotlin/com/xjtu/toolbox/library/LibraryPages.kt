@@ -66,6 +66,8 @@ object LibraryPages {
         it.tag == "div" && (it.hasClass("well") || it.hasClass("notwell"))
     }
 
+    private val LOAD_ERROR = Regex("无法|失败|错误|异常|出错|稍后")
+
     // ── 我的预约 ──
 
     /** 解析一次 `/my/` 响应的结论。 */
@@ -90,7 +92,12 @@ object LibraryPages {
         //    包括「没有预约」——不再往下猜文本。
         if (doc.cards().any()) {
             if (doc.cards().none { it.hasClass("well") }) return MyPage.NoBooking
-            return parseBookingCard(doc, html, finalUrl)?.let { MyPage.Booked(it) } ?: MyPage.Unrecognized
+            parseBookingCard(doc, html, finalUrl)?.let { return MyPage.Booked(it) }
+            // 卡片里没有座位行：也没有能点的操作，就是没有预约；还能取消、签到，说明有预约只是没认出来。
+            // 卡片里写的是报错（「无法读取当前预约」）时不能当成没有
+            val actions = actionsFromConfirmModal(html, finalUrl).ifEmpty { parseActionsFromHtml(doc, finalUrl) }
+            val broken = doc.cards().filter { it.hasClass("well") }.any { card -> LOAD_ERROR.containsMatchIn(card.text()) }
+            return if (actions.isEmpty() && !broken) MyPage.NoBooking else MyPage.Unrecognized
         }
 
         // ② 模板不认识，退回文本启发式。先认「暂无预约」：页面上的统计数字（「今日累计 120 人次」）

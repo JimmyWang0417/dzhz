@@ -36,6 +36,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.Outline
@@ -192,6 +193,8 @@ fun Modifier.previewMenuAnchor(state: PreviewMenuState): Modifier = this
 /**
  * 菜单和浮起来的那一条，写在挂了 [previewMenuAnchor] 的那一条旁边。
  *
+ * 不给 [preview] 时那一条原样抬起来：太高就只留放得下的一段，字不缩小，截断的那头渐隐。
+ *
  * @param cornerRadius 那一条自己的圆角；[containerColor] 是浮起来的底，列表里的行本身没有底色，要给所在卡片的颜色。
  * @param sourceColor 那一条自己的底色（课程的颜色），变成 [preview] 时外框从这个颜色过渡到 [containerColor]；没有就不给。
  * @param header 菜单最上面的说明，例如这条消息属于哪一类。
@@ -242,15 +245,16 @@ fun PreviewMenu(
         val origin = host?.originInWindow ?: Offset.Zero
         val anchor = state.anchor.boundsInWindow?.translate(-origin) ?: Rect.Zero
         var target by remember { mutableStateOf(anchor) }
+        var skipped by remember { mutableStateOf(0f) }
         var box by remember { mutableStateOf(Size.Zero) }
         PreviewVeil(LocalCouiMenuBackdrop.current.takeIf { couiEffectsSupported }, dark) { progress.value.coerceIn(0f, 1f) }
         Layout(
             modifier = Modifier.fillMaxSize(),
             content = {
-                val motion = PreviewMotion({ progress.value }, lifted, { anchor }, { target }, rich = preview != null)
+                val motion = PreviewMotion({ progress.value }, lifted, { anchor }, { target }, { skipped }, rich = preview != null)
                 PreviewFrame(motion, cornerRadius, fill, sourceColor.takeOrElse { fill })
                 Box(Modifier.previewContent(motion, cornerRadius)) { preview?.invoke() }
-                Spacer(Modifier.previewFace(motion, state, cornerRadius))
+                Spacer(Modifier.previewFace(motion, state, cornerRadius, fill))
                 if (accessory != null) AccessoryBar({ if (lifted()) progress.value else 0f }, fill, accessory)
             },
         ) { measurables, constraints ->
@@ -265,8 +269,14 @@ fun PreviewMenu(
             val tray = measurables[1].measure(
                 Constraints(maxWidth = min(box.width - margin * 2f, 420.dp.toPx()).toInt().coerceAtLeast(1), maxHeight = room.toInt()),
             ).takeIf { preview != null }
-            val size = tray?.let { Size(it.width.toFloat(), it.height.toFloat()) } ?: anchor.size
-            target = liftedRect(anchor, size, box, top, bottom, margin, MenuGap.toPx() + menuHeight, room)
+            val below = MenuGap.toPx() + menuHeight
+            if (tray != null) {
+                target = liftedRect(anchor, Size(tray.width.toFloat(), tray.height.toFloat()), box, top, bottom, margin, below, room)
+            } else {
+                val slice = liftedSlice(anchor, box, top, margin, room)
+                skipped = slice.top - anchor.top
+                target = liftedRect(slice, slice.size, box, top, bottom, margin, below, room)
+            }
             val frame = measurables[0].measure(constraints)
             val face = measurables[2].measure(Constraints.fixed(anchor.width.roundToInt().coerceAtLeast(1), anchor.height.roundToInt().coerceAtLeast(1)))
             layout(constraints.maxWidth, constraints.maxHeight) {
@@ -314,6 +324,9 @@ private val SlideSlop = 12.dp
 private val AccessoryGap = 8.dp
 private const val LiftScale = 1.02f
 
+/** 太长的那一条被截断时，断口渐隐多高。 */
+private val SliceFade = 40.dp
+
 /** 预览浮起来以后的圆角。 */
 private val PreviewRadius = 20.dp
 
@@ -348,6 +361,8 @@ private class PreviewMotion(
     val shown: () -> Boolean,
     private val from: () -> Rect,
     private val to: () -> Rect,
+    /** 停下来时那一条上面被截掉多少。 */
+    private val skipped: () -> Float,
     /** 有单独的预览；没有就只把那一条抬起来。 */
     val rich: Boolean,
 ) {
@@ -359,6 +374,9 @@ private class PreviewMotion(
             val grow = lerp(1f, LiftScale, p)
             return Rect(rect.center - Offset(rect.width, rect.height) * (grow / 2f), rect.size * grow)
         }
+
+    /** 那一条此刻从哪儿开始露出来（它自己的坐标）：原处是 0，停下来是 [skipped]。 */
+    val sliceTop: Float get() = if (rich) 0f else skipped() * progress().coerceIn(0f, 1f)
 
     /** 外框的底：刚离开原处就补满，原处透出来的东西不会跟着浮起来。 */
     val fill: Float get() = smooth(progress() / 0.1f)
@@ -396,19 +414,44 @@ private fun Modifier.previewContent(motion: PreviewMotion, radius: Dp): Modifier
     clip = true
 }
 
-/** 那一条自己：居中、整个放得下，不跟着外框的宽度拉大，字不会糊成一团。 */
-private fun Modifier.previewFace(motion: PreviewMotion, state: PreviewMenuState, radius: Dp): Modifier = clearAndSetSemantics {}.graphicsLayer {
+/**
+ * 那一条自己。有单独的预览时它居中、整个放得下，不跟着外框的宽度拉大；
+ * 没有时它就是外框里的内容：贴着外框、只露 [PreviewMotion.sliceTop] 起的那一段，截断的两头用 [fill] 渐隐。
+ */
+private fun Modifier.previewFace(motion: PreviewMotion, state: PreviewMenuState, radius: Dp, fill: Color): Modifier = clearAndSetSemantics {}.graphicsLayer {
     val rect = motion.rect
-    val fit = min(rect.width / size.width.coerceAtLeast(1f), rect.height / size.height.coerceAtLeast(1f))
-    translationX = rect.center.x - size.width / 2f
-    translationY = rect.center.y - size.height / 2f
+    val byWidth = (rect.width / size.width.coerceAtLeast(1f)).coerceAtLeast(0.01f)
+    val fit = if (motion.rich) min(byWidth, rect.height / size.height.coerceAtLeast(1f)) else byWidth
+    val from = motion.sliceTop
+    transformOrigin = TransformOrigin(0f, 0f)
+    translationX = rect.center.x - size.width * fit / 2f
+    translationY = if (motion.rich) rect.center.y - size.height * fit / 2f else rect.top - from * fit
     scaleX = fit
     scaleY = fit
     alpha = if (motion.shown()) motion.face else 0f
     // 行按着时的压暗是方的，浮起来跟着外框收圆
-    shape = PlacedShape(size.toRect(), motion.radius(radius.toPx(), radius.toPx()) * motion.fill)
+    val seen = if (motion.rich) size.toRect() else Rect(0f, from, size.width, from + rect.height / fit)
+    shape = PlacedShape(seen, motion.radius(radius.toPx(), radius.toPx()) * motion.fill)
     clip = true
-}.drawBehind { state.layer?.takeIf { !it.isReleased }?.let { drawLayer(it) } }
+}.drawBehind {
+    val layer = state.layer?.takeIf { !it.isReleased } ?: return@drawBehind
+    drawLayer(layer)
+    if (motion.rich) return@drawBehind
+    val rect = motion.rect
+    val from = motion.sliceTop
+    val to = from + rect.height * size.width / rect.width.coerceAtLeast(1f)
+    val fade = SliceFade.toPx()
+    val clear = fill.copy(alpha = 0f)
+    // 截掉得越多越实，刚开始截时不会突然冒出一道
+    val above = (from / fade).coerceIn(0f, 1f)
+    val beneath = ((size.height - to) / fade).coerceIn(0f, 1f)
+    if (above > 0f) drawRect(
+        Brush.verticalGradient(listOf(fill, clear), startY = from, endY = from + fade), Offset(0f, from), Size(size.width, fade), alpha = above,
+    )
+    if (beneath > 0f) drawRect(
+        Brush.verticalGradient(listOf(clear, fill), startY = to - fade, endY = to), Offset(0f, to - fade), Size(size.width, fade), alpha = beneath,
+    )
+}
 
 @Composable
 private fun AccessoryBar(progress: () -> Float, fill: Color, content: @Composable () -> Unit) {
@@ -447,6 +490,17 @@ internal fun liftedRect(
     val wanted = if (size == anchor.size) anchor.top else anchor.center.y - height / 2f
     val y = wanted.coerceIn(top, max(top, bottom - below - height))
     return Rect(Offset(x, y), Size(width, height))
+}
+
+/**
+ * 没有单独的预览时，那一条露出哪一段（覆盖层坐标，尺寸是它自己的）：放得下就是整条；
+ * 太高就取 [room] 那么高的一段，从 [top] 以下开始，眼前正在看的那一段就不挪地方。
+ */
+internal fun liftedSlice(anchor: Rect, box: Size, top: Float, margin: Float, room: Float): Rect {
+    val fit = min(1f, (box.width - margin) / anchor.width.coerceAtLeast(1f))
+    val height = min(anchor.height, room / fit)
+    val skipped = (top - anchor.top).coerceIn(0f, anchor.height - height)
+    return Rect(Offset(anchor.left, anchor.top + skipped), Size(anchor.width, height))
 }
 
 private fun lerpRect(a: Rect, b: Rect, t: Float) =

@@ -225,4 +225,67 @@ class SchoolCourseApiCoreTest {
         )
         assertNull(fixture.calls.first().form)
     }
+
+    @Test
+    fun `全校课程学分支持小数简写及正值 XF_DISPLAY 回退`() = runBlocking {
+        val fixture = Fixture { request ->
+            when (request.url) {
+                INDEX -> ""
+                COURSES -> """{"datas":{"qxfbkccx":{"totalSize":2,"rows":[
+                    {"KCM":"训练一","KCH":"T-DOT","XF":".5"},
+                    {"KCM":"训练二","KCH":"T-DISP","XF":0,"XF_DISPLAY":"0.5"}
+                ]}}}"""
+                else -> error(request.url)
+            }
+        }
+        val result = SchoolCourseApiCore(fixture.transport).queryCourses(termCode = TERM)
+        assertEquals(listOf(0.5, 0.5), result.courses.map { it.credit })
+    }
+
+    @Test
+    fun `courseCredits 同课程号优先取正学分并保留确认 0 学分课程`() = runBlocking {
+        val fixture = Fixture { request ->
+            when (request.url) {
+                INDEX -> ""
+                COURSES -> {
+                    val query = request.form?.get("querySetting").orEmpty()
+                    val page = request.form?.get("pageNumber")
+                    when {
+                        "\"T-POS\"" in query && page == "1" ->
+                            """{"datas":{"qxfbkccx":{"totalSize":100,"rows":[
+                                {"KCM":"训练","KCH":"T-POS","XF":0},
+                                {"KCM":"训练","KCH":"T-POS"}
+                            ]}}}"""
+                        "\"T-POS\"" in query && page == "2" ->
+                            """{"datas":{"qxfbkccx":{"totalSize":100,"rows":[
+                                {"KCM":"训练","KCH":"T-POS","XF":"0.5"}
+                            ]}}}"""
+                        "\"T-ZERO\"" in query ->
+                            """{"datas":{"qxfbkccx":{"totalSize":1,"rows":[
+                                {"KCM":"目标教学","KCH":"T-ZERO","XF":0}
+                            ]}}}"""
+                        "\"T-INVALID\"" in query ->
+                            """{"datas":{"qxfbkccx":{"totalSize":2,"rows":[
+                                {"KCM":"异常一","KCH":"T-INVALID","XF":-1},
+                                {"KCM":"异常二","KCH":"T-INVALID","XF":"NaN"}
+                            ]}}}"""
+                        "\"T-TRUNC\"" in query && page == "1" ->
+                            """{"datas":{"qxfbkccx":{"totalSize":300,"rows":[
+                                {"KCM":"截断零学分","KCH":"T-TRUNC","XF":0}
+                            ]}}}"""
+                        "\"T-TRUNC\"" in query ->
+                            """{"datas":{"qxfbkccx":{"totalSize":300,"rows":[]}}}"""
+                        else -> """{"datas":{"qxfbkccx":{"totalSize":0,"rows":[]}}}"""
+                    }
+                }
+                else -> error(request.url)
+            }
+        }
+        val core = JwxtScheduleCore(transport = { url, form, headers ->
+            fixture.transport.request(url, form?.toMap(), headers)
+        })
+        val lookup = core.courseCredits(TERM, listOf("T-POS", "T-ZERO", "T-INVALID", "T-TRUNC", "T-MISS"))
+        assertEquals(mapOf("T-POS" to 0.5, "T-ZERO" to 0.0), lookup.credits)
+        assertEquals(setOf("T-MISS"), lookup.notFound)
+    }
 }

@@ -220,6 +220,7 @@ android {
             isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
+                rootProject.file("gradle/proguard-common.pro"),
                 "proguard-rules.pro"
             )
             signingConfig = signingConfigs.getByName("release")
@@ -336,6 +337,7 @@ dependencies {
     implementation(project(":feature:schedule"))
     implementation(project(":feature:score"))
     implementation(project(":feature:settings"))
+    implementation(project(":feature:termreport"))
     implementation(project(":feature:webvpn"))
     // 插件系统的稳定 API；插件 APK 也编译时依赖它（见 plugin/api）
     implementation(project(":plugin:api"))
@@ -398,8 +400,6 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     // 液态玻璃（Kyant0/AndroidLiquidGlass，Apache-2.0）
     implementation(libs.kyant.backdrop)
-    // 形状形变（加载动画）
-    implementation(libs.androidx.graphics.shapes)
     // Ktor 的 OkHttp 引擎预置现有 OkHttpClient：cookie jar、UA 拦截器、超时、TLS、连接池全部沿用。
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)

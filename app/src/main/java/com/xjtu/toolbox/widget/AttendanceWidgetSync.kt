@@ -10,6 +10,7 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.restoreIfNeeded
 import com.xjtu.toolbox.attendance.AttendanceApi
 import com.xjtu.toolbox.attendance.AttendanceRecordStore
+import com.xjtu.toolbox.attendance.AttendanceWaterRecord
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SiteSession
@@ -18,6 +19,9 @@ import com.xjtu.toolbox.dev.DemoOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.withLock
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.schedule.SlotAttendanceMarks
+import com.xjtu.toolbox.schedule.attendanceMarksOf
+import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.todayOnCampus
 
 private const val TAG = "AttendanceSync"
@@ -53,6 +57,11 @@ private const val KEY_QUERYING_OWNER = "querying_owner"
 private const val KEY_SWIPE_DAY = "swipe_day"
 private const val KEY_SWIPE_MINUTE = "swipe_minute"
 private const val KEY_SWIPE_LOCATION = "swipe_location"
+private const val KEY_EXEMPT = "exempt_records"
+private const val KEY_EXEMPT_OWNER = "exempt_owner"
+
+/** 「不考勤」那份只管这个账号的这一天。 */
+private fun exemptOwner(account: String, day: String) = "$account|$day"
 
 /**
  * 这家仓库的小组件缓存都直连 `SharedPreferences`（见 [NoticeWidgetStore]）：
@@ -64,16 +73,16 @@ private fun syncPrefs(context: Context) = context.getSharedPreferences(PREFS, Co
  * 智能卡片的考勤取数：**一节课只在两个离散时刻去问学校**，其余一概不联网。
  *
  * 2026-11-18 取消的是「每隔几分钟轮询一轮」（`d9110275`），不是「什么都不问」。理由是：
- * 学校没有推送，只能靠问，而问就是一次次登录/请求；而**卡片上说「迟到」这件事必须新鲜** ——
+ * 学校没有推送，只能靠问，而问就是一次次登录/请求；而**卡片上说「没刷上」这件事必须新鲜** ——
  * 用户可能早就刷上了、只是学校还没结算，一句过期的断言就没法接受。
  *
  * 于是把「什么时候该问」从「不自动问」细化成两条（§6.3）：
  * - **Q1 上课时刻**：问一次刷卡流水。这是唯一能消除「明明刷了却显示待考勤」的时刻；
- * - **Q2 打卡窗口关**（`XjtuTime` 的 `attendanceEnd`）：再问一次。这是唯一能让「迟到」成立的一刻。
+ * - **Q2 打卡窗口关**（`XjtuTime` 的 `attendanceEnd`）：再问一次。这时还没有，才说「未查到刷卡」。
  *
  * 外加两条**按需**的补问，都不新增联网点，只是利用「用户此刻在看这张卡片」这个信号：
  * - **欠查兜底**：闹钟会失约（关机、省电推迟），重画时发现 Q1/Q2 到了却没问过，立刻补一次；
- * - **保鲜**：屏幕上是一句「迟到」类的话，而它已经超过 10 分钟，后台补问一次，措辞同时降级。
+ * - **保鲜**：屏幕上写着「未查到刷卡」，而它已经超过 10 分钟，后台补问一次。
  *
  * 判「欠不欠」在 `SmartArbiter.checkNeeded`（纯函数，可单测）；这里只管**怎么问**。
  * 一节课两次、无课日 0 次 —— 一周 20 节课约 40 次，比原来一轮一轮地问省了一个量级。
@@ -100,6 +109,13 @@ internal object AttendanceWidgetSync {
         val minute = p.getInt(KEY_SWIPE_MINUTE, -1)
         if (minute < 0) return null
         return LocalSwipe(minute, p.getString(KEY_SWIPE_LOCATION, null).orEmpty())
+    }
+
+    /** 今天学校标了「不考勤」的那几节；没问到过（或不是今天的、不是 [account] 的）返回 null。 */
+    fun todayExempt(context: Context, day: String, account: String? = AccountContext.activeAccountId): SlotAttendanceMarks? {
+        val p = syncPrefs(context)
+        if (account == null || p.getString(KEY_EXEMPT_OWNER, null) != exemptOwner(account, day)) return null
+        return p.getString(KEY_EXEMPT, null)?.let { attendanceMarksOf(AppJson.decodeFromString<List<AttendanceWaterRecord>>(it)) }
     }
 
     /** 正在后台查（点了刷新之后那一小会儿）。 */
@@ -359,7 +375,14 @@ internal class AttendanceCheck(private val context: Context, private val request
             val terms = runCatching { api.getTermList() }.getOrDefault(emptyList())
             val termCode = AttendanceRecordStore.termCodeOf(terms, bh) ?: return
             if (!current()) return
-            val fresh = api.getWaterRecords(bh, day, day)
+            val today = api.fetchWaterRecords(bh, day, day)
+            DemoOptions.publishIfCurrent(generation) {
+                if (account != null && current()) syncPrefs(context).edit()
+                    .putString(KEY_EXEMPT, AppJson.encodeToString(today.exempt))
+                    .putString(KEY_EXEMPT_OWNER, exemptOwner(account, day))
+                    .apply()
+            }
+            val fresh = today.records
             if (fresh.isEmpty()) return
 
             val cached = AttendanceRecordStore.load(postgraduate, termCode, account)

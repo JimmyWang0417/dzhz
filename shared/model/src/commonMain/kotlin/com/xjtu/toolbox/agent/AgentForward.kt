@@ -36,7 +36,7 @@ data class AgentForward(
             snapshot = data(buildString {
                 appendLine("通知标题：${n.title}")
                 appendLine("来源：${n.source.displayName}")
-                appendLine("日期：${n.date}")
+                appendLine("日期：${n.dateText}")
                 if (n.tags.isNotEmpty()) appendLine("分类：${n.tags.joinToString("、")}")
                 appendLine("链接：${n.link}")
                 append(NOTICE_ASK)
@@ -47,7 +47,7 @@ data class AgentForward(
         fun notices(list: List<Notification>): AgentForward = list.singleOrNull()?.let(::notice) ?: AgentForward(
             text = "帮我看看这 ${list.size} 条新通知，哪些跟我有关？",
             label = "${list.size} 条通知",
-            snapshot = data(list.joinToString("\n") { "${it.source.displayName} ${it.date} ${it.title} ${it.link}" }),
+            snapshot = data(list.joinToString("\n") { "${it.source.displayName} ${it.dateText} ${it.title} ${it.link}" }),
         )
 
         /** 消息收纳里的通知。链接在 id 里（`notice:<url>`，见 `OwnInbox.notice`）。 */

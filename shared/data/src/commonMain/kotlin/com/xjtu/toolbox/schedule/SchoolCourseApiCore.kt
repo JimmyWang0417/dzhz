@@ -157,7 +157,11 @@ class SchoolCourseApiCore internal constructor(
      * @param pageSize 每页条数
      * @param pageNumber 页码
      */
-    suspend fun queryCourses(
+    internal data class RawCoursePage(val totalSize: Int, val pageSize: Int, val rows: JsonArray) {
+        val totalPages: Int get() = if (totalSize <= 0 || pageSize <= 0) 0 else (totalSize + pageSize - 1) / pageSize
+    }
+
+    internal suspend fun queryCourseRows(
         termCode: String,
         courseName: String? = null,
         courseCode: String? = null,
@@ -171,8 +175,8 @@ class SchoolCourseApiCore internal constructor(
         startSection: Int? = null,
         endSection: Int? = null,
         pageSize: Int = 20,
-        pageNumber: Int = 1
-    ): SchoolCourseResult {
+        pageNumber: Int = 1,
+    ): RawCoursePage {
         ensureAppInitialized()
 
         // 构建 querySetting JSON 数组
@@ -238,8 +242,42 @@ class SchoolCourseApiCore internal constructor(
 
         val totalSize = datas?.get("totalSize")?.intValue ?: 0
         val rows = datas?.arr("rows") ?: JsonArray(emptyList())
+        return RawCoursePage(totalSize, pageSize, rows)
+    }
 
-        val courses = rows.map { row ->
+    suspend fun queryCourses(
+        termCode: String,
+        courseName: String? = null,
+        courseCode: String? = null,
+        teacher: String? = null,
+        departmentCode: String? = null,
+        className: String? = null,
+        campusCode: String? = null,
+        isPublicElective: Boolean? = null,
+        electiveCategoryCode: String? = null,
+        weekday: Int? = null,
+        startSection: Int? = null,
+        endSection: Int? = null,
+        pageSize: Int = 20,
+        pageNumber: Int = 1
+    ): SchoolCourseResult {
+        val raw = queryCourseRows(
+            termCode = termCode,
+            courseName = courseName,
+            courseCode = courseCode,
+            teacher = teacher,
+            departmentCode = departmentCode,
+            className = className,
+            campusCode = campusCode,
+            isPublicElective = isPublicElective,
+            electiveCategoryCode = electiveCategoryCode,
+            weekday = weekday,
+            startSection = startSection,
+            endSection = endSection,
+            pageSize = pageSize,
+            pageNumber = pageNumber,
+        )
+        val courses = raw.rows.map { row ->
             val obj = row.jsonObject
             SchoolCourse(
                 courseCode = obj.get("KCH").safeString(),
@@ -247,7 +285,7 @@ class SchoolCourseApiCore internal constructor(
                 sectionNumber = obj.get("KXH").safeString(),
                 teacher = obj.get("SKJS").safeString(),
                 department = obj.get("KKDWDM_DISPLAY").safeString(),
-                credit = obj.get("XF").safeDouble(),
+                credit = parseCreditValue(obj["XF"], obj["XF_DISPLAY"]) ?: 0.0,
                 totalHours = obj.get("XS").safeDouble(),
                 lectureHours = obj.get("SKXS").safeDouble(),
                 labHours = obj.get("SYXS").safeDouble(),
@@ -267,7 +305,7 @@ class SchoolCourseApiCore internal constructor(
             )
         }
 
-        return SchoolCourseResult(totalSize, pageNumber, pageSize, courses)
+        return SchoolCourseResult(raw.totalSize, pageNumber, pageSize, courses)
     }
 
     // ── JSON 辅助构建 ──

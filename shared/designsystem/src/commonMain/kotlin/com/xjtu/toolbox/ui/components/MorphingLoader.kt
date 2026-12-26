@@ -8,18 +8,32 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.graphics.shapes.CornerRounding
+import androidx.graphics.shapes.Morph
+import androidx.graphics.shapes.MutableCubic
+import androidx.graphics.shapes.RoundedPolygon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 整页加载用的形状形变动画。 */
+private val StoppedPhase: State<Float> = mutableFloatStateOf(0f)
+
+/**
+ * 整页加载用的形状形变动画：三角 → 方 → 圆，各端同一份。
+ *
+ * 节奏刻意放慢：每段形变 [morphDurationMs]，中间停在当前形状上 [pauseDurationMs]，
+ * 不要变成「屏幕上有个东西一直在扭」。
+ */
 @Composable
 fun MorphingLoader(
     modifier: Modifier = Modifier,
@@ -28,53 +42,58 @@ fun MorphingLoader(
     morphDurationMs: Int = 280,
     pauseDurationMs: Int = 520,
 ) {
-    PlatformMorphingLoader(
-        modifier = modifier,
-        size = size,
-        color = color,
-        morphDurationMs = morphDurationMs,
-        pauseDurationMs = pauseDurationMs,
-    )
+    // 相邻形状两两一个 Morph：0→1、1→2、2→0（三段循环回到起点）。
+    // normalized() 把包围盒对齐，形变时不漂；之后形状落在 (0,0)→(1,1) 的单位正方形里，不是以原点为中心。
+    val morphs = remember {
+        val shapes = listOf(
+            RoundedPolygon(numVertices = 3, rounding = CornerRounding(0.22f)),
+            RoundedPolygon(numVertices = 4, rounding = CornerRounding(0.32f)),
+            RoundedPolygon(numVertices = 10, rounding = CornerRounding(1f)),
+        ).map { it.normalized() }
+        shapes.indices.map { i -> Morph(shapes[i], shapes[(i + 1) % shapes.size]) }
+    }
+    val segmentMs = morphDurationMs + pauseDurationMs
+    val morphFraction = (morphDurationMs.toFloat() / segmentMs).coerceIn(0f, 1f)
+
+    // 页面不可见（被盖住、后台页签）时不转：无限动画会一直要新帧，界面就永远不算空闲
+    val phase = if (LocalPageVisible.current.value) {
+        // 拿 State 本身，只在下面 Canvas 的绘制阶段读：加载期间只重画这块画布，不每帧重组
+        rememberInfiniteTransition(label = "morphing_loader").animateFloat(
+            initialValue = 0f,
+            targetValue = morphs.size.toFloat(),
+            animationSpec = infiniteRepeatable(tween(durationMillis = segmentMs * morphs.size, easing = LinearEasing)),
+            label = "morphing_loader_phase",
+        )
+    } else {
+        StoppedPhase
+    }
+
+    val path = remember { Path() }
+    val cubic = remember { MutableCubic() }
+    // 慢速形变 60Hz 足够，屏幕可据此降刷新率
+    Canvas(modifier = modifier.size(size).preferredFrameRate(FrameRateCategory.Normal)) {
+        val (segment, progress) = morphPhaseToSegment(phase.value, morphs.size, morphFraction)
+        path.setTo(morphs[segment], progress, cubic)
+        // 把单位正方形铺到画布中央、边长留一点边距
+        val side = this.size.minDimension * 0.82f
+        withTransform({
+            translate(left = (this.size.width - side) / 2f, top = (this.size.height - side) / 2f)
+            scale(scaleX = side, scaleY = side, pivot = Offset.Zero)
+        }) {
+            drawPath(path = path, color = color)
+        }
+    }
 }
 
-/** 平台切口本体：Android 走 graphics-shapes 真形变；其余端走圆环降级。 */
-@Composable
-internal expect fun PlatformMorphingLoader(
-    modifier: Modifier,
-    size: Dp,
-    color: Color,
-    morphDurationMs: Int,
-    pauseDurationMs: Int,
-)
-
-/** 非 Android 端的降级加载指示：单色圆环旋转，节奏与形变版接近（1.1s 一圈）。 */
-@Composable
-internal fun FallbackMorphingLoader(
-    modifier: Modifier,
-    size: Dp,
-    color: Color,
-) {
-    val transition = rememberInfiniteTransition(label = "morphing_loader_fallback")
-    val angle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = LinearEasing),
-        ),
-        label = "morphing_loader_fallback_angle",
-    )
-    Canvas(modifier = modifier.size(size)) {
-        val strokeWidth = this.size.minDimension * 0.11f
-        drawArc(
-            color = color,
-            startAngle = angle,
-            sweepAngle = 280f,
-            useCenter = false,
-            topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f),
-            size = Size(this.size.width - strokeWidth, this.size.height - strokeWidth),
-            style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-        )
+private fun Path.setTo(morph: Morph, progress: Float, cubic: MutableCubic) {
+    rewind()
+    var first = true
+    morph.forEachCubic(progress, cubic) {
+        if (first) moveTo(it.anchor0X, it.anchor0Y)
+        first = false
+        cubicTo(it.control0X, it.control0Y, it.control1X, it.control1Y, it.anchor1X, it.anchor1Y)
     }
+    close()
 }
 
 /** 把连续 phase 换算成「停在哪一段」「这一段里的形变进度」。 */

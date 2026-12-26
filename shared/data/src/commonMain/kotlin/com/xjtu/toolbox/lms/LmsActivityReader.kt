@@ -80,7 +80,8 @@ internal class LmsActivityReader(
         val data = read(path)
         val list = data.requireArr("list")
         return extractSubmissionList(data, baseUrl).also {
-            check(it.list.size == list.size) { "提交记录不完整" }
+            // 个别记录认不出就略过，一条都认不出才算没拉到
+            check(list.isEmpty() || it.list.isNotEmpty()) { "提交记录不完整" }
         }.withMarkedAttachments { id -> read(LmsPath.MARKED.path(id)) }
     }
 }

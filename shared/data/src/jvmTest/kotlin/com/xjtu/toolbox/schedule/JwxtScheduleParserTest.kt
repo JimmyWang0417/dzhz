@@ -100,8 +100,31 @@ class JwxtScheduleParserTest {
             "xswpkc",
             """[{"KCM":" 合成课 ","KCH":"C1","KXH":"2","SKJS":" 合成教师 ","SKZC":"1-2周","XF":2.0},{"KCM":""}]""",
         )
-        val expected = listOf(UnscheduledCourse("C1-2", "合成课", "合成教师", "1-2周", "2"))
+        val expected = listOf(UnscheduledCourse("C1-2", "合成课", "合成教师", "1-2周", "2", "C1"))
         assertEquals(expected, parser.unscheduled(rows))
+    }
+
+    @Test
+    fun unscheduledParsesDecimalDisplayFallbackAndLegacyCache() {
+        val rows = response(
+            "xswpkc",
+            """[
+                {"JXBID":"J1","KCM":"训练A","KCH":"CS101","XF":0.5},
+                {"JXBID":"J2","KCM":"训练B","KCH":"CS102","XF":".5"},
+                {"JXBID":"J3","KCM":"训练C","KCH":"CS103","XF":"0.50"},
+                {"JXBID":"J4","KCM":"训练D","KCH":"CS104","XF":0,"XF_DISPLAY":"0.5"},
+                {"JXBID":"J5","KCM":"训练E","KCH":"CS105","XF":0}
+            ]""",
+        )
+        val parsed = parser.unscheduled(rows)
+        assertEquals(listOf("0.5", "0.5", "0.5", "0.5", "0"), parsed.map { it.credit })
+        assertEquals(listOf("CS101", "CS102", "CS103", "CS104", "CS105"), parsed.map { it.courseCode })
+
+        val legacy = com.xjtu.toolbox.util.AppJson.decodeFromString<UnscheduledCourse>(
+            """{"id":"OLD-1","name":"旧缓存课程","credit":"0"}""",
+        )
+        assertEquals("", legacy.courseCode)
+        assertEquals("0", legacy.credit)
     }
 
     @Test

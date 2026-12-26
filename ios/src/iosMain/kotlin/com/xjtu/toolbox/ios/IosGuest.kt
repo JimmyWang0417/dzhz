@@ -1,63 +1,120 @@
 package com.xjtu.toolbox.ios
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.account.AccountManagerScreen
+import com.xjtu.toolbox.account.ProfileLoginState
+import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.auth.LoginScreen
+import com.xjtu.toolbox.auth.LoginUiState
+import com.xjtu.toolbox.auth.PasswordInvalidatedException
+import com.xjtu.toolbox.campus.IosAccounts
 import com.xjtu.toolbox.demo.DemoAccountSettings
+import com.xjtu.toolbox.demo.accounts
+import com.xjtu.toolbox.demo.rememberGuestSettingsHost
+import com.xjtu.toolbox.demo.withDeveloperOptions
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.ui.components.TextLink
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 没进演示账号时的样子。直连学校的登录做好以后，登录页放在这里。 */
+/** 没登录时：登录页、设置、已保存的账号，外加不联网的演示账号。 */
 @Composable
-internal fun IosGuestContent(options: DemoAccountSettings, onAppearanceChanged: () -> Unit) {
-    var settingsOpen by remember { mutableStateOf(false) }
-    if (settingsOpen) {
-        SettingsScreen(
+internal fun IosGuest(accounts: IosAccounts, options: DemoAccountSettings, onAppearanceChanged: () -> Unit) {
+    var page by remember { mutableStateOf<AppRoute?>(null) }
+    var settingsFromAccounts by remember { mutableStateOf(false) }
+    val back = { page = if (page == AppRoute.Settings && settingsFromAccounts) AppRoute.Accounts else null }
+    BackHandler(enabled = page != null, onBack = back)
+    when (page) {
+        AppRoute.Settings -> SettingsScreen(
             store = iosSettings,
-            host = remember { IosSettingsHost(notifyAppearanceChanged = onAppearanceChanged) },
-            onBack = { settingsOpen = false },
+            host = rememberGuestSettingsHost(
+                "v$IOS_VERSION (iOS)",
+                onAppearanceChanged,
+                // 登录前也能先把存档恢复回来
+                dataPrivacySection = remember { { IosDataPrivacySection(null, onAppearanceChanged) } },
+            ).withDeveloperOptions(options),
+            onBack = back,
         )
-        return
+        AppRoute.Accounts -> {
+            val state by accounts.changes.collectAsState(accounts.current())
+            AccountManagerScreen(
+                accountManager = remember(accounts, options) { options.accounts(accounts) },
+                activeAccountId = null,
+                accountsRevision = state to options.added,
+                onOpenSettings = {
+                    settingsFromAccounts = true
+                    page = AppRoute.Settings
+                },
+                onBack = back,
+            )
+        }
+        else -> IosLogin(accounts, options) {
+            settingsFromAccounts = false
+            page = it
+        }
     }
-    val colors = MiuixTheme.colorScheme
-    Column(
-        modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text("岱宗盒子", color = colors.onSurface, style = MiuixTheme.textStyles.title1)
-        Text(
-            "iOS 版还不能登录学校账号，可以先用演示账号看看。里面的课表、成绩都是示例。",
-            color = colors.onSurfaceVariantSummary,
-            style = MiuixTheme.textStyles.body2,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(max = 320.dp),
+}
+
+@Composable
+private fun IosLogin(accounts: IosAccounts, options: DemoAccountSettings, open: (AppRoute) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val login = remember { ProfileLoginState() }
+    var username by remember { mutableStateOf("") }
+    // 只留在内存里，登录成功后这一页就没了
+    var password by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf(AccountType.UNDERGRADUATE) }
+    val failure = login.error
+    Box(Modifier.fillMaxSize()) {
+        LoginScreen(
+            title = "岱宗盒子",
+            subtitle = "使用统一身份认证账号登录",
+            username = username,
+            onUsernameChange = {
+                username = it
+                login.error = null
+            },
+            password = password,
+            onPasswordChange = {
+                password = it
+                login.error = null
+            },
+            state = when {
+                login.busy -> LoginUiState.Submitting
+                failure != null -> LoginUiState.Failed(failure)
+                else -> LoginUiState.Idle
+            },
+            // 点一次发一次；失败停在这里，由用户决定要不要再点
+            onSubmit = {
+                login.submit(scope, enabled = true, rejected = { it is PasswordInvalidatedException }) {
+                    accounts.login(username, password, type)
+                }
+            },
+            accountType = type,
+            onAccountTypeChange = { type = it },
+            onOpenSettings = { open(AppRoute.Settings) },
+            onOpenAccounts = { open(AppRoute.Accounts) },
         )
-        Button(
+        TextLink(
+            text = "进入演示账号",
             onClick = { if (!options.add() || !options.select()) showBriefMessage("保存失败，请重试") },
-            colors = ButtonDefaults.buttonColorsPrimary(),
-            modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth(),
-        ) { Text("进入演示账号", color = colors.onPrimary) }
-        TextLink(text = "设置", onClick = { settingsOpen = true })
+            enabled = !login.busy,
+            modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
+        )
     }
 }

@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.preferredFrameRate
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xjtu.toolbox.data.AppearanceSettings
+import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.ui.glass.coui.menu.ProvideCouiMenuBackdrop
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 
@@ -117,6 +118,7 @@ abstract class AppWindowActivity : ComponentActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         applyOrientationPolicy(newConfig)
+        AppLocale.notifySystemLocaleChanged()
     }
 
     /**

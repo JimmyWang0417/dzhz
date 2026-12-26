@@ -10,16 +10,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -31,9 +33,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -41,7 +45,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /**
  * 一条回复（楼层或楼中楼）：头像 | 名字、「时间 · #楼层 · 回复」、正文、表情 | 右侧竖排的赞。
  * 没有动作按钮行：表情、引用、分享、采纳、编辑、折叠、删除都在长按菜单里（[PreviewMenu]），
- * 点「回复」或右侧的赞是两个常用动作的快捷入口。[below] 接在正文下面（楼中楼）。
+ * 点「回复」或右侧的赞是两个常用动作的快捷入口。
+ *
+ * [below] 接在正文下面（楼中楼）；它不属于这一条，长按时不跟着浮起来。
+ * [surface]、[corner] 是这一条浮起来时的底色和圆角，跟它所在的那块一致。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -56,16 +63,18 @@ fun CommentItem(
     actions: List<MenuAction>,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 10.dp),
-    below: @Composable ColumnScope.() -> Unit = {},
+    surface: Color = AppCardColor,
+    corner: Dp = 16.dp,
+    below: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val colors = MiuixTheme.colorScheme
     val menu = rememberPreviewMenu()
     var expanded by remember(comment.id) { mutableStateOf(false) }
     // 长按浮起这一条：上面一排全部表情，下面是能做的事（回复、引用、分享、采纳、编辑、折叠、删除）
-    PreviewMenu(menu, accessory = {
+    PreviewMenu(menu, cornerRadius = corner, containerColor = surface, accessory = {
         ReactionPanel(comment.reactions, comment.canReact) { menu.close(); onReact(it) }
     }) { menuActions(actions, colors.error) }
-    Box(modifier) {
+    Column(modifier) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -108,7 +117,6 @@ fun CommentItem(
                     GithubMarkdown(comment.body)
                     ReactionChips(comment.reactions, comment.canReact, inBar = setOf(LIKE), onToggle = onReact)
                 }
-                below()
             }
             Spacer(Modifier.width(4.dp))
             SideLike(
@@ -116,10 +124,22 @@ fun CommentItem(
                 enabled = comment.canReact,
                 onToggle = { onReact(LIKE) },
                 onLongPress = menu::open,
+                modifier = Modifier.widthIn(min = SideLikeWidth),
             )
         }
+        // 和正文左右对齐
+        if (below != null) Column(
+            Modifier.padding(
+                start = contentPadding.calculateStartPadding(LocalLayoutDirection.current) + avatar + 10.dp,
+                end = contentPadding.calculateEndPadding(LocalLayoutDirection.current) + 4.dp + SideLikeWidth,
+            ),
+            content = below,
+        )
     }
 }
+
+/** 右侧竖排的赞占多宽：图标加两边的留白。 */
+private val SideLikeWidth = 30.dp
 
 /** 评论区顶上：「评论 N」+ 排序。 */
 enum class CommentSort(val label: String) { OLDEST("最早"), NEWEST("最新"), HOT("最热") }

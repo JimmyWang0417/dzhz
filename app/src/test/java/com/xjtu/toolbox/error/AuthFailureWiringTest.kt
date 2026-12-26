@@ -6,12 +6,26 @@ import com.xjtu.toolbox.auth.LoginCooldownException
 import com.xjtu.toolbox.auth.MfaCancelledException
 import com.xjtu.toolbox.auth.MfaRequiredException
 import com.xjtu.toolbox.auth.PasswordInvalidatedException
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /** `:app` 侧认证异常的接线测试。 */
 class AuthFailureWiringTest {
+
+    @Before
+    fun setUp() {
+        AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
+    }
+
+    @After
+    fun tearDown() {
+        AppLocale.overrideForTest(null)
+    }
 
     @Test
     fun `认证失效异常走会话过期文案`() {

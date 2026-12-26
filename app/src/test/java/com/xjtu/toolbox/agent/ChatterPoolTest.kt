@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.xjtu.toolbox.weather.WeatherReading
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDateTime
 
@@ -32,10 +33,6 @@ class ChatterPoolTest {
         fun eligibleTexts(month: Int, hour: Int) =
             ChatterPool.eligible(LocalDateTime(2026, month, 15, hour, 0)).map { it.text }.toSet()
 
-        // 跨年冬季月份：11, 12, 1, 2
-        for (m in 1..12) {
-            assertEquals("month $m", m in setOf(11, 12, 1, 2), "下雪了么？" in eligibleTexts(m, 10))
-        }
         // 跨午夜深夜时段：22, 23, 0..3
         for (h in 0..23) {
             assertEquals("hour $h", h in setOf(22, 23, 0, 1, 2, 3), "我不用睡觉，但你要" in eligibleTexts(5, h))
@@ -51,6 +48,17 @@ class ChatterPoolTest {
             assertEquals("app_pay hour $h", h in 7..13 || h in 17..19, "付款码就在这儿" in eligibleTexts(5, h))
         }
         assertFalse("选课像打仗" in eligibleTexts(1, 10))
+    }
+
+    @Test
+    fun weatherChatterNeedsAReading() {
+        val now = LocalDateTime(2026, 4, 15, 10, 0)
+        fun weatherIds(reading: WeatherReading?) = ChatterPool.eligible(now, reading)
+            .map { it.id }.filter { it.startsWith("wx_") || it == "me_rain" || it == "win_snow" }
+        assertTrue(weatherIds(null).isEmpty())
+        assertEquals(listOf("me_rain"), weatherIds(WeatherReading(0, 63, 20.0)))
+        assertEquals(listOf("wx_nice"), weatherIds(WeatherReading(0, 0, 20.0)))
+        assertEquals(listOf("win_snow"), weatherIds(WeatherReading(0, 71, 0.0)))
     }
 
     @Test

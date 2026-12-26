@@ -10,7 +10,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.R
-import com.xjtu.toolbox.inbox.notificationRoute
+import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.RequestCodes
 
 /**
@@ -20,7 +20,7 @@ import com.xjtu.toolbox.util.RequestCodes
  * 多条合成一条 Inbox，避免一次检查刷出一排。
  */
 internal object NoticeNotifier {
-    const val NOTIFICATION_ID = NoticePresentation.ID
+    const val NOTIFICATION_ID = 3101
     /** 一条通知里最多列几条，打标签也只打这几条。 */
     const val MAX_SHOWN = NoticePresentation.MAX_SHOWN
     const val EXTRA_ASK_TEXT = "extra_ask_pidai_text"
@@ -34,14 +34,16 @@ internal object NoticeNotifier {
 
     /** [tags] 是 `链接 -> AI 标签`，没有就是不带标签（见 [NoticeAiTagger]）。 */
     fun notifyNew(context: Context, items: List<Notification>, tags: Map<String, String> = emptyMap()) {
-        if (items.isEmpty() || !canPost(context)) return
-
+        if (!canPost(context)) return
         val batch = NoticePresentation.from(items, tags) ?: return
-        val inbox = NotificationCompat.InboxStyle().setSummaryText(batch.text)
-        batch.lines.forEach { inbox.addLine(it) }
+        // 收起时是短标题；只有一条时展开看完整标题，多条时展开看列表
+        val style = batch.fullText?.let { NotificationCompat.BigTextStyle().bigText(it) }
+            ?: NotificationCompat.InboxStyle().setSummaryText(batch.text).also { inbox -> batch.lines.forEach(inbox::addLine) }
+
+        // 只有一条时直接打开正文（#138），多条才进通知列表
         val launch = MainActivity.internalLaunchIntent(
             context,
-            batch.notificationRoute().id,
+            batch.singleLink?.let { AppRoute.Browser(it).id } ?: AppRoute.Notification.id,
         )
         val pending = PendingIntent.getActivity(
             context,
@@ -54,12 +56,12 @@ internal object NoticeNotifier {
             .setSmallIcon(R.drawable.ic_notification_app)
             .setContentTitle(batch.title)
             .setContentText(batch.text)
-            .setStyle(inbox)
+            .setStyle(style)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
-            .setNumber(items.size)
+            .setNumber(batch.count)
             .setContentIntent(pending)
-            .addAction(R.drawable.ic_notification_notice, NoticePresentation.ASK, askPidaiIntent(context, batch))
+            .addAction(R.drawable.ic_notification_notice, "问小岱", askPidaiIntent(context, batch))
             .build()
 
         NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)

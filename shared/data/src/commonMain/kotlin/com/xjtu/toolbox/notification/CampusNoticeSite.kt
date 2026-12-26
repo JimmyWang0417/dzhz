@@ -136,6 +136,7 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
         private val YEAR_ONLY_RE = Regex("""\b(\d{4})\b""")
         private val SMALL_NUM_RE = Regex("""\b(\d{1,2})\b""")
         private val DIGITS_RE = Regex("""\d+""")
+        private val HEADINGS = setOf("h3", "h4", "h5")
         /** CMS 详情、相对路径 info/栏/文.htm，以及书院站点外链的微信稿。 */
         private val ARTICLE_HREF_RE = Regex(
             """(?:^|/)info/\d+/|content\.jsp|mp\.weixin\.qq\.com/s/""",
@@ -211,6 +212,7 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
                 .filter { it.size >= 3 }.maxByOrNull { it.size }.orEmpty() else emptyList()
         }
         val notices = items.mapNotNull { parseListItem(it, url) }.distinctBy { Triple(it.title, it.link, it.source) }
+            .settleUndated()
         val next = findNextAbsUrl(doc, url)
         cursor.value = Cursor(page, next, first)
         return NotificationPage(notices, next != null)
@@ -241,8 +243,7 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
     private fun parseSplitDate(text: String): LocalDate? {
         if (text.isEmpty()) return null
         FULL_DATE_RE.find(text)?.let {
-            val d = parseDateSafe(it.value)
-            if (d != todayOnCampus()) return d
+            parseDateSafe(it.value)?.let { date -> return date }
         }
         return parseYearMonthDay(text) ?: parseMonthDayYear(text) ?: parseYearThenMonthDay(text)
     }
@@ -305,18 +306,19 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
         }.collapseWhitespace()
     }
 
-    private fun extractDateFromLi(el: HtmlElement): LocalDate {
+    /** 这一条写着的日期；没写、认不出时为 null。 */
+    private fun extractDateFromLi(el: HtmlElement): LocalDate? {
         // ── 1. 特定 CSS 选择器（含完整日期的元素） ──
         for (sel in listOf("span.time", "span.date", "em")) {
             val t = el.elements().firstOrNull { it.tag == sel.substringBefore('.') &&
                 ('.' !in sel || it.hasClass(sel.substringAfter('.'))) }?.text() ?: continue
-            if (FULL_DATE_RE.containsMatchIn(t)) return parseDateSafe(t)
+            if (FULL_DATE_RE.containsMatchIn(t)) parseDateSafe(t)?.let { return it }
         }
 
         // ── 2. 任意 span：先找完整日期，再尝试拆分拼接 ──
         for (span in el.elements().filter { it.tag == "span" }) {
             val t = textWithSpaces(span)
-            if (FULL_DATE_RE.containsMatchIn(t)) return parseDateSafe(t)
+            if (FULL_DATE_RE.containsMatchIn(t)) parseDateSafe(t)?.let { return it }
             // 仅含 ≥3 个数字片段时尝试拆分（CLET/XSC 模板）
             if (DIGITS_RE.findAll(t).count() >= 3) {
                 parseSplitDate(t)?.let { return it }
@@ -329,8 +331,7 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
         }
 
         // ── 4. 兜底：li 全文正则 ──
-        FULL_DATE_RE.find(el.text())?.let { return parseDateSafe(it.value) }
-        return todayOnCampus()
+        return FULL_DATE_RE.find(el.text())?.let { parseDateSafe(it.value) }
     }
 
     private fun parseListItem(el: HtmlElement, baseUrl: String): Notification? {
@@ -338,8 +339,10 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
         val href = aTag.attr("href")
         if (href.isBlank() || href == "#" || href.startsWith("javascript")) return null
 
+        // 标题写在 h3 / h4 的站（航天、能动、电气、人居、机械），同一个链接里还有日期和摘要，先认标题标签。
         val title = aTag.attr("title").ifBlank {
-            aTag.elements().firstOrNull { it.tag == "p" && it.parent?.children()?.getOrNull(1) === it }?.text()
+            aTag.elements().firstOrNull { it.tag in HEADINGS && it.text().isNotBlank() }?.text()
+                ?: aTag.elements().firstOrNull { it.tag == "p" && it.parent?.children()?.getOrNull(1) === it }?.text()
                 ?: aTag.selectFirst("p")?.text()
                 ?: aTag.ownText().ifBlank { aTag.text() }
         }.trim()
@@ -351,7 +354,7 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
         val tagText = aTag.selectFirst("i")?.text()?.trim('[', ']', '【', '】') ?: ""
         val tags = if (tagText.isNotEmpty()) listOf(tagText) else emptyList()
 
-        return Notification(title = title, link = link, source = source, date = date, tags = tags)
+        return Notification(title = title, link = link, source = source, date = date ?: todayOnCampus(), tags = tags, dated = date != null)
     }
     inline fun search(keyword: String, pages: Int, unavailable: () -> Boolean, fetch: (String) -> String): List<Notification> {
         val kw = keyword.trim()
@@ -448,7 +451,7 @@ internal object VsbSearch {
 
 private val DATE_YMD_RE = Regex("""(\d{4})-(\d{1,2})-(\d{1,2})""")
 
-private fun parseDateSafe(dateStr: String): LocalDate {
+private fun parseDateSafe(dateStr: String): LocalDate? {
     return try {
         val cleaned = dateStr.trim().replace('/', '-').replace('.', '-')
         val match = DATE_YMD_RE.find(cleaned)
@@ -456,9 +459,9 @@ private fun parseDateSafe(dateStr: String): LocalDate {
             val (y, m, d) = match.destructured
             LocalDate(y.toInt(), m.toInt(), d.toInt())
         } else {
-            todayOnCampus()
+            null
         }
     } catch (_: Exception) {
-        todayOnCampus()
+        null
     }
 }

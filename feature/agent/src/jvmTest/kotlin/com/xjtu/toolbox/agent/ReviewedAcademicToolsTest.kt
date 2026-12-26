@@ -515,6 +515,25 @@ class ReviewedAcademicToolsTest {
         Unit
     }
 
+    @Test fun optInReadZyxfFileAndSwitchLibraryCampusExposeExpectedDefinitions() = runBlocking {
+        val enabled = AcademicQueries(
+            queries.schedule,
+            queries.grades,
+            materials = { ScheduleAgentResult("materials") },
+            library = { ScheduleAgentResult("library") },
+            switchLibraryCampus = true,
+            readZyxfFile = { args -> ScheduleAgentResult("file:${args.argInt("file_id")}") },
+        )
+        val tools = ReviewedAcademicTools(enabled, { true }) { true }
+        val defs = Json.parseToJsonElement(tools.toolDefinitions).jsonArray
+        fun definition(name: String) = defs.single { AgentToolDeck.nameOf(it.jsonObject) == name }.toString()
+
+        assertTrue("read_zyxf_file" in tools.toolDefinitions)
+        assertFalse("不切换校区" in definition("get_library"))
+        val res = tools.execute("read_zyxf_file", """{"file_id":42}""")
+        assertEquals("file:42", res)
+    }
+
     @Test fun onlyOmittedTermDefaultsToAllGrades() = runBlocking {
         val grades = listOf(
             com.xjtu.toolbox.score.ReportedGrade("first-course", 2.0, "80", term = "2025-2026-1"),
@@ -1212,5 +1231,30 @@ class ReviewedAcademicToolsTest {
         val wire = Wire("get_empty_rooms")
         assertFailsWith<CancellationException> { AgentRunner(tools, wire).run(transcript(), AgentConfig()) }
         assertContains(reviews.single(), "room-loc")
+    }
+
+    @Test fun lmsAttachmentSchemaRequiresLmsReaderNotReadZyxfFile() {
+        fun lmsParams(zyxf: Boolean, lmsAttach: Boolean): Set<String> {
+            val reader: (suspend (JsonObject) -> ScheduleAgentResult)? =
+                if (zyxf) { { ScheduleAgentResult("file") } } else null
+            val q = AcademicQueries(
+                queries.schedule,
+                queries.grades,
+                lms = { _, _ -> ScheduleAgentResult("lms") },
+                readZyxfFile = reader,
+                canReadLmsAttachments = lmsAttach,
+            )
+            val tools = ReviewedAcademicTools(q, { true }) { true }
+            val def = Json.parseToJsonElement(tools.toolDefinitions).jsonArray
+                .single { AgentToolDeck.nameOf(it.jsonObject) == "get_lms_activity" }.jsonObject
+            return AgentToolDeck.parametersOf(def).getValue("properties").jsonObject.keys
+        }
+        val onlyZyxf = lmsParams(zyxf = true, lmsAttach = false)
+        assertFalse("file" in onlyZyxf)
+        assertFalse("pages" in onlyZyxf)
+        assertFalse("text_offset" in onlyZyxf)
+
+        val withLms = lmsParams(zyxf = false, lmsAttach = true)
+        assertTrue(setOf("file", "pages", "mode", "query", "text_offset").all { it in withLms })
     }
 }

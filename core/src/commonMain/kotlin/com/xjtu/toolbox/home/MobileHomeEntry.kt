@@ -32,6 +32,7 @@ abstract class MobileHomeEntry(
     private val settings: () -> Unit,
     private val dial: (String) -> Unit,
 ) : MobileHomeHost(today) {
+    final override val showsCampusWeather get() = !demo
     final override val hasHomeSettings get() = true
     final override fun onOpenHomeSettings() = settings()
     final override fun onProfile() = profile()

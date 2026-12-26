@@ -216,17 +216,78 @@ object KmpAgentDocReader {
             ?.joinToString("\n")
             .orEmpty()
 
-    private fun xlsxText(bytes: ByteArray, codec: BoundedZip.Codec): String =
-        zipEntries(bytes, codec) {
+    /** 一行一行读：同一行的单元格用制表符隔开，文本单元格（`t="s"`）里是共享字符串表的序号，要换成表里的字。 */
+    internal fun xlsxText(bytes: ByteArray, codec: BoundedZip.Codec): String {
+        val parts = zipEntries(bytes, codec) {
             it == "xl/sharedStrings.xml" || (it.startsWith("xl/worksheets/sheet") && it.endsWith(".xml"))
         }
-            .sortedBy { (n, _) ->
-                if (n == "xl/sharedStrings.xml") -1
-                else SHEET_INDEX_RE.find(n)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val shared = parts.firstOrNull { it.first == "xl/sharedStrings.xml" }?.second.orEmpty()
+            .let { xml -> XLSX_SI_RE.findAll(xml).map { xmlTexts(it.groupValues[1], "t").joinToString("") }.toList() }
+        val sheets = parts.filter { it.first != "xl/sharedStrings.xml" }
+            .sortedBy { (n, _) -> SHEET_INDEX_RE.find(n)?.groupValues?.get(1)?.toIntOrNull() ?: 0 }
+        val out = StringBuilder()
+        for ((_, xml) in sheets) {
+            if (out.length >= MAX_XLSX_TEXT_CHARS) break
+            appendSheetRows(xml, shared, out, MAX_XLSX_TEXT_CHARS)
+        }
+        return out.toString()
+    }
+
+    private const val MAX_XLSX_TEXT_CHARS = 2 * 1024 * 1024
+    private val XLSX_SI_RE = Regex("""<si(?:\s[^>]*)?>(.*?)</si>""", RegexOption.DOT_MATCHES_ALL)
+    private val XLSX_ROW_RE = Regex("""<row(?:\s[^>]*)?>(.*?)</row>""", RegexOption.DOT_MATCHES_ALL)
+    private val XLSX_CELL_RE = Regex("""<c(\s[^>]*?)?(?:/>|>(.*?)</c>)""", RegexOption.DOT_MATCHES_ALL)
+    private val XLSX_REF_RE = Regex("""\br="([A-Z]{1,3})\d+"""")
+
+    private fun appendSheetRows(xml: String, shared: List<String>, out: StringBuilder, limit: Int) {
+        val rowBuf = StringBuilder()
+        for (row in XLSX_ROW_RE.findAll(xml)) {
+            if (out.length >= limit) return
+            val remaining = limit - out.length - if (out.isEmpty()) 0 else 1
+            if (remaining <= 0) return
+            appendSheetRow(row.groupValues[1], shared, rowBuf, remaining)
+            if (rowBuf.isNotBlank()) {
+                if (out.isNotEmpty()) out.append('\n')
+                out.append(rowBuf)
             }
-            .joinToString("\n") { (_, xml) ->
-                (xmlTexts(xml, "t") + XLSX_VALUE_RE.findAll(xml).map { it.groupValues[1] }).joinToString(" ")
-            }
+        }
+    }
+
+    private fun appendSheetRow(rowXml: String, shared: List<String>, rowBuf: StringBuilder, remaining: Int) {
+        rowBuf.setLength(0)
+        var columnCount = 0
+        for (cell in XLSX_CELL_RE.findAll(rowXml)) {
+            if (rowBuf.length >= remaining) break
+            columnCount = appendSheetCell(cell, shared, rowBuf, remaining, columnCount)
+        }
+        while (rowBuf.isNotEmpty() && rowBuf.last().isWhitespace()) rowBuf.setLength(rowBuf.length - 1)
+    }
+
+    private fun appendSheetCell(
+        cell: MatchResult,
+        shared: List<String>,
+        rowBuf: StringBuilder,
+        remaining: Int,
+        startColumn: Int,
+    ): Int {
+        var columnCount = startColumn
+        val attrs = cell.groupValues[1]
+        // 空单元格在文件里常常整个不写，按 r="C2" 的列号补上空位，后面的列才不会往前挪
+        val column = XLSX_REF_RE.find(attrs)?.groupValues?.get(1)?.fold(0) { n, c -> n * 26 + (c - 'A' + 1) }
+        val targetIndex = (column?.minus(1) ?: columnCount).coerceAtLeast(columnCount)
+        while (columnCount < targetIndex && rowBuf.length < remaining) {
+            if (columnCount > 0) rowBuf.append('\t')
+            columnCount++
+        }
+        if (rowBuf.length >= remaining) return columnCount
+        if (columnCount > 0) rowBuf.append('\t')
+        val body = cell.groupValues[2]
+        val value = XLSX_VALUE_RE.find(body)?.groupValues?.get(1)?.let(::unescape)
+        val cellText = if ("t=\"s\"" in attrs) value?.toIntOrNull()?.let(shared::getOrNull).orEmpty()
+        else value ?: xmlTexts(body, "t").joinToString("")
+        rowBuf.append(cellText, 0, minOf(cellText.length, remaining - rowBuf.length))
+        return columnCount + 1
+    }
 
     private fun zipEntries(
         bytes: ByteArray,

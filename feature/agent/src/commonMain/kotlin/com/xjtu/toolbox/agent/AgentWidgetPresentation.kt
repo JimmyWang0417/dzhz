@@ -148,7 +148,7 @@ internal object AgentWidgetPresentation {
 
     fun catalog(widgets: List<AgentWidget>): String = widgets.joinToString("\n") { w ->
         val labels = when (w) {
-            is NoticeWidget -> w.items.map { "${it.title}｜${it.source}｜${it.date}" }
+            is NoticeWidget -> w.items.map { "${it.title}｜${it.source}｜${it.dateText}" }
             is GradeWidget -> w.grades.map { "${it.courseName}｜${it.term}｜${it.score}" }
             is ScheduleWidget -> w.courses.map { "${it.courseName}｜周${it.dayOfWeek} ${it.startSection}-${it.endSection}节" }
             is ExamWidget -> w.exams.map { "${it.courseName}｜${it.examDate}" }

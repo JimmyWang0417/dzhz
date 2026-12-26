@@ -56,10 +56,12 @@ object OwnInbox {
         title = "考试安排有变", body = text, time = now.toEpochMilliseconds(), route = "schedule",
     )
 
+    /** 没写日期的用收到的时间：排序用的那个日期是跟着相邻公告估的，可能老到一进来就过了保留期。 */
     fun notice(n: Notification) = InboxItem(
         id = "notice:${n.link}", category = InboxCategories.NOTICE, source = n.source.displayName,
         title = n.title,
-        time = com.xjtu.toolbox.util.campusEpochMsOf(kotlinx.datetime.LocalDateTime(n.date, kotlinx.datetime.LocalTime(0, 0))),
+        time = if (n.dated) com.xjtu.toolbox.util.campusEpochMsOf(kotlinx.datetime.LocalDateTime(n.date, kotlinx.datetime.LocalTime(0, 0)))
+            else Clock.System.now().toEpochMilliseconds(),
         route = AppRoute.Browser(n.link).id,
     )
 

@@ -131,6 +131,7 @@ function setup({ readSession = () => '', configCookieSync, onRunJavaScript, getU
     CameraPreview: class { cancel() {} },
     ForegroundFix: class { cancel() {} },
     OfflineSpeech: class { cancel() {} },
+    publishSystemLanguage: () => {},
     RingerModeWatcher: class { start() {} stop() {} },
     NetworkWatcher: class { start() {} stop() {} },
     TransientLease: class { active = false; acquire() {} release() {} stop() {} },

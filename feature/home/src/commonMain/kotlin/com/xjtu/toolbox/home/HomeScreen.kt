@@ -17,6 +17,8 @@ import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.components.LocalEnterAnimations
 import com.xjtu.toolbox.ui.components.PageSignal
 import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
+import com.xjtu.toolbox.ui.VisiblePageEffect
+import com.xjtu.toolbox.weather.CampusWeatherStore
 
 /**
  * 首页入口：按「主页设置 → 首页功能区」选中的那一套分派。
@@ -52,6 +54,7 @@ fun HomeScreen(
     searching: Boolean = false,
     searchContent: (@Composable (topPadding: Dp) -> Unit)? = null,
 ) {
+    if (host.showsCampusWeather) VisiblePageEffect { CampusWeatherStore.refresh() }
     val layout = remember(HomeLayoutRevision.current) { SettingsStore().homeLayout }
     // 两套布局共用一份滚动位置：切换功能区样式时页面不跳回顶部，只有头卡以下的内容换掉。
     val scrollState = rememberScrollState()

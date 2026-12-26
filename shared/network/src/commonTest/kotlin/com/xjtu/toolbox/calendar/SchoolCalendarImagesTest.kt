@@ -29,6 +29,19 @@ class SchoolCalendarImagesTest {
     }
 
     @Test
+    fun anImageElsewhereStillCountsAsItsYear() {
+        val images = SchoolCalendarImages.parse(
+            """
+            <a href="https://news.xjtu.edu.cn/2026-2027.jpg"><img src="a.jpg"></a>
+            <a href="https://cdn.example.com/x.jpg"><img src="b.jpg"></a>
+            <a href="https://cdn.example.com/x.jpg"><img src="b2.jpg"></a>
+            <a href="/y.jpg"><img src="c.jpg"></a>
+            """.trimIndent()
+        )
+        assertEquals(listOf("2026-2027", "2024-2025"), images.map { it.year })
+    }
+
+    @Test
     fun infersLeadingUnknownYearsFromTheFirstKnownOne() {
         val images = SchoolCalendarImages.inferYears(
             listOf(SchoolCalendarImage(null, "a"), SchoolCalendarImage("2025-2026", "b")),

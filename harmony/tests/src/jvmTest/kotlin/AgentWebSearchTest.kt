@@ -454,7 +454,7 @@ class AgentWebSearchTest {
                 tools.approvalFor(
                     "web_fetch",
                     """{"url":"https://dean.xjtu.edu.cn/xl.htm"}""",
-                    ToolCallContext(tainted = true, searchedUrls = setOf("https://dean.xjtu.edu.cn/xl.htm")),
+                    ToolCallContext(tainted = true, knownUrls = setOf("https://dean.xjtu.edu.cn/xl.htm")),
                 ),
             )
 

@@ -140,46 +140,99 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     /** 本学期课程号 → 学分（课表接口不给，按课程号去全校课程查；学分不变，查到的长期缓存）。 */
     var credits by mutableStateOf<Map<String, Double>>(emptyMap()); private set
     private var creditsJob: Job? = null
+    private var creditsJobScopeKey = ""
+    private var creditsJobValid: (() -> Boolean)? = null
+    private var creditsInFlight: Set<String> = emptySet()
     /** 本次进程里确认全校课程里查不到的课程号：不在每次刷新时重复去问（请求失败的不记，下次再查）。 */
     private val creditsTried = HashSet<String>()
 
-    /** 先上缓存，缺的再按课程号查一次。 */
+    private fun missingCreditCodes(term: String, existing: Map<String, Double>): List<String> =
+        (courses.asSequence().filter { !it.isUserCreated }.map { it.courseCode } +
+            unscheduledAll.asSequence().map { it.courseCode })
+            .filter { it.isNotBlank() }
+            .distinct()
+            .filter { it !in existing && "$term/$it" !in creditsTried }
+            .toList()
+
+    private suspend fun fetchCreditsForTerm(
+        source: JwxtScheduleSource,
+        sessionCache: ScheduleCacheStore,
+        term: String,
+        wanted: List<String>,
+        current: () -> Boolean,
+    ) {
+        if (!current()) return
+        val cached = ScheduleCache.readCredits(sessionCache, term)
+        val stillWanted = wanted.filter { it !in cached && "$term/$it" !in creditsTried }
+        if (stillWanted.isEmpty()) return
+        val fresh = try {
+            withContext(host.io) { withSessionGuard(current) { source.courseCredits(term, stillWanted) } }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "course credits failed: ${e.message}")
+            return
+        }
+        // 换了账号的结果不要；同一账号换了学期的照样写进原学期的缓存，只是不刷新界面
+        if (!current()) return
+        fresh.notFound.forEach { creditsTried += "$term/$it" }
+        if (fresh.credits.isEmpty()) return
+        val merged = ScheduleCache.readCredits(sessionCache, term) + fresh.credits
+        ScheduleCache.writeCredits(sessionCache, term, merged)
+        if (term == selectedTermCode) credits = merged
+    }
+
+    /** 先上缓存，缺的再按课程号查一次（同时覆盖已排课与未排课）。 */
     fun loadCredits() {
         val term = selectedTermCode.takeIf { it.isNotEmpty() } ?: return
-        credits = ScheduleCache.readCredits(cache, term)
-        val wanted = courses.asSequence()
-            .filter { !it.isUserCreated && it.courseCode.isNotBlank() }
-            .map { it.courseCode }.distinct()
-            .filter { it !in credits && "$term/$it" !in creditsTried }
-            .toList()
+        val sessionCache = cache
+        credits = ScheduleCache.readCredits(sessionCache, term)
+        val wanted = missingCreditCodes(term, credits)
         if (wanted.isEmpty()) return
         val source = activeSource ?: return
-        creditsJob?.cancel()
-        val current = captureScheduleSession()
-        creditsJob = viewModelScope.launch {
-            val fresh = try {
-                withContext(host.io) { withSessionGuard(current) { source.courseCredits(term, wanted) } }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "course credits failed: ${e.message}")
-                return@launch
-            }
-            // 换了账号的结果不要；同一账号换了学期的照样写进原学期的缓存，只是不刷新界面
-            if (!current()) return@launch
-            fresh.notFound.forEach { creditsTried += "$term/$it" }
-            if (fresh.credits.isEmpty()) return@launch
-            val merged = ScheduleCache.readCredits(cache, term) + fresh.credits
-            ScheduleCache.writeCredits(cache, term, merged)
-            if (term == selectedTermCode) credits = merged
+        val scopeKey = "$accountId/$term"
+        val previous = creditsJob?.takeIf { it.isActive }
+        val sameScope = creditsJobScopeKey == scopeKey && previous != null && creditsJobValid?.invoke() == true
+        if (sameScope && wanted.all { it in creditsInFlight }) return
+        if (!sameScope) {
+            previous?.cancel()
+            creditsInFlight = emptySet()
         }
+        val current = captureScheduleSession()
+        creditsJobScopeKey = scopeKey
+        creditsJobValid = current
+        creditsInFlight = creditsInFlight + wanted
+        val chainedJob = if (sameScope) previous else null
+        lateinit var launchedJob: Job
+        launchedJob = viewModelScope.launch {
+            try {
+                if (chainedJob != null) {
+                    try {
+                        chainedJob.join()
+                    } catch (e: CancellationException) {
+                        chainedJob.cancel()
+                        throw e
+                    }
+                }
+                fetchCreditsForTerm(source, sessionCache, term, wanted, current)
+            } finally {
+                if (creditsJob === launchedJob) {
+                    creditsJob = null
+                    creditsJobValid = null
+                    creditsInFlight = emptySet()
+                }
+            }
+        }
+        creditsJob = launchedJob
     }
 
     /** 先上缓存，再从教务拉一次；拉不到保留缓存。 */
     fun loadUnscheduled() {
         val term = selectedTermCode.takeIf { it.isNotEmpty() } ?: return
-        unscheduledAll = ScheduleCache.readUnscheduled(cache, term)
+        val sessionCache = cache
+        unscheduledAll = ScheduleCache.readUnscheduled(sessionCache, term)
         unscheduledDismissed = unscheduledStore().getStringSet(ScheduleCache.dismissedNudgeKey(term)).orEmpty()
+        if (unscheduledAll.any { it.courseCode.isNotBlank() }) loadCredits()
         val source = activeSource ?: return
         unscheduledJob?.cancel()
         val current = captureScheduleSession()
@@ -194,7 +247,8 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             }
             if (!current() || term != selectedTermCode) return@launch
             unscheduledAll = fresh
-            ScheduleCache.writeUnscheduled(cache, term, fresh)
+            ScheduleCache.writeUnscheduled(sessionCache, term, fresh)
+            if (fresh.any { it.courseCode.isNotBlank() }) loadCredits()
         }
     }
 
@@ -371,6 +425,16 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         courses = emptyList()
         exams = emptyList()
         customCourses = emptyList()
+        unscheduledJob?.cancel()
+        unscheduledJob = null
+        unscheduledAll = emptyList()
+        unscheduledDismissed = emptySet()
+        creditsJob?.cancel()
+        creditsJob = null
+        creditsJobScopeKey = ""
+        creditsJobValid = null
+        creditsInFlight = emptySet()
+        credits = emptyMap()
         homeworkDue = emptyList()
         addScheduleDraft = CustomCourseDraft()
         pendingSave = null

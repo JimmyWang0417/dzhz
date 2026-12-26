@@ -65,6 +65,9 @@ class OwnInboxTest {
         assertEquals("notice:${notice.link}", OwnInbox.notice(notice).id)
         assertEquals(NotificationSource.JWC.displayName, OwnInbox.notice(notice).source)
         assertEquals(AppRoute.Browser(notice.link).id, OwnInbox.notice(notice).route)
+        // 没写日期、排序用的日期又很老：按收到的时间算，不能一进来就过了保留期
+        val undated = OwnInbox.notice(notice.copy(date = LocalDate(2020, 1, 1), dated = false))
+        assertEquals(today, com.xjtu.toolbox.util.campusDateTimeOf(undated.time).date)
 
         val booking = MyBookingInfo("A123", "三楼北区", "待入馆", mapOf("入馆签到" to "u"))
         assertEquals("library:入馆签到", OwnInbox.library("入馆签到", booking).id)

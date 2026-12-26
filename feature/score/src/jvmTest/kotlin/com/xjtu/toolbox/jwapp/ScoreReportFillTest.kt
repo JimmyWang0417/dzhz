@@ -56,6 +56,17 @@ class ScoreReportFillTest {
         assertEquals("1", filled.id)
     }
 
+    @Test
+    fun `刷新时沿用补过的成绩，教务已给精确分的不盖`() {
+        val hidden = row("1", "光电子学(PHYS401009)", 4.0)
+        val shown = listOf(TermScore(TERM, "", listOf(ScoreReportFill.fill(hidden, rep("光电子学", 4.0, "91")))))
+        fun carried(fresh: ScoreItem) = ScoreReportFill.carry(shown, listOf(TermScore(TERM, "", listOf(fresh)))).single().scoreList.single()
+
+        assertEquals("91", carried(hidden).score)
+        val precise = hidden.copy(scoreValue = 95.0, gpa = 4.3)
+        assertEquals(precise, carried(precise))
+    }
+
     private companion object { const val TERM = "2025-2026-1" }
 
     @Test

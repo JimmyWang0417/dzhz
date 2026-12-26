@@ -730,6 +730,29 @@ class UnifiedSyncEngineTest {
         assertIs<SyncOutcome.Synced>(engine.syncNow(SyncTrigger.MANUAL_SYNC))
     }
 
+    @Test
+    fun `删账号后本机空了，清掉基线再同步，云端内容留着并回到本机`() = runTest {
+        val transport = FakeSyncTransport()
+        val before = FakeHost(listOf(account)).apply {
+            seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark"))))
+        }
+        val stale = MemoryBaselineStorage()
+        assertIs<SyncOutcome.Synced>(
+            engineFor(transport, before, DeviceFormFactor.MOBILE_COMPACT, "phone-01", baselineStorage = stale).syncNow(SyncTrigger.MANUAL_SYNC),
+        )
+
+        val again = FakeHost(listOf(account))
+        engineFor(transport, again, DeviceFormFactor.MOBILE_COMPACT, "phone-01", baselineStorage = MemoryBaselineStorage())
+            .syncNow(SyncTrigger.MANUAL_SYNC)
+        assertEquals(StoreValue.S("dark"), again.store("app_settings")?.keys?.get("dark_mode"))
+
+        // 对照：基线还在时，同样的空本机会被当成「用户删了」，所以删账号必须清它
+        val lost = FakeHost(listOf(account))
+        engineFor(transport, lost, DeviceFormFactor.MOBILE_COMPACT, "phone-01", baselineStorage = stale)
+            .syncNow(SyncTrigger.MANUAL_SYNC)
+        assertEquals(null, lost.store("app_settings")?.keys?.get("dark_mode"))
+    }
+
     private fun engineFor(
         transport: SyncTransport,
         host: FakeHost,

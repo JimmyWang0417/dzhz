@@ -18,37 +18,45 @@ import com.xjtu.toolbox.data.AppDatabase
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.schedule.HolidayApi
 import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.util.CampusZoneId
 import com.xjtu.toolbox.util.RequestCodes
+import com.xjtu.toolbox.util.toJavaTime
+import com.xjtu.toolbox.util.toKx
+import com.xjtu.toolbox.weather.CampusWeather
+import com.xjtu.toolbox.weather.CampusWeatherStore
+import com.xjtu.toolbox.weather.cachedReservationRainHint
+import com.xjtu.toolbox.weather.classRainHint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
-import kotlin.time.Clock
+import kotlin.time.Instant
 
 /** 一条持续更新的通知 + 一个下一边界闹钟；不跑每分钟 Worker，不启动前台服务。 */
 internal object DynamicScheduleScheduler {
-    private const val PREFS = DynamicSchedulePreferences.STORE_NAME
+    private const val PREFS = "dynamic_schedule_notification"
     internal const val ACTION_REFRESH = "com.xjtu.toolbox.DYNAMIC_SCHEDULE_REFRESH"
     /** 本轮刷新出错时，隔多久再试一次；不能直接撤掉闹钟，否则不打开 App 就再也醒不过来。 */
     private const val RETRY_MS = 15 * 60_000L
     private val lock = Mutex()
 
     fun isEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(DynamicSchedulePreferences.ENABLED_KEY, DynamicSchedulePreferences.DEFAULT_ENABLED)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled", false)
 
     /** 跨楼时提前提醒出发，默认开。 */
     fun isWalkHintOn(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(DynamicSchedulePreferences.WALK_HINT_KEY, DynamicSchedulePreferences.DEFAULT_WALK_HINT)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("walk_hint", true)
 
     fun setWalkHintOn(context: Context, on: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DynamicSchedulePreferences.WALK_HINT_KEY, on).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("walk_hint", on).apply()
         requestRefresh(context)
     }
 
     fun setEnabled(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DynamicSchedulePreferences.ENABLED_KEY, enabled).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("enabled", enabled).apply()
         if (!enabled) cancel(context)
         requestRefresh(context)
     }
@@ -97,13 +105,28 @@ internal object DynamicScheduleScheduler {
             val custom = term?.let {
                 AppDatabase.getInstance(context).customCourseDao().getByTerm(account, it).map { row -> row.toCourseItem() }
             }.orEmpty()
-            val now = Clock.System.now()
-            val nowMs = now.toEpochMilliseconds()
+            val now = ZonedDateTime.now(CampusZoneId)
+            val nowMs = now.toInstant().toEpochMilli()
             val allCourses = courses + custom
-            val termStart = term?.let { ScheduleCache.readStartDate(cache, it) }
-            val holidays = HolidayApi.peekCached(cache).keys
-            val todayItems = todayScheduleItems(allCourses, termStart, now, holidays)
-            val plan = planDynamicSchedule(todayItems, now)
+            val termStart = term?.let { ScheduleCache.readStartDate(cache, it) }?.toJavaTime()
+            val holidays = HolidayApi.peekCached(cache).keys.map { it.toJavaTime() }.toSet()
+            val plan = planDynamicSchedule(allCourses, termStart, now, holidays)
+            val instant = Instant.fromEpochMilliseconds(nowMs)
+            val weather = if (notifyOn && !plan.ongoing && plan.current != null) CampusWeatherStore.cached(instant) else null
+            val venueRain = weather?.cachedReservationRainHint(cache, account, instant)
+            val classRain = plan.current?.let { item ->
+                val course = item.course
+                weather?.classRainHint(
+                    now.toLocalDate().toKx(), course.courseName, course.location, course.startSection, course.endSection,
+                    item.startMinute, item.endMinute, instant,
+                )
+            }
+            val rainHint = listOfNotNull(classRain, venueRain?.text).joinToString(" · ").ifEmpty { null }
+            val weatherExpiry = weather?.takeIf { rainHint != null }?.let {
+                (it.fetchedAt + CampusWeather.MAX_AGE_SECONDS) * 1000
+            }
+            val nextRefreshAt = listOfNotNull(plan.nextRefreshAt, weatherExpiry, venueRain?.validUntil?.toEpochMilliseconds())
+                .filter { it > nowMs }.min()
             // 查 Room 期间切了账号/关了开关，旧账号这一轮必须失效。
             if (accounts.activeAccountId() != account ||
                 (AccountContext.activeAccountId != null && AccountContext.activeAccountId != account)) {
@@ -111,12 +134,17 @@ internal object DynamicScheduleScheduler {
                 AutoDndScheduler.restore(context)
                 return@withLock
             }
+            val todayItems = todayScheduleItems(allCourses, termStart, now, holidays)
             // 跨楼「该出发」：只在显示的是下一节（未开始）时生效，出发时刻本身也是一次唤醒
             val walk = if (isWalkHintOn(context) && !plan.ongoing) {
                 plan.current?.let { walkPlanFor(todayItems, it) }
             } else null
             com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) {
-                if (notifyOn && isEnabled(context)) DynamicScheduleNotifier.post(context, plan, nowMs, walk?.let { walkHintText(it, nowMs) })
+                if (notifyOn && isEnabled(context)) {
+                    DynamicScheduleNotifier.post(
+                        context, plan, nowMs, walk?.let { walkHintText(it, nowMs) }, rainHint,
+                    )
+                }
                 else DynamicScheduleNotifier.cancel(context)
                 val dndNext = if (dndOn) {
                     AutoDndScheduler.apply(context, todayItems, nowMs)
@@ -126,7 +154,7 @@ internal object DynamicScheduleScheduler {
                 }
                 val walkWake = walk?.leaveAt?.takeIf { it > nowMs }
                 // 几件事共用一个闹钟：取最早的边界；午夜那一刻也要醒来重排第二天的课。
-                schedule(context, listOfNotNull(plan.nextRefreshAt, dndNext, walkWake).min())
+                schedule(context, listOfNotNull(nextRefreshAt, dndNext, walkWake).min())
             }
         } catch (e: CancellationException) {
             throw e
@@ -183,7 +211,7 @@ internal object DynamicScheduleWatchdog {
 
     fun ensure(context: Context) {
         runCatching {
-            val request = PeriodicWorkRequestBuilder<DynamicScheduleWatchdogWorker>(AutoQuietPolicy.LIBRARY_REFRESH_MS, TimeUnit.MILLISECONDS).build()
+            val request = PeriodicWorkRequestBuilder<DynamicScheduleWatchdogWorker>(30, TimeUnit.MINUTES).build()
             // KEEP：每到一个边界都会走到这里，不能每次都把周期重置掉。
             WorkManager.getInstance(context.applicationContext)
                 .enqueueUniquePeriodicWork(UNIQUE, ExistingPeriodicWorkPolicy.KEEP, request)

@@ -128,6 +128,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     val session = remember { WebGithubSession(client) }
     // serve 模式的会话（登录 / 短信二验 / 登出）：令牌持有者是页面级单例，见 ServeSession.kt
     val serveSession = remember { WebServeSession(client, serveToken) }
+    if (demo == null) WebMfaHost(serveSession)
     // 后端模式：探测完成前**不起任何屏** —— 取数装配要按模式选实现，猜错了就是一批白打的请求
     val backendState = rememberWebBackend(client, serveSession)
     val mode = backendState.mode

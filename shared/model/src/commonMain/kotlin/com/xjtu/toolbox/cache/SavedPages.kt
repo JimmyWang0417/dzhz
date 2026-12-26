@@ -41,10 +41,10 @@ class SavedPages(
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     @PublishedApi internal val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
-    suspend inline fun <reified T> read(key: String): Saved<T>? = raw(key)?.let { (json, at) ->
+    suspend inline fun <reified T> read(key: String, awaitPageSettled: Boolean = true): Saved<T>? = raw(key)?.let { (json, at) ->
         // 数据格式改过、读不回来的当没有
         val saved = withContext(dispatcher) { runCatching { Saved(AppJson.decodeFromString<T>(json), at) }.getOrNull() }
-        if (saved != null) SavedPagesHost.awaitSettled()
+        if (saved != null && awaitPageSettled) SavedPagesHost.awaitSettled()
         saved
     }
 

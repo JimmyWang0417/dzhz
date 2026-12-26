@@ -41,7 +41,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.datetime.daysUntil
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.window.WindowDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -913,20 +912,8 @@ fun lmsActivityTimeLine(activity: LmsActivity): String {
         }
     }
 }
-/** 将带偏移量的上游时间转换为学校时区；无偏移量的旧格式视为学校墙钟时间。 */
-/** 截止的口语说法：今天 / 明天 / 周几（一周内）/ M/d，后跟 HH:mm。 */
-internal fun dueLabel(due: kotlin.time.Instant): String {
-    val at = com.xjtu.toolbox.util.campusDateTimeOf(due.toEpochMilliseconds())
-    val days = com.xjtu.toolbox.util.todayOnCampus().daysUntil(at.date)
-    val day = when (days) {
-        0 -> "今天"
-        1 -> "明天"
-        in 2..6 -> com.xjtu.toolbox.util.weekdayZh(at.date.dayOfWeek.ordinal + 1)
-        else -> "${at.month.ordinal + 1}/${at.day}"
-    }
-    return "$day ${formatTwoDigits(at.hour)}:${formatTwoDigits(at.minute)}"
-}
 
+/** 将带偏移量的上游时间转换为学校时区；无偏移量的旧格式视为学校墙钟时间。 */
 fun formatLmsTime(raw: String): String {
     val text = raw.trim()
     val instant = lmsInstant(text)

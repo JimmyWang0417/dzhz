@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.attendance
 
+import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
+import com.xjtu.toolbox.attendance.l10n.AttendanceStringsTable
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
@@ -121,16 +123,18 @@ fun AttendanceScreen(
         }
     }
 
+    val strings = AttendanceStrings.current
+    val attendanceTabs = listOf(strings.tabRecords, strings.tabStreams, strings.tabStats)
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     PageScaffold(
-        title = "考勤",
+        title = strings.title,
         // 副标题是页面上这份数据的学期（只读）；切换在右上角，没切成功之前这里不变
         subtitle = savedSubtitle(state.savedAt, updating = state.loading, normal = state.termName),
         onBack = onBack,
         // 大标题下面挂一排分段胶囊（#888）；页面放在 App 底栏上时也在顶栏下沿，不在底部叠两排
         bottomContent = {
             com.xjtu.toolbox.ui.components.DockedPageTabs(
-                tabs = AttendanceTabs,
+                tabs = attendanceTabs,
                 selectedTabIndex = selectedTab,
                 onTabSelected = { selectedTab = it },
                 visible = state.loaded,
@@ -147,7 +151,7 @@ fun AttendanceScreen(
                 // 按钮不摆出来（见那个参数的 KDoc）。
                 onOpenIclassface?.let { open ->
                     CouiToolbarActionButton(onClick = open) {
-                        Icon(Icons.Default.Face, contentDescription = "快速考勤流水（电子班牌刷卡、人脸签到）")
+                        Icon(Icons.Default.Face, contentDescription = strings.actionIclassfaceDesc)
                     }
                 }
                 // 学期在右上角切一次，三个分栏共用
@@ -156,7 +160,7 @@ fun AttendanceScreen(
                     com.xjtu.toolbox.ui.glass.CouiIconMenu(
                         expanded = termMenuOpen,
                         onExpandedChange = { termMenuOpen = it },
-                        icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学期") },
+                        icon = { Icon(Icons.Default.DateRange, contentDescription = strings.actionSwitchTermDesc) },
                     ) {
                         state.terms.forEach { term ->
                             option(term.name, selected = term.bh == state.menuTermBh) { vm.selectTerm(term.bh) }
@@ -174,7 +178,7 @@ fun AttendanceScreen(
                 FullPageState(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = page.top)
-                ) { com.xjtu.toolbox.ui.components.SkeletonList(Modifier.fillMaxSize(), rows = 6, rowHeight = 88.dp, slowMessage = "正在查考勤…") }
+                ) { com.xjtu.toolbox.ui.components.SkeletonList(Modifier.fillMaxSize(), rows = 6, rowHeight = 88.dp, slowMessage = strings.loadingSlow) }
             }
             !state.loaded -> {
                 FullPageState(
@@ -183,7 +187,7 @@ fun AttendanceScreen(
                 ) { ErrorState(message = state.error.orEmpty(), onRetry = { vm.load() }, modifier = Modifier.fillMaxSize()) }
             }
             else -> com.xjtu.toolbox.ui.components.PageBottomTabsHost(
-                tabs = AttendanceTabs,
+                tabs = attendanceTabs,
                 selectedTabIndex = selectedTab,
                 onTabSelected = { selectedTab = it },
                 modifier = Modifier.fillMaxSize(),
@@ -254,9 +258,10 @@ private fun RecordList(
     records: List<AttendanceWaterRecord>,
     topPadding: androidx.compose.ui.unit.Dp,
 ) {
+    val strings = AttendanceStrings.current
     AttendanceListShell(
         isEmpty = records.isEmpty(),
-        empty = { EmptyState(title = "暂无考勤记录", modifier = it) },
+        empty = { EmptyState(title = strings.emptyRecords, modifier = it) },
         topPadding = topPadding,
     ) {
         itemsIndexed(records, key = { _, it -> it.sbh }) { i, record ->
@@ -264,7 +269,7 @@ private fun RecordList(
                 Column(Modifier.padding(16.dp)) {
                     Text(record.courseName, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "${record.date} · 第${record.startTime}-${record.endTime}节 · ${record.status.displayName}",
+                        strings.recordDetail(record.date, record.startTime, record.endTime, record.status.localizedName(strings)),
                         style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
@@ -296,6 +301,7 @@ private fun StreamList(
     onRetry: () -> Unit,
     topPadding: androidx.compose.ui.unit.Dp,
 ) {
+    val strings = AttendanceStrings.current
     AttendanceListShell(
         isEmpty = streams.isEmpty(),
         empty = {
@@ -303,8 +309,8 @@ private fun StreamList(
                 retrying -> com.xjtu.toolbox.ui.components.SkeletonList(it, rows = 4, rowHeight = 64.dp)
                 error != null -> ErrorState(message = error, onRetry = onRetry, modifier = it)
                 else -> EmptyState(
-                    title = if (supported) "暂无打卡流水" else "暂不支持查看打卡流水",
-                    subtitle = if (supported) "" else "请使用 App 或桌面版查看。",
+                    title = if (supported) strings.emptyStreams else strings.unsupportedStreamsTitle,
+                    subtitle = if (supported) "" else strings.unsupportedStreamsSubtitle,
                     modifier = it,
                 )
             }
@@ -320,7 +326,7 @@ private fun StreamList(
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            stream.collectTime.ifBlank { "时间未知" },
+                            stream.collectTime.ifBlank { strings.unknownTime },
                             style = MiuixTheme.textStyles.body1,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -333,7 +339,7 @@ private fun StreamList(
                         }
                     }
                     Text(
-                        if (stream.effective) "有效" else "无效",
+                        if (stream.effective) strings.streamEffective else strings.streamIneffective,
                         style = MiuixTheme.textStyles.body2,
                         color = if (stream.effective) {
                             MiuixTheme.colorScheme.primary
@@ -354,12 +360,13 @@ private fun StatList(
     supported: Boolean,
     topPadding: androidx.compose.ui.unit.Dp,
 ) {
+    val strings = AttendanceStrings.current
     AttendanceListShell(
         isEmpty = stats.isEmpty(),
         empty = {
             EmptyState(
-                title = if (supported) "暂无课程考勤统计数据" else "当前平台暂不支持考勤统计",
-                subtitle = if (supported) "" else "请使用 App 或桌面版查看出勤统计。",
+                title = if (supported) strings.emptyStats else strings.unsupportedStatsTitle,
+                subtitle = if (supported) "" else strings.unsupportedStatsSubtitle,
                 modifier = it,
             )
         },
@@ -371,7 +378,7 @@ private fun StatList(
                 Column(Modifier.padding(16.dp)) {
                     Text(stat.subjectName, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "正常 ${stat.normalCount} · 迟到 ${stat.lateCount} · 缺勤 ${stat.absenceCount} · 请假 ${stat.leaveCount}",
+                        strings.statSummary(stat.normalCount, stat.lateCount, stat.absenceCount, stat.leaveCount),
                         style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
@@ -394,4 +401,10 @@ private fun StatList(
     }
 }
 
-private val AttendanceTabs = listOf("流水", "打卡流水", "统计")
+internal fun WaterType.localizedName(strings: AttendanceStringsTable): String = when (this) {
+    WaterType.NORMAL -> strings.statusNormal
+    WaterType.LATE -> strings.statusLate
+    WaterType.ABSENCE -> strings.statusAbsence
+    WaterType.LEAVE -> strings.statusLeave
+    WaterType.UNKNOWN -> strings.statusUnknown
+}

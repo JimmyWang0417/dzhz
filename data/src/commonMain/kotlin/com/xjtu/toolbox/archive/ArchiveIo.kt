@@ -24,6 +24,12 @@ object ArchiveIo {
     /** zip 解压允许的最大总字节数（64 MiB，防高压缩比 zip bomb OOM）。 */
     const val MAX_ZIP_TOTAL_BYTES = 64L * 1024 * 1024
 
+    /** 这份存档超过了导入上限：导得出去，导不回来，导出时要告诉用户。 */
+    fun tooBigToImport(entries: Int, bytes: Long): Boolean = entries > MAX_ZIP_ENTRIES || bytes > MAX_ZIP_TOTAL_BYTES
+
+    /** 导出成功但 [tooBigToImport] 时接在提示后面的一句。 */
+    const val TOO_BIG_NOTE = "。存档超过导入上限，之后导不回来，请先清理小岱对话再导出"
+
     /** zip 条目的固定时间戳：`ZipEntry` 不设时间会写「现在」，两次导出的字节就不一样了。 */
     private const val FIXED_ZIP_TIME_MS = 0L
 

@@ -128,7 +128,7 @@ def verify_bundled_assets(hap, check_source):
     repo = Path(__file__).resolve().parents[2]
     groups = [
         ("content", CONTENT_ASSETS, repo / "shared/model/src/commonMain/resources/content"),
-        ("termreport", TERMREPORT_ASSETS, repo / "data/src/commonMain/resources/termreport"),
+        ("termreport", TERMREPORT_ASSETS, repo / "feature/termreport/src/commonMain/resources/termreport"),
         ("rive", RIVE_RAW_ASSETS, repo / "feature/agent-rive/res/raw"),
         ("rive", RIVE_STILL_ASSETS, repo / "feature/agent-rive/res/drawable-nodpi"),
     ]

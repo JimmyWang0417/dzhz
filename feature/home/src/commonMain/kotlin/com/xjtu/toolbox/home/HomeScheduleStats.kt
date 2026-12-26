@@ -5,9 +5,14 @@ import com.xjtu.toolbox.schedule.ExamCountdown
 import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import com.xjtu.toolbox.schedule.TermAgenda
+import com.xjtu.toolbox.schedule.XjtuTime
+import com.xjtu.toolbox.util.minuteOfDayText
+import com.xjtu.toolbox.widget.ScheduleCards
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
+import kotlinx.datetime.number
 
 /** 首页那几格「只从课表族缓存本地推算」的状态：教学周、下一场考试、本学期课数与教材册数。 */
 object HomeScheduleStats {
@@ -54,6 +59,24 @@ object HomeScheduleStats {
         if (books > 0) out[AppRoute.Jiaocai.id] = HomeStat("$books 本", "本学期教材")
 
         return out
+    }
+
+    /**
+     * 「日程」格子的明细：今天还没上完的课；一节不剩时写放假、没课还是上完了，和桌面小组件同一套说法。
+     * [current] 是 [of] 给的学期概况，本学期没有教务课时为 null。课表没落过盘又没有自建日程可列时原样返回，不说「没课」。
+     */
+    fun withToday(current: HomeStat?, agenda: TermAgenda, now: LocalDateTime): HomeStat? {
+        val today = now.date
+        val minute = now.hour * 60 + now.minute
+        val summer = XjtuTime.isSummerTime(today.month.number)
+        val courses = agenda.coursesOn(today).map { it to it.clockMinutes(summer) }
+        val left = courses
+            .filter { (_, clock) -> clock.second > minute }
+            .map { (course, clock) -> "${minuteOfDayText(clock.first)}  ${course.courseName}" }
+            .sorted()
+        if (left.isEmpty() && !agenda.synced) return current
+        val lines = left.ifEmpty { listOf(ScheduleCards.idleToday(agenda.holidays[today], courses.isNotEmpty())) }
+        return (current ?: HomeStat("今天")).copy(lines = lines.map { HomeLine(it) })
     }
 }
 

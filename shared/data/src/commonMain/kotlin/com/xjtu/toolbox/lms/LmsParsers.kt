@@ -413,7 +413,13 @@ internal fun parseLmsValue(body: String?, expired: () -> Nothing, invalid: (Stri
     } ?: invalid("思源学堂返回了非预期的数据")
     val objectValue = root as? JsonObject ?: return root
     if (objectValue["code"].safeInt() in setOf(401, 403)) expired()
-    if (objectValue["error"].safeString().isNotBlank() || !objectValue["errors"].isNull) {
+    if (objectValue["error"].safeString().isNotBlank() || objectValue["errors"].let {
+            when (it) {
+                is JsonArray -> it.isNotEmpty()
+                is JsonObject -> it.isNotEmpty()
+                else -> !it.isNull
+            }
+        }) {
         invalid("思源学堂请求失败，请检查登录状态")
     }
     return root

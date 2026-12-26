@@ -105,13 +105,20 @@ data class DynamicScheduleNotice(
     val countdownPresetContent: String? = null,
 )
 
-fun DynamicSchedulePlan.noticeAt(nowMs: Long, walkHint: String? = null): DynamicScheduleNotice? {
+fun DynamicSchedulePlan.noticeAt(
+    nowMs: Long,
+    walkHint: String? = null,
+    rainHint: String? = null,
+    rainValidUntil: Long = Long.MAX_VALUE,
+): DynamicScheduleNotice? {
     val item = current ?: return null
     if (nextRefreshAt <= nowMs) return null
     val kind = if (item.isAgenda) "日程" else "课程"
     val state = if (ongoing) "正在进行" else "接下来"
     val time = "${minuteOfDayText(item.startMinute)}–${minuteOfDayText(item.endMinute)}"
-    val detail = walkHint ?: listOf(time, item.course.location.takeIf { it.isNotBlank() }).filterNotNull().joinToString(" · ")
+    val placeAndTime = listOfNotNull(time, item.course.location.takeIf { it.isNotBlank() }).joinToString(" · ")
+    val rain = rainHint?.takeIf { !ongoing && rainValidUntil > nowMs && it.isNotBlank() }
+    val detail = listOfNotNull(walkHint ?: placeAndTime, rain).joinToString(" · ")
     val left = "今日剩余 $coursesLeft 项课程 · $agendasLeft 项日程"
     val courseCountdown = !item.isAgenda
     val hasNextPhase = courseCountdown && !ongoing
@@ -121,7 +128,11 @@ fun DynamicSchedulePlan.noticeAt(nowMs: Long, walkHint: String? = null): Dynamic
         expandedText = "$detail\n$left",
         countdownLabel = if (ongoing) "距结束" else "距开始",
         targetAt = if (ongoing) item.endAt else item.startAt,
-        expiresAt = if (courseCountdown) item.endAt else nextRefreshAt,
+        expiresAt = when {
+            rain != null -> minOf(item.startAt, rainValidUntil, nextRefreshAt)
+            courseCountdown -> item.endAt
+            else -> nextRefreshAt
+        },
         courseCountdown = courseCountdown,
         countdownPresetTitle = if (hasNextPhase) "课程进行中" else null,
         countdownPresetContent = if (hasNextPhase) "距结束" else null,

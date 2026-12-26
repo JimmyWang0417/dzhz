@@ -44,6 +44,37 @@ object ScoreReportFill {
         return result
     }
 
+    /** 学校没给成绩、要靠报表的行，已经补过的也算。 */
+    fun needsReport(item: ScoreItem): Boolean = item.source == ScoreSource.REPORT || isHidden(item.score)
+
+    /** 把 [report] 补进 [term] 那个学期，返回补好的成绩和「行 id → 报表那门」。 */
+    fun apply(grades: List<TermScore>, term: String, report: List<ReportedGrade>): Pair<List<TermScore>, Map<String, ReportedGrade>> {
+        val rows = grades.firstOrNull { it.termCode == term }?.scoreList ?: return grades to emptyMap()
+        val (hidden, visible) = rows.partition(::needsReport)
+        val fills = match(hidden, visible, report)
+        return grades.map { ts ->
+            if (ts.termCode != term) ts
+            else ts.copy(scoreList = ts.scoreList.map { item -> fills[item.id]?.let { fill(item, it) } ?: item })
+        } to fills
+    }
+
+    /** 刷新拿到的 [fresh] 里最新学期仍看不到成绩的行，先沿用 [shown] 里补过的，免得报表回来前成绩消失。 */
+    fun carry(shown: List<TermScore>, fresh: List<TermScore>): List<TermScore> {
+        val latest = latestTerm(fresh)
+        val filled = shown.firstOrNull { it.termCode == latest }?.scoreList.orEmpty()
+            .filter { it.source == ScoreSource.REPORT }.associateBy { it.id }
+        if (filled.isEmpty()) return fresh
+        return fresh.map { ts ->
+            if (ts.termCode != latest) ts
+            else ts.copy(scoreList = ts.scoreList.map { item ->
+                // 教务的精确成绩已经给了分，就不拿旧报表盖它
+                val graded = (item.scoreValue ?: 0.0) > 0.0 || (item.gpa ?: 0.0) > 0.0
+                val old = filled[item.id]?.takeIf { !graded && it.courseName == item.courseName && isHidden(item.score) } ?: return@map item
+                item.copy(score = old.score, scoreValue = old.scoreValue, gpa = old.gpa, passFlag = old.passFlag, source = old.source)
+            })
+        }
+    }
+
     /** 补上报表成绩的那一行：成绩、绩点换成报表的，来源标成报表。 */
     fun fill(item: ScoreItem, report: ReportedGrade): ScoreItem = item.copy(
         score = report.score,

@@ -80,6 +80,7 @@ internal class AndroidAgentHost(
             ),
             // 各 feature 自带的工具（只实现 :shared:model 的 AgentTools），在入口这里并进来
             extras = listOfNotNull(
+                WeatherAgentTools(refresh = interactiveLogin),
                 com.xjtu.toolbox.inbox.SelfTodoAgentTools,
                 com.xjtu.toolbox.campusmap.CampusMapAgentTools(locate = { AgentLocation.current(context) }),
                 PidaiTaskAgentTools,

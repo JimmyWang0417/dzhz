@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.sync.SyncOptions
 import com.xjtu.toolbox.archive.sync.SyncProfileRef
+import com.xjtu.toolbox.ui.components.AppCardColor
+import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -54,7 +56,7 @@ internal fun WebDavAutoSyncSection(
     canUndo: Boolean,
     remoteProfiles: Map<String, SyncProfileRef> = emptyMap(),
     onOptionsChange: (SyncOptions) -> Unit,
-    onSyncNow: (Boolean) -> Unit,
+    onTestConnection: () -> Unit,
     onUndoLastSync: () -> Unit,
     onCopyProfileFrom: (DeviceFormFactor) -> Unit,
 ) {
@@ -71,8 +73,8 @@ internal fun WebDavAutoSyncSection(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(MiuixTheme.colorScheme.surfaceVariant)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .background(AppCardColor)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
@@ -113,18 +115,18 @@ internal fun WebDavAutoSyncSection(
                     formFactor = formFactor,
                     supportsWifiOnly = supportsWifiOnly,
                     supportsSessionSync = supportsSessionSync,
+                    canOperate = canOperate,
                     isBusy = isBusy,
                     onOptionsChange = onOptionsChange,
+                    onTestConnection = onTestConnection,
                 )
                 AutoSyncStatusBanner(state)
                 AutoSyncActionBlock(
                     formFactor = formFactor,
-                    hasPendingConfirm = state.pendingConfirmReason.isNotBlank(),
                     canOperate = canOperate,
                     isBusy = isBusy,
                     canUndo = canUndo,
                     remoteProfiles = remoteProfiles,
-                    onSyncNow = onSyncNow,
                     onUndoLastSync = onUndoLastSync,
                     onCopyProfileFrom = onCopyProfileFrom,
                 )
@@ -140,8 +142,10 @@ private fun AutoSyncOptionsBlock(
     formFactor: DeviceFormFactor,
     supportsWifiOnly: Boolean,
     supportsSessionSync: Boolean,
+    canOperate: Boolean,
     isBusy: Boolean,
     onOptionsChange: (SyncOptions) -> Unit,
+    onTestConnection: () -> Unit,
 ) {
     val masterEnabled = !isBusy && (destinationTested || options.enabled)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -152,11 +156,23 @@ private fun AutoSyncOptionsBlock(
             onCheckedChange = { onOptionsChange(options.copy(enabled = it)) },
         )
         if (!destinationTested && !options.enabled) {
-            Text(
-                text = "请先点击「测试连接」通过后再开启",
-                style = MiuixTheme.textStyles.footnote1,
-                color = SemanticColors.current.warning.foreground,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "请先测试连接通过后再开启",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = SemanticColors.current.warning.foreground,
+                    modifier = Modifier.weight(1f),
+                )
+                TextLink(
+                    text = "测试连接",
+                    onClick = onTestConnection,
+                    enabled = canOperate,
+                )
+            }
         }
         Text(
             text = "同步频率",

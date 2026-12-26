@@ -35,8 +35,7 @@ object SmartArbiter {
     const val SWIPE_WINDOW_BEFORE_MIN = 25
 
     /**
-     * 结论「还是新鲜的」的分界线（分钟）：打卡窗口关的那一刻问过，说「迟到」站得住；
-     * 过了十分钟还没再问，中间完全可能补刷了，只能降级成「可能迟到」。
+     * 「未查到刷卡」还算新鲜的分界线（分钟）：过了十分钟还没再问，中间完全可能补刷了，要再问一次。
      */
     const val VERIFY_WINDOW_MIN = 10
 
@@ -80,7 +79,7 @@ object SmartArbiter {
         val first = cands.first()
         val second = cands.getOrNull(1)
         // 两个块的条件：第二件的**重要程度和第一件相近**（级差不超过一档）。
-        // 「远不如」的（已查证的迟到 vs 余额）就只占一个块，把细节给它，而不是把半张卡
+        // 「远不如」的（查过没刷上卡 vs 余额）就只占一个块，把细节给它，而不是把半张卡
         // 让给一件可有可无的事。
         val two = second != null && second.rank.ordinal - first.rank.ordinal <= 1
         val blocks = if (two) listOf(first, second) else listOf(first)
@@ -509,16 +508,17 @@ object SmartArbiter {
      * 1. 学校写下的记录（[SmartEvidence.RECORDED]）——照实报，不标时刻；
      * 2. 本机见到的刷卡（[SmartEvidence.OBSERVED]）——「已刷卡 · 待结算」，标**刷卡时刻**；
      * 3. 窗口还没关（[SmartEvidence.INFERRED]）——「待考勤」，标查证时刻；
-     * 4. 窗口已关且没记录——在临界点查过就是 [SmartEvidence.VERIFIED]（可以直说「迟到」），
-     *    没查过 / 太久没查就是 [SmartEvidence.INFERRED] / [SmartEvidence.STALE]（「可能迟到」）。
+     * 4. 窗口已关且没记录——只说查到的事实「未查到刷卡」，标查证时刻；迟到没迟到由学校判。
+     *    刚查过是 [SmartEvidence.VERIFIED]，太久没查是 [SmartEvidence.STALE]，没查过是 [SmartEvidence.INFERRED]。
+     *
+     * 学校标了「不考勤」的课和自建日程一样，不写考勤状态。
      *
      * 找记录用日期 + 节次 + 课程号，**不用周次**：两套系统的周次起始日未必同一天，
      * 差一天就整体错一周（见 `SlotAttendanceMarks.recordAt`）。
      */
     fun attendanceOf(facts: SmartFacts, course: WidgetCourse): AttendanceOutcome {
-        // 自建日程、系统日历没有节次，不考勤
-        if (course.startSection <= 0) return AttendanceOutcome(status = "", color = COLOR_PENDING, evidence = SmartEvidence.RECORDED, meta = null)
         recordedOutcome(facts, course)?.let { return it }
+        if (!needsAttendance(facts, course)) return AttendanceOutcome(status = "", color = COLOR_PENDING, evidence = SmartEvidence.RECORDED, meta = null)
         swipedOutcome(facts, course)?.let { return it }
         val closed = facts.nowMinute >= attendanceEndMinute(course)
         if (!closed) {
@@ -532,6 +532,11 @@ object SmartArbiter {
         }
         return closedUnrecordedOutcome(facts)
     }
+
+    /** 这节要不要考勤：自建日程、系统日历没有节次，不考勤；学校标了「不考勤」的课也不。 */
+    private fun needsAttendance(facts: SmartFacts, course: WidgetCourse): Boolean =
+        course.startSection > 0 &&
+            facts.exempt?.recordAt(facts.date, course.startSection, course.endSection, course.name, course.courseCode) == null
 
     private fun recordedOutcome(facts: SmartFacts, course: WidgetCourse): AttendanceOutcome? {
         val record = facts.attendance
@@ -565,9 +570,9 @@ object SmartArbiter {
         val ago = facts.checkedAgoMin
         val at = facts.checkedAtClock ?: clockAgo(facts, ago ?: 0)
         return when {
-            ago == null -> AttendanceOutcome("可能迟到", COLOR_LATE, SmartEvidence.INFERRED, "还未查询过", closed = true)
-            ago <= VERIFY_WINDOW_MIN -> AttendanceOutcome("迟到", COLOR_LATE, SmartEvidence.VERIFIED, "$at 查过", closed = true)
-            else -> AttendanceOutcome("可能迟到", COLOR_LATE, SmartEvidence.STALE, "上次查于 $at", closed = true)
+            ago == null -> AttendanceOutcome("刷卡待查询", COLOR_LATE, SmartEvidence.INFERRED, meta = null, closed = true)
+            ago <= VERIFY_WINDOW_MIN -> AttendanceOutcome("未查到刷卡", COLOR_LATE, SmartEvidence.VERIFIED, at, closed = true)
+            else -> AttendanceOutcome("未查到刷卡", COLOR_LATE, SmartEvidence.STALE, at, closed = true)
         }
     }
 
@@ -593,7 +598,7 @@ object SmartArbiter {
         /** **欠查**：本堂课的 Q1/Q2 已经到点，但上次问到的东西比它早 —— 立刻补一次。 */
         DUE,
 
-        /** 保鲜：屏幕上写着一句「迟到」类的话，而它已经超过 [VERIFY_WINDOW_MIN] 分钟。 */
+        /** 保鲜：屏幕上写着「未查到刷卡」，而它已经超过 [VERIFY_WINDOW_MIN] 分钟。 */
         REFRESH,
     }
 
@@ -609,8 +614,8 @@ object SmartArbiter {
      */
     fun checkNeeded(facts: SmartFacts): CheckKind {
         val now = facts.nowMinute
-        // 自建日程（没有节次）不用考勤；和它重叠的真课照样要查
-        val current = facts.courses.firstOrNull { it.startSection > 0 && now >= it.startMinute - CLASS_LEAD_MIN && now < it.endMinute }
+        // 自建日程和不考勤的课不用查；和它们重叠的课照样要查
+        val current = facts.courses.firstOrNull { now >= it.startMinute - CLASS_LEAD_MIN && now < it.endMinute && needsAttendance(facts, it) }
             ?: return CheckKind.NONE
         val dueMinutes = listOf(current.startMinute, attendanceEndMinute(current)).filter { now >= it }
         val latestDue = dueMinutes.maxOrNull()

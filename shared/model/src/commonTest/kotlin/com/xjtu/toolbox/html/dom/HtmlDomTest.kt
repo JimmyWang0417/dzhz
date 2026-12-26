@@ -31,6 +31,14 @@ class HtmlDomTest {
     }
 
     @Test
+    fun `标签里多一个引号，不影响后面的内容`() {
+        for (attr in listOf("""width="20%"\"""", """title="关于“双一流"讲座\"""", """title = "a>b" '""")) {
+            val doc = HtmlDom.parseDocument("<table><tr><td ${attr.replace("\\", "")}>一</td><td>二</td></tr></table>")
+            assertEquals(listOf("一", "二"), doc.elements().filter { it.tag == "td" }.map { it.text() }.toList(), attr)
+        }
+    }
+
+    @Test
     fun `解码拉丁扩展与希腊字母命名实体`() {
         assertEquals("Poincaré", HtmlDom.decodeEntities("Poincar&eacute;"))
         assertEquals("α + β = γ", HtmlDom.decodeEntities("&alpha; + &beta; = &gamma;"))

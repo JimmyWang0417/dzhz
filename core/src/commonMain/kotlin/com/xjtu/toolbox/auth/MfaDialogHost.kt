@@ -90,7 +90,12 @@ fun MfaDialogHost(sessionManager: MfaDialogSource?) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    if (phone.isNotEmpty()) "验证码已发送至 $phone" else "正在获取手机号…",
+                    when {
+                        phone.isNotEmpty() -> "验证码已发送至 $phone"
+                        // 网页版不把手机号带到浏览器
+                        codeSent -> "验证码已发送到绑定的手机"
+                        else -> "正在获取手机号…"
+                    },
                     style = MiuixTheme.textStyles.body1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )

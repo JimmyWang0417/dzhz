@@ -126,14 +126,21 @@ class AttendanceFakeUpstream {
         ]}
     """.trimIndent()
 
+    /** 两条有结果的，外加一条不考勤、一条还没出结果的。 */
     private val recordsPageJson = """
-        {"code":0,"msg":"ok","data":{"total":2,"rows":[
+        {"code":0,"msg":"ok","data":{"total":4,"rows":[
           {"resultId":"r-假-1","semesterId":"$TERM_CURRENT_BH","courseName":"$COURSE_NAME","courseCode":"$COURSE_CODE",
            "courseDate":"2026-09-16","startSection":1,"endSection":2,"classroomName":"$ROOM",
            "teacherName":"$TEACHER_NAME","attendanceStatus":"NORMAL"},
           {"resultId":"r-假-2","semesterId":"$TERM_CURRENT_BH","courseName":"$COURSE_NAME","courseCode":"$COURSE_CODE",
            "courseDate":"2026-09-18","startSection":3,"endSection":4,"classroomName":"$ROOM",
-           "teacherName":"$TEACHER_NAME","attendanceStatus":"LATE"}
+           "teacherName":"$TEACHER_NAME","attendanceStatus":"LATE"},
+          {"resultId":"r-假-3","semesterId":"$TERM_CURRENT_BH","courseName":"学术讲座","courseCode":"SEMI600101",
+           "courseDate":"2026-09-18","startSection":5,"endSection":6,"classroomName":"$ROOM",
+           "teacherName":"$TEACHER_NAME","attendanceStatus":"NOT_REQUIRED"},
+          {"resultId":"r-假-4","semesterId":"$TERM_CURRENT_BH","courseName":"$COURSE_NAME","courseCode":"$COURSE_CODE",
+           "courseDate":"2026-09-18","startSection":7,"endSection":8,"classroomName":"$ROOM",
+           "teacherName":"$TEACHER_NAME","attendanceStatus":"PENDING"}
         ]}}
     """.trimIndent()
 

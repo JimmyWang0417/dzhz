@@ -171,6 +171,21 @@ class ThreeWayMergerTest {
         assertTrue(result.localKeyMutations.isEmpty())
     }
 
+    /** 旧版还在同步这几份计数：从远端拿掉，没升级的设备会当成被删，把自己那份也清掉。 */
+    @Test
+    fun `旧版同步上来的手账计数原样留在远端，不写进本机`() {
+        val counts = StoreSnapshot("game_playtime", mapOf("counts" to StoreValue.S("旧")), mapOf("counts" to 100L))
+        val settings = StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark")))
+        val local = SyncBundle(accounts = listOf(accountA), stores = listOf(settings, counts.copy(keys = mapOf("counts" to StoreValue.S("新")))))
+        for (syncMedia in listOf(true, false)) {
+            val ok = assertIs<MergeOutcome.Ok>(
+                ThreeWayMerger.merge(null, local, SyncBundle(accounts = listOf(accountA), stores = listOf(counts)), defaultConfig.copy(syncMedia = syncMedia)),
+            )
+            assertEquals(counts, ok.mergedSharedStores.first { it.rawName == "game_playtime" })
+            assertTrue(ok.localKeyMutations.isEmpty())
+        }
+    }
+
     @Test
     fun `Profile 槽位与共享快照隔离，不混入 sharedStores`() {
         val local = SyncBundle(

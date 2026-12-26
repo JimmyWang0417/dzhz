@@ -1,12 +1,37 @@
 import SwiftUI
 import ToolboxKit
+import WidgetKit
+
+/// 通知和后台刷新必须在启动完成之前登记，SwiftUI 的 App 没有这个时机，要借 UIApplicationDelegate。
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        // WidgetCenter 只有 Swift 能调，交给 Kotlin 在数据写好后用
+        IosEntry.shared.reloadWidgets = { WidgetCenter.shared.reloadAllTimelines() }
+        IosEntry.shared.didFinishLaunching()
+        return true
+    }
+
+    /// 平时跟着设备类型走，视频全屏时临时放开横屏
+    func application(
+        _ application: UIApplication,
+        supportedInterfaceOrientationsFor window: UIWindow?
+    ) -> UIInterfaceOrientationMask {
+        UIInterfaceOrientationMask(rawValue: UInt(IosOrientation.shared.supported))
+    }
+}
 
 @main
 struct iOSApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
     var body: some Scene {
         WindowGroup {
             ComposeView()
                 .ignoresSafeArea(.all)
+                .onOpenURL { IosEntry.shared.open(url: $0.absoluteString) }
         }
     }
 }

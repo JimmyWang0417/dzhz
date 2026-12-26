@@ -29,6 +29,7 @@ fun agentToolDefinitions(
     liveRoomStatus: Boolean = true,
     switchLibraryCampus: Boolean = true,
     readOnlyActivities: Boolean = false,
+    readLmsAttachments: Boolean = readFiles,
 ): String {
     val arr = mutableListOf<JsonObject>()
     // 描述只写事实：返回什么、参数含义、前置条件与限制。不教模型何时调、怎么答，也不叮嘱。
@@ -210,14 +211,14 @@ fun agentToolDefinitions(
         )))
     arr.add(agentTool("get_lms_activity",
         "思源某个活动的详情：截止时间、提交状态、分数、评语，以及本人已交的内容和附件。" +
-            (if (readFiles) "给 file 读附件（老师发的、本人交的都行），参数同 read_zyxf_file。$DOC_READ_NOTE" else "附件仅列名称、大小和编号。") +
+            (if (readLmsAttachments) "给 file 读附件（老师发的、本人交的都行），参数同 read_zyxf_file。$DOC_READ_NOTE" else "附件仅列名称、大小和编号。") +
             "需思源登录。",
         agentParams(
             "course" to agentStrProp("课程名，模糊。同名课跨学期时取开课最晚的一门。"),
             "course_id" to agentIntProp("课程 id，优先于 course。"),
             "activity" to agentStrProp("活动标题，模糊；多个匹配时返回候选。"),
             "activity_id" to agentIntProp("活动 id，优先于 activity；测试的 id 为负数。"),
-            *(if (readFiles) arrayOf(
+            *(if (readLmsAttachments) arrayOf(
                 "file" to agentStrProp("附件 ID 或完整名称，也可用唯一关键词；多个匹配时返回候选。"),
                 "pages" to agentStrProp(DOC_PAGES_PROP),
                 "mode" to agentEnumProp(DOC_MODE_PROP, *DOC_MODES),

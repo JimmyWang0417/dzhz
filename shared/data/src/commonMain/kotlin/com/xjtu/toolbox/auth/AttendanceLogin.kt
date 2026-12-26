@@ -10,7 +10,10 @@ import com.xjtu.toolbox.util.obj
 import kotlinx.serialization.json.JsonObject
 import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.auth.*
+import com.xjtu.toolbox.platform.Log
 import kotlinx.coroutines.CancellationException
+
+private const val TAG = "AttendanceLogin"
 
 /**
  * 考勤（kq.xjtu.edu.cn/sa）登录。
@@ -63,6 +66,7 @@ class AttendanceLogin(
             if (!wasDirect) throw e
             // 直连猜错了账号类型（比如本科账号被当成研究生去敲 yjs-kq）最常见的表现
             // 就是交换直接报错——门户会自己认出真实身份，退回去让它选。
+            Log.w(TAG, "直连 $intendedHost 没成，退回门户：${e.message}")
             fallbackToPortal()
             return
         }
@@ -256,6 +260,7 @@ class AttendanceLogin(
             throw e
         } catch (e: Exception) {
             // 某一侧没开通会在这里抛（104 之类），不该连累还没试的另一侧。
+            Log.w(TAG, "进 $host 失败：${e.message}")
             false
         }
     }
@@ -268,6 +273,7 @@ class AttendanceLogin(
             val code = json.get("code")?.takeIf { !it.isNull }?.intValue ?: -1
             if (code != 0) {
                 val msg = json.get("message")?.takeIf { !it.isNull }?.stringValue ?: "code=$code"
+                Log.w(TAG, "换票失败：code=$code $msg")
                 throw RuntimeException(friendlyExchangeError(code, msg))
             }
             return json.obj("data")

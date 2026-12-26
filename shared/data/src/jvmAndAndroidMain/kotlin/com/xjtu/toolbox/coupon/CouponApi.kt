@@ -5,7 +5,7 @@ import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.auth.XJTULogin
+import com.xjtu.toolbox.auth.redirectsToLogin
 import com.xjtu.toolbox.auth.toOkHttpRequest
 import kotlinx.coroutines.CancellationException
 
@@ -32,10 +32,7 @@ class CouponApi(private val site: SiteSession) {
             replayOnAuthFailure = read,
         ).use { response ->
             if (!response.isSuccessful) {
-                if (!read && response.code in 300..399) {
-                    val location = response.header("Location")?.let(response.request.url::resolve)
-                    if (location != null && XJTULogin.isCasLoginUrl(location)) throw AuthExpiredException("加餐券")
-                }
+                if (!read && response.redirectsToLogin()) throw AuthExpiredException("加餐券")
                 error("加餐券接口请求失败: HTTP ${response.code}")
             }
             response.body.string().also {

@@ -110,4 +110,46 @@ class LmsAgentQueriesTest {
         assertContains(ambiguous, "file=4")
         assertContains(ambiguous, "file=5")
     }
+
+    @Test fun readAttachmentSupportsExactFuzzyAmbiguousMissingAndImages() = runTest {
+        val uploads = listOf(
+            LmsUpload(id = 4, name = "作业一.pdf", downloadUrl = "https://example.invalid/a"),
+            LmsUpload(id = 5, name = "作业二.pdf", downloadUrl = "https://example.invalid/b"),
+            LmsUpload(id = 6, name = "答案.png", downloadUrl = "https://example.invalid/c"),
+        )
+        val fileSource = object : LmsSource by source {
+            override suspend fun activityDetail(activityId: Int, brief: LmsActivity?): LmsActivity =
+                activity.copy(uploads = uploads)
+            override suspend fun uploadBytes(upload: LmsUpload): ByteArray = upload.name.encodeToByteArray()
+        }
+        val readerQuery = LmsAgentQueries(
+            fileSource,
+            null,
+            { emptyList() },
+            readAttachment = { name, bytes, _ ->
+                "read:$name:${bytes.decodeToString()}" to if (name.endsWith(".png")) listOf("data:image/png;base64,AA") else emptyList()
+            },
+        )
+        fun fileArgs(file: String) = buildJsonObject { put("course_id", 3); put("activity_id", 12); put("file", file) }
+
+        val byId = readerQuery.query("get_lms_activity", fileArgs("4"))
+        assertEquals("read:作业一.pdf:作业一.pdf", byId.text)
+
+        val byFuzzy = readerQuery.query("get_lms_activity", fileArgs("答案"))
+        assertEquals("read:答案.png:答案.png", byFuzzy.text)
+
+        val sink = AgentCallSink()
+        kotlinx.coroutines.withContext(sink) {
+            readerQuery.query("get_lms_activity", fileArgs("6"))
+        }
+        assertEquals(listOf("data:image/png;base64,AA"), sink.images)
+
+        val ambiguous = readerQuery.query("get_lms_activity", fileArgs("作业"))
+        assertContains(ambiguous.text, "ambiguous_file")
+        assertContains(ambiguous.text, "file=4")
+        assertContains(ambiguous.text, "file=5")
+
+        val missing = readerQuery.query("get_lms_activity", fileArgs("不存在"))
+        assertContains(missing.text, "not_found")
+    }
 }

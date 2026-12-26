@@ -98,6 +98,7 @@ internal fun WebHomeScreen(
             openableRouteIds = visibleRouteIds,
             state = state,
             greetingName = demo?.student?.name.orEmpty(),
+            showsCampusWeather = demo == null,
             inboxSummary = inbox,
             // 「今天」每次重组现取：跨零点还开着的页面，日期那一行自己就跟上了
             today = { todayOnCampus() },
@@ -137,6 +138,7 @@ internal class WebHomeHost(
     private val today: () -> LocalDate,
     private val onNavigate: (WebTarget) -> Unit,
     override val greetingName: String = "",
+    override val showsCampusWeather: Boolean = false,
 ) : HomeHost {
 
     /** 六块（九块里不列 `BULLETIN_BAR` / `GLANCE` / `QUICK_ACTIONS`）。 */

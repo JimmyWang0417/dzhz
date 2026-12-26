@@ -210,7 +210,7 @@ class AgentSharedContractsTest {
         }) { followRedirects = false }
         http.use { client ->
             assertNull(com.xjtu.toolbox.agent.fetchSafeHttpsImageBytes("http://cdn.example.com/ok.png", client, maxBytes = 10))
-            assertNull(com.xjtu.toolbox.agent.fetchSafeHttpsImageBytes("https://cdn.example.com/ok.png", client, maxBytes = 10) { false })
+            assertNull(com.xjtu.toolbox.agent.fetchSafeHttpsImageBytes("https://cdn.example.com/ok.png", client, maxBytes = 10, current = { false }))
             assertEquals(0, calls)
 
             assertEquals(listOf<Byte>(1, 2, 3, 4),

@@ -3,6 +3,8 @@ package com.xjtu.toolbox.attendance
 import androidx.lifecycle.SavedStateHandle
 import com.xjtu.toolbox.cache.SavedPages
 import com.xjtu.toolbox.error.SessionExpiredFailure
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -25,10 +27,12 @@ class AttendanceViewModelTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
+        AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
     }
 
     @AfterTest
     fun tearDown() {
+        AppLocale.overrideForTest(null)
         Dispatchers.resetMain()
     }
 

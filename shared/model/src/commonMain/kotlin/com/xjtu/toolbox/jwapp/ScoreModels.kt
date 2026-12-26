@@ -122,16 +122,22 @@ fun normalizeCjcxCourseName(name: String): String = name.trim()
 
 /**
  * 用教务 xscjcx 的精确总评与绩点替换 jwapp 的粗分（等级制课程也有具体分数），并标出通核 / 通选。
- * 按学期 + 课程名对，对不上再按课程号。成绩页和学期总结的补齐共用这一份，写进缓存的数据才一致。
+ * 按学期 + 课程名对，对不上再按课程号；同一学期有几条对得上又不一样（初修、补考）时分不清是谁的，保留粗分。成绩页和学期总结的补齐共用这一份，写进缓存的数据才一致。
  */
 fun List<TermScore>.withPreciseScores(precise: List<CjcxScore>?): List<TermScore> {
-    val lookup = precise?.associateBy { "${it.termCode}|${normalizeCjcxCourseName(it.courseName)}" }.orEmpty()
+    val lookup = precise.orEmpty().unambiguousBy { "${it.termCode}|${normalizeCjcxCourseName(it.courseName)}" }
     // 课程号兜底也要带学期：重修过的课两个学期同一个课程号，不带学期会把重修的分数写到初修那行上
-    val byCode = precise?.associateBy { "${it.termCode}|${it.kch}" }.orEmpty()
+    val byCode = precise.orEmpty().unambiguousBy { "${it.termCode}|${it.kch}" }
     return map { ts ->
+        // 粗分这边同名（或同课程号）几行、分数还不一样，也没法说精确分是哪一行的
+        fun unclear(key: (ScoreItem) -> String?) = ts.scoreList.groupBy(key)
+            .filterValues { rows -> rows.distinctBy { it.score }.size > 1 }.keys
+        val unclearNames = unclear { normalizeCjcxCourseName(it.courseName) }
+        val unclearCodes = unclear { it.courseCode }
         ts.copy(scoreList = ts.scoreList.map { score ->
-            val p = lookup["${ts.termCode}|${normalizeCjcxCourseName(score.courseName)}"]
-                ?: score.courseCode?.let { byCode["${ts.termCode}|$it"] }
+            val name = normalizeCjcxCourseName(score.courseName)
+            val p = lookup["${ts.termCode}|$name"]?.takeIf { name !in unclearNames }
+                ?: score.courseCode?.takeIf { it !in unclearCodes }?.let { byCode["${ts.termCode}|$it"] }
             val merged = if (p == null) score else score.copy(
                 scoreValue = p.zcj,
                 gpa = p.xfjd,
@@ -142,6 +148,10 @@ fun List<TermScore>.withPreciseScores(precise: List<CjcxScore>?): List<TermScore
         })
     }
 }
+
+/** 按 [key] 建表，只收分得清的：同一个键下有几条、分数或绩点又不一样的，整个键不要。 */
+private fun List<CjcxScore>.unambiguousBy(key: (CjcxScore) -> String): Map<String, CjcxScore> =
+    groupBy(key).filterValues { rows -> rows.distinctBy { it.zcj to it.xfjd }.size == 1 }.mapValues { it.value.first() }
 
 /** 课程号前缀区分通核 / 通选。 */
 private fun ScoreItem.withCourseGroup(): ScoreItem {

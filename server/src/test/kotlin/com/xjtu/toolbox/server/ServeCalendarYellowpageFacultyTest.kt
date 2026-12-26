@@ -11,7 +11,6 @@ import com.xjtu.toolbox.yellowpage.YellowPageFixture
 import io.ktor.server.cio.CIOApplicationEngine
 import io.ktor.server.engine.EmbeddedServer
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -61,11 +60,7 @@ class ServeCalendarYellowpageFacultyTest {
         assertEquals("2027-01-15", term1.optString("endDate"))
         assertEquals("2026-2027学年第一学期", term1.optString("termName"))
         assertEquals("2026-2027", term1.optString("yearName"))
-        assertEquals(
-            ChronoUnit.DAYS.between(LocalDate.parse("2026-09-07"), LocalDate.parse("2027-01-15")) / 7,
-            term1.optInt("totalWeeks")?.toLong(),
-            "totalWeeks 是 :core 算的 (end-start)/7",
-        )
+        assertEquals(19, term1.optInt("totalWeeks"), "2027-01-15 是第 19 周的周五，那半周也算")
         val workDays = workDayCount("2026-09-07", "2027-01-15")
         assertEquals(workDays, term1.optInt("workDays"), "workDays 是闭区间内的工作日数（:core 同口径）")
 

@@ -47,7 +47,7 @@ internal class KtorAccounts(
     private val hasAgentConfig: (String) -> Boolean = SecureAgentConfig()::contains,
     private val clearAgentConfig: (String) -> Unit = SecureAgentConfig()::clear,
     private val onOwnerChanged: () -> Unit = {},
-    private val clientFactory: () -> CasClient = { CasClient.create() },
+    private val clientFactory: () -> CasClient = { CasClient.create(hooks = academicCasClientHooks()) },
 ) : AccountsController {
     val mfa = MfaCoordinator()
     private val updates = MutableStateFlow(AccountSnapshot())
@@ -68,6 +68,10 @@ internal class KtorAccounts(
         committedEpoch.value == epoch && AccountContext.switchEpoch == epoch &&
             committed.value?.account?.accountId == accountId && AccountContext.activeAccountId == accountId &&
             !state.value.unavailable
+
+    /** 已提交账号的会话本体；账号换了返回 null。 */
+    internal fun sessionFor(epoch: Long, accountId: String): CampusSession? =
+        committed.value?.takeIf { it.account.accountId == accountId && ownsSession(epoch, accountId) }
 
     fun browserUsesGateway(epoch: Long, accountId: String?, site: LoginType): Boolean {
         val owner = committed.value ?: return false
@@ -443,7 +447,7 @@ internal class KtorAccounts(
         AppSchoolCourseSourceCore(SchoolCourseApiCore(teachingTransport(epoch, interactive).courses()))
 
     fun timetable(epoch: Long, interactive: Boolean) =
-        JwxtScheduleCore(teachingTransport(epoch, interactive))
+        JwxtScheduleCore(transport = teachingTransport(epoch, interactive))
 
     fun schoolInbox(
         epoch: Long, accountId: String?, silent: Boolean,

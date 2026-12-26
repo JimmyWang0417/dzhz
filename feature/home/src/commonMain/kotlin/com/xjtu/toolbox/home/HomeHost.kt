@@ -104,6 +104,9 @@ data class HomeNextUp(
 
 /** 首页的宿主槽位 —— 「这一端有什么」，而不是「这一端是不是 Android」。 */
 interface HomeHost {
+    /** 真实首页可读取公共天气接口。演示和预览宿主默认离线。 */
+    val showsCampusWeather: Boolean get() = false
+
 
     /** 这一端**真会照着办**的那些块（见 [HomeCard]）。 */
     val honoredCards: Set<HomeCard>

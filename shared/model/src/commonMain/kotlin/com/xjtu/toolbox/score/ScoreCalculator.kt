@@ -73,6 +73,8 @@ object ScoreCalculator {
         }
     }
 
+    private val PASSED_TEXTS = setOf("通过", "合格")
+
     // ── 2. 单门课程优先 GPA 解析 ────────────────────────────────
 
     /**
@@ -86,10 +88,10 @@ object ScoreCalculator {
 
     /**
      * 通过判定（带冗余兜底）：`passFlag` 对等级制课程可能误判，
-     * 需要 GPA > 0 或数字分 ≥ 60 再次确认。
+     * 需要 GPA > 0、数字分 ≥ 60 或成绩本身写着「通过」再次确认。
      */
     fun isPassed(scoreItem: ScoreItem): Boolean {
-        if (scoreItem.passFlag) return true
+        if (scoreItem.passFlag || scoreItem.score.trim() in PASSED_TEXTS) return true
         courseGpa(scoreItem)?.let { if (it > 0.0) return true }
         scoreItem.scoreValue?.let { if (it >= 60.0) return true }
         return false

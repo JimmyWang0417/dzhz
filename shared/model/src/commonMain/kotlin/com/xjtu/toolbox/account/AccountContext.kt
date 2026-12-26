@@ -17,6 +17,17 @@ object AccountContext {
     @Volatile
     var activeAccountId: String? = null
 
+    /** 正在添加、还没登录成功的账号。登录失败会清掉它名下新产生的数据，原有的东西不能先搬过去。 */
+    @Volatile
+    var unverifiedAccountId: String? = null
+        private set
+
+    /** [block] 期间 [accountId] 算「还没登录成功」。 */
+    suspend fun <T> verifying(accountId: String, block: suspend () -> T): T {
+        unverifiedAccountId = accountId
+        return try { block() } finally { unverifiedAccountId = null }
+    }
+
     /**
      * 每切一次账号命名空间加一（见 SessionManager.reconfigureForAccount）；进行中的登录据此发现账号已经换了。
      *

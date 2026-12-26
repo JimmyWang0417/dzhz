@@ -67,39 +67,63 @@ internal object KtorAgentTitleGen {
         current: () -> Boolean = { true },
     ): String? = withContext(Dispatchers.IO) {
         if (!current()) return@withContext null
-        val apiKey = config.apiKey.trim()
-        if (apiKey.isBlank() || apiKey.any { it.isISOControl() }) return@withContext null
+        val apiKey = config.apiKey.trim().takeIf { it.isNotBlank() && it.none(Char::isISOControl) }
+            ?: return@withContext null
         val floor = OpenAiReasoningCaps.floorOf(config)
+        val responses = config.effectiveApiFormat == AgentConfig.API_RESPONSES
         if (floor != null) {
-            val official = config.provider == AgentConfig.PROVIDER_OPENAI
-            val responses = config.effectiveApiFormat == AgentConfig.API_RESPONSES
-            val known = if (responses) {
-                requestResponses(config, apiKey, userMsg, assistantMsg, effort = floor.wire, retryOn400 = !official, client = client, current = current)
-            } else {
-                requestKnownChat(config, apiKey, userMsg, assistantMsg, floor, retryOn400 = !official, client = client, current = current)
-            }
-            return@withContext when (known) {
-                is Attempt.Done -> known.title
-                Attempt.Rejected -> (
-                    if (responses) requestResponses(config, apiKey, userMsg, assistantMsg, effort = null, retryOn400 = false, client = client, current = current)
-                    else request(config, apiKey, userMsg, assistantMsg, disableThinking = false, client = client, current = current)
-                ).let { (it as? Attempt.Done)?.title }
-            }
+            generateWithFloor(config, apiKey, userMsg, assistantMsg, floor, responses, client, current)
+        } else {
+            generateDefault(config, apiKey, userMsg, assistantMsg, responses, client, current)
         }
-        if (config.effectiveApiFormat == AgentConfig.API_RESPONSES) {
-            return@withContext when (
-                val first = requestResponses(config, apiKey, userMsg, assistantMsg, effort = "low", retryOn400 = true, client = client, current = current)
-            ) {
-                is Attempt.Done -> first.title
-                Attempt.Rejected -> (
-                    requestResponses(config, apiKey, userMsg, assistantMsg, effort = null, retryOn400 = false, client = client, current = current) as? Attempt.Done
-                )?.title
-            }
+    }
+
+    private suspend fun generateWithFloor(
+        config: AgentConfig,
+        apiKey: String,
+        userMsg: String,
+        assistantMsg: String,
+        floor: OpenAiReasoningCaps.Floor,
+        responses: Boolean,
+        client: HttpClient,
+        current: () -> Boolean,
+    ): String? {
+        val retryOn400 = config.provider != AgentConfig.PROVIDER_OPENAI
+        val first = if (responses) {
+            requestResponses(config, apiKey, userMsg, assistantMsg, floor.wire, retryOn400, client, current)
+        } else {
+            requestKnownChat(config, apiKey, userMsg, assistantMsg, floor, retryOn400, client, current)
         }
-        when (val first = request(config, apiKey, userMsg, assistantMsg, disableThinking = true, client = client, current = current)) {
-            is Attempt.Done -> first.title
-            Attempt.Rejected -> (request(config, apiKey, userMsg, assistantMsg, disableThinking = false, client = client, current = current) as? Attempt.Done)?.title
+        if (first is Attempt.Done) return first.title
+        val fallback = if (responses) {
+            requestResponses(config, apiKey, userMsg, assistantMsg, null, false, client, current)
+        } else {
+            request(config, apiKey, userMsg, assistantMsg, disableThinking = false, client, current)
         }
+        return (fallback as? Attempt.Done)?.title
+    }
+
+    private suspend fun generateDefault(
+        config: AgentConfig,
+        apiKey: String,
+        userMsg: String,
+        assistantMsg: String,
+        responses: Boolean,
+        client: HttpClient,
+        current: () -> Boolean,
+    ): String? {
+        val first = if (responses) {
+            requestResponses(config, apiKey, userMsg, assistantMsg, "low", true, client, current)
+        } else {
+            request(config, apiKey, userMsg, assistantMsg, disableThinking = true, client, current)
+        }
+        if (first is Attempt.Done) return first.title
+        val fallback = if (responses) {
+            requestResponses(config, apiKey, userMsg, assistantMsg, null, false, client, current)
+        } else {
+            request(config, apiKey, userMsg, assistantMsg, disableThinking = false, client, current)
+        }
+        return (fallback as? Attempt.Done)?.title
     }
 
     private sealed interface Attempt {
@@ -206,21 +230,29 @@ internal object KtorAgentTitleGen {
                 bearerAuth(apiKey)
                 contentType(ContentType.Application.Json)
                 setBody(reqBody.toString())
-            }.execute { resp ->
-                if (!current()) return@execute Attempt.Done(null)
-                if (resp.status.value == 400 && rejectOn400) return@execute Attempt.Rejected
-                if (!resp.status.isSuccess()) return@execute Attempt.Done(null)
-                val len = resp.contentLength()
-                if (len != null && len > MAX_RESPONSE_BYTES) return@execute Attempt.Done(null)
-                val bytes = resp.bodyAsChannel().readRemaining(MAX_RESPONSE_BYTES + 1).readByteArray()
-                if (!current() || bytes.isEmpty() || bytes.size > MAX_RESPONSE_BYTES) return@execute Attempt.Done(null)
-                Attempt.Done(parse(bytes.decodeToString()))
-            }
+            }.execute { resp -> readTitleAttempt(resp, rejectOn400, current, parse) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             Attempt.Done(null)
         }
+    }
+
+    private suspend fun readTitleAttempt(
+        resp: io.ktor.client.statement.HttpResponse,
+        rejectOn400: Boolean,
+        current: () -> Boolean,
+        parse: (String?) -> String?,
+    ): Attempt {
+        if (!current()) return Attempt.Done(null)
+        if (resp.status.value == 400 && rejectOn400) return Attempt.Rejected
+        if (!resp.status.isSuccess()) return Attempt.Done(null)
+        val len = resp.contentLength()
+        if (len != null && len > MAX_RESPONSE_BYTES) return Attempt.Done(null)
+        val bytes = resp.bodyAsChannel().readRemaining(MAX_RESPONSE_BYTES + 1).readByteArray()
+        if (!current() || bytes.isEmpty() || bytes.size > MAX_RESPONSE_BYTES) return Attempt.Done(null)
+        checkSessionGuard()
+        return Attempt.Done(parse(bytes.decodeToString()))
     }
 
     private fun chatMessages(userMsg: String, assistantMsg: String) = buildJsonArray {
@@ -286,55 +318,96 @@ private val NUMERIC_HOST = Regex("""^(?:\d+|0x[0-9a-f]+)$""")
 
 /** 校验内联 Markdown 图片地址：仅允许公网 HTTPS，拒绝凭据、片段、回环及内网字面量。 */
 internal fun safeHttpsImageUrl(raw: String): Url? {
-    if (raw.isBlank() || raw.length > 4096) return null
-    if (raw.any { it.isISOControl() || it.isWhitespace() || it == '\\' }) return null
-    if (!raw.startsWith("https://", ignoreCase = true)) return null
+    if (!hasValidHttpsImagePrefix(raw)) return null
     val parsed = parseUrl(raw) ?: return null
-    if (parsed.protocol != URLProtocol.HTTPS) return null
-    if (!parsed.user.isNullOrEmpty() || !parsed.password.isNullOrEmpty()) return null
-    if (parsed.fragment.isNotEmpty()) return null
+    if (!hasValidHttpsImageComponents(parsed)) return null
     val host = parsed.host.trim().trimEnd('.').lowercase()
-    if (host.isEmpty() || !host.contains('.') || '[' in host || ']' in host) return null
-    if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) return null
-    if (NUMERIC_HOST.matches(host)) return null
-    IPV4_HOST.matchEntire(host)?.let { match ->
-        val octets = match.groupValues.drop(1).map { it.toIntOrNull() ?: return null }
-        if (octets.any { it !in 0..255 }) return null
-        val (a, b) = octets[0] to octets[1]
-        if (a == 0 || a == 10 || a == 127 || a >= 224) return null
-        if (a == 169 && b == 254) return null
-        if (a == 172 && b in 16..31) return null
-        if (a == 192 && b == 168) return null
-        if (a == 100 && b in 64..127) return null
-    }
+    if (!isAllowedImageHost(host)) return null
+    if (isBlockedImageIpv4(host)) return null
     return parsed
 }
 
-/** 通过无重定向 Ktor 客户端安全拉取 HTTPS 远程图片字节；超限或异常返回 null。 */
+private fun hasValidHttpsImagePrefix(raw: String): Boolean =
+    raw.isNotBlank() &&
+        raw.length <= 4096 &&
+        raw.none { it.isISOControl() || it.isWhitespace() || it == '\\' } &&
+        raw.startsWith("https://", ignoreCase = true)
+
+private fun hasValidHttpsImageComponents(parsed: Url): Boolean =
+    parsed.protocol == URLProtocol.HTTPS &&
+        parsed.user.isNullOrEmpty() &&
+        parsed.password.isNullOrEmpty() &&
+        parsed.fragment.isEmpty()
+
+private fun isAllowedImageHost(host: String): Boolean {
+    if (host.isEmpty() || '.' !in host || '[' in host || ']' in host) return false
+    if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) {
+        return false
+    }
+    return !NUMERIC_HOST.matches(host)
+}
+
+private fun isBlockedImageIpv4(host: String): Boolean {
+    val match = IPV4_HOST.matchEntire(host) ?: return false
+    val octets = match.groupValues.drop(1).map { it.toIntOrNull() ?: return true }
+    if (octets.any { it !in 0..255 }) return true
+    return KtorAgentWebPolicy.isNonPublicIpLiteral(host)
+}
+
+/**
+ * 通过无重定向、具备出口 IP 校验策略的 Ktor 客户端安全拉取 HTTPS 远程图片字节；超限或异常返回 null。
+ *
+ * 调用方须在 [client] 上禁用重定向并实施连接层公网地址限制；若同时传入 [resolveHost]，
+ * 本函数还会在发请求前校验域名解析出的全部 IP 均为公网地址。
+ */
 internal suspend fun fetchSafeHttpsImageBytes(
     url: String,
     client: HttpClient,
     maxBytes: Long = 8L * 1024 * 1024,
     current: () -> Boolean = { true },
+    resolveHost: (suspend (host: String) -> List<String>)? = null,
 ): ByteArray? {
     if (!current() || maxBytes <= 0) return null
     val target = safeHttpsImageUrl(url) ?: return null
+    if (!resolvesToPublicIps(target.host, resolveHost)) return null
     return try {
-        client.prepareGet(target).execute { resp ->
-            if (!current() || !resp.status.isSuccess()) return@execute null
-            val contentLength = resp.contentLength()
-            if (contentLength != null && contentLength > maxBytes) return@execute null
-            val mime = resp.headers[HttpHeaders.ContentType]
-                ?.substringBefore(';')?.trim()?.lowercase()
-            if (mime != null && mime.isNotEmpty() && !mime.startsWith("image/") && mime != "application/octet-stream") {
-                return@execute null
-            }
-            val bytes = resp.bodyAsChannel().readRemaining(maxBytes + 1).readByteArray()
-            if (!current() || bytes.isEmpty() || bytes.size.toLong() > maxBytes) null else bytes
-        }
+        client.prepareGet(target).execute { resp -> readImageBytes(resp, maxBytes, current) }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
         null
     }
 }
+
+private suspend fun resolvesToPublicIps(
+    rawHost: String,
+    resolveHost: (suspend (host: String) -> List<String>)?,
+): Boolean {
+    resolveHost ?: return true
+    val host = rawHost.trim().trimEnd('.').lowercase()
+    val ips = try {
+        resolveHost(host)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        return false
+    }
+    return ips.isNotEmpty() && ips.none(KtorAgentWebPolicy::isNonPublicIpLiteral)
+}
+
+private suspend fun readImageBytes(
+    resp: io.ktor.client.statement.HttpResponse,
+    maxBytes: Long,
+    current: () -> Boolean,
+): ByteArray? {
+    if (!current() || !resp.status.isSuccess()) return null
+    val contentLength = resp.contentLength()
+    if (contentLength != null && contentLength > maxBytes) return null
+    val mime = resp.headers[HttpHeaders.ContentType]?.substringBefore(';')?.trim()?.lowercase()
+    if (!isAllowedImageMime(mime)) return null
+    val bytes = resp.bodyAsChannel().readRemaining(maxBytes + 1).readByteArray()
+    return if (!current() || bytes.isEmpty() || bytes.size.toLong() > maxBytes) null else bytes
+}
+
+private fun isAllowedImageMime(mime: String?): Boolean =
+    mime.isNullOrEmpty() || mime.startsWith("image/") || mime == "application/octet-stream"

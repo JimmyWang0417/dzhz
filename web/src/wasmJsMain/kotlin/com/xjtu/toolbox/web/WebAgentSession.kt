@@ -306,6 +306,7 @@ internal class WebAgentSession(
                     is TurnSignal.Frame -> {
                         if (value.frame is AgentFrame.Done || value.frame is AgentFrame.Error) sawTerminal = true
                         state.apply(value.frame)
+                        (value.frame as? AgentFrame.Mfa)?.let { awaitMfa(it.pending) }
                         if (lastFlush.elapsedNow().inWholeMilliseconds >= STREAM_FLUSH_MS) {
                             state.flush()
                             lastFlush = kotlin.time.TimeSource.Monotonic.markNow()
@@ -325,6 +326,7 @@ internal class WebAgentSession(
                 }
             }
             if (generation == turnGeneration) {
+                awaitMfa(false)
                 state.flush()
                 runningKey = null
                 // 标题可能被 serve 改了（`done.title`）⇒ 拉一次会话表（与 `persist()` 后的 refresh 同一时机）
@@ -363,7 +365,17 @@ internal class WebAgentSession(
     private var disposed = false
     private var queuedFirst: MutableList<String>? = null
 
+    /** 对话流不走 ktor，它在等验证码得自己说一声，页面根部才会去问（见 [ServeActivity]）。 */
+    private fun awaitMfa(pending: Boolean) {
+        if (pending == awaitingMfa) return
+        awaitingMfa = pending
+        if (pending) serveActivity.begin() else serveActivity.end()
+    }
+
+    private var awaitingMfa = false
+
     private fun cancelTurn(clearInterjections: Boolean = true) {
+        awaitMfa(false)
         if (clearInterjections) {
             pendingInterjections.clear()
             steeringJob?.cancel()

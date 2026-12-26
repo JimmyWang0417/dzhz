@@ -12,7 +12,6 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Hands the downloaded PDF to the existing system save picker. */
@@ -31,37 +30,35 @@ internal class HarmonyTranscriptSaver(
     private fun isCurrent() = scope.isActive && accountId != null && files.accountId == accountId &&
         AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == accountId
 
-    override fun save(filename: String, bytes: ByteArray) {
+    override suspend fun save(filename: String, bytes: ByteArray) {
         if (saving || !isCurrent()) return
         saving = true
-        scope.launch {
+        try {
+            val uri = withStagedExport(bytes) { token ->
+                if (isCurrent()) Host.call("exportFile", token, filename) else ""
+            }
+            currentCoroutineContext().ensureActive()
+            if (uri.isEmpty() || !isCurrent()) return
             try {
-                val uri = withStagedExport(bytes) { token ->
-                    if (isCurrent()) Host.call("exportFile", token, filename) else ""
+                withContext(Dispatchers.IO) {
+                    files.record(DownloadedFile(
+                        filename, "application/pdf", uri, Clock.System.now().toEpochMilliseconds(),
+                        DownloadedFile.CATEGORY_TRANSCRIPT, bytes.size.toLong(),
+                    ), ::isCurrent)
                 }
-                currentCoroutineContext().ensureActive()
-                if (uri.isEmpty() || !isCurrent()) return@launch
-                try {
-                    withContext(Dispatchers.IO) {
-                        files.record(DownloadedFile(
-                            filename, "application/pdf", uri, Clock.System.now().toEpochMilliseconds(),
-                            DownloadedFile.CATEGORY_TRANSCRIPT, bytes.size.toLong(),
-                        ), ::isCurrent)
-                    }
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                    if (isCurrent()) Host.notify("文件已保存，下载记录写入失败")
-                    return@launch
-                }
-                if (isCurrent()) Host.notify("已保存到所选位置")
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
-                if (isCurrent()) Host.notify("文件操作未完成")
-            } finally {
-                saving = false
+                if (isCurrent()) Host.notify("文件已保存，下载记录写入失败")
+                return
             }
+            if (isCurrent()) Host.notify("已保存到所选位置")
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            if (isCurrent()) Host.notify("文件操作未完成")
+        } finally {
+            saving = false
         }
     }
 }

@@ -56,11 +56,8 @@ fun MobileStandalonePage(
 /** One instance per chat surface. Never retain page actions in a different chat or account. */
 class AgentPageHeader {
     var title by mutableStateOf("")
-        private set
     var navIcon by mutableStateOf<(@Composable () -> Unit)?>(null)
-        private set
     var actions by mutableStateOf<(@Composable RowScope.() -> Unit)?>(null)
-        private set
     val overlays = AgentOverlays()
     val onTitleChange: (String) -> Unit = { title = it }
     val onNavIconChange: ((@Composable () -> Unit)?) -> Unit = { navIcon = it }
@@ -115,9 +112,7 @@ fun MobileAgentPage(
 
 class ScheduleHeader {
     var actions by mutableStateOf<(@Composable RowScope.() -> Unit)?>(null)
-        internal set
     var bottomContent by mutableStateOf<(@Composable () -> Unit)?>(null)
-        internal set
 }
 
 /** The tab borrows the shell header. A pushed schedule owns its header and back button. */

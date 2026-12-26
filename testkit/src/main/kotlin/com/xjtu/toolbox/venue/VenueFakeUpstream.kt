@@ -198,6 +198,9 @@ class VenueFakeUpstream {
     @Volatile
     var cancelScript: Boolean = false
 
+    /** 接下来几次写请求当登录过期：没执行，带去开放平台重新登录。 */
+    val expiredWrites = AtomicInteger(0)
+
     /** 取消剧本里 `delorder` 被打了几次。 */
     val delorderCalls = AtomicInteger(0)
 
@@ -304,6 +307,8 @@ class VenueFakeUpstream {
                 orderCalls.incrementAndGet()
                 respondJson(exchange, if (page == 1) ordersJson else "[]")
             }
+            (path == "/web/order/tobook.html" || path == "/web/order/delorder.html") &&
+                expiredWrites.getAndUpdate { (it - 1).coerceAtLeast(0) } > 0 -> redirect(exchange, OAUTH_URL)
             // 写路径：两个剧本各自一个开关（见类 KDoc），没打开就照旧 404 响亮失败。
             path == "/web/order/tobook.html" && exchange.requestMethod == "POST" && captchaScript ->
                 handleTobook(exchange)

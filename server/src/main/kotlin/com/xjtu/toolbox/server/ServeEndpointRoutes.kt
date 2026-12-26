@@ -18,6 +18,7 @@ import com.xjtu.toolbox.emptyroom.RoomInfo
 import com.xjtu.toolbox.emptyroom.RoomSource
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
+import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.faculty.FacultyApi
 import com.xjtu.toolbox.faculty.FacultyApiSource
 import com.xjtu.toolbox.faculty.FacultyMember
@@ -488,6 +489,7 @@ internal data class NotificationDto(
     val description: String,
     val tags: List<String>,
     val date: String,
+    val dated: Boolean,
 )
 
 private fun Notification.toDto() = NotificationDto(
@@ -497,6 +499,7 @@ private fun Notification.toDto() = NotificationDto(
     description = description,
     tags = tags,
     date = date.toString(),
+    dated = dated,
 )
 
 /** `all=1`：从 [startPage] 起把 `hasMore` 的页全拉完，最多 [MAX_NOTIFICATION_PAGES] 页。 */
@@ -835,8 +838,8 @@ private fun queriedBuildings(campus: String, raw: String?): List<String> {
 /** 取数失败 → 信封：`401` = 需要先登录 / 登录态失效（重发没意义），`502` = 上游或网络的故障（稍后重试可能就成）。 */
 private suspend fun ApplicationCall.respondFetchError(e: Throwable, action: String) {
     if (e is CancellationException) throw e
-    val message = FriendlyError.of(e, action)
-    val needsLogin = e is SessionExpiredFailure || "登录" in message
+    val message = FriendlyError.of(e, action, ResolvedLanguage.ZH_CN)
+    val needsLogin = FriendlyError.isAuthFailure(e) || "登录" in message
     respond(
         if (needsLogin) HttpStatusCode.Unauthorized else HttpStatusCode.BadGateway,
         ApiErrors.loginFailed(message, retryable = !needsLogin),

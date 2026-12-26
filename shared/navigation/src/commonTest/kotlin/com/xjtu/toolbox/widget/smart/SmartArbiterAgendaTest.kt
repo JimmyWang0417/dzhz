@@ -1,8 +1,10 @@
 package com.xjtu.toolbox.widget.smart
 
+import com.xjtu.toolbox.attendance.AttendanceWaterRecord
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.schedule.attendanceMarksOf
 import com.xjtu.toolbox.widget.WidgetCourse
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,7 +22,7 @@ class SmartArbiterAgendaTest {
         InboxItem(id = id, category = InboxCategories.LMS, source = "思源学堂", title = id, expiresAt = now + minutesLeft * 60_000L)
 
     @Test
-    fun `自建日程开始之后不报迟到，也不去查考勤`() {
+    fun `自建日程开始之后不写考勤，也不去查`() {
         val block = SmartArbiter.candidates(facts(courses = listOf(meeting))).first { it.title == "组会" }
         assertEquals("进行中", block.label)
         assertFalse(block.rank == SmartRank.P0)
@@ -38,11 +40,29 @@ class SmartArbiterAgendaTest {
     }
 
     @Test
-    fun `上课照旧报迟到`() {
+    fun `上课没刷上卡照旧排最前`() {
         val course = meeting.copy(name = "高等数学", startSection = 3, endSection = 4)
         val block = SmartArbiter.candidates(facts(courses = listOf(course)).copy(nowMinute = 640)).first()
         assertEquals("高等数学", block.title)
+        assertEquals("未查到刷卡", block.status)
         assertEquals(SmartRank.P0, block.rank)
+    }
+
+    @Test
+    fun `学校标了不考勤的课不写考勤，也不去查，同一时间的别的课照样查`() {
+        val seminar = WidgetCourse("学术讲座", "主楼B-101", startMinute = 610, endMinute = 720, color = 0, startSection = 3, endSection = 4, courseCode = "SEMI600101")
+        val exempt = attendanceMarksOf(
+            listOf(AttendanceWaterRecord(sbh = "1", startTime = 3, endTime = 4, date = "2026-11-17", courseName = "学术讲座", courseCode = "SEMI600101")),
+        )
+        val only = facts(courses = listOf(seminar)).copy(exempt = exempt)
+        val block = SmartArbiter.candidates(only).first { it.title == "学术讲座" }
+        assertEquals("上课中", block.label)
+        assertTrue(block.statusLine.isNullOrBlank())
+        assertFalse(block.rank == SmartRank.P0)
+        assertEquals(SmartArbiter.CheckKind.NONE, SmartArbiter.checkNeeded(only))
+
+        val math = seminar.copy(name = "高等数学", courseCode = "MATH100101")
+        assertEquals(SmartArbiter.CheckKind.DUE, SmartArbiter.checkNeeded(only.copy(courses = listOf(seminar, math))))
     }
 
     @Test

@@ -64,9 +64,9 @@ class SmartWidgetBlockTest {
     @Test
     fun `状态不并进标题`() {
         val b = SmartArbiter.card(facts(nowMinute = 650)).blocks.first()
-        assertEquals("迟到", b.status)
-        assertTrue("标题里不许出现结论", !b.title.contains("迟到"))
-        assertEquals("迟到 · 10:49 查过", b.statusLine)
+        assertEquals("未查到刷卡", b.status)
+        assertTrue("标题里不许出现结论", !b.title.contains("刷卡"))
+        assertEquals("未查到刷卡 · 10:49", b.statusLine)
     }
 
     @Test

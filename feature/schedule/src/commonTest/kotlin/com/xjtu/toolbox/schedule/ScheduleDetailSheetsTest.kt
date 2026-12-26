@@ -80,4 +80,21 @@ class ScheduleDetailSheetsTest {
         sheets.remove(sheets.entries.single())
         assertTrue(sheets.entries.isEmpty())
     }
+
+    @Test
+    fun unscheduledCreditLabelPrefersPositiveLookupAndHidesZeroFallback() {
+        val zeroCourse = UnscheduledCourse(id = "1", name = "训练课", credit = "0", courseCode = "CS101")
+        val oneCourse = UnscheduledCourse(id = "2", name = "实验课", credit = "1", courseCode = "CS102")
+        val leadingDot = UnscheduledCourse(id = "3", name = "训练课2", credit = ".5", courseCode = "CS103")
+        val zeroDecimal = UnscheduledCourse(id = "4", name = "训练课3", credit = "0.0", courseCode = "CS104")
+
+        assertEquals("0.5 学分", unscheduledCreditLabel(zeroCourse, mapOf("CS101" to 0.5)))
+        assertEquals("1.5 学分", unscheduledCreditLabel(oneCourse, mapOf("CS102" to 1.5)))
+        assertEquals("1 学分", unscheduledCreditLabel(oneCourse, emptyMap()))
+        assertEquals("1 学分", unscheduledCreditLabel(oneCourse, mapOf("CS102" to 0.0)))
+        assertEquals(null, unscheduledCreditLabel(zeroCourse, emptyMap()))
+        assertEquals(null, unscheduledCreditLabel(zeroCourse, mapOf("CS101" to 0.0)))
+        assertEquals(null, unscheduledCreditLabel(zeroDecimal, emptyMap()))
+        assertEquals("0.5 学分", unscheduledCreditLabel(leadingDot, emptyMap()))
+    }
 }

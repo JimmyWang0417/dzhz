@@ -142,6 +142,7 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
         // 与 serve 一致：删的是当前账号 ⇒ 退出登录，不自动切到下一条，页顶请用户再切。
         loggedOutAfterDelete = wasActive && activeAccountId == null
         if (wasActive) clearServeAccountCaches()
+        com.xjtu.toolbox.venue.VenueOrderCache.invalidate(accountId)
         true
     }
 

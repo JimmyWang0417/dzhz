@@ -61,7 +61,6 @@ internal class SsActivityViewModel(site: SsActivitySite, private val pages: Save
     private val expired = Channel<Unit>(Channel.CONFLATED)
     val authExpired = expired.receiveAsFlow()
 
-    init { reload() }
 
     private fun ensureCurrentAccount() {
         if (!webReturn.isCurrent()) throw CancellationException("活动页账号已切换")
@@ -236,6 +235,9 @@ internal class SsActivityViewModel(site: SsActivitySite, private val pages: Save
     val cardInfo = mutableStateMapOf<String, CardInfo>()
     private val prefetchGate = Semaphore(3)
     private val prefetching = HashSet<String>()
+
+    // 要放在所有属性后面：主线程上 launch 会当场跑到第一个挂起点，提前读到还没初始化的属性就崩
+    init { reload() }
 
     /** 卡片出现时调：后台拉一次详情（不调浏览记分接口），最多同时 3 个。 */
     fun prefetch(id: String) {

@@ -22,16 +22,15 @@ internal class PluginCasSiteOrigins(
         ?.host?.lowercase()
         ?: throw IllegalArgumentException("插件站点入口地址无效：${site.id}")
 
-    val allowedHosts: Set<String> = (
-        site.domains
-            .map { it.trim().lowercase().removePrefix(".").removeSuffix(".") }
-            .filter {
-                it.isNotEmpty() &&
-                    it != WebVpnUrl.INSTITUTION &&
-                    it != XJTULogin.CAS_HOST &&
-                    it != "cas.xjtu.edu.cn"
-            } + entryHost
-        ).toSet()
+    val allowedDomains: Set<String> = site.domains
+        .map { it.trim().lowercase().removePrefix(".").removeSuffix(".") }
+        .filter {
+            it.isNotEmpty() &&
+                it != WebVpnUrl.INSTITUTION &&
+                it != XJTULogin.CAS_HOST &&
+                it != "cas.xjtu.edu.cn"
+        }
+        .toSet()
 
     override fun acceptsSite(url: Url): Boolean {
         if (url.fragment.isNotEmpty()) return false
@@ -39,7 +38,7 @@ internal class PluginCasSiteOrigins(
         if (host == WebVpnUrl.INSTITUTION || host == "cas.xjtu.edu.cn") return false
         // 与 AcademicOrigins.kt:37 一致：RestrictedCasOrigins 仅对 CAS_HOST 调用 acceptsExtraCas，故在此放行 OAuth GET。
         if (host == CampusOAuth.HOST) return CampusOAuth.isAuthorization(url.encodedPath)
-        return allowedHosts.any { d -> host == d || host.endsWith(".$d") }
+        return host == entryHost || allowedDomains.any { d -> host == d || host.endsWith(".$d") }
     }
 
     override fun canPostSite(url: Url): Boolean {

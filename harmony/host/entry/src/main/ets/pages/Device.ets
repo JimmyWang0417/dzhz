@@ -3,6 +3,16 @@ import { window } from '@kit.ArkUI'
 import { audio } from '@kit.AudioKit'
 import { vibrator } from '@kit.SensorServiceKit'
 import { call } from '@kit.TelephonyKit'
+import { i18n } from '@kit.LocalizationKit'
+
+export function publishSystemLanguage(emit: (tag: string) => void): void {
+  try {
+    const tag = i18n.System.getSystemLanguage().trim()
+    if (tag.length > 0) emit(tag)
+  } catch (_) {
+    // A missing locale service must not reset the last known language.
+  }
+}
 
 async function haptic(feel: string): Promise<void> {
   try {

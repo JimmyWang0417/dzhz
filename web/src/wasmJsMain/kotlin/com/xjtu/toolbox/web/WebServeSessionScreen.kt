@@ -22,8 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.xjtu.toolbox.ui.components.TextLink
 import top.yukonga.miuix.kmp.basic.Button
@@ -31,10 +29,9 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.ui.components.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** serve 模式的会话屏：登录 / 短信二验 / 登出。 */
+/** serve 模式的会话屏：登录 / 登出。 */
 @Composable
 fun WebServeSessionScreen(
     session: WebServeSession,
@@ -51,10 +48,8 @@ fun WebServeSessionScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(true) }
     var tokenAttempt by remember { mutableStateOf(0) }
-    var mfa by remember { mutableStateOf<MfaState?>(null) }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var code by remember { mutableStateOf("") }
     var tokenInput by remember { mutableStateOf("") }
     // 问会话失败（多半是令牌不对被闸门拒了）：令牌框要留着让人改，不然只能刷新页面
     var sessionFailed by remember { mutableStateOf(false) }
@@ -86,28 +81,20 @@ fun WebServeSessionScreen(
 
     fun doLogin() {
         error = null
-        mfa = null
         busy = true
         scope.launch {
-            // ⚠️ 必须并发：登录那一发在等短信验证码时会挂 150 秒，串行等它就拿不到询问了
-            val login = async { session.login(username.trim(), password) }
-            while (!login.isCompleted) {
-                delay(MFA_POLL_INTERVAL_MS)
-                session.mfa().onSuccess { if (it.pending) mfa = it }
-            }
-            login.await().fold(
+            // 要短信验证码时这一发会一直等着，验证码在页面根部的弹窗里填（见 WebMfaHost）
+            session.login(username.trim(), password).fold(
                 onSuccess = {
                     // 登上来的可能是另一个人：浏览器里那份不分账号的缓存先丢掉
                     clearServeAccountCaches()
                     onAuthorizationChanged(true)
                     authenticated = true
-                    mfa = null
                     password = ""
-                    code = ""
                     // 回到被 401 打断前的那一页
                     onBack()
                 },
-                onFailure = { authenticated = false; mfa = null; error = it.message ?: it.toString() },
+                onFailure = { authenticated = false; error = it.message ?: it.toString() },
             )
             busy = false
         }
@@ -194,7 +181,6 @@ fun WebServeSessionScreen(
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    // 这一发会一直开着等短信验证码（最长 150 秒）
                     Button(
                         onClick = { doLogin() },
                         enabled = !busy && username.isNotBlank() && password.isNotBlank(),
@@ -215,66 +201,4 @@ fun WebServeSessionScreen(
         }
         Spacer(Modifier.height(8.dp))
     }
-
-    // ── 短信二验：挂起的那条询问（轮询来的快照）──
-    val pending = mfa?.takeIf { it.pending }
-    if (pending != null) {
-        OverlayDialog(
-            show = true,
-            title = "短信验证码",
-            summary = mfaSummary(pending),
-            onDismissRequest = { /* 忙时不关：这一发登录还开着，关掉弹窗只会让人以为没在登录 */ },
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    "请输入学校发送的短信验证码，验证可能需要几秒。",
-                    color = MiuixTheme.colorScheme.onBackgroundVariant,
-                    fontSize = 11.sp,
-                )
-                TextField(
-                    value = code,
-                    onValueChange = { code = it },
-                    label = "验证码",
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                session.submitMfa(code.trim())
-                                    .onSuccess { mfa = it }
-                                    .onFailure { error = "验证码没有提交成功：${it.message ?: it}" }
-                            }
-                        },
-                        enabled = code.isNotBlank(),
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) { Text("提交", color = MiuixTheme.colorScheme.onPrimary) }
-                    TextLink(
-                        text = "取消这次登录",
-                        onClick = {
-                            scope.launch {
-                                session.cancelMfa()
-                                    .onSuccess { mfa = it }
-                                    .onFailure { error = "取消没有成功：${it.message ?: it}" }
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
-    }
 }
-
-/** 弹窗那几句：站点名 / 被拒次数 / 还剩几次机会（有哪个写哪个，没来的字段不编）。 */
-private fun mfaSummary(state: MfaState): String {
-    val site = state.siteName?.let { "「$it」要求短信二次验证" } ?: "需要短信二次验证"
-    val attempts = state.attemptsLeft?.let { "还能试 $it 次" }
-    val rejections = state.rejections?.takeIf { it > 0 }?.let { "已被拒 $it 次" }
-    return listOfNotNull(site, rejections, attempts).joinToString("；")
-}
-
-/** 轮询 `GET /api/session/mfa` 的间隔。 */
-private const val MFA_POLL_INTERVAL_MS = 2_000L

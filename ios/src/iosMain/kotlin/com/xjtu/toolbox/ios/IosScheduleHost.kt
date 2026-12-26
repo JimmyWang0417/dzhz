@@ -1,0 +1,190 @@
+package com.xjtu.toolbox.ios
+
+import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.campus.IosCampusSession
+import com.xjtu.toolbox.campus.courseLinks
+import com.xjtu.toolbox.campus.fetchSchedule
+import com.xjtu.toolbox.campus.iosHolidays
+import com.xjtu.toolbox.campus.iosRoomTable
+import com.xjtu.toolbox.campus.openTeaching
+import com.xjtu.toolbox.campus.refreshLmsDue
+import com.xjtu.toolbox.campus.reopenTeaching
+import com.xjtu.toolbox.campus.timetable
+import com.xjtu.toolbox.inbox.InboxCategories
+import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.inbox.OwnInbox
+import com.xjtu.toolbox.lms.LmsDeadlineCache
+import com.xjtu.toolbox.lms.LmsDue
+import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.platform.elapsedRealtimeMs
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.schedule.CourseLinkAccess
+import com.xjtu.toolbox.schedule.CustomCourseStore
+import com.xjtu.toolbox.schedule.HolidaySource
+import com.xjtu.toolbox.schedule.JwxtScheduleSource
+import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import com.xjtu.toolbox.schedule.ScheduleCapability
+import com.xjtu.toolbox.schedule.ScheduleHost
+import com.xjtu.toolbox.schedule.ScheduleLogin
+import com.xjtu.toolbox.schedule.ScheduleSession
+import com.xjtu.toolbox.schedule.ServedSchedule
+import com.xjtu.toolbox.schedule.SystemCalendarEvent
+import com.xjtu.toolbox.schedule.SystemCalendarWriter
+import kotlin.concurrent.Volatile
+import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * 自建日程的存储名，与桌面一致，数据存档按它认。所有账号放在一份里，每条自带账号；
+ * 删账号时用 `iosCustomCourses.deleteByAccount`。
+ */
+internal const val IOS_CUSTOM_COURSE_STORE = "custom_courses"
+
+internal val iosCustomCourses: CustomCourseStore by lazy { KeyValueCustomCourseStore(keyValueStore(IOS_CUSTOM_COURSE_STORE)) }
+
+/** 静默查作业截止的最短间隔，与桌面一致。 */
+private const val DUE_REFRESH_MS = 15 * 60 * 1000L
+
+/** 真实账号的日程宿主。演示账号用 `DemoScheduleHost`，不会走到这里。 */
+internal class IosScheduleHost(private val workspace: IosWorkspace) : ScheduleHost {
+    private val campus: IosCampusSession = requireNotNull(workspace.session) { "演示账号没有学校会话" }
+
+    /**
+     * 只缺「上课自动勿扰」：iOS 不允许应用改勿扰模式，菜单里不出现这一项。
+     */
+    override val honored: Set<ScheduleCapability> = ScheduleCapability.entries.toSet() - ScheduleCapability.AUTO_DND
+
+    override val io: CoroutineDispatcher = Dispatchers.IO
+
+    override fun captureSession(): () -> Boolean = { campus.isCurrent() }
+
+    override fun enrollYear(): Int? = campus.cachedProfile()?.grade?.takeIf { it > 0 }
+
+    override fun cache(accountId: String?): ScheduleCacheStore =
+        if (accountId.isNullOrEmpty() || accountId == workspace.accountId) workspace.cache else iosAccountCache(accountId)
+
+    override val customCourses: CustomCourseStore get() = iosCustomCourses
+
+    override val login: ScheduleLogin = object : ScheduleLogin {
+        override val accountId: String get() = campus.accountId
+        override val studentId: String get() = campus.accountId
+
+        // 密码在钥匙串里，一直都有；被学校拒过时由下面的静默登录拦住
+        override val hasCredentials: Boolean get() = true
+    }
+
+    override val session: ScheduleSession = object : ScheduleSession {
+        private val timetable by lazy { campus.timetable(interactive = false) }
+
+        /** 登上过一次就一直给取数口：会话过期由它自己续，来回变成 null 会让页面反复重载。 */
+        @Volatile private var opened = false
+
+        override val source: JwxtScheduleSource?
+            get() {
+                if (!campus.isCurrent()) return null
+                if (!opened && campus.isSiteReady(LoginType.JWXT)) opened = true
+                return if (opened) timetable else null
+            }
+
+        override val isLoggedIn: Boolean get() = source != null
+
+        override suspend fun ensureLogin(userInitiated: Boolean): JwxtScheduleSource {
+            check(userInitiated || campus.canRefreshSilently()) { "暂不自动登录教务" }
+            campus.openTeaching(interactive = userInitiated)
+            opened = true
+            return timetable
+        }
+
+        override suspend fun reAuthenticate(userInitiated: Boolean): JwxtScheduleSource {
+            campus.reopenTeaching(interactive = userInitiated)
+            opened = true
+            return timetable
+        }
+
+        override suspend fun fetchSchedule(
+            source: JwxtScheduleSource,
+            termCode: String,
+            userInitiated: Boolean,
+        ): ServedSchedule = campus.fetchSchedule(source, termCode, userInitiated)
+    }
+
+    override val holidays: HolidaySource by lazy { iosHolidays() }
+
+    override val courseLinks: CourseLinkAccess by lazy { campus.courseLinks() }
+
+    private val rooms by lazy { iosRoomTable() }
+
+    override suspend fun roomSeatCount(location: String): Int? = rooms.seatCount(location)
+
+    private val dueLock = Mutex()
+    private var dueRefreshedAt: Long? = null
+
+    /** 先静默查一轮学堂再读本机记录；登不上（含要短信验证）只记日志，照旧读上次的。 */
+    override suspend fun dueHomeworks(accountId: String): List<LmsDue> {
+        if (accountId != campus.accountId) return emptyList()
+        dueLock.withLock {
+            val now = elapsedRealtimeMs()
+            val last = dueRefreshedAt
+            if (last != null && now - last < DUE_REFRESH_MS) return@withLock
+            if (!isOnline() || !campus.canRefreshSilently()) return@withLock
+            // 失败也算一次，免得每次进页面都卡在登录学堂上
+            dueRefreshedAt = now
+            try {
+                campus.refreshLmsDue { saved ->
+                    InboxStore.setTodos(InboxCategories.LMS, OwnInbox.lmsTodos(saved), accountId)
+                    IosSignals.scheduleChanged()
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (e: Exception) {
+                Log.w("LmsDue", "作业截止没有更新", e)
+            }
+        }
+        return LmsDeadlineCache.load(accountId)
+    }
+
+    override val attendanceBadgeEnabled: Boolean get() = iosSettings.scheduleAttendanceBadge
+    override val openWeekViewByDefault: Boolean get() = iosSettings.scheduleOpenWeekView
+
+    override fun isOnline(): Boolean = IosNetwork.online.value != false
+
+    override fun onScheduleSynced() = IosSignals.scheduleChanged()
+
+    /** 弹系统分享面板，里面有「存储到文件」和其他日历应用。返回 true 只表示已经交给系统。 */
+    override fun shareFile(content: String, fileName: String, mimeType: String): Boolean {
+        workspace.scope.launch {
+            if (!shareIosBytes(fileName, content.encodeToByteArray())) showBriefMessage("导出失败")
+        }
+        return true
+    }
+
+    override fun postScheduleChange(message: String) {
+        campus.publishIfCurrent {
+            InboxStore.post(OwnInbox.scheduleChange(message), campus.accountId)
+            IosSystem.notifyScheduleChange(message)
+        }
+    }
+
+    // ── 系统日历 ──
+
+    override val systemCalendarWriter: SystemCalendarWriter? get() = IosCalendar.source
+
+    override suspend fun systemCalendarEvents(from: Instant, to: Instant): List<SystemCalendarEvent> =
+        IosCalendar.events(from, to)
+
+    override fun systemCalendarChanges(): Flow<Unit> = IosCalendar.changes()
+
+    override fun openSystemCalendar(event: SystemCalendarEvent): Boolean = IosCalendar.open(event)
+
+    /** 首页的下一项和小组件也显示系统日历，跟着重读。 */
+    override fun onSystemCalendarChanged() = IosSignals.scheduleChanged()
+}

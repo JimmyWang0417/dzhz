@@ -81,6 +81,8 @@ class NoticeWatchRefresh(
 
     companion object {
         fun formatTitle(item: Notification, multi: Boolean): String =
-            if (multi) "${item.source.displayName} · ${item.title}" else item.title
+            if (multi) sourcePrefix(item.source) + item.title else item.title
+
+        internal fun sourcePrefix(source: NotificationSource): String = "${source.displayName} · "
     }
 }

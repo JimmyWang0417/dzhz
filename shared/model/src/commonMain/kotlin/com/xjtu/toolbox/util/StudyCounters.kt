@@ -9,10 +9,10 @@ import kotlinx.serialization.Serializable
  * 学辅资料站的使用：`download` 下载、`course:<顶层目录>` 资料属于哪门课（顶层目录就是课程或类别）。
  * 只在用户本来就在下载时记一笔，给学期总结用。
  */
-val ZyxfUsage = DailyCounters("zyxf_usage")
+val ZyxfUsage = DailyCounters("zyxf_usage", perAccount = true)
 
 /** 空闲教室每次查询查了哪些楼（项 = 楼名）。 */
-val RoomQueries = DailyCounters("room_queries")
+val RoomQueries = DailyCounters("room_queries", perAccount = true)
 
 /** 思源学堂一次作业提交：截止与提交时刻都是 epoch 毫秒。 */
 @Serializable

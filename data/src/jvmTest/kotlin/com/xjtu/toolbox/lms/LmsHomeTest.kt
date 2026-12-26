@@ -5,6 +5,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlin.test.*
+import kotlin.time.Instant
 
 class LmsHomeTest {
     private fun course(id: Int, term: String = "2026-1") =
@@ -25,8 +26,8 @@ class LmsHomeTest {
         }, { true }) { calls += 99 }
         assertEquals(listOf(2, 3, 99), calls)
         assertNotNull(stat)
-        assertEquals("作业 · 作业甲", stat.value)
-        assertEquals("资料 · 资料乙", stat.detail)
+        assertEquals("作业甲", stat.value)
+        assertEquals("课程2", stat.detail)
         assertEquals(listOf(7, 8, 10).map { "app:" + AppRoute.Lms(if (it == 10) 3 else 2, it).id }, stat.lines.map { it.link })
     }
 
@@ -35,7 +36,8 @@ class LmsHomeTest {
             if (it == 1) error("unavailable")
             listOf(LmsActivity(3, type = LmsActivityType.HOMEWORK))
         }, { true }) { error("offline") }
-        assertEquals("作业 · 课程2", stat?.value)
+        assertEquals("未命名", stat?.value)
+        assertEquals("课程2", stat?.detail)
     }
 
     @Test fun emptyActivityListRetainsCourseLinksAndLimit() = runTest {
@@ -66,5 +68,71 @@ class LmsHomeTest {
             }
             assertSame(failure, thrown)
         }
+    }
+
+    /** 北京时间 2026-12-23 周三 12:00。 */
+    private val now = Instant.parse("2026-12-23T04:00:00Z")
+
+    private fun tile(activity: LmsActivity, course: String = "数学物理方法") =
+        lmsHomeSummary(listOf(LmsCourseSummary(id = 5, name = course) to listOf(activity)), now = now)
+
+    private fun homework(deadline: String? = null, endTime: String? = null) =
+        LmsActivity(7, type = LmsActivityType.HOMEWORK, title = "第6章作业", deadline = deadline, endTime = endTime)
+
+    @Test fun homeworkShowsCourseAndDeadline() {
+        val stat = tile(homework("2026-12-27T15:59:00Z", endTime = "2026-12-24T15:59:00Z"))
+        assertEquals("第6章作业", stat.value)
+        assertEquals("数学物理方法 · 周日 23:59 截止", stat.detail)
+        assertEquals("app:" + AppRoute.Lms(5, 7).id, stat.lines.single().link)
+        assertEquals("数学物理方法 · 1/5 23:59 截止", tile(homework("2027-01-05T15:59:00Z")).detail)
+        // 没有 deadline 才看 end_time
+        assertEquals("数学物理方法 · 明天 23:59 截止", tile(homework(endTime = "2026-12-24T15:59:00Z")).detail)
+    }
+
+    @Test fun homeworkWithoutDeadlineShowsCourseOnly() {
+        for (stat in listOf(tile(homework()), tile(homework("待定")))) {
+            assertEquals("数学物理方法", stat.detail)
+            assertNull(stat.dueAt)
+        }
+    }
+
+    @Test fun pastDeadlineSaysClosed() {
+        assertEquals("数学物理方法 · 已截止", tile(homework("2026-12-23T04:00:00Z")).detail)
+        assertEquals("数学物理方法 · 已截止", tile(homework("2026-12-20T15:59:00Z")).detail)
+    }
+
+    @Test fun cachedDeadlineIsRewordedWhenRead() {
+        val stat = tile(homework("2026-12-24T15:59:00Z"))
+        assertEquals("数学物理方法 · 明天 23:59 截止", stat.detail)
+        assertEquals("数学物理方法 · 今天 23:59 截止", stat.withLmsDue(Instant.parse("2026-12-24T01:00:00Z")).detail)
+        assertEquals("数学物理方法 · 已截止", stat.withLmsDue(Instant.parse("2026-12-24T16:00:00Z")).detail)
+    }
+
+    @Test fun materialIsMarkedAndItsEndTimeIsNotADeadline() {
+        val stat = tile(LmsActivity(8, type = LmsActivityType.MATERIAL, title = "第6章课件", endTime = "2026-12-27T15:59:00Z"))
+        assertEquals("第6章课件", stat.value)
+        assertEquals("数学物理方法 · 资料", stat.detail)
+        assertEquals(stat, stat.withLmsDue(now))
+    }
+
+    @Test fun longCourseNameIsCutBeforeTheDeadline() {
+        val stat = tile(homework("2026-12-27T15:59:00Z"), course = "习近平新时代中国特色社会主义思想概论")
+        assertEquals("习近平新时代中国特… · 周日 23:59 截止", stat.detail)
+        // 课程名自带「 · 」时，重写截止时间不会把课程名截掉
+        val dotted = tile(homework("2026-12-27T15:59:00Z"), course = "物理 · 实验")
+        assertEquals("物理 实验 · 周日 23:59 截止", dotted.withLmsDue(now).detail)
+    }
+
+    @Test fun blankCourseNameSurvivesRewording() {
+        val stat = tile(homework("2026-12-24T15:59:00Z"), course = " ")
+        assertEquals("未命名课程 · 明天 23:59 截止", stat.detail)
+        assertEquals(stat, stat.withLmsDue(now))
+        assertEquals("未命名课程 · 今天 23:59 截止", stat.withLmsDue(Instant.parse("2026-12-24T01:00:00Z")).detail)
+    }
+
+    @Test fun incompleteOfflineCacheDoesNotClaimNoHomework() {
+        val courses = listOf(course(1) to emptyList<LmsActivity>())
+        assertEquals("本学期暂无作业或资料", lmsHomeSummary(courses).detail)
+        assertEquals("部分课程活动未缓存", lmsHomeSummary(courses, complete = false).detail)
     }
 }

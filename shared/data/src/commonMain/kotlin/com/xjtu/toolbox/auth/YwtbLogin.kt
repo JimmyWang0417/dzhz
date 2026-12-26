@@ -26,7 +26,8 @@ class YwtbLogin(
         private set
 
     override fun postLogin(response: CasResponse) {
-        val ticketJwt = landingTicket(response.casUrl)
+        val ticketJwt = response.casLandingUrls().firstNotNullOfOrNull(::landingTicket)
+            ?: retryForTicket(response)
             ?: throw RuntimeException("登录失败：无法获取 YWTB ticket")
 
         val parts = ticketJwt.split(".")
@@ -47,6 +48,24 @@ class YwtbLogin(
             ?: throw RuntimeException("JWT 中未找到 idToken")
 
         Log.d(TAG, "postLogin: idToken obtained")
+    }
+
+    /**
+     * 门户回跳偶发停在 200 中转页或未带 ticket：先检查 Safety Verify 并上抛，
+     * 否则携带已建立的 TGC 重访一次入口地址（与 JwxtLogin / JsLogin 一致）。
+     */
+    private fun retryForTicket(response: CasResponse): String? {
+        if (XJTULogin.isSafetyVerifyPage(lastResponseBody)) {
+            throw SafetyVerifyRequiredException(response, lastResponseBody)
+        }
+        Log.w(TAG, "postLogin: missing YWTB ticket, retrying YWTB_LOGIN_URL with TGC")
+        return client.casCall(CasRequest(YWTB_LOGIN_URL)).casUse { retry ->
+            val body = retry.casText()
+            if (XJTULogin.isSafetyVerifyPage(body)) {
+                throw SafetyVerifyRequiredException(retry, body)
+            }
+            retry.casLandingUrls().firstNotNullOfOrNull(::landingTicket)
+        }
     }
 
     companion object {

@@ -13,8 +13,12 @@ data class LocalSwipe(
     val clock: String = minuteOfDayText(minuteOfDay)
 
     companion object {
+        /** 学校写成 `2026/11/18`、`2026-11-18T14:14:37` 也按 `2026-11-18 14:14:37` 认。 */
+        private fun plain(collectTime: String) = collectTime.trim().replace('T', ' ').replace('/', '-')
+
         fun minuteOfDay(collectTime: String): Int? {
-            val time = collectTime.substringAfter(' ', "").ifBlank { collectTime.substringBefore(' ') }
+            val text = plain(collectTime)
+            val time = text.substringAfter(' ', "").ifBlank { text.substringBefore(' ') }
             val parts = time.split(':')
             val hour = parts.getOrNull(0)?.trim()?.toIntOrNull() ?: return null
             val minute = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: return null
@@ -24,9 +28,9 @@ data class LocalSwipe(
 
         fun latest(streams: List<AttendanceStream>, day: String, singleDay: Boolean): LocalSwipe? =
             streams.asSequence().filter { row ->
-                row.effective && (row.collectTime.startsWith("$day ") || singleDay && ' ' !in row.collectTime)
+                row.effective && plain(row.collectTime).let { it.startsWith("$day ") || singleDay && ' ' !in it }
             }.mapNotNull { row ->
-                minuteOfDay(row.collectTime)?.let { LocalSwipe(it, row.location) to row.collectTime }
+                minuteOfDay(row.collectTime)?.let { LocalSwipe(it, row.location) to plain(row.collectTime) }
             }.maxWithOrNull(compareBy({ it.first.minuteOfDay }, { it.second }))?.first
     }
 }

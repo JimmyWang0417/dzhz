@@ -41,23 +41,26 @@ class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = Log
      * 带票回到一网通办 = TGC 有效（顺带续期）；停在统一认证页 = 过期，用存下的密码前台登一次（可能弹短信）。
      *
      * - 同一账号、同一 backend 上 [YwtbLogin.webSsoFresh] 内确认过就不再探；网络出错不硬登、也不记成确认，下次进页再探。
+     * - 返回 true = 确认登录态可用；false = 网络出错、结论不明（登录失败照旧抛异常）。
      * - 探活排在本 backend 的登录闸门后面：同一份统一认证会话上并发走免密跳转会互相串线（实测）。
      */
     @Throws(IOException::class)
-    suspend fun ensureWebSso(username: String, password: String, accountEpoch: Long? = null) {
+    suspend fun ensureWebSso(username: String, password: String, accountEpoch: Long? = null): Boolean {
         // 归属在进门这一刻定下：确认结果只记给这个账号、这套 backend
         val epoch = accountEpoch ?: AccountContext.switchEpoch
-        val owner = backend ?: return
-        if (webSsoFresh(epoch, owner)) return
+        val owner = backend ?: return false
+        if (webSsoFresh(epoch, owner)) return true
         val alive = owner.loginGate.withLock(foreground = true) { withContext(Dispatchers.IO) { webSsoAlive(owner) } }
-            ?: return // 网络出错：这次不硬登、也不记成确认，交给网页自己处理
+            ?: return false // 网络出错：这次不硬登、也不记成确认，交给网页自己处理
         if (!alive) {
             Log.d(TAG, "web SSO expired, re-login")
             ensureLogin(username, password, force = true, userInitiated = true, accountEpoch = epoch)
         }
         if (AccountContext.switchEpoch == epoch && backend === owner) {
             webSsoMark = WebSsoMark(epoch, owner, elapsedRealtimeMs())
+            return true
         }
+        return false
     }
 
     /** true = TGC 有效；false = 停在统一认证页（过期）；null = 网络出错，结论不明。 */

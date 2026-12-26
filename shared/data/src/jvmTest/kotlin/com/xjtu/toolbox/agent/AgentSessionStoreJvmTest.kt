@@ -35,6 +35,16 @@ class AgentSessionStoreJvmTest {
     }
 
     @Test
+    fun `排队期间切了账号，仍写回原来的账号`() {
+        AccountContext.activeAccountId = "a"
+        val mine = store().pinned()
+        AccountContext.activeAccountId = "b"
+        mine.save("s1", StoredConversation(messages = listOf(StoredMessage("user", "a 的对话"))), "对话")
+        assertTrue(File(dir("_a"), "convo_s1.json").exists())
+        assertTrue(store().list().isEmpty())
+    }
+
+    @Test
     fun `索引路径存在但不可读取时仍能从正文恢复会话`() {
         val sessions = store()
         val session = sessions.create()

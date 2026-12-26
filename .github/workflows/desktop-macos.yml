@@ -9,6 +9,8 @@ on:
   pull_request:
     paths:
       - 'desktop/build.gradle.kts'
+      - 'desktop/proguard-rules.pro'
+      - 'gradle/proguard-common.pro'
       - 'desktop/icons/**'
       - 'gradle/libs.versions.toml'
       - 'shared/data/src/jvmMain/kotlin/com/xjtu/toolbox/platform/**'
@@ -62,14 +64,14 @@ jobs:
           :desktop:test
 
       - name: 打 .dmg
-        run: ./gradlew :desktop:packageDmg --stacktrace
+        run: ./gradlew :desktop:packageReleaseDmg --stacktrace
 
       # 图标、bundle id、`xjtu://` 协议、版本与架构配错不会报错，只会静默变成默认值，所以把 dmg 挂载后逐项核对；
       # 再从挂载的包里直接起一次启动器（`--quit` 在没有实例时立即退出，不碰窗口），确认内嵌运行时能跑起来
       - name: 核对 .dmg 内容
         run: |
           set -eux
-          dmg=$(ls desktop/build/compose/binaries/main/dmg/*.dmg)
+          dmg=$(ls desktop/build/compose/binaries/main-release/dmg/*.dmg)
           echo "$dmg"
           [ "$(basename "$dmg")" = "xjtu-dzhz-$(sed -n 's/^val desktopPackageVersion = "\(.*\)"$/\1/p' desktop/build.gradle.kts).dmg" ]
 
@@ -96,7 +98,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: xjtu-dzhz-macos
-          path: desktop/build/compose/binaries/main/dmg/*.dmg
+          path: desktop/build/compose/binaries/main-release/dmg/*.dmg
           # Compose 对宿主不支持的格式会静默 SKIPPED，没产物就当失败
           if-no-files-found: error
 

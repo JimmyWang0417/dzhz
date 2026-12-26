@@ -35,6 +35,7 @@ internal class AndroidProactiveSource(private val context: Context) : ProactiveS
             newGradeCount = HomeStats.pendingNewScores(),
             latestNotice = HomeStats.unseenNoticeTitle(context),
             latestNoticeLink = HomeStats.unseenNoticeLink(context),
+            latestNoticeSource = HomeStats.unseenNoticeSource(context),
             libraryPendingAction = HomeSignals.libraryUrgentAction,
             examCountdown = withContext(Dispatchers.IO) { cachedNextExam(DataCache(context)) },
             scheduleChange = ScheduleDiff.pending(scheduleDiffStore()),

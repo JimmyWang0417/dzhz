@@ -576,6 +576,7 @@ class ServeAgent(
                         ),
                         extras = listOfNotNull(
                             com.xjtu.toolbox.campusmap.CampusMapAgentTools(),
+                            com.xjtu.toolbox.agent.WeatherAgentTools(refresh = true),
                             com.xjtu.toolbox.bus.BusAgentTools(bus),
                             com.xjtu.toolbox.degree.DegreeAgentTools(session.degreeSource()),
                             com.xjtu.toolbox.venue.venueAgentTools(session.sessionManager),

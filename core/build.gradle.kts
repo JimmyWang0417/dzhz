@@ -99,7 +99,6 @@ kotlin {
         }
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)
-            implementation(libs.androidx.graphics.shapes)
             implementation(libs.androidx.core.ktx)
             // zxing 只有 JVM jar ⇒ 只能放在 android/jvm 的 actual 源集里。
             implementation(libs.zxing.core)

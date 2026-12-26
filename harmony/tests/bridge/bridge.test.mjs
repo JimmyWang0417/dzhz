@@ -74,6 +74,7 @@ function fakeClock() {
 }
 
 function setup({
+  publishSystemLanguage = () => {},
   locationAccess,
   selectDocuments,
   configCookieSync = () => {},
@@ -167,6 +168,7 @@ function setup({
     CameraPreview: class { cancel() {} },
     ForegroundFix: class { cancel() {} },
     OfflineSpeech: class { cancel() {} },
+    publishSystemLanguage,
     RingerModeWatcher: class { start() {} stop() {} },
     NetworkWatcher: class { start() {} stop() {} },
     TransientLease: class { active = false; acquire() { this.active = true } release() { this.active = false } stop() { this.active = false } },
@@ -351,6 +353,19 @@ if (baseline) {
     assert.equal(host.clock.pending, 0)
     assert.equal(host.reads, 0)
     assert.deepEqual(host.replies, [])
+  })
+
+  test('language is sent on startup and refreshed after returning to the page', async () => {
+    let tag = 'zh-Hans-CN'
+    const host = setup({ publishSystemLanguage: emit => emit(tag) })
+    host.show()
+    await host.flush()
+    assert.deepEqual(host.replies.at(-1), [0, 56, tag])
+    host.page.onPageHide()
+    tag = 'en-GB'
+    host.page.onPageShow()
+    await host.flush()
+    assert.deepEqual(host.replies.at(-1), [0, 56, tag])
   })
 
   test('one native wakeup drains the original burst in enqueue order', async t => {

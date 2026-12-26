@@ -56,9 +56,9 @@ class HardcodedDataGuardTest {
             "@JsFun 强制要求编译期常量字符串字面量",
         "testkit/src/main/kotlin/com/xjtu/toolbox/jwxt/JwxtFakeUpstream.kt" to
             "仅测试模块 :testkit 使用的假上游夹具，含常量插值，不进入安装包",
-        "data/src/commonMain/kotlin/com/xjtu/toolbox/termreport/YearReportHtml.kt" to
+        "feature/termreport/src/commonMain/kotlin/com/xjtu/toolbox/termreport/YearReportHtml.kt" to
             "分散的 HTML 模板短串累加（CSS 已由 #1195 外置），最大单串不足 1 KB",
-        "data/src/commonMain/kotlin/com/xjtu/toolbox/termreport/TermReportHtml.kt" to
+        "feature/termreport/src/commonMain/kotlin/com/xjtu/toolbox/termreport/TermReportHtml.kt" to
             "分散的 HTML 模板短串累加（CSS/JS 已由 #1195 外置），最大单串不足 1 KB",
         "data/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentTool.kt" to
             "分散的短工具说明与 Schema 文案累加（最大单串不足 200 B）",

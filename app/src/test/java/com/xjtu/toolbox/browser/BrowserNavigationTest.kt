@@ -3,10 +3,33 @@ package com.xjtu.toolbox.browser
 import com.xjtu.toolbox.fitness.SportsRunWeb
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BrowserNavigationTest {
+    @Test fun refusedPostKeepsTheOldLayoutUntilTheNextQuery() {
+        val page = "https://jwxt.xjtu.edu.cn/results"
+        val mode = BrowserDesktopMode(com.xjtu.toolbox.webvpn.WebVpnUtil)
+        val reload = DesktopReloadState()
+        assertNull(reload.onFormResubmission()) // 普通刷新
+        for (previous in listOf(true, false)) {
+            assertEquals(previous, mode.choice(page))
+            assertTrue(mode.toggle(page))
+            reload.begin(previous)
+            assertNull(reload.queryHint)
+            val requested = if (previous) "手机版" else "桌面版"
+            assertTrue(reload.onFormResubmission().orEmpty().contains(requested))
+            assertTrue(reload.pending)
+            assertEquals(previous, reload.displayed(mode.choice(page)))
+            assertNull(reload.displayed(null)) // 不覆盖认证页的菜单限制
+            reload.onPageStarted()
+            assertEquals(!previous, reload.displayed(mode.choice(page)))
+            assertFalse(reload.pending)
+            assertNull(reload.queryHint)
+        }
+    }
+
     @Test fun locationRequiresTheSameAllowedOriginAsTheCurrentPage() {
         val origin = "https://tyxylp.xjtu.edu.cn"
         val allowed = listOf(origin)

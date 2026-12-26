@@ -821,13 +821,13 @@ class AgentToolRegistry(
                 if (hits.isEmpty()) return if (found.skipped.isNotEmpty()) {
                     ToolReply.failed("get_notifications", "部分来源暂时搜索失败：${found.skipped.joinToString("、") { it.displayName }}；已完成的来源未找到匹配，不能认定全站没有结果。")
                 } else ToolReply.empty("notifications: $keyword（已查：$scope）")
-                pendingWidgets.emitWidget(NoticeWidget(hits.map { NoticeWidgetItem(it.title, it.source.displayName, it.date.toString(), it.link, excerpt = it.description) }, query = keyword))
+                pendingWidgets.emitWidget(NoticeWidget(hits.map { NoticeWidgetItem(it.title, it.source.displayName, it.date.toString(), it.link, excerpt = it.description, dated = it.dated) }, query = keyword))
                 return buildString {
                     append("「$keyword」站内搜索结果（${hits.size}条，按日期从新到旧")
                     if (found.skipped.isNotEmpty()) append("；${found.skipped.joinToString("、") { it.displayName }}这次没搜成")
                     append("）\n已查：$scope\n")
                     hits.forEach { n ->
-                        append("${n.date}｜${n.source.displayName}｜${n.title}｜${n.link}\n")
+                        append("${n.dateText}｜${n.source.displayName}｜${n.title}｜${n.link}\n")
                         noticeExcerpt(n.description)?.let { append("  摘要：$it\n") }
                     }
                 }
@@ -839,12 +839,12 @@ class AgentToolRegistry(
                 .take(limit.coerceIn(1, 20))
             val missed = merged.skipped.takeIf { it.isNotEmpty() }?.joinToString("、") { it.displayName }
             if (list.isEmpty()) return ToolReply.empty("notifications（已查：$scope${missed?.let { "；没取到：$it" }.orEmpty()}）")
-            pendingWidgets.emitWidget(NoticeWidget(list.map { NoticeWidgetItem(it.title, it.source.displayName, it.date.toString(), it.link, excerpt = it.description) }))
+            pendingWidgets.emitWidget(NoticeWidget(list.map { NoticeWidgetItem(it.title, it.source.displayName, it.date.toString(), it.link, excerpt = it.description, dated = it.dated) }))
             val text = buildString {
                 append("校内最新通知（${list.size}条）\n已查：$scope\n")
                 missed?.let { append("这次没取到：$it\n") }
                 list.forEach { n ->
-                    append("${n.date}｜${n.source.displayName}｜${n.title}｜${n.link}\n")
+                    append("${n.dateText}｜${n.source.displayName}｜${n.title}｜${n.link}\n")
                     noticeExcerpt(n.description)?.let { append("  摘要：$it\n") }
                 }
             }

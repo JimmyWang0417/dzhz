@@ -73,24 +73,29 @@ object KtorAgentWebPolicy {
     /** Parse and validate [raw] as a public HTTP(S) URL (literal IP and hostname rules only). */
     fun parsePublicHttpUrl(raw: String): Url? {
         val trimmed = raw.trim()
-        if (trimmed.isEmpty() || trimmed.length > MAX_URL_LENGTH) return null
-        if (trimmed.any { it.isISOControl() || it.isWhitespace() || it == '\\' }) return null
+        if (!hasPublicHttpUrlShape(trimmed)) return null
+        val parsed = parseUrl(trimmed) ?: return null
+        return parsed.takeIf(::isAllowedParsedHttpUrl)
+    }
+
+    private fun hasPublicHttpUrlShape(trimmed: String): Boolean {
+        if (trimmed.isEmpty() || trimmed.length > MAX_URL_LENGTH) return false
+        if (trimmed.any { it.isISOControl() || it.isWhitespace() || it == '\\' }) return false
         if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
-            return null
+            return false
         }
         val afterScheme = trimmed.substringAfter("://", "")
         val authority = afterScheme.substringBefore('/').substringBefore('?').substringBefore('#')
-        if (authority.isEmpty() || '@' in authority || '%' in authority) return null
-        val rawHost = extractHostFromAuthority(authority) ?: return null
-        if (isBlockedHost(rawHost)) return null
+        if (authority.isEmpty() || '@' in authority || '%' in authority) return false
+        val rawHost = extractHostFromAuthority(authority) ?: return false
+        return !isBlockedHost(rawHost)
+    }
 
-        val parsed = parseUrl(trimmed) ?: return null
-        if (parsed.protocol != URLProtocol.HTTP && parsed.protocol != URLProtocol.HTTPS) return null
-        if (!parsed.user.isNullOrEmpty() || !parsed.password.isNullOrEmpty()) return null
-        val parsedHost = parsed.host
-        if (parsedHost.isBlank() || '%' in parsedHost) return null
-        if (isBlockedHost(parsedHost)) return null
-        return parsed
+    private fun isAllowedParsedHttpUrl(parsed: Url): Boolean {
+        val http = parsed.protocol == URLProtocol.HTTP || parsed.protocol == URLProtocol.HTTPS
+        val noCreds = parsed.user.isNullOrEmpty() && parsed.password.isNullOrEmpty()
+        val host = parsed.host
+        return http && noCreds && host.isNotBlank() && '%' !in host && !isBlockedHost(host)
     }
 
     fun isPublicHttpUrl(raw: String): Boolean = parsePublicHttpUrl(raw) != null
@@ -281,7 +286,7 @@ object KtorAgentWebPolicy {
     fun withSogouClickParams(url: String, k: Int? = null, extraOffset: Int = 15): String {
         if (url.contains("&k=") || !url.contains("url=")) return url
         val a = url.indexOf("url=")
-        val b = (k ?: ((1..100).random())).coerceIn(1, 100)
+        val b = (k ?: (1..100).random()).coerceIn(1, 100)
         val idx = a + extraOffset + b
         if (idx !in url.indices) return url
         return "$url&k=$b&h=${url[idx]}"
@@ -336,53 +341,95 @@ object KtorAgentWebPolicy {
         val preserve = insidePre || element.tag == "pre"
         for (child in element.childNodes()) {
             when (child) {
-                is HtmlText -> {
-                    if (preserve) {
-                        append(child.wholeText.replace("\u200B", "").replace("\u00AD", ""))
-                    } else {
-                        appendNormalizedInline(child.wholeText)
-                    }
-                }
-                is HtmlElement -> {
-                    val tag = child.tag
-                    if (tag in skipTags) continue
-                    when {
-                        tag == "br" -> append('\n')
-                        tag in HEADING_TAGS -> {
-                            ensureParagraphBreak()
-                            appendReadable(child, baseUrl, skipTags, preserve)
-                            ensureParagraphBreak()
-                        }
-                        tag == "li" -> {
-                            ensureLineBreak()
-                            append("- ")
-                            appendReadable(child, baseUrl, skipTags, preserve)
-                            ensureLineBreak()
-                        }
-                        tag == "a" -> {
-                            val label = buildString { appendReadable(child, baseUrl, skipTags, preserve) }.collapseWhitespace()
-                            val rawHref = child.attr("href").trim()
-                            val resolved = if (baseUrl.isNotBlank() && rawHref.isNotEmpty()) {
-                                resolveHttpUrl(baseUrl, rawHref)
-                            } else {
-                                rawHref.takeIf { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
-                            }
-                            if (label.isNotEmpty() && resolved != null && isPublicHttpUrl(resolved) && resolved != label) {
-                                append("[$label]($resolved)")
-                            } else if (label.isNotEmpty()) {
-                                append(label)
-                            }
-                        }
-                        tag in BLOCK_TAGS -> {
-                            ensureParagraphBreak()
-                            appendReadable(child, baseUrl, skipTags, preserve)
-                            ensureParagraphBreak()
-                        }
-                        else -> appendReadable(child, baseUrl, skipTags, preserve)
-                    }
+                is HtmlText -> appendReadableText(child, preserve)
+                is HtmlElement -> if (child.tag !in skipTags) {
+                    appendReadableElement(child, baseUrl, skipTags, preserve)
                 }
             }
         }
+    }
+
+    private fun StringBuilder.appendReadableText(child: HtmlText, preserve: Boolean) {
+        if (preserve) {
+            append(child.wholeText.replace("\u200B", "").replace("\u00AD", ""))
+        } else {
+            appendNormalizedInline(child.wholeText)
+        }
+    }
+
+    private fun StringBuilder.appendReadableElement(
+        child: HtmlElement,
+        baseUrl: String,
+        skipTags: Set<String>,
+        preserve: Boolean,
+    ) {
+        when (val tag = child.tag) {
+            "br" -> append('\n')
+            "tr" -> appendTableRow(child, baseUrl, skipTags, preserve)
+            "td", "th" -> {
+                if (isNotEmpty() && !endsWith('\n') && !endsWith(" | ")) append(" | ")
+                appendReadable(child, baseUrl, skipTags, preserve)
+            }
+            "li" -> {
+                ensureLineBreak()
+                append("- ")
+                appendReadable(child, baseUrl, skipTags, preserve)
+                ensureLineBreak()
+            }
+            "a" -> appendLink(child, baseUrl, skipTags, preserve)
+            else -> if (tag in HEADING_TAGS || tag in BLOCK_TAGS) {
+                ensureParagraphBreak()
+                appendReadable(child, baseUrl, skipTags, preserve)
+                ensureParagraphBreak()
+            } else {
+                appendReadable(child, baseUrl, skipTags, preserve)
+            }
+        }
+    }
+
+    private fun StringBuilder.appendTableRow(
+        row: HtmlElement,
+        baseUrl: String,
+        skipTags: Set<String>,
+        preserve: Boolean,
+    ) {
+        ensureLineBreak()
+        val cells = row.childNodes().filterIsInstance<HtmlElement>()
+            .filter { (it.tag == "td" || it.tag == "th") && it.tag !in skipTags }
+        if (cells.isEmpty()) {
+            appendReadable(row, baseUrl, skipTags, preserve)
+            ensureLineBreak()
+            return
+        }
+        cells.forEachIndexed { index, cell ->
+            if (index > 0) append(" | ")
+            val text = buildString { appendReadable(cell, baseUrl, skipTags, preserve) }.collapseWhitespace()
+            append(text)
+        }
+        ensureLineBreak()
+    }
+
+    private fun StringBuilder.appendLink(
+        child: HtmlElement,
+        baseUrl: String,
+        skipTags: Set<String>,
+        preserve: Boolean,
+    ) {
+        val label = buildString { appendReadable(child, baseUrl, skipTags, preserve) }.collapseWhitespace()
+        if (label.isEmpty()) return
+        val rawHref = child.attr("href").trim()
+        val resolved = resolveLinkHref(baseUrl, rawHref)
+        if (resolved != null && isPublicHttpUrl(resolved) && resolved != label) {
+            append("[$label]($resolved)")
+        } else {
+            append(label)
+        }
+    }
+
+    private fun resolveLinkHref(baseUrl: String, rawHref: String): String? {
+        if (baseUrl.isNotBlank() && rawHref.isNotEmpty()) return resolveHttpUrl(baseUrl, rawHref)
+        val http = rawHref.startsWith("http://", ignoreCase = true) || rawHref.startsWith("https://", ignoreCase = true)
+        return rawHref.takeIf { http }
     }
 
     private fun StringBuilder.appendNormalizedInline(raw: String) {
@@ -580,45 +627,60 @@ object KtorAgentWebPolicy {
         val a = b[0].toInt() and 0xFF
         val c = b[1].toInt() and 0xFF
         val d = b[2].toInt() and 0xFF
-        return a == 0 ||                                      // 0.0.0.0/8
-            a == 10 ||                                        // 10.0.0.0/8
-            (a == 100 && c in 64..127) ||                     // 100.64.0.0/10 (CGNAT)
-            a == 127 ||                                       // 127.0.0.0/8 (loopback)
-            (a == 169 && c == 254) ||                         // 169.254.0.0/16 (link-local)
-            (a == 172 && c in 16..31) ||                      // 172.16.0.0/12 (RFC1918)
-            (a == 192 && c == 0 && d == 0) ||                 // 192.0.0.0/24 (IETF protocol assignments)
-            (a == 192 && c == 0 && d == 2) ||                 // 192.0.2.0/24 (TEST-NET-1)
-            (a == 192 && c == 168) ||                         // 192.168.0.0/16 (RFC1918)
-            (a == 198 && (c == 18 || c == 19)) ||             // 198.18.0.0/15 (benchmarking)
-            (a == 198 && c == 51 && d == 100) ||              // 198.51.100.0/24 (TEST-NET-2)
-            (a == 203 && c == 0 && d == 113) ||               // 203.0.113.0/24 (TEST-NET-3)
-            a in 224..239 ||                                  // 224.0.0.0/4 (multicast)
-            a >= 240                                          // 240.0.0.0/4 (reserved + broadcast)
+        return isSpecialIpv4FirstOctet(a) || isPrivateOrCarrierIpv4(a, c) || isReservedIpv4Prefix(a, c, d)
     }
 
+    private fun isSpecialIpv4FirstOctet(a: Int): Boolean =
+        a == 0 || a == 10 || a == 127 || a >= 224
+
+    private fun isPrivateOrCarrierIpv4(a: Int, c: Int): Boolean =
+        a == 100 && c in 64..127 ||
+            a == 169 && c == 254 ||
+            a == 172 && c in 16..31 ||
+            a == 192 && c == 168
+
+    private fun isReservedIpv4Prefix(a: Int, c: Int, d: Int): Boolean =
+        a == 192 && c == 0 && (d == 0 || d == 2) ||
+            a == 198 && (c == 18 || c == 19) ||
+            a == 198 && c == 51 && d == 100 ||
+            a == 203 && c == 0 && d == 113
+
     private fun isNonPublicIpv6(b: ByteArray): Boolean {
-        if (b.all { it == 0.toByte() }) return true                              // ::
-        if ((0 until 15).all { b[it] == 0.toByte() } && b[15] == 1.toByte()) return true // ::1
         val b0 = b[0].toInt() and 0xFF
         val b1 = b[1].toInt() and 0xFF
-        if ((b0 and 0xFE) == 0xFC) return true                                   // fc00::/7 (ULA)
-        if (b0 == 0xFE && (b1 and 0xC0) == 0x80) return true                     // fe80::/10 (link-local)
-        if (b0 == 0xFF) return true                                              // ff00::/8 (multicast)
-        // 2001:db8::/32 (documentation)
-        if (b0 == 0x20 && b1 == 0x01 && (b[2].toInt() and 0xFF) == 0x0D && (b[3].toInt() and 0xFF) == 0xB8) return true
-        // ::ffff:0:0/96 (IPv4-mapped) and ::/96 (IPv4-compatible)
-        if ((0 until 10).all { b[it] == 0.toByte() }) {
-            val mapped = (b[10].toInt() and 0xFF) == 0xFF && (b[11].toInt() and 0xFF) == 0xFF
-            val compat = b[10] == 0.toByte() && b[11] == 0.toByte()
-            if (mapped || compat) return isNonPublicIpv4(b.copyOfRange(12, 16))
+        if (isUnspecifiedOrLoopbackIpv6(b)) return true
+        if (isScopedOrDocIpv6(b, b0, b1)) return true
+        return isEmbeddedIpv4NonPublic(b, b0, b1)
+    }
+
+    private fun isUnspecifiedOrLoopbackIpv6(b: ByteArray): Boolean =
+        (0 until 15).all { b[it] == 0.toByte() } && (b[15] == 0.toByte() || b[15] == 1.toByte())
+
+    private fun isScopedOrDocIpv6(b: ByteArray, b0: Int, b1: Int): Boolean {
+        val b2 = b[2].toInt() and 0xFF
+        val b3 = b[3].toInt() and 0xFF
+        return b0 and 0xFE == 0xFC ||
+            b0 == 0xFE && b1 and 0xC0 == 0x80 ||
+            b0 == 0xFF ||
+            b0 == 0x20 && b1 == 0x01 && b2 == 0x0D && b3 == 0xB8
+    }
+
+    private fun isEmbeddedIpv4NonPublic(b: ByteArray, b0: Int, b1: Int): Boolean {
+        if ((0 until 10).all { b[it] == 0.toByte() } && isMappedOrCompatPrefix(b)) {
+            return isNonPublicIpv4(b.copyOfRange(12, 16))
         }
-        // 64:ff9b::/96 (NAT64 well-known prefix)
-        if (b0 == 0x00 && b1 == 0x64 && (b[2].toInt() and 0xFF) == 0xFF && (b[3].toInt() and 0xFF) == 0x9B &&
-            (4 until 12).all { b[it] == 0.toByte() }
-        ) return isNonPublicIpv4(b.copyOfRange(12, 16))
-        // 2002::/16 (6to4)
-        if (b0 == 0x20 && b1 == 0x02) return isNonPublicIpv4(b.copyOfRange(2, 6))
-        return false
+        val b2 = b[2].toInt() and 0xFF
+        val b3 = b[3].toInt() and 0xFF
+        if (b0 == 0x00 && b1 == 0x64 && b2 == 0xFF && b3 == 0x9B && (4 until 12).all { b[it] == 0.toByte() }) {
+            return isNonPublicIpv4(b.copyOfRange(12, 16))
+        }
+        return b0 == 0x20 && b1 == 0x02 && isNonPublicIpv4(b.copyOfRange(2, 6))
+    }
+
+    private fun isMappedOrCompatPrefix(b: ByteArray): Boolean {
+        val b10 = b[10].toInt() and 0xFF
+        val b11 = b[11].toInt() and 0xFF
+        return b10 == 0xFF && b11 == 0xFF || b10 == 0 && b11 == 0
     }
 
     private fun normalizePath(path: String): String {
@@ -700,10 +762,10 @@ class KtorWechatSearch(
     override fun runsInParallel(toolName: String): Boolean = toolName == TOOL_NAME
 
     override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
-        if (toolName != TOOL_NAME) return null
-        val query = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject["query"].safeStringOrNull() }
+        if (toolName != TOOL_NAME || !context.tainted) return null
+        val query = runCatching { AppJson.parseToJsonElement(argsJson).jsonObject["query"].safeStringOrNull() }
             .getOrNull().orEmpty()
-        return context.outbound("允许小岱搜索公众号文章？", "搜索：$query")
+        return ToolApproval("允许小岱搜索公众号文章？", "搜索：$query", ToolApproval.Kind.OUTBOUND)
     }
 
     override suspend fun execute(name: String, argsJson: String): String {
@@ -763,6 +825,33 @@ class KtorWechatSearch(
             } catch (e: Exception) {
                 ToolReply.failed("web_fetch", e.message)
             }
+        }
+    }
+
+    private suspend fun fetchArticlePage(url: String): FetchResult {
+        val first = get(KtorAgentWebPolicy.withSogouClickParams(url), WECHAT_UA)
+        if (first is FetchResult.Ok || first is FetchResult.Blocked) return first
+        if (first is FetchResult.Failed && first.reason == "captcha_or_blocked") return first
+        if (!KtorAgentWebPolicy.isSogouJumpUrl(url)) return first
+        val second = get(KtorAgentWebPolicy.withSogouClickParams(url, extraOffset = 28), WECHAT_UA)
+        return if (second is FetchResult.Ok || second is FetchResult.Blocked) second else get(url, APP_UA)
+    }
+
+    private fun renderArticle(page: Page): String {
+        if (KtorAgentWebPolicy.looksLikeCaptcha(page.html)) {
+            return ToolReply.failed("web_fetch", "captcha_or_blocked")
+        }
+        if (KtorAgentWebPolicy.looksLikeWeChatBlock(page.html)) {
+            return ToolReply.failed("web_fetch", "wechat_blocked")
+        }
+        val title = KtorAgentWebPolicy.extractTitle(page.html).ifBlank { page.finalUrl }
+        val body = KtorAgentWebPolicy.truncateMarkdown(
+            KtorAgentWebPolicy.extractArticleText(page.html, page.finalUrl),
+        ).ifBlank { "页面无可提取正文。" }
+        return buildString {
+            append("标题：$title\n")
+            append("URL：${page.finalUrl}\n\n正文：\n")
+            append(body)
         }
     }
 
@@ -828,55 +917,62 @@ class KtorWechatSearch(
         var currentUrl = initialUrl
         for (hop in 0..KtorAgentWebPolicy.MAX_REDIRECTS) {
             requireCurrent()
-            val target = try {
-                KtorAgentWebPolicy.requirePublicHttpUrl(currentUrl, resolveHost)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                return FetchResult.Blocked(e.message ?: KtorAgentWebPolicy.BLOCKED_MESSAGE)
-            }
-            val cookies = cookieStorage.get(target)
-            val outcome = client.prepareGet(target) {
-                header(HttpHeaders.UserAgent, userAgent)
-                header(HttpHeaders.Accept, "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                header(HttpHeaders.AcceptLanguage, "zh-CN,zh;q=0.9,en;q=0.6")
-                header(HttpHeaders.Referrer, "https://weixin.sogou.com/")
-                if (cookies.isNotEmpty()) {
-                    header(HttpHeaders.Cookie, cookies.joinToString("; ") { renderCookieHeader(it) })
-                }
-            }.execute { resp ->
-                requireCurrent()
-                storeCookies(target, resp.setCookie())
-                val status = resp.status.value
-                if (KtorAgentWebPolicy.isRedirectStatus(status)) {
-                    if (hop == KtorAgentWebPolicy.MAX_REDIRECTS) {
-                        return@execute Step.Done(FetchResult.Failed("too_many_redirects"))
-                    }
-                    val location = resp.headers[HttpHeaders.Location].orEmpty()
-                    val nextUrl = KtorAgentWebPolicy.resolveHttpUrl(currentUrl, location)
-                        ?: return@execute Step.Done(FetchResult.Blocked(KtorAgentWebPolicy.BLOCKED_MESSAGE))
-                    return@execute Step.Redirect(nextUrl)
-                }
-                if (!resp.status.isSuccess()) {
-                    return@execute Step.Done(FetchResult.Failed("http_$status"))
-                }
-                if (KtorAgentWebPolicy.isBinaryContentType(resp.headers[HttpHeaders.ContentType])) {
-                    return@execute Step.Done(FetchResult.Failed("binary_content"))
-                }
-                val bytes = resp.bodyAsChannel().readRemaining(KtorAgentWebPolicy.HTML_READ_BYTES).readByteArray()
-                requireCurrent()
-                if (bytes.isEmpty()) {
-                    Step.Done(FetchResult.Failed("empty_body"))
-                } else {
-                    Step.Done(FetchResult.Ok(Page(currentUrl, bytes.decodeToString())))
-                }
-            }
-            when (outcome) {
+            val target = resolvePublicHop(currentUrl) ?: return FetchResult.Blocked(KtorAgentWebPolicy.BLOCKED_MESSAGE)
+            when (val outcome = executeGetHop(currentUrl, target, userAgent, hop)) {
                 is Step.Redirect -> currentUrl = outcome.nextUrl
                 is Step.Done -> return outcome.result
             }
         }
         return FetchResult.Failed("too_many_redirects")
+    }
+
+    private suspend fun resolvePublicHop(url: String): Url? = try {
+        KtorAgentWebPolicy.requirePublicHttpUrl(url, resolveHost)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    private suspend fun executeGetHop(currentUrl: String, target: Url, userAgent: String, hop: Int): Step {
+        val cookies = cookieStorage.get(target)
+        return client.prepareGet(target) {
+            header(HttpHeaders.UserAgent, userAgent)
+            header(HttpHeaders.Accept, "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            header(HttpHeaders.AcceptLanguage, "zh-CN,zh;q=0.9,en;q=0.6")
+            header(HttpHeaders.Referrer, "https://weixin.sogou.com/")
+            if (cookies.isNotEmpty()) {
+                header(HttpHeaders.Cookie, cookies.joinToString("; ") { renderCookieHeader(it) })
+            }
+        }.execute { resp -> readGetStep(resp, currentUrl, target, hop) }
+    }
+
+    private suspend fun readGetStep(
+        resp: io.ktor.client.statement.HttpResponse,
+        currentUrl: String,
+        target: Url,
+        hop: Int,
+    ): Step {
+        requireCurrent()
+        storeCookies(target, resp.setCookie())
+        val status = resp.status.value
+        if (KtorAgentWebPolicy.isRedirectStatus(status)) {
+            if (hop == KtorAgentWebPolicy.MAX_REDIRECTS) {
+                return Step.Done(FetchResult.Failed("too_many_redirects"))
+            }
+            val location = resp.headers[HttpHeaders.Location].orEmpty()
+            val nextUrl = KtorAgentWebPolicy.resolveHttpUrl(currentUrl, location)
+                ?: return Step.Done(FetchResult.Blocked(KtorAgentWebPolicy.BLOCKED_MESSAGE))
+            return Step.Redirect(nextUrl)
+        }
+        if (!resp.status.isSuccess()) return Step.Done(FetchResult.Failed("http_$status"))
+        if (KtorAgentWebPolicy.isBinaryContentType(resp.headers[HttpHeaders.ContentType])) {
+            return Step.Done(FetchResult.Failed("binary_content"))
+        }
+        val bytes = resp.bodyAsChannel().readRemaining(KtorAgentWebPolicy.HTML_READ_BYTES).readByteArray()
+        requireCurrent()
+        return if (bytes.isEmpty()) Step.Done(FetchResult.Failed("empty_body"))
+        else Step.Done(FetchResult.Ok(Page(currentUrl, bytes.decodeToString())))
     }
 
     private sealed interface Step {

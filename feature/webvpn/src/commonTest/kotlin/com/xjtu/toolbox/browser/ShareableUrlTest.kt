@@ -1,9 +1,12 @@
 package com.xjtu.toolbox.browser
 
+import com.xjtu.toolbox.network.APP_UA
 import com.xjtu.toolbox.webvpn.WebVpnCodec
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /** 「对外用的地址」那条规则的判据（`:core` 的 [shareableUrl]）。 */
 class ShareableUrlTest {
@@ -70,6 +73,82 @@ class ShareableUrlTest {
             assertEquals(false, BrowserPreferences.desktopByDefault(other, codec))
             assertEquals(false, BrowserPreferences.desktopByDefault(gateway, FixtureCodec(mapOf(gateway to other))))
         }
+    }
+
+    @Test fun certificateLoginKeepsTheInitialLayoutWithoutEnablingDesktopOnAuthPages() {
+        val login = "https://dzpz.xjtu.edu.cn/wui/cas-entrance.jsp?path=%2Fworkflow"
+        val codec = FixtureCodec(mapOf(gateway to login))
+        val mode = BrowserDesktopMode(codec)
+        for (url in listOf(login, gateway)) {
+            assertTrue(BrowserPreferences.desktopByDefault(url, codec))
+            assertTrue(isBrowserAuthHop(shareableUrl(url, codec)))
+            assertNull(mode.choice(url))
+            assertFalse(mode.toggle(url))
+            assertEquals(APP_UA, mode.userAgent(url))
+        }
+        assertEquals(true, mode.choice("https://dzpz.xjtu.edu.cn/workflow"))
+    }
+
+    @Test fun onlyRegularJwxtPagesSwitchUserAgent() {
+        val jwxt = "https://JWXT.xjtu.edu.cn/jwapp/sys/homeapp/home/index.html"
+        val mode = BrowserDesktopMode(FixtureCodec(mapOf(gateway to jwxt)))
+        for (url in listOf(jwxt, gateway)) {
+            assertEquals(true, mode.choice(url))
+            assertTrue("Windows NT" in mode.userAgent(url))
+            assertFalse("Mobile" in mode.userAgent(url))
+        }
+        val form = "https://dzpz.xjtu.edu.cn/form"
+        assertEquals(true, mode.choice(form))
+        assertEquals(APP_UA, mode.userAgent(form))
+        for (url in listOf(
+            "https://notjwxt.xjtu.edu.cn/", "https://jwxt.xjtu.edu.cn.invalid/",
+            "https://jwxt.xjtu.edu.cn@outside.org/", "https://example.org/?next=$jwxt",
+            "https://jwapp.xjtu.edu.cn/", "https://webvpn.xjtu.edu.cn/login",
+            "https://login.xjtu.edu.cn/cas/login?service=$jwxt", "https://jwxt.xjtu.edu.cn/cas/login",
+            "$jwxt?ticket=sample", "$jwxt?code=sample&state=example",
+        )) {
+            assertFalse(mode.choice(url) == true, url)
+            assertEquals(APP_UA, mode.userAgent(url), url)
+            val proxied = BrowserDesktopMode(FixtureCodec(mapOf(gateway to url)))
+            assertFalse(proxied.choice(gateway) == true, url)
+            assertEquals(APP_UA, proxied.userAgent(gateway), url)
+        }
+    }
+
+    @Test fun encodedCallbackNamesKeepTheLoginUaAndHideTheToggle() {
+        for (query in listOf("%74icket=sample", "%63ode=one&%73tate=two")) {
+            val callback = "https://jwxt.xjtu.edu.cn/home?$query"
+            val mode = BrowserDesktopMode(FixtureCodec(mapOf(gateway to callback)))
+            for (url in listOf(callback, gateway)) {
+                assertNull(mode.choice(url))
+                assertFalse(mode.toggle(url))
+                assertEquals(APP_UA, mode.userAgent(url))
+            }
+        }
+    }
+
+    @Test fun desktopChoiceSurvivesLoginAndGatewayChangesWithinOneVisit() {
+        val jwxt = "https://jwxt.xjtu.edu.cn/home"
+        val codec = FixtureCodec(mapOf(gateway to jwxt))
+        val mode = BrowserDesktopMode(codec)
+        val desktop = mode.userAgent(jwxt)
+        mode.toggle(jwxt)
+        assertEquals(false, mode.choice(gateway))
+        assertEquals(APP_UA, mode.userAgent(gateway))
+        assertEquals(APP_UA, mode.userAgent("https://login.xjtu.edu.cn/cas/login"))
+        assertEquals(APP_UA, mode.userAgent("$jwxt/next"))
+        assertEquals(desktop, BrowserDesktopMode(codec).userAgent(jwxt))
+        mode.toggle(gateway)
+        assertEquals(true, mode.choice(jwxt))
+        assertEquals(desktop, mode.userAgent(jwxt))
+        assertNull(mode.choice("$jwxt?ticket=sample"))
+        assertFalse(mode.toggle("$jwxt?ticket=sample"))
+        assertEquals(desktop, mode.userAgent(jwxt))
+        assertEquals(APP_UA, mode.userAgent("$jwxt?ticket=sample"))
+        val other = "https://example.org/"
+        mode.toggle(other)
+        assertEquals(true, mode.choice(other))
+        assertEquals(APP_UA, mode.userAgent(other))
     }
 
     @Test fun sportsLaunchFieldsAreRemovedAfterGatewayResolution() {

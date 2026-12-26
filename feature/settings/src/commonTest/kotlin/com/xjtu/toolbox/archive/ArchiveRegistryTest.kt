@@ -54,6 +54,15 @@ class ArchiveRegistryTest {
     }
 
     @Test
+    fun `手账计数进存档但不自动同步，搬家标记哪儿都不去`() {
+        for (name in listOf("app_usage", "game_playtime", "zyxf_usage", "room_queries")) {
+            assertFalse(ArchiveRegistry.isExcluded(name), name)
+            assertEquals(ArchiveRegistry.SyncClass.DEVICE_LOCAL, ArchiveRegistry.syncClassForKey(name, "counts"), name)
+        }
+        assertTrue(ArchiveRegistry.isExcluded("daily_counters_moved"))
+    }
+
+    @Test
     fun `守卫：没有任何 store 名同时是 plain 与 secure`() {
         val plain = ArchiveRegistry.allEntries()
             .filterValues { it.carrier == ArchiveRegistry.Carrier.PLAIN_KV }

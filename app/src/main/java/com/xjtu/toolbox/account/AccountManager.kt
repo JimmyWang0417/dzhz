@@ -70,6 +70,14 @@ class AccountManager(
     private val transactionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal var identityChanging by mutableStateOf(false)
         private set
+    internal var reopenAccountsAfterFailedAdd by mutableStateOf(false)
+        private set
+
+    internal fun consumeReopenAccountsAfterFailedAdd(): Boolean {
+        if (!reopenAccountsAfterFailedAdd) return false
+        reopenAccountsAfterFailedAdd = false
+        return true
+    }
 
     // 账号页随会话重建，事务及清理必须由进程级账号管理器持有。
     private suspend fun <T> changeIdentity(
@@ -202,9 +210,12 @@ class AccountManager(
             return Result.failure(IllegalArgumentException("该账号已存在"))
         }
         return changeIdentity {
-            val result = withContext(Dispatchers.IO) { addAccountLocked(username, password, accountType) }
-            // 原发起页已卸载，失败结果由宿主显示。
+            val result = AccountContext.verifying(username.trim()) {
+                withContext(Dispatchers.IO) { addAccountLocked(username, password, accountType) }
+            }
+            // 原发起页已卸载，失败结果由宿主显示，并提示外壳回到账号管理页。
             result.exceptionOrNull()?.let {
+                reopenAccountsAfterFailedAdd = true
                 com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(it, "添加账号"))
             }
             result
@@ -245,10 +256,10 @@ class AccountManager(
         runCatching { holder.ensureCampusDetected() }
             .onFailure { Log.w(TAG, "addAccount campus detect failed: ${it.message}") }
 
-        // 探活：尝试 JWXT 登录。MFA 由 SessionManager 状态机驱动 UI 弹窗。
+        // 探活：教务登录作为账号凭据校验；一网通办作为预热（非凭据类站点异常不阻断添加，与 loginFromProfile 一致）。
         val loginResult = runCatching {
             sessionManager.ensureSite(com.xjtu.toolbox.auth.LoginType.JWXT, userInitiated = true)
-            sessionManager.ensureSite(com.xjtu.toolbox.auth.LoginType.YWTB, userInitiated = true)
+            warmUpYwtbForAdd()
         }
 
         if (loginResult.isFailure) {
@@ -290,6 +301,23 @@ class AccountManager(
             holder.switchNotice = "已添加并切换到「${nickname ?: user}」"
         }
         return Result.success(persisted)
+    }
+
+    /** 一网通办预热：凭据被拒、取消或切号仍阻断添加，其余站点异常仅记录日志不回滚已验证的账号。 */
+    private suspend fun warmUpYwtbForAdd() {
+        try {
+            sessionManager.ensureSite(com.xjtu.toolbox.auth.LoginType.YWTB, userInitiated = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: com.xjtu.toolbox.auth.PasswordInvalidatedException) {
+            throw e
+        } catch (e: com.xjtu.toolbox.auth.MfaCancelledException) {
+            throw e
+        } catch (e: com.xjtu.toolbox.auth.AccountSwitchedException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "addAccount YWTB warm-up failed, continuing with JWXT: ${e.message}")
+        }
     }
 
     /**
@@ -470,8 +498,13 @@ class AccountManager(
         if (cookiesOnly) return
 
         val cleanup = AccountCleanup()
+        // 放在最前面：后面任何一步没删成，也不会把这个账号的内容从云端一起删掉
+        cleanup.step { com.xjtu.toolbox.archive.AppArchiveUx.forgetSyncBaseline(app) }
         if ("cache:data_cache" !in keep) {
-            cleanup.step { check(com.xjtu.toolbox.data.DataCache.deleteDirectory(File(app.cacheDir, "data_cache$suffix"))) { "页面缓存没删干净" } }
+            cleanup.step {
+                check(com.xjtu.toolbox.data.DataCache.deleteDirectory(File(app.cacheDir, "data_cache$suffix"))) { "页面缓存没删干净" }
+                com.xjtu.toolbox.venue.VenueOrderCache.invalidate(accountId)
+            }
         }
         for (name in listOf("avatar$suffix.jpg", "avatar$suffix.url")) {
             if ("cache:$name" !in keep) cleanup.step { deleteFile(File(app.cacheDir, name)) }
@@ -508,13 +541,9 @@ class AccountManager(
                     cleanup.step {
                         val prefs = recordPreferences(app, key)
                         com.xjtu.toolbox.platform.AndroidWrittenAtStore.withLock {
-                            if (name in RECORD_PREFS) {
-                                check(prefs.edit().clear().commit()) { "清理账号记录失败" }
-                                runCatching { com.xjtu.toolbox.platform.AndroidWrittenAtStore.clearStore(app, key) }
-                            } else if (runCatching { prefs.edit().clear().commit() }.getOrDefault(false)) {
-                                // 提交失败或抛异常时保留时间戳，避免重启后数据丢失对应的写入时间
-                                runCatching { com.xjtu.toolbox.platform.AndroidWrittenAtStore.clearStore(app, key) }
-                            }
+                            // 提交失败或抛异常时保留时间戳，避免重启后数据丢失对应的写入时间
+                            check(prefs.edit().clear().commit()) { "清理账号记录失败" }
+                            runCatching { com.xjtu.toolbox.platform.AndroidWrittenAtStore.clearStore(app, key) }
                         }
                     }
                 }
@@ -526,10 +555,9 @@ class AccountManager(
                 val library = app.getSharedPreferences("library_favorites", Context.MODE_PRIVATE)
                 val doomed = library.all.keys.filter { it.endsWith(suffix) }
                 com.xjtu.toolbox.platform.AndroidWrittenAtStore.withLock {
-                    if (library.edit().apply { doomed.forEach(::remove) }.commit()) {
-                        runCatching {
-                            doomed.forEach { com.xjtu.toolbox.platform.AndroidWrittenAtStore.remove(app, "library_favorites", it) }
-                        }
+                    check(library.edit().apply { doomed.forEach(::remove) }.commit()) { "清理座位收藏失败" }
+                    runCatching {
+                        doomed.forEach { com.xjtu.toolbox.platform.AndroidWrittenAtStore.remove(app, "library_favorites", it) }
                     }
                 }
             }

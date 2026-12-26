@@ -196,11 +196,11 @@ class SmartWidgetBoundaryTest {
     }
 
     @Test
-    fun `结论放超过十分钟就补查一次，措辞同时降级`() {
+    fun `结论放超过十分钟就补查一次`() {
         val nowMinute = 650
         val dayStart = 1_000_000_000L - nowMinute * 60_000L
         val f = facts(nowMinute, ago = 30, lastCheckAtMs = dayStart + 620 * 60_000L)
         assertEquals(SmartArbiter.CheckKind.REFRESH, SmartArbiter.checkNeeded(f))
-        assertEquals("可能迟到", SmartArbiter.card(f).blocks.first().status)
+        assertEquals("未查到刷卡", SmartArbiter.card(f).blocks.first().status)
     }
 }

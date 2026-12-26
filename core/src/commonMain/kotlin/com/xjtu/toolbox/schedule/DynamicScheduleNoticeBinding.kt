@@ -13,6 +13,13 @@ import com.xjtu.toolbox.notification.planDynamicSchedule
 import com.xjtu.toolbox.notification.todayScheduleItems
 import com.xjtu.toolbox.notification.walkHintText
 import com.xjtu.toolbox.notification.walkPlanFor
+import com.xjtu.toolbox.util.CampusTimeZone
+import com.xjtu.toolbox.weather.CampusWeather
+import com.xjtu.toolbox.weather.CampusWeatherStore
+import com.xjtu.toolbox.weather.cachedReservationRainHint
+import com.xjtu.toolbox.weather.classRainHint
+import kotlinx.datetime.toLocalDateTime
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -24,7 +31,7 @@ import kotlinx.datetime.LocalDate
 import kotlin.time.Clock
 
 class DynamicScheduleNoticeSource(
-    private val cache: ScheduleCacheStore,
+    internal val cache: ScheduleCacheStore,
     internal val revisions: Flow<Long>,
     internal val custom: CustomCourseStore,
     internal val accountId: String,
@@ -74,7 +81,9 @@ fun BindForegroundScheduleNotice(
                     show(null, clickUri, source.isCurrent)
                     return@collectLatest
                 }
-                source.custom.observeByTerm(source.accountId, cached.term).collectLatest { custom ->
+                source.custom.observeByTerm(source.accountId, cached.term)
+                    .combine(CampusWeatherStore.snapshots) { custom, _ -> custom }
+                    .collectLatest { custom ->
                     val courses = cached.courses + custom.map { it.toCourseItem() }
                     while (currentCoroutineContext().isActive && source.isCurrent()) {
                         val now = Clock.System.now()
@@ -82,8 +91,26 @@ fun BindForegroundScheduleNotice(
                         val items = todayScheduleItems(courses, cached.start, now, cached.holidays)
                         val plan = planDynamicSchedule(items, now)
                         val walk = if (walkHint && !plan.ongoing) plan.current?.let { walkPlanFor(items, it) } else null
-                        show(plan.noticeAt(nowMs, walk?.let { walkHintText(it, nowMs) }), clickUri, source.isCurrent)
-                        val next = minOf(plan.nextRefreshAt, walk?.leaveAt?.takeIf { it > nowMs } ?: Long.MAX_VALUE)
+                        // 订阅首页更新，提醒本身只读缓存，不触发网络请求。
+                        val item = plan.current?.takeUnless { plan.ongoing }
+                        val weather = item?.let { CampusWeatherStore.cached(now) }
+                        val venueRain = weather?.cachedReservationRainHint(source.cache, source.accountId, now)
+                        val classRain = item?.let {
+                            val course = it.course
+                            weather?.classRainHint(
+                                now.toLocalDateTime(CampusTimeZone).date, course.courseName, course.location,
+                                course.startSection, course.endSection, it.startMinute, it.endMinute, now,
+                            )
+                        }
+                        val rain = listOfNotNull(classRain, venueRain?.text).joinToString(" · ").ifEmpty { null }
+                        val expiry = minOf(
+                            weather?.takeIf { rain != null }?.let { (it.fetchedAt + CampusWeather.MAX_AGE_SECONDS) * 1000 }
+                                ?: Long.MAX_VALUE,
+                            venueRain?.validUntil?.toEpochMilliseconds() ?: Long.MAX_VALUE,
+                        )
+                        if (!source.isCurrent()) return@collectLatest
+                        show(plan.noticeAt(nowMs, walk?.let { walkHintText(it, nowMs) }, rain, expiry), clickUri, source.isCurrent)
+                        val next = minOf(plan.nextRefreshAt, walk?.leaveAt?.takeIf { it > nowMs } ?: Long.MAX_VALUE, expiry)
                         delay((next - Clock.System.now().toEpochMilliseconds()).coerceAtLeast(1))
                     }
                 }

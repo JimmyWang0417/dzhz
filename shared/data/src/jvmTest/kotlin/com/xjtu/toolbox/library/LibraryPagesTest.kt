@@ -103,6 +103,15 @@ class LibraryPagesTest {
     }
 
     @Test
+    fun `当前卡片没有座位行，也没有能点的操作，就是没有预约`() {
+        val blank = "<html><body><div class=\"well\"><h4>2026-08-22</h4>" + " ".repeat(60)
+        assertEquals(MyPage.NoBooking, LibraryPages.parseMyPage("$blank</div></body></html>", myUrl))
+        val cancellable = "$blank<a href=\"/my/?cancel=1&ri=1\">取消预约</a></div></body></html>"
+        assertEquals(MyPage.Unrecognized, LibraryPages.parseMyPage(cancellable, myUrl))
+        assertEquals(MyPage.Unrecognized, LibraryPages.parseMyPage("$blank<h3>无法读取当前预约，请稍后重试</h3></div></body></html>", myUrl))
+    }
+
+    @Test
     fun `暂无预约页面里的统计数字不当成座位号`() {
         val html = "<html><body><div>今日累计 120 人次，暂无预约</div>" + " ".repeat(60) + "</body></html>"
         assertEquals(MyPage.NoBooking, LibraryPages.parseMyPage(html, myUrl))

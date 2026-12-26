@@ -14,10 +14,8 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.sync.SyncProfileRef
 import com.xjtu.toolbox.ui.components.Switch
-import com.xjtu.toolbox.ui.components.appDangerTextButtonColors
 import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
 import com.xjtu.toolbox.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -25,12 +23,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun AutoSyncActionBlock(
     formFactor: DeviceFormFactor,
-    hasPendingConfirm: Boolean,
     canOperate: Boolean,
     isBusy: Boolean,
     canUndo: Boolean,
     remoteProfiles: Map<String, SyncProfileRef> = emptyMap(),
-    onSyncNow: (Boolean) -> Unit,
     onUndoLastSync: () -> Unit,
     onCopyProfileFrom: (DeviceFormFactor) -> Unit,
 ) {
@@ -44,22 +40,6 @@ internal fun AutoSyncActionBlock(
         }.joinToString(" · ")
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TextButton(
-            text = "立即同步",
-            onClick = { onSyncNow(false) },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = canOperate,
-            colors = ButtonDefaults.textButtonColorsPrimary(),
-        )
-        if (hasPendingConfirm) {
-            TextButton(
-                text = "确认并继续同步",
-                onClick = { onSyncNow(true) },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = canOperate,
-                colors = appDangerTextButtonColors(),
-            )
-        }
         TextButton(
             text = "撤销上次自动同步",
             onClick = onUndoLastSync,

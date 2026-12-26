@@ -39,7 +39,6 @@ class FloorReplies(
     val loader = DiscussionCommentsLoader(scope, load)
     var full by mutableStateOf(false)
     var preview by mutableStateOf(preview); private set
-    var deleted by mutableIntStateOf(0); private set
 
     fun expand() {
         full = true
@@ -51,11 +50,12 @@ class FloorReplies(
         preview = preview.map { if (it.id == comment.id) comment else it }
     }
 
-    fun deleted(id: String) {
-        if (loader.state.value.items.none { it.id == id } && preview.none { it.id == id }) return
+    /** 删掉其中一条；这一楼没有它时返回 false。 */
+    fun deleted(id: String): Boolean {
+        if (loader.state.value.items.none { it.id == id } && preview.none { it.id == id }) return false
         loader.deleted(id)
         preview = preview.filterNot { it.id == id }
-        deleted++
+        return true
     }
 }
 
@@ -76,7 +76,7 @@ fun DiscussionReplies(
 
     // 完整列表拉回来之前先留着预览：中途清空会让这一楼突然变矮，列表跟着跳
     val shown = if (full && connection.loaded) connection.items else preview
-    val total = (comment.replyCount - state.deleted).coerceAtLeast(shown.size)
+    val total = comment.replyCount.coerceAtLeast(shown.size)
     if (shown.isEmpty() && !full && total == 0) return
 
     val colors = MiuixTheme.colorScheme
@@ -84,11 +84,11 @@ fun DiscussionReplies(
         Modifier
             .fillMaxWidth()
             .animateContentSize()
-            .padding(top = 6.dp, bottom = 2.dp)
+            .padding(bottom = 12.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(colors.surfaceContainer)
-            .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            // 剩下的留白在每一条自己身上：长按浮起来的是整条，四周要有边
+            .padding(start = 2.dp, top = 5.dp, bottom = 3.dp),
     ) {
         shown.forEach { reply ->
             key(reply.id) {
@@ -101,7 +101,9 @@ fun DiscussionReplies(
                     onReply = { onReply(reply) },
                     onReact = { onReact(reply, it) },
                     actions = menu(reply),
-                    contentPadding = PaddingValues(top = 2.dp, bottom = 2.dp),
+                    contentPadding = PaddingValues(start = 8.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+                    surface = colors.surfaceContainer,
+                    corner = 12.dp,
                 )
             }
         }
@@ -131,7 +133,7 @@ private fun ReplyExpansionAction(
     val tint = if (retry) colors.error else colors.primary
     val flip by animateFloatAsState(if (collapse) 180f else 0f, label = "replyChevron")
     Row(
-        Modifier.padding(start = 32.dp, top = 2.dp)
+        Modifier.padding(start = 40.dp, top = 3.dp, bottom = 3.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },

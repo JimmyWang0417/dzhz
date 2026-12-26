@@ -100,7 +100,7 @@ class AgentToolDeck(definitions: List<JsonObject>, scopeOf: (String) -> String =
         val RESIDENT = setOf(
             "get_calendar", "get_schedule", "get_exam_schedule", "get_empty_rooms", "get_grades",
             "get_notifications", "get_library", "get_card_info", "get_attendance", "search_school_courses",
-            "get_campus_bus", "campus_map", "add_schedule_event", "todo", "preference",
+            "get_campus_bus", "get_campus_weather", "campus_map", "add_schedule_event", "todo", "preference",
             "web_search", "web_fetch", "calculate", "open_page", "app_guide", "search_campus_guide",
         )
 

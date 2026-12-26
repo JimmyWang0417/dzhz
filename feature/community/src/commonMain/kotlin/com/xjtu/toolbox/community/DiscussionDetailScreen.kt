@@ -395,14 +395,8 @@ private fun OriginalPost(
         insideMargin = PaddingValues(16.dp),
         colors = CardDefaults.defaultColors(color = AppCardColor),
     ) {
-        // 只让主帖头部与列表帖子卡做容器变形，正文随页面淡入，避免长帖把共享元素撑高越出视口（#1017）。
         // 作者行在上、标题在下，和列表卡片同一个顺序：点开时各自原地长大，不再交叉换位
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp))
-                .background(AppCardColor, RoundedCornerShape(16.dp)),
-        ) {
+        Column(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CommunityAvatar(discussion.authorAvatar, discussion.author, 36.dp, Modifier.sharedContainer(PostShared.avatar(discussion.id), CircleShape))
                 Spacer(Modifier.width(10.dp))
@@ -426,6 +420,7 @@ private fun OriginalPost(
                         "${communityTime(discussion.createdAt)} · #${discussion.number}",
                         style = MiuixTheme.textStyles.footnote1,
                         color = colors.onSurfaceVariantSummary,
+                        modifier = Modifier.sharedText(PostShared.meta(discussion.id)),
                     )
                 }
                 Spacer(Modifier.width(8.dp))

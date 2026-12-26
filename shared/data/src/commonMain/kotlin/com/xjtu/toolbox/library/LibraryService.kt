@@ -6,6 +6,7 @@ import com.xjtu.toolbox.auth.AccountSwitchedException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import com.xjtu.toolbox.platform.synchronizedBlock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
@@ -180,6 +181,16 @@ class LibraryService private constructor(
     @kotlin.concurrent.Volatile
     private var warmedAreaNames: Set<String> = emptySet()
 
+    /** 账号此刻登记在哪个校区（刚切成的，或者刚问到的）；不知道时为 null。别的校区的预热不管先来后到都不算数。 */
+    @kotlin.concurrent.Volatile
+    private var accountCampus: LibraryCampus? = null
+
+    /** 护着 [warmedCampus]、[warmedAreaNames] 和 [warmRound]：几次预热可能在不同线程上。 */
+    private val warmLock = Any()
+
+    /** 每次预热、每次清掉学到的区域都加一：预热途中变了，学到的就不能再用。 */
+    private var warmRound = 0
+
     /**
      * 把一个校区所有楼层的区域名一次学完。
      *
@@ -187,10 +198,13 @@ class LibraryService private constructor(
      * 立刻就有，不用等那一层的请求回来。
      */
     suspend fun warmCampusAreas(campus: LibraryCampus) {
-        if (warmedCampus == campus) return
-        // 换校区预热：上一个校区的结论先作废，这次没学全就保持「不知道」
-        warmedCampus = null
-        warmedAreaNames = emptySet()
+        val round = synchronizedBlock(warmLock) {
+            if (warmedCampus == campus || !isAccountCampus(campus)) return@synchronizedBlock null
+            // 换校区预热：上一个校区的结论先作废，这次没学全就保持「不知道」
+            warmedCampus = null
+            warmedAreaNames = emptySet()
+            ++warmRound
+        } ?: return
         val names = mutableSetOf<String>()
         var complete = true
         for (floor in campus.floorCodes) {
@@ -206,10 +220,15 @@ class LibraryService private constructor(
             }
         }
         if (!complete) return
-        warmedAreaNames = names
-        warmedCampus = campus
+        synchronizedBlock(warmLock) {
+            if (warmRound != round || !isAccountCampus(campus)) return@synchronizedBlock
+            warmedAreaNames = names
+            warmedCampus = campus
+        }
         Log.d(TAG, "warmCampusAreas(${campus.displayName}): ${names.size} areas")
     }
+
+    private fun isAccountCampus(campus: LibraryCampus) = accountCampus.let { it == null || it == campus }
 
     /**
      * 这个区域名**确定**不属于当前校区吗？
@@ -278,7 +297,7 @@ class LibraryService private constructor(
     suspend fun getCurrentCampus(interactive: Boolean = true): LibraryCampus? = try {
         val (_, body) = executeWithReAuth(LibraryRequests.page(LibraryRequests.MODIFY, interactive))
 
-        LibraryPages.selectedCampus(body)
+        LibraryPages.selectedCampus(body)?.also { accountCampus = it }
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -333,7 +352,10 @@ class LibraryService private constructor(
 
             // 提交完清掉学到的区域：换校区后区域码整套都变了，留着会把上个校区的
             // 区域混进列表。
-            if (ok) forgetCampusAreas()
+            if (ok) {
+                forgetCampusAreas()
+                accountCampus = campus
+            }
             ok
         }
     }
@@ -341,8 +363,12 @@ class LibraryService private constructor(
     private fun forgetCampusAreas() {
         areaState.value = emptyMap()
         cachedAreaStats = emptyMap()
-        warmedCampus = null
-        warmedAreaNames = emptySet()
+        accountCampus = null
+        synchronizedBlock(warmLock) {
+            warmRound++
+            warmedCampus = null
+            warmedAreaNames = emptySet()
+        }
     }
 
     private suspend fun executeWithReAuth(request: LibraryRequest): Pair<LibraryResponse, String> {

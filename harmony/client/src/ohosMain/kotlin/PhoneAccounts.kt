@@ -40,7 +40,10 @@ internal val mobileAccounts by lazy {
             cleanup.step { speechPreferences(account).erasePartition() }
             cleanup.step { ocrPreferences(account).erasePartition() }
             cleanup.step { com.xjtu.toolbox.platform.keyValueStore("pidai_tasks$suffix").erasePartition() }
-            cleanup.step { com.xjtu.toolbox.platform.keyValueStore("pidai_budget$suffix").erasePartition() }
+            cleanup.step {
+                val budgetSuffix = com.xjtu.toolbox.account.AccountContext.scheduleSuffix(account)
+                com.xjtu.toolbox.platform.keyValueStore("pidai_budget$budgetSuffix").erasePartition()
+            }
             cleanup.step { com.xjtu.toolbox.platform.keyValueStore(com.xjtu.toolbox.agent.AgentInsightEngine.STORE + suffix).erasePartition() }
             cleanup.step { clearReportArchives(account) }
             cleanup.step { com.xjtu.toolbox.zyxf.clearDownloadHistory(account) }

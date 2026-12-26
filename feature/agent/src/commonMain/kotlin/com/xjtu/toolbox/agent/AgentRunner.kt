@@ -214,18 +214,39 @@ class AgentRunner(
 
         /**
          * 外部来源的结果统一由循环加定界（见 [AgentTools.isExternalSource]），不靠各工具自己记得加尾注。
-         * 定界里的内容只是数据；对话里出现过它，之后的出网和持久写入就要用户点头。
+         * 定界里的内容只是数据；对话里出现过它，之后打开模型自己拼的网址就要用户点头。
          */
         fun wrapExternal(toolName: String, body: String): String =
             "$EXTERNAL_OPEN\"$toolName\">\n$body\n$EXTERNAL_CLOSE\n${ToolReply.EXTERNAL_DATA}"
 
+        /** 模型写在调用参数里的网址。参数是 JSON，`/` 可能写成 `\/`，要看解码以后的字符串；转调别的工具时里面还会再套一层。 */
+        private fun urlsWrittenIn(arguments: String): Set<String> {
+            val urls = ToolCallContext.urlsIn(arguments).toHashSet()
+            fun collect(element: JsonElement) {
+                when (element) {
+                    is JsonObject -> element.values.forEach(::collect)
+                    is JsonArray -> element.forEach(::collect)
+                    is JsonPrimitive -> if (element.isString) {
+                        urls += ToolCallContext.urlsIn(element.content)
+                        if (element.content.trimStart().startsWith('{')) parsed(element.content)?.let(::collect)
+                    }
+                }
+            }
+            parsed(arguments)?.let(::collect)
+            return urls
+        }
+
+        private fun parsed(json: String): JsonElement? = runCatching { AppJson.parseToJsonElement(json) }.getOrNull()
+
         /**
          * 这段对话此刻的出网口径：工具结果里出现过外部定界、或用户消息里带着外部快照（[AgentForward]），就算沾了外部内容；
-         * 联网搜索结果里的地址单独收起来，抓它们不用再问。
+         * 对话里原样出现过的地址单独收起来，打开它们不用再问。
          */
         fun callContext(history: List<JsonElement>): ToolCallContext {
             var tainted = false
-            val searched = HashSet<String>()
+            val known = HashSet<String>()
+            // 模型自己写进调用参数里的地址：工具把它原样复述一遍，不等于对话里本来就有
+            val composed = HashSet<String>()
             for (el in history) {
                 val m = el as? JsonObject ?: continue
                 val role = m["role"]?.stringValue
@@ -235,23 +256,28 @@ class AgentRunner(
                     else -> ""
                 }
                 when {
-                    role == "tool" && EXTERNAL_OPEN in text -> {
-                        tainted = true
-                        if (text.startsWith("$EXTERNAL_OPEN\"web_search\"")) searched += ToolCallContext.urlsIn(text)
+                    role == "tool" -> {
+                        if (EXTERNAL_OPEN in text) tainted = true
+                        known += ToolCallContext.urlsIn(text).filterNot { ToolCallContext.echoes(it, composed) }
                     }
-                    role == "user" && (ToolReply.EXTERNAL_DATA in text || ToolReply.EXTERNAL_DATA_BELOW in text) -> tainted = true
-                    // 用户自己写在消息里的网址就是让打开的，不用再问；带着页面内容的不算
-                    role == "user" -> if (!isSyntheticUser(m) && AgentAnnex.PAGE_CONTENT !in text && AgentAnnex.SNAPSHOT !in text) {
-                        searched += ToolCallContext.urlsIn(text)
+                    role == "user" -> {
+                        if (ToolReply.EXTERNAL_DATA in text || ToolReply.EXTERNAL_DATA_BELOW in text) tainted = true
+                        known += ToolCallContext.urlsIn(text)
                     }
                     // 模型在服务端搜的结果不走工具消息
-                    role == "assistant" -> AgentAnthropicFormat.searchedUrls(m)?.let {
-                        tainted = true
-                        searched += it
+                    role == "assistant" -> {
+                        AgentAnthropicFormat.searchedUrls(m)?.let {
+                            tainted = true
+                            known += it
+                        }
+                        (m["tool_calls"] as? JsonArray)?.forEach { call ->
+                            val arguments = ((call as? JsonObject)?.get("function") as? JsonObject)?.get("arguments")?.stringValue.orEmpty()
+                            composed += urlsWrittenIn(arguments) - known
+                        }
                     }
                 }
             }
-            return ToolCallContext(tainted, searched)
+            return ToolCallContext(tainted, known)
         }
     }
 

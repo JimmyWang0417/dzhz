@@ -326,8 +326,8 @@ private fun PinnedDiscussionSection(
             }
             Row(
                 Modifier.fillMaxWidth()
-                    // 置顶帖这一行也长成主帖卡（一镜到底），标题飞到主帖标题上
-                    .sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp))
+                    // 置顶帖这一行也长成帖子页（一镜到底），标题飞到主帖标题上
+                    .sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp), Alignment.TopCenter)
                     .clickable(role = Role.Button) { onOpen(discussion) }
                     .heightIn(min = 44.dp)
                     .padding(horizontal = 14.dp, vertical = 9.dp),
@@ -400,8 +400,8 @@ private fun DiscussionCard(
             .take(3)
     }
     Card(
-        // 点开时整张卡长成帖子详情的主帖卡（一镜到底）；标题、头像、作者名各自飞到主帖卡里同样的位置
-        modifier = modifier.fillMaxWidth().sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp)),
+        // 点开时整张卡长成帖子页（一镜到底）；标题、头像、作者名各自飞到主帖里同样的位置
+        modifier = modifier.fillMaxWidth().sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp), Alignment.TopCenter),
         cornerRadius = 16.dp,
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         colors = CardDefaults.defaultColors(color = AppCardColor),
@@ -435,6 +435,7 @@ private fun DiscussionCard(
                 }
                 Text(
                     metaText,
+                    modifier = Modifier.sharedText(PostShared.meta(discussion.id)),
                     style = MiuixTheme.textStyles.footnote2,
                     color = colors.onSurfaceVariantSummary,
                     maxLines = 1,
@@ -555,11 +556,9 @@ private fun DiscussionImageStrip(id: String, images: List<String>) {
         val ratio = if (shown.size == 2) 4f / 3f else 1f
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             shown.forEachIndexed { index, url ->
-                Box(Modifier.weight(1f).aspectRatio(ratio)) {
-                    DiscussionThumb(
-                        url = url,
-                        modifier = Modifier.fillMaxSize().sharedContainer(PostShared.image(id, url), RoundedCornerShape(10.dp)),
-                    )
+                // 「+N」盖在图上，跟着图一起飞
+                Box(Modifier.weight(1f).aspectRatio(ratio).sharedContainer(PostShared.image(id, url), RoundedCornerShape(10.dp))) {
+                    DiscussionThumb(url = url, modifier = Modifier.fillMaxSize())
                     if (index == shown.lastIndex && overflow > 0) {
                         Box(
                             Modifier

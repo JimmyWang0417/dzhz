@@ -181,30 +181,40 @@ internal class PluginArchiveStore(
             val record = published.value.singleOrNull {
                 it.enabled && it.manifest.isWebUi && it.manifest.webUiTarget == target
             } ?: return@withLock null
-            if (!HEX_SHA256_PATTERN.matches(record.signerSha256)) return@withLock null
-            val declared = record.manifest.webUiScript ?: return@withLock null
-            if (!isSafePluginPath(declared.path) || !declared.path.endsWith(".js")) return@withLock null
-            if (declared.size !in 1..MAX_WEB_UI_SCRIPT_BYTES) return@withLock null
-            if (!HEX_SHA256_PATTERN.matches(declared.sha256)) return@withLock null
-
-            val archiveBytes = bytes(record)
-            val checked = inspect(archiveBytes)
-            if (checked.runtime != record.manifest || checked.signerSha256 != record.signerSha256) {
-                return@withLock null
-            }
-            if (unsupported(checked.runtime) != null) return@withLock null
-
-            val scriptBytes = readFile(archiveBytes, declared.path)
-            if (scriptBytes.size.toLong() != declared.size) return@withLock null
-            if (casSha256(scriptBytes).toHex() != declared.sha256) return@withLock null
-
-            val source = scriptBytes.decodeToString(throwOnInvalidSequence = true)
+            val declared = validWebUiScript(record) ?: return@withLock null
+            val source = loadVerifiedWebUiSource(record, declared, readFile) ?: return@withLock null
             VerifiedWebUiScript(id = record.id, target = target, source = source)
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun validWebUiScript(record: PluginRecord): PluginFileEntry? {
+        if (!HEX_SHA256_PATTERN.matches(record.signerSha256)) return null
+        val declared = record.manifest.webUiScript ?: return null
+        if (!isSafePluginPath(declared.path) || !declared.path.endsWith(".js")) return null
+        if (declared.size !in 1..MAX_WEB_UI_SCRIPT_BYTES) return null
+        if (!HEX_SHA256_PATTERN.matches(declared.sha256)) return null
+        return declared
+    }
+
+    private fun loadVerifiedWebUiSource(
+        record: PluginRecord,
+        declared: PluginFileEntry,
+        readFile: (ByteArray, String) -> ByteArray,
+    ): String? {
+        val archiveBytes = bytes(record)
+        val checked = inspect(archiveBytes)
+        if (checked.runtime != record.manifest || checked.signerSha256 != record.signerSha256) return null
+        if (unsupported(checked.runtime) != null) return null
+        if (checked.runtime.hostVersionError(hostVersion) != null) return null
+
+        val scriptBytes = readFile(archiveBytes, declared.path)
+        if (scriptBytes.size.toLong() != declared.size) return null
+        if (casSha256(scriptBytes).toHex() != declared.sha256) return null
+        return scriptBytes.decodeToString(throwOnInvalidSequence = true)
     }
 
     fun bytes(record: PluginRecord): ByteArray = checkNotNull(files.read(record.key(), MAX_PLUGIN_DOWNLOAD_BYTES.toInt()))

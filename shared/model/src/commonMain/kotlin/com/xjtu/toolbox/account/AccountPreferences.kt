@@ -16,9 +16,11 @@ object AccountPreferences {
         "notice_picks", "notification_sources", "widget_balance",
         // 自习座位、转专业记录、图书馆与作业记录
         "study_seat", "major_history", "library_log", "lms_due", "lms_submit_log",
+        // 手账要用的计数：小游戏时长、打开次数、资料下载、空教室查询
+        "game_playtime", "app_usage", "zyxf_usage", "room_queries",
     )
 
-    private val losslessNames = setOf("schedule_diff", "attendance_records_ug", "attendance_records_pg", "score_cursor", "widget_balance")
+    private val losslessNames = setOf("schedule_diff", "attendance_records_ug", "attendance_records_pg", "score_cursor", "widget_balance", "pidai_budget")
 
     /** 课程名称与自选配色共用同一个保留策略。 */
     fun stores(name: String, accountId: String): List<String> {

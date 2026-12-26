@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.schedule.TermWeeks
 import com.xjtu.toolbox.calendar.CalendarEvent
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
 import com.xjtu.toolbox.calendar.SchoolTerm
@@ -124,8 +125,8 @@ class CampusSchoolCalendarApi(
         }.orEmpty().sortedBy { it.startDate }
 
         val year = obj["year"].safeString()
-        // 要计算为闭区间，把结束日也算上
-        val totalWeeks = ((end.toEpochDays() - start.toEpochDays() + 1) / 7).toInt().coerceAtLeast(0)
+        // 结束日在第几周就是几周：考试周五结束的，最后那半周也算
+        val totalWeeks = TermWeeks.weekOf(start, end).coerceAtLeast(0)
         return SchoolTerm(
             id = obj["id"].takeUnless { it.isNull }?.safeInt()?.toString().orEmpty(),
             startDate = start,

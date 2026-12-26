@@ -8,6 +8,8 @@ on:
   pull_request:
     paths:
       - 'desktop/build.gradle.kts'
+      - 'desktop/proguard-rules.pro'
+      - 'gradle/proguard-common.pro'
       - 'desktop/icons/**'
       - 'desktop/installer/**'
       - 'gradle/libs.versions.toml'

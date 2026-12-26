@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
@@ -174,7 +176,41 @@ internal fun openClipboardLink(link: String, collapsePidai: () -> Unit, open: (A
 private fun ClipboardLinkBarContent(onOpen: (String) -> Unit, displaySerial: Int, dockTopPx: Int?) {
     val link = ClipboardLinkBar.target ?: return
     val serial = displaySerial
-    var visible by remember { mutableStateOf(false) }
+    val displayText = "$CLIPBOARD_LINK_PROMPT：${clipboardLinkDisplay(link)}"
+    BottomActionPillBar(
+        displayKey = link to serial,
+        durationMs = CLIPBOARD_LINK_BAR_MS,
+        dockTopPx = dockTopPx,
+        leadingIcon = Icons.Default.Language,
+        text = displayText,
+        actionDescription = "打开剪贴板里的校园链接：$displayText",
+        closeDescription = CLIPBOARD_LINK_BAR_CLOSE_DESC,
+        showChevron = true,
+        onAction = { onOpen(link) },
+        onDismissed = {
+            // 只收自己这条：期间换了新链接就不动它
+            if (ClipboardLinkBar.target == link && ClipboardLinkBar.serial == serial) ClipboardLinkBar.clear()
+        },
+    )
+}
+
+/** 底部可滑动收起的动作胶囊条（剪贴板校园链接提醒与外放熔断回跳提示共用）。 */
+@Composable
+internal fun BottomActionPillBar(
+    displayKey: Any,
+    durationMs: Long,
+    dockTopPx: Int?,
+    leadingIcon: ImageVector,
+    text: String,
+    actionDescription: String,
+    closeDescription: String,
+    showChevron: Boolean,
+    onAction: () -> Unit,
+    onDismissed: () -> Unit,
+) {
+    var visible by remember(displayKey) { mutableStateOf(false) }
+    val latestKey by rememberUpdatedState(displayKey)
+    val currentOnDismissed by rememberUpdatedState(onDismissed)
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val dismissDistance = with(density) { SWIPE_DISMISS_DP.dp.toPx() }
@@ -183,20 +219,22 @@ private fun ClipboardLinkBarContent(onOpen: (String) -> Unit, displaySerial: Int
     // 消息条默认落点（让过输入法、导航条和自身外边距之后）的窗口底边（px），随输入法、导航条实时变化
     var areaBottomPx by remember { mutableFloatStateOf(0f) }
 
-    // 到点自动收起（只收自己这条：期间换了新链接就不动它）
-    LaunchedEffect(link, serial) {
+    // 到点自动收起（只收自己这条：期间换了新内容会由 displayKey 重启）
+    LaunchedEffect(displayKey) {
         visible = true
-        delay(CLIPBOARD_LINK_BAR_MS)
+        delay(durationMs)
         visible = false
         delay(180)
-        if (ClipboardLinkBar.target == link && ClipboardLinkBar.serial == serial) ClipboardLinkBar.clear()
+        currentOnDismissed()
     }
-    // 手动关掉（× 或横滑）：先播退场动画再清，和自动收起的节奏一致
+    // 手动关掉（× 或横滑）：绑定到被关闭那一条的键和回调，避免 180ms 退场期间的新提示被误关
     val close: () -> Unit = {
+        val dismissedKey = displayKey
+        val dismissedAction = currentOnDismissed
         scope.launch {
-            visible = false
+            if (latestKey == dismissedKey) visible = false
             delay(180)
-            if (ClipboardLinkBar.target == link && ClipboardLinkBar.serial == serial) ClipboardLinkBar.clear()
+            if (latestKey == dismissedKey) dismissedAction()
         }
     }
 
@@ -214,120 +252,124 @@ private fun ClipboardLinkBarContent(onOpen: (String) -> Unit, displaySerial: Int
                 .fillMaxSize()
                 .onGloballyPositioned { areaBottomPx = it.boundsInWindow().bottom },
         ) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 },
-            exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 2 },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .offset {
-                    // 输入栏顶边高于消息条默认落点时往上抬，停在输入栏上方留一点缝；没有输入栏 / 输入栏在下面则原位
-                    val bottom = areaBottomPx
-                    val lift = if (dockTopPx != null && bottom > 0f) {
-                        (bottom - dockTopPx + dockGapPx).coerceAtLeast(0f)
-                    } else 0f
-                    IntOffset(0, -lift.roundToInt())
-                },
-        ) {
-            val shape = RoundedCornerShape(18.dp)
-            val dark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-            var dragX by remember(link, serial) { mutableFloatStateOf(0f) }
-            var barWidth by remember { mutableIntStateOf(0) }
-            val dragState = rememberDraggableState { delta ->
-                val max = barWidth.coerceAtLeast(1).toFloat()
-                dragX = (dragX + delta).coerceIn(-max, max)
-            }
-            Row(
-                Modifier
-                    .widthIn(max = 480.dp)
-                    .fillMaxWidth()
-                    .onSizeChanged { barWidth = it.width }
-                    // 图层要在投影、裁剪、底色之前：平移和渐隐作用于整块消息条（底板和阴影一起跟手），
-                    // 排在它们后面的话只有图标和文字在动，滑出后原地剩一条空底板（审核 #1131）
-                    .graphicsLayer {
-                        translationX = dragX
-                        // 越滑越淡，松手弹回时跟着回来
-                        val fraction = abs(dragX) / barWidth.coerceAtLeast(1).toFloat()
-                        alpha = 1f - fraction.coerceIn(0f, 0.6f)
-                    }
-                    .shadow(12.dp, shape)
-                    .clip(shape)
-                    .background(if (dark) MiuixTheme.colorScheme.surfaceContainerHighest else MiuixTheme.colorScheme.surfaceContainerHigh)
-                    .draggable(
-                        state = dragState,
-                        orientation = Orientation.Horizontal,
-                        onDragStopped = { velocity ->
-                            val width = barWidth.coerceAtLeast(1).toFloat()
-                            val x = dragX
-                            if (abs(x) >= dismissDistance || abs(velocity) >= flingVelocity) {
-                                // 滑够了：顺着滑的方向（没位移就看甩的方向）滑出屏幕再收起
-                                val dir = when {
-                                    abs(x) > 1f -> sign(x)
-                                    velocity != 0f -> sign(velocity)
-                                    else -> 1f
-                                }
-                                animate(initialValue = x, targetValue = dir * width, animationSpec = tween(160)) { value, _ -> dragX = value }
-                                close()
-                            } else {
-                                // 没滑够：弹回原位，不算关掉
-                                animate(initialValue = x, targetValue = 0f, animationSpec = tween(180)) { value, _ -> dragX = value }
-                            }
-                        },
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
+            AnimatedVisibility(
+                visible = visible,
+                enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 },
+                exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 2 },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .offset {
+                        // 输入栏顶边高于消息条默认落点时往上抬，停在输入栏上方留一点缝；没有输入栏 / 输入栏在下面则原位
+                        val bottom = areaBottomPx
+                        val lift = if (dockTopPx != null && bottom > 0f) {
+                            (bottom - dockTopPx + dockGapPx).coerceAtLeast(0f)
+                        } else 0f
+                        IntOffset(0, -lift.roundToInt())
+                    },
             ) {
-                // 文字区整块可点：打开内置浏览器
+                val shape = RoundedCornerShape(18.dp)
+                val dark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+                var dragX by remember(displayKey) { mutableFloatStateOf(0f) }
+                var barWidth by remember { mutableIntStateOf(0) }
+                val dragState = rememberDraggableState { delta ->
+                    val max = barWidth.coerceAtLeast(1).toFloat()
+                    dragX = (dragX + delta).coerceIn(-max, max)
+                }
                 Row(
                     Modifier
-                        .weight(1f)
-                        .clickable(role = Role.Button) { onOpen(link) }
-                        .semantics { contentDescription = "打开剪贴板里的校园链接：$CLIPBOARD_LINK_PROMPT：${clipboardLinkDisplay(link)}" }
-                        .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+                        .widthIn(max = 480.dp)
+                        .fillMaxWidth()
+                        .onSizeChanged { barWidth = it.width }
+                        // 图层要在投影、裁剪、底色之前：平移和渐隐作用于整块消息条（底板和阴影一起跟手），
+                        // 排在它们后面的话只有图标和文字在动，滑出后原地剩一条空底板（审核 #1131）
+                        .graphicsLayer {
+                            translationX = dragX
+                            // 越滑越淡，松手弹回时跟着回来
+                            val fraction = abs(dragX) / barWidth.coerceAtLeast(1).toFloat()
+                            alpha = 1f - fraction.coerceIn(0f, 0.6f)
+                        }
+                        .shadow(12.dp, shape)
+                        .clip(shape)
+                        .background(if (dark) MiuixTheme.colorScheme.surfaceContainerHighest else MiuixTheme.colorScheme.surfaceContainerHigh)
+                        .draggable(
+                            state = dragState,
+                            orientation = Orientation.Horizontal,
+                            onDragStopped = { velocity ->
+                                val width = barWidth.coerceAtLeast(1).toFloat()
+                                val x = dragX
+                                if (abs(x) >= dismissDistance || abs(velocity) >= flingVelocity) {
+                                    // 滑够了：顺着滑的方向（没位移就看甩的方向）滑出屏幕再收起
+                                    val dir = swipeExitDirection(x, velocity)
+                                    animate(initialValue = x, targetValue = dir * width, animationSpec = tween(160)) { value, _ -> dragX = value }
+                                    close()
+                                } else {
+                                    // 没滑够：弹回原位，不算关掉
+                                    animate(initialValue = x, targetValue = 0f, animationSpec = tween(180)) { value, _ -> dragX = value }
+                                }
+                            },
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        Icons.Default.Language,
-                        contentDescription = null,
-                        tint = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        "$CLIPBOARD_LINK_PROMPT：${clipboardLinkDisplay(link)}",
-                        style = MiuixTheme.textStyles.body2,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Icon(
-                        Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                // 关闭的叉：独立于文字区，点了只关掉消息条，不会打开链接
-                Box(
-                    Modifier
-                        .size(48.dp)
-                        .clickable(role = Role.Button, onClick = close)
-                        .semantics { contentDescription = CLIPBOARD_LINK_BAR_CLOSE_DESC },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Default.Close,
-                        contentDescription = null,
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    // 文字区整块可点：执行对应动作
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .clickable(role = Role.Button, onClick = onAction)
+                            .semantics { contentDescription = actionDescription }
+                            .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            leadingIcon,
+                            contentDescription = null,
+                            tint = MiuixTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text,
+                            style = MiuixTheme.textStyles.body2,
+                            fontWeight = FontWeight.Medium,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (showChevron) {
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = MiuixTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    // 关闭的叉：独立于文字区，点了只关掉消息条，不触发主动作
+                    Box(
+                        Modifier
+                            .size(48.dp)
+                            .clickable(role = Role.Button, onClick = close)
+                            .semantics { contentDescription = closeDescription },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = null,
+                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
         }
-        }
     }
+}
+
+private fun swipeExitDirection(dragX: Float, velocity: Float): Float = when {
+    abs(dragX) > 1f -> sign(dragX)
+    velocity != 0f -> sign(velocity)
+    else -> 1f
 }
 
 /** 横滑多远才算要关掉（松手时条的位移超过它就滑出去，否则弹回）。 */

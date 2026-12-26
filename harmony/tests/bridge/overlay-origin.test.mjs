@@ -125,6 +125,7 @@ function setup({ cornerRadius = 32 } = {}) {
     CameraPreview: class { cancel() {} },
     ForegroundFix: class { cancel() {} },
     OfflineSpeech: class { cancel() {} },
+    publishSystemLanguage: () => {},
     RingerModeWatcher: class { start() {} stop() {} },
     NetworkWatcher: class { start() {} stop() {} },
     TransientLease: class { active = false; acquire() {} release() {} stop() {} },

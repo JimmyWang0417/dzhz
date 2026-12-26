@@ -43,7 +43,7 @@ internal class ReminderSessions(
     private val store: AccountStore = AccountStore(),
     private val networkMode: () -> String = { SettingsStore().networkMode },
     private val allSites: () -> Boolean = { SettingsStore().allSitesViaWebVpn },
-    private val clientFactory: () -> CasClient = { CasClient.create() },
+    private val clientFactory: () -> CasClient = { CasClient.create(hooks = academicCasClientHooks()) },
 ) {
     suspend fun <T> read(owner: String, enabled: () -> Boolean, block: suspend (CampusSession) -> T): T? {
         val context = currentCoroutineContext()

@@ -39,6 +39,9 @@ object ArchiveRegistry {
     const val WEBDAV_SYNC_STORE = "webdav_sync"
     const val WRITTEN_AT_STORE = "archive_written_at"
 
+    /** 手账计数的旧数据在这台设备上并过没有（见 `DailyCounters`），带到别的设备上就不对了。 */
+    const val COUNTERS_MOVED_STORE = "daily_counters_moved"
+
     /** 端内私有、永不进档案。 */
     private val excludedNames = setOf(
         "data_cache_meta",
@@ -47,6 +50,7 @@ object ArchiveRegistry {
         WEBDAV_CREDENTIALS_STORE,
         WEBDAV_SYNC_STORE,
         WRITTEN_AT_STORE,
+        COUNTERS_MOVED_STORE,
     )
 
     private val appSettingsProfileSlotKeys = setOf(
@@ -114,6 +118,9 @@ object ArchiveRegistry {
         "reminder_watch" to setOf("seen_exam_*", "cursor_lms*"),
     )
 
+    /** 手账计数：一份 JSON 存着这台设备的累计，两台设备整份互相覆盖只会算错，不自动同步。 */
+    val usageCounters = setOf("app_usage", "game_playtime", "zyxf_usage", "room_queries")
+
     private val table: Map<String, Entry> = buildMap {
         // ── 全局档（无账号后缀） ──
         put("app_settings", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
@@ -127,6 +134,7 @@ object ArchiveRegistry {
         put(WEBDAV_CREDENTIALS_STORE, Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true, excluded = true))
         put(WEBDAV_SYNC_STORE, Entry(Scope.GLOBAL, Carrier.PLAIN_KV, excluded = true))
         put(WRITTEN_AT_STORE, Entry(Scope.GLOBAL, Carrier.PLAIN_KV, excluded = true, syncClass = SyncClass.EXCLUDED))
+        put(COUNTERS_MOVED_STORE, Entry(Scope.GLOBAL, Carrier.PLAIN_KV, excluded = true))
         // 后续自定义/混搭主题包预留，路径 `global/files/themes/<themeId>/theme.json` 及旁侧图片/字体。
         put("themes", Entry(Scope.GLOBAL, Carrier.FILES, syncClass = SyncClass.OPTIONAL_HEAVY))
 
@@ -178,6 +186,9 @@ object ArchiveRegistry {
         put("pidai_card_visibility", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
         put("agent_memory", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         put("agent_sessions", Entry(Scope.ACCOUNT, Carrier.FILES, syncClass = SyncClass.OPTIONAL_HEAVY))
+        for (name in usageCounters) {
+            put(name, Entry(Scope.ACCOUNT, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
+        }
         put("empty_room_cache", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV, rebuildable = true))
         put("campus_card", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         put("campus_card_data_cache", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))

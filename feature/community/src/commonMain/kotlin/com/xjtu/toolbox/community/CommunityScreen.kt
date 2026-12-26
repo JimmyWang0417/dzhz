@@ -32,6 +32,7 @@ import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.AppPageScaffold
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.components.TextLinkDefaults
+import com.xjtu.toolbox.ui.components.sharedPage
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -229,7 +230,7 @@ private fun CommunityForum(
         state.composing -> ForumPage.Compose
         else -> ForumPage.Home
     }
-    // 列表 ↔ 帖子做一镜到底：帖子卡长成主帖卡（键见 PostShared），这一对只淡入淡出——飞的是那张卡，
+    // 列表 ↔ 帖子做一镜到底：帖子卡长成整个帖子页（键见 PostShared），这一对只淡入淡出——飞的是那张卡，
     // 整页再横滑就乱了。发帖页、帖子里点链接跳另一帖照旧横滑
     com.xjtu.toolbox.ui.components.SharedAnimatedContent(
         targetState = page,
@@ -263,18 +264,20 @@ private fun CommunityForum(
                     LocalIssueRefs provides refs,
                     LocalUriHandler provides links,
                 ) {
-                    DiscussionDetailScreen(
-                        initial = shown.discussion,
-                        fetched = shown.fetched,
-                        viewer = owner,
-                        repo = repo,
-                        current = { session.isCurrent(owner) },
-                        onChanged = vm::replace,
-                        onRemoved = vm::remove,
-                        onOpenInBrowser = links::openInBrowser,
-                        onDeleted = closeDetail,
-                        onBack = closeDetail,
-                    )
+                    Box(Modifier.fillMaxSize().sharedPage(PostShared.card(shown.discussion.id), 16.dp)) {
+                        DiscussionDetailScreen(
+                            initial = shown.discussion,
+                            fetched = shown.fetched,
+                            viewer = owner,
+                            repo = repo,
+                            current = { session.isCurrent(owner) },
+                            onChanged = vm::replace,
+                            onRemoved = vm::remove,
+                            onOpenInBrowser = links::openInBrowser,
+                            onDeleted = closeDetail,
+                            onBack = closeDetail,
+                        )
+                    }
                 }
             }
             ForumPage.Compose -> {

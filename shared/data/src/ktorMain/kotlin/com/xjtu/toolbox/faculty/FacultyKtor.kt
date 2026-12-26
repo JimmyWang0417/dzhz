@@ -32,6 +32,8 @@ internal class FacultyKtor(engine: HttpClientEngine) : FacultyDirectTransport {
 
     suspend fun photo(url: String): ByteArray? {
         val (code, bytes) = fetch(FacultyDirectRequest(url, mapOf("Referer" to FacultyUrls.FACULTY_HOST)))
+        // 只有明确不存在才算没有照片，服务器出错、限流留给调用方下次再试
+        if (code != 200 && code != 404 && code != 410) throw IOException("教师照片暂时取不到：HTTP $code")
         return bytes.takeIf { code == 200 && it.isNotEmpty() }
     }
 

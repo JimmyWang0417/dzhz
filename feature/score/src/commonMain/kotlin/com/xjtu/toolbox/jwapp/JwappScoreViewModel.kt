@@ -16,13 +16,16 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** 成绩屏上飘过的一句话（`long = true` 走 SnackbarDuration.Long）。 */
 data class ScoreMessage(val text: String, val long: Boolean = false)
 
 /**
  * 成绩：jwapp 的学期成绩为底，教务的 xscjcx 替换成精确的总评和绩点，
- * 再用成绩报表补最新学期看不到的成绩（见 [ScoreReportFill]）。加工后的结果整份缓存，下次先秒显。
+ * 再用成绩报表补最新学期看不到的成绩（见 [ScoreReportFill]）。报表慢，成绩先显示，报表回来再补。
+ * 加工后的结果整份缓存，下次先秒显。
  *
  * @param source 传 null = 这一端没有 jwapp 会话（`canRefresh` 为 false，只读缓存）；
  * @param jwxt 传 null = 这一端没有教务会话（只出 jwapp 那一份）；
@@ -45,9 +48,6 @@ class JwappScoreViewModel(
     var courseDetails by mutableStateOf<Map<String, ScoreDetail>>(emptyMap()); private set
     /** 正在拉分项的课（成绩行 id）：各课各管自己的标志，先回来的不替别人收起。 */
     var detailLoading by mutableStateOf<Set<String>>(emptySet()); private set
-    /** 最新学期看不到成绩、从报表补了几门的提示。 */
-    var reportHint by mutableStateOf<String?>(null); private set
-
     /**
      * 报表那一套（抽屉内容、补全标记、加载与失败态）都属于某一个学期：最新学期一变整套清掉，
      * 旧学期的请求晚到也落不进来。
@@ -55,12 +55,31 @@ class JwappScoreViewModel(
     private var reportTerm by mutableStateOf<String?>(null)
     /** 成绩报表里最新学期的全部课（抽屉用）；null = 还没拉。 */
     var reportGrades by mutableStateOf<List<ReportedGrade>?>(null); private set
-    private var reportLoadingTerm by mutableStateOf<String?>(null)
-    val reportLoading: Boolean get() = reportLoadingTerm != null && reportLoadingTerm == reportTerm
-    var reportFailed by mutableStateOf(false); private set
+    var reportLoading by mutableStateOf(false); private set
+    /** 报表没拉到的原因；null = 没失败。 */
+    var reportError by mutableStateOf<String?>(null); private set
     /** 补全了哪几行：成绩行 id → 报表那门。 */
     var reportFilled by mutableStateOf<Map<String, ReportedGrade>>(emptyMap()); private set
+    /** 最新学期看不到成绩、正在补或补了几门的提示。 */
+    val reportHint: String? get() {
+        val rows = allTermScores.firstOrNull { it.termCode == reportTerm }?.scoreList.orEmpty().filter(ScoreReportFill::needsReport)
+        if (rows.isEmpty()) return null
+        val filled = rows.count { it.source == ScoreSource.REPORT }
+        val head = "最新学期有 ${rows.size} 门看不到成绩"
+        return when {
+            reportLoading -> "$head，正在从成绩报表补全…"
+            reportError != null -> head + (if (filled > 0) "，其中 $filled 门显示此前补全的成绩" else "") + "。$reportError"
+            reportGrades == null -> null
+            else -> head + (if (filled > 0) "，已从成绩报表补上 $filled 门" else "") +
+                (if (filled < rows.size) "；其余可点学期右侧「报表」查看" else "")
+        }
+    }
     private val loads = LatestRequest(viewModelScope)
+    private val reports = LatestRequest(viewModelScope)
+    /** 刷新和补报表都要改成绩、写缓存，排队做，免得旧的一份后写进去。 */
+    private val scoresLock = Mutex()
+    /** 最近一次刷新的成绩，还没补报表；补的时候以它为底。 */
+    private var unfilledScores: List<TermScore>? = null
     /** 有教务会话才能拉报表。 */
     val canOpenReport get() = jwxt is JwxtScoreSupplement
     val canRefresh get() = source != null
@@ -96,16 +115,19 @@ class JwappScoreViewModel(
                 val grades = fetch(source)
                 // 又发了一轮（连拉两次刷新）：这份让给新的那轮落地
                 if (!isCurrent) return@restart
-                if (cache != null) {
-                    runCatching { cache.write(grades) }.onFailure { if (it is CancellationException) throw it }
+                scoresLock.withLock {
+                    val merged = ScoreReportFill.carry(allTermScores, grades)
+                    writeCache(merged)
+                    allTermScores = merged
+                    unfilledScores = grades
                 }
-                allTermScores = grades
                 val freshCount = grades.sumOf { it.scoreList.size }
                 when {
                     cachedCount < 0 -> Unit
                     freshCount > cachedCount -> messageChannel.send(ScoreMessage("有 ${freshCount - cachedCount} 门新成绩"))
                     freshCount != cachedCount -> messageChannel.send(ScoreMessage("成绩数据已更新"))
                 }
+                fillLatestTerm()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -139,12 +161,11 @@ class JwappScoreViewModel(
         }
     }
 
-    /** jwapp 成绩和 xscjcx 精确成绩互不依赖，并行拉；最后用报表补最新学期看不到的成绩。 */
+    /** jwapp 成绩和 xscjcx 精确成绩互不依赖，并行拉。 */
     private suspend fun fetch(source: JwappScoreSource): List<TermScore> = coroutineScope {
         val jwxt = jwxt ?: return@coroutineScope source.getGrade(null)
         val precise = async { preciseScores(jwxt) }
-        val grades = source.getGrade(null).withPreciseScores(precise.await())
-        if (canOpenReport) withReportFill(grades) else grades
+        source.getGrade(null).withPreciseScores(precise.await())
     }
 
     private suspend fun preciseScores(jwxt: JwxtPreciseScores): List<CjcxScore>? = try {
@@ -157,58 +178,61 @@ class JwappScoreViewModel(
     }
 
     /**
-     * 最新学期里成绩看不到的行（多半没评教），用成绩报表补上；匹配拿不准的留着，
+     * 最新学期里成绩看不到的行（多半没评教），后台拉成绩报表补上；匹配拿不准的留着，
      * 用户可在最新学期的「报表」抽屉里看全。旧学期不补：往后不评教也能看，补了只会误配。
      */
-    private suspend fun withReportFill(grades: List<TermScore>): List<TermScore> {
-        val latest = ScoreReportFill.latestTerm(grades) ?: return grades
+    private fun fillLatestTerm() {
+        if (jwxt == null) return
+        val latest = ScoreReportFill.latestTerm(allTermScores) ?: return
         reportFor(latest)
-        val (hidden, visible) = grades.first { it.termCode == latest }.scoreList.partition { ScoreReportFill.isHidden(it.score) }
-        reportHint = null
-        reportFilled = emptyMap()
-        if (hidden.isEmpty()) return grades
-        val report = fetchReport(latest) ?: return grades.also {
-            reportHint = "最新学期有 ${hidden.size} 门看不到成绩，成绩报表暂时拉不到，可点学期右侧「报表」重试"
-        }
-        val fills = ScoreReportFill.match(hidden, visible, report)
-        if (reportTerm != latest) return grades
-        reportFilled = fills
-        reportHint = buildString {
-            append("最新学期有 ${hidden.size} 门看不到成绩")
-            if (fills.isNotEmpty()) append("，已从成绩报表补上 ${fills.size} 门")
-            if (fills.size < hidden.size) append("；其余可点学期右侧「报表」查看")
-        }
-        return grades.map { ts ->
-            if (ts.termCode != latest) ts
-            else ts.copy(scoreList = ts.scoreList.map { item -> fills[item.id]?.let { ScoreReportFill.fill(item, it) } ?: item })
-        }
+        // 已经有一份在路上：它回来时补的就是现在这份成绩
+        if (reportLoading) return
+        if (allTermScores.first { it.termCode == latest }.scoreList.any(ScoreReportFill::needsReport)) requestReport(latest)
     }
 
     /** 报表状态换到 [term] 名下：最新学期变了就把上一学期的抽屉内容、补全标记、失败态一起清掉。 */
     private fun reportFor(term: String) {
         if (reportTerm == term) return
         reportTerm = term
+        reports.cancel()
+        reportLoading = false
         reportGrades = null
-        reportFailed = false
+        reportError = null
         reportFilled = emptyMap()
-        reportHint = null
     }
 
-    /** 最新学期的报表成绩；失败返回 null，抽屉里显示重试。期间最新学期变了，结果不落地。 */
-    private suspend fun fetchReport(term: String): List<ReportedGrade>? {
-        val jwxt = jwxt as? JwxtScoreSupplement ?: return null
-        reportLoadingTerm = term
-        return try {
-            jwxt.reportedGrades().filter { it.term == term }.also { if (reportTerm == term) reportGrades = it }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "报表加载失败: ${e.message}")
-            if (reportTerm == term) reportFailed = true
-            null
-        } finally {
-            if (reportLoadingTerm == term) reportLoadingTerm = null
+    /** 拉报表并补进当前成绩；失败留下原因，已显示的成绩不动。期间最新学期变了，结果不落地。 */
+    private fun requestReport(term: String) {
+        val jwxt = jwxt as? JwxtScoreSupplement ?: return
+        reportError = null
+        reportLoading = true
+        reports.restart {
+            try {
+                val report = jwxt.reportedGrades().filter { it.term == term }
+                scoresLock.withLock {
+                    if (!isCurrent) return@restart
+                    reportGrades = report
+                    val (scores, fills) = ScoreReportFill.apply(unfilledScores ?: allTermScores, term, report)
+                    reportFilled = fills
+                    if (scores != allTermScores) {
+                        allTermScores = scores
+                        writeCache(scores)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "报表加载失败: ${e.message}")
+                if (isCurrent) reportError = FriendlyError.of(e, "加载成绩报表")
+            } finally {
+                if (isCurrent) reportLoading = false
+            }
         }
+    }
+
+    private suspend fun writeCache(grades: List<TermScore>) {
+        val cache = cache ?: return
+        runCatching { cache.write(grades) }.onFailure { if (it is CancellationException) throw it }
     }
 
     /** 打开报表抽屉时：还没拉过（最新学期没有看不到的成绩时不会自动拉）就现拉。 */
@@ -216,8 +240,7 @@ class JwappScoreViewModel(
         val term = ScoreReportFill.latestTerm(allTermScores) ?: return
         reportFor(term)
         if (reportLoading || (!force && reportGrades != null)) return
-        reportFailed = false
-        viewModelScope.launch { fetchReport(term) }
+        requestReport(term)
     }
 
     /** 分项成绩：没有分项的课也记一份空的，免得每次展开都再问。 */

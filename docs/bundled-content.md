@@ -28,6 +28,8 @@
 
 不用 Compose 的 `composeResources`：它的 `Res` 类由 Gradle 插件生成，鸿蒙只拿源码去编，没有这一步；`:shared:model` 也不带 Compose 界面库。
 
+学期手账的样式和脚本是另一份，在 `feature/termreport/src/commonMain/resources/termreport/`，用 `reportAsset(name)` 读（拼网页时同步要用）。安卓、桌面走类路径，iOS 由 `project.yml` 带进 `.app` 的 `termreport/`；鸿蒙要把这个目录也放进资源，并写 `reportAsset` 的 `actual`。
+
 ## 加一份新的
 
 1. 文件放进 `content/`，文件名用小写英文和连字符。各端都是整个目录一起带，不用改构建脚本。

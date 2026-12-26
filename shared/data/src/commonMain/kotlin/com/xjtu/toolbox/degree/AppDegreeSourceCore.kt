@@ -6,6 +6,7 @@ import com.xjtu.toolbox.auth.JwxtSite
 import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.jwapp.TermScore
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.score.ScoreCalculator
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.safeDoubleOrNull
 import com.xjtu.toolbox.util.safeStringOrNull
@@ -302,14 +303,15 @@ class AppDegreeSourceCore internal constructor(
     }
 }
 
+/** 和成绩页同一个「通过」口径；还没出成绩的（没分数也没绩点）不算，免得显示成没通过。 */
 internal fun List<TermScore>.degreeGrades(): List<DegreeGrade> = flatMap { term ->
-    term.scoreList.map { s ->
+    term.scoreList.filter { ScoreCalculator.isPassed(it) || it.score.isNotBlank() || it.scoreValue != null || it.gpa != null }.map { s ->
         DegreeGrade(
             code = s.courseCode.orEmpty(),
             name = s.courseName,
             credit = s.coursePoint,
             score = s.score,
-            passed = s.passFlag,
+            passed = ScoreCalculator.isPassed(s),
             gpa = s.gpa,
             term = s.termCode,
         )

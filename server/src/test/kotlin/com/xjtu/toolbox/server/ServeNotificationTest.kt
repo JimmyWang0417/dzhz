@@ -107,7 +107,8 @@ class ServeNotificationTest {
         // 逐条形状
         for (element in items) {
             val n = element as JsonObject
-            assertEquals(setOf("title", "link", "source", "description", "tags", "date"), n.keys, "条目只投影这六个字段")
+            assertEquals(setOf("title", "link", "source", "description", "tags", "date", "dated"), n.keys, "条目只投影这七个字段")
+            assertEquals(true, n.optBoolean("dated"), "夹具里每条都写着日期")
             assertTrue(n.optString("title")!!.isNotBlank())
             assertTrue(n.optString("link")!!.startsWith("https://"), "链接是绝对地址")
             assertTrue(n.optString("source") in setOf("JWC", "CLET", "OA"))

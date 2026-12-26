@@ -65,6 +65,8 @@ internal fun Route.sessionRoutes(
             val body = call.receiveOrNull<MfaSubmitRequest>() ?: return@post call.respondBadRequest(ApiErrors.MFA_BODY_MESSAGE)
             val request = session.activeMfaRequest
                 ?: return@post call.respond(ApiEnvelope.ok(MfaState(pending = false)))
+            // 用户答的是上一次询问，现在挂着的已经是另一次：不能拿来答这一次
+            if (body.id != null && body.id != request.id) return@post call.respond(ApiEnvelope.ok(mfaStateOf(request)))
             when {
                 body.cancel -> request.cancel()
                 body.code != null -> request.submit(body.code)
@@ -83,6 +85,8 @@ internal data class SessionState(val authenticated: Boolean)
 @Serializable
 internal data class MfaState(
     val pending: Boolean,
+    /** 这一次询问的编号，交验证码、取消时带回来。 */
+    val id: String? = null,
     val siteName: String? = null,
     val rejections: Int? = null,
     val attemptsLeft: Int? = null,
@@ -94,7 +98,7 @@ internal data class LoginRequest(val username: String, val password: String)
 
 /** `POST /api/session/mfa` 的请求体：`code` 与 `cancel` 二选一（两个都不给是 400）。 */
 @Serializable
-internal data class MfaSubmitRequest(val code: String? = null, val cancel: Boolean = false)
+internal data class MfaSubmitRequest(val code: String? = null, val cancel: Boolean = false, val id: String? = null)
 
 /** `/api/session` 一族的路由段。 */
 internal const val SESSION_SEGMENT = "session"
@@ -109,6 +113,7 @@ private fun mfaStateOf(request: MfaRequest?): MfaState {
     val rejections = request.rejections.value
     return MfaState(
         pending = true,
+        id = request.id,
         siteName = request.siteName,
         rejections = rejections,
         // 与内核 `SessionManager.MFA_MAX_ATTEMPTS` 同一个数（见 ServeSession.MFA_MAX_ATTEMPTS 的 KDoc）

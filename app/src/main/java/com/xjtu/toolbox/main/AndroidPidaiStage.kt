@@ -6,10 +6,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -21,9 +18,7 @@ import com.xjtu.toolbox.agent.PidaiStageEnv
 import com.xjtu.toolbox.agent.ProactiveRules
 import com.xjtu.toolbox.agent.rememberAndroidAgentVoiceInput
 import com.xjtu.toolbox.auth.AppLoginState
-import com.xjtu.toolbox.home.AppServices
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.PidaiPageContext
 
 /** 小岱舞台在安卓上的那几件事：读界面文字、截图、语音 Key、闲话。 */
 private class AndroidPidaiStageEnv(
@@ -92,33 +87,6 @@ private class AndroidPidaiStageEnv(
         ProactiveRules.pickOnTap(chatter)?.also(ProactiveRules::markTapped)?.text
 }
 
-internal val LocalPidaiStage = staticCompositionLocalOf<PidaiStage> { error("PidaiStage 没装") }
-
-/**
- * 装上这个窗口的小岱：本窗口的页面登记时记下它（[com.xjtu.toolbox.ui.components.LocalPidaiPageHost]），
- * 窗口回到前台时把它设为当前窗口，小岱读页面只读它这边的。窗口销毁时撤下，回到上一个窗口。
- */
-@Composable
-internal fun ProvidePidaiStage(stage: PidaiStage, content: @Composable () -> Unit) {
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(stage, lifecycle) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) PidaiPageContext.activate(stage)
-        }
-        // 已经在前台时 addObserver 会立刻补发 ON_RESUME
-        lifecycle.addObserver(observer)
-        onDispose {
-            lifecycle.removeObserver(observer)
-            PidaiPageContext.deactivate(stage)
-        }
-    }
-    CompositionLocalProvider(
-        LocalPidaiStage provides stage,
-        com.xjtu.toolbox.ui.components.LocalPidaiPageHost provides stage,
-        content = content,
-    )
-}
-
 @Composable
 internal fun rememberPidaiStage(top: () -> AppRoute?, tabTitle: () -> String?): PidaiStage {
     val context = LocalContext.current
@@ -135,36 +103,10 @@ internal fun rememberPidaiStage(top: () -> AppRoute?, tabTitle: () -> String?): 
                 },
                 noScreenshot = { top() is AppRoute.Accounts },
             ),
-            // 带参数的深链路由（思源某门课、某个活动）和目录里那条不相等：先按相等找，再按路由类型找
-            // 栈底主界面就报底栏当前那一格
-            routeTitle = {
-                val route = top()
-                if (route == null) {
-                    tabTitle()
-                } else {
-                    (AppServices.all.firstOrNull { it.route == route }
-                        ?: AppServices.all.firstOrNull { it.route::class == route::class })?.title
-                        ?: fallbackRouteTitle(route)
-                }
-            },
+            routeTitle = { pidaiPageTitle(top(), tabTitle) },
             pageKey = { top() ?: tabTitle() },
         )
     }
-}
-
-/** 不在 [AppServices.all] 里的压栈页，兜底页名。 */
-private fun fallbackRouteTitle(route: AppRoute): String? = when (route) {
-    AppRoute.Inbox -> "消息"
-    AppRoute.Plugins -> "插件"
-    is AppRoute.PluginDetail -> "插件详情"
-    is AppRoute.PluginWeb -> "插件网页"
-    is AppRoute.PluginTools -> "插件工具"
-    is AppRoute.Plugin -> "插件"
-    is AppRoute.NoticeDetail -> "通知详情"
-    is AppRoute.CommunityPost -> "社区帖子"
-    AppRoute.Jiaocai1 -> "教材全文"
-    is AppRoute.Jiaocai1Reader -> route.title.ifBlank { "教材阅读" }
-    else -> null
 }
 
 /** 公共的 [com.xjtu.toolbox.agent.PidaiStageHost] 接上安卓的键盘、侧滑返回和对话页。 */

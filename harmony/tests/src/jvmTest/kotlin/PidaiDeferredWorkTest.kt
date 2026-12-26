@@ -75,6 +75,20 @@ class PidaiDeferredWorkTest {
     }
 
     @Test
+    fun budgetUpgradeKeepsTodaysUsageWithoutReusingAmbiguousLegacyKeys() {
+        val id = "upgrade" + System.nanoTime().toString().trimStart('-')
+        val store = com.xjtu.toolbox.platform.keyValueStore("pidai_budget_$id")
+        val day = "2026-12-25"
+        store.putString("day", day)
+        store.putInt("count", 5)
+        assertEquals(5, PidaiTaskBudget.used(id, day))
+        assertTrue(PidaiTaskBudget.take(id, day))
+        assertFalse(PidaiTaskBudget.take(id, day))
+        assertTrue(PidaiTaskBudget.take("$id-a", day))
+        assertEquals(0, PidaiTaskBudget.used("${id}_a", day))
+    }
+
+    @Test
     fun budgetEnforcesDailyLimitAndResetsNextDay() {
         val acc = "pidaiBudget_${System.nanoTime()}"
         repeat(PidaiTaskBudget.DAILY_BUDGET) {

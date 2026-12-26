@@ -127,6 +127,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -1762,11 +1763,12 @@ private fun TileFaceInput.WideFace(face: HomeServiceRow) {
         val useFigure = figure && fit != null
         val statHeight = HomeTileType.line(if (useFigure) 23f else 16f, fontScale)
         val wideDetail = face.statDetail?.takeIf { it.isNotBlank() } ?: lines.firstOrNull()?.text
-        val showDetail = useFigure && wideDetail != null &&
+        val titled = face.isTitled
+        val showDetail = (useFigure || titled) && wideDetail != null &&
             labelHeight + statHeight + detailHeight + 3.dp <= maxHeight
         val showLabel = labelHeight + statHeight + 3.dp +
             (if (showDetail) detailHeight else 0.dp) <= maxHeight
-        val sentenceLines = if (labelHeight + 3.dp + statHeight * 2f <= maxHeight) 2 else 1
+        val sentenceLines = if (!titled && labelHeight + 3.dp + statHeight * 2f <= maxHeight) 2 else 1
         Column(
             Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.Center,
@@ -1795,14 +1797,7 @@ private fun TileFaceInput.WideFace(face: HomeServiceRow) {
                 overflow = TextOverflow.Ellipsis,
             )
             if (showDetail) {
-                Text(
-                    wideDetail,
-                    fontSize = CompactTypography.fontSize,
-                    lineHeight = CompactTypography.lineHeight,
-                    color = muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                TileDetail(face, wideDetail, CompactTypography.fontSize, CompactTypography.lineHeight, muted, maxLines = 1)
             }
         }
     }
@@ -1880,14 +1875,7 @@ private fun TileFaceInput.LargeFace(face: HomeServiceRow) {
                     )
                     if (!face.statDetail.isNullOrBlank()) {
                         Spacer(Modifier.height(2.dp))
-                        Text(
-                            face.statDetail,
-                            fontSize = 10.5.sp,
-                            lineHeight = 14.sp,
-                            color = muted,
-                            maxLines = if (figure || lines.isNotEmpty()) 1 else 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        TileDetail(face, face.statDetail, 10.5.sp, 14.sp, muted, maxLines = if (figure || lines.isNotEmpty()) 1 else 2)
                     }
                 }
                 if (lines.isNotEmpty()) {
@@ -2189,20 +2177,33 @@ private fun TileHero(
                 },
                 fontWeight = if (figure) null else FontWeight.Medium,
                 color = statColor,
-                maxLines = if (figure) 1 else bodyLines,
+                maxLines = if (figure || face.isTitled) 1 else bodyLines,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         if (!face.statDetail.isNullOrBlank()) {
             Spacer(Modifier.height(3.dp))
+            TileDetail(face, face.statDetail, 11.5.sp, 15.sp, muted, detailLines)
+        }
+    }
+}
+
+/** 大字是标题的卡（[TITLED_TILES]）：标题只占一行，说明一定要露出来。 */
+private val HomeServiceRow.isTitled: Boolean get() = key in TITLED_TILES && !statDetail.isNullOrBlank()
+
+/** 大字下面的说明。标题型的卡写的是「课程 · 截止时间」：只排一行，放不下时截课程名，截止时间总能看全。 */
+@Composable
+internal fun TileDetail(face: HomeServiceRow, text: String, fontSize: TextUnit, lineHeight: TextUnit, color: Color, maxLines: Int) {
+    val cut = if (face.isTitled) text.lastIndexOf(" · ") else -1
+    if (cut <= 0) {
+        Text(text, fontSize = fontSize, lineHeight = lineHeight, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+    } else {
+        Row {
             Text(
-                face.statDetail,
-                fontSize = 11.5.sp,
-                lineHeight = 15.sp,
-                color = muted,
-                maxLines = detailLines,
-                overflow = TextOverflow.Ellipsis,
+                text.substring(0, cut), fontSize = fontSize, lineHeight = lineHeight, color = color,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
             )
+            Text(text.substring(cut), fontSize = fontSize, lineHeight = lineHeight, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -2386,3 +2387,6 @@ private val LIST_TILES = setOf(
     AppRoute.Notification.id,
     AppRoute.YellowPage.id,
 )
+
+/** 大字是一条标题、说明写它属于谁和什么时候截止的功能。 */
+private val TITLED_TILES = setOf(AppRoute.Lms().id)

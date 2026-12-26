@@ -64,6 +64,12 @@ class AttendanceApiJvmTest {
             assertTrue(TERM_CURRENT_BH in body, "学期要带进分页 body")
             assertTrue("2026-09-01" in body && "2026-09-30" in body, "起止日期要带进分页 body")
 
+            // 不考勤的单独给出，不混进结果；还没出结果的两边都没有
+            val fetched = runBlocking { api.fetchWaterRecords(TERM_CURRENT_BH, "2026-09-01", "2026-09-30") }
+            assertEquals(records, fetched.records)
+            assertEquals(listOf("学术讲座"), fetched.exempt.map { it.courseName })
+            assertEquals(5, fetched.exempt.single().startTime)
+
             // 业务请求带着会话装饰器的两个头（decorateRequest）
             assertEquals(TOKEN, fake.attendance.lastBusinessToken)
             assertEquals("WEB", fake.attendance.lastSystemHeader)

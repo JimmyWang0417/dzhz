@@ -99,7 +99,7 @@ fun NotificationScreen(
             filter("来源", vm.focusedSource?.displayName ?: "全部（${vm.selectedSources.joinToString("、") { it.displayName }}）")
             filter("标签", vm.selectedTag)
             if (searching) filter("搜索", vm.searchQuery)
-            section("通知", shownState.value) { "${it.date}｜${it.source.displayName}｜${it.title}｜${it.link}" }
+            section("通知", shownState.value) { "${it.dateText}｜${it.source.displayName}｜${it.title}｜${it.link}" }
         }
     }
     // 点小岱球先出「通知盘点」面板；点了其中一条先收起大半屏再打开
@@ -639,7 +639,7 @@ private fun NotificationCardBody(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = formatRelativeDate(notification.date),
+                        text = if (notification.dated) formatRelativeDate(notification.date) else notification.dateText,
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )

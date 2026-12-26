@@ -7,6 +7,8 @@ on:
   pull_request:
     paths:
       - 'desktop/build.gradle.kts'
+      - 'desktop/proguard-rules.pro'
+      - 'gradle/proguard-common.pro'
       - 'desktop/icons/**'
       - 'gradle/libs.versions.toml'
       - 'shared/data/src/jvmMain/kotlin/com/xjtu/toolbox/platform/**'
@@ -65,26 +67,28 @@ jobs:
           env -u DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR=/nonexistent bash -euxc run_tests
 
       - name: 打 .deb 与 tar.gz
-        run: ./gradlew :desktop:packageDeb :desktop:packageTarGz
+        run: ./gradlew :desktop:packageReleaseDeb :desktop:packageTarGz
 
       # linux.iconFile 指错不会报错，只会静默换成 Compose 默认图标，所以比对包里那张与仓库里的 md5
       - name: 核对包内图标
         run: |
           set -eux
-          deb=$(ls desktop/build/compose/binaries/main/deb/*.deb)
+          deb=$(ls desktop/build/compose/binaries/main-release/deb/*.deb)
           dpkg-deb -I "$deb"
+          ar t "$deb" | grep -q '^data\.tar\.xz$'
           packed=$(dpkg-deb --fsys-tarfile "$deb" | tar -xO ./opt/xjtu-dzhz/lib/xjtu-dzhz.png | md5sum | cut -d' ' -f1)
           ours=$(md5sum desktop/icons/linux.png | cut -d' ' -f1)
           [ "$packed" = "$ours" ]
           [ "$(dpkg-deb -f "$deb" Recommends)" = "libsecret-1-0" ]
           dpkg-deb --fsys-tarfile "$deb" | tar -tv ./opt/xjtu-dzhz/bin/xjtu-dzhz | grep -q '^-rwxr-xr-x root/root'
+          desktop/build/compose/binaries/main-release/app/xjtu-dzhz/bin/xjtu-dzhz --quit
 
       - uses: actions/upload-artifact@v4
         with:
           name: xjtu-dzhz-linux
           path: |
-            desktop/build/compose/binaries/main/deb/*.deb
-            desktop/build/compose/binaries/main/tar/*.tar.gz
+            desktop/build/compose/binaries/main-release/deb/*.deb
+            desktop/build/compose/binaries/main-release/tar/*.tar.gz
           # Compose 对宿主不支持的格式会静默 SKIPPED，没产物就当失败
           if-no-files-found: error
 

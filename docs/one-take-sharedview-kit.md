@@ -42,7 +42,7 @@
 | 准入判断（全应用一份） | `app/.../sharedview/SeamlessOpener.kt`，`AppRoot` 注入 `LocalSeamlessOpener` |
 | 公告详情屏 | `feature/home/.../bulletin/NoticeDetailScreen.kt` |
 | 首页入口 | `feature/home/.../bulletin/BulletinUi.kt`、`home/HomeHost.kt`、`home/HomeQuickActions.kt`、`home/HomeTileBoard.kt`、`home/HomeClassicScreen.kt`、`home/HomeCardGroupScreen.kt`、`app/.../home/AppHomeHost.kt` |
-| 顶栏铃铛 / 扫一扫 | `app/.../main/MainScreen.kt`；扫一扫另有路由 `AppRoute.QrScan`（`app/.../nav/AppNavHost.kt`） |
+| 顶栏铃铛 / 扫一扫 | 铃铛 `core/.../main/MobileHomeSearch.kt`，扫一扫 `core/.../main/MobileMainScreen.kt`（能不能走一镜到底由 `app/.../main/MainScreen.kt` 传入）；扫一扫另有路由 `AppRoute.QrScan`（`app/.../nav/AppNavHost.kt`） |
 | 其他入口 | 「我的」菜单行（`app/.../profile/ProfileTab.kt`）、游戏合集卡片（`feature/game/.../GamesScreen.kt`）、通知列表（`feature/notice/.../NotificationScreen.kt`） |
 
 新入口的写法：`val origin = rememberSeamlessOrigin(圆角)`，把 `origin.modifier` 挂在转场要长出来的那一块上，

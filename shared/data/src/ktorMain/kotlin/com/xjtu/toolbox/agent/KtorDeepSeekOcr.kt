@@ -75,20 +75,35 @@ class KtorDeepSeekOcr(
 
     private suspend fun once(fileName: String, bytes: ByteArray): AgentOcrClient.Result = withContext(Dispatchers.IO) {
         requireCurrent()
-        val key = apiKey.trim()
-        if (key.isBlank() || key.any { it.isISOControl() }) {
-            return@withContext AgentOcrClient.Result.Failed("api_key_missing")
-        }
-        val trimmedBase = baseUrl.trim().trimEnd('/')
-        val parsedBase = parseUrl(trimmedBase)
-        if (parsedBase == null || parsedBase.protocol != URLProtocol.HTTPS || parsedBase.host.isBlank() ||
-            !parsedBase.user.isNullOrEmpty() || !parsedBase.password.isNullOrEmpty() || parsedBase.fragment.isNotEmpty()
-        ) {
-            return@withContext AgentOcrClient.Result.Failed("invalid_base_url")
-        }
+        val key = validatedApiKey() ?: return@withContext AgentOcrClient.Result.Failed("api_key_missing")
+        val trimmedBase = validatedBaseUrl() ?: return@withContext AgentOcrClient.Result.Failed("invalid_base_url")
         // 文档要求 purpose 在 file 之前
-        val safeName = sanitizeFileName(fileName)
-        val multipart = MultiPartFormDataContent(
+        val multipart = buildMultipart(sanitizeFileName(fileName), bytes)
+        try {
+            client.preparePost("$trimmedBase/v1/tools/ocr") {
+                bearerAuth(key)
+                setBody(multipart)
+            }.execute { resp -> readOcrResponse(resp) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AgentOcrClient.Result.Failed(if (isTimeout(e)) "timeout" else "network")
+        }
+    }
+
+    private fun validatedApiKey(): String? =
+        apiKey.trim().takeIf { it.isNotBlank() && it.none(Char::isISOControl) }
+
+    private fun validatedBaseUrl(): String? {
+        val trimmedBase = baseUrl.trim().trimEnd('/')
+        val parsed = parseUrl(trimmedBase) ?: return null
+        val invalid = parsed.protocol != URLProtocol.HTTPS || parsed.host.isBlank() ||
+            !parsed.user.isNullOrEmpty() || !parsed.password.isNullOrEmpty() || parsed.fragment.isNotEmpty()
+        return if (invalid) null else trimmedBase
+    }
+
+    private fun buildMultipart(safeName: String, bytes: ByteArray): MultiPartFormDataContent =
+        MultiPartFormDataContent(
             formData {
                 append("purpose", "text_recognition")
                 append(
@@ -101,40 +116,36 @@ class KtorDeepSeekOcr(
                 )
             },
         )
-        try {
-            client.preparePost("$trimmedBase/v1/tools/ocr") {
-                bearerAuth(key)
-                setBody(multipart)
-            }.execute { resp ->
-                requireCurrent()
-                val len = resp.contentLength()
-                if (len != null && len > MAX_RESPONSE_BYTES) {
-                    return@execute AgentOcrClient.Result.Failed("response_too_large")
-                }
-                val rawBytes = resp.bodyAsChannel().readRemaining(MAX_RESPONSE_BYTES + 1).readByteArray()
-                requireCurrent()
-                if (rawBytes.size.toLong() > MAX_RESPONSE_BYTES) {
-                    return@execute AgentOcrClient.Result.Failed("response_too_large")
-                }
-                // 识别期间服务端发换行保活，正文前可能有空白
-                val json = runCatching {
-                    AppJson.parseToJsonElement(rawBytes.decodeToString().trim()).jsonObject
-                }.getOrNull()
-                val message = json?.obj("error")?.get("message")?.stringValue
-                when {
-                    !resp.status.isSuccess() -> AgentOcrClient.Result.Failed(reasonOf(resp.status.value, message))
-                    json == null -> AgentOcrClient.Result.Failed("bad_response")
-                    message != null -> AgentOcrClient.Result.Failed(message)
-                    else -> AgentOcrClient.Result.Ok(
-                        json.arr("pages").orEmpty().map { clean(it.jsonObject["text"].safeStringOrNull().orEmpty()) },
-                    )
-                }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            AgentOcrClient.Result.Failed(if (isTimeout(e)) "timeout" else "network")
+
+    private suspend fun readOcrResponse(resp: io.ktor.client.statement.HttpResponse): AgentOcrClient.Result {
+        requireCurrent()
+        val len = resp.contentLength()
+        if (len != null && len > MAX_RESPONSE_BYTES) {
+            return AgentOcrClient.Result.Failed("response_too_large")
         }
+        val rawBytes = resp.bodyAsChannel().readRemaining(MAX_RESPONSE_BYTES + 1).readByteArray()
+        requireCurrent()
+        if (rawBytes.size.toLong() > MAX_RESPONSE_BYTES) {
+            return AgentOcrClient.Result.Failed("response_too_large")
+        }
+        return parseOcrResponse(resp.status.isSuccess(), resp.status.value, rawBytes.decodeToString().trim())
+    }
+
+    private fun parseOcrResponse(success: Boolean, statusCode: Int, text: String): AgentOcrClient.Result {
+        // 识别期间服务端发换行保活，正文前可能有空白
+        val json = runCatching { AppJson.parseToJsonElement(text).jsonObject }.getOrNull()
+        val message = json?.obj("error")?.get("message")?.stringValue
+        if (!success) return AgentOcrClient.Result.Failed(reasonOf(statusCode, message))
+        if (json == null) return AgentOcrClient.Result.Failed("bad_response")
+        if (message != null) return AgentOcrClient.Result.Failed(message)
+        val rawPages = json.arr("pages")
+        if (rawPages.isNullOrEmpty()) return AgentOcrClient.Result.Failed("bad_response")
+        val pages = rawPages.map { entry ->
+            val obj = entry as? kotlinx.serialization.json.JsonObject
+                ?: return AgentOcrClient.Result.Failed("bad_response")
+            clean(obj["text"].safeStringOrNull().orEmpty())
+        }
+        return AgentOcrClient.Result.Ok(pages)
     }
 
     private fun isTimeout(e: Exception): Boolean =

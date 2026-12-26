@@ -115,10 +115,11 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
     /** 学期总结用的本机计数（后台写盘）：用了几次，这一份属于哪个顶层目录（课程或类别）。 */
     private fun recordUse(entry: ZyxfApi.Entry, kind: String) {
         val top = entry.path.ifBlank { location() }.substringBefore('/').trim()
+        val account = com.xjtu.toolbox.account.AccountContext.activeAccountId
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
-                ZyxfUsage.add(kind)
-                if (top.isNotEmpty()) ZyxfUsage.add("course:$top")
+                ZyxfUsage.add(kind, account = account)
+                if (top.isNotEmpty()) ZyxfUsage.add("course:$top", account = account)
             }
         }
     }

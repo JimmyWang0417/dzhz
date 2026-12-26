@@ -55,6 +55,9 @@ interface AgentSessionPersistence {
     /** Pin dynamic storage paths before handing a conversation to a background writer. */
     fun forCurrentAccount(): AgentSessionPersistence = this
 
+    /** 固定在此刻这个账号名下的一份：之后切了账号，排在队里还没写的仍写回原来的账号。 */
+    fun pinned(): AgentSessionPersistence = this
+
     /** 全部会话，按最近更新降序。 */
     fun list(): List<AgentSession>
 

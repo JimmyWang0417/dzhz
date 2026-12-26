@@ -84,6 +84,18 @@ class ProactiveRulesTest {
     }
 
     @Test
+    fun `通知气泡写真实来源，旧存档没有来源时不冒充教务处`() {
+        fun text(source: com.xjtu.toolbox.notification.NotificationSource?): String? {
+            old("level" to "LOW")
+            return ProactiveRules.pick(
+                ProactiveSignals(latestNotice = "关于开展第十三届大学生物理学术竞赛的通知", latestNoticeSource = source), this.source,
+            )?.text
+        }
+        assertEquals("物理学院新通知：第十三届大学生物理学术竞赛", text(com.xjtu.toolbox.notification.NotificationSource.PHY))
+        assertEquals("学校新通知：第十三届大学生物理学术竞赛", text(null))
+    }
+
+    @Test
     fun `没有手机功能的端，闲话不介绍手机功能`() {
         old("combo_hint_shown" to true)
         repeat(300) {

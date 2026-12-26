@@ -17,7 +17,11 @@ fetch_source() (
     fi
     tmp=$(mktemp "$dest.XXXXXXXX")
     trap 'rm -f -- "$tmp"' EXIT
-    for base in https://repo.maven.apache.org/maven2 \
+    local -a google=()
+    if [[ $path == androidx/* ]]; then
+        google=(https://dl.google.com/dl/android/maven2 https://maven.aliyun.com/repository/google)
+    fi
+    for base in "${google[@]}" https://repo.maven.apache.org/maven2 \
         https://maven-central.storage-download.googleapis.com/maven2 \
         https://repo.huaweicloud.com/repository/maven \
         https://maven.aliyun.com/repository/public; do
@@ -44,6 +48,8 @@ for group in core extended; do
     fetch_source "org/jetbrains/compose/material/material-icons-$group/1.7.3/$jar" ".deps/$jar" "$sha"
 done
 python3 tools/icons.py
+# Shared MorphingLoader uses AndroidX graphics-shapes. Compile its portable sources for OHOS.
+fetch_source androidx/graphics/graphics-shapes/1.1.0/graphics-shapes-1.1.0-sources.jar .deps/graphics-shapes.jar 50586aa6c7b3a542a51b2abaf659f7a6c33d8c5d637d8f1a57aaf518dcb74f3d
 shapes=014405aac8faf374a9ee2fcd27aec7540a15562de3a1cc90c7835b6cca728738
 fetch_source io/github/kyant0/shapes/1.2.1/shapes-1.2.1-sources.jar .deps/shapes.jar "$shapes"
 while read -r key group artifact version sha; do

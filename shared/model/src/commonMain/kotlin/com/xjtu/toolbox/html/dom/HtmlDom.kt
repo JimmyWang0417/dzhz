@@ -344,19 +344,21 @@ object HtmlDom {
         return html.length
     }
 
-    /** 从 [from] 起找标签的 `>`，跳过引号里的内容。 */
+    /** 从 [from] 起找标签的 `>`，跳过属性值里的。只有紧跟着 `=` 的引号才是值的开头，多出来的单个引号不算，不然会一直吃到文末。 */
     private fun findTagEnd(html: String, from: Int): Int {
         var k = from
         var quote: Char? = null
+        var afterEquals = false
         while (k < html.length) {
             val ch = html[k]
             if (quote != null) {
                 if (ch == quote) quote = null
-            } else if (ch == '"' || ch == '\'') {
+            } else if (afterEquals && (ch == '"' || ch == '\'')) {
                 quote = ch
             } else if (ch == '>') {
                 return k
             }
+            afterEquals = quote == null && (ch == '=' || afterEquals && ch.isWhitespace())
             k++
         }
         return html.length

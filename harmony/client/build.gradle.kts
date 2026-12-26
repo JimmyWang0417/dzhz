@@ -65,6 +65,18 @@ val embedQaDictionary = tasks.register("embedQaDictionary") {
     }
 }
 
+// Use the same locale tables and placeholder checks as the other mobile clients.
+fun stringsTask(module: String, pkg: String, name: String) =
+    tasks.register<GenerateL10nTask>("generate$name") {
+        l10nDir.set(repo.resolve("$module/src/commonMain/l10n"))
+        packageName.set("com.xjtu.toolbox.$pkg.l10n")
+        objectName.set(name)
+        outputDir.set(layout.buildDirectory.dir("generated/l10n/$name"))
+    }
+
+val commonStrings = stringsTask("shared/designsystem", "ui", "CommonStrings")
+val attendanceStrings = stringsTask("feature/attendance", "attendance", "AttendanceStrings")
+
 // Compile only dependencies needed by the mobile screens. No generated code is committed.
 val portableSources = tasks.register<Sync>("portableSources") {
     inputs.file(buildFile)
@@ -75,6 +87,7 @@ val portableSources = tasks.register<Sync>("portableSources") {
     }
     from(repo.resolve("data/src/commonMain/kotlin")) { include("**/home/GradeChangePublisher.kt", "**/sports/MobileFitnessPage.kt", "**/notification/CommunityWatch.kt", "**/notification/ReminderState.kt", "**/notification/ReminderRules.kt", "**/notification/LmsNoticeHandoff.kt", "**/notification/LmsNoticeAckState.kt", "**/notification/CampusCardReminder.kt", "**/notification/GradeReminder.kt", "**/notification/CampusReminderWork.kt", "**/notification/ScheduleReminder.kt", "**/notification/ExamChangeTracker.kt", "**/notification/LmsReminder.kt", "**/notification/SelfTodoReminderPlan.kt", "**/notification/SelfTodoReminderBatch.kt", "**/nav/MobileCampusPage.kt", "**/lms/LmsDueInbox.kt", "**/lms/LmsHome.kt", "**/ss/SsActivityScreen.kt", "**/ss/SsActivityViewModel.kt", "**/feedback/MobileFeedbackPolls.kt", "**/bulletin/MobileBulletins.kt", "**/community/MobileCommunityScreen.kt", "**/agent/CommunityPostAgentTools.kt", "**/agent/AgentDocumentCache.kt", "**/agent/AgentDocumentPages.kt") }
     into(layout.buildDirectory.dir("portable"))
+    from(zipTree(rootProject.file(".deps/graphics-shapes.jar"))) { include("commonMain/**/*.kt") }
     from(zipTree(rootProject.file(".deps/shapes.jar"))) { include("commonMain/**/*.kt") }
 }
 
@@ -98,6 +111,7 @@ compose.resources {
 val skikoActuals = tasks.register<Sync>("skikoActuals") {
     inputs.file(buildFile)
     into(layout.buildDirectory.dir("skiko-actuals"))
+    from(zipTree(rootProject.file(".deps/graphics-shapes.jar"))) { include("nonJvmMain/**/*.kt") }
     from(repo.resolve("data/src/commonMain/kotlin")) {
         include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfAgentQuery.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt",
             "**/zyxf/ZyxfBrowseScreen.kt", "**/zyxf/ZyxfBrowseViewModel.kt", "**/zyxf/ZyxfEntryRows.kt")
@@ -208,6 +222,8 @@ kotlin {
             kotlin.srcDir(portableSources)
             kotlin.srcDir(phoneVersion)
             kotlin.srcDir(embedQaDictionary)
+            kotlin.srcDir(commonStrings)
+            kotlin.srcDir(attendanceStrings)
             dependencies {
                 implementation("org.jetbrains.compose.foundation:foundation:$cmp")
                 implementation("org.jetbrains.compose.material3:material3:$cmp")

@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.platform
 
-// TODO：用 CoreImage 的 CIQRCodeGenerator / CICode128BarcodeGenerator 出图，再 CGBitmapContext 读像素还原模块阵列。
-// 骨架阶段返回 null，调用方（校园卡二维码 / 条码）会走各自的无码降级。
-actual fun qrCodeModules(text: String): CodeMatrix? = null
+// 用公共层那份纯 Kotlin 编码器，与 zxing 逐模块相同（见 CodeMatrixParityJvmTest）。
+// 系统的 CIQRCodeGenerator 要出图再读像素，选的版本和掩码也可能与别的端不一样。
+actual fun qrCodeModules(text: String): CodeMatrix? = QrCodec.encode(text)
 
-actual fun code128Modules(text: String): CodeMatrix? = null
+actual fun code128Modules(text: String): CodeMatrix? = Code128Codec.encode(text)

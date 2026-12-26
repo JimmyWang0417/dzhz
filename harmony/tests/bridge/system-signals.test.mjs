@@ -10,6 +10,15 @@ const read = name => stripTypeScriptTypes(
     .replace(/^export /gm, ''),
 )
 
+test('system language follows the device on resume and ignores unavailable readings', () => {
+  let tag = 'zh-Hans-CN'
+  const events = []
+  const i18n = { System: { getSystemLanguage() { if (tag == null) throw Error('offline'); return tag } } }
+  const publish = runInNewContext(read('Device') + '\npublishSystemLanguage', { i18n })
+  for (tag of ['zh-Hans-CN', ' en-GB ', '', null]) publish(value => events.push(value))
+  assert.deepEqual(events, ['zh-Hans-CN', 'en-GB'])
+})
+
 test('Device BarState overrides status bar ink independently and clears on destroy', async () => {
   const calls = []
   const props = { id: 1, brightness: -1, isPrivacyMode: false, isKeepScreenOn: false }

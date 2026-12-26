@@ -36,3 +36,6 @@ internal actual suspend fun feedbackRequest(
         response.status.value to bytes.decodeToString()
     }
 }
+
+/** 用同一个匿名客户端取一份公开文本；对方没给 200 返回 null，连不上抛异常。 */
+suspend fun publicTextOrNull(url: String): String? = feedbackRequest(url, null, emptyMap()).let { (status, text) -> text.takeIf { status == 200 } }

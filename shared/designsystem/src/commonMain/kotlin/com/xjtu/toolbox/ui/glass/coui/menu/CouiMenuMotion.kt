@@ -404,18 +404,24 @@ internal class CouiMenuMotionPositionProvider(
         val parent = parentCoordinates?.takeIf { it.isAttached } ?: return null
         if (hostSize == IntSize.Zero) return null
         val anchorBounds = IntRect(parent.positionInWindow().round(), parent.size)
-        return placeFromTouch(anchorBounds, hostSize, layoutDirection)
+        return placeFromTouch(anchorBounds, hostSize, layoutDirection, region = popupOriginInHostWindow ?: return null)
     }
 
-    /** 从触点弹出：写入弹出路径和菜单位置，返回菜单在层内的位置；还缺尺寸或原点时返回 null。 */
-    private fun placeFromTouch(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection): IntOffset? {
+    /**
+     * 从触点弹出：写入弹出路径和菜单位置，返回菜单在层内的位置；还缺尺寸或原点时返回 null。
+     * [region] 是 [windowSize] 那块区域在窗口里的左上角：放不放得下要在同一套坐标里算，
+     * 不然区域上方有状态栏时会差出这一截，下面明明放得下也翻到上面去。
+     */
+    private fun placeFromTouch(
+        anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, region: IntOffset = IntOffset.Zero,
+    ): IntOffset? {
         val contentSize = menuSize ?: return null
         val popupOrigin = popupOriginInHostWindow ?: return null
         val touchPosition = anchorPosition()
         val positioningAnchor = touchPosition?.let { IntRect(it.round(), IntSize.Zero) } ?: anchorBounds
         val defaultPosition = delegate.calculatePosition(
-            positioningAnchor, windowSize, layoutDirection, contentSize,
-        )
+            positioningAnchor.translate(-region), windowSize, layoutDirection, contentSize,
+        ) + region
         val position = if (touchPosition != null) {
             val visibleBounds = visibleWindowBounds() ?: IntRect(IntOffset.Zero, windowSize)
             val below = positioningAnchor.top + touchOffsetY

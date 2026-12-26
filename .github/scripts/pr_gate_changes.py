@@ -5,6 +5,7 @@
 1. 只有叶子目录（app/、feature/<known>/、server/、desktop/、web/）的改动才会降级/收窄。
    feature 不是真叶子：`:core` 依赖全部 feature，`:data`、`:desktop`、`:server`、`:web` 又依赖 `:core`，
    所以改 feature 时连带跑 core、data 的 jvmTest、desktop、server 与 wasm；
+   `:feature:termreport` 又依赖另外几个 feature（TERM_REPORT_DEPS），改它们时手账的测试也要跑；
    core/、shared/、data/、testkit/、plugin/、build-logic/、gradle/、根构建脚本、
    以及任何不认识的路径或不在 settings.gradle.kts 里的 feature 模块一律退回全量。
 2. 仅文档、模板、.github/scripts/ 以及与 App 构建/测试无关的机器人 workflow 会被忽略。
@@ -23,6 +24,9 @@ from pathlib import Path
 from typing import Iterable, Sequence
 
 FULL_JVM_TASKS = "jvmTest :server:test :desktop:test :testkit:test"
+
+# 学期手账把这几个模块的数据放在一起算，和 feature/termreport/build.gradle.kts 里的依赖保持一致。
+TERM_REPORT_DEPS = frozenset({"agent", "campus", "game", "home"})
 
 # 文档、模板、脚本与非构建/测试类机器人 workflow：不触发代码门禁。
 # 注意：pr-gate.yml、build.yml、desktop-*.yml 等影响构建或门禁的 workflow 不在此列，改动仍触发全量。
@@ -157,6 +161,9 @@ def plan_jobs(
             fallback_files=tuple(fallback_files),
         )
 
+    if feature_modules & TERM_REPORT_DEPS and "termreport" in known_features:
+        feature_modules.add("termreport")
+
     tasks: list[str] = [f":feature:{mod}:jvmTest" for mod in sorted(feature_modules)]
     if feature_modules:
         tasks += [":core:jvmTest", ":data:jvmTest"]
@@ -247,7 +254,10 @@ def self_test() -> None:
     # 3. 单个 feature/* 改动：该模块 + 依赖它的 core、data、server、desktop，以及 app 与 wasm
     p = plan_jobs(["feature/game/src/commonMain/kotlin/Foo.kt"], known)
     assert (p.app, p.jvm, p.wasm, p.jvm_tasks) == (
-        True, True, True, ":feature:game:jvmTest :core:jvmTest :data:jvmTest :server:test :desktop:test",
+        True,
+        True,
+        True,
+        ":feature:game:jvmTest :feature:termreport:jvmTest :core:jvmTest :data:jvmTest :server:test :desktop:test",
     ), p
 
     # 4. 多个 feature/*：任务列表去重排序
@@ -263,8 +273,13 @@ def self_test() -> None:
         True,
         True,
         True,
-        ":feature:game:jvmTest :feature:settings:jvmTest :core:jvmTest :data:jvmTest :server:test :desktop:test",
+        ":feature:game:jvmTest :feature:settings:jvmTest :feature:termreport:jvmTest "
+        ":core:jvmTest :data:jvmTest :server:test :desktop:test",
     ), p
+
+    # 手账依赖的模块和 build.gradle.kts 对得上，免得那边加了依赖这里漏跑
+    gradle = (repo_root / "feature/termreport/build.gradle.kts").read_text(encoding="utf-8")
+    assert set(re.findall(r'project\(":feature:([A-Za-z0-9_-]+)"\)', gradle)) == TERM_REPORT_DEPS, "TERM_REPORT_DEPS 过期"
 
     # 5. 仅 server / 仅 desktop / 组合
     p = plan_jobs(["server/src/main/kotlin/Routes.kt"], known)
@@ -335,7 +350,8 @@ def self_test() -> None:
         True,
         True,
         True,
-        ":feature:game:jvmTest :feature:schedule:jvmTest :core:jvmTest :data:jvmTest :server:test :desktop:test",
+        ":feature:game:jvmTest :feature:schedule:jvmTest :feature:termreport:jvmTest "
+        ":core:jvmTest :data:jvmTest :server:test :desktop:test",
     ), p
 
     print(f"pr_gate_changes self-test ok ({len(known)} features)")

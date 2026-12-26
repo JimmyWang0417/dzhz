@@ -33,7 +33,7 @@ import { CameraPreview } from './CameraPreview'
 import { ForegroundFix } from './ForegroundFix'
 import { MicrophonePermission } from './MicrophonePermission'
 import { DeviceVerification } from './DeviceVerification'
-import { RingerModeWatcher, deviceOperation } from './Device'
+import { RingerModeWatcher, deviceOperation, publishSystemLanguage } from './Device'
 import { hasPendingLaunch, observeLaunch, deliverLaunch } from '../entryability/Launch'
 import { fileOperation } from './Files'
 import { pdfOperation } from './PdfFiles'
@@ -856,7 +856,12 @@ struct Index {
 
   private corners: WindowCorners = new WindowCorners()
 
+  private publishLanguage(): void {
+    publishSystemLanguage((tag: string) => { native.receive(0, 56, tag) })
+  }
+
   private observeWindow(): void {
+    this.publishLanguage()
     this.corners.start(
       this.context(),
       (radius: number) => {
@@ -908,6 +913,7 @@ struct Index {
       registerReportSurface()
       // The previous window can have a different display. Reset before Compose reads its first frame.
       native.receive(0, 51, '0')
+      this.publishLanguage()
       const context = this.context()
       if (context.resourceManager) native.initRawFile(context.resourceManager)
       this.controller = native.create(context.filesDir, context.databaseDir)

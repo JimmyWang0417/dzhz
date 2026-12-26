@@ -153,15 +153,13 @@ internal class ServeRemoteBackupHost(
         }
     }
 
-    suspend fun proxyTestConnection() = withDraftPushed {
-        runGuard {
-            val d = writeSync("/api/sync/test", HttpMethod.Post)
-            RemoteBackupMeta(
-                d["exists"].safeBoolean(), d["fileName"].safeString("state.json"),
-                d["sizeBytes"].safeLong().takeIf { it > 0L }, d["lastModified"].safeString().ifBlank { null },
-                d["etag"].safeString().ifBlank { null }, d["dirExists"].safeBoolean(true),
-            )
-        }
+    suspend fun proxyTestConnection() = runGuard {
+        val d = writeSync("/api/sync/test", HttpMethod.Post)
+        RemoteBackupMeta(
+            d["exists"].safeBoolean(), d["fileName"].safeString("state.json"),
+            d["sizeBytes"].safeLong().takeIf { it > 0L }, d["lastModified"].safeString().ifBlank { null },
+            d["etag"].safeString().ifBlank { null }, d["dirExists"].safeBoolean(true),
+        )
     }
 
     suspend fun runSync(trigger: SyncTrigger = SyncTrigger.MANUAL_SYNC, force: Boolean = false) = runGuard {
@@ -186,15 +184,6 @@ internal class ServeRemoteBackupHost(
         val res = client.serveWrite(baseUrl, path, method, body)
         if (!res.ok) error(res.message)
         return res.data ?: error("服务端返回缺少 data")
-    }
-
-    private suspend fun <T> withDraftPushed(block: suspend () -> Result<T>): Result<T> {
-        val r = store.load()
-        if (r.serverUrl.isNotBlank()) {
-            saveConfig(r.serverUrl, r.remoteDir, r.username, r.password.takeIf { it.isNotEmpty() }, r.password.isEmpty())
-                .onFailure { return Result.failure(it) }
-        }
-        return block()
     }
 
     private fun applyRemoteConfig(cfg: ServeSyncConfig): ServeSyncConfig {

@@ -712,6 +712,32 @@ class AgentSessionLifecycleTest {
         return vm
     }
 
+    /** 改上一条重发：当时附带的页面内容跟着走，旧问题不带。 */
+    @Test fun editingTheLastQuestionKeepsThePageItCameWith() {
+        val store = Sessions()
+        val vm = runningChat(store)
+        vm.newSession()
+        vm.sendMessage("还差几门", AgentConfig(apiKey = "k"), AgentAnnex.page("学业进度", "已修 120 学分"), contextLabel = "学业进度")
+        awaitUntil { vm.messages.any { it.role == "assistant" } }
+        vm.replaceLastUserAndSend("还差多少学分", AgentConfig(apiKey = "k"))
+        awaitUntil { vm.messages.any { it.role == "assistant" } }
+        assertEquals("学业进度", vm.messages.last { it.role == "user" }.contextLabel)
+        val id = vm.currentSessionId!!
+        vm.newSession()
+        awaitUntil { "还差多少学分" in store.load(id)?.llmHistory.orEmpty() }
+        val sent = store.load(id)!!.llmHistory
+        assertTrue("已修 120 学分" in sent && "还差多少学分" in sent, sent)
+        assertFalse("还差几门" in sent, sent)
+    }
+
+    @Test fun annexIsRecoveredFromWhatWasSent() {
+        val annex = AgentAnnex.snapshot("第一行\n第二行")
+        assertEquals(annex, AgentAnnex.recover("[12-25 09:00]\n$annex\n\n这是什么", "这是什么"))
+        assertEquals(annex, AgentAnnex.recover("$annex\n\n这是什么", "这是什么"))
+        assertNull(AgentAnnex.recover("[12-25 09:00]\n这是什么", "这是什么"))
+        assertNull(AgentAnnex.recover("另一条", "这是什么"))
+    }
+
     @Test fun leavingARunningChatKeepsWhatWasAlreadySaid() {
         val store = Sessions()
         val vm = runningChat(store)

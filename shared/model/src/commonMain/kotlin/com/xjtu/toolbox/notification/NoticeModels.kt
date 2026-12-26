@@ -15,7 +15,18 @@ data class Notification(
     val description: String = "",
     val tags: List<String> = emptyList(),
     val date: LocalDate = todayOnCampus(),
-)
+    /** 学校那一页写没写日期。没写时 [date] 只用来排序，不能拿去显示，也不能当成「今天刚发」。 */
+    val dated: Boolean = true,
+) {
+    val dateText: String get() = if (dated) date.toString() else "日期不详"
+}
+
+/** 列表按新旧排：没写日期的那几条，日期跟着前一条走，前面没有就跟后一条，不会因为算成今天而一直顶在最前面。 */
+fun List<Notification>.settleUndated(): List<Notification> {
+    if (all { it.dated }) return this
+    var near = firstOrNull { it.dated }?.date ?: return this
+    return map { if (it.dated) it.also { near = it.date } else it.copy(date = near) }
+}
 
 /**
  * 某一页的抓取结果。[hasMore] 表示站点分页里还有下一页，不是「这一页是不是空的」。

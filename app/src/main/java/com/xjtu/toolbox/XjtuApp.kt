@@ -1,7 +1,13 @@
 package com.xjtu.toolbox
 
 import android.app.Application
+import android.app.LocaleManager
 import android.content.Context
+import android.os.Build
+import android.os.LocaleList
+import com.xjtu.toolbox.l10n.AndroidLocaleBridge
+import com.xjtu.toolbox.l10n.AppLanguage
+import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.account.restoreIfNeeded
 import com.xjtu.toolbox.auth.CampusProbe
 import com.xjtu.toolbox.auth.init
@@ -84,11 +90,25 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         // 带焦点的内嵌 View（WebView 等）被移除时，Android 同步把焦点还给 Compose 根视图；
         // 这个开关下 Compose 会做一次越界焦点搜索，去子组合 Pager 里还没应用的页，
         // 抛 "pending composition has not been applied"（b/469958424，ui 1.12.1 仍未修）。
-        // 官方给的规避是关掉它；必须在第一次组合之前设。出栈路径另见 AppNavigator.dropEmbeddedFocus。
+        // 官方给的规避是关掉它；必须在第一次组合之前设。出栈路径另见 androidNavigator。
         androidx.compose.ui.ComposeUiFlags.isBypassUnfocusableComposeViewEnabled = false
         super.onCreate()
         if (BuildConfig.DEBUG) com.xjtu.toolbox.debug.StateWriteTracer.install()
         com.xjtu.toolbox.platform.initAndroidPlatform(this)
+        AndroidLocaleBridge.onLanguageChanged = { lang ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val lm = getSystemService(LocaleManager::class.java)
+                val target = when (lang) {
+                    AppLanguage.SYSTEM -> LocaleList.getEmptyLocaleList()
+                    AppLanguage.ZH_CN -> LocaleList.forLanguageTags("zh-CN")
+                    AppLanguage.EN -> LocaleList.forLanguageTags("en")
+                }
+                if (lm != null && lm.applicationLocales != target) {
+                    lm.applicationLocales = target
+                }
+            }
+        }
+        AppLocale.reloadFromStore()
         com.xjtu.toolbox.cache.SavedPagesHost.open = { com.xjtu.toolbox.data.DataCache(this, it) }
         // 第一方匿名遥测：只建本机状态机，此时不会发送任何网络请求，需用户单独同意后才启用。
         com.xjtu.toolbox.telemetry.TelemetryRecorder.install(this, applicationScope)

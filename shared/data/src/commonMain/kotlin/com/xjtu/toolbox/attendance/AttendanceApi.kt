@@ -93,7 +93,13 @@ class AttendanceApi(private val site: AttendanceSite) {
             ?: first.bh
     }
 
-    suspend fun getWaterRecords(termBh: String? = null, startDate: String = "", endDate: String = ""): List<AttendanceWaterRecord> {
+    suspend fun getWaterRecords(termBh: String? = null, startDate: String = "", endDate: String = ""): List<AttendanceWaterRecord> =
+        fetchWaterRecords(termBh, startDate, endDate).records
+
+    /** 一次拉到的考勤流水：[records] 是出了结果的，[exempt] 是学校标了「不考勤」的那几节。 */
+    class WaterRecords(val records: List<AttendanceWaterRecord>, val exempt: List<AttendanceWaterRecord>)
+
+    suspend fun fetchWaterRecords(termBh: String? = null, startDate: String = "", endDate: String = ""): WaterRecords {
         val terms = cachedTerms.ifEmpty {
             try { getTermList() }
             catch (cancel: CancellationException) { throw cancel }
@@ -104,8 +110,15 @@ class AttendanceApi(private val site: AttendanceSite) {
         val term = terms.firstOrNull { it.bh == bh }
         val start = KqDates.normalizeDate(startDate).ifBlank { term?.startDate.orEmpty() }
         val end = KqDates.normalizeDate(endDate).ifBlank { nowOnCampus().date.toString() }
-        val rows = fetchAttendanceRecords(bh, start, end)
-        return rows.mapNotNull { row ->
+        val (exempt, others) = fetchAttendanceRows(bh, start, end).partition { it.statusCode() == NOT_REQUIRED }
+        return WaterRecords(
+            records = waterRecordsOf(others.filter { it.statusCode() != PENDING }, bh, term),
+            exempt = waterRecordsOf(exempt, bh, term),
+        )
+    }
+
+    private fun waterRecordsOf(rows: List<JsonObject>, bh: String, term: TermInfo?): List<AttendanceWaterRecord> =
+        rows.mapNotNull { row ->
             val courseName = KqHttp.str(row, "courseName", "course")
             val courseCode = KqHttp.str(row, "courseCode", "courseNo")
             if (courseName.isBlank() && courseCode.isBlank()) return@mapNotNull null
@@ -131,7 +144,6 @@ class AttendanceApi(private val site: AttendanceSite) {
                 date = date,
             )
         }.sortedWith(compareByDescending<AttendanceWaterRecord> { it.date }.thenByDescending { it.startTime })
-    }
 
     suspend fun getKqtjCurrentWeek(): List<CourseAttendanceStat> {
         return try {
@@ -154,7 +166,8 @@ class AttendanceApi(private val site: AttendanceSite) {
     suspend fun getKqtjByTime(startDate: String, endDate: String): List<CourseAttendanceStat> {
         val bh = getTermBh()
         // 失败照常往外抛（含取消）：吞成空表的话首页显示「本周暂无」，还被当成功缓存两天（#1025）
-        val rows = fetchAttendanceRecords(bh, KqDates.normalizeDate(startDate), KqDates.normalizeDate(endDate))
+        val rows = fetchAttendanceRows(bh, KqDates.normalizeDate(startDate), KqDates.normalizeDate(endDate))
+            .filter { it.statusCode() !in NON_RESULT_STATUSES }
         return aggregateCourseStats(rows)
     }
 
@@ -177,14 +190,19 @@ class AttendanceApi(private val site: AttendanceSite) {
     }
 
     /**
-     * 考勤流水分页。
+     * 考勤流水分页，学校给的行原样返回。
+     *
+     * 状态全集（上游 PR #72 取自前端状态标签）：PENDING / NORMAL / LATE / ABSENT / LEAVE / NOT_REQUIRED。
+     * PENDING（待考勤，课还没上完或还没出结果）和 NOT_REQUIRED（不考勤）都不是考勤结果，算结果时要去掉；
+     * 留着的话 PENDING 会落进 WaterType.UNKNOWN，课表角标按「最坏」标红，今天还没上的课全是红的。
+     * 已出结果的记录由增量/全量刷新补上。
      *
      * 路径里的 `pc` 那一段不能省：网页端 PC 版实测走的是
      * `/sa/student/pc/attendance-records/page`，而 `profile`、`service/timetable`
      * 这类跨端共用的接口才没有这一段。我们登录时申请的就是 `student-pc` 终端，
      * 路径也要对上同一个终端。
      */
-    private suspend fun fetchAttendanceRecords(term: String, startDate: String, endDate: String): List<JsonObject> {
+    private suspend fun fetchAttendanceRows(term: String, startDate: String, endDate: String): List<JsonObject> {
         val data = buildJsonObject {
             put("startDate", startDate)
             put("endDate", endDate)
@@ -193,22 +211,19 @@ class AttendanceApi(private val site: AttendanceSite) {
             put("attendanceStatus", "")
             if (term.isNotBlank()) put("semesterId", term)
         }
-        val rows = fetchAllPages(AttendanceRead.RECORDS, data)
-        // 服务端状态全集（上游 PR #72 取自前端状态标签）：PENDING / NORMAL / LATE / ABSENT / LEAVE / NOT_REQUIRED。
-        // PENDING（待考勤，课还没上完或还没出结果）和 NOT_REQUIRED（不考勤）都不是考勤结果，丢掉；
-        // 留着的话 PENDING 会落进 WaterType.UNKNOWN，课表角标按「最坏」标红，今天还没上的课全是红的。
-        // 已出结果的记录由增量/全量刷新补上。
-        return rows.filter { row ->
-            KqHttp.str(row, "attendanceStatus", "status").uppercase() !in NON_RESULT_STATUSES
-        }
+        return fetchAllPages(AttendanceRead.RECORDS, data)
     }
 
+    private fun JsonObject.statusCode(): String = KqHttp.str(this, "attendanceStatus", "status").uppercase()
+
     private companion object {
-        val NON_RESULT_STATUSES = setOf("NOT_REQUIRED", "PENDING")
+        const val NOT_REQUIRED = "NOT_REQUIRED"
+        const val PENDING = "PENDING"
+        val NON_RESULT_STATUSES = setOf(NOT_REQUIRED, PENDING)
     }
 
     /**
-     * 考勤打卡流水分页，跟 [fetchAttendanceRecords] 同一套接口形状，字段不同。
+     * 考勤打卡流水分页，跟 [fetchAttendanceRows] 同一套接口形状，字段不同。
      */
     suspend fun getStreams(startDate: String, endDate: String): List<AttendanceStream> {
         val data = buildJsonObject {

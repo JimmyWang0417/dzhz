@@ -133,12 +133,13 @@ class AgentDocReaderTest {
 
         val xlsx = makeZip(
             listOf(
-                "xl/sharedStrings.xml" to "<sst><si><t>课程</t></si><si><t>学分</t></si></sst>",
-                "xl/worksheets/sheet1.xml" to "<worksheet><sheetData><row><c><v>4</v></c></row></sheetData></worksheet>",
+                "xl/sharedStrings.xml" to "<sst><si><t>课程</t></si><si><t>学分</t></si><si><t>未使用</t></si></sst>",
+                "xl/worksheets/sheet1.xml" to """<worksheet><sheetData><row><c t="s"><v>0</v></c><c t="s"><v>1</v></c></row><row><c><v>4</v></c></row></sheetData></worksheet>""",
             ),
         )
         val xlsResult = KmpAgentDocReader.read(noopBackend(), "grades.xlsx", xlsx, KmpAgentDocOptions(null), null, jvmZipCodec)
-        assertTrue(xlsResult.text.contains("课程 学分"))
+        assertTrue(xlsResult.text.contains("课程\t学分"))
+        assertFalse(xlsResult.text.contains("未使用"))
         assertTrue(xlsResult.text.contains("4"))
     }
 

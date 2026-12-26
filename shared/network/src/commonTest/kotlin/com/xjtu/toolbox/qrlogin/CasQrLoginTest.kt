@@ -38,6 +38,7 @@ class CasQrLoginTest {
     fun onlyTheScanStepDecidesWhetherTheCodeWorks() = runTest {
         assertIs<CasQrLogin.Result.Expired>(CasQrLogin.markScanned(Fake { CasQrLogin.Response(404) }, code))
         assertIs<CasQrLogin.Result.Failed>(CasQrLogin.markScanned(Fake { CasQrLogin.Response(200, loginRequired = true) }, code))
+        assertIs<CasQrLogin.Result.Scanned>(CasQrLogin.markScanned(Fake { CasQrLogin.Response(500) }, code))
         val confirmPageDown = Fake { CasQrLogin.Response(if ("/authorize/" in it.url) 500 else 200) }
         assertIs<CasQrLogin.Result.Scanned>(CasQrLogin.markScanned(confirmPageDown, code))
     }
@@ -53,6 +54,9 @@ class CasQrLoginTest {
         for (other in listOf("http://rg.lib.xjtu.edu.cn:8086/qavail/?seat=056&sp=north4southwest", "https://login.xjtu.edu.cn.evil.com/cas/qr/scan/a", "随便一段文字")) {
             assertFalse(CasQrLogin.isXjtuQrLogin(other), other)
         }
-        assertTrue(CasQrLogin.isXjtuQrLogin(code))
+        for (same in listOf(code, "http://login.xjtu.edu.cn/cas/qr/scan/a%3D+b=", "https://LOGIN.xjtu.edu.cn/cas/v2/qr/scan/TICKET-1#x", "https://login.xjtu.edu.cn/cas/qr/TICKET-1/")) {
+            assertTrue(CasQrLogin.isXjtuQrLogin(same), same)
+        }
+        assertFalse(CasQrLogin.isXjtuQrLogin("https://login.xjtu.edu.cn/cas/login?service=qr"))
     }
 }

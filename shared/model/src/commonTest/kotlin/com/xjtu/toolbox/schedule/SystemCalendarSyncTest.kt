@@ -147,11 +147,25 @@ class SystemCalendarSyncTest {
     }
 
     @Test
-    fun ambiguousOrStaleTimetableStopsBeforeWriting() {
+    fun groupsOfOneClassBecomeASingleEvent() {
         val owner = "sample-" + Uuid.random()
-        assertFailsWith<IllegalStateException> {
-            CalendarSyncIds.timetable(listOf(lecture, lecture.copy(location = "B")), owner, term, start, 1) { true }
+        try {
+            val alone = CalendarSyncIds.timetable(listOf(lecture), owner, term, start, 1) { true }
+            val merged = CalendarSyncIds.timetable(
+                listOf(lecture, lecture.copy(location = "B", teacher = "另一位")), owner, term, start, 1,
+            ) { true }
+            assertEquals(alone.keys, merged.keys, "还是日历里原来那一条")
+            val fields = merged.values.single()
+            assertEquals("${lecture.location}；B", fields.location)
+            assertEquals("${lecture.teacher}；另一位", fields.description)
+        } finally {
+            CalendarSyncIds.clearAccount(owner)
         }
+    }
+
+    @Test
+    fun staleTimetableStopsBeforeWriting() {
+        val owner = "sample-" + Uuid.random()
         assertFailsWith<IllegalArgumentException> {
             CalendarSyncIds.timetable(listOf(lecture), owner, term, start, 1) { false }
         }

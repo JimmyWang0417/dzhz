@@ -184,6 +184,7 @@ object Host {
                 53 -> displayRefreshRate.floatValue = value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0f } ?: 0f
                 54 -> displayShortSideDp.intValue = value.toIntOrNull()?.takeIf { it > 0 } ?: 0
                 55 -> onNetworkChanged?.invoke()
+                56 -> com.xjtu.toolbox.l10n.updateSystemLanguage(value)
             }
             return
         }

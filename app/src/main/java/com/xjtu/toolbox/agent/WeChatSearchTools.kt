@@ -39,12 +39,6 @@ internal class WeChatSearchTools : AgentTools {
     /** 无状态的只读请求，可以和别的查询同时跑。 */
     override fun runsInParallel(toolName: String): Boolean = toolName == "wechat_search"
 
-    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
-        if (toolName != "wechat_search") return null
-        val query = runCatching { AppJson.parseToJsonElement(argsJson).jsonObject["query"].safeStringOrNull() }.getOrNull().orEmpty()
-        return context.outbound("允许小岱搜索公众号文章？", "搜索：$query")
-    }
-
     override suspend fun execute(name: String, argsJson: String): String {
         if (name != "wechat_search") return ToolReply.notFound("tool", name)
         val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }

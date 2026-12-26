@@ -9,6 +9,7 @@ import kotlin.time.Clock
 class ScoreReportCore(private val get: suspend (url: String) -> String) {
     suspend fun getReportedGrade(studentId: String, filterTerms: List<String>? = null): List<ReportedGrade> {
         val initHtml = get("$REPORT_URL?reportlet=bkdsglxjtu/XAJTDX_BDS_CJ.cpt&xh=${encodeUrlComponent(studentId)}")
+            .also(::checkServerError)
         val sessionId = REGISTER.find(initHtml)?.groupValues?.get(1)
             ?: SESSION_ID.find(initHtml)?.groupValues?.get(1)
             ?: error("FR Session ID 未找到")
@@ -16,18 +17,35 @@ class ScoreReportCore(private val get: suspend (url: String) -> String) {
         suspend fun page(number: Int): String {
             val now = Clock.System.now().toEpochMilliseconds()
             return get("$REPORT_URL?_=$now&__boxModel__=true&op=page_content&sessionID=$sessionId&pn=$number")
+                .also(::checkServerError)
         }
 
         val firstPage = page(1)
         val totalPages = TOTAL_PAGES.find(firstPage)?.groupValues?.get(1)?.toInt() ?: 1
-        val grades = buildList {
-            addAll(parseCourses(firstPage))
-            for (number in 2..totalPages) addAll(parseCourses(page(number)))
+        val pages = buildList {
+            add(parsePage(firstPage))
+            for (number in 2..totalPages) add(parsePage(page(number)))
+        }
+        val grades = pages.flatMap { it.grades }
+        // 一门课都没认出来：有表头、也没有漏认的课程行才算真没成绩
+        if (grades.isEmpty() && (pages.none { it.hasHeader } || pages.any { it.orphanCourses })) {
+            throw ScoreReportException(ScoreReportException.Reason.UNRECOGNIZED)
         }
         return if (filterTerms == null) grades else grades.filter { it.term in filterTerms }
     }
 
-    private fun parseCourses(html: String): List<ReportedGrade> = buildList {
+    /** 帆软内部出错（如连不上学校的数据库）时照样回 HTTP 200，正文是一张没有表格的出错页。 */
+    private fun checkServerError(html: String) {
+        if (ERROR_MARKS.any { it in html }) throw ScoreReportException(ScoreReportException.Reason.SERVER_ERROR)
+    }
+
+    /** @param orphanCourses 有像课程的行，却没有学期标题可归 */
+    private class ReportPage(val grades: List<ReportedGrade>, val hasHeader: Boolean, val orphanCourses: Boolean)
+
+    private fun parsePage(html: String): ReportPage {
+        val grades = mutableListOf<ReportedGrade>()
+        var hasHeader = false
+        var orphanCourses = false
         var term: String? = null
         for (row in HtmlDom.parseBody(html).elements()) {
             // FineReport 也可能省略 tbody，由浏览器补出。
@@ -37,18 +55,27 @@ class ScoreReportCore(private val get: suspend (url: String) -> String) {
                 termCodeFromHeading(cells[0].text().trim().replace('\u3000', ' '))?.let { term = it }
                 continue
             }
-            val currentTerm = term ?: continue
             if (cells.size < 3) continue
             val course = cells[0].text().trim().replace('\u3000', ' ')
-            if (course in setOf("课程", "学分", "成绩")) continue
+            if (course in setOf("课程", "学分", "成绩")) {
+                if (course == "课程" && cells[1].text().trim() == "学分") hasHeader = true
+                continue
+            }
             val credit = cells[1].text().trim().toDoubleOrNull() ?: continue
+            val currentTerm = term
+            if (currentTerm == null) {
+                orphanCourses = true
+                continue
+            }
             val score = cells[2].text().trim().replace('＋', '+').replace('－', '-').replace('—', '-')
-            add(ReportedGrade(course, credit, score, ScoreCalculator.scoreToGpa(score), currentTerm))
+            grades += ReportedGrade(course, credit, score, ScoreCalculator.scoreToGpa(score), currentTerm)
         }
+        return ReportPage(grades, hasHeader, orphanCourses)
     }
 
     companion object {
         private val REPORT_URL = JwxtEndpoint.REPORT.url
+        private val ERROR_MARKS = listOf("出错页面", "FR-Engine_Error", "error_iframe")
         private val REGISTER = Regex("""FR\.SessionMgr\.register\(\s*['"](\d+)['"]""", RegexOption.IGNORE_CASE)
         private val SESSION_ID = Regex("""sessionID=(\d+)""", RegexOption.IGNORE_CASE)
         private val TOTAL_PAGES = Regex("""FR\._p\.reportTotalPage\s*=\s*(\d+)""")

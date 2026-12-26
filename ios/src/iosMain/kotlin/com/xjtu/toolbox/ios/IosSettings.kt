@@ -1,63 +1,120 @@
 package com.xjtu.toolbox.ios
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.campus.IosAccounts
+import com.xjtu.toolbox.demo.withDemoCapabilities
+import com.xjtu.toolbox.demo.withDeveloperOptions
+import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.home.BottomBarRules
 import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.readBundledText
+import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.schedule.ScheduleSource
 import com.xjtu.toolbox.settings.ChangelogEntry
+import com.xjtu.toolbox.settings.ChangelogSource
 import com.xjtu.toolbox.settings.ScheduleSourceOption
+import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsHost
+import com.xjtu.toolbox.settings.SettingsIcon
 import com.xjtu.toolbox.settings.SettingsRow
-import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.settings.SettingsScreen
+import com.xjtu.toolbox.settings.mobileVersionText
+import com.xjtu.toolbox.ui.components.ArrowPreference
+import com.xjtu.toolbox.ui.components.CouiSettingsCard
+import com.xjtu.toolbox.ui.components.SmallTitle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/** iOS 的设置偏好存储（进程一份）。 */
-internal val iosSettings: SettingsStore by lazy {
-    SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE))
+internal const val IOS_RELEASES_URL = "https://github.com/xjtu-dzhz/dzhz/releases/latest"
+
+/** 设置页。界面是公共的，这里只说清这一端有什么。 */
+@Composable
+internal fun IosSettingsPage(context: IosPageContext) {
+    val workspace = context.workspace
+    val changelog = produceState(emptyList<ChangelogEntry>()) { value = loadChangelog() }
+    val host = remember(workspace) {
+        IosSettingsHost(workspace, changelog)
+            .withDeveloperOptions(workspace.options)
+            .let { if (workspace.demo != null) it.withDemoCapabilities() else it }
+    }
+    SettingsScreen(store = iosSettings, host = host, onBack = context.back)
 }
 
-/** 版本号：骨架阶段先写死，之后从 NSBundle.mainBundle.infoDictionary 读 Info.plist 的 CFBundleShortVersionString。 */
-internal const val IOS_VERSION_TEXT = "iOS 骨架版"
+/** 随安装包带的更新日志；读不到就不显示那一行。 */
+private suspend fun loadChangelog(): List<ChangelogEntry> = withContext(Dispatchers.IO) {
+    try {
+        ChangelogSource.parse(readBundledText("changelog.json"))
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
 
-/**
- * iOS 设置页宿主：只声明这一端真会照着办的行。
- * 连接方式（直连 / WebVPN）与课表来源等直连学校做好再放出来；通知、数据存档、更新还没接。
- */
-internal class IosSettingsHost(
-    private val notifyAppearanceChanged: () -> Unit,
+private class IosSettingsHost(
+    private val workspace: IosWorkspace,
+    private val changelogState: State<List<ChangelogEntry>>,
 ) : SettingsHost {
+    override val accountType: AccountType get() = workspace.accountType
+    override val versionText: String = mobileVersionText(IOS_VERSION, IOS_BUILD, preview = false)
 
-    override val versionText: String = IOS_VERSION_TEXT
+    /** iOS 真会照着办的行。预览版角标没有：安装包不分频道。 */
+    override val honoredRows: Set<SettingsRow> = SettingsRow.entries.toSet() - SettingsRow.CHANNEL_BANNER
 
-    override val honoredRows: Set<SettingsRow> = setOf(
-        SettingsRow.DARK_MODE,
-        SettingsRow.DYNAMIC_COLOR,
-        SettingsRow.NAV_STYLE,
-        SettingsRow.QUICK_ACTIONS,
-        SettingsRow.HOME_HERO,
-        SettingsRow.HOME_SETTINGS,
-        SettingsRow.HOME_TIPS,
-        SettingsRow.DEFAULT_TAB,
-        SettingsRow.BOTTOM_TABS,
-    )
-
-    override val gapNote: String =
-        "iOS 版还不能登录学校账号，目前只有演示数据，其余设置之后补齐。"
-
-    override val changelog: List<ChangelogEntry> = emptyList()
-
-    override val scheduleSourceOptions: List<ScheduleSourceOption> = emptyList()
-
+    override val changelog: List<ChangelogEntry> get() = changelogState.value
+    override val scheduleSourceOptions: List<ScheduleSourceOption> =
+        ScheduleSource.entries.map { ScheduleSourceOption(it.key, it.label) }
     override val bottomBarRules: BottomBarRules = IOS_BAR_RULES
+    override val serviceIcon: (AppRoute) -> ImageVector = HomeIcons::of
 
-    override val serviceIcon: (AppRoute) -> androidx.compose.ui.graphics.vector.ImageVector = HomeIcons::of
+    override val noticeSection: (@Composable () -> Unit)? = { IosNoticeSection(workspace) }
+    override val dataPrivacySection: (@Composable () -> Unit)? = {
+        IosDataPrivacySection(workspace, workspace.refreshAppearance)
+    }
+    override val agentPage: (@Composable (onBack: () -> Unit) -> Unit)? = { back -> IosAgentSettings(workspace, back) }
 
-    override val noticeSection: (@androidx.compose.runtime.Composable () -> Unit)? = null
-    override val dataPrivacySection: (@androidx.compose.runtime.Composable () -> Unit)? = null
-    override val updateSection: (@androidx.compose.runtime.Composable () -> Unit)? = null
+    /** iOS 不允许应用自己更新自己。 */
+    override val updateSection: (@Composable () -> Unit)? = {
+        SmallTitle("更新")
+        CouiSettingsCard {
+            ArrowPreference(
+                title = "前往发布页",
+                summary = "当前 v$IOS_VERSION",
+                startAction = { SettingsIcon(Icons.Default.OpenInNew, SettingsColors.Blue) },
+                onClick = { openInSafari(IOS_RELEASES_URL) },
+            )
+        }
+    }
 
-    override val onNetworkModeChanged: (() -> Unit)? = null
-
-    override fun onAppearanceChanged() = notifyAppearanceChanged()
-
+    override val onNetworkModeChanged: (() -> Unit)? = { applyNetworkMode(workspace.accounts) }
+    override fun onAppearanceChanged() = workspace.refreshAppearance()
     override val onOpenUrl: (String) -> Unit = { openInSafari(it) }
+}
+
+/** 换连接方式会把整个 [IosWorkspace] 换掉，放在它自己的作用域里会把自己取消在半路。 */
+private val networkModeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+internal fun applyNetworkMode(accounts: IosAccounts) {
+    networkModeScope.launch {
+        try {
+            accounts.applyNetworkMode()
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (e: Exception) {
+            showBriefMessage(FriendlyError.of(e, "切换连接方式"))
+        }
+    }
 }

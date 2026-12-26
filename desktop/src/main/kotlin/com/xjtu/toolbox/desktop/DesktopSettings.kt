@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveImportMode
 import com.xjtu.toolbox.archive.ArchiveImportPrompt
 import com.xjtu.toolbox.archive.ArchiveImportDialog
+import com.xjtu.toolbox.archive.ArchiveIo
 import com.xjtu.toolbox.desktop.archive.DesktopArchivePlanOutcome
 import com.xjtu.toolbox.desktop.archive.DesktopArchiveHost
 import com.xjtu.toolbox.desktop.archive.DesktopImportOutcome
@@ -356,7 +357,8 @@ internal fun DesktopDataPrivacySection(
                     status = withContext(Dispatchers.IO) {
                         runCatching { DesktopArchiveHost.exportToDataRoot() }.fold(
                             onSuccess = {
-                                "已导出到 ${it.zip.absolutePath}"
+                                val tooBig = ArchiveIo.tooBigToImport(it.entries, it.contentBytes)
+                                "已导出到 ${it.zip.absolutePath}" + if (tooBig) ArchiveIo.TOO_BIG_NOTE else ""
                             },
                             onFailure = { "导出失败：${it.message ?: it::class.simpleName}" },
                         )

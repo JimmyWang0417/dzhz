@@ -222,6 +222,15 @@ object DesktopArchiveHost {
         }
     }
 
+    /**
+     * 删账号、用备份替换本机之后调用：忘掉上次同步时的样子，下次按两边都保留来合并。
+     * 不清的话，本机少掉的内容会被当成用户删除，从云端和其他设备上一起删掉。
+     */
+    internal fun forgetSyncBaseline() {
+        val file = File(dataRoot(), BASELINE_FILE)
+        check(!file.exists() || file.delete()) { "同步记录没删干净" }
+    }
+
     /** 构建桌面端 [UnifiedSyncEngine]；默认 `onOutcome` 留空，避免与 `performSyncNow` 重复记账。 */
     fun createDesktopSyncEngine(syncStore: WebDavSyncStore): UnifiedSyncEngine {
         val root = dataRoot()
@@ -246,8 +255,7 @@ object DesktopArchiveHost {
         return object : RemoteBackupHost {
             override val store: WebDavSyncStore = syncStore
             override val channel: RemoteBackupChannel = backupChannel
-            override val platformNotice: String =
-                "桌面端默认要求公网地址使用 HTTPS；仅局域网/本机可信内网允许明文 HTTP。"
+            override val platformNotice: String? = null
             override val persistCredentialsSupported: Boolean = true
             override val syncEngine: UnifiedSyncEngine = engine
             override val formFactor: DeviceFormFactor = DeviceFormFactor.DESKTOP_WEB
@@ -270,6 +278,7 @@ object DesktopArchiveHost {
 
             override suspend fun applyRemotePlan(plan: ArchiveImportPlan): ImportResult =
                 withContext(Dispatchers.IO) {
+                    if (plan.mode == ArchiveImportMode.MIRROR) forgetSyncBaseline()
                     DesktopArchiveImport.applyPlan(plan)
                 }
 
@@ -452,7 +461,7 @@ object DesktopArchiveHost {
         ArchiveIo.writeDirectory(archive, directory)
         val zip = archiveZip()
         ArchiveIo.writeFile(zip, ArchiveIo.zip(archive))
-        return ExportOutcome(directory, zip, archive.size)
+        return ExportOutcome(directory, zip, archive.size, archive.values.sumOf { it.encodeToByteArray().size.toLong() })
     }
 
     // ── 数据根扫描 + 一次性导入的闸门 ───────────────────────────────
@@ -503,8 +512,10 @@ object DesktopArchiveHost {
     }
 
     /** 第二步：用户确认后才落地（镜像档中途失败已在共享层整体回滚）。 */
-    fun confirmImport(planned: DesktopArchivePlanOutcome.Planned): DesktopImportOutcome =
-        DesktopArchiveImport.apply(planned)
+    fun confirmImport(planned: DesktopArchivePlanOutcome.Planned): DesktopImportOutcome {
+        if (planned.plan.mode == ArchiveImportMode.MIRROR) forgetSyncBaseline()
+        return DesktopArchiveImport.apply(planned)
+    }
 
     /** 导入的触发点（`Main.kt` 启动时调一次，设置页那一行也走它）：有档案才跑，没有就静默返回 `null`。 */
     fun maybeImportPendingArchive(accountId: String? = null): PendingArchive? {
@@ -555,8 +566,8 @@ object DesktopArchiveHost {
     }
 }
 
-/** 导出动作的结果（目录形态 + zip 形态 + 条目数）。 */
-data class ExportOutcome(val directory: File, val zip: File, val entries: Int)
+/** 导出动作的结果（目录形态 + zip 形态 + 条目数 + 内容总字节数）。 */
+data class ExportOutcome(val directory: File, val zip: File, val entries: Int, val contentBytes: Long)
 
 /** 数据根里发现的一份待导入档案 + 它的自校验结果 + 这一次合并的结论。 */
 data class PendingArchive(

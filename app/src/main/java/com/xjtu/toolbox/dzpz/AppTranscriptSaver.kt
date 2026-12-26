@@ -6,6 +6,9 @@ import android.provider.MediaStore
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.lms.LmsDownloadRecord
 import com.xjtu.toolbox.lms.LmsDownloadStore
+import com.xjtu.toolbox.platform.showBriefMessage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** 成绩单 PDF 的落盘实现（本端宿主能力）—— `:feature:score` 的 [TranscriptSaveSink] 在 Android 侧的填法。 */
 class AppTranscriptSaver(context: Context) : TranscriptSaveSink {
@@ -18,7 +21,13 @@ class AppTranscriptSaver(context: Context) : TranscriptSaveSink {
 
     override val locationLabel: String get() = LmsDownloadStore.publicDisplayPath()
 
-    override fun save(filename: String, bytes: ByteArray) {
+    override suspend fun save(filename: String, bytes: ByteArray) {
+        val message = withContext(Dispatchers.IO) { write(filename, bytes) }
+        showBriefMessage(message)
+    }
+
+    /** 写进系统下载目录并登记到下载管理，返回给用户看的结果。 */
+    private fun write(filename: String, bytes: ByteArray): String =
         try {
             val contentValues = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, filename)
@@ -48,12 +57,11 @@ class AppTranscriptSaver(context: Context) : TranscriptSaveSink {
                         category = LmsDownloadStore.CATEGORY_TRANSCRIPT
                     )
                 )
-                com.xjtu.toolbox.platform.showBriefMessage("已保存到下载管理")
+                "已保存到下载管理"
             } else {
-                com.xjtu.toolbox.platform.showBriefMessage("保存失败")
+                "保存失败"
             }
         } catch (e: Exception) {
-            com.xjtu.toolbox.platform.showBriefMessage(FriendlyError.of(e, "保存"))
+            FriendlyError.of(e, "保存")
         }
-    }
 }

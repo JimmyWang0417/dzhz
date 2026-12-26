@@ -5,6 +5,7 @@ import com.xjtu.toolbox.auth.JwxtSession
 import com.xjtu.toolbox.jwxt.JwxtFakeUpstream
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlinx.coroutines.runBlocking
 
 /** 成绩报表取数的字段级口径：`ScoreReportApi` 对着 `:testkit` 的 `JwxtFakeUpstream` 逐行读。 */
@@ -31,6 +32,17 @@ class ScoreReportApiJvmTest {
                 ),
                 grades,
             )
+        }
+    }
+
+    @Test
+    fun `学校报表服务出错：HTTP 200 的出错页报服务异常，不当成没有成绩`() {
+        withSiteLogin(JwxtSession()) { site, fake ->
+            fake.jwxt.reportPageOverride = fake.jwxt.reportErrorPage
+            val e = assertFailsWith<ScoreReportException> {
+                runBlocking { ScoreReportApi(site).getReportedGrade(JwxtFakeUpstream.STUDENT_ID) }
+            }
+            assertEquals(ScoreReportException.Reason.SERVER_ERROR, e.reason)
         }
     }
 

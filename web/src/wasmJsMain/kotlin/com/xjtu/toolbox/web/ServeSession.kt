@@ -56,24 +56,25 @@ class WebServeSession(private val client: HttpClient, private val holder: ServeT
     suspend fun mfa(): Result<MfaState> =
         call { method = HttpMethod.Get; url("$API_BASE/api/session/mfa") }.map { mfaStateOf(it) }
 
-    /** `POST /api/session/mfa {"code":"…"}`：交验证码（结论从下一次轮询或那一发登录的响应读）。 */
-    suspend fun submitMfa(code: String): Result<MfaState> = call {
+    /** `POST /api/session/mfa {"code":"…"}`：给 [id] 那一次询问交验证码（结论从下一次轮询或那一发登录的响应读）。 */
+    suspend fun submitMfa(id: String?, code: String): Result<MfaState> = call {
         method = HttpMethod.Post
         url("$API_BASE/api/session/mfa")
         contentType(ContentType.Application.Json)
-        setBody(MfaSubmitBody(code = code))
+        setBody(MfaSubmitBody(code = code, id = id))
     }.map { mfaStateOf(it) }
 
     /** `POST /api/session/mfa {"cancel":true}`：取消（那一发登录随后以 4xx 收尾，这就是 `cancel` 的语义）。 */
-    suspend fun cancelMfa(): Result<MfaState> = call {
+    suspend fun cancelMfa(id: String?): Result<MfaState> = call {
         method = HttpMethod.Post
         url("$API_BASE/api/session/mfa")
         contentType(ContentType.Application.Json)
-        setBody(MfaSubmitBody(cancel = true))
+        setBody(MfaSubmitBody(cancel = true, id = id))
     }.map { mfaStateOf(it) }
 
     private fun mfaStateOf(data: JsonObject) = MfaState(
         pending = data["pending"].safeBoolean(),
+        id = data["id"].safeString().trim().takeIf { it.isNotEmpty() },
         siteName = data["siteName"].safeString().trim().takeIf { it.isNotEmpty() },
         rejections = data["rejections"].safeIntOrNull(),
         attemptsLeft = data["attemptsLeft"].safeIntOrNull(),
@@ -102,6 +103,8 @@ class WebServeSession(private val client: HttpClient, private val holder: ServeT
 /** `/api/session/mfa` 的 `data` */
 data class MfaState(
     val pending: Boolean,
+    /** 这一次询问的编号。 */
+    val id: String? = null,
     val siteName: String? = null,
     /** 服务端拒绝了几次（涨了就是刚才那一次验证码不对）。 */
     val rejections: Int? = null,
@@ -115,7 +118,7 @@ private data class LoginBody(val username: String, val password: String)
 
 /** `POST /api/session/mfa` 的请求体：`code` 与 `cancel` 二选一。 */
 @Serializable
-private data class MfaSubmitBody(val code: String? = null, val cancel: Boolean = false)
+private data class MfaSubmitBody(val code: String? = null, val cancel: Boolean = false, val id: String? = null)
 
 /** 这一份会话用的访问令牌。 */
 class ServeTokenHolder {

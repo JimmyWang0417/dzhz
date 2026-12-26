@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.calendar
 
+import com.xjtu.toolbox.schedule.TermWeeks
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 
@@ -30,7 +31,7 @@ data class SchoolTerm(
     /** 计算今天是第几学习周（1-based），不在学期内返回 0 */
     fun currentWeek(today: LocalDate = todayInZone()): Int {
         if (today < startDate || today > endDate) return 0
-        return ((today.toEpochDays() - startDate.toEpochDays()) / 7 + 1).toInt()
+        return TermWeeks.weekOf(startDate, today)
     }
 
     /** 计算今天是本学期第几天 */

@@ -29,6 +29,7 @@ fun agentToolLabel(name: String): String = when (name) {
     "get_notifications"     -> "查询通知公告…"
     "search_yellow_page"    -> "查询校园黄页…"
     "web_search"            -> "联网搜索…"
+    "get_campus_weather"    -> "查看校园天气…"
     "web_fetch"             -> "阅读网页…"
     "wechat_search"         -> "搜公众号文章…"
     "campus_map"            -> "查校园地图…"

@@ -573,6 +573,131 @@ class ScheduleTermSwitchTest {
         }
     }
 
+    @Test
+    fun loadUnscheduledTriggersCreditsLookupAndChainsWithoutDuplicatingInFlightWork() {
+        val scheduledCreditGate = CompletableDeferred<CreditLookup>()
+        val unscheduledCreditGate = CompletableDeferred<CreditLookup>()
+        val creditCalls = mutableListOf<List<String>>()
+        val source = object : TermSwitchSource() {
+            override suspend fun schedule(term: String?) = SourceSchedule(
+                listOf(CourseItem(courseName = "已排课", courseCode = "SCH1", dayOfWeek = 1, weekBits = "1")),
+            )
+
+            override suspend fun unscheduled(term: String) = listOf(
+                UnscheduledCourse(id = "U1", name = "综合训练", credit = "0", courseCode = "TRN05"),
+            )
+
+            override suspend fun courseCredits(term: String, codes: Collection<String>): CreditLookup {
+                val requested = codes.toList()
+                creditCalls += requested
+                return if ("SCH1" in requested && "TRN05" !in requested) {
+                    scheduledCreditGate.await()
+                } else {
+                    unscheduledCreditGate.await()
+                }
+            }
+        }
+
+        withSchedule(source) { vm, cache ->
+            vm.bind()
+            runCurrent()
+            vm.loadCredits()
+            runCurrent()
+            assertEquals(listOf(listOf("SCH1")), creditCalls)
+
+            // 同一个学期内，拉到未排课后不应取消正在飞的 SCH1 请求，应串联补查 TRN05
+            vm.loadUnscheduled()
+            runCurrent()
+            assertEquals(listOf(listOf("SCH1")), creditCalls)
+
+            // 重复调用 loadCredits 不应再次触发重复请求
+            vm.loadCredits()
+            runCurrent()
+            assertEquals(listOf(listOf("SCH1")), creditCalls)
+
+            scheduledCreditGate.complete(CreditLookup(credits = mapOf("SCH1" to 2.0)))
+            runCurrent()
+            assertEquals(listOf(listOf("SCH1"), listOf("TRN05")), creditCalls)
+
+            unscheduledCreditGate.complete(CreditLookup(credits = mapOf("TRN05" to 0.5)))
+            runCurrent()
+
+            assertEquals(mapOf("SCH1" to 2.0, "TRN05" to 0.5), vm.credits)
+            assertEquals(mapOf("SCH1" to 2.0, "TRN05" to 0.5), ScheduleCache.readCredits(cache, "new"))
+        }
+    }
+
+    @Test
+    fun loadUnscheduledTriggersCreditsLookupWhenScheduledCoursesAreEmpty() {
+        val creditCalls = mutableListOf<List<String>>()
+        val source = object : TermSwitchSource() {
+            override suspend fun schedule(term: String?) = SourceSchedule(emptyList())
+
+            override suspend fun unscheduled(term: String) = listOf(
+                UnscheduledCourse(id = "U2", name = "单独训练", credit = "0", courseCode = "TRN06"),
+            )
+
+            override suspend fun courseCredits(term: String, codes: Collection<String>): CreditLookup {
+                creditCalls += codes.toList()
+                return CreditLookup(credits = mapOf("TRN06" to 0.5))
+            }
+        }
+
+        withSchedule(source) { vm, cache ->
+            vm.bind()
+            runCurrent()
+            vm.loadUnscheduled()
+            runCurrent()
+
+            assertEquals(listOf(listOf("TRN06")), creditCalls)
+            assertEquals(0.5, vm.credits["TRN06"])
+            assertEquals(0.5, ScheduleCache.readCredits(cache, "new")["TRN06"])
+        }
+    }
+
+    @Test
+    fun loadCreditsReplacesStaleInFlightLookupAfterSessionEpochChange() {
+        val firstGate = CompletableDeferred<CreditLookup>()
+        val secondGate = CompletableDeferred<CreditLookup>()
+        val creditCalls = mutableListOf<List<String>>()
+        val source = object : TermSwitchSource() {
+            override suspend fun schedule(term: String?) = SourceSchedule(
+                listOf(CourseItem(courseName = "训练课", courseCode = "TRN07", dayOfWeek = 1, weekBits = "1")),
+            )
+
+            override suspend fun courseCredits(term: String, codes: Collection<String>): CreditLookup {
+                creditCalls += codes.toList()
+                return if (creditCalls.size == 1) firstGate.await() else secondGate.await()
+            }
+        }
+
+        val epoch = AccountContext.switchEpoch
+        withSchedule(source) { vm, cache ->
+            try {
+                vm.bind()
+                runCurrent()
+                vm.loadCredits()
+                runCurrent()
+                assertEquals(1, creditCalls.size)
+
+                // 模拟同一账号/学期下 session epoch 发生变化
+                AccountContext.switchEpoch += 2
+                vm.loadCredits()
+                runCurrent()
+                assertEquals(2, creditCalls.size)
+
+                firstGate.complete(CreditLookup(credits = mapOf("TRN07" to 9.0)))
+                secondGate.complete(CreditLookup(credits = mapOf("TRN07" to 0.5)))
+                runCurrent()
+
+                assertEquals(0.5, vm.credits["TRN07"])
+                assertEquals(0.5, ScheduleCache.readCredits(cache, "new")["TRN07"])
+            } finally {
+                AccountContext.switchEpoch = epoch
+            }
+        }
+    }
+
     private abstract class TermSwitchSource : JwxtScheduleSource {
         override fun termNames() = emptyMap<String, String>()
         override fun termWeeksOf(term: String): Int? = null

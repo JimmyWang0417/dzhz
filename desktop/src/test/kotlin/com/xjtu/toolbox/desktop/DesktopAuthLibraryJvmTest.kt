@@ -585,7 +585,7 @@ class DesktopAuthLibraryJvmTest {
         assertEquals("2026-2027学年第一学期", first.termName)
         assertEquals(LocalDate.parse("2026-09-07"), first.startDate)
         assertEquals(LocalDate.parse("2027-01-15"), first.endDate)
-        assertEquals(18, first.totalWeeks)
+        assertEquals(19, first.totalWeeks, "2027-01-15 是第 19 周的周五")
         assertEquals(listOf("中秋节", "国庆节", "元旦"), first.events.map { it.name })
         // 国庆节那条要带上 specialEvents 里的说明文字（按标题对上）
         assertEquals("放假 7 天；调休与补课安排以教务处通知为准。", first.events[1].remark)

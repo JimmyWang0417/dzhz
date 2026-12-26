@@ -18,7 +18,11 @@ class VenueApi(site: SiteSession) {
 
     internal val core = VenueApiCore(
         execute = { request ->
-            site.executeBusinessRequest(request, readOnly = VenueEndpoint.canReplay(request)).use {
+            site.executeBusinessRequest(
+                request,
+                readOnly = VenueEndpoint.canReplay(request),
+                replayOnExpired = VenueEndpoint.canReplayOnExpired(request),
+            ).use {
                 VenueResponse(it.code, it.body.string(), it.header("Content-Type").orEmpty())
             }
         },

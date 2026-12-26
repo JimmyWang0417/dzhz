@@ -39,6 +39,11 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         get() = store.getString(KEY_DARK_MODE) ?: DARK_MODE_SYSTEM
         set(value) = store.putString(KEY_DARK_MODE, value)
 
+    /** 界面语言：[APP_LANGUAGE_SYSTEM] 跟随系统、[APP_LANGUAGE_ZH_CN] 简体中文、[APP_LANGUAGE_EN] English。 */
+    var appLanguage: String
+        get() = store.getString(KEY_APP_LANGUAGE) ?: APP_LANGUAGE_SYSTEM
+        set(value) = store.putString(KEY_APP_LANGUAGE, value)
+
     /** 简化光效：玻璃风格下去掉浮层光晕、投影和背景流动动画。默认关闭。 */
     var reducedEffects: Boolean
         get() = store.getBoolean(KEY_REDUCED_EFFECTS, false)
@@ -321,6 +326,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         private const val KEY_REDUCED_EFFECTS = "reduced_effects"
         private const val KEY_SEAMLESS_TRANSITION = "seamless_transition"
         private const val KEY_DARK_MODE = "dark_mode"
+        const val KEY_APP_LANGUAGE = "app_language"
         private const val KEY_DYNAMIC_COLOR = "dynamic_color"
         const val MAX_PINNED_QUICK_ROUTES = 8
         const val KEY_PINNED_QUICK_ROUTES = "pinned_quick_routes"
@@ -347,6 +353,9 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         const val DARK_MODE_SYSTEM = "system"
         const val DARK_MODE_LIGHT = "light"
         const val DARK_MODE_DARK = "dark"
+        const val APP_LANGUAGE_SYSTEM = "system"
+        const val APP_LANGUAGE_ZH_CN = "zh-CN"
+        const val APP_LANGUAGE_EN = "en"
         const val THEME_CARD = "card"
         const val THEME_ICON = "icon"
         const val TAB_HOME = "HOME"

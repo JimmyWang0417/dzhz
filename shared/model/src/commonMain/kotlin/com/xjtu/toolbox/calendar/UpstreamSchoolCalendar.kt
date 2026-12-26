@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.calendar
 
+import com.xjtu.toolbox.schedule.TermWeeks
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.arr
 import com.xjtu.toolbox.util.intValue
@@ -50,8 +51,8 @@ private fun parseSemester(obj: JsonObject): SchoolTerm? {
         )
     }.orEmpty().sortedBy { it.startDate }
 
-    // 要计算为闭区间，把结束日也算上
-    val totalWeeks = ((end.toEpochDays() - start.toEpochDays() + 1) / 7).toInt().coerceAtLeast(0)
+    // 结束日在第几周就是几周：考试周五结束的，最后那半周也算
+    val totalWeeks = TermWeeks.weekOf(start, end).coerceAtLeast(0)
     val workDays = countWorkDays(start, end)
 
     val year = obj.get("year")?.stringValue.orEmpty()

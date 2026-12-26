@@ -35,6 +35,9 @@ import com.xjtu.toolbox.ui.components.breath
 import com.xjtu.toolbox.ui.components.rememberLoopPhase
 import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.ui.components.LinearProgressIndicator
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.nav.AppRoute
@@ -363,6 +366,8 @@ private fun DownloadSuccessCard(
 ) {
     // 取成局部 val：`sink` 是函数参数，下面的 lambda（点击回调）里拿不到 smart cast
     val saver = sink
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
     val fileColors = SemanticColors.current.info
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -409,7 +414,12 @@ private fun DownloadSuccessCard(
             if (saver != null) {
                 // 操作按钮
                 Button(
-                    onClick = { saver.save(info.filename, pdfBytes) },
+                    onClick = {
+                        saving = true
+                        // 存到一半离开这页也要存完，并告诉用户结果
+                        scope.launch { withContext(NonCancellable) { saver.save(info.filename, pdfBytes) }; saving = false }
+                    },
+                    enabled = !saving,
                     colors = ButtonDefaults.buttonColorsPrimary(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -446,6 +456,6 @@ interface TranscriptSaveSink {
     /** 界面上那一行「将保存到 X」的目标位置；空串 = 本端不显示这一行。 */
     val locationLabel: String
 
-    /** 存一份 PDF。失败由实现方自己提示（`:core` 不管弹什么）。 */
-    fun save(filename: String, bytes: ByteArray)
+    /** 存一份 PDF，写文件不占主线程。结果由实现方自己提示（`:core` 不管弹什么）。 */
+    suspend fun save(filename: String, bytes: ByteArray)
 }

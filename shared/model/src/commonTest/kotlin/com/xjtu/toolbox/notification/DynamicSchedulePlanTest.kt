@@ -24,6 +24,22 @@ class DynamicSchedulePlanTest {
         courseCode = "custom_1", courseType = "日程", startMinuteOfDay = start, endMinuteOfDay = end,
     )
 
+    @Test fun rainHintKeepsWalkDirectionsAndExpiresBeforeTheCourse() {
+        val before = now("07:40:00")
+        val at = before.toEpochMilliseconds()
+        val expiry = now("07:55:00").toEpochMilliseconds()
+        val plan = planDynamicSchedule(listOf(course()), monday, before)
+        val notice = assertNotNull(plan.noticeAt(at, "该出发了", "有雨", expiry))
+        assertEquals("该出发了 · 有雨", notice.detail)
+        assertEquals(expiry, notice.expiresAt)
+        assertEquals(plan.noticeAt(at), plan.noticeAt(at, rainHint = "有雨", rainValidUntil = at))
+        assertEquals(now("08:00:00").toEpochMilliseconds(), plan.noticeAt(at, rainHint = "有雨")?.expiresAt)
+        val during = now("08:20:00")
+        val live = planDynamicSchedule(listOf(course()), monday, during)
+        val ms = during.toEpochMilliseconds()
+        assertEquals(live.noticeAt(ms), live.noticeAt(ms, rainHint = "有雨"))
+    }
+
     @Test fun quietMarginsIncludeCoursesAndCustomAgendas() {
         val items = todayScheduleItems(listOf(course(), agenda()), monday, now("08:00:00"))
         fun until(time: String) = AutoQuietPolicy.bulletinUntil(true, false, now(time).toEpochMilliseconds(), items, null)

@@ -204,7 +204,10 @@ class TeachingTest {
 
     @Test
     fun expiryAndMalformedRowsNeverBecomeEmptySuccess() = runTest {
-        for (body in listOf("  <html>login</html>", """{"code":401}""", """{"code":"403"}""")) {
+        val outage: Throwable = assertFailsWith<RuntimeException> { fixture { _, _ -> "<html>502 Bad Gateway</html>" }.currentTerm() }
+        assertTrue(outage !is AuthExpiredException)
+        val login = """<form id="fm1" action="/cas/login"><input name="execution"></form>"""
+        for (body in listOf(login, """{"code":401}""", """{"code":"403"}""")) {
             val source = fixture { _, _ -> body }
             val failure: Throwable = assertFailsWith<AuthExpiredException> { source.currentTerm() }
             assertIs<com.xjtu.toolbox.error.SessionExpiredFailure>(failure)

@@ -35,6 +35,7 @@
 - Skiko 0.150 缺少 `localClipBounds`。模糊滤镜只跳过空块，交由 Skia 裁剪其余内容，部分不可见区域可能增加绘制开销。平台声明与通用声明的 `RestrictTo` 注解保持一致。
 - [MaterialKolor 6.1.0](https://github.com/jordond/MaterialKolor) 从 `com.materialkolor:material-color-utilities` 源码包编译。保留 Google 的调色算法，用 Kotlin 数据类替代 Poko 编译器插件，保留数组按内容比较，处理复制方法重名和私有构造函数可见性。MaterialKolor 使用 MIT，内含的 Material Color Utilities 使用 Apache-2.0。
 - [图标提取脚本](tools/icons.py)从 JetBrains 发布的 AndroidX Material Icons Core 和 Extended 1.7.3（Apache-2.0）提取引用到的 Kotlin 源码。它匹配静态导入和 `Icons.*` 引用。新增别名或动态选择图标时检查生成结果。MIUIX Symbol 是独立图标集。宿主[启动图标与头像](README.md#图标与授权)按独立的素材授权选择，与这两套图标分开管理。
+- [AndroidX Graphics Shapes 1.1.0](https://developer.android.com/jetpack/androidx/releases/graphics)（Apache-2.0）从 Google Maven 获取源码包，使用 `commonMain` 和 `nonJvmMain` 编译共享加载动画。
 - [Kyant Shapes 1.2.1](https://github.com/Kyant0/Shapes) 使用 Maven 源码包的 `commonMain`。Backdrop 2.0.1 使用[仓库已修改的版本](../thirdparty/backdrop/README.md)的 `commonMain` 和 `skikoMain`。两者使用 Apache-2.0。核验时 `git rev-parse HEAD:thirdparty/backdrop` 为 `f50a3bd36721958859056216752cdacb8b8744f9`，此值为目录 Git tree，和上游原始源码包的摘要用途不同。
 
 - [kmp-pinyin](../thirdparty/pinyin/README.md) 使用上游仓库已纳入的 commonMain 源码。手机端和 JVM 测试通过共享模型的 searchRanked 调用。HAP 内同时包含其 MIT 许可和拼音数据声明。
@@ -69,6 +70,7 @@ a884ba67162d1678a352fbe4eddb233042953429b5bd93802232e0feeb2022c3  commandline-to
 ab1118cf96022aa0f4d4b8be5a3708df04712a1e9a01b15f824ddb9ae753b180  material-color-utilities-6.1.0-sources.jar
 b3f1be7fda4d13a6d938bb918275ddc143e9d6a2007727f284778480526f5f16  material-icons-core-1.7.3-sources.jar
 4e23237644f7da35c391cc4c0263b95248605f499ab46f6d2c92d4fe48793d5a  material-icons-extended-1.7.3-sources.jar
+50586aa6c7b3a542a51b2abaf659f7a6c33d8c5d637d8f1a57aaf518dcb74f3d  graphics-shapes-1.1.0-sources.jar
 014405aac8faf374a9ee2fcd27aec7540a15562de3a1cc90c7835b6cca728738  shapes-1.2.1-sources.jar
 ```
 

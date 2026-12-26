@@ -1,9 +1,14 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.util.CampusTimeZone
+import com.xjtu.toolbox.weather.CampusWeatherStore
+import com.xjtu.toolbox.weather.WeatherReading
+import com.xjtu.toolbox.weather.isRain
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
+import kotlinx.datetime.toInstant
 import kotlin.math.abs
 import kotlin.random.Random
 
@@ -122,18 +127,15 @@ object ChatterPool {
         // 晚上
         ChatterLine("night_close", "图书馆该散了", hours = ints(22..23)),
         ChatterLine("night_ba", "明天的早八在盯你", hours = ints(22..23)),
-        ChatterLine("night_cy", "畅园夜风有点硬", hours = ints(19..23)),
         ChatterLine("night_bed", "别在床上改PPT", hours = ints(20..23)),
         ChatterLine("night_rpt", "报告还差一节", hours = ints(19..23)),
         // 四季（跨年/分段月份直接传多个区间，如 ints(11..12, 1..2)）
         ChatterLine("spr_fluff", "梧桐絮又开始下", months = ints(3..5)),
-        ChatterLine("spr_rain", "小心梧桐河！", months = ints(3..5)),
         ChatterLine("spr_pollen", "花粉战士集合", months = ints(4..5)),
         ChatterLine("sum_bath", "去洗个凉水澡！", months = ints(6..8)),
         ChatterLine("sum_junxun", "看看小登军训，嘿嘿", months = ints(8..9)),
         ChatterLine("sum_shade", "新港没有树荫啊", months = ints(6..8)),
         ChatterLine("aut_leaf", "期待金色梧桐节呀！", months = ints(10..11)),
-        ChatterLine("aut_hot", "开学热还没散", months = ints(9..10)),
         ChatterLine("aut_gold", "彭康路在铺金", months = ints(10..11)),
         ChatterLine("aut_pick", "去捡两片梧桐叶", months = ints(10..11)),
         // 春见樱花节：兴庆、雁塔，大约三月底到四月初（创新港没有樱花）
@@ -160,7 +162,6 @@ object ChatterPool {
         ChatterLine("vac_count", "寒假倒计时开始", months = setOf(1)),
         ChatterLine("vac_train", "车票抢到了没", months = setOf(1)),
         ChatterLine("vac_heat", "宿舍暖气还在供", months = ints(1..2)),
-        ChatterLine("win_snow", "下雪了么？", months = ints(11..12, 1..2)),
         ChatterLine("win_main", "主楼暖气开得太大", months = ints(12..12, 1..2)),
         ChatterLine("win_two", "主楼里外两重天", months = ints(12..12, 1..2)),
         // 周节奏
@@ -244,13 +245,9 @@ object ChatterPool {
         ChatterLine("mind_small", "先做最小的那件"),
         ChatterLine("mind_tired", "累就是累，别嘴硬"),
 
-        ChatterLine("wx_hot", "热得人不想动", months = ints(6..8)),
-        ChatterLine("wx_dry", "西安太干了", months = ints(10..12, 1..3)),
-        ChatterLine("wx_nice", "这天气不出门可惜", months = ints(4..5, 9..10)),
         // 随时 / 地点
         ChatterLine("any_eat", "精勤求学，先吃饭"),
         ChatterLine("any_drink", "饮水思源，先喝水"),
-        ChatterLine("any_port", "新港的风好硬"),
         ChatterLine("any_lang", "仲英连廊吹吹风"),
         ChatterLine("any_siyuan", "思源碑前站一会"),
         ChatterLine("any_square", "去四大发明广场转转"),
@@ -274,7 +271,6 @@ object ChatterPool {
         ChatterLine("me_either", "有事叫我，没事也行"),
         ChatterLine("me_obedient", "今天也是乖巧的一天"),
         ChatterLine("me_exam_q", "今天被问了好多次考试", months = ints(6..7, 12..12, 1..1)),
-        ChatterLine("me_rain", "下雨我就不出门了"),
         ChatterLine("me_shy", "别盯着我看，怪害羞的"),
         ChatterLine("me_tired", "我想放假"),
         // ── 逗一下：有点欠，但不刻薄 ──
@@ -314,15 +310,25 @@ object ChatterPool {
         return skin.copy.chatter.mapIndexed { i, text -> ChatterLine("skin_${skin.id}_$i", text) }
     }
 
-    fun eligible(now: LocalDateTime): List<ChatterLine> {
+    fun eligible(now: LocalDateTime, weather: WeatherReading? = null): List<ChatterLine> {
         val hour = now.hour
         val month = now.month.ordinal + 1
         val dow = now.dayOfWeek
-        return lines.filter { line ->
+        val seasonal = lines.filter { line ->
             (line.hours == null || hour in line.hours) &&
                 (line.months == null || month in line.months) &&
                 (line.weekdays == null || dow in line.weekdays)
         }
+        val weatherLine = when {
+            weather == null -> null
+            weather.isRain -> ChatterLine("me_rain", "出门记得带伞")
+            weather.code in setOf(71, 73, 75, 77, 85, 86) -> ChatterLine("win_snow", "下雪了，走路慢点")
+            weather.temperature >= 32 && weather.code in 0..3 -> ChatterLine("wx_hot", "热得人不想动")
+            weather.temperature in 16.0..26.0 && weather.code in 0..2 && hour in 8..17 ->
+                ChatterLine("wx_nice", "这天气不出门可惜")
+            else -> null
+        }
+        return seasonal + listOfNotNull(weatherLine)
     }
 
     /**
@@ -746,7 +752,6 @@ object ChatterPool {
         "win_snow_b" to "win_snow",
         "win_two_a" to "win_two",
         "win_two_b" to "win_two",
-        "wx_dry2" to "wx_dry",
         "wx_nice2" to "wx_nice",
     )
 
@@ -762,7 +767,8 @@ object ChatterPool {
         extra: List<ChatterLine> = emptyList(),
     ): ChatterLine? {
         val recent = recentIds.map { LEGACY_ID_ALIASES[it] ?: it }.toSet()
-        val pool = (eligible(now) + extra + situational(now, nextCourseName, minutesToClass, facts))
+        val weather = CampusWeatherStore.cached(now.toInstant(CampusTimeZone))?.current
+        val pool = (eligible(now, weather) + extra + situational(now, nextCourseName, minutesToClass, facts))
             .filter { promos || !it.id.startsWith(PROMO_PREFIX) }
         // 还没祝过的生日优先：不参加分组抽签，免得被宣传组或普通闲话抽走，当天只开一次就错过。
         // 祝没祝过按 ChatterFacts.birthdayWished 判断，不看 recentIds

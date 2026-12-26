@@ -164,6 +164,12 @@ class DiscussionDetailViewModel(
         floorReplies.values.forEach { it.edited(comment) }
     }
 
+    /** 某一楼的楼中楼多了、少了一条：改楼层自己的条数，刷新拿到服务端的数以后不会再算一遍。 */
+    private fun countReplies(floor: String, change: Int) {
+        loader.state.value.items.firstOrNull { it.id == floor }
+            ?.let { loader.edited(it.copy(replyCount = (it.replyCount + change).coerceAtLeast(0))) }
+    }
+
     /** 改帖子状态（关闭、锁定、采纳…），成功后整帖重拉拿最新权限。 */
     fun moderate(action: String, call: suspend GithubDiscussionsRepository.() -> Result<Unit>) {
         viewModelScope.launch { repo.call().fold(onSuccess = { reloadAll() }, onFailure = { fail(action, it) }) }
@@ -189,7 +195,7 @@ class DiscussionDetailViewModel(
                 val topLevel = loader.state.value.items.any { it.id == comment.id }
                 loader.deleted(comment.id)
                 if (topLevel) discussion = discussion.copy(comments = (discussion.comments - 1).coerceAtLeast(0))
-                else floorReplies.values.forEach { it.deleted(comment.id) }
+                else floorReplies.filter { (_, floor) -> floor.deleted(comment.id) }.keys.forEach { countReplies(it, -1) }
             },
             onFailure = { fail("删除", it) },
         )
@@ -243,8 +249,7 @@ class DiscussionDetailViewModel(
             }
             is EditorTarget.ReplyTo -> repo.replyToComment(discussion.id, target.comment.id, body).map {
                 if (!current() || removed) return@map
-                loader.state.value.items.firstOrNull { it.id == target.comment.id }
-                    ?.let { loader.edited(it.copy(replyCount = it.replyCount + 1)) }
+                countReplies(target.comment.id, 1)
                 // 展开这一楼并重拉，新回复立刻能看到
                 replies(target.comment).expand()
             }

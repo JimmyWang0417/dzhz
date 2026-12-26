@@ -13,7 +13,32 @@ data class NoticeCard(
     val revision: String,
 ) {
     @Serializable
-    data class Entry(val title: String, val day: Long?, val link: String? = null) {
+    data class Entry(
+        /** 原标题；选了多个来源时前面带「教务处 · 」。显示时用 [shortTitle] / [shortLabel]，缓存里一直存原文。 */
+        val title: String,
+        /** 发布日期（epochDay），不知道为 null。 */
+        val day: Long?,
+        val link: String? = null,
+        val source: NotificationSource? = null,
+    ) {
+        /** 标题前面写着的来源；只选了一个来源时不写，为 null。 */
+        val labelledSource: NotificationSource?
+            get() = NotificationSource.entries.firstOrNull { title.startsWith(NoticeWatchRefresh.sourcePrefix(it)) }
+
+        /** 短标题，不带来源。 */
+        fun shortTitle(today: LocalDate): String {
+            val labelled = labelledSource
+            // 旧版本的缓存没存来源，从标题前缀里认
+            return noticeShortTitle(
+                if (labelled == null) title else title.removePrefix(NoticeWatchRefresh.sourcePrefix(labelled)),
+                today, source = source ?: labelled,
+            )
+        }
+
+        /** 短标题，原来带来源的照样带。 */
+        fun shortLabel(today: LocalDate): String =
+            labelledSource?.let(NoticeWatchRefresh::sourcePrefix).orEmpty() + shortTitle(today)
+
         fun dayLabel(today: LocalDate): String {
             val date = day?.let(LocalDate::fromEpochDays) ?: return ""
             return when (date.toEpochDays() - today.toEpochDays()) {
@@ -35,8 +60,8 @@ data class NoticeCard(
     companion object {
         const val MAX_ROWS = 10
         fun entries(items: List<Notification>, multi: Boolean) = items.take(MAX_ROWS).map {
-            Entry(NoticeWatchRefresh.formatTitle(it, multi), it.date.toEpochDays(),
-                it.link.takeIf { url -> url.startsWith("https://") || url.startsWith("http://") })
+            Entry(NoticeWatchRefresh.formatTitle(it, multi), it.date.toEpochDays().takeIf { _ -> it.dated },
+                it.link.takeIf { url -> url.startsWith("https://") || url.startsWith("http://") }, it.source)
         }
     }
 }

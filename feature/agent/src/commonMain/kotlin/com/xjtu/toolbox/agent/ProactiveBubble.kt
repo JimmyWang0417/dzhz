@@ -54,6 +54,8 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxRules
 import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.notification.NotificationSource
+import com.xjtu.toolbox.notification.noticeShortTitle
 
 /**
  * 主动提醒的三档：关 / 少 / 标准。
@@ -69,8 +71,10 @@ class ProactiveSignals(
     val nextCourseName: String? = null,
     val minutesToClass: Long? = null,
     val newGradeCount: Int = 0,
+    /** 原标题，气泡里显示时再变短。 */
     val latestNotice: String? = null,
     val latestNoticeLink: String? = null,
+    val latestNoticeSource: NotificationSource? = null,
     val libraryPendingAction: String? = null,
     val examCountdown: com.xjtu.toolbox.schedule.ExamCountdown.Next? = null,
     /** 课表变更的一句摘要（`ScheduleDiff.pending`）。 */
@@ -394,10 +398,12 @@ object ProactiveRules {
                 )
             }
             if (!latestNotice.isNullOrBlank()) {
+                // 「OA 通知」这个来源名自己带「通知」，不重复写
+                val sender = latestNoticeSource?.displayName?.removeSuffix("通知")?.trim() ?: "学校"
                 add(
                     ProactiveMessage(
                         id = "notice",
-                        text = "教务处新通知：$latestNotice",
+                        text = "${sender}新通知：${noticeShortTitle(latestNotice, source = latestNoticeSource)}",
                         openRoute = if (!latestNoticeLink.isNullOrBlank()) {
                             AppRoute.Browser(latestNoticeLink)
                         } else {

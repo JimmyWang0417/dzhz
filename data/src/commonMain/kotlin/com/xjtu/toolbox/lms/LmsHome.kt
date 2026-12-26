@@ -8,6 +8,8 @@ import com.xjtu.toolbox.nav.AppRoute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlin.time.Clock
+import kotlin.time.Instant
 
 internal const val LMS_HOME_TILE_LINES = 8
 
@@ -43,10 +45,17 @@ suspend fun loadLmsHome(
     return lmsHomeSummary(perCourse)
 }
 
-/** 网络和离线共用活动选择、排序和链接。部分课程未缓存时不能断言没有作业。 */
+/**
+ * 网络和离线共用活动选择、排序和链接：大字是最新一条的标题，小字是课程和截止时间。
+ * 部分课程未缓存时不能断言没有作业。
+ *
+ * 不看 `published`：活动列表接口返回的本就是学生可见的内容，而该字段在**列表**响应里常常缺失
+ * （详情接口才有），按它筛会把所有活动都滤没。
+ */
 fun lmsHomeSummary(
     perCourse: List<Pair<LmsCourseSummary, List<LmsActivity>>>,
     complete: Boolean = true,
+    now: Instant = Clock.System.now(),
 ): HomeStat {
     val inTerm = perCourse.map { it.first }
     val wanted = setOf(LmsActivityType.HOMEWORK, LmsActivityType.MATERIAL)
@@ -59,20 +68,40 @@ fun lmsHomeSummary(
             inTerm.take(LMS_HOME_TILE_LINES).map { HomeLine(it.name, "app:${AppRoute.Lms(it.id).id}") },
         )
     }
+    // 部分作业既没有 updated_at 也没有 created_at，逐级退到截止、结束、开始时间，否则永远排在最后
     val latest = acts.sortedByDescending { (_, _, a) ->
         a.updatedAt.ifBlank { a.createdAt }
             .ifBlank { a.deadline.orEmpty() }
             .ifBlank { a.endTime.orEmpty() }
             .ifBlank { a.startTime.orEmpty() }
     }.take(LMS_HOME_TILE_LINES)
-    fun label(triple: Triple<Int, String, LmsActivity>): String {
-        val (_, course, a) = triple
-        val kind = if (a.type == LmsActivityType.HOMEWORK) "作业" else "资料"
-        return "$kind · ${a.title.ifBlank { course }.take(14)}"
-    }
+    val (_, course, newest) = latest[0]
+    val homework = newest.type == LmsActivityType.HOMEWORK
     return HomeStat(
-        label(latest[0]),
-        latest.getOrNull(1)?.let(::label),
-        latest.map { t -> HomeLine("${t.second.take(6)} · ${t.third.title.ifBlank { "未命名" }}", "app:${AppRoute.Lms(t.first, t.third.id).id}") },
-    )
+        newest.title.ifBlank { UNTITLED },
+        shortCourse(course) + if (homework) "" else "${SEPARATOR}资料",
+        latest.map { t -> HomeLine("${t.second.take(6)} · ${t.third.title.ifBlank { UNTITLED }}", "app:${AppRoute.Lms(t.first, t.third.id).id}") },
+        // 资料的结束时间不是截止
+        dueAt = if (homework) newest.deadlineInstant()?.toEpochMilliseconds() else null,
+    ).withLmsDue(now)
+}
+
+/** 按 [now] 重写小字里的截止时间：「数学物理方法 · 周日 23:59 截止」，过了就写「已截止」。没有截止的原样返回。 */
+fun HomeStat.withLmsDue(now: Instant = Clock.System.now()): HomeStat {
+    val due = Instant.fromEpochMilliseconds(dueAt ?: return this)
+    val course = detail.orEmpty().substringBefore(SEPARATOR)
+    val text = if (due <= now) "已截止" else "${dueLabel(due, now)} 截止"
+    return copy(detail = course + SEPARATOR + text)
+}
+
+private const val UNTITLED = "未命名"
+private const val SEPARATOR = " · "
+
+/** 小字里的课程名最多这么多字，给后面的截止时间留位置；格子更窄时由卡面接着截课程名。 */
+private const val COURSE_MAX_CHARS = 10
+
+/** 课程名里自带的分隔符换掉、空名补上，[withLmsDue] 才总能把课程名和截止时间分开。 */
+private fun shortCourse(name: String): String {
+    val plain = name.trim().replace(SEPARATOR, " ").ifBlank { "未命名课程" }
+    return if (plain.length <= COURSE_MAX_CHARS) plain else plain.take(COURSE_MAX_CHARS - 1) + "…"
 }

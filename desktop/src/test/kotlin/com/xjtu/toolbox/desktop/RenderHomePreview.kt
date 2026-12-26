@@ -94,7 +94,7 @@ fun main(args: Array<String>) {
             AppRoute.SchoolCalendar.id to HomeStat("第 8 教学周"),
             AppRoute.JwappScore.id to HomeStat("GPA 3.82", "已修 86 学分"),
             AppRoute.Library.id to HomeStat("已预约 · 14:00"),
-            AppRoute.Lms().id to HomeStat("2 项作业待完成"),
+            AppRoute.Lms().id to HomeStat("第6章作业", "数学物理方法 · 周日 23:59 截止"),
             AppRoute.Notification.id to HomeStat("3 条新通知"),
             AppRoute.Attendance.id to HomeStat("本周出勤正常"),
         )
@@ -168,7 +168,8 @@ fun main(args: Array<String>) {
             AppRoute.Library.id to HomeStat("12 本", "最近一本 3 天后到期"),
             AppRoute.CampusBus.id to HomeStat("14:20", "兴庆 → 创新港，还有 6 个座"),
             AppRoute.JwappScore.id to HomeStat("3.82", "GPA，已修 86 学分"),
-            AppRoute.Lms().id to HomeStat("2 项", "程序设计 第 5 次作业，今晚截止"),
+            AppRoute.Lms().id to HomeStat("第三次大作业：校园导航系统需求分析与设计", "程序设计与问题求… · 明天 23:59 截止",
+                lines = listOf(HomeLine("程序设计与 · 第三次大作业：校园导航系统需求分析与设计"), HomeLine("数学物理方法 · 第6章作业"))),
             AppRoute.Attendance.id to HomeStat("98%", "本周 12 节，缺 0 节"),
         )
     }

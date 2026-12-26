@@ -27,7 +27,7 @@ private fun notices(): JsonObject {
         putJsonArray("rows") {
             card.entries.forEachIndexed { index, entry ->
                 addJsonObject {
-                    put("title", entry.title)
+                    put("title", entry.shortLabel(today))
                     put("date", entry.dayLabel(today))
                     put("ref", card.reference(index))
                 }

@@ -17,7 +17,6 @@ interface AgentHost {
     fun voiceAvailable(config: AgentConfig): Boolean = config.voiceInputEnabled &&
         ((supportsOfflineSpeech && config.offlineVoice) || config.voiceKey.isNotBlank())
 
-
     /** Capture ownership before launching work, not after the coroutine resumes. */
     fun memory(): AgentMemory = AgentMemory()
 

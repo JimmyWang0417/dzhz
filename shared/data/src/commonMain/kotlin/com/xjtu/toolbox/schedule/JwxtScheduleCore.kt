@@ -11,6 +11,7 @@ import com.xjtu.toolbox.util.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.JsonObject
 
 private const val TAG = "JwxtScheduleApi"
@@ -25,6 +26,7 @@ internal fun interface JwxtTransport {
 
 /** 每个教务会话持有自己的学期快照。表单和请求头均交给传输层原样编码一次。 */
 internal class JwxtScheduleCore(
+    private val today: () -> LocalDate = ::todayOnCampus,
     private val transport: JwxtTransport,
 ) : JwxtScheduleSource {
     private val request = transport.courses()
@@ -33,31 +35,37 @@ internal class JwxtScheduleCore(
     private val weeks = mutableMapOf<String, Int>()
     private var cachedTermCode: String? = null
 
+    /** [cachedTermCode] 是哪天问到的：隔天重新问一次，App 一直开着跨了学期也能跟上。 */
+    private var termCheckedOn: LocalDate? = null
+
     override fun termNames() = synchronizedBlock(cacheLock) { names.toMap() }
     override fun termWeeksOf(term: String) = synchronizedBlock(cacheLock) { weeks[term] }
 
     private suspend fun post(endpoint: JwxtEndpoint, form: Map<String, String>, headers: Map<String, String> = emptyMap()): JsonObject {
         val body = request.request(endpoint.url, form, headers)
-        if (body.trimStart().startsWith("<") || XJTULogin.isAuthFailureResponse(body)) throw AuthExpiredException("教务系统")
+        // 只有登录页才算登录失效；502、维护页也是网页，重新登录没用，下面会说「返回了网页而非数据」
+        if (XJTULogin.isAuthFailureResponse(body)) throw AuthExpiredException("教务系统")
         val root = body.safeParseJsonObject()
         if (root["code"].safeString().trim() in setOf("401", "403")) throw AuthExpiredException("教务系统")
         return root
     }
 
     override suspend fun currentTerm(): String {
-        synchronizedBlock(cacheLock) { cachedTermCode }?.let { return it }
+        val day = today()
+        synchronizedBlock(cacheLock) { cachedTermCode.takeIf { termCheckedOn == day } }?.let { return it }
         val root = post(JwxtEndpoint.CURRENT_TERM, emptyMap(),
             mapOf("Accept" to "application/json, text/javascript, */*; q=0.01"))
-        val term = JwxtScheduleParser.currentTerm(root) ?: return JwxtScheduleParser.termFromDate(todayOnCampus())
+        val term = JwxtScheduleParser.currentTerm(root) ?: return JwxtScheduleParser.termFromDate(day)
         require(JwxtScheduleParser.isTermCode(term.code))
         synchronizedBlock(cacheLock) {
             ScheduleTermStore.usableName(term.code, term.name)?.let { names[term.code] = it }
             cachedTermCode = term.code
+            termCheckedOn = day
         }
         return term.code
     }
 
-    override fun isConfirmedTerm(term: String) = synchronizedBlock(cacheLock) { cachedTermCode == term }
+    override fun isConfirmedTerm(term: String) = synchronizedBlock(cacheLock) { cachedTermCode == term && termCheckedOn == today() }
 
     override suspend fun termList(): List<String> {
         val terms = JwxtScheduleParser.forSchedule(SchoolCourseApiCore(request).scheduleTerms())
@@ -139,18 +147,29 @@ internal class JwxtScheduleCore(
                 // 课程号条件是模糊匹配：包含这个号的别的课可能排在前面，翻页直到找到精确的那门或翻完
                 var page = 1
                 var found: Double? = null
-                var exhausted = false
+                var matchedAny = false
+                var completed = false
                 while (true) {
-                    val r = api.queryCourses(termCode = term, courseCode = code, pageSize = 50, pageNumber = page)
-                    found = r.courses.firstOrNull { it.courseCode == code }?.credit
-                    if (found != null) break
-                    if (page >= r.totalPages) { exhausted = true; break }
+                    val r = api.queryCourseRows(termCode = term, courseCode = code, pageSize = 50, pageNumber = page)
+                    val matches = r.rows.mapNotNull { el ->
+                        (el as? JsonObject)?.takeIf { it["KCH"].safeString() == code }
+                    }
+                    if (matches.isNotEmpty()) matchedAny = true
+                    val parsed = matches.mapNotNull { parseCreditValue(it["XF"], it["XF_DISPLAY"]) }
+                    val positive = parsed.firstOrNull { it > 0.0 }
+                    if (positive != null) { found = positive; break }
+                    if (found == null) found = parsed.firstOrNull()
+                    if (page >= r.totalPages) { completed = true; break }
                     if (page >= MAX_CREDIT_PAGES) break
                     page++
                 }
-                // 0 学分也是确定的学分（不超过 1 学分的课不挡「成绩出齐」）；
-                // 只有翻完了全部结果还没有才算「确认查不到」，翻到上限就停的仍算未知
-                if (found != null && found >= 0) credits[code] = found else if (exhausted) notFound += code
+                // 0 学分也是确定的学分（不超过 1 学分的课不挡「成绩出齐」），但必须在翻完全部结果页后才能确认，
+                // 避免达到分页上限提前停止时漏掉后续页的正学分记录并写入缓存；非法/缺失 XF 保持未知，不当成 0 学分。
+                if (found != null && found > 0.0) {
+                    credits[code] = found
+                } else if (completed) {
+                    if (found == 0.0) credits[code] = 0.0 else if (!matchedAny) notFound += code
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: AccountSwitchedException) {

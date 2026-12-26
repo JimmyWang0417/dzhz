@@ -106,14 +106,15 @@ data class SsMyApply(
     val cover: String? = null,
 )
 
-internal enum class SsActivityEndpoint(val path: String, val readOnly: Boolean = false) {
+internal enum class SsActivityEndpoint(val path: String, val readOnly: Boolean = false, val replayOnExpired: Boolean = readOnly) {
     LIST("ykHdController/getActivityList.do", true),
     DETAIL("ykHdController/getActivityDetail.do", true),
     MINE(SsLogin.MY_APPLICATIONS, true),
     CHECK("hdController/checkCurUserApply.do"),
     APPLY("hdController/saveActivityApply.do"),
-    CANCEL("ykHdController/cancelBm.do"),
-    SIGN("ykHdController/saveCcQdqt.do");
+    // 重复一次结果一样，被登录拦下后可以补发；报名不行
+    CANCEL("ykHdController/cancelBm.do", replayOnExpired = true),
+    SIGN("ykHdController/saveCcQdqt.do", replayOnExpired = true);
 
     val url get() = "${SsLogin.APP_BASE}/$path"
 }
@@ -130,6 +131,7 @@ internal suspend fun submitSsApplication(ensureCurrent: () -> Unit, send: suspen
 
 internal class SsActivityRequest(endpoint: SsActivityEndpoint, data: String) {
     val readOnly = endpoint.readOnly
+    val replayOnExpired = endpoint.replayOnExpired
     val request = CasRequest(
         endpoint.url,
         mapOf(

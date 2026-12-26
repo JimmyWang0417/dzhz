@@ -8,7 +8,6 @@ import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -80,7 +79,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.SwapHoriz
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import com.xjtu.toolbox.ui.overlay.MorphDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.components.overScrollVertical
 import com.xjtu.toolbox.util.campusDateTimeOf
@@ -781,8 +780,7 @@ private fun AddAccountDialog(
     // PR T：表单校验失败（学号/密码留空）的错误触感。
     val haptics = com.xjtu.toolbox.ui.rememberHaptics()
 
-    BackHandler { onDismiss() }
-    OverlayDialog(
+    MorphDialog(
         show = true,
         title = "添加账号",
         onDismissRequest = onDismiss
@@ -839,8 +837,7 @@ private fun SwitchConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    BackHandler { onDismiss() }
-    OverlayDialog(
+    MorphDialog(
         show = true,
         title = "切换账号",
         summary = "切换到 ${target.nickname ?: target.accountId}，当前账号的数据会保留",
@@ -868,8 +865,7 @@ private fun EditPasswordDialog(
     var pwd by remember { mutableStateOf("") }
     var visible by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    BackHandler { onDismiss() }
-    OverlayDialog(
+    MorphDialog(
         show = true,
         title = "修改密码",
         summary = "${target.accountId} 之后用新密码登录。",
@@ -917,8 +913,7 @@ private fun DeleteConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    BackHandler { onDismiss() }
-    OverlayDialog(
+    MorphDialog(
         show = true,
         title = "删除账号",
         summary = if (target.isDemoAccount) "将从本机移除小岱。" else "将从本机移除 ${target.accountId} 的账号和登录信息。" +

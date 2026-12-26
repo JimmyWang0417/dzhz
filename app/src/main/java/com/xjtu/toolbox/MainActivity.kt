@@ -3,9 +3,12 @@ package com.xjtu.toolbox
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Browser
 import android.util.Log
 import androidx.compose.runtime.mutableStateOf
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
 import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.account.AccountContext
@@ -64,6 +67,9 @@ class MainActivity : AppWindowActivity() {
                 intent.component?.className == INTERNAL_LAUNCH_ALIAS &&
                 (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
 
+        /** 首屏忙完大约要这么久。 */
+        private const val WEBVIEW_WARM_UP_DELAY_MS = 5_000L
+
         /** 仅 debug 包：命令行指定要装的插件包路径，直接走 inspect + commit，跳过设置页。 */
         const val EXTRA_PLUGIN_INSTALL = "extra_plugin_install"
 
@@ -108,6 +114,13 @@ class MainActivity : AppWindowActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             runCatching { com.xjtu.toolbox.home.HomeStats.preloadSnapshot(applicationContext) }
             runCatching { com.xjtu.toolbox.hello.HelloProfileStore.preload(applicationContext) }
+        }
+        // 网页内核的后台准备提前做，第一次打开内置浏览器少等一会儿；等首屏忙完再开始，内存小的手机不做
+        if (getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice != true) {
+            lifecycleScope.launch {
+                kotlinx.coroutines.delay(WEBVIEW_WARM_UP_DELAY_MS)
+                com.xjtu.toolbox.util.warmUpWebViewEngine(applicationContext)
+            }
         }
         // 系统启动屏挡到首帧就绪：之前的帧不画，启动屏就一直留着
         val content = findViewById<android.view.View>(android.R.id.content)
@@ -167,6 +180,8 @@ class MainActivity : AppWindowActivity() {
 
     /** 外部深链与阅读入口一律只填草稿；内部路由 extra 仅信任不导出的 [INTERNAL_LAUNCH_ALIAS]。 */
     private fun consumeLaunchIntent(intent: Intent?) {
+        if (handleExternalBrowserBounce(intent)) return
+        com.xjtu.toolbox.main.ExternalBrowserReturnBar.clear()
         incomingImages?.cancel()
         // 上一个还没落地的启动（等登录恢复期间）被这次新启动替换：它若置过剪贴板抑制，先撤销，
         // 不把那次复制的提醒吞掉（审核 #1131 三轮：被后来的启动替换时不得留下持久的已提醒记录）。
@@ -234,6 +249,75 @@ class MainActivity : AppWindowActivity() {
             else -> deepLink.prompt?.let { AgentPendingPrompt.set(it, draftOnly = !deepLink.autoSend) }
         }
     }
+
+    /** 命中外放租约且确由原外部浏览器弹回的学校链接：原样显式回跳原浏览器，熔断后改弹底部回跳条，避免消耗一次性 ticket。 */
+    private fun handleExternalBrowserBounce(intent: Intent?): Boolean {
+        if (intent == null || com.xjtu.toolbox.dev.DemoOptions.isActive()) {
+            com.xjtu.toolbox.browser.ExternalBrowserHandoff.clear()
+            return false
+        }
+        val launchedFromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        val isInternalOrAlias = isInternalLaunchIntent(intent) ||
+            intent.component?.className in setOf(
+                DeepLinkRouter.PIDAI_SHARE_ALIAS,
+                DeepLinkRouter.PIDAI_LINK_ALIAS,
+                DeepLinkRouter.PIDAI_NOTICE_ALIAS,
+            )
+        val decision = com.xjtu.toolbox.browser.ExternalBrowserHandoff.inspectIncoming(
+            action = intent.action,
+            rawUrl = intent.dataString,
+            launchedFromHistory = launchedFromHistory,
+            isInternalOrAlias = isInternalOrAlias,
+            systemCallerPackage = resolveSystemCallerPackage(),
+            appIdExtra = runCatching { intent.getStringExtra(Browser.EXTRA_APPLICATION_ID) }.getOrNull(),
+            extraReferrer = com.xjtu.toolbox.browser.parseExtraReferrer(runCatching { readExtraReferrerUri(intent) }.getOrNull()),
+        )
+        return when (decision) {
+            com.xjtu.toolbox.browser.ExternalBrowserBounce.PassThrough -> false
+            is com.xjtu.toolbox.browser.ExternalBrowserBounce.AutoReturn -> {
+                val returned = com.xjtu.toolbox.browser.launchExternalBrowser(
+                    context = this,
+                    url = decision.url,
+                    component = decision.component,
+                    recordLease = false,
+                    newTask = true,
+                )
+                if (returned) {
+                    com.xjtu.toolbox.main.ExternalBrowserReturnBar.clear()
+                    true
+                } else {
+                    com.xjtu.toolbox.browser.ExternalBrowserHandoff.clear()
+                    false
+                }
+            }
+            is com.xjtu.toolbox.browser.ExternalBrowserBounce.CircuitBroken -> {
+                com.xjtu.toolbox.main.ExternalBrowserReturnBar.show(
+                    url = decision.url,
+                    component = decision.component,
+                    browserLabel = com.xjtu.toolbox.browser.externalBrowserLabel(this, decision.component),
+                )
+                true
+            }
+        }
+    }
+
+    /** 优先读取系统级调用方包名（API 35+ `currentCaller`），低版本暂换空 Intent 读取系统 `mReferrer`（避开伪造 extra）。 */
+    private fun resolveSystemCallerPackage(): String? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            runCatching { currentCaller.getPackage() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
+        }
+        val previous = intent
+        return try {
+            setIntent(Intent())
+            referrer?.takeIf { it.scheme.equals("android-app", ignoreCase = true) }?.authority?.takeIf { it.isNotBlank() }
+        } finally {
+            setIntent(previous)
+        }
+    }
+
+    private fun readExtraReferrerUri(intent: Intent): Uri? =
+        IntentCompat.getParcelableExtra(intent, Intent.EXTRA_REFERRER, Uri::class.java)
+            ?: intent.getStringExtra(Intent.EXTRA_REFERRER_NAME)?.takeIf { it.isNotBlank() }?.let(Uri::parse)
 
     /**
      * 外部 Intent 的统一解析口：学校链接接管要再核对一次系统授权（#1056 审查）。

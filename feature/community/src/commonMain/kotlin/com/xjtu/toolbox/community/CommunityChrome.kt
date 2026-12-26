@@ -141,8 +141,8 @@ internal val LocalCommunityBarScroll =
     androidx.compose.runtime.staticCompositionLocalOf<com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior?> { null }
 
 /**
- * 帖子卡 ↔ 帖子详情的「一镜到底」用的键（见 ui/components/SharedTransitions.kt）：列表帖子卡长成主帖头部，
- * 正文随页面淡入；标题、作者头像和名字各自飞到主帖头部里对应的位置。标题用 sharedText 按缩放飞（两端字号不同，途中不重新排版）；
+ * 帖子卡 ↔ 帖子详情的「一镜到底」用的键（见 ui/components/SharedTransitions.kt）：列表帖子卡长成整个帖子页，
+ * 标题、作者头像和名字各自飞到主帖里对应的位置，看完评论再返回也能缩回那张卡。标题用 sharedText 按缩放飞（两端字号不同，途中不重新排版）；
  * 头像和名字用外框变形 + 交叉淡化（详情里的大头像未必已在内存缓存里，原样飞过去会在半路闪出首字母占位）。作用域由 CommunityScreen 的 SharedAnimatedContent 提供。
  */
 internal object PostShared {
@@ -150,6 +150,8 @@ internal object PostShared {
     fun title(id: String) = "community-post-title-$id"
     fun avatar(id: String) = "community-post-avatar-$id"
     fun author(id: String) = "community-post-author-$id"
+    /** 「时间 · #编号」那一行。 */
+    fun meta(id: String) = "community-post-meta-$id"
     fun tag(id: String) = "community-post-tag-$id"
     /** 列表里的缩略图 ↔ 详情正文里同一张图（按图片地址配对）。 */
     fun image(id: String, url: String) = "community-post-image-$id-$url"

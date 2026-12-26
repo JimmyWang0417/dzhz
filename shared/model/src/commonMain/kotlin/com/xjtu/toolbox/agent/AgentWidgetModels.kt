@@ -24,7 +24,11 @@ sealed interface AgentWidget
 data class NoticeWidgetItem(
     val title: String, val source: String, val date: String, val link: String,
     val why: String = "", val level: Int = 1, val excerpt: String = "",
-)
+    /** 学校写没写日期；没写时 [date] 只用来排序。 */
+    val dated: Boolean = true,
+) {
+    val dateText: String get() = if (dated) date else "日期不详"
+}
 
 @Serializable
 @SerialName("notice")

@@ -10,7 +10,7 @@ import okhttp3.Request
 actual typealias SsActivitySite = SiteSession
 
 internal actual suspend fun SsActivitySite.activityCall(query: SsActivityRequest): Pair<Int, String> =
-    executeBusinessRequest(query.request, query.readOnly).use { it.code to it.body.string() }
+    executeBusinessRequest(query.request, query.readOnly, replayOnExpired = query.replayOnExpired).use { it.code to it.body.string() }
 
 internal actual suspend fun SsActivitySite.activityCover(url: String, referer: String): ByteArray? =
     client.newCall(Request.Builder().url(url).header("Referer", referer).build()).execute().use { r ->

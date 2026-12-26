@@ -8,10 +8,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.unit.Dp
 import com.xjtu.toolbox.auth.AccountType
-import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.demo.homeStats
 import com.xjtu.toolbox.demo.nextUp
 import com.xjtu.toolbox.home.EXAM_KEY
@@ -22,76 +22,158 @@ import com.xjtu.toolbox.home.HomeHost
 import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.home.HomeNextUp
 import com.xjtu.toolbox.home.HomeQuickRoutes
-import com.xjtu.toolbox.home.HomeScreen
+import com.xjtu.toolbox.home.HomeScheduleStats
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.HomeTone
 import com.xjtu.toolbox.home.homeDateLabel
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.nav.SeamlessCardSource
+import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.ui.rememberCampusNow
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.xjtu.toolbox.home.MobileHomeTab
+import com.xjtu.toolbox.main.HomeTabFrame
+import com.xjtu.toolbox.ui.components.LocalPageVisible
+import kotlinx.coroutines.flow.filter
 
-/** iOS 的首页（`AppRoute.Main`）：与其他端同一份屏（`:feature:home` 的 [HomeScreen]），读法与 `DesktopHomeScreen` 一致。 */
+/** iOS 的首页：界面在公共层。先画本机缓存里的，露出来时再静默刷新余额、预约这几格。 */
 @Composable
-internal fun IosHomeScreen(demo: DemoScheduleHost, bottomPadding: Dp, onNavigate: (IosTarget) -> Unit) {
-    val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
-    val state = remember(demo) { IosHomeState().also { it.pinnedQuick = iosSettings.pinnedQuickRoutes } }
+internal fun IosHomeScreen(context: IosPageContext, frame: HomeTabFrame, openProfile: () -> Unit) {
+    val workspace = context.workspace
+    val scope = rememberCoroutineScope()
+    val now = rememberCampusNow()
+    val state = remember(workspace) { IosHomeState(iosSettings.pinnedQuickRoutes) }
+    val revision by IosSignals.scheduleRevision.collectAsState()
+    val demo = workspace.demo
+    val demoBooking = demo?.library?.currentBooking?.collectAsState(demo.library.bookingInfo())?.value
 
-    val booking = demo.library.currentBooking.collectAsState(initial = demo.library.bookingInfo()).value
-    LaunchedEffect(demo, demo.scheduleRevision, campusNow, booking) {
-        val data = withContext(Dispatchers.Default) {
-            val today = todayOnCampus()
-            IosHomeData(
-                nextUp = demo.nextUp(campusNow),
-                weekNumber = demo.schoolCalendar.currentTerm.currentWeek(today),
-                stats = demo.homeStats(today),
-            )
+    LaunchedEffect(workspace, revision, demo?.scheduleRevision, demoBooking, now) {
+        state.show(withContext(Dispatchers.Default) { readIosHome(workspace, now) })
+    }
+    // 从别的格、别的页回来，切回前台，都算露出来一次；该不该查由各自的间隔定
+    val visible = LocalPageVisible.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(workspace, visible, lifecycle) {
+        if (demo != null) return@LaunchedEffect
+        state.showSaved(iosSavedCampusStats(workspace))
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            snapshotFlow { visible.value }.filter { it }.collect { state.refresh(workspace) }
         }
-        state.nextUp = data.nextUp
-        state.weekNumber = data.weekNumber
-        state.stats = data.stats
-        state.isLoaded = true
     }
 
-    HomeScreen(
-        host = IosHomeHost(
-            greetingName = demo.student.name,
-            state = state,
-            // 「今天」每次重组现取：跨零点还开着，日期那一行自己就跟上了
-            today = { todayOnCampus() },
-            onNavigate = onNavigate,
-            showQuickActions = iosSettings.showQuickActions,
-            onPinQuick = { iosSettings.pinnedQuickRoutes = it },
+    val settingsOpen = remember { mutableStateOf(false) }
+    MobileHomeTab(
+        host = IosHomeHost(context, state, scope, now.date, openProfile) { settingsOpen.value = true },
+        showSettingsSheet = settingsOpen,
+        frame = frame,
+    )
+}
+
+internal class IosHomeData(
+    val nextUp: HomeNextUp?,
+    val scheduleMissing: Boolean,
+    val weekNumber: Int,
+    val stats: Map<String, HomeStat>,
+)
+
+/** 只读本机缓存，一个请求都不发。 */
+private suspend fun readIosHome(workspace: IosWorkspace, now: LocalDateTime): IosHomeData {
+    val today = now.date
+    workspace.demo?.let { demo ->
+        return IosHomeData(demo.nextUp(now), false, demo.schoolCalendar.currentTerm.currentWeek(today), demo.homeStats(today))
+    }
+    val cache = workspace.cache
+    val host = workspace.schedule
+    val term = ScheduleCache.readCurrentTerm(cache)
+    val schedule = ScheduleCache.readCurrentTermSchedule(cache, host.rememberCourseNames)
+    val start = schedule?.start
+    // 还没同步过课表，与「接下来真没课」不是一回事，首页的说法不同
+    val missing = schedule == null || start == null
+    val custom = if (term == null) emptyList()
+        else host.customCourses.getByTerm(workspace.accountId, term).map { it.toCourseItem() }
+    return IosHomeData(
+        nextUp = if (missing) null else HomeHero.find(
+            courses = schedule.courses + custom,
+            startOfTerm = start,
+            holidayDates = host.holidays.peekCached(cache).keys,
+            now = now,
+            route = AppRoute.Schedule,
         ),
-        extraBottomPadding = bottomPadding,
+        scheduleMissing = missing,
+        weekNumber = HomeHero.weekNumber(start, today),
+        stats = HomeScheduleStats.of(cache, term, today),
     )
 }
 
 @Stable
-internal class IosHomeState {
+internal class IosHomeState(pinned: List<String>?) {
     var nextUp by mutableStateOf<HomeNextUp?>(null)
-    var isLoaded by mutableStateOf(false)
-
-    /** 教学周；0 = 算不出来。 */
+    var loaded by mutableStateOf(false)
+    var scheduleMissing by mutableStateOf(false)
     var weekNumber by mutableIntStateOf(0)
-    var stats by mutableStateOf<Map<String, HomeStat>>(emptyMap())
+    private var local by mutableStateOf<Map<String, HomeStat>>(emptyMap())
+
+    /** 联网才有的几格：余额、图书馆预约。 */
+    private var remote by mutableStateOf<Map<String, HomeStat>>(emptyMap())
+    val stats: Map<String, HomeStat> get() = remote + local
+    var refreshing by mutableStateOf(false)
+        private set
 
     /** 用户置顶的常用入口（路由 id）；null = 没编辑过。 */
-    var pinnedQuick by mutableStateOf<List<String>?>(null)
+    var pinnedQuick by mutableStateOf(pinned)
+
+    fun show(data: IosHomeData) {
+        nextUp = data.nextUp
+        scheduleMissing = data.scheduleMissing
+        weekNumber = data.weekNumber
+        local = data.stats
+        loaded = true
+    }
+
+    fun showSaved(saved: Map<String, HomeStat>) {
+        if (remote.isEmpty()) remote = saved
+    }
+
+    /** 静默刷新：不弹登录，取不到就留着原来的。 */
+    suspend fun refresh(workspace: IosWorkspace, force: Boolean = false) {
+        if (workspace.demo != null || refreshing) return
+        refreshing = true
+        try {
+            val latest = loadIosHomeCampusStats(workspace, force)
+            // 每次都是当下全部的格子：预约取消了，那一格要跟着消失
+            if (workspace.isCurrent()) remote = latest
+        } finally {
+            refreshing = false
+        }
+    }
 }
 
 internal class IosHomeHost(
-    override val greetingName: String,
+    private val context: IosPageContext,
     private val state: IosHomeState,
-    private val today: () -> LocalDate,
-    private val onNavigate: (IosTarget) -> Unit,
-    private val showQuickActions: Boolean = true,
-    private val onPinQuick: (List<String>) -> Unit = {},
+    private val scope: CoroutineScope,
+    today: LocalDate,
+    private val openProfile: () -> Unit,
+    private val openHomeSettings: () -> Unit,
 ) : HomeHost {
+    private val workspace get() = context.workspace
+    private val demo get() = workspace.demo
+    private val showQuickActions = iosSettings.showQuickActions
 
     override val honoredCards: Set<HomeCard> =
         if (showQuickActions) HomeCard.entries.toSet() else HomeCard.entries.toSet() - HomeCard.QUICK_ACTIONS
+
+    override val openableRouteIds: Set<String> = IOS_OPENABLE_ROUTE_IDS
+    override val fitCardGroups: Boolean get() = true
 
     override val quickRoutes: List<AppRoute>
         get() = if (!showQuickActions) emptyList() else {
@@ -104,24 +186,26 @@ internal class IosHomeHost(
     override fun onQuickRoutesChange(routes: List<AppRoute>) {
         val ids = routes.map { it.id }
         state.pinnedQuick = ids
-        onPinQuick(ids)
+        iosSettings.pinnedQuickRoutes = ids
     }
 
-    override val audience: AccountType = AccountType.UNDERGRADUATE
-
-    override val dateLabel: String get() = homeDateLabel(today())
-
+    override val audience: AccountType get() = workspace.accountType
+    override val showsCampusWeather: Boolean get() = demo == null
+    override val greetingName: String =
+        demo?.student?.name ?: workspace.session?.cachedProfile()?.name?.ifBlank { null } ?: workspace.nickname.orEmpty()
+    override val dateLabel: String = homeDateLabel(today)
     override val weekNumber: Int get() = state.weekNumber
-
-    // iOS 目前只有演示账号
-    override val studySeatAccount: String? get() = com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
+    override val studySeatAccount: String get() = workspace.accountId
+    override val bulletins: List<Bulletin> get() = if (demo == null) context.bulletins.launch.hero else emptyList()
 
     override val nextUp: HomeNextUp?
-        get() = state.nextUp ?: HomeHero.placeholder(loaded = state.isLoaded, scheduleMissing = false)
+        get() = state.nextUp ?: HomeHero.placeholder(loaded = state.loaded, scheduleMissing = state.scheduleMissing)
 
     override val glances: List<HomeGlanceItem>
         get() = buildList {
-            // 考试那一格：表里有才画（读的是缓存里的考试表，与其他端同一个键）
+            state.stats[AppRoute.CampusCard.id]?.let { card ->
+                add(HomeGlanceItem(HomeIcons.of(AppRoute.CampusCard), "校园卡余额", card.value, card.detail, route = AppRoute.CampusCard))
+            }
             state.stats[EXAM_KEY]?.let { exam ->
                 add(
                     HomeGlanceItem(
@@ -131,25 +215,28 @@ internal class IosHomeHost(
                         caption = exam.detail?.substringAfter(" · ", "")?.ifBlank { null },
                         tone = HomeTone.ACCENT,
                         route = AppRoute.Schedule,
-                    )
+                    ),
                 )
             }
         }
 
     override val stats: Map<String, HomeStat> get() = state.stats
 
-    /** 这一端真能打开的路由：打不开的入口不画。 */
-    override val openableRouteIds: Set<String> = IOS_OPENABLE_ROUTE_IDS
+    override val canPullRefresh: Boolean get() = demo == null
+    override val pullRefreshing: Boolean get() = state.refreshing
 
-    override fun onRoute(route: AppRoute) = onNavigate(IosTarget.App(route))
+    override fun onPullRefresh() {
+        scope.launch { state.refresh(workspace, force = true) }
+    }
 
-    override fun onProfile() = onNavigate(IosTarget.Profile)
+    override fun onRoute(route: AppRoute) = context.open(route)
 
-    override fun onOpenLink(link: String) = openInSafari(link)
+    override fun onProfile() = openProfile()
+    override fun onOpenLink(link: String) = if (link.startsWith("tel:")) openInSafari(link) else context.openWeb(link)
+    override fun onBulletinTap(bulletin: Bulletin) = context.bulletins.launch.onHeroTap(bulletin)
+    override fun onBulletinDetail(bulletin: Bulletin, source: SeamlessCardSource?) =
+        context.open(AppRoute.NoticeDetail.of(bulletin))
+    override fun onBulletinDismiss(bulletin: Bulletin) = context.bulletins.launch.dismissHero(bulletin)
+    override val hasHomeSettings: Boolean get() = true
+    override fun onOpenHomeSettings() = openHomeSettings()
 }
-
-private data class IosHomeData(
-    val nextUp: HomeNextUp?,
-    val weekNumber: Int,
-    val stats: Map<String, HomeStat>,
-)

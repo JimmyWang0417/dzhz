@@ -86,6 +86,7 @@ fun toolboxWebClient(token: ServeTokenHolder = serveToken): HttpClient =
     createToolboxClient().config {
         // 访问令牌只给自己这台 serve：社区等请求直接去第三方站点，不带它
         install(serveTokenPlugin(token))
+        install(serveActivityPlugin(serveActivity) { browserOrigin() })
         HttpResponseValidator {
             validateResponse { response ->
                 if (response.status == HttpStatusCode.Unauthorized &&

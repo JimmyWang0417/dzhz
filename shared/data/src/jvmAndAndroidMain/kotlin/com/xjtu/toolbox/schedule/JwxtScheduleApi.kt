@@ -38,7 +38,7 @@ fun isTermCode(term: String): Boolean = JwxtScheduleParser.isTermCode(term)
  */
 class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
 
-    private val core = JwxtScheduleCore(jwxtTransport(site))
+    private val core = JwxtScheduleCore(transport = jwxtTransport(site))
     override fun termNames() = core.termNames()
     override fun termWeeksOf(term: String) = core.termWeeksOf(term)
     override suspend fun currentTerm() = core.currentTerm()

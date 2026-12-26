@@ -38,6 +38,7 @@ class AgentConfigStore(
             mcpToken = secure.getString("mcp_token").orEmpty(),
             apiFormat = plain.getString("api_format")?.takeIf { it in AgentConfig.API_FORMATS }.orEmpty(),
             voiceInputEnabled = plain.getBoolean("voice_input", true),
+            offlineOcr = plain.getBoolean("offline_ocr", false),
         )
     }
 
@@ -68,6 +69,7 @@ class AgentConfigStore(
         secure.putString("mcp_token", config.mcpToken.trim())
         p.putString("api_format", config.apiFormat)
         p.putBoolean("voice_input", config.voiceInputEnabled)
+        p.putBoolean("offline_ocr", config.offlineOcr)
     }
 
     /**

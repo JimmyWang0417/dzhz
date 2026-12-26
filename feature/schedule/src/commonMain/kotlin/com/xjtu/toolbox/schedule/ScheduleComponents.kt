@@ -2,6 +2,7 @@ package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.ui.components.LocalFrostedWallpaper
 import com.xjtu.toolbox.ui.components.LocalPageWallpaper
+import com.xjtu.toolbox.ui.glass.LocalGlassStyle
 import com.xjtu.toolbox.ui.components.LocalReducedEffects
 import com.xjtu.toolbox.ui.components.frostedCardFinish
 import androidx.compose.ui.graphics.lerp
@@ -19,6 +20,7 @@ import kotlinx.datetime.LocalDate
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 
 import androidx.compose.foundation.background
@@ -743,6 +745,44 @@ data class SlotMark(val color: Color? = null)
  */
 class SlotMenu(val preview: @Composable (Color) -> Unit, val items: CouiMenuScope.(openDetail: () -> Unit) -> Unit)
 
+/** 顶部横幅和课格共用同一份壁纸快照。色底叠在玻璃上，保留考试临近时的警示色。 */
+@Composable
+internal fun ScheduleBannerSurface(
+    modifier: Modifier,
+    radius: Dp,
+    color: Color,
+    content: @Composable () -> Unit,
+) {
+    // 「经典」只用原来的横幅底色，不叠加壁纸玻璃或系统壁纸的柔光描边。
+    val backing = if (LocalGlassStyle.current) {
+        scheduleCardBacking(radius, MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.68f))
+    } else null
+    Surface(
+        modifier = modifier.then(backing ?: Modifier),
+        shape = RoundedCornerShape(radius),
+        color = color,
+    ) { content() }
+}
+
+/** 系统壁纸不能采样，只画柔光描边。无壁纸或主题自带背景时沿用各自的普通底色。 */
+@Composable
+private fun scheduleCardBacking(radius: Dp, systemFill: Color): Modifier? {
+    val wallpaper = LocalPageWallpaper.current?.takeIf { it.skin == null } ?: return null
+    val dark = LocalIsDarkTheme.current
+    val reduced = LocalReducedEffects.current
+    if (wallpaper.system) {
+        return if (reduced) null else Modifier.frostedCardFinish(radius, systemFill, rememberWallpaperGlassLight(dark), dark)
+    }
+    val frost = LocalFrostedWallpaper.current
+    val fill = if (frost != null) wallpaperGlassFill(dark) else Color.Transparent
+    val glass = LocalWallpaperGlass.current
+    return if (wallpaper.cardRefraction && !reduced && frost != null && glass != null && glass.ready && wallpaperGlassSupported) {
+        Modifier.liquidGlass(glass, radius, fill, wallpaperGlassRimAlpha(dark))
+    } else {
+        Modifier.softGlass(frost, radius, fill, rememberWallpaperGlassLight(dark), dark, reduced)
+    }
+}
+
 // ── 课程卡片 ──
 
 @Composable
@@ -770,13 +810,8 @@ fun CourseCell(
     val colors = MiuixTheme.colorScheme
     // 主题自带的背景很淡，课格照没有壁纸时画实色
     val wallpaper = LocalPageWallpaper.current?.takeIf { it.skin == null }
-    val reducedEffects = LocalReducedEffects.current
-    val frost = LocalFrostedWallpaper.current
-    val glass = LocalWallpaperGlass.current
     val customWallpaper = wallpaper != null && !wallpaper.system
-    val refraction = customWallpaper && wallpaper?.cardRefraction == true && !reducedEffects &&
-        frost != null && glass != null && glass.ready && wallpaperGlassSupported
-    val glassFill = if (frost != null) wallpaperGlassFill(isDark) else Color.Transparent
+    val glassFill = if (LocalFrostedWallpaper.current != null) wallpaperGlassFill(isDark) else Color.Transparent
     // 自定义壁纸下课格的课程色（#963：原来 0.19 / 0.24 在玻璃上太淡，认不出是哪门课）
     val courseTint = color.copy(alpha = if (isDark) 0.34f else 0.30f)
     val fillColor = when {
@@ -789,14 +824,7 @@ fun CourseCell(
     val textColor = readableOn(effectiveBg, preferred = if (wallpaper == null) Color.White else colors.onSurface)
     val borderColor = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f)
     val flat = Modifier.background(fillColor).border(0.5.dp, borderColor, shape)
-    val backing = when {
-        refraction -> Modifier.liquidGlass(requireNotNull(glass), radius, glassFill, wallpaperGlassRimAlpha(isDark))
-        customWallpaper -> Modifier.softGlass(
-            frost, radius, glassFill, rememberWallpaperGlassLight(isDark), isDark, reducedEffects,
-        )
-        wallpaper != null && !reducedEffects -> Modifier.frostedCardFinish(radius, fillColor, rememberWallpaperGlassLight(isDark), isDark)
-        else -> null
-    }
+    val backing = scheduleCardBacking(radius, fillColor)
     val look = CourseCellLook(
         name = name, location = location, weekInfo = weekInfo, spanSections = spanSections, tag = tag, badge = badge,
         textColor = textColor, customWallpaper = customWallpaper, flat = flat, backing = backing, courseTint = courseTint,

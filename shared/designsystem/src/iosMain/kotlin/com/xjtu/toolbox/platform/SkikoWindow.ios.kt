@@ -9,7 +9,6 @@ import platform.UIKit.UIImpactFeedbackStyle
 import platform.UIKit.UINotificationFeedbackGenerator
 import platform.UIKit.UINotificationFeedbackType
 import platform.UIKit.UIScreen
-import platform.UIKit.UIUserInterfaceStyle
 
 /** iOS 默认窗口能力封装，保留原有 UIKit 触感、状态栏、屏幕常亮与设备短边语义。 */
 @OptIn(ExperimentalForeignApi::class)
@@ -33,10 +32,8 @@ internal object IosSkikoWindow : SkikoWindow {
         }
     }
 
-    override fun setSystemBars(darkTheme: Boolean) {
-        UIApplication.sharedApplication.keyWindow?.overrideUserInterfaceStyle =
-            if (darkTheme) UIUserInterfaceStyle.UIUserInterfaceStyleDark else UIUserInterfaceStyle.UIUserInterfaceStyleLight
-    }
+    /** 由外壳按设置里选的深浅去设。这里只知道结果，分不清是「跟随系统」还是用户固定的，设了就再也跟不上系统。 */
+    override fun setSystemBars(darkTheme: Boolean) = Unit
 
     override fun acquireScreenOn(): () -> Unit {
         if (screenOnCount++ == 0) {

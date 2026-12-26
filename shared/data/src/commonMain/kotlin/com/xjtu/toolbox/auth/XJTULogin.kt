@@ -286,7 +286,7 @@ open class XJTULogin(
 
     /**
      * 这一跳是不是登录的落地页、而且凭证已经在网址里（默认都不是）。是的话登录停在这里，不去加载那一页：
-     * 移动教务的落地页 `app/index` 会整页卡住几十秒，凭证（`token=`）却早在跳过去的网址里了。
+     * 移动教务的落地页会整页卡住几十秒，凭证（`token=`）却早在跳过去的网址里了。
      * 在构造客户端时就会被拦截器引用，子类实现里不能用自己的字段。
      */
     protected open fun isLanding(url: CasUrl): Boolean = false
@@ -352,6 +352,7 @@ open class XJTULogin(
         private set
 
     private var chooseAccountBody: String? = null
+    private var pendingInitialAccountChoices: List<AccountChoice>? = null
 
     /** 最近一次 postLogin 调用前的 response body（供子类在 postLogin 中使用） */
     protected var lastResponseBody: String = ""
@@ -388,48 +389,65 @@ open class XJTULogin(
         // 关键：Safety Verify 页面**也**含 `<input name="execution">`，仅靠 executionInput 判断不出来。
         // 必须用 title + secState 字段联合判定（与 upstream `is_safety_verify_page` 一致）。
         val initialSafetyVerify = isSafetyVerifyPage(responseBody)
+        val initialChoices = if (initialSafetyVerify) emptyList() else extractAccountChoices(responseBody)
 
-        Log.d(TAG, "init: executionInput.isEmpty()=${executionInput.isEmpty()}, initialSafetyVerify=$initialSafetyVerify, existingClient=${existingClient != null}")
+        Log.d(TAG, "init: executionInput.isEmpty()=${executionInput.isEmpty()}, initialSafetyVerify=$initialSafetyVerify, initialChoices=${initialChoices.size}, existingClient=${existingClient != null}")
 
-        if (initialSafetyVerify) {
-            // 入口页面直接就是 Safety Verify（webvpn session 已建立，CAS 跳转 OAuth2 1675 时强制二次认证）。
-            // 跳过"正常登录"流程：标记 mfaContext，由主 login() 返回 REQUIRE_MFA，弹 MFA dialog。
-            Log.w(TAG, "init: initial response is SAFETY_VERIFY page (bodyLen=${responseBody.length}), capturing context")
-            hasLogin = false
-            mfaEnabled = false
-            captureSafetyVerify(response, responseBody)
-        } else if (executionInput.isEmpty() && existingClient != null && response.code < 400) {
-            // SSO: 共享的 CookieManager 携带 TGC，CAS 自动完成认证并跳转到目标服务。
-            // 必须校验 response.code < 400——"无登录表单"不等于"跳转成功"：目标服务
-            // 域名不可达/挂了时同样会返回一个无表单的 404/5xx 错误页，若不check状态码，
-            // 会被误判为 SSO 成功，postUrl（即这个错误页地址）会被当作登录终点返回给
-            // 上层（如 WebView 直接加载这个 404 页面）。
-            hasLogin = true
-            mfaEnabled = false
-            try {
-                lastResponseBody = responseBody
-                postLogin(response)
-                Log.d(TAG, "init: SSO postLogin success")
-            } catch (e: SafetyVerifyRequiredException) {
-                // SSO 路径上撞 Safety Verify：把页面字段写入 mfaContext，由后续 login() 触发 REQUIRE_MFA
-                Log.w(TAG, "init: SSO postLogin hit SAFETY_VERIFY, capturing context")
+        when {
+            initialSafetyVerify -> {
+                // 入口页面直接就是 Safety Verify（webvpn session 已建立，CAS 跳转 OAuth2 1675 时强制二次认证）。
+                // 跳过"正常登录"流程：标记 mfaContext，由主 login() 返回 REQUIRE_MFA，弹 MFA dialog。
+                Log.w(TAG, "init: initial response is SAFETY_VERIFY page (bodyLen=${responseBody.length}), capturing context")
                 hasLogin = false
-                captureSafetyVerify(e.response, e.responseBody)
-            } catch (e: Exception) {
-                hasLogin = false
-                ssoFailure = e
-                Log.e(TAG, "init: SSO postLogin failed", e)
+                mfaEnabled = false
+                captureSafetyVerify(response, responseBody)
             }
-        } else if (executionInput.isEmpty() && existingClient != null && response.code >= 400) {
-            // 无登录表单但状态码异常（如目标服务 404/5xx）：不能判定为 SSO 成功，
-            // 也不应走"正常登录"流程（那是给账密表单场景用的，与此处无关）。
-            ssoErrorMessage = "目标服务返回错误，可能暂时不可用"
-        } else if (executionInput.isEmpty() && existingClient == null) {
-            // 无 existingClient 但页面不是登录表单 → 可能是错误页面
-        } else {
-            // 正常登录页面，需要用户输入凭据
-            mfaEnabled = extractMfaEnabled(responseBody)
-            Log.d(TAG, "init: Normal login page, mfaEnabled=$mfaEnabled")
+            initialChoices.isNotEmpty() && response.code < 400 -> {
+                // 多身份账户（如本研切换）在免密 SSO 时可能直接停在选择身份页，不能误当成账密页或直接调 postLogin
+                Log.w(TAG, "init: initial response requires account choice (${initialChoices.size})")
+                chooseAccountBody = responseBody
+                pendingInitialAccountChoices = initialChoices
+                hasLogin = false
+                mfaEnabled = false
+            }
+            executionInput.isEmpty() && existingClient != null -> {
+                // 必须校验 response.code < 400——"无登录表单"不等于"跳转成功"：目标服务
+                // 域名不可达/挂了时同样会返回一个无表单的 404/5xx 错误页，若不check状态码，
+                // 会被误判为 SSO 成功，postUrl（即这个错误页地址）会被当作登录终点返回给
+                // 上层（如 WebView 直接加载这个 404 页面）。
+                if (response.code < 400) {
+                    runSsoPostLogin(response, responseBody)
+                } else {
+                    ssoErrorMessage = "目标服务返回错误，可能暂时不可用"
+                }
+            }
+            executionInput.isNotEmpty() -> {
+                // 正常登录页面，需要用户输入凭据
+                mfaEnabled = extractMfaEnabled(responseBody)
+                Log.d(TAG, "init: Normal login page, mfaEnabled=$mfaEnabled")
+            }
+        }
+    }
+
+    private fun runSsoPostLogin(response: CasResponse, responseBody: String) {
+        val TAG = "XJTULogin"
+        hasLogin = true
+        mfaEnabled = false
+        try {
+            lastResponseBody = responseBody
+            postLogin(response)
+            Log.d(TAG, "init: SSO postLogin success")
+        } catch (e: SafetyVerifyRequiredException) {
+            // SSO 路径上撞 Safety Verify：把页面字段写入 mfaContext，由后续 login() 触发 REQUIRE_MFA
+            Log.w(TAG, "init: SSO postLogin hit SAFETY_VERIFY, capturing context")
+            hasLogin = false
+            captureSafetyVerify(e.response, e.responseBody)
+        } catch (e: Exception) {
+            hasLogin = false
+            ssoFailure = e
+            // 停在哪一页要记下来：多半是学校换了跳转的写法，只看报错猜不出来
+            Log.w(TAG, "免密走完了但没拿到凭证，停在 ${landingTrail(response)}")
+            Log.e(TAG, "init: SSO postLogin failed", e)
         }
     }
 
@@ -453,11 +471,6 @@ open class XJTULogin(
             open(entryUrl, sharedClient.takeIf { allowExistingSession })
         }
 
-        // 如果需要选择账户
-        chooseAccountBody?.let {
-            return finishAccountChoice(accountType, trustAgent)
-        }
-
         // 保存凭据（即使已通过 SSO 登录也要存储，供后续 reAuth 使用）
         if (username != null && password != null) {
             this.username = username
@@ -466,30 +479,7 @@ open class XJTULogin(
             this.jcaptcha = jcaptcha
         }
 
-        // init 阶段 SSO 尝试撞到非表单错误页（如目标服务 404/5xx）：直接返回 FAIL，
-        // 不走下面"输入账号密码"的正常登录流程——那是给账密表单场景设计的，此处的
-        // 失败原因是目标服务不可达，跟账密无关。
-        ssoErrorMessage?.let { msg ->
-            return LoginResult(LoginState.FAIL, msg)
-        }
-        // 包成 IOException：这是 SSO 跳转没走完，不是登录被拒，站点层照常记登录失败、进冷却
-        ssoFailure?.let { throw it as? IOException ?: IOException(it.message ?: "登录没有完成，请稍后重试", it) }
-
-        // ── 挂起的 SAFETY_VERIFY：init SSO 阶段 postLogin 撞到 Safety Verify 时已把
-        //    mfaContext 写好但 hasLogin=false。此时 lastSafetyVerifyResponse 还未填，
-        //    需要返回 REQUIRE_MFA 让 UI 弹验证码、verifyCode() 提交表单后再次进入主流程。
-        val pendingSafety = mfaContext
-        if (!hasLogin && pendingSafety != null
-            && pendingSafety.flow == MFAFlow.SAFETY_VERIFY
-            && pendingSafety.safetyTriggerUrl != null
-            && lastSafetyVerifyResponse == null) {
-            Log.d("XJTULogin", "login: pending SAFETY_VERIFY context, requesting MFA")
-            return LoginResult(LoginState.REQUIRE_MFA, mfaContext = pendingSafety)
-        }
-
-        if (hasLogin) {
-            return LoginResult(LoginState.SUCCESS, "SSO 自动认证成功", session = client)
-        }
+        resolvePendingLoginState(accountType, trustAgent)?.let { return it }
 
         if (this.username == null || this.encryptedPassword == null) {
             return LoginResult(LoginState.FAIL, "请提供用户名和密码")
@@ -514,6 +504,7 @@ open class XJTULogin(
         // requireHttpsCredentials 时只认 https 的 CAS（CodeRabbit 六轮）：强制凭据提交路径全程 HTTPS。
         val postTarget = casUrlOrNull(postUrl)?.takeIf { !requireHttpsCredentials || it.isHttps }
         if (postTarget?.let(::casPath) == null) {
+            Log.w("XJTULogin", "没有打开登录页，停在 ${casUrlOrNull(postUrl)?.let(::landingShape) ?: "空"}")
             return LoginResult(LoginState.FAIL, "没有打开统一认证登录页，请稍后重试")
         }
 
@@ -581,6 +572,47 @@ open class XJTULogin(
         return processLoginResponse(loginResponse, loginBody)
     }
 
+    private fun resolvePendingLoginState(
+        accountType: AccountType,
+        trustAgent: Boolean,
+    ): LoginResult? {
+        pendingInitialAccountChoices?.let { choices ->
+            pendingInitialAccountChoices = null
+            return LoginResult(LoginState.REQUIRE_ACCOUNT_CHOICE, accountChoices = choices)
+        }
+
+        // 如果需要选择账户
+        chooseAccountBody?.let {
+            return finishAccountChoice(accountType, trustAgent)
+        }
+
+        // init 阶段 SSO 尝试撞到非表单错误页（如目标服务 404/5xx）：直接返回 FAIL，
+        // 不走下面"输入账号密码"的正常登录流程——那是给账密表单场景设计的，此处的
+        // 失败原因是目标服务不可达，跟账密无关。
+        ssoErrorMessage?.let { msg ->
+            return LoginResult(LoginState.FAIL, msg)
+        }
+        // 包成 IOException：这是 SSO 跳转没走完，不是登录被拒，站点层照常记登录失败、进冷却
+        ssoFailure?.let { throw it as? IOException ?: IOException(it.message ?: "登录没有完成，请稍后重试", it) }
+
+        // ── 挂起的 SAFETY_VERIFY：init SSO 阶段 postLogin 撞到 Safety Verify 时已把
+        //    mfaContext 写好但 hasLogin=false。此时 lastSafetyVerifyResponse 还未填，
+        //    需要返回 REQUIRE_MFA 让 UI 弹验证码、verifyCode() 提交表单后再次进入主流程。
+        val pendingSafety = mfaContext
+        if (!hasLogin && pendingSafety != null
+            && pendingSafety.flow == MFAFlow.SAFETY_VERIFY
+            && pendingSafety.safetyTriggerUrl != null
+            && lastSafetyVerifyResponse == null) {
+            Log.d("XJTULogin", "login: pending SAFETY_VERIFY context, requesting MFA")
+            return LoginResult(LoginState.REQUIRE_MFA, mfaContext = pendingSafety)
+        }
+
+        if (hasLogin) {
+            return LoginResult(LoginState.SUCCESS, "SSO 自动认证成功", session = client)
+        }
+        return null
+    }
+
     /**
      * 处理登录返回响应（无论来自初始表单提交，还是 Safety Verify 提交）。
      * 根据响应 HTML/HTTP code 识别错误提示、Safety Verify 页面、账户选择页面与成功。
@@ -641,6 +673,9 @@ open class XJTULogin(
             // 解析失败兜底（不应该发生）：退化为 FAIL，避免误报 SUCCESS
             hasLogin = false
             return LoginResult(LoginState.FAIL, "二次认证页面解析失败")
+        } catch (e: Exception) {
+            Log.w("XJTULogin", "密码通过了但没进到业务系统，停在 ${landingTrail(loginResponse)}")
+            throw e
         }
         return LoginResult(LoginState.SUCCESS, session = client)
     }

@@ -349,6 +349,23 @@ class VenueApiJvmTest {
         assertTrue(fake.venue.lastBookingParam.orEmpty().contains("\"stockdetail\""), "param 是服务端参数信封")
     }
 
+    /** 订单页放久了登录过期：取消先续登再补发一次；下单不补发，免得订两单。 */
+    @Test
+    fun `登录过期时取消会续登补发，下单不会`() = withSiteLogin(VenueSession()) { site, fake ->
+        fake.venue.cancelScript = true
+        fake.venue.captchaScript = true
+        val api = VenueApi(site)
+
+        fake.venue.expiredWrites.set(1)
+        assertTrue(runBlocking { api.cancelOrder(VenueFakeUpstream.ORDER_PAID_ID) }.success)
+        assertEquals(1, fake.venue.delorderCalls.get())
+
+        fake.venue.expiredWrites.set(1)
+        val pending = api.prepareOrder(SERVICE_ID, listOf(slot(5101, "场地1", 9101, SLOT_EARLY)))
+        assertTrue(runCatching { runBlocking { api.submitBooking(SERVICE_ID, pending, CAPTCHA_ID, "{}") } }.exceptionOrNull() is com.xjtu.toolbox.auth.AuthExpiredException)
+        assertEquals(0, fake.venue.tobookCalls.get())
+    }
+
     /** 拖错位置的轨迹被夹具按真站点那句「验证码有误」拒绝（result 100）。 */
     @Test
     fun `真登录之后：拖错位置的轨迹被按验证码有误拒绝`() = withSiteLogin(VenueSession()) { site, fake ->

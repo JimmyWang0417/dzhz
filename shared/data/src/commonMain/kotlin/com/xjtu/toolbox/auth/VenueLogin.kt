@@ -17,12 +17,15 @@ internal enum class VenueEndpoint(val path: String, val post: Boolean = false) {
     val url = VenueBrowserLinks.BASE + path
 
     companion object {
-        /** 只有已声明的查询能在重新认证后重发。下单和取消的结果不确定时不能再提交。 */
+        /** 只有已声明的查询能当查询发。下单和取消的结果不确定时不能再提交。 */
         fun canReplay(request: CasRequest): Boolean {
             if (request.form != null || request.json != null) return false
             val target = request.url.substringBefore('?')
             return entries.any { !it.post && it.url == target }
         }
+
+        /** 被登录拦下后能补发的：查询，以及取消（已经取消的再取消一次，结果一样）。下单不补发。 */
+        fun canReplayOnExpired(request: CasRequest): Boolean = canReplay(request) || request.url == CANCEL.url
 
         const val PAGE_SIZE = 8
         fun products(page: Int) = "${PRODUCTS.url}?page=$page&rows=$PAGE_SIZE&merccode=100001&remark=defaultProList"

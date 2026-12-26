@@ -41,5 +41,9 @@ gradlePlugin {
             id = "toolbox.compose.lookahead-patch"
             implementationClass = "ComposeLookaheadPatchPlugin"
         }
+        register("kmpL10n") {
+            id = "toolbox.kmp.l10n"
+            implementationClass = "L10nConventionPlugin"
+        }
     }
 }

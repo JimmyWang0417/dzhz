@@ -41,6 +41,10 @@ Kotlin 与 Compose
   https://github.com/JetBrains/compose-multiplatform
   只取项目引用的图标与支持代码。
 
+  AndroidX Graphics Shapes 1.1.0, Apache-2.0
+  Copyright 2022–2024 The Android Open Source Project
+  https://developer.android.com/jetpack/androidx/releases/graphics
+
   Kyant Shapes 1.2.1、Backdrop 2.0.1, Apache-2.0
   Copyright 2025 Kyant
   https://github.com/Kyant0/Shapes

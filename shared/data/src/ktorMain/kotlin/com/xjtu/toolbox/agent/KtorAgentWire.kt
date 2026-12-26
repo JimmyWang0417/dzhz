@@ -145,8 +145,11 @@ internal class KtorAgentWire(
                 return@execute result
             }
             if (result.content.isEmpty() && result.finishReason == "stop") error("没有收到正文，请检查模型和接口格式")
-            // 仅当本轮工具调用需要时保留不透明的原生内容块。
-            AgentStreamResult(result.content, result.reasoningContent, emptyList(), result.finishReason, result.totalTokens)
+            // 原生内容块只在工具调用、或服务端搜索没跑完（pause_turn）要接着跑时保留：缺了它，续上的那次等于重头搜。
+            AgentStreamResult(
+                result.content, result.reasoningContent, emptyList(), result.finishReason, result.totalTokens,
+                nativeContent = result.nativeContent.takeIf { result.finishReason == "pause_turn" },
+            )
         }
     }
 }

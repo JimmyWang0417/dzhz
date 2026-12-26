@@ -26,10 +26,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,7 +36,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
-import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -267,10 +264,15 @@ fun AutoUpdateDialog(
 
     val show = remember { mutableStateOf(true) }
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var isDownloading by remember { mutableStateOf(false) }
-    var downloadProgress by remember { mutableFloatStateOf(0f) }
-    var downloadedApk by remember { mutableStateOf<java.io.File?>(null) }
+    // 下载不归弹窗管（见 [UpdateDownloads]）：收起后继续下，再打开看到的是当前进度
+    val download = UpdateDownloads.state.collectAsState().value?.takeIf { it.info.samePackage(updateInfo) }
+    val running = (download as? UpdateDownloads.State.Running)?.takeUnless { it.quiet }
+    // 在这里等着下完、已经弹出安装的，弹窗跟着收起；没有安装权限时留着，回来还能点
+    var waited by remember { mutableStateOf(false) }
+    LaunchedEffect(running != null, download is UpdateDownloads.State.Ready) {
+        if (running != null) waited = true
+        else if (waited && download is UpdateDownloads.State.Ready && AppUpdater.canInstallPackages(context)) show.value = false
+    }
 
     // 画在主窗口根部的同窗口覆盖层里（MorphSheet），不靠 Scaffold、不另开窗口。
     // 关掉统一是 show = false：演完滑出才调 onDismiss（调用方一收到就把这一层移出组合）。
@@ -331,76 +333,56 @@ fun AutoUpdateDialog(
                     modifier = Modifier.padding(top = 8.dp),
                 )
             } else if (downloadUrl.isNotEmpty()) {
-                if (isDownloading) {
+                if (running != null) {
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
                         CircularProgressIndicator(
-                            progress = downloadProgress,
+                            progress = running.percent / 100f,
                             size = 20.dp,
                             strokeWidth = 2.dp,
                             colors = ProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = MiuixTheme.colorScheme.primary)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "${(downloadProgress * 100).toInt()}%",
+                            "正在下载 ${running.percent}%",
                             style = MiuixTheme.textStyles.body1,
                             color = MiuixTheme.colorScheme.primary
                         )
                     }
                 } else {
+                    if (download is UpdateDownloads.State.Failed) {
+                        Text(
+                            download.message,
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.error,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
                     Button(
-                        onClick = {
-                            val readyApk = downloadedApk
-                            if (readyApk != null && readyApk.exists()) {
-                                if (AppUpdater.canInstallPackages(context)) {
-                                    AppUpdater.install(context, readyApk)
-                                    show.value = false
-                                } else {
-                                    AppUpdater.requestInstallPermission(context)
-                                    com.xjtu.toolbox.platform.showBriefMessage("允许安装后，返回并点击“继续安装”")
-                                }
-                                return@Button
-                            }
-                            isDownloading = true
-                            downloadProgress = 0f
-                            scope.launch {
-                                try {
-                                    val apkFile = AppUpdater.download(
-                                        context,
-                                        updateInfo
-                                    ) { progress ->
-                                        scope.launch { downloadProgress = progress }
-                                    }
-                                    downloadedApk = apkFile
-                                    isDownloading = false
-                                    if (AppUpdater.canInstallPackages(context)) {
-                                        AppUpdater.install(context, apkFile)
-                                        show.value = false
-                                    } else {
-                                        AppUpdater.requestInstallPermission(context)
-                                        com.xjtu.toolbox.platform.showBriefMessage("允许安装后，返回并点击“继续安装”")
-                                    }
-                                } catch (e: Exception) {
-                                    isDownloading = false
-                                    com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(e, "更新"))
-                                }
-                            }
-                        },
+                        // 已经下好的（含 Wi-Fi 下提前下好的）直接弹安装
+                        onClick = { UpdateDownloads.start(context, updateInfo) },
                         colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.Download, null, Modifier.size(16.dp), tint = MiuixTheme.colorScheme.onPrimary)
                         Spacer(Modifier.width(6.dp))
-                        Text(if (downloadedApk != null) "继续安装" else "下载并安装", color = MiuixTheme.colorScheme.onPrimary)
+                        Text(
+                            when (download) {
+                                is UpdateDownloads.State.Ready -> "立即安装"
+                                is UpdateDownloads.State.Failed -> "继续下载"
+                                else -> "下载并安装"
+                            },
+                            color = MiuixTheme.colorScheme.onPrimary,
+                        )
                     }
                 }
             }
 
             // 直接下载被 GitHub 拒掉时还有一条路
-            if (isPr && github != null && !isDownloading) {
+            if (isPr && github != null && running == null) {
                 Spacer(Modifier.height(8.dp))
                 TextButton(
                     text = "去浏览器下载",
@@ -415,11 +397,23 @@ fun AutoUpdateDialog(
 
             Spacer(Modifier.height(8.dp))
             TextButton(
-                text = dismissText,
+                text = if (running != null) "后台下载" else dismissText,
                 onClick = { show.value = false },
                 modifier = Modifier.fillMaxWidth(),
                 colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
             )
+            if (running != null) {
+                Spacer(Modifier.height(8.dp))
+                TextButton(
+                    text = "取消下载",
+                    onClick = {
+                        waited = false
+                        UpdateDownloads.cancel()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
+                )
+            }
         }
     }
 }

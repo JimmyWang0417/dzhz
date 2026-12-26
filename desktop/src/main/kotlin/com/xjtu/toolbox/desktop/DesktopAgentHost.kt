@@ -86,6 +86,7 @@ internal class DesktopAgentHost(
             ocrKey = config.webSearchKey,
         ),
         extras = listOfNotNull(
+            com.xjtu.toolbox.agent.WeatherAgentTools(refresh = interactive),
             com.xjtu.toolbox.inbox.SelfTodoAgentTools,
             com.xjtu.toolbox.degree.DegreeAgentTools(
                 com.xjtu.toolbox.degree.AppDegreeSource(auth.sessionManager) {

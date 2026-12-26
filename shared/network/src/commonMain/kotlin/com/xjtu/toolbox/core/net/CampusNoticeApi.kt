@@ -111,13 +111,15 @@ class CampusNoticeApi(
             val title = item["title"].safeString().trim()
             val link = item[if (mode == ApiMode.SERVE) "link" else "url"].safeString().trim()
             if (title.isEmpty() || link.isEmpty()) return@mapNotNull null
+            val date = runCatching { LocalDate.parse(item["date"].safeString()) }.getOrNull()
             Notification(
                 title = title,
                 link = link,
                 source = source,
                 description = if (mode == ApiMode.SERVE) item["description"].safeString() else item["summary"].safeString(),
                 tags = item.arr("tags").orEmpty().map { it.safeString() }.filter { it.isNotBlank() },
-                date = runCatching { LocalDate.parse(item["date"].safeString()) }.getOrNull() ?: todayOnCampus(),
+                date = date ?: todayOnCampus(),
+                dated = date != null && item["dated"]?.safeBoolean() ?: true,
             )
         }
 

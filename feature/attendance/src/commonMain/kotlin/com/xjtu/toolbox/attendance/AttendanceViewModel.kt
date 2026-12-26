@@ -3,9 +3,11 @@ package com.xjtu.toolbox.attendance
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
 import com.xjtu.toolbox.cache.SavedPages
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
+import com.xjtu.toolbox.l10n.UiText
 import com.xjtu.toolbox.util.LatestRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -35,7 +37,7 @@ data class AttendanceUiState(
     val records: List<AttendanceWaterRecord> = emptyList(),
     val streams: List<AttendanceStream> = emptyList(),
     /** 打卡流水这一栏单独失败（其余两栏照常）；非空时流水页显示失败和重试，而不是「暂无」。 */
-    val streamsError: String? = null,
+    val streamsErrorText: UiText? = null,
     val streamsLoading: Boolean = false,
     val stats: List<CourseAttendanceStat> = emptyList(),
     /** 至少有一个学期的数据成功落地过；之后的失败只提示，不把页面换成错误页。 */
@@ -44,10 +46,12 @@ data class AttendanceUiState(
     val switchingTo: String? = null,
     val loading: Boolean = true,
     val refreshing: Boolean = false,
-    val error: String? = null,
+    val errorText: UiText? = null,
     /** 正显示着上次存下来的那份，它是什么时候的；取到新的就清掉。 */
     val savedAt: Long? = null,
 ) {
+    val error: String? get() = errorText?.resolve()
+    val streamsError: String? get() = streamsErrorText?.resolve()
     val termName: String? get() = terms.firstOrNull { it.bh == termBh }?.name
     val menuTermBh: String get() = switchingTo ?: termBh
 }
@@ -91,7 +95,7 @@ class AttendanceViewModel(
                 loading = !it.loaded || it.savedAt != null,
                 refreshing = it.loaded && (fromPull || switching),
                 switchingTo = term.takeIf { switching },
-                error = null,
+                errorText = null,
             )
         }
         requests.restart {
@@ -104,24 +108,25 @@ class AttendanceViewModel(
                 saved[TERM_KEY] = next.termBh
                 mutable.value = next
                 // 打卡流水没取到的那次不存：不然下次打开会以为没刷过卡
-                if (next.termBh == currentTerm && next.streamsError == null) {
+                if (next.termBh == currentTerm && next.streamsErrorText == null) {
                     pages?.write(PAGE_KEY, SavedAttendance(next.studentName, next.terms, next.termBh, next.records, next.streams, next.stats))
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (!isCurrent) return@restart
-                val message = FriendlyError.of(e, "加载考勤")
+                val strings = AttendanceStrings.current
+                val errorText = FriendlyError.uiText(e) { AttendanceStrings.of(it).actionLoadAttendance }
                 val before = mutable.value
                 mutable.update { it.copy(loading = false, refreshing = false, switchingTo = null) }
                 when {
                     e is SessionExpiredFailure -> eventChannel.send(AttendanceEvent.AuthExpired)
-                    !before.loaded -> mutable.update { it.copy(error = message, termBh = term) }
+                    !before.loaded -> mutable.update { it.copy(errorText = errorText, termBh = term) }
                     before.switchingTo != null -> {
-                        val name = before.terms.firstOrNull { it.bh == before.switchingTo }?.name ?: "该学期"
-                        eventChannel.send(AttendanceEvent.Message("切换到$name 失败：$message"))
+                        val name = before.terms.firstOrNull { it.bh == before.switchingTo }?.name ?: strings.termFallbackName
+                        eventChannel.send(AttendanceEvent.Message(strings.switchTermFailed(name, errorText.resolve())))
                     }
-                    else -> eventChannel.send(AttendanceEvent.Message("刷新失败：$message"))
+                    else -> eventChannel.send(AttendanceEvent.Message(strings.refreshFailed(errorText.resolve())))
                 }
             }
         }
@@ -144,19 +149,21 @@ class AttendanceViewModel(
         val now = mutable.value
         if (!now.loaded || now.streamsLoading) return
         val term = now.terms.firstOrNull { it.bh == now.termBh }
-        mutable.update { it.copy(streamsLoading = true, streamsError = null) }
+        mutable.update { it.copy(streamsLoading = true, streamsErrorText = null) }
         requests.current.launch {
             // fetchStreams 对会话失效原样抛：这里没人接的话异常进 viewModelScope，Android 上直接闪退，
             // 不闪退也会一直转圈（#1025）
             try {
                 val (streams, error) = fetchStreams(term)
-                if (isCurrent) mutable.update { it.copy(streams = streams, streamsError = error) }
+                if (isCurrent) mutable.update { it.copy(streams = streams, streamsErrorText = error) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (!isCurrent) return@launch
                 if (e is SessionExpiredFailure) eventChannel.send(AttendanceEvent.AuthExpired)
-                else mutable.update { it.copy(streamsError = FriendlyError.of(e, "加载打卡流水")) }
+                else mutable.update {
+                    it.copy(streamsErrorText = FriendlyError.uiText(e) { lang -> AttendanceStrings.of(lang).actionLoadStreams })
+                }
             } finally {
                 if (isCurrent) mutable.update { it.copy(streamsLoading = false) }
             }
@@ -171,14 +178,14 @@ class AttendanceViewModel(
         val records = source.getWaterRecords(bh, term?.startDate.orEmpty(), term?.endDate.orEmpty())
         // 统计按整学期记录算；首页接口只有本周，会漏掉前几周的缺勤（#134）
         val stats = source.computeCourseStatsFromRecords(records)
-        val (streams, streamsError) = fetchStreams(term)
+        val (streams, streamsErrorText) = fetchStreams(term)
         return AttendanceUiState(
             studentName = name,
             terms = terms,
             termBh = bh,
             records = records,
             streams = streams,
-            streamsError = streamsError,
+            streamsErrorText = streamsErrorText,
             stats = stats,
             loaded = true,
             loading = false,
@@ -186,13 +193,13 @@ class AttendanceViewModel(
     }
 
     /** 打卡流水只是原始刷卡数据：拉不到不拖累其它栏，但要记下是失败而不是没有。 */
-    private suspend fun fetchStreams(term: TermInfo?): Pair<List<AttendanceStream>, String?> = try {
+    private suspend fun fetchStreams(term: TermInfo?): Pair<List<AttendanceStream>, UiText?> = try {
         source.getStreams(term?.startDate.orEmpty(), term?.endDate.orEmpty()) to null
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         if (e is SessionExpiredFailure) throw e
-        emptyList<AttendanceStream>() to FriendlyError.of(e, "加载打卡流水")
+        emptyList<AttendanceStream>() to FriendlyError.uiText(e) { AttendanceStrings.of(it).actionLoadStreams }
     }
 
     private companion object {

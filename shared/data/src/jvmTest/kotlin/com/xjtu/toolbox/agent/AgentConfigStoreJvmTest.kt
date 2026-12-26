@@ -61,11 +61,13 @@ class AgentConfigStoreJvmTest {
             mcpEnabled = true,
             mcpEndpoint = "https://example.invalid/mcp",
             mcpToken = "mcp-test-token",
+            offlineOcr = true,
         )
         store().save(config)
         assertEquals(config, store().load())
         assertNull(plainStore().getString("mcp_token"))
         assertEquals("mcp-test-token", secureStore().getString("mcp_token"))
+        assertEquals(true, plainStore().getBoolean("offline_ocr", false))
     }
 
     @Test

@@ -326,6 +326,7 @@ internal fun BindKtorAcademicQueries(
                 canReadFiles = true,
                 faculty = ::readAgentFaculty,
                 lms = lmsQueries::query,
+                canReadLmsAttachments = true,
                 welcome = { now ->
                     val p = profileData?.value?.takeIf { agent.isCurrentAccount() }
                     val chatterProfile = p?.let { info ->

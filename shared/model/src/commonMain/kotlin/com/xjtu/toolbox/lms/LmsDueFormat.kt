@@ -1,5 +1,12 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.util.campusDateTimeOf
+import com.xjtu.toolbox.util.minuteOfDayText
+import com.xjtu.toolbox.util.weekdayZh
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.number
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -17,6 +24,18 @@ private fun stripZoneName(raw: String): String {
     val text = raw.trim()
     val bracket = text.indexOf('[')
     return if (bracket > 0) text.substring(0, bracket) else text
+}
+
+/** 截止的口语说法：今天 / 明天 / 周几（一周内）/ M/d，后跟 HH:mm。 */
+fun dueLabel(due: Instant, now: Instant = Clock.System.now()): String {
+    val at = campusDateTimeOf(due.toEpochMilliseconds())
+    val day = when (campusDateTimeOf(now.toEpochMilliseconds()).date.daysUntil(at.date)) {
+        0 -> "今天"
+        1 -> "明天"
+        in 2..6 -> weekdayZh(at.date.dayOfWeek.isoDayNumber)
+        else -> "${at.month.number}/${at.day}"
+    }
+    return "$day ${minuteOfDayText(at.hour * 60 + at.minute)}"
 }
 
 /** 剩余时间的措辞：不到一小时说「不到 1 小时」，够一天说「剩 N 天 M 小时」，不够一天说「剩 N 小时」。 */

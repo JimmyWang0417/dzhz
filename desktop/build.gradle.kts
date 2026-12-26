@@ -1,6 +1,15 @@
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Properties
+import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
+import org.jetbrains.compose.desktop.application.tasks.AbstractProguardTask
 
 // :desktop —— 桌面端（Linux / Windows / macOS），Compose Desktop 原生窗口；离屏渲染证据在 test 源集（依赖 `:testkit`，不能进交付物）。
 /**
@@ -11,6 +20,26 @@ val desktopPackageVersion = "6.7.0"
 
 /** 打包机是不是 Windows：jpackage 不能交叉构建，安装包与 app-image 都在本机系统上产出。 */
 val isWindowsHost = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
+val isMacHost = System.getProperty("os.name").startsWith("Mac", ignoreCase = true)
+val isLinuxHost = !isWindowsHost && !isMacHost
+
+/** 本机对应的 JNA 原生库目录前缀；不认识的宿主返回 null（不裁剪）。 */
+val jnaHostPrefix: String? = run {
+    val osName = System.getProperty("os.name").orEmpty()
+    val os = when {
+        isWindowsHost -> "win32"
+        isMacHost -> "darwin"
+        osName.contains("linux", ignoreCase = true) -> "linux"
+        else -> return@run null
+    }
+    val arch = when (System.getProperty("os.arch").lowercase()) {
+        "amd64", "x86_64", "x64" -> "x86-64"
+        "aarch64", "arm64" -> "aarch64"
+        "x86", "i386", "i486", "i586", "i686" -> "x86"
+        else -> return@run null
+    }
+    "com/sun/jna/$os-$arch/"
+}
 
 /** 反馈后端地址（与 `:app` 的 `BuildConfig.FEEDBACK_BASE_URL` 同一份来源） */
 val desktopFeedbackBaseUrl: String = run {
@@ -85,6 +114,20 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "com.xjtu.toolbox.desktop.MainKt"
+        buildTypes.release.proguard {
+            // ProGuard 7.8.0（CMP 1.13 默认）带的 kotlin-metadata-jvm 2.2.0 读不了 Kotlin 2.4 元数据；7.10.0 带 2.4.0。
+            version.set("7.10.0")
+            isEnabled.set(true)
+            // 仅裁剪 + 剥离调试属性，不做字节码重写优化（避免 Compose 状态机在 PartialEvaluator 卡数分钟或改坏验证）。
+            optimize.set(false)
+            // 开启混淆阶段仅用于触发 AttributeShrinker 清理 LocalVariableTable / SourceDebugExtension；
+            // proguard-rules.pro 里用 -keepnames / -keepclassmembernames 保留全部存活类与成员原名。
+            obfuscate.set(true)
+            configurationFiles.from(
+                rootProject.file("gradle/proguard-common.pro"),
+                project.file("proguard-rules.pro"),
+            )
+        }
         // Windows 只让 jpackage 出免安装目录，安装程序由 `packageInstaller` 打（见 desktop/installer/）。
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.AppImage, TargetFormat.Dmg)
@@ -149,6 +192,56 @@ compose.desktop {
     }
 }
 
+// --compress=1（常量字符串共享）让 lib/modules 少占约 18 MB 磁盘空间，且不会像 zip-6/zip-9 那样破坏外层 LZMA2/XZ/GZIP 压缩率。
+tasks.withType<AbstractJLinkTask>().configureEach {
+    freeArgs.add("--compress=1")
+}
+
+// ProGuard 完成后：裁掉 JNA 中非本机平台的 native 分发库，并把 JAR 改为 ZipEntry.STORED（level 0），
+// 让外层压缩器（gzip / deb xz / Inno lzma2/max solid / macOS ULMO）直接做跨 JAR 压缩。
+tasks.withType<AbstractProguardTask>().configureEach {
+    val outputDir = destinationDir
+    val keepJnaPrefix = jnaHostPrefix
+    inputs.property("jnaHostPrefix", keepJnaPrefix ?: "all")
+    inputs.property("repackStoredJars", true)
+    doLast {
+        val jnaNativeNames = listOf("jnidispatch.dll", "libjnidispatch.so", "libjnidispatch.jnilib", "libjnidispatch.a")
+        outputDir.get().asFile.listFiles { f -> f.isFile && f.extension == "jar" }.orEmpty().forEach { jar ->
+            val tmp = File(jar.parentFile, "${jar.name}.repack.tmp")
+            try {
+                ZipFile(jar).use { zin ->
+                    ZipOutputStream(tmp.outputStream().buffered()).use { zout ->
+                        val entries = zin.entries()
+                        while (entries.hasMoreElements()) {
+                            val entry = entries.nextElement()
+                            val name = entry.name
+                            val dropJnaNative = keepJnaPrefix != null &&
+                                name.startsWith("com/sun/jna/") &&
+                                jnaNativeNames.any { name.endsWith(it) } &&
+                                !name.startsWith(keepJnaPrefix)
+                            if (dropJnaNative) continue
+                            val bytes = if (entry.isDirectory) ByteArray(0) else zin.getInputStream(entry).use { it.readBytes() }
+                            val outEntry = ZipEntry(name).apply {
+                                method = ZipEntry.STORED
+                                size = bytes.size.toLong()
+                                compressedSize = bytes.size.toLong()
+                                crc = CRC32().apply { update(bytes) }.value
+                                if (entry.time >= 0) time = entry.time
+                            }
+                            zout.putNextEntry(outEntry)
+                            if (bytes.isNotEmpty()) zout.write(bytes)
+                            zout.closeEntry()
+                        }
+                    }
+                }
+                Files.move(tmp.toPath(), jar.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                tmp.delete()
+            }
+        }
+    }
+}
+
 /** `./gradlew :desktop:renderScreens` —— 离屏把 :core 的屏渲染成 PNG。 */
 tasks.register<JavaExec>("renderScreens") {
     group = "verification"
@@ -206,13 +299,13 @@ tasks.register<JavaExec>("renderCampusExperience") {
 tasks.register<org.gradle.api.tasks.bundling.Tar>("packageTarGz") {
     group = "distribution"
     description = "把 app-image 打成 tar.gz（免安装：解压后直接跑 bin/xjtu-dzhz）"
-    dependsOn("createDistributable")
+    dependsOn("createReleaseDistributable")
     outputs.upToDateWhen { false }
     useFileSystemPermissions()
     compression = org.gradle.api.tasks.bundling.Compression.GZIP
     archiveFileName.set("xjtu-dzhz-$desktopPackageVersion-linux-x64.tar.gz")
-    destinationDirectory.set(layout.buildDirectory.dir("compose/binaries/main/tar"))
-    from(layout.buildDirectory.dir("compose/binaries/main/app"))
+    destinationDirectory.set(layout.buildDirectory.dir("compose/binaries/main-release/tar"))
+    from(layout.buildDirectory.dir("compose/binaries/main-release/app"))
 }
 
 /**
@@ -268,8 +361,8 @@ if (isWindowsHost) {
     tasks.register<PackageInstaller>("packageInstaller") {
         group = "distribution"
         description = "打 Windows 安装程序（需要 Inno Setup 6 与 .NET SDK）"
-        dependsOn("createDistributable")
-        appImage.set(layout.buildDirectory.dir("compose/binaries/main/app/岱宗盒子"))
+        dependsOn("createReleaseDistributable")
+        appImage.set(layout.buildDirectory.dir("compose/binaries/main-release/app/岱宗盒子"))
         sources.set(layout.projectDirectory.dir("installer"))
         icons.set(layout.projectDirectory.dir("icons"))
         version.set(desktopPackageVersion)
@@ -277,7 +370,7 @@ if (isWindowsHost) {
     }
 }
 
-/** 给 deb 补上推荐依赖：jpackage 只会写硬依赖，而没有 libsecret 时凭据按明文加 0600 存，也能用。 */
+/** 给 deb 补上推荐依赖（jpackage 只会写硬依赖，而没有 libsecret 时凭据按明文加 0600 存也能用），并用 xz 重压避免 Ubuntu 24.04 默认 zstd。 */
 abstract class AddDebRecommends : DefaultTask() {
     @get:Internal abstract val debDir: DirectoryProperty
     @get:Inject abstract val exec: ExecOperations
@@ -291,16 +384,63 @@ abstract class AddDebRecommends : DefaultTask() {
             val lines = control.readLines().filterNot { it.startsWith("Recommends:") }
             control.writeText(lines.flatMap { if (it.startsWith("Depends:")) listOf(it, "Recommends: libsecret-1-0") else listOf(it) }
                 .joinToString("\n", postfix = "\n"))
-            exec.exec { commandLine("dpkg-deb", "--root-owner-group", "-b", work.path, deb.path) }
+            exec.exec { commandLine("dpkg-deb", "-Zxz", "-z6", "--root-owner-group", "-b", work.path, deb.path) }
         }
     }
 }
 
-if (!isWindowsHost) {
+if (isLinuxHost) {
     val addDebRecommends = tasks.register<AddDebRecommends>("addDebRecommends") {
         debDir.set(layout.buildDirectory.dir("compose/binaries/main/deb"))
     }
     tasks.matching { it.name == "packageDeb" }.configureEach { finalizedBy(addDebRecommends) }
+
+    val addReleaseDebRecommends = tasks.register<AddDebRecommends>("addReleaseDebRecommends") {
+        debDir.set(layout.buildDirectory.dir("compose/binaries/main-release/deb"))
+    }
+    tasks.matching { it.name == "packageReleaseDeb" }.configureEach { finalizedBy(addReleaseDebRecommends) }
+}
+
+/** 用 ULMO（LZMA）重压 macOS .dmg（Apple Silicon 最低 macOS 11，ULMO 自 10.15 起受支持）。 */
+abstract class RecompressDmg : DefaultTask() {
+    @get:Internal abstract val dmgDir: DirectoryProperty
+    @get:Inject abstract val exec: ExecOperations
+
+    @TaskAction
+    fun run() {
+        dmgDir.get().asFile
+            .listFiles { f -> f.isFile && f.extension == "dmg" && !f.name.startsWith(".") }
+            .orEmpty()
+            .forEach { dmg ->
+                val tmp = File(dmg.parentFile, ".${dmg.nameWithoutExtension}.ulmo-tmp.dmg").apply { delete() }
+                val tmpDmg = File("${tmp.path}.dmg").apply { delete() }
+                try {
+                    exec.exec { commandLine("hdiutil", "convert", dmg.path, "-format", "ULMO", "-o", tmp.path) }
+                    val produced = tmp.takeIf(File::isFile) ?: tmpDmg
+                    check(produced.isFile) { "hdiutil 没有产出 ${produced.path}" }
+                    try {
+                        Files.move(
+                            produced.toPath(),
+                            dmg.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING,
+                            StandardCopyOption.ATOMIC_MOVE,
+                        )
+                    } catch (_: AtomicMoveNotSupportedException) {
+                        Files.move(produced.toPath(), dmg.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    }
+                } finally {
+                    tmp.delete()
+                    tmpDmg.delete()
+                }
+            }
+    }
+}
+
+if (isMacHost) {
+    val recompressReleaseDmg = tasks.register<RecompressDmg>("recompressReleaseDmg") {
+        dmgDir.set(layout.buildDirectory.dir("compose/binaries/main-release/dmg"))
+    }
+    tasks.matching { it.name == "packageReleaseDmg" }.configureEach { finalizedBy(recompressReleaseDmg) }
 }
 
 tasks.named<Test>("test") {

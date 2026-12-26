@@ -106,7 +106,7 @@
 - 会话在 `:server` 进程里（`ServeSession`），浏览器不带任何校园凭据。登录成功后凭据落盘（与桌面同一份存储），登出时凭据、cookie、站点快照一起删。
 - `authenticated` 表示「登录已跑完」或已从落盘凭据静默恢复；挂在短信验证上时仍为 `false`。恢复不联网验证。
 - 同一时间只允许一个登录流程，并发的第二次请求回 `409`。
-- MFA 用轮询：`GET mfa` 返回 `{pending, siteName, rejections, attemptsLeft}`（无挂起时后三项为 `null`）；`POST mfa` 交 `{"code"}` 或 `{"cancel": true}`，结论从下一次轮询或登录请求的响应里读。
+- MFA 用轮询：`GET mfa` 返回 `{pending, id, siteName, rejections, attemptsLeft}`（无挂起时后四项为 `null`）；`POST mfa` 交 `{"code"}` 或 `{"cancel": true}`，可带上 `id`，与当前挂起的不是同一次时不生效，结论从下一次轮询或登录请求的响应里读。
 
 ### 小岱
 

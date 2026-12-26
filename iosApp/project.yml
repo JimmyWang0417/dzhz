@@ -7,6 +7,9 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
+    # 主 App 与小组件扩展的版本必须一样。跟着 app/build.gradle.kts 改；CI 打包时直接从那里读，以它为准
+    MARKETING_VERSION: "6.7.0"
+    CURRENT_PROJECT_VERSION: "120"
     # 静态 framework 由 Gradle 产出，embedAndSign 脚本把它放进 FRAMEWORK_SEARCH_PATHS 指向的目录
     ENABLE_USER_SCRIPT_SANDBOXING: NO
 targets:
@@ -19,14 +22,36 @@ targets:
       - path: iosApp
         excludes:
           - Info.plist
+          - "*.entitlements"
       # 随包带的文本，进 .app 的 content/（docs/bundled-content.md）
       - path: ../shared/model/src/commonMain/resources/content
         type: folder
         buildPhase: resources
+      # 「合成西交大」的网页与内置浏览器的深色脚本，和安卓用同一份
+      - path: ../app/src/main/assets/games
+        type: folder
+        buildPhase: resources
+      - path: ../app/src/main/assets/darkreader.min.js
+        buildPhase: resources
+      # 跳一跳的远景地标，进 .app 根目录
+      - path: ../app/src/main/res/drawable-nodpi
+        includes:
+          - "hop_landmark_*.webp"
+        buildPhase: resources
+      # 学期手账的样式和脚本，进 .app 的 termreport/
+      - path: ../feature/termreport/src/commonMain/resources/termreport
+        type: folder
+        buildPhase: resources
+    dependencies:
+      # 自动嵌进 .app 的 PlugIns/
+      - target: ToolboxWidgets
     settings:
       base:
         # 直接用入库的 Info.plist；不要写 XcodeGen 的 `info:`，它每次生成都会按默认值重写这个文件，手写的键会丢
         INFOPLIST_FILE: iosApp/Info.plist
+        # App Group：把课表和余额交给小组件；钥匙串分组：没有它，存账号密码会被系统拒绝。
+        # .entitlements 里不要写 XML 注释，签名后系统可能解析不了
+        CODE_SIGN_ENTITLEMENTS: iosApp/iosApp.entitlements
         PRODUCT_BUNDLE_IDENTIFIER: com.xjtu.toolbox
         # 产品名决定可执行文件、.app 目录与 Swift 模块名，保持 ASCII；桌面上显示的「岱宗盒子」来自 Info.plist 的 CFBundleDisplayName
         PRODUCT_NAME: DaizongBox
@@ -48,3 +73,27 @@ targets:
           # 从 Xcode 图形界面启动时没有 shell 的环境变量，JAVA_HOME 为空就找系统里的 JDK 21
           if [ -z "$JAVA_HOME" ]; then export JAVA_HOME="$(/usr/libexec/java_home -v 21 2>/dev/null)"; fi
           cd "$SRCROOT/.." && ./gradlew :ios:embedAndSignAppleFrameworkForXcode
+  # 主屏与锁屏小组件。只读主 App 写进 App Group 的数据，不链接 ToolboxKit，也不联网
+  ToolboxWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+    settings:
+      base:
+        INFOPLIST_FILE: Widget/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Widget/Widget.entitlements
+        # 扩展的包名必须以主 App 的包名开头
+        PRODUCT_BUNDLE_IDENTIFIER: com.xjtu.toolbox.widget
+        PRODUCT_NAME: DaizongBoxWidgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
+          - "@executable_path/../../Frameworks"

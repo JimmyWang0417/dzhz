@@ -97,7 +97,9 @@ data class BarTab(
 }
 
 /** 手机端 tab 集合（顺序 = 底栏从左到右）。 */
-fun androidShellTabs(bar: List<BarTab>): ShellTabs = ShellTabs(bar.map { it.shellTab() })
+fun mobileShellTabs(bar: List<BarTab>): ShellTabs = ShellTabs(bar.map { it.shellTab() })
+
+fun androidShellTabs(bar: List<BarTab>): ShellTabs = mobileShellTabs(bar)
 
 /** 小岱那一格（共享壳只按 id 认；自绘由 `AndroidShellTabArt` 接）。 */
 val PIDAI_TAB: ShellTab = BarTab.of(BottomTab.PIDAI).shellTab()

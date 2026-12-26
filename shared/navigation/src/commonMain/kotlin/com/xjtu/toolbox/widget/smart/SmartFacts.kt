@@ -31,6 +31,8 @@ data class SmartFacts(
     val courses: List<WidgetCourse> = emptyList(),
     /** 这一学期落在本机的考勤索引；null = 没有考勤缓存。 */
     val attendance: SlotAttendanceMarks? = null,
+    /** 今天学校标了「不考勤」的那几节；null = 没问到过。 */
+    val exempt: SlotAttendanceMarks? = null,
     /** 今天的日期（`2026-11-18`），按日期 + 节次去考勤流水里取这一格。 */
     val date: String = "",
     /** 本机记下的今天那条刷卡（后台问到的第一手事实）。 */

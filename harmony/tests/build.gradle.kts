@@ -43,7 +43,11 @@ val sharedTests = tasks.register<Sync>("sharedTests") {
     }
     from("../../shared/network/src/commonTest/kotlin") { include("**/browser/SchoolLinksRulesTest.kt", "**/plugin/MarketIndexParserTest.kt") }
     from("../../shared/model/src/jvmTest/kotlin") { include("**/media/DownloadByteRangeTest.kt") }
-    from("../../shared/model/src/commonTest/kotlin") { include("**/schedule/SystemCalendarSyncTest.kt", "**/bulletin/MobileUpdatesTest.kt", "**/cache/SavedPagesTest.kt") }
+    from("../../shared/model/src/commonTest/kotlin") {
+        include("**/schedule/SystemCalendarSyncTest.kt", "**/bulletin/MobileUpdatesTest.kt", "**/cache/SavedPagesTest.kt")
+        include("**/l10n/L10nCoreTest.kt", "**/weather/WeatherReminderTest.kt", "**/notification/NoticeShortTitleTest.kt",
+            "**/notification/DynamicSchedulePlanTest.kt", "**/agent/PidaiTaskIsolationTest.kt")
+    }
     from("../../shared/data/src/jvmTest/kotlin") {
         include("**/sports/RunSessionTest.kt", "**/sports/RunStartDetectorTest.kt")
         include("**/bulletin/BulletinFileRequestTest.kt", "**/inbox/SchoolInboxCoreTest.kt")
@@ -67,7 +71,7 @@ kotlin {
             kotlin.srcDir("../../shared/model/src/commonMain/kotlin")
             kotlin.srcDir("../../thirdparty/pinyin/src/commonMain/kotlin")
             resources.srcDir("../../shared/model/src/commonMain/resources")
-            resources.srcDir("../../data/src/commonMain/resources")
+            resources.srcDir("../../feature/termreport/src/commonMain/resources")
             kotlin.exclude("**/demo/**")
             dependencies {
                 implementation("org.jetbrains.compose.runtime:runtime:${libs.versions.composeMultiplatform.get()}")

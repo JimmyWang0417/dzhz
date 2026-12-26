@@ -219,7 +219,10 @@ class PluginCasSessionsTest {
 
     @Test
     fun directPrepareAndCookieExportIsolateCasTgcPluginsAndVersions() = runTest {
-        val alphaSite = site(id = "alpha-s", entryUrl = "https://alpha.xjtu.edu.cn/")
+        val alphaSite = site(
+            id = "alpha-s", entryUrl = "https://alpha.xjtu.edu.cn/",
+            domains = listOf("sub.alpha.xjtu.edu.cn"),
+        )
         val brokenSite = site(id = "broken-s", entryUrl = "https://broken.xjtu.edu.cn/")
         val betaSite = site(id = "beta-s", entryUrl = "https://beta.xjtu.edu.cn/")
         val ordinary = CasClient.create(engine = MockEngine { error("Ordinary client must not be used") })
@@ -294,6 +297,9 @@ class PluginCasSessionsTest {
                 interactive = false,
             )
             val alphaBinding = assertNotNull(session.pluginCasSessions[pluginSiteKey("sample.alpha", "alpha-s")])
+            assertFailsWith<CasOriginRejected> {
+                alphaBinding.client.exchange(CasRequest("https://unlisted.alpha.xjtu.edu.cn/"), followRedirects = false)
+            }
             alphaBinding.client.exchange(CasRequest("https://sub.alpha.xjtu.edu.cn/"), followRedirects = false)
             alphaBinding.client.exchange(CasRequest(casLogin), followRedirects = false)
             assertFailsWith<CasOriginRejected> {

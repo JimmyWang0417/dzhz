@@ -24,11 +24,9 @@ import com.xjtu.toolbox.bulletin.BulletinRules
 import com.xjtu.toolbox.community.authorize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import okhttp3.Request
 import java.io.File
-import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 /**
@@ -87,6 +85,7 @@ enum class UpdateTrack(
     }
 }
 
+@Serializable
 data class AppUpdateInfo(
     val version: String,
     val notes: String,
@@ -105,7 +104,15 @@ data class AppUpdateInfo(
      * 没登录时去浏览器打开 [releaseUrl]。
      */
     val prNumber: Int = 0,
-)
+) {
+    /** 能拿来核对安装包的 SHA-256；没给或写法不对为 null，这种包不下。 */
+    val verifiedSha256: String?
+        get() = sha256?.trim()?.lowercase()?.takeIf { it.matches(Regex("[0-9a-f]{64}")) }
+
+    /** 是不是同一个包：线路不同、内容相同也算。 */
+    fun samePackage(other: AppUpdateInfo): Boolean =
+        version == other.version && verifiedSha256 == other.verifiedSha256
+}
 
 /** Cloudflare R2 上的 stable.json / preview.json 结构。 */
 @Serializable
@@ -484,75 +491,63 @@ object AppUpdater {
         AppJson.parseToJsonElement(fetchText("https://api.github.com/repos/xjtu-dzhz/dzhz/releases/latest"))
             .jsonObject.toUpdateInfo()
 
-    private fun sha256Hex(file: File): String {
-        val md = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(32 * 1024)
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                md.update(buffer, 0, n)
-            }
-        }
-        return md.digest().joinToString("") { "%02x".format(it) }
-    }
-
     /** 同一时间只下一个安装包：连点两次不会两路同时写，第二次等第一次下完直接用它的结果。 */
     private val downloadLock = kotlinx.coroutines.sync.Mutex()
 
     /**
      * 下载安装包并核对 SHA-256。拿不到校验值（某个线路没给哈希）就不交给安装：
-     * 装一个没核对过的安装包，等于把升级的安全交给了下载线路。取消（离开页面、点停止）会立刻断开连接。
+     * 装一个没核对过的安装包，等于把升级的安全交给了下载线路。
+     *
+     * 界面不直接调它，走 [UpdateDownloads]：下载要比弹窗活得久。断了再调一次会接着下，见 [PackageFetch]。
+     * [beforeRequest] 每次发请求前调，抛异常就不发。
      */
-    suspend fun download(
+    internal suspend fun download(
         context: Context,
         info: AppUpdateInfo,
+        beforeRequest: () -> Unit = {},
         onProgress: (Float) -> Unit,
     ): File = downloadLock.withLock {
         withContext(Dispatchers.IO) {
-            val expected = info.sha256?.trim()?.lowercase()?.takeIf { it.matches(Regex("[0-9a-f]{64}")) }
+            val expected = info.verifiedSha256
                 ?: error("这个版本没有安装包校验值，为安全起见不安装；可以换个下载线路再试")
             val updateDir = File(context.cacheDir, "updates").apply { mkdirs() }
             val safeVersion = info.version.replace(Regex("[^A-Za-z0-9._-]"), "_")
             val target = File(updateDir, "xjtu-toolbox-$safeVersion.apk")
+            // 名字带上校验值：同一版本换了包，不会接着旧的那一截下
+            val partial = File(updateDir, "${target.name}.${expected.take(12)}.part")
+            removeStalePackages(updateDir, keep = setOf(target.name, partial.name))
             // 上一次已经下好、核对过的同一个包：不再下一遍
-            if (target.isFile && sha256Hex(target) == expected) return@withContext target
-            val partial = File(updateDir, "${target.name}.${System.nanoTime()}.part")
+            if (target.isFile && PackageFetch.sha256Hex(target) == expected) return@withContext target
 
-            val urls = (listOf(info.downloadUrl) + info.mirrors)
-                .filter { it.isNotBlank() }
-                .distinct()
-            var lastError: Exception? = null
-            try {
-                for (url in urls) {
-                    try {
-                        downloadTo(url, partial, onProgress, github = info.prNumber > 0)
-                        if (partial.length() < 100_000L || partial.inputStream().use {
-                                it.read() != 0x50 || it.read() != 0x4B
-                            }) {
-                            error("下载内容不是有效安装包")
-                        }
-                        if (sha256Hex(partial) != expected) error("安装包 SHA-256 校验失败")
-                        if (info.prNumber > 0) checkPrPackage(context, partial, info)
-                        lastError = null
-                        break
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        android.util.Log.w("AppUpdater", "下载失败，尝试下一个源: $url", e)
-                        lastError = e
-                        partial.delete()
-                    }
+            val pr = info.prNumber > 0
+            PackageFetch(
+                partial = partial,
+                sha256 = expected,
+                newCall = { request ->
+                    client.newCall(if (pr) com.xjtu.toolbox.community.SecureGithubSession.get().authorize(request) else request)
+                },
+                beforeRequest = beforeRequest,
+                refusal = { code -> "GitHub 没让这个账号下载，可以改去浏览器下载".takeIf { pr && code in listOf(401, 403) } },
+                onProgress = onProgress,
+            ).run((listOf(info.downloadUrl) + info.mirrors).filter { it.isNotBlank() }.distinct())
+            if (pr) {
+                try {
+                    checkPrPackage(context, partial, info)
+                } catch (e: IllegalStateException) {
+                    partial.delete()
+                    throw e
                 }
-                if (lastError != null || !partial.exists()) throw lastError ?: IllegalStateException("下载失败")
-                if (target.exists()) target.delete()
-                if (!partial.renameTo(target)) error("无法保存安装包")
-            } finally {
-                partial.delete()
             }
-            withContext(Dispatchers.Main) { com.xjtu.toolbox.platform.showBriefMessage("安装包 SHA-256 校验通过") }
+            if (target.exists()) target.delete()
+            if (!partial.renameTo(target)) error("无法保存安装包")
             target
         }
+    }
+
+    /** 别的版本下到一半或装完留下的包，放过一天就清掉。 */
+    private fun removeStalePackages(dir: File, keep: Set<String>) {
+        val old = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+        dir.listFiles().orEmpty().filter { it.name !in keep && it.lastModified() < old }.forEach { it.delete() }
     }
 
     /**
@@ -564,46 +559,6 @@ object AppUpdater {
         val inside = com.xjtu.toolbox.prwatch.InstalledPr.fromVersionName(archive.versionName)
         if (archive.packageName != PrBuild.PACKAGE || inside == null || PrBuild.label(inside.number, inside.sha) != info.version) {
             error("这个包和 ${info.version} 对不上，没有安装")
-        }
-    }
-
-    /** 边下边看协程还在不在：取消时断开连接，不在后台把整个安装包下完。 */
-    private suspend fun downloadTo(
-        url: String,
-        partial: File,
-        onProgress: (Float) -> Unit,
-        github: Boolean = false,
-    ) {
-        val request = Request.Builder().url(url).build()
-        val call = client.newCall(if (github) com.xjtu.toolbox.community.SecureGithubSession.get().authorize(request) else request)
-        val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
-        val cancelHook = job?.invokeOnCompletion { if (job.isCancelled) call.cancel() }
-        try {
-            call.execute().use { response ->
-                if (github && response.code in listOf(401, 403)) error("GitHub 没让这个账号下载，可以改去浏览器下载")
-                if (!response.isSuccessful) error("下载失败（${response.code}）")
-                val body = response.body ?: error("下载内容为空")
-                val total = body.contentLength()
-                body.byteStream().use { input ->
-                    partial.outputStream().use { output ->
-                        val buffer = ByteArray(32 * 1024)
-                        var downloaded = 0L
-                        while (true) {
-                            job?.ensureActive()
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            output.write(buffer, 0, count)
-                            downloaded += count
-                            if (total > 0) onProgress(downloaded.toFloat() / total)
-                        }
-                    }
-                }
-            }
-        } catch (e: java.io.IOException) {
-            job?.ensureActive()
-            throw e
-        } finally {
-            cancelHook?.dispose()
         }
     }
 
@@ -645,21 +600,14 @@ object AppUpdater {
         )
     }
 
-    fun install(context: Context, apk: File) {
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            apk,
-        )
-        context.startActivity(
-            Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
-                data = uri
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
-                putExtra(Intent.EXTRA_RETURN_RESULT, false)
-            }
-        )
+    fun install(context: Context, apk: File) = context.startActivity(installIntent(context, apk))
+
+    internal fun installIntent(context: Context, apk: File): Intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+        data = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apk)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+        putExtra(Intent.EXTRA_RETURN_RESULT, false)
     }
 
     private fun JsonObject.toUpdateInfo(): AppUpdateInfo {

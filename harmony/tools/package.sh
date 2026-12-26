@@ -100,7 +100,7 @@ unzip -q "$fonts" 'composeResources/com.hrm.latex.fonts.katex.resources/font/*.t
 python3 -B tools/game_assets.py "$entry/src/main/resources/rawfile"
 mkdir -p "$entry/src/main/resources/rawfile/content" "$entry/src/main/resources/rawfile/termreport" "$entry/src/main/resources/rawfile/rive"
 cp -R ../shared/model/src/commonMain/resources/content/. "$entry/src/main/resources/rawfile/content/"
-cp -R ../data/src/commonMain/resources/termreport/. "$entry/src/main/resources/rawfile/termreport/"
+cp -R ../feature/termreport/src/commonMain/resources/termreport/. "$entry/src/main/resources/rawfile/termreport/"
 cp ../feature/agent-rive/res/raw/pidai_cat.riv ../feature/agent-rive/res/raw/pidai_whale.riv "$entry/src/main/resources/rawfile/rive/"
 cp ../feature/agent-rive/res/drawable-nodpi/pidai_cat.webp ../feature/agent-rive/res/drawable-nodpi/pidai_whale.webp "$entry/src/main/resources/rawfile/rive/"
 cp ../shared/designsystem/src/jvmMain/composeResources/drawable/hero_forest.webp "$resources/drawable/"

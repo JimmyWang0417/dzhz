@@ -64,16 +64,10 @@ class DeepSeekWebTools(
     /** 无状态的只读请求：和课表、校园卡这些同一轮一起跑。 */
     override fun runsInParallel(toolName: String): Boolean = toolName in NAMES
 
-    /** 搜索词、网址都会发到外部：对话里已有外部内容时先问（抓搜索结果里的地址除外）。 */
     override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
+        if (toolName != "web_fetch") return null
         val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }.getOrNull() ?: return null
-        return when (toolName) {
-            "web_search" -> context.outbound("允许小岱联网搜索？", "搜索：" + args["query"].safeStringOrNull().orEmpty().trim())
-            "web_fetch" -> args["url"].safeStringOrNull().orEmpty().trim().let { url ->
-                context.outbound("允许小岱打开这个网页？", "网址：$url", url = url)
-            }
-            else -> null
-        }
+        return context.openPage(args["url"].safeStringOrNull().orEmpty().trim())
     }
 
     override suspend fun execute(name: String, argsJson: String): String {

@@ -570,6 +570,19 @@ class JwxtFakeUpstream {
         </head><body><div id="fr-container"></div></body></html>
     """.trimIndent()
 
+    /** 非空时成绩报表的翻页一律回它。 */
+    @Volatile
+    var reportPageOverride: String? = null
+
+    /** 帆软连不上数据库时的出错页（2026-12-26 真实响应的骨架）：HTTP 200、没有表格，错误写在脚本里。 */
+    val reportErrorPage = """
+        <html><head><title>出错页面</title></head>
+        <body><iframe id="error_iframe" name="error_iframe" src="about:blank" title="出错页面"></iframe></body>
+        <script>$(document).attr("title", FR.i18nText("FR-Engine_Error-Page"));
+        form.innerHTML = "<input name='message' value='java.lang.RuntimeException: [9519][8bef][4ee3][7801]:1301 IO Error: The Network Adapter could not establish the connection'/>";</script>
+        </html>
+    """.trimIndent()
+
     /** 成绩报表第 1 页。 */
     val reportPage1 = """
         <html><body>
@@ -898,7 +911,7 @@ class JwxtFakeUpstream {
                 }
             }
             reportPageCalls.incrementAndGet()
-            respondHtml(exchange, page)
+            respondHtml(exchange, reportPageOverride ?: page)
             return
         }
         if ("reportlet=" in query) {

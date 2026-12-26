@@ -222,7 +222,9 @@ fun kmpPluginUserProfileError(reason: String): String = buildJsonObject {
  * Only the reader selects a page for an explicit plugin ID; that plugin's UI must authorize
  * the selection before an agent tool call can consume the page text once.
  */
-class PluginReaderHandoff {
+class PluginReaderHandoff(
+    private val sha256: (ByteArray) -> ByteArray = ::casSha256,
+) {
     companion object {
         const val PAGE = "page"
         const val TOOL_INFO = "textbook_page_info"
@@ -316,7 +318,7 @@ class PluginReaderHandoff {
             put("book", selection.book)
             put("page", selection.index)
         }.toString()
-        val noteKey = casSha256(noteKeyJson.encodeToByteArray()).toHex()
+        val noteKey = sha256(noteKeyJson.encodeToByteArray()).toHex()
         return buildJsonObject {
             put("ok", true)
             put("title", selection.title)
@@ -345,7 +347,7 @@ class PluginReaderHandoff {
         }.getOrNull()
         if (token != selection.token) return failure("selection_changed")
         val cleared = synchronizedBlock(lock) {
-            if (currentSelection(account, epoch, nowMs) != selection) {
+            if (selected != selection || currentSelection(account, epoch, nowMs) != selection) {
                 false
             } else {
                 grant = null
@@ -358,7 +360,7 @@ class PluginReaderHandoff {
         val boundedText = text.take(MAX_PAGE_TEXT)
         val grantExpiresAtMs = safeAddLong(nowMs, GRANT_MS) ?: Long.MAX_VALUE
         return synchronizedBlock(lock) {
-            if (currentSelection(account, epoch, nowMs) != selection) {
+            if (selected != selection || currentSelection(account, epoch, nowMs) != selection) {
                 return@synchronizedBlock failure("selection_changed")
             }
             grant = Grant(selection, boundedText, grantExpiresAtMs)

@@ -2,6 +2,8 @@ package com.xjtu.toolbox.error
 
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.platform.NetworkFailure
 import com.xjtu.toolbox.platform.classifyNetworkFailure
 import kotlinx.coroutines.CancellationException
@@ -11,6 +13,8 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -28,6 +32,16 @@ private class FakeUserFacing(message: String) : IOException(message), UserFacing
 class FriendlyErrorTest {
 
     private val expired = "登录已过期，请在「我的」中重新登录"
+
+    @BeforeTest
+    fun setUp() {
+        AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
+    }
+
+    @AfterTest
+    fun tearDown() {
+        AppLocale.overrideForTest(null)
+    }
 
     @Test
     fun `按异常类型分类`() {

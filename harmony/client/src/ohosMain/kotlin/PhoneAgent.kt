@@ -116,6 +116,7 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
         val toolCurrent = { isCurrentAccount() && ownsTurn() }
         val wechat = KtorWechatSearch(current = toolCurrent)
         add(wechat)
+        if (accountId != DEMO_ACCOUNT_ID) add(WeatherAgentTools(refresh = true))
         config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key ->
             add(KtorDeepSeekWebTools(apiKey = key, localFetch = wechat::readArticle, current = toolCurrent))
         }
@@ -146,6 +147,7 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
         val wechat = KtorWechatSearch(current = current)
         val extras = buildList<AgentTools> {
             add(wechat)
+            if (accountId != DEMO_ACCOUNT_ID) add(WeatherAgentTools(refresh = false))
             config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key ->
                 add(KtorDeepSeekWebTools(apiKey = key, localFetch = wechat::readArticle, current = current))
             }

@@ -38,10 +38,10 @@ suspend fun SessionManager.ensureLmsWebSso() {
 /**
  * 打开「官方服务」页、或从「网站导航」点进校内站点前，把统一认证的登录态补新，
  * 见 [YwtbSession.ensureWebSso]。
- * 前台登录（用户在场，可能弹短信验证）；凭据连同账号代数一起取，途中切号不会登错账号。
+ * 返回是否确认补好（网络出错时为 false）。前台登录（用户在场，可能弹短信验证）；凭据连同账号代数一起取，途中切号不会登错账号。
  */
-suspend fun SessionManager.ensureYwtbWebSso() {
-    val site = getSite(YwtbSession.SITE_KEY) as? YwtbSession ?: return
+suspend fun SessionManager.ensureYwtbWebSso(): Boolean {
+    val site = getSite(YwtbSession.SITE_KEY) as? YwtbSession ?: return false
     val (creds, epoch) = credentialsWithEpoch() ?: throw AuthExpiredException(site.siteName, "未配置凭据")
-    site.ensureWebSso(creds.first, creds.second, epoch)
+    return site.ensureWebSso(creds.first, creds.second, epoch)
 }

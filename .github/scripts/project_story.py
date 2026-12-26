@@ -2,7 +2,7 @@
 """汇总项目的公开数据（提交、Star、issue、讨论区、发版），给学期总结的「关于岱宗盒子」页用。
 
 用法（在仓库根目录、完整 git 历史下）：
-  GITHUB_TOKEN=... python3 .github/scripts/project_story.py data/src/commonMain/resources/termreport/project-story-snapshot.json
+  GITHUB_TOKEN=... python3 .github/scripts/project_story.py feature/termreport/src/commonMain/resources/termreport/project-story-snapshot.json
 
 讨论区只有 GraphQL 能拿，必须带 token；本地可用 `GITHUB_TOKEN=$(gh auth token)`。
 时间一律换成北京时间。

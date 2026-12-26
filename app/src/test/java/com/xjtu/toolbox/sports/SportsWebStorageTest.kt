@@ -118,6 +118,78 @@ class SportsWebStorageTest {
         }
     }
 
+    /** 每「重启」一次就是一个新的守卫 + 新的屏障，共用同一份落盘标记。 */
+    private class Restarts(name: String) {
+        val prefs: android.content.SharedPreferences = org.robolectric.RuntimeEnvironment.getApplication()
+            .getSharedPreferences("$name-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+        var cleanups = 0
+        fun start(store: android.content.SharedPreferences = prefs, owner: () -> String?) = WebViewStorageGuard(
+            store, WebViewClearBarrier { complete -> cleanups++; complete(Result.success(Unit)) }, currentOwner = owner)
+    }
+
+    @Test fun restartKeepsWebDataOfTheSameAccountOnly() = runBlocking {
+        val app = Restarts("webview-owner")
+        assertTrue(app.start { "alice" }.awaitReady())
+        assertEquals("第一次没有归属记录，先清", 1, app.cleanups)
+        // 同一个人冷启动：缓存和网页登录都留着，普通网页也不再提示未确认
+        assertTrue(app.start { "alice" }.awaitReady())
+        assertTrue(app.start { "alice" }.awaitReady(requireConfirmed = false))
+        assertEquals(1, app.cleanups)
+        // 换了人（哪怕切号时没走到清理）：必须清，之后归新账号
+        assertTrue(app.start { "bob" }.awaitReady())
+        assertEquals(2, app.cleanups)
+        assertTrue(app.start { "bob" }.awaitReady())
+        assertEquals(2, app.cleanups)
+        assertTrue(app.start { "alice" }.awaitReady())
+        assertEquals(3, app.cleanups)
+        // 说不清是谁就不认旧数据
+        assertTrue(app.start { null }.awaitReady())
+        assertEquals(4, app.cleanups)
+    }
+
+    @Test fun identityChangeInvalidatesOwnershipEvenWhenReturningToTheSameAccount() = runBlocking {
+        val app = Restarts("webview-owner-switch")
+        var owner = "alice"
+        val guard = app.start { owner }
+        assertTrue(guard.awaitReady())
+        guard.clear() // 切号先清
+        assertFalse(app.prefs.contains(WebViewStorageGuard.KEY_OWNER))
+        owner = "bob"
+        assertTrue(guard.awaitReady())
+        assertEquals(2, app.cleanups)
+        assertEquals("bob", app.prefs.getString(WebViewStorageGuard.KEY_OWNER, null))
+        // 同一进程里身份变了却没人调 clear，也不能接着用
+        owner = "alice"
+        assertTrue(guard.awaitReady())
+        assertEquals(3, app.cleanups)
+    }
+
+    @Test fun ownershipThatCannotBeSavedOnlyCostsAnotherCleanup() = runBlocking {
+        val app = Restarts("webview-owner-unsaved")
+        val readOnlyOwner = object : android.content.SharedPreferences by app.prefs {
+            override fun edit(): android.content.SharedPreferences.Editor {
+                val delegate = app.prefs.edit()
+                return object : android.content.SharedPreferences.Editor by delegate {
+                    override fun putString(key: String?, value: String?): android.content.SharedPreferences.Editor =
+                        throw IllegalStateException("synthetic persistence failure")
+                }
+            }
+        }
+        val guard = app.start(readOnlyOwner) { "alice" }
+        repeat(2) { assertTrue(guard.awaitReady()) }
+        assertEquals("本进程内仍认得", 1, app.cleanups)
+        assertTrue(app.start { "alice" }.awaitReady())
+        assertEquals(2, app.cleanups)
+    }
+
+    @Test fun unfinishedCleanupOutranksOwnership() = runBlocking {
+        val app = Restarts("webview-owner-unfinished")
+        assertTrue(app.start { "alice" }.awaitReady())
+        app.prefs.edit().putBoolean("required", true).commit()
+        assertTrue(app.start { "alice" }.awaitReady())
+        assertEquals(2, app.cleanups)
+    }
+
     @Test fun ordinaryPageCannotLoadBeforeLateAndQueuedDeletionsFinish() = runTest {
         val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
             "webview-admission-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)

@@ -378,8 +378,7 @@ private fun IndexEntryBody(
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         row.statDetail?.takeIf { it.isNotBlank() }?.let {
             Spacer(Modifier.height(2.dp))
-            Text(it, fontSize = 10.5.sp, lineHeight = 14.sp, color = muted,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TileDetail(row, it, fontSize = 10.5.sp, lineHeight = 14.sp, color = muted, maxLines = 1)
         }
     }
 }

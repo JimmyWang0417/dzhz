@@ -19,7 +19,7 @@ import org.junit.Test
  * 口径（2026-11-18 的反馈定的）：
  * - 有记录照实报（正常/迟到/缺勤），请假单独说；
  * - 窗口没关就是「待考勤」，不喊「未记录」；
- * - **「迟到」只在查证过的前提下说**，没查过或太久没查只能说「可能迟到」。
+ * - 窗口关了还没记录，只说「未查到刷卡」并标上查的时刻；**迟到不迟到由学校判**，不替它说。
  */
 class SmartWidgetTest {
 
@@ -86,31 +86,30 @@ class SmartWidgetTest {
     }
 
     @Test
-    fun `窗口关了又没查过，只能说可能迟到`() {
+    fun `窗口关了又没查过，不说没刷上`() {
         val b = block(616)
-        assertEquals("可能迟到", b.status)
-        assertEquals("还未查询过", b.meta)
+        assertEquals("刷卡待查询", b.status)
         assertEquals(SmartEvidence.INFERRED, b.evidence)
     }
 
     @Test
-    fun `临界点上查证过才直说迟到`() {
+    fun `查过还没有刷卡，说未查到刷卡，不替学校判迟到`() {
         val b = block(620, ago = 3, at = "10:13")
-        assertEquals("迟到", b.status)
-        assertEquals("迟到 · 10:13 查过", b.statusLine)
+        assertEquals("未查到刷卡", b.status)
+        assertEquals("未查到刷卡 · 10:13", b.statusLine)
         assertEquals(SmartEvidence.VERIFIED, b.evidence)
     }
 
     @Test
-    fun `超过十分钟没再查就自动降级措辞`() {
+    fun `超过十分钟没再查，标的还是上次查的时刻`() {
         val b = block(640, ago = 25, at = "10:12")
-        assertEquals("可能迟到 · 上次查于 10:12", b.statusLine)
+        assertEquals("未查到刷卡 · 10:12", b.statusLine)
         assertEquals(SmartEvidence.STALE, b.evidence)
     }
 
     @Test
     fun `查证时刻没给就按上次查的分钟推`() {
-        assertEquals("10:17 查过", block(620, ago = 3, at = null).meta)
+        assertEquals("10:17", block(620, ago = 3, at = null).meta)
     }
 
     @Test
@@ -125,8 +124,8 @@ class SmartWidgetTest {
 
     @Test
     fun `刷卡时间落在本节课窗口外就不算这节课的`() {
-        assertEquals("迟到", block(620, swipe = LocalSwipe(minuteOfDay = 8 * 60 + 10), ago = 2).status)
-        assertEquals("迟到", block(620, swipe = LocalSwipe(minuteOfDay = 20 * 60), ago = 2).status)
+        assertEquals("未查到刷卡", block(620, swipe = LocalSwipe(minuteOfDay = 8 * 60 + 10), ago = 2).status)
+        assertEquals("未查到刷卡", block(620, swipe = LocalSwipe(minuteOfDay = 20 * 60), ago = 2).status)
     }
 
     @Test
@@ -142,7 +141,7 @@ class SmartWidgetTest {
 
     @Test
     fun `按日期找记录，不受周次口径影响`() {
-        assertEquals("迟到", block(620, marks(WaterType.NORMAL, name = "大学物理"), ago = 1).status)
+        assertEquals("未查到刷卡", block(620, marks(WaterType.NORMAL, name = "大学物理"), ago = 1).status)
     }
 
     @Test
@@ -160,7 +159,7 @@ class SmartWidgetTest {
     @Test
     fun `官方打卡窗口恒等于上课时刻加五分钟`() {
         // 卡片引用的是 XjtuTime 的 attendanceEnd，不是自己写死的魔数；这条不变量塌了，
-        // 「迟到了没」这个判断就会整体错位
+        // 「过没过刷卡时间」这个判断就会整体错位
         for (summer in listOf(false, true)) {
             for (section in 1..11) {
                 val t = XjtuTime.getClassTime(section, summer)!!

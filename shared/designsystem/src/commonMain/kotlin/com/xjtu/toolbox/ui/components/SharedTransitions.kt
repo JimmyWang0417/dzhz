@@ -7,16 +7,19 @@ import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.SharedTransitionScope.OverlayClip
+import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -28,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
@@ -52,7 +57,8 @@ import com.xjtu.toolbox.ui.glass.LocalTabBottomPadding
  * 用法：
  * 1. 页面内切换的 AnimatedContent 换成 [SharedAnimatedContent]（它包一层 SharedTransitionLayout，
  *    并把两个作用域经 CompositionLocal 交给里面的页面）；
- * 2. 两端对应的那块各挂一个同键的 [sharedContainer]（外框长过去、内容交叉淡化）或 [sharedElementOf]（同一个东西原样飞过去）。
+ * 2. 卡片点开是一整页时，页面最外层挂 [sharedPage]、卡片挂同键的 [sharedContainer]；页面里
+ *    两端对应的那块各挂一个同键的 [sharedContainer]（外框长过去、内容交叉淡化）或 [sharedElementOf]（同一个东西原样飞过去）。
  * 拿不到作用域（不在 SharedAnimatedContent 里、桌面单页、预览）时两个修饰符什么都不做，可以放心挂。
  *
  * 只适用于同一个 AnimatedContent 里的两页。跨路由（导航库换页）不支持共享元素，用 nav 的卡片放大转场（ExpandOrigins）。
@@ -119,11 +125,14 @@ fun <S> SharedAnimatedContent(
  * 容器变形：外框从这一端的位置、大小长到另一端，内容交叉淡化。[shape] 是飞行途中的裁切形状。
  * 两端圆角、内容不同也没关系（卡片 → 详情页的信息卡、课程色带 → 页头大色带）。
  *
- * 飞行裁切会同时与页面可见范围（扣除底栏预留 [LocalTabBottomPadding]）求交，防止过高元素越出视口盖住底栏。
+ * 飞行裁切会同时与页面可见范围（扣除底栏预留 [LocalTabBottomPadding]）、外层共享容器此刻的外框求交，
+ * 防止过高元素越出视口盖住底栏、越出还没长大的外框。
+ *
+ * [alignment] 是外框比内容高时内容靠哪边；另一端是整页（[sharedPage]）时靠顶边。
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun Modifier.sharedContainer(key: Any, shape: Shape): Modifier {
+fun Modifier.sharedContainer(key: Any, shape: Shape, alignment: Alignment = Alignment.Center): Modifier {
     val shared = LocalSharedTransitionScope.current ?: return this
     val visibility = LocalSharedVisibilityScope.current ?: return this
     val viewport = LocalSharedViewportSize.current
@@ -135,6 +144,39 @@ fun Modifier.sharedContainer(key: Any, shape: Shape): Modifier {
         this@sharedContainer.sharedBounds(
             sharedContentState = rememberSharedContentState(key),
             animatedVisibilityScope = visibility,
+            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.FillWidth, alignment),
+            clipInOverlayDuringTransition = overlayClip,
+        )
+    }
+}
+
+/**
+ * 卡片长成整页的那一端：挂在页面最外层，和列表里那张卡片的 [sharedContainer] 同键。
+ *
+ * 整页一直都在，页面里滚到哪儿都能缩回卡片；页面最多和屏幕一样高，再长的内容也不会撑出去。
+ * 内容按宽度等比缩放、顶边对齐，不重新排版；圆角从卡片的 [cornerRadius] 收到直角。
+ * 页面里的标题、头像照常挂 [sharedText]、[sharedContainer]，各自飞到位。
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.sharedPage(key: Any, cornerRadius: Dp): Modifier {
+    val shared = LocalSharedTransitionScope.current ?: return this
+    val visibility = LocalSharedVisibilityScope.current ?: return this
+    val viewport = LocalSharedViewportSize.current
+    val radius = visibility.transition.animateDp(label = "sharedPageCorner") { if (it == EnterExitState.Visible) 0.dp else cornerRadius }
+    val overlayClip = remember(viewport, radius) {
+        // 圆角在裁切时才读，跟着动画变
+        val shape = object : Shape {
+            override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+                RoundedCornerShape(radius.value).createOutline(size, layoutDirection, density)
+        }
+        ViewportOverlayClip(shape, viewport, 0.dp)
+    }
+    return with(shared) {
+        this@sharedPage.sharedBounds(
+            sharedContentState = rememberSharedContentState(key),
+            animatedVisibilityScope = visibility,
+            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.FillWidth, Alignment.TopCenter),
             clipInOverlayDuringTransition = overlayClip,
         )
     }
@@ -158,6 +200,8 @@ private class ViewportOverlayClip(
         shapePath.rewind()
         shapePath.addOutline(shape.createOutline(bounds.size, layoutDirection, density))
         shapePath.translate(bounds.topLeft)
+        val outer = sharedContentState.parentSharedContentState?.clipPathInOverlay
+        if (outer != null) shapePath.op(shapePath, outer, PathOperation.Intersect)
         if (viewport.width <= 0 || viewport.height <= 0) return shapePath
 
         val reservePx = with(density) { bottomReserve.toPx() }.coerceAtLeast(0f)

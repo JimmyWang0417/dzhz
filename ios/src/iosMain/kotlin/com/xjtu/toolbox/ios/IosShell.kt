@@ -1,74 +1,107 @@
 package com.xjtu.toolbox.ios
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.auth.SiteLoginGateResult
+import com.xjtu.toolbox.home.AppServices
 import com.xjtu.toolbox.home.BottomBarRules
 import com.xjtu.toolbox.home.BottomBarTabs
-import com.xjtu.toolbox.home.HomeIcons
+import com.xjtu.toolbox.main.AppRouterHost
+import com.xjtu.toolbox.main.SiteLoginHost
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.appRouteOf
-import com.xjtu.toolbox.settings.SettingsStore
-import com.xjtu.toolbox.shell.ShellTab
-import com.xjtu.toolbox.shell.ShellTabs
-import com.xjtu.toolbox.shell.ShellTarget
+import com.xjtu.toolbox.nav.MobilePageHost
+import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.termreport.AppUsage
+import kotlinx.cinterop.useContents
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
-private val profileTarget = ShellTarget.Custom("profile")
-
-/** iOS 真能打开的路由（与 [IosPage] 的分支一一对应）。其余入口首页不画，从别处跳进来落到降级页。 */
+/**
+ * iOS 真能打开的页（与 [IosPage] 的分支一一对应）。其余入口首页不画，从别处跳进来落到「暂不支持」。
+ *
+ * 没列的：插件要在手机上加载安卓代码，iOS 不允许；学籍信息、校园链接还没有公共版。
+ */
 internal val IOS_OPENABLE_ROUTE_IDS: Set<String> = listOf(
-    AppRoute.Main, AppRoute.Schedule, AppRoute.JwappScore, AppRoute.Attendance, AppRoute.SchoolCourse,
-    AppRoute.DegreeProgress, AppRoute.SchoolCalendar, AppRoute.Jiaocai, AppRoute.Lms(), AppRoute.CampusCard,
-    AppRoute.Library, AppRoute.CampusBus, AppRoute.EmptyRoom, AppRoute.Tips, AppRoute.Settings, AppRoute.Accounts,
+    AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.Zyxf, AppRoute.PaymentCode,
+    AppRoute.JwappScore, AppRoute.Transcript, AppRoute.DegreeProgress, AppRoute.SchoolCourse, AppRoute.Judge,
+    AppRoute.Attendance, AppRoute.Iclassface, AppRoute.SchoolCalendar, AppRoute.Fitness, AppRoute.Certificates,
+    AppRoute.CampusCard, AppRoute.Coupon, AppRoute.Library, AppRoute.Venue, AppRoute.EmptyRoom, AppRoute.CampusBus,
+    AppRoute.YellowPage, AppRoute.Faculty, AppRoute.Notification, AppRoute.Inbox, AppRoute.SsActivity,
+    AppRoute.Lms(), AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.DownloadManager(),
+    AppRoute.OfficialServices, AppRoute.WebVpnConverter, AppServices.XJTU_LINKS,
+    AppRoute.Community, AppRoute.Feedback, AppRoute.Match, AppRoute.QrScan, AppRoute.Tips, AppRoute.TermReport,
+    AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge, AppRoute.GameBlocks, AppRoute.GameHop,
+    AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi,
+    AppRoute.Settings, AppRoute.Accounts,
 ).map { it.id }.toSet()
 
-/** 没有小岱格；能放进底栏的功能 = 这一端打得开的路由。 */
+/** 小岱站在栏上，不占一格；能放进底栏的功能 = 这一端打得开的页。 */
 internal val IOS_BAR_RULES = BottomBarRules(openableRouteIds = IOS_OPENABLE_ROUTE_IDS, agentTab = false)
 
-/** 没改过底栏时用的中间两格：默认的「学辅」iOS 还没有。 */
-private val IOS_DEFAULT_BAR = BottomBarTabs.encode(listOf(AppRoute.Schedule, AppRoute.JwappScore))
+/** 底栏从左到右的格子 id。 */
+internal fun iosBarIds(accountType: AccountType): List<String> =
+    BottomBarTabs.barIds(iosSettings.bottomBar, accountType, IOS_BAR_RULES)
 
-internal fun iosTabs(bottomBar: String? = null, accountType: AccountType = AccountType.UNDERGRADUATE): ShellTabs =
-    ShellTabs(
-        BottomBarTabs.barIds(bottomBar ?: IOS_DEFAULT_BAR, accountType, IOS_BAR_RULES).mapNotNull(::shellTabOf),
-    )
+/** 设置里的「默认启动 Tab」；不在当前底栏上回首页。 */
+internal fun iosDefaultTab(accountType: AccountType): String =
+    BottomBarTabs.defaultTab(iosSettings.defaultTab, iosBarIds(accountType))
 
-private fun shellTabOf(id: String): ShellTab? = when (id) {
-    SettingsStore.TAB_HOME -> ShellTab(id, "首页", Icons.Filled.Home, ShellTarget.App(AppRoute.Main), iconSize = 24.dp)
-    SettingsStore.TAB_COURSES -> ShellTab(id, "日程", Icons.Filled.CalendarMonth, ShellTarget.App(AppRoute.Schedule), iconSize = 23.dp)
-    SettingsStore.TAB_PROFILE -> ShellTab(id, "我的", Icons.Filled.Person, profileTarget, iconSize = 27.dp)
-    else -> appRouteOf(id)?.let { route ->
-        ShellTab(id, BottomBarTabs.label(route), HomeIcons.of(route), ShellTarget.App(route), iconSize = 24.dp)
+/** 公共外壳要问这一端的几件事。跟着账号重建。 */
+internal class IosPageHost(private val workspace: IosWorkspace) : MobilePageHost, AppRouterHost {
+    override val login: SiteLoginHost = IosSiteLogins(workspace)
+    override val isDemo: Boolean get() = workspace.demo != null
+    override val demoActive: Boolean get() = workspace.options.demo
+    override val hasCredentials: Boolean get() = login.hasCredentials
+    override fun isOnline(): Boolean? = IosNetwork.online.value
+
+    /** 学期手账用：只记功能页，带参数的（网址、帖子号）不记。 */
+    override fun recordOpenUsage(route: AppRoute) {
+        if (route.id.none { it == '?' || it == '/' }) AppUsage.add("open:${route.id}")
+    }
+
+    /** 这一端不预热会话。 */
+    override fun recordSiteUse(type: LoginType) = Unit
+
+    override fun onUnknownRoute(id: String) = showBriefMessage("无法识别该链接")
+}
+
+private class IosSiteLogins(private val workspace: IosWorkspace) : SiteLoginHost {
+    private val session get() = workspace.session
+    override val accountId: String get() = workspace.accountId
+    override val hasCredentials: Boolean get() = session != null
+    override val sessionKey: Any? get() = session
+    override val awaitingMfaInput: StateFlow<Boolean>? = workspace.accounts.awaitingMfaInput
+    override fun hasLogin(type: LoginType): Boolean = session?.isSiteReady(type) == true
+    override fun siteLogin(type: LoginType): Deferred<SiteLoginGateResult> =
+        session?.siteLogin(type) ?: CompletableDeferred(SiteLoginGateResult("请先登录校园账号"))
+}
+
+/**
+ * 屏幕圆角（像素），转场缩放时四角和屏幕接上。系统不公开这个数，全面屏按常见机型取一个相近值，带 Home 键的是直角。
+ */
+@Composable
+internal fun rememberIosScreenCorner(): Float {
+    val density = LocalDensity.current
+    return remember(density) {
+        val rounded = iosKeyWindow?.safeAreaInsets?.useContents { bottom > 0.0 } == true
+        if (rounded) with(density) { 48.dp.toPx() } else 0f
     }
 }
 
-internal sealed interface IosTarget {
-    data class App(val route: AppRoute) : IosTarget
-    data object Profile : IosTarget
-}
+/** 跨页面的信号。 */
+internal object IosSignals {
+    private val schedule = MutableStateFlow(0)
 
-internal fun IosTarget.toShell(): ShellTarget = when (this) {
-    is IosTarget.App -> ShellTarget.App(route)
-    IosTarget.Profile -> profileTarget
-}
+    /** 课表、考试、自建日程、待办变了就加一：首页重读缓存，提醒和小组件重排。 */
+    val scheduleRevision: StateFlow<Int> = schedule.asStateFlow()
 
-internal fun ShellTarget.toIos(): IosTarget? = when (this) {
-    is ShellTarget.App -> IosTarget.App(route)
-    profileTarget -> IosTarget.Profile
-    else -> null
-}
-
-/** 设置里的「默认启动 Tab」→ 开场那一页；不在当前底栏上回首页。逻辑同桌面的 `desktopStartTarget`。 */
-internal fun iosStartTarget(defaultTab: String, tabs: ShellTabs = iosTabs()): IosTarget {
-    val legacy = appRouteOf(defaultTab.trim())?.let(BottomBarTabs::tabId)?.takeIf { it in tabs.ids }
-    val raw = when {
-        defaultTab in tabs.ids -> defaultTab
-        legacy != null -> legacy
-        else -> SettingsStore.normalizeDefaultTab(defaultTab)
-    }
-    val id = BottomBarTabs.defaultTab(raw, tabs.ids)
-    return tabs.byId(id)?.target?.toIos() ?: IosTarget.App(AppRoute.Main)
+    fun scheduleChanged() = schedule.update { it + 1 }
 }

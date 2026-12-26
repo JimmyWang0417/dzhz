@@ -34,6 +34,8 @@ internal class AppForeground(private val app: Context, private val scope: Corout
         SessionKeepAlive.start()
         // 从桌面卡片弹出来的确认框不是打开 App：下面这几笔都不记
         if (SeatCancelActivity.showing) return
+        // 更新包在后台下完的，回来时弹出安装
+        com.xjtu.toolbox.update.UpdateDownloads.onForeground(app)
         // 匿名遥测：仅用户明确同意后、且非 debug 构建才上报每天一条活跃记录；失败静默入队重试。
         com.xjtu.toolbox.telemetry.TelemetryRecorder.onAppForeground()
         scope.launch(Dispatchers.IO) { com.xjtu.toolbox.termreport.recordAppLaunch() }

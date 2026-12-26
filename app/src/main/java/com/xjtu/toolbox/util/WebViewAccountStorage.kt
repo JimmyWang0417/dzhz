@@ -8,6 +8,7 @@ import android.webkit.CookieManager
 import android.webkit.WebStorage
 import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewFeature
+import com.xjtu.toolbox.account.AccountContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
@@ -88,7 +89,11 @@ internal class WebViewStorageGuard(
     private val intent: SharedPreferences,
     private val barrier: WebViewClearBarrier,
     private val browserWaitMillis: Long = 1_500,
+    /** 此刻网页该用谁的身份；null = 说不清，一律按「上个进程留下的数据不可信」处理。 */
+    private val currentOwner: () -> String? = { null },
 ) {
+    /** 本进程里认领了网页数据的身份；写盘失败时只剩这一份，下次启动会重新清理。 */
+    @Volatile private var ownerInMemory: String? = null
     @Volatile private var markerFailure: Exception? = null
     @Volatile private var requiredInMemory = false
     @Volatile private var confirmedInProcess = false
@@ -106,9 +111,11 @@ internal class WebViewStorageGuard(
         barrier.clear(beforePublish = {
             requiredInMemory = true
             confirmedInProcess = false
+            ownerInMemory = null
             // Identity changes must complete even if persistence fails. Admission retains the failure.
             markerFailure = try {
-                val editor = intent.edit().putBoolean("required", true)
+                // 归属和「待清理」一起落盘：换身份后旧归属不再作数
+                val editor = intent.edit().putBoolean("required", true).remove(KEY_OWNER)
                 if (accountSwitchedInMemory) editor.putBoolean(KEY_ACCOUNT_SWITCHED, true)
                 check(editor.commit()) { "无法保存网页会话清理状态" }
                 null
@@ -156,8 +163,12 @@ internal class WebViewStorageGuard(
             synchronized(this) {
                 val failure = barrier.failure
                 if (failure is WebViewCleanupUnsupportedException) return false
-                if (!barrier.hasAttempt &&
-                    (requireConfirmed || requiredInMemory || intent.getBoolean("required", false))) {
+                val unfinished = requiredInMemory || intent.getBoolean("required", false)
+                val settled = !unfinished && !barrier.isClearing && failure == null && markerFailure == null
+                val owned = settled && ownedByCurrent()
+                if (!barrier.hasAttempt && unfinished) {
+                    clear()
+                } else if (requireConfirmed && settled && !owned) {
                     clear()
                 } else if (!barrier.isClearing && (failure != null || markerFailure != null)) {
                     clear()
@@ -166,6 +177,7 @@ internal class WebViewStorageGuard(
             if (requireConfirmed) barrier.awaitReady(retryFailure = false)
             else barrier.awaitReady(waitMillis = browserWaitMillis, retryFailure = false)
             markerFailure?.let { throw it }
+            if (requireConfirmed) claim()
             return confirmedInProcess
         } catch (error: CancellationException) {
             throw error
@@ -177,8 +189,33 @@ internal class WebViewStorageGuard(
         }
     }
 
+    /**
+     * 现有的网页数据是不是当前身份自己的。是就接着用（缓存、网页登录都留着），不用每次冷启动都清一遍；
+     * 归属对不上、没记过、或上次没清完，都不算，照旧先清。
+     */
+    private fun ownedByCurrent(): Boolean {
+        val owner = currentOwner()
+        // 认不出身份时沿用老规矩：本进程确认清理过一次就够
+        if (owner == null) return confirmedInProcess
+        val recorded = ownerInMemory ?: if (barrier.hasAttempt) null else intent.getString(KEY_OWNER, null)
+        // 本进程刚清完、还没人认领：里面是空的，直接用
+        if (recorded == null) return confirmedInProcess
+        if (recorded != owner) return false
+        confirmedInProcess = true
+        return true
+    }
+
+    /** 放行认证入口之前记下「从现在起网页数据归谁」。写不进去只影响下次启动多清一遍。 */
+    @Synchronized private fun claim() {
+        val owner = currentOwner() ?: return
+        if (!confirmedInProcess || ownerInMemory == owner) return
+        ownerInMemory = owner
+        runCatching { intent.edit().putString(KEY_OWNER, owner).commit() }
+    }
+
     companion object {
         internal const val KEY_ACCOUNT_SWITCHED = "account_switched"
+        internal const val KEY_OWNER = "owner"
 
         internal fun defaultUnconfirmedWarning(requireConfirmed: Boolean): String =
             if (requireConfirmed) {
@@ -220,6 +257,7 @@ internal fun clearWebViewBrowsingData(
 
 /** Publish before identity changes. The callback-less framework deletion cannot release this barrier. */
 internal object WebViewAccountStorage {
+    private const val GUEST_OWNER = "guest"
     private var guard: WebViewStorageGuard? = null
     @Volatile private var initializationFailure: Exception? = null
     private val barrier = WebViewClearBarrier { complete ->
@@ -231,6 +269,7 @@ internal object WebViewAccountStorage {
     @Synchronized private fun guard(context: Context): WebViewStorageGuard =
         guard ?: WebViewStorageGuard(
             context.applicationContext.getSharedPreferences("webview_cleanup", Context.MODE_PRIVATE), barrier,
+            currentOwner = { AccountContext.activeAccountId ?: GUEST_OWNER },
         ).also { guard = it }
     fun markAccountTransition(context: Context) {
         runCatching { guard(context).markAccountTransition() }

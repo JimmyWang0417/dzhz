@@ -28,7 +28,6 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
@@ -203,6 +202,7 @@ fun JwappScoreScreen(
             filter("分组", selectedGroups.joinToString("、"))
             gpa.first?.let { note("当前筛选：GPA ${it.gpa}，均分 ${it.averageScore}，${it.totalCredits} 学分，${it.courseCount} 门") }
             gpa.second?.let { note("用户勾选的 ${selectedCourseIds.size} 门：GPA ${it.gpa}，${it.totalCredits} 学分") }
+            vm.reportHint?.let { note(it) }
             section("课程", scores, max = 40) { "${it.termCode}｜${it.courseName}｜${it.score}｜${it.coursePoint} 学分" }
         }
     }
@@ -294,7 +294,7 @@ fun JwappScoreScreen(
             grades = vm.reportGrades,
             filled = vm.reportFilled.values.toSet(),
             loading = vm.reportLoading,
-            failed = vm.reportFailed,
+            error = vm.reportError,
             onRetry = { vm.loadReport(force = true) },
             onDismiss = { showReport = false },
         )
@@ -434,6 +434,11 @@ fun JwappScoreScreen(
                                     style = MiuixTheme.textStyles.footnote1,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     modifier = Modifier.padding(top = 6.dp)
+                                )
+                                if (vm.reportError != null && !vm.reportLoading) com.xjtu.toolbox.ui.components.TextLink(
+                                    text = "重试",
+                                    onClick = { vm.loadReport(force = true) },
+                                    modifier = Modifier.offset(x = (-10).dp),
                                 )
                             }
                         }
@@ -974,7 +979,7 @@ private fun ReportSheet(
     grades: List<com.xjtu.toolbox.score.ReportedGrade>?,
     filled: Set<com.xjtu.toolbox.score.ReportedGrade>,
     loading: Boolean,
-    failed: Boolean,
+    error: String?,
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -985,17 +990,16 @@ private fun ReportSheet(
                 listOf(termName, "未评教的课这里也能看到成绩").filter { it.isNotBlank() }.joinToString(" · "),
                 style = MiuixTheme.textStyles.footnote1, color = summary, modifier = Modifier.padding(bottom = 10.dp),
             )
+            // 手里还有上次的报表：照常列出来，只在上面说明这次没更新成
+            if (error != null && !loading && !grades.isNullOrEmpty()) {
+                Text(error, style = MiuixTheme.textStyles.footnote1, color = summary)
+                com.xjtu.toolbox.ui.components.TextLink("重试", onClick = onRetry, modifier = Modifier.offset(x = (-10).dp).padding(bottom = 6.dp))
+            }
             when {
-                grades == null && loading -> Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(size = 22.dp)
-                }
-                grades == null -> Text(
-                    if (failed) "成绩报表暂时拉不到，点此重试" else "还没有报表数据，点此加载",
-                    style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.primary,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onRetry).padding(vertical = 12.dp),
-                )
-                grades.isEmpty() -> Text("报表里这一学期还没有成绩", style = MiuixTheme.textStyles.body2, color = summary,
-                    modifier = Modifier.padding(vertical = 12.dp))
+                grades.isNullOrEmpty() && loading -> LoadingState("正在加载成绩报表…", compact = true)
+                grades == null || (grades.isEmpty() && error != null) ->
+                    ErrorState(error ?: "成绩报表尚未加载", onRetry = onRetry, compact = true)
+                grades.isEmpty() -> com.xjtu.toolbox.ui.components.EmptyState("报表中暂无该学期成绩", compact = true)
                 else -> PrivacyGroup { Column(
                     Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),

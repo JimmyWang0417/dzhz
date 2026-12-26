@@ -14,6 +14,8 @@ data class HomeStat(
     val count: Int? = null,
     /** 考试格专用：开考时刻（ISO，如 `2026-01-08T09:00`）；教务只给了日期时只有日期部分。 */
     val startAt: String? = null,
+    /** 思源格专用：作业的截止时刻（epoch 毫秒）。摘要会存一整天，「明天」「已截止」要在读出来时按当下重写。 */
+    val dueAt: Long? = null,
 )
 
 /**

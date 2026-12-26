@@ -191,7 +191,8 @@ private fun isReaderOrigin(raw: String, unwrapVpn: (String) -> String?): Boolean
     val target = unwrapVpn(raw)?.let { runCatching { Url(it) }.getOrNull() } ?: wire
     return target.user == null && target.password == null &&
         target.host.equals(Jiaocai1ApiCore.HOST, ignoreCase = true) &&
-        target.protocol in setOf(URLProtocol.HTTP, URLProtocol.HTTPS) && target.port == target.protocol.defaultPort
+        // 这个站自己就会发带端口（9088）的地址，不核对端口
+        target.protocol in setOf(URLProtocol.HTTP, URLProtocol.HTTPS)
 }
 
 private fun safeUrlText(raw: String) = raw.none { it == '\\' || it.isISOControl() }

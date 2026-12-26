@@ -61,6 +61,11 @@ object RequestCodes {
     const val REMINDER_SWIPE = 2119
     /** 学堂消息按组加下标，预留 2120–2129。PendingIntent 不比较 extras，复用会覆盖别组的跳转。 */
     const val REMINDER_LMS_MESSAGE = 2120
+    /** 更新包下载的通知：点开回应用、取消、继续、安装。 */
+    const val UPDATE_DOWNLOAD = 2130
+    const val UPDATE_DOWNLOAD_CANCEL = 2131
+    const val UPDATE_DOWNLOAD_RESUME = 2132
+    const val UPDATE_INSTALL = 2133
 
     // 5xxx 发给小组件自己的广播
     /** + WidgetSize.ordinal。沿用旧值：AlarmManager 里排着的闹钟要靠同一个码才取消得掉。 */

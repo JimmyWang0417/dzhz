@@ -18,8 +18,9 @@ class JwxtLogin(
         // finalUrl 卡在 cas/login?service=callbackAuthorize 阶段。
         // 此时 TGC 已建立——重访 JWXT_URL，CAS 看到 TGC 直接 302 把整条链走完。
         if (atSite(response.casUrl)) {
-            if (response.code !in 200..299) throw kotlinx.io.IOException("教务系统登录没有完成，请重新登录")
-            return
+            // 选课时首页常回 502，课表、成绩接口照样能用：登录算成功，真没登上接口那边会再登
+            if (response.code in 200..299 || response.code >= 500) return
+            throw kotlinx.io.IOException("教务系统登录没有完成，请重新登录")
         }
         Log.w("JwxtLogin", "postLogin: finalUrl not at jwxt (${finalUrl.redactUrl()}), retry LOGIN_URL with TGC")
         val retryResp: CasResponse
@@ -38,7 +39,7 @@ class JwxtLogin(
             Log.w("JwxtLogin", "postLogin: retry hit SAFETY_VERIFY, escalating")
             throw SafetyVerifyRequiredException(retryResp, retryBody)
         }
-        if (retryResp.code in 200..299 && atSite(retryResp.casUrl)) {
+        if ((retryResp.code in 200..299 || retryResp.code >= 500) && atSite(retryResp.casUrl)) {
             Log.d("JwxtLogin", "postLogin: retry succeeded, finalUrl=${retryUrl.redactUrl()})")
             return
         }

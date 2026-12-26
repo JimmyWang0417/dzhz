@@ -185,6 +185,11 @@ class CredentialStore(context: Context) {
         get() = AppUpdater.normalizeChannel(appPrefs.getString(KEY_UPDATE_CHANNEL, null))
         set(value) { appPrefs.edit().putString(KEY_UPDATE_CHANNEL, AppUpdater.normalizeChannel(value)).apply() }
 
+    /** 查到新版本时，连着 Wi-Fi 就提前把安装包下好（#1262）。 */
+    var prefetchUpdateOnWifi: Boolean
+        get() = appPrefs.getBoolean(KEY_PREFETCH_UPDATE, true)
+        set(value) { appPrefs.edit().putBoolean(KEY_PREFETCH_UPDATE, value).apply() }
+
     /**
      * 更新版本轨道：正式版（stable）/ 测试版（beta）/ 开发版（dev）。
      * 旧配置 `receive_preview_updates` 自动迁移：true → beta，false → stable；
@@ -272,6 +277,7 @@ class CredentialStore(context: Context) {
 
         private const val KEY_UPDATE_CHANNEL = "update_channel"
         private const val KEY_UPDATE_TRACK = "update_track"
+        private const val KEY_PREFETCH_UPDATE = "prefetch_update_on_wifi"
         private const val KEY_RECEIVE_PREVIEW = "receive_preview_updates"
         private const val KEY_LAST_RUN_VERSION = "last_run_version"
         private const val KEY_LAST_AUTO_UPDATE_CHECK_AT = "last_auto_update_check_at"

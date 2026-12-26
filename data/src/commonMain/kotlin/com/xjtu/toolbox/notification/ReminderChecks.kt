@@ -261,7 +261,7 @@ class ReminderChecks(
         // 收件箱写完再推游标：中途被取消时这批公告还算新的
         watch.commit(poll)
         if (poll.toPush.isEmpty()) return
-        val lines = poll.toPush.take(MAX_NOTICE_LINES).map { it.title }
+        val lines = poll.toPush.take(MAX_NOTICE_LINES).map { noticeShortTitle(it.title, source = it.source) }
         host.deliver(
             ReminderMessage(
                 ReminderMessage.NOTICE,

@@ -11,12 +11,12 @@ import kotlinx.serialization.json.Json
 /** Background delivery has no live page owner. Only the latest public batch can be opened once. */
 class NoticeHandoff(private val store: KeyValueStore) {
     @Serializable private data class Row(
-        val title: String, val link: String, val source: String, val date: String, val tags: List<String>,
+        val title: String, val link: String, val source: String, val date: String, val tags: List<String>, val dated: Boolean = true,
     )
     @Serializable private data class Entry(val click: String, val ask: String, val rows: List<Row>)
 
     fun save(target: NoticeActions.Target) {
-        val rows = target.batch.shown.map { Row(it.title, it.link, it.source.name, it.date.toString(), it.tags) }
+        val rows = target.batch.shown.map { Row(it.title, it.link, it.source.name, it.date.toString(), it.tags, it.dated) }
         val value = Json.encodeToString(Entry(target.click, target.ask, rows))
         store.withFreshSnapshot { store.putStringDurably(KEY, value) }
     }
@@ -29,7 +29,7 @@ class NoticeHandoff(private val store: KeyValueStore) {
         if (entry.click != uri && entry.ask != uri) return@withFreshSnapshot null
         val items = runCatching {
             entry.rows.map { Notification(it.title, it.link, NotificationSource.valueOf(it.source),
-                date = LocalDate.parse(it.date), tags = it.tags) }
+                date = LocalDate.parse(it.date), tags = it.tags, dated = it.dated) }
         }.getOrNull() ?: return@withFreshSnapshot null
         val batch = NoticePresentation.from(items) ?: return@withFreshSnapshot null
         store.remove(KEY)

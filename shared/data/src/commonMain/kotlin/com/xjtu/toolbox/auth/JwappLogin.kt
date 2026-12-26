@@ -26,7 +26,7 @@ class JwappLogin(
     override fun isLanding(url: CasUrl): Boolean = landingToken(url) != null
 
     override fun postLogin(response: CasResponse) {
-        authToken = landingToken(response.casUrl)
+        authToken = response.casLandingUrls().firstNotNullOfOrNull(::landingToken)
             ?: throw RuntimeException("移动教务登录没有完成，请稍后重试")
     }
 

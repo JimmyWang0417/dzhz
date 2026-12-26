@@ -42,6 +42,7 @@ import com.xjtu.toolbox.main.BottomTab
 import com.xjtu.toolbox.main.MainTabState
 import com.xjtu.toolbox.main.MobileHomeSearch
 import com.xjtu.toolbox.nav.AppNavigator
+import com.xjtu.toolbox.lms.withLmsDue
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.decodeImageFull
 import com.xjtu.toolbox.platform.rememberPhoneDialer
@@ -238,6 +239,13 @@ internal fun KtorMobileHomeContent(
             }
         }
     }
+    // Keep relative deadlines in sync with the campus clock even when no new feed arrives.
+    val displayedStats = remember(dashboard.stats, now) {
+        val stats = dashboard.stats
+        val key = AppRoute.Lms().id
+        val lms = stats[key]
+        if (lms?.dueAt == null) stats else stats + (key to lms.withLmsDue())
+    }
     MobileHomePage(
         host = rememberMobileHome(
             refresh = homeRefresh.takeIf { homeReady },
@@ -250,7 +258,7 @@ internal fun KtorMobileHomeContent(
             fallbackName = owner, inboxAccountId = owner, loggedIn = owner != null,
             studySeatAccount = if (!homeReady) DEMO_ACCOUNT_ID else owner,
             schedule = dashboard.schedule, mealHint = dashboard.mealHint,
-            stats = dashboard.stats, card = preview.card,
+            stats = displayedStats, card = preview.card,
             bulletins = announcements.visible, navigate = onOpen,
             courses = { navigator.selectTab(mainTabs, BottomTab.COURSES, onOpen) },
             profile = { navigator.selectTab(mainTabs, BottomTab.PROFILE, onOpen) },

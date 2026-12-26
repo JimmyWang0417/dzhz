@@ -122,6 +122,40 @@ class PreviewMenuTest {
         return sum.toFloat() / a.size
     }
 
+    /** 页面上方有状态栏那么高的一截不归它：靠下的条目，菜单仍在它下面，不翻上去盖住表情条。 */
+    @Test fun menuStaysBelowTheAccessoryBar() = InputScene.run(InputProfile.Touch, {
+        Box(Modifier.fillMaxSize().padding(top = 40.dp)) {
+            GlassWindow(glass = false) {
+                Column(Modifier.fillMaxSize().background(Color.White)) {
+                    Box(Modifier.height(640.dp))
+                    val menu = rememberPreviewMenu()
+                    PreviewMenu(menu, containerColor = Color.White, accessory = { Text("表情条") }) {
+                        listOf("回复", "引用", "分享").forEach { label -> option(label) {} }
+                    }
+                    Box(Modifier.previewMenuAnchor(menu).fillMaxWidth().height(60.dp)
+                        .appCombinedClickable(onLongClick = menu::open) {}) { Text("评论") }
+                }
+            }
+        }
+    }) {
+        val low = Offset(100f, 710f)
+        touchDown(low); advance(900); shot("preview-accessory"); touchUp(low)
+        val bar = assertNotNull(find("表情条"))
+        val first = assertNotNull(find("回复"))
+        assertTrue(first.y > bar.y + 60f, "表情条 ${bar.y}，菜单第一项 ${first.y}")
+    }
+
+    /** 比屏幕还高的一条：字不缩小，只露一段；从屏幕上方开始的，眼前那段不挪地方。 */
+    @Test fun tallRowIsCutNotShrunk() {
+        val box = Size(400f, 800f)
+        fun slice(top: Float, height: Float) = liftedSlice(Rect(Offset(12f, top), Size(376f, height)), box, 60f, 16f, 480f)
+        assertEquals(Rect(Offset(12f, 300f), Size(376f, 80f)), slice(300f, 80f))
+        assertEquals(Rect(Offset(12f, 200f), Size(376f, 480f)), slice(200f, 1500f))
+        assertEquals(Rect(Offset(12f, 60f), Size(376f, 480f)), slice(-400f, 1500f))
+        // 已经快滚完了：露最后那一段
+        assertEquals(200f, slice(-1300f, 1500f).bottom)
+    }
+
     @Test fun liftedCardLeavesRoomForTheMenu() {
         val box = Size(400f, 800f)
         fun lift(top: Float, size: Size) = liftedRect(Rect(Offset(16f, top), Size(368f, 60f)), size, box, 40f, 760f, 16f, 200f, 520f)

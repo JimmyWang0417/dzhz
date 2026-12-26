@@ -85,9 +85,26 @@ internal fun planExternalBrowser(context: Context, url: String): ExternalBrowser
     planExternalBrowser(externalBrowserDefaultHandler(context, url), context.packageName, externalBrowserCandidates(context, url))
 
 /** 显式拉起 [component] 打开 [url]；组件在查询之后被卸载或停用时返回 false，由调用方提示。 */
-internal fun launchExternalBrowser(context: Context, url: String, component: ComponentName): Boolean {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).setComponent(component)
-    return runCatching { context.startActivity(intent); true }.getOrDefault(false)
+internal fun launchExternalBrowser(
+    context: Context,
+    url: String,
+    component: ComponentName,
+    recordLease: Boolean = true,
+    newTask: Boolean = false,
+): Boolean {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).setComponent(component).apply {
+        if (newTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    val launched = runCatching { context.startActivity(intent); true }.getOrDefault(false)
+    if (launched && recordLease) ExternalBrowserHandoff.recordLaunch(url, component)
+    return launched
+}
+
+/** 取外部浏览器显示名；取不到时退回包名。 */
+internal fun externalBrowserLabel(context: Context, component: ComponentName): String {
+    val pm = context.packageManager
+    return runCatching { pm.getApplicationLabel(pm.getApplicationInfo(component.packageName, 0)).toString() }
+        .getOrDefault(component.packageName)
 }
 
 /** 应用内「选择浏览器」单里的一行。 */
@@ -98,9 +115,7 @@ internal data class ExternalBrowserPicker(val url: String, val options: List<Ext
 
 /** 取外部浏览器在选择单里显示的名称与图标；取不到时退回包名、不显示图标。 */
 internal fun externalBrowserOption(context: Context, component: ComponentName): ExternalBrowserOption {
-    val pm = context.packageManager
-    val label = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(component.packageName, 0)).toString() }
-        .getOrDefault(component.packageName)
-    val icon = runCatching { pm.getApplicationIcon(component.packageName).toBitmap(96, 96).asImageBitmap() }.getOrNull()
+    val label = externalBrowserLabel(context, component)
+    val icon = runCatching { context.packageManager.getApplicationIcon(component.packageName).toBitmap(96, 96).asImageBitmap() }.getOrNull()
     return ExternalBrowserOption(component, label, icon)
 }

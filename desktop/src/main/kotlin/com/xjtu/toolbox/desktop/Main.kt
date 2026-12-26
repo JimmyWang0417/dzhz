@@ -216,12 +216,14 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
             }
             CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
                 XJTUToolBoxTheme {
-                    ToolboxDesktopApp(
-                        auth,
-                        readOnlyReason = readOnlyReason,
-                        activationRoute = pendingRoute,
-                        onActivationConsumed = { pendingRoute = null },
-                    )
+                    WindowsPasswordInput {
+                        ToolboxDesktopApp(
+                            auth,
+                            readOnlyReason = readOnlyReason,
+                            activationRoute = pendingRoute,
+                            onActivationConsumed = { pendingRoute = null },
+                        )
+                    }
                 }
             }
             LaunchedEffect(archiveError) {

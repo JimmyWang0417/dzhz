@@ -15,7 +15,10 @@ import com.xjtu.toolbox.auth.CasResponse
 import com.xjtu.toolbox.auth.DzpzLogin
 import com.xjtu.toolbox.auth.casBytes
 import com.xjtu.toolbox.auth.hasPdfHeader
+import com.xjtu.toolbox.auth.isHttps
 import com.xjtu.toolbox.auth.casText
+import com.xjtu.toolbox.auth.casPlainUrl
+import com.xjtu.toolbox.auth.casUrlOrNull
 import com.xjtu.toolbox.auth.casUse
 import com.xjtu.toolbox.util.safeParseJsonObject
 import kotlinx.serialization.json.JsonObject
@@ -348,7 +351,12 @@ internal class TranscriptApiCore(
         val newSubmitParams = loadJson.obj("submitParams")
         val newMaindata = loadJson.obj("maindata")
 
-        val checkResult = post(CHECK, buildCheckBody(userId, ctx, firstResult, typeValue)).trim().ifEmpty { "1" }
+        // 学校页面提交前也会调一次，结果只作记录；它出错时申请单已经建好，接着往下走
+        val checkResult = try {
+            post(CHECK, buildCheckBody(userId, ctx, firstResult, typeValue)).trim().ifEmpty { "1" }
+        } catch (e: CampusHttpError) {
+            "HTTP ${e.status}"
+        }
         Log.d(TAG, "reloadAndForward: checksubmit=$checkResult")
 
         if (mainField(newMaindata, "field7244").isBlank()) {
@@ -596,7 +604,8 @@ internal class TranscriptApiCore(
         Log.d(TAG, "downloadPdf: url=${url.redactUrl()}")
         // 学校返回的绝对地址可能写成 http，同一台主机统一走 https
         val target = if (url.startsWith("http://${DzpzDocuments.HOST}/")) "https" + url.removePrefix("http") else url
-        require(target.startsWith("$BASE/")) { "下载链接无效" }
+        val host = casUrlOrNull(target)?.takeIf { it.isHttps }?.let(::casPlainUrl)?.host.orEmpty()
+        require(host == DzpzDocuments.HOST || host.endsWith(".xjtu.edu.cn")) { "下载链接无效" }
         val request = CasRequest(
             target, headers = mapOf("Referer" to "$BASE$FORM_PAGE"), transcriptPdf = true,
         )

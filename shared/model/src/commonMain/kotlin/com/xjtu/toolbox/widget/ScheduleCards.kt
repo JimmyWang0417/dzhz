@@ -97,6 +97,10 @@ object ScheduleCards {
     const val MAX_WEEK_OFFSET = 30
     const val EXAM_PLACE_HIDDEN = "考场在 App 内查看"
 
+    /** 今天没有还没上的课时怎么说：放假写假期名，本来没课和已经上完分开写。课表没落过盘时别调用，那时说不准有没有课。 */
+    fun idleToday(holiday: String?, hadCourses: Boolean): String =
+        holiday ?: if (hadCourses) "今天的课都上完了" else "今天没课"
+
     fun nextForSmartCard(term: TermSchedule?, today: LocalDate, courses: List<WidgetCourse>): Pair<String, String>? {
         // 「下一节」只在今天没事时用得上
         return if (courses.any { !it.done }) null else term?.nextClass(from = today.plusDays(1), today)?.let { (day, course) ->
@@ -168,7 +172,7 @@ object ScheduleCards {
         val todayCourses = term.coursesOn(today)
         val tomorrowCourses = term.coursesOn(tomorrow)
         val todayEmpty = EmptyState(
-            title = term.holidays[today] ?: "今天没课",
+            title = idleToday(term.holidays[today], hadCourses = false),
             detail = todayEmptyDetail(term, today, tomorrowCourses),
         )
         // 明天没课：今天那栏已经报过下一节就不重复
@@ -449,7 +453,8 @@ object ScheduleCards {
         // 开学头几周没课时默认跳到第一个教学周；但本周有考试就留在本周，不然今天的考试看不到
         val skipToFirst = firstTeachWeek != null && baseWeek in 1..maxWeek &&
             baseWeek < firstTeachWeek && !ExamSchedule.hasExamInWeek(exams, startDate, baseWeek)
-        return if (skipToFirst) firstTeachWeek else baseWeek.coerceIn(1, maxWeek)
+        // 学期过完了停在最后一周的后面一格：往前翻一次正好是最后一周
+        return if (skipToFirst) firstTeachWeek else baseWeek.coerceIn(1, maxWeek + 1)
     }
 
     private fun resolveSelectedDate(

@@ -25,7 +25,6 @@ object SchoolCalendarImages {
     private const val LIST_KEY = "image_list"
     private val IMAGE_PATH = Regex("""\.(?:jpe?g|png)$""", RegexOption.IGNORE_CASE)
     private val YEAR = Regex("""(\d{4})-(\d{4})""")
-    private val hosts = setOf("dean.xjtu.edu.cn", "jwc.xjtu.edu.cn")
 
     private fun store() = keyValueStore("school_calendar_image")
 
@@ -47,13 +46,16 @@ object SchoolCalendarImages {
         val seen = HashSet<String>()
         val images = HtmlDom.parseDocument(html).elements().mapNotNull { anchor ->
             if (anchor.tag != "a" || anchor.selectFirst("img") == null) return@mapNotNull null
-            val url = imageUrl(anchor.attr("href")) ?: return@mapNotNull null
-            if (!seen.add(url)) return@mapNotNull null
-            val name = url.substringBefore('?').substringAfterLast('/')
+            val href = anchor.attr("href")
+            // 取不了的原图也占一位，不然后面没标学年的会跟着错一年
+            val url = imageUrl(href) ?: href.takeIf { IMAGE_PATH.containsMatchIn(it.substringBefore('#').substringBefore('?')) }?.let { "" }
+                ?: return@mapNotNull null
+            if (!seen.add(url.ifEmpty { href.trim().substringBefore('#') })) return@mapNotNull null
+            val name = url.ifEmpty { href }.substringBefore('?').substringAfterLast('/')
             val year = YEAR.find(anchor.attr("title")) ?: YEAR.find(name)
             SchoolCalendarImage(year?.value, url)
         }.toList()
-        return inferYears(images)
+        return inferYears(images).filter { it.url.isNotEmpty() }
     }
 
     fun imageUrl(value: String): String? {
@@ -78,7 +80,7 @@ object SchoolCalendarImages {
     }
 
     private fun Url.isCalendarOrigin(): Boolean =
-        host.lowercase() in hosts && user == null && password == null &&
+        host.lowercase().let { it == "xjtu.edu.cn" || it.endsWith(".xjtu.edu.cn") } && user == null && password == null &&
             (protocol == URLProtocol.HTTP && port == 80 || protocol == URLProtocol.HTTPS && port == 443)
 
     /** 预览图的采样倍数：原图约 4600×2000，全尺寸解码要 30 多 MB。保存用的仍是原图。 */
