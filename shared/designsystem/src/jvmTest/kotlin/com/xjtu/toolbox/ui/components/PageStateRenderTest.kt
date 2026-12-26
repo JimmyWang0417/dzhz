@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
+import com.xjtu.toolbox.ui.skin.SkinWallpaper
+import com.xjtu.toolbox.ui.glass.LocalGlassStyle
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -52,6 +56,55 @@ class PageStateRenderTest {
             }
         }
         render("toast-cat", dark = false) { AppToastHost(AppToastState().also { it.preview("已添加 3 个屏蔽词") }, bottomPadding = 24.dp) }
+    }
+
+    @Test fun onlyFullPageStateTextChangesOnUserWallpaper() {
+        val custom = PageWallpaper("test", 0)
+        val system = PageWallpaper("", 0, system = true)
+        val skin = PageWallpaper("", 0, skin = SkinWallpaper(listOf(Color.White, Color.Black)))
+        fun draw(wallpaper: PageWallpaper?, compact: Boolean = false): ByteArray {
+            val scene = ImageComposeScene(720, 620, Density(2f)) {
+                XJTUToolBoxTheme(darkModeOverride = "dark") {
+                    CompositionLocalProvider(LocalPageWallpaper provides wallpaper) {
+                        Box(Modifier.fillMaxSize().background(Color(0xFF333333))) {
+                            EmptyState("没有找到结果", "换个关键词再试试", compact = compact)
+                        }
+                    }
+                }
+            }
+            try {
+                return scene.render(0).use { it.encodeToData()!!.bytes }
+            } finally {
+                scene.close()
+            }
+        }
+        val plain = draw(null)
+        assertTrue(plain.contentEquals(draw(skin)))
+        val covered = draw(system)
+        assertFalse(plain.contentEquals(covered))
+        assertTrue(covered.contentEquals(draw(custom)))
+        assertTrue(draw(null, compact = true).contentEquals(draw(system, compact = true)))
+    }
+
+    @Test fun classicModeDoesNotAllocateCardBackdrop() {
+        for (glass in listOf(false, true)) {
+            var frost: Boolean? = null
+            val scene = ImageComposeScene(100, 100, Density(1f)) {
+                XJTUToolBoxTheme(darkModeOverride = "light") {
+                    CompositionLocalProvider(LocalGlassStyle provides glass) {
+                        PageWallpaperHost(PageWallpaper("", 0), frostCards = true) {
+                            frost = LocalFrostedWallpaper.current != null
+                        }
+                    }
+                }
+            }
+            try {
+                scene.render(0).close()
+                assertEquals(glass, frost)
+            } finally {
+                scene.close()
+            }
+        }
     }
 
     @Test fun artKeepsStatesTheSameSize() {

@@ -235,6 +235,7 @@ class DownloadManager(
             val scheduled = mutableMapOf<String, Long>()
             val courseDir = joinPath(fileSystem.downloadRoot, sanitizeFileName(courseName))
             fileSystem.ensureDirectory(courseDir)
+            // 同一批的重复键也复用第一次排队的任务，避免两个写入者共用同一路径。
             videos.map { item ->
                 val key = com.xjtu.toolbox.lms.replayDownloadKey(item.url)
                 scheduled[key]?.let { return@map it }

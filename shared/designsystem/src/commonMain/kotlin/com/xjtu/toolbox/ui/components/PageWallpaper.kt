@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ui.components
 
+import com.xjtu.toolbox.ui.glass.LocalGlassStyle
+import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.ui.graphics.BlurEffect
@@ -76,6 +78,19 @@ val LocalFrostedWallpaper = compositionLocalOf<com.kyant.backdrop.Backdrop?> { n
 
 val LocalPageWallpaper = compositionLocalOf<PageWallpaper?> { null }
 
+/** 自选图片或系统壁纸。主题自带背景由主题自己决定文字和卡片的配色。 */
+val hasUserWallpaper: Boolean
+    @Composable get() = LocalPageWallpaper.current?.let { it.skin == null } == true
+
+/** 直接画在页面背景上的数量、说明等小字。 */
+val pageSummaryColor: Color
+    @Composable get() = when {
+        !hasUserWallpaper -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+        // 与 WallpaperCover 测算遮罩时的文字色一致。深色主题的 onSurface 略暗于白色。
+        LocalIsDarkTheme.current -> Color.White
+        else -> Color.Black
+    }
+
 /** 只供页面底层使用，卡片和弹窗仍从主题取自己的颜色。 */
 val pageBackgroundColor: Color
     @Composable get() = if (LocalPageWallpaper.current == null) MiuixTheme.colorScheme.surface else Color.Transparent
@@ -89,7 +104,7 @@ fun PageWallpaperHost(
     content: @Composable () -> Unit,
 ) {
     // 卡片玻璃与首页同一套规则：按背景实际糊到多少（用户设的 + 层级加的）判断还采不采样
-    val sampleCards = frostCards && wallpaper != null && !wallpaper.system && wallpaper.skin == null &&
+    val sampleCards = frostCards && LocalGlassStyle.current && wallpaper != null && !wallpaper.system && wallpaper.skin == null &&
         wallpaperGlassHasDetail(depthBlur(wallpaper.blur, wallpaper.depth))
     val frost = if (sampleCards) {
         val radius = with(LocalDensity.current) { WallpaperGlassBlur.toPx() }

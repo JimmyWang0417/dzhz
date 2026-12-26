@@ -35,15 +35,23 @@ class TermPlanDetailsLayoutTest {
     @Test
     fun expandingDetailsScrollsTheToggleToTheTop() {
         val changes = (1..11).flatMap { course ->
-            (0 until 16).map { week ->
+            // 第一门课有每周、隔周两个系列，以及十次散课。其他课保持逐次写入。
+            val weeks = if (course == 1) listOf(0, 4, 5) + (7..15) else (0 until 16).toList()
+            weeks.map { week ->
+                val rule = when {
+                    course == 1 && week == 0 -> CalendarSyncRecurrence(1, 4)
+                    course == 1 && week == 4 -> CalendarSyncRecurrence(2, 2)
+                    else -> null
+                }
                 val start = 1_789_000_000_000L + (course + week * 7) * 86_400_000L
                 CalendarSyncChange(
                     CalendarSyncKey(Uuid.random().toString(), "2026-2027-1", Uuid.random().toString(), CalendarSyncKey.TIMETABLE),
-                    CalendarSyncFields("示例课程$course", "主楼D-20$course", "", start, start + 1),
+                    CalendarSyncFields("示例课程$course", "主楼D-20$course", "", start, start + 1, recurrence = rule),
                 )
             }
         }
         val plan = CalendarSyncBatchPlan(CalendarSyncDestination("岱宗盒子课表", 7), changes, emptyList(), 0, 0)
+        assertEquals("本次写入 172 条日程，覆盖 176 次课", termPlanWriteSummary(plan))
         val scroll = ScrollState(0)
         var failure: Throwable? = null
         SwingUtilities.invokeAndWait {
@@ -54,7 +62,8 @@ class TermPlanDetailsLayoutTest {
                             Modifier.heightIn(max = 280.dp).verticalScroll(scroll),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            repeat(5) { Text("说明第 ${it + 1} 行") }
+                            Text(termPlanWriteSummary(plan))
+                            repeat(4) { Text("说明第 ${it + 1} 行") }
                             TermPlanDetails(plan, scroll)
                         }
                     }
@@ -76,6 +85,9 @@ class TermPlanDetailsLayoutTest {
                 assertNotNull(toggle("查看明细（11 门课）").config.getOrNull(SemanticsActions.OnClick)?.action).invoke()
                 for (frame in 1..90) scene.render(frame * 16_000_000L)
                 save("term-plan-details-open", 91 * 16_000_000L)
+                toggle("新增 · 示例课程1 · 每周，共 4 次")
+                toggle("新增 · 示例课程1 · 隔周，共 2 次")
+                toggle("新增 · 示例课程1 ×10")
                 assertTrue(scroll.value > 0, "展开后应滚动")
                 assertTrue(toggle("收起明细").boundsInRoot.top - 40f < 4f, "这一行应到滚动区顶部")
             } catch (error: Throwable) { failure = error }

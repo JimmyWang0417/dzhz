@@ -117,12 +117,13 @@ class HttpDownloadEngine(
         val startBytes = plan.start
         val total = plan.total
         val validator = plan.validator
-        if (validator != null) tag.writeText(validator) else tag.delete()
-        onProgress(startBytes, total)
 
         var downloaded = startBytes
         RandomAccessFile(part, "rw").use { output ->
             if (startBytes > 0L) output.seek(startBytes) else output.setLength(0)
+            // Truncate obsolete bytes before publishing a new validator or suspending.
+            if (validator != null) tag.writeText(validator) else tag.delete()
+            onProgress(startBytes, total)
             response.body.byteStream().use { input ->
                 val buffer = ByteArray(COPY_BUFFER_BYTES)
                 var lastProgressAt = 0L

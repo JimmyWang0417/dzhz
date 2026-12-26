@@ -11,6 +11,7 @@ import kotlin.io.encoding.Base64
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
@@ -121,6 +122,8 @@ class KmpAgentDocReaderTest {
         )
         val xlsResult = KmpAgentDocReader.read(noopBackend(), "grades.xlsx", xlsx, KmpAgentDocOptions(null), null, jvmZipCodec)
         assertTrue(xlsResult.text.contains("课程\t学分\t备注\n4\t\t备注"), xlsResult.text)
+        assertFalse("已截断" in xlsResult.text || "未读取" in xlsResult.text)
+        assertFalse(KmpAgentDocReader.xlsxText(xlsx, jvmZipCodec).truncated)
     }
 
     @Test
@@ -137,9 +140,165 @@ class KmpAgentDocReaderTest {
                 "xl/worksheets/sheet1.xml" to "<worksheet><sheetData>$rows</sheetData></worksheet>",
             ),
         )
-        val text = KmpAgentDocReader.xlsxText(xlsx, jvmZipCodec)
-        assertTrue(text.length <= 2 * 1024 * 1024, "expected bounded XLSX output, got ${text.length}")
-        assertTrue(text.startsWith(bigCell))
+        val result = KmpAgentDocReader.xlsxText(xlsx, jvmZipCodec)
+        assertTrue(result.truncated)
+        assertTrue(result.text.length <= xlsxLimit, "expected bounded XLSX output, got ${result.text.length}")
+        assertTrue(result.text.startsWith(bigCell))
+    }
+
+    private val xlsxLimit = 2 * 1024 * 1024
+    private val lastCell = "B".repeat(62) + "末尾"
+
+    /** 64 行共享文本，加上 64 个行间换行和最后一格的 64 个字符，恰好达到提取上限。 */
+    private fun boundaryXlsx(tail: String = lastCell, secondSheetRows: String = ""): ByteArray {
+        val shared = "A".repeat(32_766)
+        val rows = """<row><c t="s"><v>0</v></c></row>""".repeat(64) +
+            """<row><c t="inlineStr"><is><t>$tail</t></is></c></row>"""
+        fun sheet(content: String) = "<worksheet><sheetData>$content</sheetData></worksheet>"
+        return makeZip(
+            listOf(
+                "xl/sharedStrings.xml" to "<sst><si><t>$shared</t></si></sst>",
+                "xl/worksheets/sheet1.xml" to sheet(rows),
+                "xl/worksheets/sheet2.xml" to sheet(secondSheetRows),
+            ),
+        )
+    }
+
+    private suspend fun readXlsx(bytes: ByteArray, pages: String? = null): String =
+        KmpAgentDocReader.read(noopBackend(), "table.xlsx", bytes, KmpAgentDocOptions(pages), null, jvmZipCodec).text
+
+    private fun workbook(
+        relationships: String,
+        vararg parts: Pair<String, String>,
+        order: List<String> = listOf("first", "second"),
+    ): ByteArray {
+        val sheets = order.joinToString("") { """<x:sheet name="$it" rel:id='$it'/>""" }
+        return makeZip(
+            listOf(
+                "xl/workbook.xml" to """<x:workbook xmlns:x="urn:test" xmlns:rel="urn:rels"><x:sheets>$sheets</x:sheets></x:workbook>""",
+                "xl/_rels/workbook.xml.rels" to """<Relationships>$relationships</Relationships>""",
+            ) + parts,
+        )
+    }
+
+    private fun relation(id: String, target: String, type: String = "worksheet", mode: String = "Internal") =
+        """<Relationship Target='$target' Id="$id" TargetMode="$mode" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/$type"/>"""
+
+    private fun worksheet(text: String) =
+        "<worksheet><sheetData><row><c><v>$text</v></c></row></sheetData></worksheet>"
+
+    @Test
+    fun xlsxUsesWorkbookOrderAndOnlyReferencedWorksheetParts() {
+        val bytes = workbook(
+            relation("second", "/xl/worksheets/ShEeT_two.XML") +
+                relation("graph", "chartsheets/chart1.xml", "chartsheet") +
+                relation("first", "semesters/../semesters/a&amp;b.xml") +
+                relation("text", "strings/words.xml", "sharedStrings"),
+            "xl/worksheets/sheet1.xml" to worksheet("废弃页"),
+            "xl/chartsheets/chart1.xml" to "<chartsheet/>",
+            "xl/worksheets/ShEeT_two.XML" to worksheet("第二页"),
+            "xl/semesters/a&b.xml" to """<worksheet><sheetData><row><c t="s"><v>0</v></c></row></sheetData></worksheet>""",
+            "xl/strings/words.xml" to "<sst><si><t>第一页</t></si></sst>",
+            order = listOf("first", "graph", "second"),
+        )
+        assertEquals(KmpAgentDocReader.XlsxText("第一页\n第二页", false), KmpAgentDocReader.xlsxText(bytes, jvmZipCodec))
+    }
+
+    @Test
+    fun xlsxUnreadableReferenceFailsInsteadOfReturningPartialTextOrTruncationNotice() = runTest {
+        val first = relation("first", "worksheets/sheet1.xml")
+        for (second in listOf(
+            "", // 缺少关系
+            relation("second", "missing.xml"),
+            relation("second", "broken.xml"),
+            relation("second", "invalid-string.xml"),
+            relation("second", "worksheets/sheet1.xml", mode = "External"),
+            relation("second", "../../xl/worksheets/sheet1.xml"),
+        )) {
+            val bytes = workbook(
+                first + second,
+                "xl/worksheets/sheet1.xml" to worksheet("前一页"),
+                "xl/broken.xml" to "<worksheet><sheetData></worksheet>",
+                "xl/invalid-string.xml" to """<worksheet><sheetData><row><c t='s'><v>0</v></c></row></sheetData></worksheet>""",
+            )
+            val text = readXlsx(bytes)
+            assertTrue(text.startsWith("error: failed; action: read_xlsx;"), text)
+            assertFalse("前一页" in text || "文字读取上限" in text)
+        }
+    }
+
+    @Test
+    fun xlsxMetadataAndSheetsShareTheUncompressedByteBudget() = runTest {
+        val xml = worksheet("1").padEnd(8 * 1024 * 1024)
+        val bytes = workbook(
+            relation("first", "a.xml") + relation("second", "b.xml"),
+            "xl/a.xml" to xml,
+            "xl/b.xml" to xml,
+        )
+        assertTrue("文档解压体积超限" in readXlsx(bytes))
+    }
+
+    @Test
+    fun textChunkContinuesWithTheWholeEmojiAndTheCorrectPageNumber() = runTest {
+        val prefix = "A".repeat(5999)
+        val bytes = (prefix + "🧪").encodeToByteArray()
+        suspend fun read(page: String) =
+            KmpAgentDocReader.read(noopBackend(), "notes.txt", bytes, KmpAgentDocOptions(page), null, jvmZipCodec).text
+        val first = read("1")
+        val last = read("2")
+        assertTrue("（第 1/2 段）：\n$prefix\n" in first && "pages=2" in first)
+        assertTrue("（第 2/2 段）：\n🧪\n" in last && "pages=" !in last)
+    }
+
+    @Test
+    fun xlsxExactlyAtLimitWithOnlyBlankRowsLeftIsComplete() = runTest {
+        val bytes = boundaryXlsx(secondSheetRows = "<row><c/></row><row><c><v> </v></c></row>")
+        val result = KmpAgentDocReader.xlsxText(bytes, jvmZipCodec)
+        assertEquals(xlsxLimit, result.text.length)
+        assertTrue(result.text.endsWith(lastCell))
+        assertFalse(result.truncated)
+        val first = readXlsx(bytes)
+        assertTrue("pages=2" in first)
+        assertFalse("已截断" in first || "未读取" in first)
+    }
+
+    @Test
+    fun xlsxExactlyFullFirstSheetStillDetectsUnreadTextOnNextSheet() {
+        val bytes = boundaryXlsx(secondSheetRows = "<row><c/></row><row><c><v>42</v></c></row>")
+        val result = KmpAgentDocReader.xlsxText(bytes, jvmZipCodec)
+        assertTrue(result.truncated)
+        assertEquals(xlsxLimit, result.text.length)
+        assertTrue(result.text.endsWith(lastCell))
+    }
+
+    @Test
+    fun xlsxCutInsideSurrogatePairDoesNotLeaveHalfACharacter() {
+        val prefix = lastCell.dropLast(1)
+        val bytes = boundaryXlsx(tail = prefix + "🧪")
+        val result = KmpAgentDocReader.xlsxText(bytes, jvmZipCodec)
+        assertTrue(result.truncated)
+        assertEquals(xlsxLimit - 1, result.text.length)
+        assertTrue(result.text.endsWith(prefix))
+    }
+
+    @Test
+    fun xlsxCutInsideLastCellWarnsOnFirstAndLastChunk() = runTest {
+        val bytes = boundaryXlsx(tail = lastCell + "未提取的内容")
+        val result = KmpAgentDocReader.xlsxText(bytes, jvmZipCodec)
+        assertEquals(xlsxLimit, result.text.length)
+        assertTrue(result.text.endsWith(lastCell))
+        assertTrue(result.truncated)
+
+        val first = readXlsx(bytes)
+        val last = readXlsx(bytes, "350") // 每段 6000 字符，第 350 段是可读取的最后一段。
+        for (text in listOf(first, last)) {
+            assertTrue("已截断" in text && "未读取" in text)
+            assertTrue(ToolReply.EXTERNAL_DATA in text)
+            assertFalse("未提取的内容" in text)
+        }
+        assertTrue("pages=2" in first)
+        assertTrue(lastCell in last)
+        assertFalse("pages=" in last)
     }
 
     @Test

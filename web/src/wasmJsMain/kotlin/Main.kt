@@ -32,7 +32,10 @@ fun main() {
             customColorHex = remember(appearanceTick) { settings.themeSeedHex(dark = false) },
             customDarkColorHex = remember(appearanceTick) { settings.themeSeedHex(dark = true) },
             content = {
-                GlassWindow(glass = remember(appearanceTick) { glassNavStyle(settings.navBarStyle, isWide = false) }) {
+                GlassWindow(
+                    glass = remember(appearanceTick) { glassNavStyle(settings.navBarStyle, isWide = false) },
+                    reducedEffects = remember(appearanceTick) { settings.effectiveReducedEffects },
+                ) {
                     ToolboxWebApp(onAppearanceChanged = { appearanceTick++ })
                 }
             },

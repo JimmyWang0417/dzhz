@@ -25,7 +25,7 @@ import kotlin.test.assertTrue
  *
  * 与桌面那份 `DesktopArchiveRowsJvmTest` 同一批断言，落点换成本端真有的那一档：这里跑在**真浏览器**
  * （karma + chromium）里，`localStorage` 是真的 ⇒ 断言对象就是端内那个键
- * （`xjtu-toolbox.custom_courses.custom_courses`）与这一端**原来的读法**
+ * （`xjtu-toolbox.custom_courses.custom_courses.v2`）与这一端**原来的读法**
  * （`KeyValueCustomCourseStore` 里那一句 `AppJson.decodeFromString<List<CustomCourse>>`；
  * 这里不调 `getAll`：它是 `suspend`，而 wasmJsTest 这一档是同步的、没有 `runTest` 可用）。
  *
@@ -211,10 +211,10 @@ class WebArchiveRowsTest {
 
     // ── 辅助 ──────────────────────────────────────────────────────────────────
 
-    /** 端内那一段：`localStorage["xjtu-toolbox.custom_courses.custom_courses"]`（`KeyValueStore` 的拼法）。 */
-    private fun customCourses() = keyValueStore(WebScheduleHost.CUSTOM_COURSE_STORE)
+    /** 端内那一段：`localStorage["xjtu-toolbox.custom_courses.custom_courses.v2"]`（`KeyValueStore` 的拼法）。 */
+    private fun customCourses() = WebCourseRowsStore(keyValueStore(WebScheduleHost.CUSTOM_COURSE_STORE))
 
-    private fun clearCustomCourses() = customCourses().remove(KEY)
+    private fun clearCustomCourses() = customCourses().clear()
 
     /** 档案里 `files/` 那一层的条目数。 */
     private fun filesLayerOf(archive: Map<String, String>): Int =

@@ -37,7 +37,7 @@ class SessionStoreProtectionJvmTest {
 
     @Test
     fun `只保护会话类存储`() {
-        listOf("xjtu_cookies", "cookies_normal_1", "cookies_webvpn_1", "sites_normal_1", "github_community", "serve")
+        listOf("xjtu_cookies", "cookies_normal_1", "cookies_webvpn_1", "sites_normal_1", "github_community", "serve", "serve_schedule")
             .forEach { assertTrue(isSessionStore(it), it) }
         listOf("app_settings", "schedule_cache_1", "custom_courses", "download_tasks", "payment_code", "agent_config_secure")
             .forEach { assertFalse(isSessionStore(it), it) }

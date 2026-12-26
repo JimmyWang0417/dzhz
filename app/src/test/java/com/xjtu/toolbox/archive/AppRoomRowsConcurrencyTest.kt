@@ -56,6 +56,22 @@ class AppRoomRowsConcurrencyTest {
     )
 
     @Test
+    fun mirrorFillsLegacyMinutesOnTheOriginalRoomRowAndCanUndo() = withDb { db, room, _ ->
+        val dao = db.customCourseDao()
+        val legacy = course("预约", 10L)
+        val id = dao.insert(legacy)
+        val precise = legacy.copy(id = 123L, startMinuteOfDay = 480, endMinuteOfDay = 490)
+        val family = ArchiveRowFamilies.Family.CUSTOM_COURSES
+        val content = RoomArchiveFamilies.customCoursesFile(listOf(precise)).content
+        val plan = checkNotNull(ArchiveRowFamilies.planRows(family, room.read(family.relPath), content, mirror = true))
+        assertEquals(1, plan.replace.size)
+        val undo = room.writeRows(family.relPath, plan.add, plan.replace)
+        assertEquals(precise.copy(id = id), dao.getAll("A").single())
+        assertTrue(room.undoRows(family.relPath, undo))
+        assertEquals(legacy.copy(id = id), dao.getAll("A").single())
+    }
+
+    @Test
     fun customCoursesPreservesConcurrentAdditionsAndAppliesExplicitDeletions() = withDb { db, _, target ->
         val dao = db.customCourseDao()
         val a = course("A", 1L)

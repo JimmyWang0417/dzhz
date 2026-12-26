@@ -114,6 +114,10 @@ class UnifiedSyncEngine(
             val target = provider.importTarget()
             val supportsRowFamily = target::supportsRowFamily
             val baseline = reconcileBaseline ?: baselineStorage.load(destKey)
+            val remoteVersion = fetched.state?.schemaVersion ?: 1
+            if (baseline != null && remoteVersion < baseline.minimumSchemaVersion) {
+                return failWithBackoff("远端同步版本已回退，请先恢复支持分钟预约的同步目录或改用新目录")
+            }
             val local = runCatching { SyncBundleBuilder.buildLocalBundle(provider, options) }
                 .getOrElse {
                     if (it is CancellationException) throw it
@@ -122,16 +126,18 @@ class UnifiedSyncEngine(
             // 账号分区在本轮取快照时记下，发布前再核对（partition 为 null 的端不分区，不校验）
             val startPartition = runCatching { provider.importTarget().rowAccountPartition() }.getOrNull()
             val fastUpToDate = reconcileBaseline == null && runCatching {
-                fetched.state != null && SyncBundleBuilder.isFastUpToDate(
-                    baseline,
-                    fetched.state,
-                    local,
-                    options,
-                    formFactor,
-                    supportsBinaryFiles = provider.supportsBinaryFiles,
-                    supportsSessions = provider.supportsSessions,
-                    supportsRowFamily = supportsRowFamily,
-                )
+                fetched.state != null && baseline?.minimumSchemaVersion == remoteVersion &&
+                    (remoteVersion != 1 || !ArchiveRowFamilies.requiresMinuteKeys(local.files)) &&
+                    SyncBundleBuilder.isFastUpToDate(
+                        baseline,
+                        fetched.state,
+                        local,
+                        options,
+                        formFactor,
+                        supportsBinaryFiles = provider.supportsBinaryFiles,
+                        supportsSessions = provider.supportsSessions,
+                        supportsRowFamily = supportsRowFamily,
+                    )
             }.getOrElse {
                 if (it is CancellationException) throw it
                 return failWithBackoff(it.message ?: "校验本地同步快照失败", it)
@@ -176,8 +182,12 @@ class UnifiedSyncEngine(
                     merge.reason, merge.deletedKeysCount, merge.localTotalKeys, merge.localAccounts, merge.remoteAccounts,
                 )
             }
-            val ok = merge as MergeOutcome.Ok
-            val shouldPush = ok.remoteChanged || fetched.state == null || fetched.migratedLegacy
+            // 目录一旦升级就保持新版。即使删到只剩一条，离线设备也可能还保有另一条预约。
+            val merged = merge as MergeOutcome.Ok
+            val upgrade = remoteVersion == 1 && ArchiveRowFamilies.requiresMinuteKeys(merged.mergedSharedFiles)
+            val version = if (upgrade) MINUTE_SYNC_VERSION else remoteVersion
+            val ok = merged.copy(nextBaseline = merged.nextBaseline.copy(minimumSchemaVersion = version))
+            val shouldPush = upgrade || ok.remoteChanged || fetched.state == null || fetched.migratedLegacy
             val nextRev = if (shouldPush) (fetched.state?.rev ?: 0L) + 1L else fetched.state!!.rev
             val ts = nowMs()
             if (!shouldPush) {
@@ -342,7 +352,12 @@ class UnifiedSyncEngine(
         revertKeys(binaryHashes, oldBase?.binaryHashes, ok.localBinaryMutations.map { SyncValueCodec.fileKey(it.suffix, it.relPath) })
 
         val rowHashes = LinkedHashMap(nextBase.rowHashes)
-        revertMutatedRows(rowHashes, oldBase?.rowHashes.orEmpty(), ok.localRowMutations)
+        // 合并时可能已将旧节次键映射到分钟键，直接用新键回查 oldBase 会丢失尚未落盘的删除。
+        for (mutation in ok.localRowMutations) {
+            for ((key, previous) in mutation.previousHashes) {
+                if (previous == null) rowHashes.remove(key) else rowHashes[key] = previous
+            }
+        }
 
         val accountIds = if (preUploadLocal.accountIds != nextBase.accountIds) oldBase?.accountIds.orEmpty() else nextBase.accountIds
         return nextBase.copy(
@@ -363,22 +378,6 @@ class UnifiedSyncEngine(
         for (k in keys) {
             val prev = previous?.get(k)
             if (prev != null) target[k] = prev else target.remove(k)
-        }
-    }
-
-    private fun revertMutatedRows(
-        rowHashes: MutableMap<String, String>,
-        oldRowHashes: Map<String, String>,
-        rowMutations: List<RowMutation>,
-    ) {
-        for (m in rowMutations) {
-            val family = ArchiveRowFamilies.of(m.relPath) ?: continue
-            val businessKeys = buildSet {
-                addAll(m.removeBusinessKeys)
-                m.add.forEach { ArchiveRowFamilies.businessKey(family, it)?.let(::add) }
-                m.replace.forEach { ArchiveRowFamilies.businessKey(family, it)?.let(::add) }
-            }
-            revertKeys(rowHashes, oldRowHashes, businessKeys.map { SyncValueCodec.entryKey(m.relPath, it) })
         }
     }
 

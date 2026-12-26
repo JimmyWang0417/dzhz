@@ -69,6 +69,22 @@ class CourseArchiveImportTest {
         assertNull(CourseArchiveImport.preview(entries, "owner", store))
     }
 
+    @Test fun mirrorUpgradesUniqueLegacyTimeAndKeepsItWhenImportingAnOlderBackup() = testStore { store ->
+        val id = store.insert(first)
+        val precise = first.copy(id = 123, startMinuteOfDay = 620, endMinuteOfDay = 640)
+        val backup = archive(precise, precise)
+        val preview = assertNotNull(CourseArchiveImport.preview(backup, "owner", store))
+        assertTrue(preview.mirrorSummary!!.contains("时间"))
+        preview.replaceMatching(store) { true }
+        assertEquals(precise.copy(id = id), store.getAll("owner").single())
+        assertNull(CourseArchiveImport.preview(backup, "owner", store))
+        val older = archive(first.copy(note = "备注"))
+        val update = assertNotNull(CourseArchiveImport.preview(older, "owner", store))
+        update.replaceMatching(store) { true }
+        assertEquals(precise.copy(id = id, note = "备注"), store.getAll("owner").single())
+        assertNull(CourseArchiveImport.preview(older, "owner", store))
+    }
+
     @Test fun replacementAbortsWhenPreviewChangedOrIdentityIsAmbiguous() = testStore { store ->
         store.insert(first)
         val entries = archive(first.copy(note = "备份"))

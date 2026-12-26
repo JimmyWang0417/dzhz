@@ -44,6 +44,15 @@ class TermCalendarSyncTest {
         Dispatchers.resetMain()
     }
 
+    @Test
+    fun preservedReminderMismatchIsNotReportedAsUpToDate() {
+        val plan = CalendarSyncBatchPlan(
+            CalendarSyncDestination("课表", 7, "app", isAppOwned = true),
+            emptyList(), emptyList(), unchangedCount = 1, protectedCount = 0, preservedReminderCount = 1,
+        )
+        assertEquals("1 条日程的提醒未同步，请在系统日历核对", ScheduleCalendarSync.formatPlanSummary(plan))
+    }
+
     private class FakeWriter : SystemCalendarWriter {
         var readGranted = true
         var writeGranted = true
@@ -58,6 +67,7 @@ class TermCalendarSyncTest {
         val colors = mutableListOf<Int>()
 
         override val supportsReminders = true
+        override var supportsRecurrence = false
         override val setCalendarColor: suspend (String, Int) -> Unit = { _, color -> colors += color }
 
         override val renameCalendar: (suspend (CalendarSyncKey, CalendarSyncDestination, String, () -> Boolean) -> Unit)?
@@ -217,6 +227,42 @@ class TermCalendarSyncTest {
             }
         }
         return host to ScheduleViewModel(host)
+    }
+
+    @Test
+    fun termPreviewAndAutoSyncUseSeriesAndBlockIndividualWeeks() = runTest(testDispatcher) {
+        val writer = FakeWriter().apply { supportsRecurrence = true }
+        val courses = listOf(
+            CourseItem("高等数学", weekBits = "1111", dayOfWeek = 1, startSection = 1, endSection = 2),
+            CourseItem("实验", weekBits = "1010", dayOfWeek = 3, startSection = 3, endSection = 4),
+        )
+        val (host, vm) = makeHost(writer, courses)
+        val scope = CoroutineScope(SupervisorJob() + testDispatcher)
+        try {
+            vm.bind()
+            advanceUntilIdle()
+            var now = 1_700_000_000_000L
+            val sync = ScheduleCalendarSync(host, vm, scope) { now }
+            sync.setAutoSyncEnabled(true)
+            advanceUntilIdle()
+            val review = assertNotNull(sync.termReview)
+            assertEquals(6, review.summary.sessionCount)
+            assertEquals(listOf(CalendarSyncRecurrence(1, 4), CalendarSyncRecurrence(2, 2)),
+                review.plan.changes.map { it.fields.recurrence })
+            sync.confirmTermSync(review)
+            advanceUntilIdle()
+            val calendar = writer.calendars.getValue(assertNotNull(writer.appCalendarId))
+            val second = CalendarSyncIds.timetable(courses, accountId, term, start, 2) { true }
+            assertTrue(runCatching { writer.requireIndependentLessons(accountId, calendar, second.keys) }.isFailure)
+            now += 900_000L
+            sync.runAutoSyncIfNeeded()
+            advanceUntilIdle()
+            assertEquals(1, writer.applyCalls)
+            assertEquals(2, writer.eventsByCalendar[calendar.calendarId]?.size)
+            assertEquals(CalendarSyncRunStatus.SUCCESS, sync.prefs.lastSyncStatus)
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test

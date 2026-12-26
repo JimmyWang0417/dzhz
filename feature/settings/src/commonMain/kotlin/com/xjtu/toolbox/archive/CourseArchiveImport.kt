@@ -85,10 +85,9 @@ class CourseArchiveImport private constructor(
                 family, AppJson.encodeToString(local), AppJson.encodeToString(valid), mirror = true,
             ))
             val added = plan.add.map { AppJson.decodeFromJsonElement<CustomCourse>(it) }
-            // Ambiguous legacy identities cannot safely select a local row to replace.
-            val byKey = if (plan.replace.isEmpty()) emptyMap() else local.groupBy { ArchiveRowFamilies.businessKey(family, AppJson.encodeToJsonElement(it).jsonObject) }
-            val replacements = plan.replace.mapNotNull { row ->
-                val old = byKey[ArchiveRowFamilies.businessKey(family, row)]?.singleOrNull() ?: return@mapNotNull null
+            val localRows = local.map { AppJson.encodeToJsonElement(it).jsonObject }
+            val replacements = ArchiveRowFamilies.courseReplacements(localRows, plan.replace).mapNotNull { (index, row) ->
+                val old = local[index]
                 if (old.id <= 0) return@mapNotNull null
                 AppJson.decodeFromJsonElement<CustomCourse>(row).copy(id = old.id)
             }

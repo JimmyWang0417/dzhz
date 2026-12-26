@@ -12,10 +12,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.schedule.ExamCountdown.ExamPhase
 import com.xjtu.toolbox.ui.components.ExpiredStyle
+import com.xjtu.toolbox.ui.components.hasUserWallpaper
+import com.xjtu.toolbox.ui.theme.SemanticColors
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.nowOnCampus
 import top.yukonga.miuix.kmp.basic.Card
@@ -56,6 +59,7 @@ internal fun ExamCard(
      * 由外面那张卡统一包住，一组考试看起来是一整块，而不是一串碎卡片。
      */
     inGroup: Boolean = false,
+    onSchedulePage: Boolean = false,
 ) {
     val phase = ExamCountdown.phaseOf(exam, now)
     val scheme = MiuixTheme.colorScheme
@@ -73,14 +77,23 @@ internal fun ExamCard(
         ExamPhase.UNDATED -> scheme.onSurfaceVariantSummary
     }
     val label = examCountdownLabel(exam, now)
+    // 只有学期栏里的临近考试用透明底。弹窗、折叠组和普通实底考试卡都不采样页面壁纸。
+    val onWallpaper = onSchedulePage && !inGroup && (phase == ExamPhase.TODAY || phase == ExamPhase.SOON) &&
+        hasUserWallpaper
+    val style = if (onWallpaper) todayCardStyle(cardColor, scheme.onSurfaceVariantSummary, radius = 14.dp) else null
+    val secondary = style?.subtitle ?: scheme.onSurfaceVariantSummary
+    // 倒计时和座位号保留警示底色，避免红字直接落在同色系壁纸上。
+    val warning = if (onWallpaper) SemanticColors.current.danger else null
+    val badgeInk = warning?.foreground ?: accent
 
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .alpha(if (ended) ExpiredStyle.CONTENT_ALPHA else 1f),
+            .alpha(if (ended) ExpiredStyle.CONTENT_ALPHA else 1f)
+            .then(style?.backing ?: Modifier),
         cornerRadius = if (inGroup) 0.dp else 14.dp,
         colors = CardDefaults.defaultColors(
-            color = if (inGroup) androidx.compose.ui.graphics.Color.Transparent else cardColor,
+            color = if (inGroup) Color.Transparent else style?.color ?: cardColor,
         ),
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -96,14 +109,14 @@ internal fun ExamCard(
                     Spacer(Modifier.width(6.dp))
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = accent.copy(alpha = 0.14f),
+                        color = warning?.container ?: accent.copy(alpha = 0.14f),
                     ) {
                         Text(
                             label,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             style = MiuixTheme.textStyles.footnote1,
                             fontWeight = FontWeight.Bold,
-                            color = accent,
+                            color = badgeInk,
                         )
                     }
                 }
@@ -116,7 +129,7 @@ internal fun ExamCard(
                     Text(
                         detail,
                         style = MiuixTheme.textStyles.footnote1,
-                        color = scheme.onSurfaceVariantSummary,
+                        color = secondary,
                     )
                 }
                 if (exam.location.isNotBlank()) {
@@ -130,18 +143,18 @@ internal fun ExamCard(
                 Spacer(Modifier.width(10.dp))
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = accent.copy(alpha = 0.16f),
+                    color = warning?.container ?: accent.copy(alpha = 0.16f),
                 ) {
                     Column(
                         Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text("座位", style = MiuixTheme.textStyles.footnote2, color = scheme.onSurfaceVariantSummary)
+                        Text("座位", style = MiuixTheme.textStyles.footnote2, color = warning?.foreground ?: secondary)
                         Text(
                             exam.seatNumber,
                             style = MiuixTheme.textStyles.body2,
                             fontWeight = FontWeight.Bold,
-                            color = accent,
+                            color = badgeInk,
                         )
                     }
                 }

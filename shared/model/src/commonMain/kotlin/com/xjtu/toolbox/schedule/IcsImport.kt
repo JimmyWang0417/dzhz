@@ -22,7 +22,7 @@ import kotlin.time.Instant
 /**
  * 读 `.ics`（RFC 5545）里的日程，重复的按 [from]..[to] 展开成每一次。
  *
- * 重复规则认 `DAILY` / `WEEKLY`（`INTERVAL`、`COUNT`、`UNTIL`、`BYDAY`）、`EXDATE` 和单次 `RECURRENCE-ID`；
+ * 重复规则认 `DAILY` / `WEEKLY`（`INTERVAL`、`COUNT`、`UNTIL`、`BYDAY`、`WKST`）、`EXDATE` 和单次 `RECURRENCE-ID`；
  * 按月、按年的只取第一次。本 App 自己导出的课表（UID 后缀）跳过。
  */
 object IcsImport {
@@ -210,16 +210,20 @@ object IcsImport {
             }.filter { byDay == null || it.dayOfWeek.ordinal in byDay }
             dates to countSkippedDays(first, interval, steps, byDay)
         } else {
-            val monday = first.minus(first.dayOfWeek.ordinal, DateTimeUnit.DAY)
-            val wanted = (byDay ?: setOf(first.dayOfWeek.ordinal)).sorted()
-            val weeks = monday.daysUntil(nearWindow) / 7 / interval
-            val initial = monday.plus(weeks * interval, DateTimeUnit.WEEK)
+            // WKST 默认为周一。锚点、周内顺序和 COUNT 的首周扣减都按同一个周首计算。
+            val weekStart = WEEKDAYS.indexOf(parts["WKST"]?.trim()?.uppercase()).coerceAtLeast(0)
+            fun offset(day: Int) = (day - weekStart + 7) % 7
+            val firstOffset = offset(first.dayOfWeek.ordinal)
+            val firstWeek = first.minus(firstOffset, DateTimeUnit.DAY)
+            val wanted = (byDay ?: setOf(first.dayOfWeek.ordinal)).map(::offset).sorted()
+            val weeks = firstWeek.daysUntil(nearWindow) / 7 / interval
+            val initial = firstWeek.plus(weeks * interval, DateTimeUnit.WEEK)
             val dates = generateSequence(initial) { week ->
                 week.takeIf { it.daysUntil(last) / 7 >= interval }?.plus(interval, DateTimeUnit.WEEK)
             }
                 .flatMap { week -> wanted.asSequence().map { week.plus(it, DateTimeUnit.DAY) } }
                 .filter { it >= first }
-            val beforeStart = wanted.count { it < first.dayOfWeek.ordinal }
+            val beforeStart = wanted.count { it < firstOffset }
             dates to (weeks * wanted.size - beforeStart).coerceAtLeast(0)
         }
         val candidates = days.map { LocalDateTime(it, start.at.time).toInstant(start.zone) }

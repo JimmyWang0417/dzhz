@@ -66,6 +66,11 @@ private fun launchServer(config: ServeConfig) {
     // 写锁保持到进程退出，避免与其他关停钩子的写入发生竞争。
 
     val token = AccessToken.loadOrCreate()
+    if (lock.isOwner) {
+        runCatching { migrateScheduleSecret() }.onFailure {
+            System.err.println("Web 日程密钥迁移未完成，请保留 serve.properties，检查系统钥匙环与数据目录写权限后重启。")
+        }
+    }
     ServeFeedback.install()
     val session = ServeSession()
     val syncHost = DefaultServeSyncHost()
@@ -154,7 +159,7 @@ private fun printStartupBanner(
     println("  访问令牌：    $token")
     if (AccessToken.existing() == token) {
         println("                （存在 ${File(dataRootDir(), AccessToken.STORE_NAME + ".properties")}，每次启动都打印这一份；")
-        println("                  别贴进提交 / 截图 / 聊天。换一枚：删掉那个文件再启动。）")
+        println("                  别贴进提交 / 截图 / 聊天。更换令牌请参阅 docs/api-contract.md。）")
     } else {
         println("                （⚠️ 没能落盘，只在这次运行里有效；别贴进提交 / 截图 / 聊天。）")
     }

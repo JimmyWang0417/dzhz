@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.yellowpage
 
+import com.xjtu.toolbox.ui.components.pageSummaryColor
 import com.xjtu.toolbox.ui.input.appCombinedClickable
 import com.xjtu.toolbox.util.searchRanked
 import com.xjtu.toolbox.ui.glass.PageScaffold
@@ -172,7 +173,7 @@ fun YellowPageScreen(
                         (if (query.isBlank()) "" else "搜索结果 · ") + "${shown.size} 个" +
                             data?.updateTime?.takeIf { it.isNotBlank() }?.let { " · 更新于 $it" }.orEmpty(),
                         style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = pageSummaryColor,
                         modifier = Modifier.padding(horizontal = 20.dp),
                     )
                 }

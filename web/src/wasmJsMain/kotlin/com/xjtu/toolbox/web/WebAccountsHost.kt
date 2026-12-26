@@ -201,6 +201,7 @@ internal fun clearServeAccountCaches() {
     // 付款码勾的加餐券：留着会把上一个人的勾选同步到新账号
     runCatching { keyValueStore("payment_code" + AccountContext.safeSuffix()).clear() }
     serveIdentityGeneration++
+    notifyScheduleTabs()
 }
 
 /** 「这一端这次写动作做不到」：实现 [UserFacingFailure] 让 `FriendlyError` 把文案原样交给 toast。 */

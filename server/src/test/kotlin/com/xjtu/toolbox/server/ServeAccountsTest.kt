@@ -8,6 +8,7 @@ import com.xjtu.toolbox.account.AccountsFixture
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.platform.JvmCredentialStore
 import com.xjtu.toolbox.platform.dataRootOverride
+import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.platform.wipeSecureStore
 import java.nio.file.Files
 import java.time.OffsetDateTime
@@ -15,6 +16,8 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonNull
@@ -95,6 +98,7 @@ class ServeAccountsTest {
             assertEquals(ApiEnvelope.CODE_OK, envelopeCode(response))
             val data = envelopeData(response)
             assertEquals(false, data.optBoolean("authenticated"))
+            assertNull(data.optString("activeScheduleKey"))
             assertEquals(true, data.optBoolean("readOnly"), "本端没有写端点 ⇒ 能力开关如实报只读")
             assertTrue(data.arrOf("accounts").isEmpty(), "空表就是空表，不编一行出来")
         }
@@ -117,6 +121,7 @@ class ServeAccountsTest {
             val data = envelopeData(response)
             assertEquals(true, data.optBoolean("authenticated"), "落盘凭据在 ⇒ 冷启动恢复过，算有会话")
 
+            assertEquals(assertNotNull(scheduleKey(AccountsFixture.STUDENT_NO)), data.optString("activeScheduleKey"))
             val rows = data.arrOf("accounts").map { it.jsonObject }
             assertEquals(2, rows.size, "表里那一条 + serve 当前会话那一条")
 
@@ -150,6 +155,95 @@ class ServeAccountsTest {
             for (key in listOf("password", "nickname", "fpVisitorId", "rsaPublicKey")) {
                 assertFalse(response.body().contains("\"$key\""), "响应里不该有 $key 这个键")
             }
+        }
+    }
+
+    @Test
+    fun scheduleKeySeparatesMaskedCollisionsAndServerDirectories() {
+        val first = "20230000aa"
+        val second = "2023zz00aa"
+        assertEquals(maskedAccountId(first), maskedAccountId(second))
+        val original = dataRootOverride
+        try {
+            dataRootOverride = Files.createTempDirectory("schedule-a").toFile()
+            val key = assertNotNull(scheduleKey(first))
+            assertNotEquals(key, assertNotNull(scheduleKey(second)))
+            assertEquals(key, scheduleKey(first))
+            dataRootOverride = Files.createTempDirectory("schedule-b").toFile()
+            assertNotEquals(key, assertNotNull(scheduleKey(first)))
+        } finally {
+            dataRootOverride = original
+        }
+    }
+
+    @Test
+    fun scheduleIdentitySurvivesTokenRotationAndColdRead() {
+        val root = Files.createTempDirectory("schedule-rotation").toFile()
+        try {
+            val first = root.resolve("before").apply { mkdir() }
+            dataRootOverride = first
+            val token = AccessToken.loadOrCreate()
+            val owner = assertNotNull(scheduleKey("student"))
+            assertFalse(secureKeyValueStore(AccessToken.STORE_NAME).contains("web_schedule_secret"))
+            assertEquals(setOf("web_schedule_secret"), secureKeyValueStore("serve_schedule").keys())
+            assertTrue(first.resolve("serve.properties").delete())
+            // 换一个目录读回磁盘文件，避免 JVM 的按路径缓存掩盖密钥未落盘的问题。
+            val restarted = root.resolve("after").apply { mkdir() }
+            first.resolve("serve_schedule.properties").copyTo(restarted.resolve("serve_schedule.properties"))
+            dataRootOverride = restarted
+            assertNotEquals(token, AccessToken.loadOrCreate())
+            assertEquals(owner, scheduleKey("student"))
+        } finally {
+            dataRootOverride = null
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun scheduleSecretMigratesOnceWithoutReplacingEitherKey() {
+        val root = Files.createTempDirectory("schedule-migration").toFile()
+        dataRootOverride = root
+        try {
+            val legacy = secureKeyValueStore(AccessToken.STORE_NAME)
+            val token = AccessToken.loadOrCreate()
+            val secret = AccessToken.newToken()
+            val key = "web_schedule_secret"
+            legacy.putStringDurably(key, secret)
+            migrateScheduleSecret()
+            val current = secureKeyValueStore("serve_schedule")
+            assertEquals(secret, current.getString(key))
+            assertFalse(legacy.contains(key))
+            assertEquals(token, AccessToken.existing())
+            val owner = assertNotNull(scheduleKey("student"))
+            legacy.putStringDurably(key, AccessToken.newToken())
+            migrateScheduleSecret()
+            assertEquals(owner, scheduleKey("student"))
+            assertEquals(secret, current.getString(key))
+        } finally {
+            dataRootOverride = null
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun unusableScheduleSecretNeverGeneratesANewIdentity() {
+        val root = Files.createTempDirectory("schedule-unreadable").toFile()
+        dataRootOverride = root
+        try {
+            val legacy = secureKeyValueStore(AccessToken.STORE_NAME)
+            val current = secureKeyValueStore("serve_schedule")
+            val key = "web_schedule_secret"
+            legacy.putStringDurably(key, " ")
+            assertNull(scheduleKey("student"))
+            assertFalse(current.contains(key))
+            assertEquals(" ", legacy.getString(key))
+            current.putStringDurably(key, " ")
+            legacy.putStringDurably(key, AccessToken.newToken())
+            assertNull(scheduleKey("student"))
+            assertEquals(" ", current.getString(key))
+        } finally {
+            dataRootOverride = null
+            root.deleteRecursively()
         }
     }
 

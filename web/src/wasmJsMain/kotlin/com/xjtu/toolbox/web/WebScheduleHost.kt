@@ -8,7 +8,7 @@ import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.CourseLinkAccess
-import com.xjtu.toolbox.schedule.CustomCourseStore
+import com.xjtu.toolbox.schedule.CustomCourse
 import com.xjtu.toolbox.schedule.HolidaySource
 import com.xjtu.toolbox.schedule.JwxtScheduleSource
 import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
@@ -39,20 +39,27 @@ import kotlinx.serialization.json.JsonObject
 internal class WebScheduleHost(
     private val client: HttpClient,
     private val mode: ApiMode,
+    owner: WebScheduleOwner? = null,
+    private val cacheOnly: Boolean = false,
+    onStale: (WebScheduleOwner?) -> Unit = {},
 ) : ScheduleHost {
+    val access = WebScheduleAccess(owner, { readScheduleOwner(client, mode) }, onStale)
+    private val verifiedAccess = access.takeIf { owner != null }
+
+    override fun captureSession(): () -> Boolean = access::current
 
     /**
      * 见类 KDoc：自建日程 / 课表变更气泡 / 座位数三样，两种形态都真会照着办。
      * 座位数在 CAMPUS_API 形态下也不是空实现：算的是 [CampusEmptyRoomApi.seatCount] 的 `cachedRooms` 那一档。
      */
     override val honored: Set<ScheduleCapability> = buildSet {
-        add(ScheduleCapability.CUSTOM_COURSE_EDIT)
+        if (owner != null) add(ScheduleCapability.CUSTOM_COURSE_EDIT)
         // 调课/停课的气泡：一条自己的提醒写进 `:core` 的收纳（见类 KDoc 与 [postScheduleChange]）
         add(ScheduleCapability.SCHEDULE_CHANGE_BUBBLE)
         add(ScheduleCapability.SEAT_COUNT)
         // serve 形态下多三档：考勤那一档（角标 + 本次考勤）、思源下钻、作业截止。
         // 三条端点都只在 serve 契约里 ⇒ campus-api 形态照旧不画（不是「做不到」，是那一形态没有取数）。
-        if (mode == ApiMode.SERVE) {
+        if (!cacheOnly && mode == ApiMode.SERVE) {
             add(ScheduleCapability.ATTENDANCE)
             add(ScheduleCapability.LMS_LINK)
             add(ScheduleCapability.DUE_HOMEWORK)
@@ -78,27 +85,36 @@ internal class WebScheduleHost(
     override fun cache(accountId: String?): ScheduleCacheStore =
         KeyValueScheduleCacheStore(keyValueStore(SCHEDULE_CACHE_STORE))
 
-    override val customCourses: CustomCourseStore =
-        KeyValueCustomCourseStore(keyValueStore(CUSTOM_COURSE_STORE))
+    private val localCourses = KeyValueCustomCourseStore(WebCourseRowsStore(keyValueStore(CUSTOM_COURSE_STORE)))
+    override val customCourses = WebCustomCourses(localCourses, access)
 
-    /** 这一端没有账号：`accountId` / `studentId` 都给空串（`:app` 那边是登录态里的学号）。 */
-    override val login: ScheduleLogin = object : ScheduleLogin {
-        override val accountId: String = ""
-        override val studentId: String = ""
-        /** `true`：本端能不能取数由服务端答（campus-api 的会话 / serve 的令牌）。 */
-        override val hasCredentials: Boolean = true
+    suspend fun unassignedCourses(): List<CustomCourse> = localCourses.snapshotForAppend("")
+
+    suspend fun claimCourses(owner: WebScheduleOwner, pending: List<CustomCourse>) {
+        access.beforeWrite(owner.key)
+        localCourses.claimUnassigned(owner.key, pending, access::current)
     }
 
-    override val session: ScheduleSession = WebScheduleSession(WebScheduleSource(client, mode))
+    /** 无法确定身份时不读取旧版空账号日程，也不开放编辑。 */
+    override val login: ScheduleLogin = object : ScheduleLogin {
+        override val accountId: String = owner?.key ?: "web:unavailable"
+        override val studentId: String = ""
+        /** `true`：本端能不能取数由服务端答（campus-api 的会话 / serve 的令牌）。 */
+        override val hasCredentials: Boolean = !cacheOnly
+    }
 
-    override val holidays: HolidaySource = WebHolidaySource(client, mode)
+    override val session: ScheduleSession = WebScheduleSession(
+        if (cacheOnly) null else WebScheduleSource(client, mode, verifiedAccess),
+    )
+
+    override val holidays: HolidaySource = WebHolidaySource(client, mode, cacheOnly)
 
     /** 课程详情的两项下钻本端没有 ⇒ 不画。 */
     /**
      * 课程详情里的两项下钻（思源学堂 / 本次考勤）与课格子上的考勤角标：serve 形态下有取数
      *（`/api/lms/course-match` + `/api/attendance/records`），campus-api 形态没有（`null` = 屏上不画）。
      */
-    override val courseLinks: CourseLinkAccess? = if (mode == ApiMode.SERVE) {
+    override val courseLinks: CourseLinkAccess? = if (!cacheOnly && mode == ApiMode.SERVE) {
         WebCourseLinkAccess(
             attendance = CampusAttendanceApi(client, API_BASE, mode),
             lms = CampusLmsApi(client, API_BASE, mode),
@@ -114,7 +130,9 @@ internal class WebScheduleHost(
      * （服务端也是这套语义）⇒ 那一档自然不画。
      */
     override suspend fun dueHomeworks(accountId: String): List<LmsDue> =
-        if (mode == ApiMode.SERVE) runCatching { lmsApi.dueHomeworks() }.getOrDefault(emptyList()) else emptyList()
+        if (!cacheOnly && mode == ApiMode.SERVE) {
+            runCatching { lmsApi.dueHomeworks() }.getOrDefault(emptyList()).also { verifiedAccess?.verify() }
+        } else emptyList()
 
     /**
      * 「课表显示考勤角标」那一格：与 App / 桌面**同一个键、同一个默认值（默认开）**。
@@ -149,15 +167,13 @@ internal class WebScheduleHost(
 }
 
 /** 教务会话那一格：本端没有登录这回事，会话在服务端进程里。 */
-internal class WebScheduleSession(private val webSource: WebScheduleSource) : ScheduleSession {
+internal class WebScheduleSession(override val source: JwxtScheduleSource?) : ScheduleSession {
 
-    override val source: JwxtScheduleSource get() = webSource
+    override val isLoggedIn: Boolean get() = source != null
 
-    override val isLoggedIn: Boolean get() = true
+    override suspend fun ensureLogin(userInitiated: Boolean): JwxtScheduleSource = checkNotNull(source) { "请先重试确认日程账号" }
 
-    override suspend fun ensureLogin(userInitiated: Boolean): JwxtScheduleSource = webSource
-
-    override suspend fun reAuthenticate(userInitiated: Boolean): JwxtScheduleSource = webSource
+    override suspend fun reAuthenticate(userInitiated: Boolean): JwxtScheduleSource = ensureLogin(userInitiated)
 
     override suspend fun fetchSchedule(
         source: JwxtScheduleSource,
@@ -174,13 +190,14 @@ internal class WebScheduleSession(private val webSource: WebScheduleSource) : Sc
 private class WebHolidaySource(
     private val client: HttpClient,
     private val mode: ApiMode,
+    private val cacheOnly: Boolean,
 ) : HolidaySource {
 
     override fun peekCached(cache: ScheduleCacheStore): Map<LocalDate, String> =
         parseHolidays(cache.readJson(CACHE_KEY, Long.MAX_VALUE))
 
     override suspend fun refresh(cache: ScheduleCacheStore, force: Boolean): Map<LocalDate, String> {
-        if (mode != ApiMode.SERVE) return peekCached(cache)
+        if (cacheOnly || mode != ApiMode.SERVE) return peekCached(cache)
         val cached = peekCached(cache)
         val fresh = cache.ageMsOfJson(CACHE_KEY)?.let { it < REFRESH_INTERVAL_MS } == true
         if (!force && cached.isNotEmpty() && fresh) return cached

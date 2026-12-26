@@ -328,7 +328,7 @@ internal object SyncRemoteOps {
             head.state?.previousSharedPaths?.filter { it.isNotBlank() && it != sharedPath }?.let(::addAll)
         }.distinct()
         val nextState = SyncState(
-            schemaVersion = 1, rev = nextRev, updatedAt = ts, updatedBy = deviceId,
+            schemaVersion = ok.nextBaseline.minimumSchemaVersion, rev = nextRev, updatedAt = ts, updatedBy = deviceId,
             sharedPath = sharedPath, sharedSha256 = sharedSha, profiles = profiles,
             blobs = mergedBlobs, accountIds = ok.mergedAccountIds, previousSharedPaths = history.take(1),
         )

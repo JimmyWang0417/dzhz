@@ -475,9 +475,9 @@ class AppRoomRows(
                 ArchiveRowFamilies.Family.CUSTOM_COURSES -> {
                     val dao = db.customCourseDao()
                     val local = RoomArchiveFamilies.readCustomCourses(dao, accountIdsOf().distinct())
-                        .associateBy { ArchiveRowFamilies.businessKey(family, it.toArchiveJson()) }
-                    val old = replace.mapNotNull { row ->
-                        val mine = local[ArchiveRowFamilies.businessKey(family, row)] ?: return@mapNotNull null
+                    val updates = ArchiveRowFamilies.courseReplacements(local.map { it.toArchiveJson() }, replace)
+                    val old = updates.map { (index, row) ->
+                        val mine = local[index]
                         dao.insert(RoomArchiveFamilies.customCourseOf(row).copy(id = mine.id))
                         mine
                     }

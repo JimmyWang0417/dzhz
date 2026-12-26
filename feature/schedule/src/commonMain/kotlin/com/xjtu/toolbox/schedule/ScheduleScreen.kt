@@ -71,6 +71,7 @@ import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -92,8 +93,8 @@ import com.xjtu.toolbox.ui.components.SkeletonList
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.GapNote
 import com.xjtu.toolbox.ui.components.LocalFrostedWallpaper
-import com.xjtu.toolbox.ui.components.LocalPageWallpaper
-import com.xjtu.toolbox.ui.glass.LocalGlassStyle
+import com.xjtu.toolbox.ui.components.pageSummaryColor
+import com.xjtu.toolbox.ui.components.LocalReducedEffects
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.VerticalDivider
 import top.yukonga.miuix.kmp.basic.DividerDefaults
@@ -1071,7 +1072,7 @@ private fun SchedulePageHeader(
             Text(
                 it,
                 style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = pageSummaryColor,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             )
@@ -1082,7 +1083,7 @@ private fun SchedulePageHeader(
         // 刷新失败但有缓存时告知「这可能是旧数据」
         if (showStale) {
             ScheduleBannerSurface(
-                color = MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                color = scheduleBannerTint(MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp),
@@ -1095,13 +1096,13 @@ private fun SchedulePageHeader(
                     Icon(
                         Icons.Outlined.CloudOff,
                         contentDescription = null,
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        tint = scheduleBannerInk(MiuixTheme.colorScheme.onSurfaceVariantSummary),
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
                         "网络异常，正在展示缓存数据",
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = scheduleBannerInk(MiuixTheme.colorScheme.onSurfaceVariantSummary),
                         style = MiuixTheme.textStyles.footnote1,
                         modifier = Modifier.weight(1f),
                     )
@@ -1112,7 +1113,7 @@ private fun SchedulePageHeader(
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                         contentAlignment = androidx.compose.ui.Alignment.Center,
                     ) {
-                        Text("重试", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.primary)
+                        Text("重试", style = MiuixTheme.textStyles.footnote1, color = scheduleBannerInk(MiuixTheme.colorScheme.primary))
                     }
                 }
             }
@@ -1131,7 +1132,9 @@ private fun SchedulePageHeader(
             UnscheduledBanner(
                 pending,
                 onDismiss = { vm.dismissUnscheduled(it.id) },
-                onFill = { vm.draftFromUnscheduled(it); s.showAddCourseDialog = true },
+                onFill = if (ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored) {
+                    { vm.draftFromUnscheduled(it); s.showAddCourseDialog = true }
+                } else null,
                 credits = vm.credits,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             )
@@ -1242,7 +1245,7 @@ private fun TodayPage(
             upcoming = d.upcomingItems,
             todayHomework = vm.homeworkDue,
             dueHomeworkGap = d.dueHomeworkGap,
-            onAddPlan = vm::addPlanItems,
+            onAddPlan = vm::addPlanItems.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored },
             onNavigate = onNavigate,
             calendarEvents = d.calendarEvents,
             onCalendarClick = s::openEvent,
@@ -1336,7 +1339,7 @@ private fun ScheduleSidePane(
                         if (todayFocus.ongoing) "正在上" else "下一节",
                         style = MiuixTheme.textStyles.footnote1,
                         fontWeight = FontWeight.Bold,
-                        color = MiuixTheme.colorScheme.primary,
+                        color = schedulePageInk(MiuixTheme.colorScheme.primary),
                         modifier = Modifier.padding(bottom = 6.dp),
                     )
                 }
@@ -1363,7 +1366,7 @@ private fun ScheduleSidePane(
             Text(
                 "点一门课查看详情",
                 style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = pageSummaryColor,
                 modifier = Modifier.padding(16.dp),
             )
         } else {
@@ -1385,7 +1388,7 @@ private fun ScheduleSidePane(
                 upcoming = d.upcomingItems,
                 todayHomework = vm.homeworkDue,
                 dueHomeworkGap = d.dueHomeworkGap,
-                onAddPlan = vm::addPlanItems,
+                onAddPlan = vm::addPlanItems.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored },
                 onNavigate = onNavigate,
                 calendarEvents = d.calendarEvents,
                 onCalendarClick = s::openEvent,
@@ -2061,7 +2064,7 @@ private fun CourseDetailContent(
                     Text(
                         it,
                         style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = pageSummaryColor,
                     )
                 }
             }
@@ -2300,17 +2303,30 @@ internal fun unscheduledCreditLabel(course: UnscheduledCourse, credits: Map<Stri
     return "${formatCreditValue(parsed)} 学分"
 }
 
+@Composable
+private fun scheduleBannerInk(plain: Color): Color =
+    if (scheduleGlassWallpaper() != null) MiuixTheme.colorScheme.onSurface else schedulePageInk(plain)
+
+/** 采样底和系统壁纸的柔光底由 ScheduleBannerSurface 画，只给没有这两层的情况补底。 */
+@Composable
+internal fun scheduleBannerTint(tint: Color): Color {
+    val wallpaper = scheduleGlassWallpaper() ?: return tint
+    val hasBacking = if (wallpaper.system) !LocalReducedEffects.current else LocalFrostedWallpaper.current != null
+    return if (hasBacking) tint else tint.compositeOver(MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f))
+}
+
 /** 没排时间地点的课（#360），常驻页面顶部：每门课可忽略，或填时间地点存成自定义日程。 */
 @Composable
 private fun UnscheduledBanner(
     courses: List<UnscheduledCourse>,
     onDismiss: (UnscheduledCourse) -> Unit,
-    onFill: (UnscheduledCourse) -> Unit,
+    onFill: ((UnscheduledCourse) -> Unit)?,
     credits: Map<String, Double> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
-    val accent = MiuixTheme.colorScheme.primary
-    ScheduleBannerSurface(modifier = modifier, radius = 12.dp, color = accent.copy(alpha = 0.08f)) {
+    val accent = scheduleBannerInk(MiuixTheme.colorScheme.primary)
+    val summary = scheduleBannerInk(MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    ScheduleBannerSurface(modifier = modifier, radius = 12.dp, color = scheduleBannerTint(MiuixTheme.colorScheme.primary.copy(alpha = 0.08f))) {
         Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 4.dp)) {
             Text(
                 "${courses.size} 门课没排时间地点",
@@ -2328,16 +2344,18 @@ private fun UnscheduledBanner(
                             unscheduledCreditLabel(u, credits),
                         ).joinToString(" · ")
                         if (detail.isNotEmpty()) {
-                            Text(detail, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
+                            Text(detail, style = MiuixTheme.textStyles.footnote1, color = summary, maxLines = 1)
                         }
                     }
                     // 文字链接而不是按钮：横幅本身已经是一块色底，再叠按钮底太重（#564）
                     com.xjtu.toolbox.ui.components.TextLink(
                         text = "忽略",
                         onClick = { onDismiss(u) },
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = summary,
                     )
-                    com.xjtu.toolbox.ui.components.TextLink(text = "填时间", onClick = { onFill(u) })
+                    if (onFill != null) {
+                        com.xjtu.toolbox.ui.components.TextLink(text = "填时间", onClick = { onFill(u) }, color = accent)
+                    }
                 }
             }
         }
@@ -2351,16 +2369,21 @@ private fun UnscheduledBanner(
 fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier) {
     // 三天以内才转成警示色。整学期都红着，红色就不再是信号了。
     val urgent = next.daysLeft <= 3
-    val wallpaper = if (LocalGlassStyle.current) LocalPageWallpaper.current?.takeIf { it.skin == null } else null
+    val wallpaper = scheduleGlassWallpaper()
     val accent = if (urgent) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
     val semantic = if (urgent) SemanticColors.current.danger else SemanticColors.current.info
-    val ink = if (wallpaper == null) accent else semantic.foreground
-    // 自定义壁纸已经很糊时没有采样底。页面遮罩只按黑白字计算，给彩色字补同组底色。
-    val needsBacking = wallpaper != null && !wallpaper.system && LocalFrostedWallpaper.current == null
+    val ink = if (wallpaper == null) schedulePageInk(accent) else semantic.foreground
+    // 彩色倒计时在同色系壁纸上也要有衬底。玻璃可采样时保留壁纸细节。
+    val sampled = wallpaper != null && !wallpaper.system && LocalFrostedWallpaper.current != null
     ScheduleBannerSurface(
         modifier = modifier,
         radius = 12.dp,
-        color = if (needsBacking) semantic.container.copy(alpha = 0.9f) else accent.copy(alpha = 0.12f),
+        color = when {
+            wallpaper == null -> accent.copy(alpha = 0.12f)
+            sampled -> semantic.container.copy(alpha = 0.55f)
+            wallpaper.system && !LocalReducedEffects.current -> accent.copy(alpha = 0.12f)
+            else -> semantic.container.copy(alpha = 0.9f)
+        },
     ) {
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -2416,9 +2439,9 @@ fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier)
                         detail,
                         style = MiuixTheme.textStyles.footnote1,
                         color = when {
-                            needsBacking -> ink
+                            wallpaper != null && !wallpaper.system && !sampled -> ink
                             wallpaper != null -> MiuixTheme.colorScheme.onSurface
-                            else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            else -> schedulePageInk(MiuixTheme.colorScheme.onSurfaceVariantSummary)
                         },
                         maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,

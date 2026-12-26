@@ -8,8 +8,11 @@ const val ARCHIVE_FORMAT = "xjtu-toolbox-archive"
 /** 每个 store 文件的 `format` 固定值。 */
 const val ARCHIVE_STORE_FORMAT = "xjtu-toolbox/store"
 
-/** 本文件版本。不认识就明确失败。 */
+/** 普通档案和单个 store 沿用 v1。 */
 const val ARCHIVE_VERSION = 1
+
+/** 同一节次键对应多条日程时，旧端必须在导入前停下。只升级根目录的 manifest。 */
+internal const val MINUTE_ARCHIVE_VERSION = 2
 
 /** 值的类型标签（`t` ∈ s/b/i/l/f/set）。 */
 sealed interface StoreValue {

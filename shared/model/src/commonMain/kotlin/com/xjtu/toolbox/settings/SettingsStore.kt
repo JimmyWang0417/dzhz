@@ -49,6 +49,10 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         get() = store.getBoolean(KEY_REDUCED_EFFECTS, false)
         set(value) = store.putBoolean(KEY_REDUCED_EFFECTS, value)
 
+    /** 经典风格下隐藏了简化光效开关。保留偏好，切回玻璃后再生效。 */
+    val effectiveReducedEffects: Boolean
+        get() = navBarStyle == NAV_STYLE_FLOATING && reducedEffects
+
     /**
      * 一镜到底（实验性）：手机支持金标联盟 SharedViewKit 时，卡片点开走系统级的共享元素转场（页面在独立窗口里）。
      * **默认关**：各家 ROM 实现参差（荣耀不裁圆角、进页面先是一块色块），一律用 App 自己的放大转场——

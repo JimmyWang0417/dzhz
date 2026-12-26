@@ -60,25 +60,35 @@ internal object SyncRowMerger {
             val add = mutableListOf<JsonObject>()
             val replace = mutableListOf<JsonObject>()
             val remove = linkedSetOf<String>()
+            val previousHashes = mutableMapOf<String, String?>()
 
             for (bk in allKeys) {
                 val hKey = SyncValueCodec.entryKey(family.relPath, bk)
-                val bHash = baseRowHashes[hKey]
                 val lRow = lRows[bk]
                 val rRow = rRows[bk]
                 val lHash = lRow?.let { rowHash(family, it) }
                 val rHash = rRow?.let { rowHash(family, it) }
+                // 旧基线的节次键可能对应多个分钟区间。仅把旧哈希认给内容确实相同的那一行。
+                val bHash = baseRowHashes[hKey] ?: if (family == ArchiveRowFamilies.Family.CUSTOM_COURSES) {
+                    ArchiveRowFamilies.courseSectionKey(lRow ?: checkNotNull(rRow))
+                        ?.takeIf { it != bk }
+                        ?.let { baseRowHashes[SyncValueCodec.entryKey(family.relPath, it)] }
+                        ?.takeIf { it == lHash || it == rHash }
+                } else null
                 val winner = pickRowWinner(bHash, lRow, lHash, rRow, rHash)
                 if (winner == null) {
-                    if (lRow != null) remove += bk
+                    if (lRow != null) {
+                        remove += bk
+                        previousHashes[hKey] = bHash
+                    }
                     if (rRow != null) remoteChanged = true
                 } else {
                     finalRows += winner
                     val wHash = rowHash(family, winner)
                     hashes[hKey] = wHash
-                    when {
-                        lRow == null -> add += winner
-                        lHash != wHash -> replace += winner
+                    if (lHash != wHash) {
+                        if (lRow == null) add += winner else replace += winner
+                        previousHashes[hKey] = bHash
                     }
                     if (rRow == null || rHash != wHash) remoteChanged = true
                 }
@@ -87,7 +97,7 @@ internal object SyncRowMerger {
                 merged += ArchiveFile("", family.relPath, ArchiveRowFamilies.sort(family, JsonArray(finalRows)).toString())
             }
             if (add.isNotEmpty() || replace.isNotEmpty() || remove.isNotEmpty()) {
-                mutations += RowMutation(family.relPath, add, replace, remove)
+                mutations += RowMutation(family.relPath, add, replace, remove, previousHashes)
             }
         }
         return Output(merged, mutations, hashes, remoteChanged)
@@ -119,7 +129,9 @@ internal object SyncRowMerger {
             }).toString()
         }
         return if (m.add.isNotEmpty() || m.replace.isNotEmpty()) {
-            target.applyRowFile("", m.relPath, ArchiveRowFamilies.applyRows(family, filtered, m.add, m.replace))
+            // 三方合并已按精确键和同步基线裁决，不再套用离线档案的旧键匹配。
+            val content = ArchiveRowFamilies.applyRows(family, filtered, m.add, m.replace, matchLegacyCourses = false)
+            target.applyRowFile("", m.relPath, content)
         } else if (filtered != before) {
             if (filtered.isNullOrBlank() || filtered == "[]") {
                 target.deleteRowFile("", m.relPath) || target.readFile("", m.relPath) == null

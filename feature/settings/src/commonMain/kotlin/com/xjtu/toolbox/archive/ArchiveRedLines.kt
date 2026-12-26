@@ -15,6 +15,7 @@ object ArchiveRedLines {
         "xjtu_cookies",
         "github_community",
         "serve",
+        "serve_schedule",
         "data_cache_meta",
         ArchiveRegistry.WEBDAV_CREDENTIALS_STORE,
         ArchiveRegistry.WEBDAV_SYNC_STORE,

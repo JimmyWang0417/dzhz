@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.archive
 
+import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -63,16 +64,89 @@ object ArchiveRowFamilies {
     /**
      * 一行的**业务身份**：跨设备比对用它，不用本机自增的 `id`——两台设备各自建的第一条日程 id 都可能是 1。
      *
-     * - 自建日程：账号 + 学期 + 课名 + 星期 + 节次 + 周次 + 创建时刻（一门课的全部定义；全相同就是同一条）；
+     * - 自建日程：账号 + 学期 + 课名 + 星期 + 节次 + 周次 + 创建时刻，有效的分钟区间也参与比对；
      * - 下载队列：去掉签名的视频地址（和下载管理器认「同一个视频」同一个口径）；
      * - 教材书架：`ssno`。
      * 缺了构成身份的列 ⇒ null（这行不完整，跳过）。
      */
     fun businessKey(family: Family, row: JsonObject): String? = when (family) {
-        Family.CUSTOM_COURSES -> listOf("accountId", "termCode", "courseName", "dayOfWeek", "startSection", "endSection", "weekBits", "createdAt")
-            .map { row.text(it) ?: return null }.joinToString("\u0001")
+        Family.CUSTOM_COURSES -> customCourseKey(row)
         Family.DOWNLOAD_TASKS -> row.text("videoUrl")?.takeIf { it.isNotBlank() }?.let { com.xjtu.toolbox.lms.replayDownloadKey(it) }
         Family.JIAOCAI_SHELF -> row.text("ssno")?.takeIf { it.isNotBlank() }
+    }
+
+    /** 分钟键启用前，WebDAV 的行基线只记录到节次。 */
+    internal fun courseSectionKey(row: JsonObject): String? {
+        return listOf("accountId", "termCode", "courseName", "dayOfWeek", "startSection", "endSection", "weekBits", "createdAt")
+            .map { row.text(it) ?: return null }.joinToString("\u0001")
+    }
+
+    private fun customCourseKey(row: JsonObject): String? {
+        val key = courseSectionKey(row) ?: return null
+        // 与 CourseItem.clockMinutes 一致。旧档案缺分钟或未指定有效区间时仍用原来的节次键。
+        val start = row.text("startMinuteOfDay")?.toIntOrNull() ?: return key
+        val end = row.text("endMinuteOfDay")?.toIntOrNull() ?: return key
+        return if (start in 0 until CourseItem.MINUTES_PER_DAY && end in (start + 1)..CourseItem.MINUTES_PER_DAY) {
+            "$key\u0001$start\u0001$end"
+        } else key
+    }
+
+    /** 旧读者会把同一节次键的多条不同预约压成一条。仅在确有冲突时要求升级。 */
+    internal fun requiresMinuteKeys(files: List<ArchiveFile>): Boolean {
+        for (file in files) {
+            if (file.relPath != CUSTOM_COURSES_REL) continue
+            val first = mutableMapOf<String, String>()
+            for (element in parseRows(file.content).orEmpty()) {
+                val row = element as? JsonObject ?: continue
+                val section = courseSectionKey(row) ?: continue
+                val key = customCourseKey(row) ?: continue
+                if (first.getOrPut(section) { key } != key) return true
+            }
+        }
+        return false
+    }
+
+    // 旧档缺两列，Room 和 CustomCourse 解码后则是两个 -1。残缺或非法的区间不能证明是旧档。
+    private fun JsonObject.sectionOnly() =
+        ("startMinuteOfDay" !in this && "endMinuteOfDay" !in this) ||
+            (text("startMinuteOfDay") == "-1" && text("endMinuteOfDay") == "-1")
+
+    /**
+     * 先按完整业务键匹配。仅当同一旧键在本机和档案各指向唯一一条日程时，才允许缺分钟的一侧匹配精确时间。
+     * 不能按遇见的顺序猜哪条预约属于旧行，也不能拿跨设备的自增 id 消歧。
+     */
+    private fun matchingRows(
+        family: Family, local: List<JsonObject>, incoming: List<JsonObject>,
+    ): Map<String?, List<Int>> {
+        val matches = local.indices.groupBy { businessKey(family, local[it]) }.toMutableMap()
+        if (family != Family.CUSTOM_COURSES || local.isEmpty()) return matches
+        val localBySection = local.indices.groupBy { courseSectionKey(local[it]) }
+        // 档案里完全重复的业务键也只导入一次。
+        val incomingBySection = incoming.distinctBy(::customCourseKey).groupBy(::courseSectionKey)
+        for ((section, rows) in incomingBySection) {
+            if (section == null) continue
+            val row = rows.singleOrNull() ?: continue
+            val index = localBySection[section]?.singleOrNull() ?: continue
+            val mine = local[index]
+            val key = customCourseKey(row) ?: continue
+            if (key in matches) continue
+            if ((row.sectionOnly() && customCourseKey(mine) != section) ||
+                (mine.sectionOnly() && key != section)) matches[key] = listOf(index)
+        }
+        return matches
+    }
+
+    /** 镜像补入分钟时业务键会变。按替换前的本机行下标定位，匹配失效时中止写入。 */
+    fun courseReplacements(local: List<JsonObject>, replace: List<JsonObject>): Map<Int, JsonObject> {
+        if (replace.isEmpty()) return emptyMap()
+        val matches = matchingRows(Family.CUSTOM_COURSES, local, replace)
+        return replace.associateBy { row ->
+            val key = checkNotNull(customCourseKey(row))
+            val index = checkNotNull(matches[key]?.singleOrNull()) { "本机日程已变更，请重新预览" }
+            // 预览后本机补了精确时间，原本的节次替换不能再覆盖它。
+            check(customCourseKey(local[index]) == key || local[index].sectionOnly()) { "本机日程已变更，请重新预览" }
+            index
+        }
     }
 
     /**
@@ -84,8 +158,8 @@ object ArchiveRowFamilies {
      */
     fun planRows(family: Family, localRaw: String?, archiveContent: String, mirror: Boolean): RowsPlan? {
         val archive = parseRows(archiveContent) ?: return null
-        val local = (parseRows(localRaw) ?: JsonArray(emptyList())).filterIsInstance<JsonObject>()
-            .mapNotNull { row -> businessKey(family, row)?.let { it to row } }.toMap()
+        val local = parseRows(localRaw).orEmpty().filterIsInstance<JsonObject>()
+        val matches = matchingRows(family, local, archive.filterIsInstance<JsonObject>())
         val add = ArrayList<JsonObject>()
         val replace = ArrayList<JsonObject>()
         val seen = HashSet<String>()
@@ -99,12 +173,23 @@ object ArchiveRowFamilies {
                 continue
             }
             if (!seen.add(key)) continue // 档案里自己重复的行只算一次
-            val mine = local[key]
-            when {
-                mine == null -> add += row
-                mirror && mine.withoutId(family) != row.withoutId(family) -> replace += row
-                else -> unchanged++
+            val candidates = matches[key]
+            if (candidates == null) {
+                add += row
+                continue
             }
+            if (mirror && family == Family.CUSTOM_COURSES && candidates.size > 1) {
+                skipped++
+                continue
+            }
+            val mine = local[candidates.last()]
+            // 旧档没有提供时间，镜像也只更新其他字段，不抹掉本机已有的分钟。
+            val incoming = if (mirror && family == Family.CUSTOM_COURSES && row.sectionOnly()) {
+                val minutes = mine.filterKeys { it == "startMinuteOfDay" || it == "endMinuteOfDay" }
+                JsonObject(row - "startMinuteOfDay" - "endMinuteOfDay" + minutes)
+            } else row
+            if (mirror && mine.withoutId(family) != incoming.withoutId(family)) replace += incoming
+            else unchanged++
         }
         return RowsPlan(add, replace, unchanged, skipped)
     }
@@ -113,13 +198,22 @@ object ArchiveRowFamilies {
      * 把一次 [planRows] 的结果落进端内 JSON（桌面、web 这类键值店载体用；Android 走 Room 事务）：
      * [add] 追加并分配新的自增主键（书架没有自增主键），[replace] 按业务身份换掉本端那一行、保留本端主键。
      */
-    fun applyRows(family: Family, localRaw: String?, add: List<JsonObject>, replace: List<JsonObject>): String {
+    fun applyRows(
+        family: Family, localRaw: String?, add: List<JsonObject>, replace: List<JsonObject>,
+        matchLegacyCourses: Boolean = true,
+    ): String {
         val local = (parseRows(localRaw) ?: JsonArray(emptyList())).filterIsInstance<JsonObject>().toMutableList()
-        val byKey = replace.associateBy { businessKey(family, it) }
-        for (i in local.indices) {
-            val key = businessKey(family, local[i]) ?: continue
-            val incoming = byKey[key] ?: continue
-            local[i] = incoming.withId(family, local[i][family.primaryKey])
+        if (matchLegacyCourses && family == Family.CUSTOM_COURSES) {
+            for ((index, row) in courseReplacements(local, replace)) {
+                local[index] = row.withId(family, local[index][family.primaryKey])
+            }
+        } else {
+            val byKey = replace.associateBy { businessKey(family, it) }
+            for (i in local.indices) {
+                val key = businessKey(family, local[i]) ?: continue
+                val incoming = byKey[key] ?: continue
+                local[i] = incoming.withId(family, local[i][family.primaryKey])
+            }
         }
         var nextId = if (family.autoId) (local.mapNotNull { it.text(family.primaryKey)?.toLongOrNull() }.maxOrNull() ?: 0L) + 1 else 0L
         for (row in add) {

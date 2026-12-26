@@ -18,7 +18,6 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.LocalOpenAgentSettings
 import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.calculateIsWideLayout
-import com.xjtu.toolbox.ui.components.LocalReducedEffects
 import com.xjtu.toolbox.ui.glass.LocalGlassStyle
 import top.yukonga.miuix.kmp.nav.core.NavBackStack
 
@@ -67,7 +66,7 @@ fun MainHandoffEffect(ready: Boolean, router: AppRouter) {
 
 /** 每个窗口都要往下传的几样：宽屏判断（在根部算一次，保证同一帧各处结论一致）、界面风格、小岱卡「去设置」怎么走。 */
 @Composable
-fun ProvideMobileWindow(router: AppRouter, glassStyle: Boolean, reducedEffects: Boolean, content: @Composable () -> Unit) {
+fun ProvideMobileWindow(router: AppRouter, glassStyle: Boolean, content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalOpenAgentSettings provides {
             // 小岱卡未配置提示的跳转（#728）：先挂上「进设置页」的请求，再走小岱；子页上会弹大半屏
@@ -78,7 +77,6 @@ fun ProvideMobileWindow(router: AppRouter, glassStyle: Boolean, reducedEffects: 
         },
         LocalIsWideLayout provides calculateIsWideLayout(),
         LocalGlassStyle provides glassStyle,
-        LocalReducedEffects provides reducedEffects,
         content = content,
     )
 }

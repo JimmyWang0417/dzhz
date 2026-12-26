@@ -70,7 +70,10 @@ internal fun IosRoot() {
             customColorHex = look.colorHex,
             customDarkColorHex = look.darkColorHex,
         ) {
-            GlassWindow(glass = glassNavStyle(look.navBarStyle, isWide = false)) {
+            GlassWindow(
+                glass = glassNavStyle(look.navBarStyle, isWide = false),
+                reducedEffects = look.reducedEffects,
+            ) {
                 IosWindow(appearanceTick, look, refreshAppearance)
             }
         }
@@ -82,7 +85,7 @@ internal class IosLook {
     val darkMode = iosSettings.darkMode
     val dynamicColor = iosSettings.dynamicColor
     val navBarStyle = iosSettings.navBarStyle
-    val reducedEffects = iosSettings.reducedEffects
+    val reducedEffects = iosSettings.effectiveReducedEffects
     val colorHex = iosSettings.themeSeedHex(dark = false)
     val darkColorHex = iosSettings.themeSeedHex(dark = true)
 }

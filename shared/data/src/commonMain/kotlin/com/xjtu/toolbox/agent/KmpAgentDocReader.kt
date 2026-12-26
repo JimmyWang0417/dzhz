@@ -2,6 +2,7 @@ package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.platform.BoundedZip
 import com.xjtu.toolbox.platform.synchronizedBlock
+import io.ktor.http.decodeURLQueryComponent
 import kotlin.io.encoding.Base64
 
 /** OCR 识别客户端接口（纯 KMP，不绑定 OkHttp 或特定平台）。 */
@@ -119,7 +120,9 @@ object KmpAgentDocReader {
             slides(name, extracted, options.pages)
         }
         "xlsx" -> try {
-            chunk(name, xlsxText(bytes, codec), options.pages)
+            val sheet = xlsxText(bytes, codec)
+            val notice = if (sheet.truncated) "【表格已截断】已达到文字读取上限，后续内容未读取，不能据此统计整张表。\n" else ""
+            chunk(name, sheet.text, options.pages, notice)
         } catch (e: Exception) {
             KmpAgentDoc(ToolReply.failed("read_xlsx", e.message ?: "invalid_zip"))
         }
@@ -187,13 +190,12 @@ object KmpAgentDocReader {
         }
     }
 
-    private fun chunk(name: String, text: String, pages: String?): KmpAgentDoc {
-        if (text.isBlank()) return KmpAgentDoc(ToolReply.empty("text: $name"))
-        val parts = (text.length + TEXT_CHARS - 1) / TEXT_CHARS
-        val part = (FIRST_INT_RE.find(pages.orEmpty())?.value?.toIntOrNull() ?: 1).coerceIn(1, parts)
-        val body = text.substring((part - 1) * TEXT_CHARS, minOf(text.length, part * TEXT_CHARS))
+    private fun chunk(name: String, text: String, pages: String?, notice: String = ""): KmpAgentDoc {
+        if (text.isBlank()) return KmpAgentDoc(notice + ToolReply.empty("text: $name"))
+        val requested = FIRST_INT_RE.find(pages.orEmpty())?.value?.toIntOrNull() ?: 1
+        val (part, parts, body) = agentTextChunk(text, requested, TEXT_CHARS)
         val more = if (part < parts) "\n…（共 $parts 段，这是第 $part 段；要看下一段带 pages=${part + 1}）" else ""
-        return KmpAgentDoc("「$name」内容${if (parts > 1) "（第 $part/$parts 段）" else ""}：\n$body$more\n${ToolReply.EXTERNAL_DATA}")
+        return KmpAgentDoc("${notice}「$name」内容${if (parts > 1) "（第 $part/$parts 段）" else ""}：\n$body$more\n${ToolReply.EXTERNAL_DATA}")
     }
 
     private fun slides(name: String, slides: List<String>, pages: String?): KmpAgentDoc {
@@ -216,21 +218,119 @@ object KmpAgentDocReader {
             ?.joinToString("\n")
             .orEmpty()
 
+    internal data class XlsxText(val text: String, val truncated: Boolean)
+
+    // 同一段共享文字可能被引用许多次。超限后只需判断未读部分是否全为空白。
+    private class SheetCell(val text: String) {
+        val lastContentIndex = text.indexOfLast { !it.isWhitespace() }
+    }
+
     /** 一行一行读：同一行的单元格用制表符隔开，文本单元格（`t="s"`）里是共享字符串表的序号，要换成表里的字。 */
-    internal fun xlsxText(bytes: ByteArray, codec: BoundedZip.Codec): String {
-        val parts = zipEntries(bytes, codec) {
-            it == "xl/sharedStrings.xml" || (it.startsWith("xl/worksheets/sheet") && it.endsWith(".xml"))
-        }
-        val shared = parts.firstOrNull { it.first == "xl/sharedStrings.xml" }?.second.orEmpty()
-            .let { xml -> XLSX_SI_RE.findAll(xml).map { xmlTexts(it.groupValues[1], "t").joinToString("") }.toList() }
-        val sheets = parts.filter { it.first != "xl/sharedStrings.xml" }
-            .sortedBy { (n, _) -> SHEET_INDEX_RE.find(n)?.groupValues?.get(1)?.toIntOrNull() ?: 0 }
+    internal fun xlsxText(bytes: ByteArray, codec: BoundedZip.Codec): XlsxText {
+        val zip = OfficeZip(bytes, codec, strictUtf8 = true)
+        val parts = workbookParts(zip)
+        val shared = parts.strings?.let(zip::read).orEmpty()
+            .let { xml -> XLSX_SI_RE.findAll(xml).map { SheetCell(xmlTexts(it.groupValues[1], "t").joinToString("")) }.toList() }
         val out = StringBuilder()
-        for ((_, xml) in sheets) {
-            if (out.length >= MAX_XLSX_TEXT_CHARS) break
-            appendSheetRows(xml, shared, out, MAX_XLSX_TEXT_CHARS)
+        var truncated = false
+        for (name in parts.sheets) {
+            // 即使提取文字已满，也要检查其余工作表是否可读，避免把缺页误报成文字超限。
+            val xml = zip.read(name)
+            val data = SHEET_DATA_RE.find(xml)
+            require(WORKSHEET_RE.containsMatchIn(xml) && "</worksheet>" in xml && data != null &&
+                (data.value.endsWith("/>") || "</sheetData>" in xml)) { "Excel 工作表内容无效" }
+            if (!truncated) truncated = appendSheetRows(xml, shared, out, MAX_XLSX_TEXT_CHARS)
         }
-        return out.toString()
+        if (truncated && out.lastOrNull()?.isHighSurrogate() == true) out.setLength(out.length - 1)
+        return XlsxText(out.toString(), truncated)
+    }
+
+    private data class WorkbookParts(val sheets: List<String>, val strings: String?)
+
+    private const val WORKBOOK = "xl/workbook.xml"
+    private const val WORKBOOK_RELS = "xl/_rels/workbook.xml.rels"
+    private const val SHARED_STRINGS = "xl/sharedStrings.xml"
+    private val WORKSHEET_RE = Regex("""<worksheet[\s>]""")
+    private val SHEET_DATA_RE = Regex("""<sheetData(?:\s[^<>]*)?/?>""")
+    private val SHARED_CELL_RE = Regex("""\st\s*=\s*(?:"s"|'s')""")
+    private val XML_ATTRIBUTE_RE = Regex("""\s([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+
+    /** 只提取工作簿索引中的指定标签，允许命名空间前缀、任意属性顺序和两种引号。 */
+    private fun workbookTags(xml: String, tag: String): Sequence<Map<String, String>> =
+        Regex("""<!--.*?-->|<(?:[\w.-]+:)?$tag(?=[\s/>])([^<]*)>""", RegexOption.DOT_MATCHES_ALL)
+            .findAll(xml).mapNotNull { match ->
+                val attrs = match.groups[1]?.value ?: return@mapNotNull null
+                XML_ATTRIBUTE_RE.findAll(attrs).associate {
+                    it.groupValues[1] to unescape(it.groups[2]?.value ?: it.groupValues[3])
+                }
+            }
+
+    /** 依据工作簿中 sheet 的顺序关联部件；ZIP 顺序、工作表文件名和 sheetId 都不表示页序。 */
+    private fun workbookParts(zip: OfficeZip): WorkbookParts {
+        val defaultStrings = SHARED_STRINGS.takeIf { it in zip.names }
+        // 兼容只打包了工作表的精简文件；索引缺了一半或损坏时不能回退猜文件名。
+        if (WORKBOOK !in zip.names && WORKBOOK_RELS !in zip.names) {
+            val sheets = zip.names.filter { it.startsWith("xl/worksheets/") && it.endsWith(".xml", ignoreCase = true) }
+                .sortedBy { SHEET_INDEX_RE.find(it)?.groupValues?.get(1)?.toIntOrNull() ?: 0 }
+            require(sheets.isNotEmpty()) { "Excel 工作表缺失" }
+            return WorkbookParts(sheets, defaultStrings)
+        }
+        val ids = linkedSetOf<String>()
+        for (sheet in workbookTags(zip.read(WORKBOOK), "sheet")) {
+            val id = sheet.entries.singleOrNull { it.key.endsWith(":id") }?.value
+            require(!id.isNullOrBlank() && ids.size < MAX_ZIP_ENTRIES && ids.add(id)) { "Excel 工作表索引无效" }
+        }
+        require(ids.isNotEmpty()) { "Excel 工作表索引为空" }
+        val targets = mutableMapOf<String, String?>()
+        var strings: String? = null
+        for (rel in workbookTags(zip.read(WORKBOOK_RELS), "Relationship")) {
+            val id = rel["Id"] ?: continue
+            val type = rel["Type"]?.substringAfterLast('/')
+            if (id in ids) {
+                require(id !in targets) { "Excel 工作表关系重复" }
+                targets[id] = when (type) {
+                    "worksheet" -> workbookTarget(rel, zip.names)
+                    "chartsheet" -> null // 图表页没有单元格。
+                    else -> error("不支持的 Excel 工作表类型")
+                }
+            } else if (type == "sharedStrings") {
+                require(strings == null) { "Excel 共享字符串表重复" }
+                strings = workbookTarget(rel, zip.names)
+            }
+        }
+        require(targets.size == ids.size) { "Excel 工作表关系缺失" }
+        val sheets = ids.mapNotNull { targets[it] }
+        require(sheets.distinct().size == sheets.size) { "Excel 工作表路径重复" }
+        return WorkbookParts(sheets, strings ?: defaultStrings)
+    }
+
+    /** Target 相对 xl/workbook.xml，也可以从包根起算；只读包内文件。 */
+    private fun workbookTarget(rel: Map<String, String>, names: Set<String>): String {
+        val target = rel["Target"].orEmpty()
+        require((rel["TargetMode"] ?: "Internal") == "Internal" && target.isNotBlank() &&
+            ':' !in target && '\\' !in target && !target.startsWith("//")) { "Excel 引用不是包内路径" }
+        // ZIP32 文件名最多 65535 字节，URI 百分号编码至多扩展三倍。
+        require(target.length <= 3 * 65535) { "Excel 引用路径过长" }
+        val path = mutableListOf<String>()
+        if (!target.startsWith('/')) path.add("xl")
+        for (segment in target.removePrefix("/").splitToSequence('/')) {
+            when (segment) {
+                "." -> Unit
+                ".." -> {
+                    require(path.isNotEmpty()) { "Excel 引用超出包目录" }
+                    path.removeAt(path.lastIndex)
+                }
+                else -> {
+                    require(segment.isNotEmpty()) { "Excel 引用路径无效" }
+                    path.add(segment)
+                }
+            }
+        }
+        val name = path.joinToString("/")
+        if (name in names) return name
+        val decoded = name.decodeURLQueryComponent(plusIsSpace = false)
+        require(decoded in names) { "Excel 引用的部件缺失" }
+        return decoded
     }
 
     private const val MAX_XLSX_TEXT_CHARS = 2 * 1024 * 1024
@@ -239,54 +339,47 @@ object KmpAgentDocReader {
     private val XLSX_CELL_RE = Regex("""<c(\s[^>]*?)?(?:/>|>(.*?)</c>)""", RegexOption.DOT_MATCHES_ALL)
     private val XLSX_REF_RE = Regex("""\br="([A-Z]{1,3})\d+"""")
 
-    private fun appendSheetRows(xml: String, shared: List<String>, out: StringBuilder, limit: Int) {
+    /** 只有确实省略了非空内容才返回 true。刚好写满时，后续空行、空表不算截断。 */
+    private fun appendSheetRows(xml: String, shared: List<SheetCell>, out: StringBuilder, limit: Int): Boolean {
         val rowBuf = StringBuilder()
         for (row in XLSX_ROW_RE.findAll(xml)) {
-            if (out.length >= limit) return
-            val remaining = limit - out.length - if (out.isEmpty()) 0 else 1
-            if (remaining <= 0) return
-            appendSheetRow(row.groupValues[1], shared, rowBuf, remaining)
-            if (rowBuf.isNotBlank()) {
+            val remaining = (limit - out.length - if (out.isEmpty()) 0 else 1).coerceAtLeast(0)
+            val truncated = appendSheetRow(row.groupValues[1], shared, rowBuf, remaining)
+            while (rowBuf.isNotEmpty() && rowBuf.last().isWhitespace()) rowBuf.setLength(rowBuf.length - 1)
+            if (rowBuf.isNotEmpty()) {
                 if (out.isNotEmpty()) out.append('\n')
                 out.append(rowBuf)
             }
+            if (truncated) return true
         }
+        return false
     }
 
-    private fun appendSheetRow(rowXml: String, shared: List<String>, rowBuf: StringBuilder, remaining: Int) {
+    private fun appendSheetRow(rowXml: String, shared: List<SheetCell>, rowBuf: StringBuilder, remaining: Int): Boolean {
         rowBuf.setLength(0)
         var columnCount = 0
         for (cell in XLSX_CELL_RE.findAll(rowXml)) {
-            if (rowBuf.length >= remaining) break
-            columnCount = appendSheetCell(cell, shared, rowBuf, remaining, columnCount)
+            val attrs = cell.groupValues[1]
+            // 缺失的单元格也占一列。补位和单元格文字共用剩余额度。
+            val column = XLSX_REF_RE.find(attrs)?.groupValues?.get(1)?.fold(0) { n, c -> n * 26 + (c - 'A' + 1) }
+            val index = (column?.minus(1) ?: columnCount).coerceAtLeast(columnCount)
+            val tabs = index - (columnCount - 1).coerceAtLeast(0)
+            repeat(minOf(tabs, remaining - rowBuf.length)) { rowBuf.append('\t') }
+            columnCount = index + 1
+            val value = sheetCell(attrs, cell.groupValues[2], shared)
+            val take = minOf(value.text.length, remaining - rowBuf.length)
+            rowBuf.append(value.text, 0, take)
+            if (value.lastContentIndex >= take) return true
         }
-        while (rowBuf.isNotEmpty() && rowBuf.last().isWhitespace()) rowBuf.setLength(rowBuf.length - 1)
+        return false
     }
 
-    private fun appendSheetCell(
-        cell: MatchResult,
-        shared: List<String>,
-        rowBuf: StringBuilder,
-        remaining: Int,
-        startColumn: Int,
-    ): Int {
-        var columnCount = startColumn
-        val attrs = cell.groupValues[1]
-        // 空单元格在文件里常常整个不写，按 r="C2" 的列号补上空位，后面的列才不会往前挪
-        val column = XLSX_REF_RE.find(attrs)?.groupValues?.get(1)?.fold(0) { n, c -> n * 26 + (c - 'A' + 1) }
-        val targetIndex = (column?.minus(1) ?: columnCount).coerceAtLeast(columnCount)
-        while (columnCount < targetIndex && rowBuf.length < remaining) {
-            if (columnCount > 0) rowBuf.append('\t')
-            columnCount++
-        }
-        if (rowBuf.length >= remaining) return columnCount
-        if (columnCount > 0) rowBuf.append('\t')
-        val body = cell.groupValues[2]
+    private fun sheetCell(attrs: String, body: String, shared: List<SheetCell>): SheetCell {
         val value = XLSX_VALUE_RE.find(body)?.groupValues?.get(1)?.let(::unescape)
-        val cellText = if ("t=\"s\"" in attrs) value?.toIntOrNull()?.let(shared::getOrNull).orEmpty()
-        else value ?: xmlTexts(body, "t").joinToString("")
-        rowBuf.append(cellText, 0, minOf(cellText.length, remaining - rowBuf.length))
-        return columnCount + 1
+        if (SHARED_CELL_RE.containsMatchIn(attrs) && !value.isNullOrBlank()) {
+            return requireNotNull(value.toIntOrNull()?.let(shared::getOrNull)) { "Excel 共享字符串引用无效" }
+        }
+        return SheetCell(value ?: xmlTexts(body, "t").joinToString(""))
     }
 
     private fun zipEntries(
@@ -294,11 +387,18 @@ object KmpAgentDocReader {
         codec: BoundedZip.Codec,
         want: (String) -> Boolean,
     ): List<Pair<String, String>> {
-        val zip = BoundedZip(bytes, MAX_ZIP_ENTRIES, MAX_ZIP_ENTRY_BYTES, codec)
-        val out = mutableListOf<Pair<String, String>>()
-        var totalBytes = 0L
-        for (name in zip.names) {
-            if (name.endsWith('/') || !want(name)) continue
+        val zip = OfficeZip(bytes, codec)
+        return zip.names.filter { !it.endsWith('/') && want(it) }.map { it to zip.read(it) }
+    }
+
+    /** 元数据和内容共用解压预算，不能分两次读取各算一次上限。 */
+    private class OfficeZip(bytes: ByteArray, codec: BoundedZip.Codec, private val strictUtf8: Boolean = false) {
+        private val zip = BoundedZip(bytes, MAX_ZIP_ENTRIES, MAX_ZIP_ENTRY_BYTES, codec)
+        val names = zip.names.toSet()
+        private var totalBytes = 0L
+
+        fun read(name: String): String {
+            require(name in names && !name.endsWith('/')) { "文档引用的部件缺失" }
             val expected = zip.size(name)
             totalBytes += expected
             require(totalBytes <= MAX_TOTAL_XML_BYTES) { "文档解压体积超限" }
@@ -308,9 +408,8 @@ object KmpAgentDocReader {
                 chunk.copyInto(data, offset, 0, count)
                 offset += count
             }
-            out += name to data.decodeToString(0, offset)
+            return data.decodeToString(0, offset, throwOnInvalidSequence = strictUtf8)
         }
-        return out
     }
 
     private fun xmlTexts(xml: String, tag: String): List<String> =

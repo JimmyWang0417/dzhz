@@ -18,15 +18,26 @@ import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.platform.initAndroidPlatform
 import com.xjtu.toolbox.schedule.CalendarReminderPolicy
+import com.xjtu.toolbox.schedule.CalendarSyncChange
 import com.xjtu.toolbox.schedule.CalendarSyncDestination
 import com.xjtu.toolbox.schedule.CalendarSyncFields
 import com.xjtu.toolbox.schedule.CalendarSyncIds
 import com.xjtu.toolbox.schedule.CalendarSyncKey
+import com.xjtu.toolbox.schedule.CalendarSyncRecurrence
 import com.xjtu.toolbox.schedule.CalendarSyncRemoval
 import com.xjtu.toolbox.schedule.CalendarSyncSnapshot
+import com.xjtu.toolbox.schedule.CalendarSyncStateStore
+import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.SystemCalendarRules
 import com.xjtu.toolbox.schedule.buildTermSyncPlan
+import com.xjtu.toolbox.schedule.requireIndependentLessons
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDate
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -219,6 +230,14 @@ class AndroidCalendarSyncTest {
 
         suspend fun read() = writer.readTermDetailed(ns, term, CalendarSyncKey.TIMETABLE, created, withReminders = true).snapshots
         assertEquals(listOf(10, 30), read().getValue(key).single().reminders)
+        val pending = plan(read(), listOf(15), listOf(10, 30), created)
+        val later = provider.reminders.single { it.minutes == 30 }
+        provider.reminders.remove(later)
+        val duplicate = FakeCalendarProvider.Rem(later.eventId, 10, Reminders.METHOD_DEFAULT)
+        provider.reminders += duplicate
+        assertTrue(runCatching { writer.applyTermPlan(pending, { true }) }.isFailure)
+        assertTrue(provider.reminders.remove(duplicate))
+        provider.reminders += later
         writer.applyTermPlan(plan(read(), listOf(15), listOf(10, 30), created), { true })
         assertEquals(listOf(15), read().getValue(key).single().reminders)
         writer.applyTermPlan(plan(read(), emptyList(), listOf(15), created), { true })
@@ -238,6 +257,204 @@ class AndroidCalendarSyncTest {
 
         checkNotNull(writer.setCalendarColor)(ns, 0x123456)
         assertEquals(0x123456, provider.calendars.getValue(created.calendarId!!).color)
+    }
+
+    private fun existingDestination(ns: String): CalendarSyncDestination {
+        val name = "岱宗盒子课表"
+        val label = app.applicationInfo.loadLabel(app.packageManager).toString()
+        val id = provider.insertCalendar(name, label, CalendarContract.ACCOUNT_TYPE_LOCAL, Calendars.CAL_ACCESS_OWNER,
+            owner = "${app.packageName}.schedule.v2.$ns")
+        return CalendarSyncDestination(name, id, label)
+    }
+
+    private fun twoLessons() = CalendarSyncIds.termTimetable(
+        listOf(CourseItem("高数", weekBits = "11", dayOfWeek = 1, startSection = 1, endSection = 2, courseCode = "MATH")),
+        accountId, "2026-2027-1", LocalDate(2026, 9, 7), totalWeeks = 2,
+    ) { true }
+
+    @Test fun waitingWeekRechecksSeriesUnderTheSharedWriteLock() = runBlocking {
+        val desired = twoLessons()
+        val second = desired.entries.last()
+        val dest = existingDestination(second.key.accountNamespace)
+        val week = headlessAndroidCalendarWriter(app)
+        val auto = headlessAndroidCalendarWriter(app)
+        val plan = buildTermSyncPlan(dest, desired, emptyMap(), emptyMap(), recurrenceAccountId = accountId)
+        assertEquals(1, plan.insertCount)
+        week.requireIndependentLessons(accountId, dest, listOf(second.key))
+        var checks = 0
+        val change = CalendarSyncChange(second.key, second.value, destination = dest, verifyIndependent = {
+            checks++
+            week.requireIndependentLessons(accountId, dest, listOf(second.key))
+        })
+
+        withContext(Dispatchers.IO) {
+            lateinit var waiting: Deferred<Throwable?>
+            auto.applyTermPlan(plan, { true }) { id, changes, removals ->
+                CalendarSyncStateStore.recordCommitted(accountId, id, changes, removals)
+                // 在整学期写锁仍持有时进入另一个 writer，不靠延时猜测调度顺序。
+                waiting = async(start = CoroutineStart.UNDISPATCHED) {
+                    runCatching { week.write(listOf(change), { true }) }.exceptionOrNull()
+                }
+                assertEquals(0, checks)
+            }
+            assertTrue(waiting.await() is IllegalStateException)
+        }
+        assertEquals(1, checks)
+        assertEquals(1, provider.batchCalls)
+        assertEquals(1, provider.events.size)
+    }
+
+    @Test fun termPlanRejectsALaterWeekWrittenAfterPreviewEvenIfProtected() = runBlocking {
+        val desired = twoLessons()
+        val second = desired.entries.last()
+        val dest = existingDestination(second.key.accountNamespace)
+        val writer = headlessAndroidCalendarWriter(app)
+        val plan = buildTermSyncPlan(dest, desired, emptyMap(), emptyMap(), recurrenceAccountId = accountId)
+        assertEquals(setOf(second.key), plan.seriesMembers)
+        val single = CalendarSyncChange(second.key, second.value, destination = dest)
+        writer.write(listOf(single), { true })
+        assertTrue(runCatching { writer.applyTermPlan(plan, { true }) }.isFailure)
+        provider.events.values.single().allDay = 1
+        assertTrue(runCatching { writer.applyTermPlan(plan, { true }) }.isFailure)
+        assertEquals(1, provider.batchCalls)
+        assertEquals(1, provider.events.size)
+    }
+
+    @Test fun weeklyGuardRunsOnceForTheBatchAndFailedReadbackIsNotCommitted() = runBlocking {
+        val desired = twoLessons()
+        val dest = existingDestination(desired.keys.first().accountNamespace)
+        val writer = headlessAndroidCalendarWriter(app)
+        var checks = 0
+        val guard: suspend () -> Unit = { checks++ }
+        val changes = desired.map { (key, fields) ->
+            CalendarSyncChange(key, fields, destination = dest, verifyIndependent = guard)
+        }
+        provider.afterBatch = { provider.events.values.last().title = "写后被改" }
+        var commits = 0
+        val result = runCatching { writer.write(changes, { true }) { _, _, _ -> commits++ } }
+        assertTrue(result.isFailure)
+        assertEquals(1, checks)
+        assertEquals(1, provider.batchCalls)
+        assertEquals(0, commits)
+    }
+
+    @Test fun onlyVerifiedBatchesCommitWhenProviderDropsAReminder() = runBlocking {
+        val ns = CalendarSyncIds.ensureNamespace(accountId) { true }
+        val dest = existingDestination(ns)
+        val writer = headlessAndroidCalendarWriter(app)
+        val desired = (0..50).associate { i ->
+            val key = CalendarSyncKey(ns, "2026-2027-1", Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+            val start = 1_700_000_000_000L + i * 60_000L
+            key to CalendarSyncFields("课程$i", "", "", start, start + 30_000L)
+        }
+        val plan = buildTermSyncPlan(dest, desired, emptyMap(), emptyMap(),
+            reminders = CalendarReminderPolicy(listOf(10), emptyMap()))
+        provider.afterBatch = { if (provider.batchCalls == 2) provider.reminders.removeAt(provider.reminders.lastIndex) }
+        val committed = mutableListOf<Int>()
+        val result = runCatching {
+            writer.applyTermPlan(plan, { true }) { _, changes, _ -> committed += changes.size }
+        }
+        assertTrue(result.isFailure)
+        assertEquals(51, provider.events.size)
+        assertEquals(50, provider.reminders.size)
+        assertEquals(listOf(50), committed)
+    }
+
+    @Test fun weeklySeriesRoundTripsWithRemindersAndSupportsUpdatesAndCleanup() = runBlocking {
+        val ns = CalendarSyncIds.ensureNamespace(accountId) { true }
+        val key = CalendarSyncKey(ns, "2026-2027-1", Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+        val writer = headlessAndroidCalendarWriter(app)
+        assertTrue(writer.supportsRecurrence)
+        val first = CalendarSyncFields("高数", "A101", "老师", 1_700_000_000_000L, 1_700_005_000_000L,
+            CalendarSyncRecurrence(2, 8))
+        val reminders = CalendarReminderPolicy(listOf(10), emptyMap())
+        val initial = checkNotNull(writer.resolveDestination(ns, null))
+        writer.applyTermPlan(buildTermSyncPlan(initial, mapOf(key to first), emptyMap(), emptyMap(), reminders = reminders), { true })
+        val dest = checkNotNull(writer.resolveDestination(ns, null))
+        suspend fun read() = writer.readTermDetailed(ns, key.term, key.source, dest, withReminders = true).snapshots
+        val event = provider.events.values.single()
+        assertNull(event.endMs)
+        assertEquals("PT5000S", event.extra.getAsString(Events.DURATION))
+        assertEquals("FREQ=WEEKLY;INTERVAL=2;COUNT=8;WKST=MO", event.rrule)
+        assertEquals(CalendarSyncSnapshot(event.id, first, listOf(10)), read().getValue(key).single())
+        assertTrue(runCatching { writer.preview(key) }.isFailure)
+        val managed = mapOf(key.uid to first)
+        assertFalse(buildTermSyncPlan(dest, mapOf(key to first), read(), managed, reminders = reminders).hasMutations)
+
+        val next = first.copy(location = "A102", recurrence = CalendarSyncRecurrence(1, 12))
+        val update = buildTermSyncPlan(dest, mapOf(key to next), read(), managed,
+            reminders = CalendarReminderPolicy(listOf(15), mapOf(key.uid to listOf(10))))
+        assertTrue(runCatching { writer.write(update.changes, { true }) }.isFailure)
+        writer.applyTermPlan(update, { true })
+        assertEquals(CalendarSyncSnapshot(event.id, next, listOf(15)), read().getValue(key).single())
+        // 缩短到只剩一节时清除重复规则；再次延长也不能残留 DTEND。
+        val single = next.copy(recurrence = null)
+        suspend fun replace(old: CalendarSyncFields, new: CalendarSyncFields) {
+            writer.applyTermPlan(buildTermSyncPlan(dest, mapOf(key to new), read(), mapOf(key.uid to old)), { true })
+            assertEquals(CalendarSyncSnapshot(event.id, new, listOf(15)), read().getValue(key).single())
+        }
+        replace(next, single)
+        assertNull(event.extra.getAsString(Events.DURATION))
+        assertNull(event.rrule)
+        replace(single, next)
+        assertNull(event.endMs)
+        val removal = buildTermSyncPlan(dest, emptyMap(), read(), mapOf(key.uid to next))
+        writer.applyTermPlan(removal, { true })
+        assertTrue(provider.events.isEmpty())
+        assertTrue(provider.reminders.isEmpty())
+    }
+
+    @Test fun protectsUserRecurrenceAndExceptionChangesEvenAfterPreview() = runBlocking {
+        val ns = CalendarSyncIds.ensureNamespace(accountId) { true }
+        val key = CalendarSyncKey(ns, "2026-2027-1", Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+        val writer = headlessAndroidCalendarWriter(app)
+        val fields = CalendarSyncFields("课程", "", "", 1_700_000_000_000L, 1_700_003_600_000L,
+            CalendarSyncRecurrence(1, 8))
+        val initial = checkNotNull(writer.resolveDestination(ns, null))
+        fun insertion(destination: CalendarSyncDestination, k: CalendarSyncKey) =
+            buildTermSyncPlan(destination, mapOf(k to fields), emptyMap(), emptyMap())
+        val external = provider.insertCalendar("个人日历", "me", "other", Calendars.CAL_ACCESS_OWNER)
+        val other = checkNotNull(writer.resolveDestination(ns, external))
+        assertTrue(runCatching { writer.applyTermPlan(insertion(other, key), { true }) }.isFailure)
+        assertTrue(runCatching { writer.applyTermPlan(insertion(initial, key.copy(source = CalendarSyncKey.SOURCE)), { true }) }.isFailure)
+        assertTrue(provider.events.isEmpty())
+
+        writer.applyTermPlan(insertion(initial, key), { true })
+        val dest = checkNotNull(writer.resolveDestination(ns, null))
+        suspend fun read() = writer.readTermDetailed(ns, key.term, key.source, dest)
+        val before = read().snapshots
+        val managed = mapOf(key.uid to fields)
+        val deletion = buildTermSyncPlan(dest, emptyMap(), before, managed)
+        val update = buildTermSyncPlan(dest, mapOf(key to fields.copy(location = "B205")), before, managed)
+        val event = provider.events.values.single()
+        suspend fun assertProtected() {
+            val current = read()
+            assertTrue(key in current.protectedKeys)
+            assertTrue(current.snapshots.isEmpty())
+            assertTrue(runCatching { writer.applyTermPlan(update, { true }) }.isFailure)
+            assertTrue(runCatching { writer.applyTermPlan(deletion, { true }) }.isFailure)
+            assertEquals("", provider.events.getValue(event.id).location)
+        }
+        // 用户把旧版单次事件改成与应用规则格式完全一致的重复事件。
+        val marker = checkNotNull(event.extra.getAsString(Events.CUSTOM_APP_URI))
+        event.extra.remove(Events.CUSTOM_APP_URI)
+        assertProtected()
+        event.extra.put(Events.CUSTOM_APP_URI, marker)
+        event.extra.put(Events.EXDATE, "20260901T000000Z")
+        assertProtected()
+        event.extra.remove(Events.EXDATE)
+        val rule = event.rrule
+        event.rrule = CalendarSyncRecurrence(2, 8).rule
+        assertProtected()
+        event.rrule = rule
+        event.extra.put(Events.DURATION, "PT1800S")
+        assertEquals(fields.startMs + 1_800_000L, read().snapshots.getValue(key).single().fields.endMs)
+        assertTrue(runCatching { writer.applyTermPlan(deletion, { true }) }.isFailure)
+        event.extra.put(Events.DURATION, "PT3600S")
+        // 用户改了某一次，例外使用不同的包名和 UID。
+        val child = provider.insertRawEvent(checkNotNull(dest.calendarId), "单次改期", "other", "other.app")
+        provider.events.getValue(child).extra.put(Events.ORIGINAL_ID, event.id)
+        assertProtected()
     }
 
     @Test fun externalCalendarReplacedByAnotherAccountIsNotWritten() = runBlocking {
@@ -272,13 +489,14 @@ class AndroidCalendarSyncTest {
             var location: String,
             var description: String,
             var startMs: Long,
-            var endMs: Long,
+            var endMs: Long?,
             val uid2445: String,
             val pkg: String,
             var allDay: Int = 0,
             var rrule: String? = null,
             var rdate: String? = null,
             var deleted: Int = 0,
+            val extra: ContentValues = ContentValues(),
         )
 
         private var nextCalId = 1L
@@ -287,6 +505,7 @@ class AndroidCalendarSyncTest {
         val events = linkedMapOf<Long, Ev>()
         val reminders = mutableListOf<Rem>()
         var batchCalls = 0
+        var afterBatch: () -> Unit = {}
         val deleteUris = mutableListOf<Uri>()
 
         fun insertCalendar(name: String, accName: String, accType: String, access: Int, owner: String = accName): Long {
@@ -303,7 +522,7 @@ class AndroidCalendarSyncTest {
             location: String = "",
             description: String = "",
             startMs: Long = 1000L,
-            endMs: Long = 2000L,
+            endMs: Long? = 2000L,
             allDay: Int = 0,
             rrule: String? = null,
         ): Long {
@@ -365,7 +584,7 @@ class AndroidCalendarSyncTest {
                             Events.RRULE -> ev.rrule
                             Events.RDATE -> ev.rdate
                             Events.DELETED -> ev.deleted
-                            else -> null
+                            else -> ev.extra[col]
                         }
                     })
                 }
@@ -395,8 +614,10 @@ class AndroidCalendarSyncTest {
                         location = v.getAsString(Events.EVENT_LOCATION).orEmpty(),
                         description = v.getAsString(Events.DESCRIPTION).orEmpty(),
                         startMs = v.getAsLong(Events.DTSTART) ?: 0L,
-                        endMs = v.getAsLong(Events.DTEND) ?: 0L,
+                        endMs = v.getAsLong(Events.DTEND),
+                        rrule = v.getAsString(Events.RRULE),
                     )
+                    events.getValue(id).extra.putAll(v)
                     ContentUris.withAppendedId(Events.CONTENT_URI, id)
                 }
                 Reminders.CONTENT_URI.path -> {
@@ -422,7 +643,9 @@ class AndroidCalendarSyncTest {
                 v.getAsString(Events.EVENT_LOCATION)?.let { ev.location = it }
                 v.getAsString(Events.DESCRIPTION)?.let { ev.description = it }
                 v.getAsLong(Events.DTSTART)?.let { ev.startMs = it }
-                v.getAsLong(Events.DTEND)?.let { ev.endMs = it }
+                if (v.containsKey(Events.DTEND)) ev.endMs = v.getAsLong(Events.DTEND)
+                if (v.containsKey(Events.RRULE)) ev.rrule = v.getAsString(Events.RRULE)
+                ev.extra.putAll(v)
             }
             return matched.size
         }
@@ -437,13 +660,16 @@ class AndroidCalendarSyncTest {
             deleteUris += uri
             if (uri.path != Events.CONTENT_URI.path) return 0
             val matched = filterEvents(selection, selectionArgs)
-            matched.forEach { events.remove(it.id) }
+            matched.forEach { event ->
+                events.remove(event.id)
+                reminders.removeAll { it.eventId == event.id }
+            }
             return matched.size
         }
 
         override fun applyBatch(operations: ArrayList<ContentProviderOperation>): Array<ContentProviderResult> {
             batchCalls++
-            return super.applyBatch(operations)
+            return super.applyBatch(operations).also { afterBatch() }
         }
 
         private fun filterCalendars(selection: String?, args: Array<out String>?): List<Cal> {
@@ -480,6 +706,12 @@ class AndroidCalendarSyncTest {
                         clause == "${Events._ID} = ?" -> ev.id == a[idx++].toLong()
                         clause == "${Events.CALENDAR_ID} = ?" -> ev.calendarId == a[idx++].toLong()
                         clause == "${Events.UID_2445} = ?" -> ev.uid2445 == a[idx++]
+                        clause.startsWith("${Events.UID_2445} IN (") -> {
+                            val end = idx + clause.count { it == '?' }
+                            val included = ev.uid2445 in a.slice(idx until end)
+                            idx = end
+                            included
+                        }
                         clause == "${Events.UID_2445} LIKE ?" -> {
                             val prefix = a[idx++].removeSuffix("%")
                             ev.uid2445.startsWith(prefix)
@@ -494,7 +726,19 @@ class AndroidCalendarSyncTest {
                         clause == "${Events.ALL_DAY} = 0" -> ev.allDay == 0
                         clause == "COALESCE(${Events.RRULE}, '') = ''" -> ev.rrule.isNullOrEmpty()
                         clause == "COALESCE(${Events.RDATE}, '') = ''" -> ev.rdate.isNullOrEmpty()
-                        else -> true
+                        clause == "${Events.DTEND} IS NULL" -> ev.endMs == null
+                        clause == "${Events.RRULE} = ?" -> ev.rrule == a[idx++]
+                        clause == "${Events.ORIGINAL_ID} = ?" -> ev.extra.getAsLong(Events.ORIGINAL_ID) == a[idx++].toLong()
+                        clause.startsWith("${Events.ORIGINAL_ID} IN (") -> {
+                            val ids = clause.substringAfter("IN (").substringBefore(")").split(",").map(String::toLong)
+                            ev.extra.getAsLong(Events.ORIGINAL_ID) in ids
+                        }
+                        clause == "COALESCE(${Events.STATUS}, 0) != ${Events.STATUS_CANCELED}" ->
+                            ev.extra.getAsInteger(Events.STATUS) != Events.STATUS_CANCELED
+                        clause.endsWith(" IS NULL") -> ev.extra[clause.substringBefore(" ")] == null
+                        clause.endsWith(" = ?") -> ev.extra.getAsString(clause.substringBefore(" ")) == a[idx++]
+                        clause.endsWith(" = ''") -> ev.extra.getAsString(clause.substringAfter("(").substringBefore(",")).isNullOrEmpty()
+                        else -> error(clause)
                     }
                 }
                 ok

@@ -28,6 +28,9 @@ class ArchiveRegistryTest {
     fun `端内私有项标为 excluded：换包判据 门禁令牌 迁移残留`() {
         assertTrue(ArchiveRegistry.isExcluded("data_cache_meta"))
         assertTrue(ArchiveRegistry.isExcluded("serve"))
+        assertTrue(ArchiveRegistry.isCredential("serve_schedule"))
+        assertTrue(ArchiveRegistry.isExcluded("serve_schedule"))
+        assertEquals(ArchiveRegistry.SyncClass.EXCLUDED, ArchiveRegistry.syncClassForKey("serve_schedule", "web_schedule_secret"))
         assertTrue(ArchiveRegistry.isExcluded("agent_config_fallback"))
         assertFalse(ArchiveRegistry.isExcluded("app_settings"))
     }
@@ -113,6 +116,15 @@ class ArchiveRegistryTest {
             val manifest = ArchiveCodec.decodeManifest(exported.getValue("manifest.json"))
             assertTrue(manifest.redacted.none { it.contains("webdav_") }, "excluded 不应进 redacted")
             assertTrue(exported.containsKey("global/stores/app_settings.json"))
+        }
+    }
+
+    @Test
+    fun `默认培养方案与抵扣确认都参与核心同步 未剥离账号后缀时也能分类`() {
+        for (store in listOf("degree", "degree_2210000001", "degree_a_b", "degree_fallback", "degreedefault")) {
+            for (key in listOf("default_plan_abc", "confirmed")) {
+                assertEquals(ArchiveRegistry.SyncClass.CORE_SYNC, ArchiveRegistry.syncClassForKey(store, key), store)
+            }
         }
     }
 

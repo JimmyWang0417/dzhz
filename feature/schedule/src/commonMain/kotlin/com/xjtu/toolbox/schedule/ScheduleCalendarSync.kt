@@ -343,9 +343,12 @@ internal class ScheduleCalendarSync(
                     CalendarSyncStateStore.readManagedSnapshots(account, term, it)
                 }.orEmpty()
             }
-            val plan = buildTermSyncPlan(
-                destination, desired, termRead.snapshots, managed, termRead.protectedKeys, reminders,
-            )
+            val plan = withContext(host.io) {
+                buildTermSyncPlan(
+                    destination, desired, termRead.snapshots, managed, termRead.protectedKeys, reminders,
+                    recurrenceAccountId = account.takeIf { writer.supportsRecurrence },
+                )
+            }
             if (!current()) return@run
             // 没有变更时可能只弹出改名框、不会走到确认，所以快照在这里就补上
             withContext(host.io) {
@@ -435,9 +438,12 @@ internal class ScheduleCalendarSync(
                         CalendarSyncStateStore.readManagedSnapshots(expected.accountId, expected.term, it)
                     }.orEmpty()
                 }
-                val latestPlan = buildTermSyncPlan(
-                    targetDest, expected.desired, latestRead.snapshots, latestManaged, latestRead.protectedKeys, reminders,
-                )
+                val latestPlan = withContext(host.io) {
+                    buildTermSyncPlan(
+                        targetDest, expected.desired, latestRead.snapshots, latestManaged, latestRead.protectedKeys, reminders,
+                        recurrenceAccountId = expected.accountId.takeIf { writer.supportsRecurrence },
+                    )
+                }
                 // 预览里没列出过的删除不直接执行，让用户重新看一遍
                 if (latestPlan.removals.any { now -> expected.plan.removals.none { it.key == now.key && it.previous == now.previous } }) {
                     showBriefMessage("系统日历已变化，请重新预览")
@@ -479,7 +485,7 @@ internal class ScheduleCalendarSync(
                 loadedAccountId = expected.accountId
                 if (latestPlan.hasMutations) host.onSystemCalendarChanged()
                 val toast = if (expected.enableAutoSyncOnConfirm) {
-                    if (latestPlan.hasMutations) "已开启自动同步 · $summaryText" else "已开启自动同步，当前课表已是最新"
+                    if (latestPlan.hasMutations || latestPlan.preservedReminderCount > 0) "已开启自动同步 · $summaryText" else "已开启自动同步，当前课表已是最新"
                 } else {
                     if (latestPlan.hasMutations) "已同步整学期课表 · $summaryText" else summaryText
                 }
@@ -593,9 +599,12 @@ internal class ScheduleCalendarSync(
                         CalendarSyncStateStore.readManagedSnapshots(account, term, it)
                     }.orEmpty()
                 }
-                val plan = buildTermSyncPlan(
-                    destination, desired, termRead.snapshots, managed, termRead.protectedKeys, reminders,
-                )
+                val plan = withContext(host.io) {
+                    buildTermSyncPlan(
+                        destination, desired, termRead.snapshots, managed, termRead.protectedKeys, reminders,
+                        recurrenceAccountId = account.takeIf { writer.supportsRecurrence },
+                    )
+                }
                 if (!current()) return
                 withContext(host.io) {
                     CalendarSyncStateStore.prepareSnapshots(account, destination.calendarId, desired, plan)
@@ -684,6 +693,7 @@ internal class ScheduleCalendarSync(
             val previews = entries.mapValues { writer.preview(it.key) }
             val target = previews.values.first().destination
             check(previews.values.all { it.destination == target }) { "系统日历已变化，请重新预览" }
+            withContext(host.io) { writer.requireIndependentLessons(account, target, entries.keys) }
             val changes = mutableListOf<CalendarSyncChange>()
             val unchanged = mutableListOf<CalendarSyncFields>()
             entries.forEach { (key, fields) ->
@@ -734,17 +744,23 @@ internal class ScheduleCalendarSync(
                     return@run
                 }
                 requireSaved(expected.course, expected.isCurrent)
+                val account = host.login.accountId
+                val checkMembership: suspend () -> Unit = {
+                    withContext(host.io) {
+                        writer.requireIndependentLessons(account, expected.destination, expected.changes.map { it.key })
+                    }
+                }
                 val confirmed = expected.changes.map { change ->
                     if (reviewedChange(change.key, change.fields, writer.preview(change.key)) != change) {
                         showBriefMessage("系统日历已变化，请重新预览")
                         return@run
                     }
                     val destination = change.destination
-                    if (destination != null && destination.calendarId == null && alias.isNotBlank()) {
-                        change.copy(destination = destination.copy(displayName = calendarSyncDisplayName(change.key, alias)))
-                    } else change
+                    val target = if (destination != null && destination.calendarId == null && alias.isNotBlank()) {
+                        destination.copy(displayName = calendarSyncDisplayName(change.key, alias))
+                    } else destination
+                    change.copy(destination = target, verifyIndependent = checkMembership)
                 }
-                val account = host.login.accountId
                 writer.write(confirmed, expected.isCurrent, CalendarSyncStateStore.recorder(account, confirmed.first().destination))
                 confirmed.first().destination?.let { writer.colorNewCalendar(account, it) }
                 if (!expected.isCurrent()) return@run
@@ -789,13 +805,17 @@ internal class ScheduleCalendarSync(
             if (plan.updateCount > 0) add("更新 ${plan.updateCount} 条")
             if (plan.removeCount > 0) add("清理 ${plan.removeCount} 条")
             if (plan.protectedCount > 0) add("保留手动修改 ${plan.protectedCount} 条")
+            if (plan.preservedReminderCount > 0) add(plan.reminderNotice())
         }.joinToString("，").ifEmpty { "已是最新" }
 
         private fun upToDateSummary(plan: CalendarSyncBatchPlan, sessionCount: Int): String =
-            if (plan.protectedCount > 0) "已是最新（保留 ${plan.protectedCount} 条手动修改）"
+            if (plan.preservedReminderCount > 0) formatPlanSummary(plan)
+            else if (plan.protectedCount > 0) "已是最新（保留 ${plan.protectedCount} 条手动修改）"
             else "已是最新（共 $sessionCount 节）"
     }
 }
+
+private fun CalendarSyncBatchPlan.reminderNotice() = "${preservedReminderCount} 条日程的提醒未同步，请在系统日历核对"
 
 @Composable
 internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
@@ -837,13 +857,15 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
                 } else {
                     val s = review.summary
                     Text("学期范围：${review.termLabel}（第 ${s.startWeek}–${s.endWeek} 周）")
-                    Text("课程数量：${s.courseCount} 门课程 · 共 ${s.sessionCount} 节日程")
+                    Text("课表：${s.courseCount} 门课程 · 共 ${s.sessionCount} 次课")
+                    if (plan.changes.isNotEmpty()) Text(termPlanWriteSummary(plan))
                     val accountSuffix = target.accountName.takeIf { !target.isAppOwned && it.isNotBlank() }?.let { "（$it）" }.orEmpty()
                     Text("目标日历：$destinationName$accountSuffix")
                     Text(
                         buildString {
                             append("新增 ${plan.insertCount} 条，更新 ${plan.updateCount} 条，清理 ${plan.removeCount} 条，未变 ${plan.unchangedCount} 条")
                             if (plan.protectedCount > 0) append("，跳过手动修改 ${plan.protectedCount} 条")
+                            if (plan.preservedReminderCount > 0) append("，${plan.reminderNotice()}")
                         },
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         fontSize = AppFontSize.Footnote,
@@ -943,14 +965,33 @@ internal fun ScheduleCalendarSyncDialog(sync: ScheduleCalendarSync) {
     }
 }
 
-/** 预览里的一行：同一门课的同类变更合并，[count] 是节数，[first] 是其中最早的一节。 */
-internal data class TermPlanRow(val action: String, val count: Int, val first: CalendarSyncFields)
+/** 只计本次新增和更新，不把清理、未变和受保护的日程算进写入量。 */
+internal fun termPlanWriteSummary(plan: CalendarSyncBatchPlan): String {
+    val sessions = plan.changes.sumOf { it.fields.recurrence?.count ?: 1 }
+    return "本次写入 ${plan.changes.size} 条日程，覆盖 $sessions 次课"
+}
 
-/** 整学期变更按「动作 + 课名」合并，顺序为新增、更新、清理，各自按最早上课时间排。 */
+/** 同名散课仍汇总为一行，每个重复系列单列以保留自己的起点、频率和课次。 */
+internal data class TermPlanRow(val action: String, val count: Int, val first: CalendarSyncFields) {
+    val label: String get() = buildString {
+        append("$action · ${first.title}")
+        val rule = first.recurrence
+        if (rule != null) {
+            val frequency = if (rule.intervalWeeks == 1) "每周" else "隔周"
+            append(" · $frequency，共 ${rule.count} 次")
+        } else if (count > 1) append(" ×$count")
+    }
+}
+
+/** 顺序为新增、更新、清理，各自按最早上课时间排。 */
 internal fun termPlanRows(plan: CalendarSyncBatchPlan): List<TermPlanRow> {
-    fun rows(action: String, fields: List<CalendarSyncFields>) = fields.groupBy { it.title }.values
-        .map { same -> TermPlanRow(action, same.size, same.minBy { it.startMs }) }
-        .sortedBy { it.first.startMs }
+    fun rows(action: String, fields: List<CalendarSyncFields>): List<TermPlanRow> {
+        val (single, series) = fields.partition { it.recurrence == null }
+        val grouped = single.groupBy { it.title }.values.map { same ->
+            TermPlanRow(action, same.size, same.minBy { it.startMs })
+        }
+        return (grouped + series.map { TermPlanRow(action, 1, it) }).sortedBy { it.first.startMs }
+    }
     val (added, updated) = plan.changes.partition { it.previous == null }
     return rows("新增", added.map { it.fields }) + rows("更新", updated.map { it.fields }) +
         rows(REMOVE_ACTION, plan.removals.map { it.previous.fields })
@@ -995,13 +1036,13 @@ internal fun TermPlanDetails(plan: CalendarSyncBatchPlan, scroll: ScrollState) {
     rows.forEach { row ->
         Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
             Text(
-                "${row.action} · ${row.first.title}" + if (row.count > 1) " ×${row.count}" else "",
+                row.label,
                 fontSize = AppFontSize.Body,
                 color = if (row.action == REMOVE_ACTION) SemanticColors.current.warning.foreground
                     else MiuixTheme.colorScheme.onSurface,
             )
             Text(
-                calendarSyncDateTime(row.first.startMs) + (if (row.count > 1) " 起" else "") +
+                calendarSyncDateTime(row.first.startMs) + (if (row.count > 1 || row.first.recurrence != null) " 起" else "") +
                     row.first.location.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty(),
                 fontSize = AppFontSize.Footnote,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,

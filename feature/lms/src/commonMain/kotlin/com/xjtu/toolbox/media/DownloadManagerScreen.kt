@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.media
 
+import com.xjtu.toolbox.ui.components.pageSummaryColor
 import com.xjtu.toolbox.ui.input.appCombinedClickable
 import com.xjtu.toolbox.util.formatByteSize
 import androidx.compose.foundation.border
@@ -681,10 +682,10 @@ private fun DownloadSectionHeader(
                 if (expanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                tint = pageSummaryColor,
             )
             Text(title, style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Text("$count", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Text("$count", style = MiuixTheme.textStyles.footnote1, color = pageSummaryColor)
         }
     }
 }

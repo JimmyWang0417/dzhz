@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.unit.Density
+import com.xjtu.toolbox.ui.glass.GlassWindow
 import com.xjtu.toolbox.ui.glass.coui.DesktopGraphics
 import java.io.File
 import kotlin.test.AfterTest
@@ -49,6 +50,14 @@ class ThemeRevealTest {
         assertEquals(0f to 0f, seen.last())
     }
 
+    @Test fun reducedEffectsFadeEvenWithAcceleration() = run(accelerated = true, reduced = true) { frame ->
+        ThemeReveal.change(fromTouch = false) { color.value = Color.Black }
+        val seen = (1..60).map { frame(it).let { map -> map[100, 200].red to map[3, 3].red } }
+        assertTrue(seen.any { (center, _) -> center in 0.1f..0.9f }, "没有淡入淡出：$seen")
+        assertTrue(seen.all { (center, corner) -> center == corner }, "简化光效不该从中间铺开：$seen")
+        assertEquals(0f to 0f, seen.last())
+    }
+
     @Test fun holeEndsAsTheScreen() {
         val size = Size(400f, 800f)
         val end = revealHole(size, Offset(30f, 60f), 1f, cornerPx = 40f)
@@ -57,10 +66,10 @@ class ThemeRevealTest {
         assertEquals(0f, revealHole(size, Offset(30f, 60f), 0f, 40f).rect.width)
     }
 
-    private fun run(accelerated: Boolean, test: ((Int) -> PixelMap) -> Unit) {
+    private fun run(accelerated: Boolean, reduced: Boolean = false, test: ((Int) -> PixelMap) -> Unit) {
         DesktopGraphics.accelerated = accelerated
         val scene = ImageComposeScene(200, 400, Density(1f)) {
-            ThemeRevealHost {
+            GlassWindow(glass = true, reducedEffects = reduced) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = 0.999f }) { Box(Modifier.fillMaxSize().background(color.value)) }
             }
         }

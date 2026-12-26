@@ -120,6 +120,8 @@ class CredentialStore(context: Context) {
         get() = settings.reducedEffects
         set(value) { settings.reducedEffects = value }
 
+    internal val effectiveReducedEffects: Boolean get() = settings.effectiveReducedEffects
+
     /** 一镜到底开关，见 [SettingsStore.seamlessTransition]。 */
     var seamlessTransition: Boolean
         get() = settings.seamlessTransition

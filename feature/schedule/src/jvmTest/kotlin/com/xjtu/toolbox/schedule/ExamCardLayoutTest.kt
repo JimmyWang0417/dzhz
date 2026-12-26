@@ -104,7 +104,7 @@ class ExamCardLayoutTest {
     }
 
     @Test
-    fun classicCountdownKeepsItsOriginalColorsEvenWithWallpaper() {
+    fun classicCountdownOnlyAdaptsInkForUserWallpapers() {
         val custom = PageWallpaper(image = "test", blur = 0, cardRefraction = true)
         SwingUtilities.invokeAndWait {
             for (days in listOf(2, 5)) {
@@ -124,8 +124,15 @@ class ExamCardLayoutTest {
                     }
                 }
                 val plain = render(null)
-                assertTrue(plain.contentEquals(render(custom)))
-                assertTrue(plain.contentEquals(render(custom.copy(system = true))))
+                assertTrue(plain.contentEquals(render(custom.copy(skin = SkinWallpaper(listOf(Color.White, Color.Black))))))
+                val adapted = render(custom)
+                assertTrue(adapted.contentEquals(render(custom.copy(system = true))))
+                assertTrue(!plain.contentEquals(adapted))
+                // 经典模式只调整字色。右侧留白的背景与无壁纸时一致，标题改用黑色。
+                fun pixels(bytes: ByteArray) = javax.imageio.ImageIO.read(bytes.inputStream())
+                val image = pixels(adapted)
+                assertEquals(pixels(plain).getRGB(350, 36), image.getRGB(350, 36))
+                assertTrue((55..170).any { x -> (15..55).any { y -> image.getRGB(x, y) == 0xff000000.toInt() } })
             }
         }
     }

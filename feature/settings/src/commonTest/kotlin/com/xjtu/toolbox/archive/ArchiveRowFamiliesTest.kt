@@ -12,6 +12,7 @@ import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -114,6 +115,64 @@ class ArchiveRowFamiliesTest {
         ) as JsonArray
         assertEquals(2, merged.size, "两门课都在")
         assertEquals(listOf(1L, 2L), merged.map { (it as JsonObject).long("id") }, "本机那行 id 不动，新行拿下一个 id")
+    }
+
+    @Test
+    fun `旧档案缺分钟与未指定分钟的日程使用相同业务键`() {
+        val row = courseRow(1, SUFFIX_ID, "课", day = 1, start = 1, end = 1, minute = -1, term = TERM)
+        val legacy = JsonObject(row - "startMinuteOfDay" - "endMinuteOfDay")
+        val family = Family.CUSTOM_COURSES
+        assertEquals(assertNotNull(ArchiveRowFamilies.businessKey(family, legacy)), ArchiveRowFamilies.businessKey(family, row))
+    }
+
+    @Test
+    fun `旧节次键有歧义时不猜测预约 两侧精确记录仍按分钟匹配`() {
+        val family = Family.CUSTOM_COURSES
+        val old = courseRow(7, SUFFIX_ID, "预约", day = 1, start = 1, end = 1, minute = -1, term = TERM)
+        fun precise(start: Int) = JsonObject(old + mapOf(
+            "startMinuteOfDay" to JsonPrimitive(start), "endMinuteOfDay" to JsonPrimitive(start + 10),
+        ))
+        val a = precise(480)
+        val b = precise(495)
+        for (mirror in listOf(false, true)) {
+            val multiple = ArchiveRowFamilies.planRows(family, arrayText(old), arrayText(b, a, a), mirror)!!
+            assertEquals(listOf(b, a), multiple.add)
+            assertTrue(multiple.replace.isEmpty())
+            val reverse = ArchiveRowFamilies.planRows(family, arrayText(a, b), arrayText(old), mirror)!!
+            assertEquals(listOf(old), reverse.add)
+            assertTrue(reverse.replace.isEmpty())
+            val mixed = ArchiveRowFamilies.planRows(family, arrayText(a), arrayText(old, a, b), mirror)!!
+            assertEquals(listOf(old, b), mixed.add)
+            assertEquals(1, mixed.unchanged)
+            assertEquals(listOf(b), ArchiveRowFamilies.planRows(family, arrayText(a), arrayText(b), mirror)!!.add)
+            for (unrelated in listOf(
+                JsonObject(old + ("createdAt" to JsonPrimitive(987654321))),
+                JsonObject(old + ("accountId" to JsonPrimitive("other"))),
+                JsonObject(old + ("startMinuteOfDay" to JsonPrimitive(480))),
+            )) {
+                assertEquals(listOf(a), ArchiveRowFamilies.planRows(family, arrayText(unrelated), arrayText(a), mirror)!!.add)
+            }
+        }
+    }
+
+    @Test
+    fun `镜像落地时重新检查旧键 前后不一致不能覆盖并发补入的时间`() {
+        val family = Family.CUSTOM_COURSES
+        val old = courseRow(7, SUFFIX_ID, "预约", day = 1, start = 1, end = 1, minute = -1, term = TERM)
+        val update = JsonObject(old + ("note" to JsonPrimitive("档案中的修改")))
+        val precise = JsonObject(old + mapOf(
+            "startMinuteOfDay" to JsonPrimitive(480), "endMinuteOfDay" to JsonPrimitive(490),
+        ))
+        val plan = ArchiveRowFamilies.planRows(family, arrayText(old), arrayText(update), mirror = true)!!
+        assertFailsWith<IllegalStateException> {
+            ArchiveRowFamilies.applyRows(family, arrayText(precise), plan.add, plan.replace)
+        }
+        assertFailsWith<IllegalStateException> {
+            ArchiveRowFamilies.courseReplacements(listOf(old, old), listOf(precise))
+        }
+        assertEquals(arrayText(old), ArchiveRowFamilies.applyRows(
+            family, arrayText(old), emptyList(), listOf(precise), matchLegacyCourses = false,
+        ))
     }
 
     @Test
