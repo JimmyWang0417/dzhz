@@ -72,9 +72,28 @@ if [[ $target == test ]]; then exit 0; fi
 start_log "$abi"
 run_phase 'Pinned MIUIX sources' harmony/tools/sources.sh
 run_phase 'HarmonyOS SDK and CPF Kotlin/Native' setup_tools
+# One-off experiment, restricted to the manual run on this fork.
+if [[ ${GITHUB_REPOSITORY:-} == JimmyWang0417/dzhz && ${GITHUB_EVENT_NAME:-} == workflow_dispatch &&
+      ${GITHUB_REF:-} == refs/heads/experiment/harmony-full-lto-9926a083 ]]; then
+    export DZHZ_FULL_LTO=true
+    echo "DZHZ_FULL_LTO=$DZHZ_FULL_LTO"
+    (
+        while true; do
+            free -m | awk '/^Mem:|^Swap:/ {print "LTO MiB", $1, $3, "used of", $2}'
+            grep '^oom' /sys/fs/cgroup/memory.events || true
+            sleep 30
+        done
+    ) &
+    monitor=$!
+fi
 run_phase "Kotlin/Native, resources, ArkTS, Hvigor and HAP verification ($abi)" harmony/tools/package.sh "$abi"
 phase='Package checksum'
 out="harmony/build/artifacts/$abi"
 (cd "$out" && sha256sum -c SHA256SUMS.sha256)
 record "SHA256 $(sha256sum "$out/dzhz-$abi-unsigned.hap")"
 record "SUCCESS $abi unsigned (device execution untested)"
+if [[ -n ${monitor:-} ]]; then
+    kill "$monitor" || true
+    grep '^oom' /sys/fs/cgroup/memory.events || true
+    python3 harmony/tools/lto_metrics.py
+fi
