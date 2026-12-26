@@ -8,6 +8,11 @@ object LocalPdfPolicy {
     const val jpegQuality = 88
     const val maxImportBytes = 512L * 1024 * 1024
 
+    /** 缓存只存平台编码器生成的 JPEG。空文件、错误格式和缺少结束标记的截断文件都重画。 */
+    fun hasJpegMarkers(bytes: ByteArray): Boolean = bytes.size > 4 &&
+        bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte() &&
+        bytes[bytes.lastIndex - 1] == 0xff.toByte() && bytes.last() == 0xd9.toByte()
+
     private val localId = Regex("[0-9a-f]{16}")
 
     fun idOf(ssno: String): String? = ssno.takeIf(::isLocalPdfSsno)

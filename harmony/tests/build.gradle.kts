@@ -8,7 +8,7 @@ val campusSources = tasks.register<Sync>("campusSources") {
     from("../../shared/designsystem/src/commonMain/kotlin") { include("**/platform/PublicImageLoads.kt") }
     from("../../feature/home/src/commonMain/kotlin") { include("**/home/HomeStat.kt", "**/home/HomeScheduleStats.kt") }
     from("../../feature/webvpn/src/commonMain/kotlin") { include("**/browser/BrowserDownload.kt", "**/browser/BrowserPreferences.kt", "**/browser/ShareableUrl.kt", "**/browser/BrowserBack.kt", "**/browser/BrowserDestination.kt") }
-    from("../client/src/commonMain/kotlin") { include("FrameInputs.kt", "PagePrefetch.kt", "ReplayTaskStore.kt", "LauncherRegistry.kt", "LauncherShortcutPreferences.kt", "OverlayOriginRect.kt", "StackForm.kt", "PluginArchive.kt", "AssetChunks.kt", "AssetPartition.kt", "Campus.kt", "PhoneSession.kt", "WebDavAutoSync.kt", "TermCalendarPolicy.kt", "StudySeatReminderPlan.kt", "ScheduleProxyReminderPlan.kt", "ExternalBrowserUrl.kt", "SwipeReminderWork.kt", "SportsRunPreferences.kt", "HarmonyNetworkFailure.kt") }
+    from("../client/src/commonMain/kotlin") { include("FrameInputs.kt", "ReplayTaskStore.kt", "LauncherRegistry.kt", "LauncherShortcutPreferences.kt", "OverlayOriginRect.kt", "StackForm.kt", "PluginArchive.kt", "AssetChunks.kt", "AssetPartition.kt", "Campus.kt", "PhoneSession.kt", "WebDavAutoSync.kt", "TermCalendarPolicy.kt", "StudySeatReminderPlan.kt", "ScheduleProxyReminderPlan.kt", "ExternalBrowserUrl.kt", "SwipeReminderWork.kt", "SportsRunPreferences.kt", "HarmonyNetworkFailure.kt") }
     from("../../feature/lms/src/commonMain/kotlin") {
         include(
             "**/media/DownloadModels.kt", "**/media/DownloadedFilesHost.kt", "**/media/ExportedFileHistory.kt",
@@ -39,6 +39,7 @@ val jvmActualSources = tasks.register<Sync>("jvmActualSources") {
 }
 
 val sharedTests = tasks.register<Sync>("sharedTests") {
+    from("../../feature/jiaocai/src/jvmTest/kotlin") { include("**/jiaocai1/LocalPdfPrefetchTest.kt") }
     from("../../feature/webvpn/src/commonTest/kotlin") { include("**/browser/BrowserDownloadTest.kt", "**/browser/BrowserDirectoryTest.kt") }
     from("../../feature/lms/src/commonTest/kotlin") {
         include("**/media/ExportedFileHistoryTest.kt", "**/media/DownloadManagerTest.kt")

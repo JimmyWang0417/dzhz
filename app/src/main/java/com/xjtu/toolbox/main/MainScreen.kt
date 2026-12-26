@@ -831,7 +831,7 @@ private fun MainSessionRefresh(loginState: AppLoginState) {
     // 和上面撞车时 refreshDue 自己会跳过后到的那次
     val resumeScope = rememberCoroutineScope()
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-        com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+        com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestForegroundRefresh(context)
         com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
         resumeScope.launch {
             launch { runCatching { loginState.ensureCampusDetected() } }

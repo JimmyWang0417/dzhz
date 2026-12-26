@@ -12,11 +12,8 @@ import android.provider.OpenableColumns
 import com.xjtu.toolbox.platform.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -68,8 +65,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
 
     private val appContext = context.applicationContext
     private val renderMutex = Mutex()
-    private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val prefetchJobs = mutableMapOf<Int, Job>()
+    private val prefetch = LocalPdfPrefetch(CoroutineScope(SupervisorJob() + Dispatchers.IO), keepFirstPage = true)
 
     private fun pdfDir(): File = localPdfDirectory(appContext).apply { mkdirs() }
 
@@ -118,26 +114,17 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
 
     override suspend fun cachedFirstPageBytes(ssno: String): ByteArray? = withContext(Dispatchers.IO) {
         val first = pageCacheFile(ssno, 0, LocalPdfPolicy.renderWidth)
-        if (first.exists()) return@withContext runCatching { first.readBytes() }.getOrNull()
+        readCached(first)?.let { return@withContext it }
         if (!pdfFile(ssno).exists()) return@withContext null
         renderPage(ssno, 0, LocalPdfPolicy.thumbnailWidth)
     }
 
     override fun prefetchWindow(handle: Jiaocai1BookHandle, center: Int) {
-        val pages = handle.pages
-        val keep = (center - 2..center + 2).filter { it in pages.indices }.toSet()
-        prefetchJobs.entries.removeAll { (idx, job) ->
-            if (idx in keep || (idx == 0 && job.isActive)) false else {
-                job.cancel()
-                true
-            }
-        }
-        for (idx in keep) {
-            if (prefetchJobs[idx]?.isActive == true) continue
-            prefetchJobs[idx] = prefetchScope.launch {
-                renderPage(handle.ssno, idx, LocalPdfPolicy.renderWidth)
-            }
-        }
+        prefetch.move(
+            handle, center, LocalPdfPolicy.renderWidth,
+            cachedSize = { pageCacheFile(handle.ssno, it, LocalPdfPolicy.renderWidth).length() },
+            load = { renderPage(handle.ssno, it, LocalPdfPolicy.renderWidth) },
+        )
     }
 
     override suspend fun evictBook(ssno: String) {
@@ -157,24 +144,21 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
         return gone
     }
 
-    override fun closePages() {
-        prefetchJobs.values.forEach { it.cancel() }
-        prefetchJobs.clear()
-        prefetchScope.cancel()
-    }
+    override fun closePages() = prefetch.close()
+
+    private fun readCached(file: File): ByteArray? = runCatching {
+        if (!file.isFile) return null
+        file.readBytes().takeIf(LocalPdfPolicy::hasJpegMarkers)
+    }.getOrNull()
 
     private suspend fun renderPage(ssno: String, index: Int, maxWidth: Int): ByteArray? =
         withContext(Dispatchers.IO) {
             val cached = pageCacheFile(ssno, index, maxWidth)
-            if (cached.exists()) {
-                return@withContext runCatching { cached.readBytes() }.getOrNull()
-            }
+            readCached(cached)?.let { return@withContext it }
             val file = pdfFile(ssno)
             if (!file.exists()) return@withContext null
             renderMutex.withLock {
-                if (cached.exists()) {
-                    return@withLock runCatching { cached.readBytes() }.getOrNull()
-                }
+                readCached(cached)?.let { return@withLock it }
                 runCatching {
                     ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
                         PdfRenderer(fd).use { renderer ->

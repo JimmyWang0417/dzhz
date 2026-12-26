@@ -6,6 +6,9 @@ import com.xjtu.toolbox.jiaocai1.*
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
 import kotlinx.cinterop.pointed
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
@@ -81,7 +84,7 @@ internal suspend fun textbookPageCacheDirectory(): String = "${appCacheDirectory
 internal class HarmonyLocalPdfStore : LocalPdfBookStore {
     private val pages = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val renders = Mutex()
-    private val window = PagePrefetch(pages)
+    private val window = LocalPdfPrefetch(pages, centerFirst = true)
     private suspend fun pageDirectory(id: String): String = "${textbookPageCacheDirectory()}/$id"
 
     override suspend fun openBook(ssno: String): Jiaocai1BookHandle? {
@@ -98,7 +101,7 @@ internal class HarmonyLocalPdfStore : LocalPdfBookStore {
 
     override suspend fun cachedFirstPageBytes(ssno: String): ByteArray? {
         val id = LocalPdfPolicy.idOf(ssno) ?: return null
-        val cache = "${pageDirectory(id)}/p_0_w${LocalPdfPolicy.renderWidth}.jpg"
+        val cache = pagePath(pageDirectory(id), 0, LocalPdfPolicy.renderWidth)
         val bytes = withContext(Dispatchers.Default) { readPage(cache) }
         if (bytes != null) return bytes
         return try {
@@ -109,9 +112,17 @@ internal class HarmonyLocalPdfStore : LocalPdfBookStore {
     }
 
     override fun prefetchWindow(handle: Jiaocai1BookHandle, center: Int) {
-        window.move(handle.ssno, center, handle.pages.size, LocalPdfPolicy.renderWidth) { index ->
-            pageBytesOrNull(handle, handle.pages[index]) != null
-        }
+        val id = LocalPdfPolicy.idOf(handle.ssno) ?: return
+        val width = LocalPdfPolicy.renderWidth
+        window.move(handle, center, width, cachedSize = { index ->
+            val path = pagePath(pageDirectory(id), index, width)
+            withContext(Dispatchers.Default) {
+                memScoped {
+                    val info = alloc<stat>()
+                    if (stat(path, info.ptr) == 0) info.st_size else null
+                }
+            }
+        }) { index -> pageBytesOrNull(handle, handle.pages[index]) }
     }
 
     override suspend fun evictBook(ssno: String) {
@@ -164,15 +175,14 @@ internal class HarmonyLocalPdfStore : LocalPdfBookStore {
         return removed
     }
 
-    override fun closePages() {
-        pages.cancel()
-        window.forget()
-    }
+    override fun closePages() = window.close()
+
+    private fun pagePath(directory: String, index: Int, width: Int) = "$directory/p_${index}_w$width.jpg"
 
     private suspend fun render(ssno: String, index: Int, width: Int): ByteArray? = renders.withLock {
         val id = LocalPdfPolicy.idOf(ssno) ?: return null
         val directory = pageDirectory(id)
-        val cache = "$directory/p_${index}_w$width.jpg"
+        val cache = pagePath(directory, index, width)
         val saved = withContext(Dispatchers.Default) { readPage(cache) }
         if (saved != null) return saved
         val token = Uuid.random().toString()
@@ -200,9 +210,8 @@ internal class HarmonyLocalPdfStore : LocalPdfBookStore {
             rewind(input)
             val bytes = ByteArray(size.toInt())
             val total = bytes.usePinned { fread(it.addressOf(0), 1uL, bytes.size.toULong(), input) }
-            if (total != bytes.size.toULong() || bytes[0] != 0xff.toByte() || bytes[1] != 0xd8.toByte()) return null
-            if (bytes[bytes.lastIndex - 1] != 0xff.toByte() || bytes.last() != 0xd9.toByte()) return null
-            return bytes
+            if (total != bytes.size.toULong()) return null
+            return bytes.takeIf(LocalPdfPolicy::hasJpegMarkers)
         } finally {
             fclose(input)
         }

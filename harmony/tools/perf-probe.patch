@@ -103,8 +103,8 @@
      val gridHeight = rowTops.last()
 --- a/harmony/client/src/ohosMain/kotlin/LocalTextbooks.ohos.kt
 +++ b/harmony/client/src/ohosMain/kotlin/LocalTextbooks.ohos.kt
-@@ -170,5 +170,8 @@
-     }
+@@ -180,5 +180,8 @@
+     private fun pagePath(directory: String, index: Int, width: Int) = "$directory/p_${index}_w$width.jpg"
 
 -    private suspend fun render(ssno: String, index: Int, width: Int): ByteArray? = renders.withLock {
 +    private suspend fun render(ssno: String, index: Int, width: Int): ByteArray? {
@@ -113,19 +113,19 @@
 +        com.xjtu.toolbox.harmony.perfSample("lock_us", waiting.elapsedNow().inWholeMicroseconds)
          val id = LocalPdfPolicy.idOf(ssno) ?: return null
          val directory = pageDirectory(id)
-@@ -192,4 +195,6 @@
+@@ -202,4 +205,6 @@
      }
 
 +    }
 +
      private fun readPage(path: String): ByteArray? {
          val input = fopen(path, "rb") ?: return null
-@@ -201,4 +206,5 @@
+@@ -211,4 +216,5 @@
              val bytes = ByteArray(size.toInt())
              val total = bytes.usePinned { fread(it.addressOf(0), 1uL, bytes.size.toULong(), input) }
 +            com.xjtu.toolbox.harmony.perfSample("page_bytes", total.toLong())
-             if (total != bytes.size.toULong() || bytes[0] != 0xff.toByte() || bytes[1] != 0xd8.toByte()) return null
-             if (bytes[bytes.lastIndex - 1] != 0xff.toByte() || bytes.last() != 0xd9.toByte()) return null
+             if (total != bytes.size.toULong()) return null
+             return bytes.takeIf(LocalPdfPolicy::hasJpegMarkers)
 --- a/harmony/client/src/ohosMain/kotlin/CameraPreview.ohos.kt
 +++ b/harmony/client/src/ohosMain/kotlin/CameraPreview.ohos.kt
 @@ -29,5 +29,7 @@
