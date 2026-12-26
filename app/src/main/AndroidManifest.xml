@@ -18,6 +18,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- 仅用户主动开启小岱督学后查看前台应用并短暂显示气泡。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
     <!-- 实时乐跑：锁屏后 CPU 不睡，学校跑步页才能接着记轨迹 -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 动态课程/日程通知、上课自动勿扰在开始、结束时切换；可选授权，未授权时使用非精确闹钟。 -->
@@ -354,6 +358,29 @@
             android:name=".agent.AgentGenerationService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- 仅由系统在用户手动开启后绑定。无障碍权限与督学计时分别控制。 -->
+        <service
+            android:name=".agent.StudyAccessibilityService"
+            android:exported="true"
+            android:label="@string/study_accessibility_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/study_accessibility_service" />
+        </service>
+
+        <service
+            android:name=".agent.StudyReminderService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started study session with local foreground app reminders and a stop notification" />
+        </service>
 
         <service
             android:name=".update.UpdateDownloadService"

@@ -66,6 +66,8 @@ object RequestCodes {
     const val UPDATE_DOWNLOAD_CANCEL = 2131
     const val UPDATE_DOWNLOAD_RESUME = 2132
     const val UPDATE_INSTALL = 2133
+    /** 点常驻通知停止小岱督学。 */
+    const val STUDY_STOP = 2140
 
     // 5xxx 发给小组件自己的广播
     /** + WidgetSize.ordinal。沿用旧值：AlarmManager 里排着的闹钟要靠同一个码才取消得掉。 */
