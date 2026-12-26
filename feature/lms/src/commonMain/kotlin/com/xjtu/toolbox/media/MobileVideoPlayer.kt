@@ -83,6 +83,7 @@ private const val SYNC_INTERVAL_MS = 2500L
 
 @Composable
 fun MobileVideoPlayer(request: VideoPlayRequest, backend: MobileVideoBackend, onBack: () -> Unit) {
+    com.xjtu.toolbox.ui.components.PidaiHideOrb()
     BackHandler(onBack = onBack)
     key(request, backend) { MobileVideoPlayerContent(request, backend, onBack) }
 }

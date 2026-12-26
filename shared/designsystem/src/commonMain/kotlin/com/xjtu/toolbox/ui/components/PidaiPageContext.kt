@@ -208,3 +208,18 @@ fun RegisterPidaiPanel(panel: PidaiPanel) {
         onDispose { PidaiPageContext.removePanel(p) }
     }
 }
+
+private var orbHiders by androidx.compose.runtime.mutableIntStateOf(0)
+
+/** 此刻显示着的页不要小岱。 */
+val pidaiHiddenByPage: Boolean get() = orbHiders > 0
+
+/**
+ * 页面自己声明「这页不要小岱」：全屏视频、实时乐跑这类，它在就挡手。组合着的这段时间它不出来、不冒话、不接手势，
+ * 开着的输入框先收起（没发出去的话留着，下次打开还在）；离开这页，它回到原来的位置。
+ */
+@Composable
+fun PidaiHideOrb() {
+    DisposableEffect(Unit) { orbHiders++; onDispose { orbHiders-- } }
+}
+

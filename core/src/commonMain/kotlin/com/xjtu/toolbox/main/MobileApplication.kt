@@ -16,6 +16,9 @@ import com.xjtu.toolbox.ui.components.PageSignal
 import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.xjtu.toolbox.agent.*
@@ -57,6 +60,9 @@ class MobileWindowBindings(
     val accountId: String? = null,
     val passwordRejected: Boolean = false,
     val onAuthExpired: ((AppRoute, () -> Unit) -> Unit)? = null,
+    val pidaiEnv: PidaiStageEnv? = null,
+    val proactiveSource: ProactiveSource? = null,
+    val hoverAgent: (@Composable (onNavigate: (AppRoute) -> Unit, onBack: () -> Unit) -> Unit)? = null,
     val content: @Composable MobilePageFrame.() -> MobileContent,
 )
 
@@ -121,30 +127,49 @@ fun MobileApplication(
                 navigator.selectBarTab(mainTabs, tab.id)
             }, accountBadge = ShellAccountBadge.of(user.accountCount, user.loggedIn),
                 returningOf = { mainTabs.returning })
+            val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+            val routeTitle: () -> String? = remember(navigator, mainTabs) {
+                {
+                    val top = navigator.current.takeIf { it != AppRoute.Main }
+                    if (top == null) {
+                        mainTabs.bar.firstOrNull {
+                            it.id == mainTabs.selectedId && it.core != BottomTab.HOME && it.core != BottomTab.PIDAI
+                        }?.label
+                    } else if (top == AppRoute.Agent) {
+                        null
+                    } else {
+                        (com.xjtu.toolbox.home.AppServices.all.firstOrNull { it.route == top }
+                            ?: com.xjtu.toolbox.home.AppServices.all.firstOrNull { it.route::class == top::class })?.title
+                            ?: mobileFallbackRouteTitle(top)
+                    }
+                }
+            }
+            val pidaiStage = host.pidaiEnv?.let { env ->
+                remember(host.voice, env, navigator, mainTabs) {
+                    PidaiStage(
+                        voice = host.voice,
+                        env = env,
+                        routeTitle = routeTitle,
+                        pageKey = { navigator.current.takeIf { it != AppRoute.Main } ?: mainTabs.selectedId },
+                    )
+                }
+            }
             val exit = remember { MobileExit() }
             val backAction by rememberUpdatedState<() -> Boolean> {
-                mainTabs.consumeBack(bar, exit, search.takeIf { target == home }, navigator::popBackStack)
+                if (pidaiStage?.hover == true) {
+                    pidaiStage.hover = false
+                    true
+                } else {
+                    mainTabs.consumeBack(bar, exit, search.takeIf { target == home }, navigator::popBackStack)
+                }
             }
             DisposableEffect(bindBack) {
                 bindBack { backAction() }
                 onDispose { bindBack(null) }
             }
-            val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-            val pidaiPageHost = remember(navigator, mainTabs) {
+            val pidaiPageHost = pidaiStage ?: remember(routeTitle) {
                 object : com.xjtu.toolbox.ui.components.PidaiPageHost {
-                    override fun fallbackTitle(): String? {
-                        val top = navigator.current.takeIf { it != AppRoute.Main }
-                        if (top == null) {
-                            return mainTabs.bar.firstOrNull {
-                                it.id == mainTabs.selectedId && it.core != BottomTab.HOME && it.core != BottomTab.PIDAI
-                            }?.label
-                        }
-                        if (top == AppRoute.Agent) return null
-                        return (com.xjtu.toolbox.home.AppServices.all.firstOrNull { it.route == top }
-                            ?: com.xjtu.toolbox.home.AppServices.all.firstOrNull { it.route::class == top::class })?.title
-                            ?: mobileFallbackRouteTitle(top)
-                    }
-
+                    override fun fallbackTitle(): String? = routeTitle()
                     override fun fallbackText(): String? = null
                     override fun screenshot(): String? = null
                 }
@@ -163,6 +188,27 @@ fun MobileApplication(
                     lifecycle.removeObserver(observer)
                     com.xjtu.toolbox.ui.components.PidaiPageContext.deactivate(pidaiPageHost)
                 }
+            }
+            if (host.proactiveSource != null && pidaiStage != null) {
+                LaunchedEffect(host.accountId) { ChatterFactsLoader.recordOpen() }
+                val topRoute = navigator.current.takeIf { it != AppRoute.Main }
+                LaunchedEffect(pidaiStage, topRoute, mainTabs.selectedId) {
+                    snapshotFlow {
+                        topRoute != null || mainTabs.selectedId == BottomTab.PIDAI.name ||
+                            pidaiStage.hover || com.xjtu.toolbox.ui.overlay.OpenDrawers.anyOpen
+                    }.collect { ProactiveBubbleHost.autoSuppressed = it }
+                }
+                LaunchedEffect(pidaiStage, mainTabs) {
+                    var last = mainTabs.selectedId
+                    snapshotFlow { mainTabs.selectedId }.collect { id ->
+                        if (id != last) {
+                            last = id
+                            pidaiStage.hover = false
+                            ProactiveBubbleHost.clear()
+                        }
+                    }
+                }
+                ProactiveReminderLoop(host.proactiveSource, host.accountId)
             }
             val openAgentSettingsLatest by rememberUpdatedState<() -> Unit> {
                 com.xjtu.toolbox.nav.AgentSettingsRequest.request()
@@ -204,8 +250,23 @@ fun MobileApplication(
                             com.xjtu.toolbox.ui.glass.coui.menu.ProvideCouiMenuBackdrop(isolateContent = false) { windowSource ->
                                 Box(Modifier.fillMaxSize().then(windowSource)) {
                                     host.overlays()
-                                    SingleWindowPages(navigator, nav, host, root == home && search.expanded) {
+                                    SingleWindowPages(
+                                        navigator = navigator,
+                                        nav = nav,
+                                        host = host,
+                                        searchingHome = root == home && search.expanded,
+                                        pidaiStage = pidaiStage,
+                                        selectedTabId = mainTabs.selectedId,
+                                    ) {
                                         mainTabs.pageBack(navigator::popBackStack)
+                                    }
+                                    if (pidaiStage != null && host.hoverAgent != null) {
+                                        PidaiStageHost(
+                                            stage = pidaiStage,
+                                            top = navigator.current.takeIf { it != AppRoute.Main },
+                                            open = host.open,
+                                            chat = host.hoverAgent,
+                                        )
                                     }
                                     MobilePasswordInvalidatedDialog(host.accountId, host.passwordRejected) {
                                         host.open(AppRoute.Settings)
@@ -271,7 +332,15 @@ private fun MobilePasswordInvalidatedDialog(
 }
 
 @Composable
-private fun SingleWindowPages(navigator: AppNavigator, nav: ShellNavState, host: MobileWindowBindings, searchingHome: Boolean, back: () -> Unit) {
+private fun SingleWindowPages(
+    navigator: AppNavigator,
+    nav: ShellNavState,
+    host: MobileWindowBindings,
+    searchingHome: Boolean,
+    pidaiStage: PidaiStage?,
+    selectedTabId: String,
+    back: () -> Unit,
+) {
     val savedTabs = rememberSaveableStateHolder()
     val owners = nav.tabs.tabs.associate { tab -> tab.id to key(tab.id) { rememberMobilePageOwner() } }
     val scrolls = nav.tabs.tabs.associate { tab ->
@@ -327,41 +396,136 @@ private fun SingleWindowPages(navigator: AppNavigator, nav: ShellNavState, host:
     }
     MobileNavDisplay(stack, back, main = {
         val transition = LocalNavTransitionScope.current
+        if (pidaiStage != null) {
+            SideEffect { pidaiStage.mainDepth = { transition.relativeDepth } }
+        }
+        var pidaiAnchor by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+        var overlayOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
         val visible = remember(transition, stack) {
             PageSignal { stack.size == 1 && transition.relativeDepth <= 0.001f }
+        }
+        val onPidaiTab = selectedTabId == BottomTab.PIDAI.name
+        val openPidaiHover: () -> Unit = {
+            if (pidaiStage != null && host.hoverAgent != null && !onPidaiTab) {
+                pidaiStage.hover = true
+                pidaiStage.speak()
+            } else {
+                host.open(AppRoute.Agent)
+            }
         }
         CompositionLocalProvider(
             LocalPageVisible provides visible,
             com.xjtu.toolbox.ui.components.LocalTitleSwipeStep provides titleSwipeStep,
         ) {
             MobileMainShell(
-                nav = nav, glassStyle = LocalGlassStyle.current,
+                nav = nav,
+                rootModifier = if (pidaiStage != null) {
+                    Modifier.onGloballyPositioned { overlayOrigin = it.positionInRoot() }
+                } else Modifier,
+                glassStyle = LocalGlassStyle.current,
                 agent = agentHeader, schedule = scheduleHeader, scrollFor = ::scrollFor,
                 toolsSearchBar = host.toolsSearchBar, sheets = host.sheets,
+                barAnchor = pidaiStage?.dockAnchor,
                 onScan = { source -> source.open(AppRoute.QrScan) { host.open(AppRoute.QrScan) } }, onSettings = { host.open(AppRoute.Settings) },
+                barBubble = if (pidaiStage == null) null else { handles ->
+                    val msg = ProactiveBubbleHost.message
+                    if (msg != null && !onPidaiTab) {
+                        val screenWidth = with(androidx.compose.ui.platform.LocalDensity.current) {
+                            androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp()
+                        }
+                        BarBubbleSlot(anchorX = (pidaiStage.barAnchor.boundsInWindow ?: pidaiAnchor)?.center?.x) { pivot ->
+                            ShellProactiveBubble(
+                                handles,
+                                msg,
+                                (screenWidth - 32.dp).coerceAtLeast(200.dp),
+                                pivot,
+                                open = host.open,
+                                openAgent = {
+                                    if (host.hoverAgent != null) pidaiStage.hover = true
+                                    else host.open(AppRoute.Agent)
+                                },
+                            )
+                        }
+                    }
+                },
+                railOverlay = if (pidaiStage == null) null else { handles ->
+                    RailProactiveBubble(
+                        anchor = { pidaiAnchor },
+                        overlayOrigin = { overlayOrigin },
+                        bubbleView = { msg, maxWidth ->
+                            ShellProactiveBubble(
+                                handles,
+                                msg,
+                                maxWidth,
+                                androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f),
+                                open = host.open,
+                                openAgent = {
+                                    if (host.hoverAgent != null) pidaiStage.hover = true
+                                    else host.open(AppRoute.Agent)
+                                },
+                            )
+                        },
+                    )
+                },
                 barAccessory = { form ->
-                    val appearance = pidaiNavAppearance()
-                    val gaze = rememberPidaiGaze()
-                    val diameter = form.mobileOrbDiameter
                     val shown = androidx.compose.animation.core.animateFloatAsState(
                         if (searchingHome) 0f else 1f, label = "orbShown",
                     )
-                    val slot = Modifier.size(diameter * 1.5f).graphicsLayer {
-                        alpha = shown.value
-                        scaleX = 0.6f + shown.value * 0.4f
-                        scaleY = scaleX
+                    if (pidaiStage != null) {
+                        val block = if (searchingHome) {
+                            Modifier.pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                            .changes.forEach { it.consume() }
+                                    }
+                                }
+                            }
+                        } else Modifier
+                        PidaiOrb(
+                            modifier = block,
+                            shown = { shown.value },
+                            anchor = pidaiStage.barAnchor,
+                            inRail = form == ShellBarAccessoryForm.RAIL,
+                            motion = pidaiStage.barMotion,
+                            strolls = form != ShellBarAccessoryForm.RAIL && !searchingHome && !pidaiStage.hover,
+                            voice = pidaiStage.voice,
+                            onTap = {
+                                if (ProactiveBubbleHost.message?.id == ProactiveRules.CHATTER_ID) {
+                                    ProactiveBubbleHost.clear()
+                                }
+                                if (onPidaiTab) {
+                                    host.pokes.poke()
+                                    pidaiStage.speak()
+                                } else {
+                                    pidaiStage.tap(openPidaiHover)
+                                }
+                            },
+                            onHoldStart = { pidaiStage.holdStart(openPidaiHover) },
+                            onHoldEnd = pidaiStage::holdEnd,
+                            onBoundsChange = { pidaiAnchor = it },
+                        )
+                    } else {
+                        val appearance = pidaiNavAppearance()
+                        val gaze = rememberPidaiGaze()
+                        val diameter = form.mobileOrbDiameter
+                        val slot = Modifier.size(diameter * 1.5f).graphicsLayer {
+                            alpha = shown.value
+                            scaleX = 0.6f + shown.value * 0.4f
+                            scaleY = scaleX
+                        }
+                        if (searchingHome) Spacer(slot.clearAndSetSemantics {})
+                        else MobilePidaiNavButton(
+                            onClick = { host.pokes.poke(); host.open(AppRoute.Agent) },
+                            modifier = slot.then(gaze.track), diameter = diameter,
+                            selected = nav.target == ShellTarget.App(AppRoute.Agent),
+                            plain = PidaiAppearanceHost.plain, cast = appearance.cast,
+                            shape = appearance.shape, ink = appearance.ink, gaze = gaze.look,
+                            thinking = AgentThinkingHost.isThinking,
+                            voicePhase = host.voice.phase, voiceLevel = { host.voice.level },
+                            onHoldStart = host.holdStart(), onHoldEnd = host.voice::end,
+                        )
                     }
-                    if (searchingHome) Spacer(slot.clearAndSetSemantics {})
-                    else MobilePidaiNavButton(
-                        onClick = { host.pokes.poke(); host.open(AppRoute.Agent) },
-                        modifier = slot.then(gaze.track), diameter = diameter,
-                        selected = nav.target == ShellTarget.App(AppRoute.Agent),
-                        plain = PidaiAppearanceHost.plain, cast = appearance.cast,
-                        shape = appearance.shape, ink = appearance.ink, gaze = gaze.look,
-                        thinking = AgentThinkingHost.isThinking,
-                        voicePhase = host.voice.phase, voiceLevel = { host.voice.level },
-                        onHoldStart = host.holdStart(), onHoldEnd = host.voice::end,
-                    )
                 },
                 page = renderPage,
             )

@@ -208,6 +208,7 @@ fun MobileSportsRunWebScreen(
     onUnlockDarkScreen: (() -> Unit)? = null,
     browser: @Composable (String) -> Unit,
 ) {
+    com.xjtu.toolbox.ui.components.PidaiHideOrb()
     val launch = remember { runCatching(entry) }
     Box(Modifier.fillMaxSize().testTag("sports-run-web")) {
         val url = launch.getOrNull()

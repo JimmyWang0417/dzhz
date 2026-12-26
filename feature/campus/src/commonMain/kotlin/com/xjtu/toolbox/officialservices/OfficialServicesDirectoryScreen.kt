@@ -106,6 +106,7 @@ fun OfficialServicesDirectoryScreen(
     parseUrl: (String) -> OfficialServiceUrl? = ::parseOfficialServiceUrl,
     resolveOffCampus: (suspend () -> Boolean?)? = null,
     topBarActions: (@Composable () -> Unit)? = null,
+    onOpenSuperApp: (() -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.OfficialServices, onBack) } }
@@ -284,7 +285,20 @@ fun OfficialServicesDirectoryScreen(
             title = "官方服务",
             onBack = onBack,
             scrollBehavior = scrollBehavior,
-            actions = topBarActions?.let { block -> { block() } },
+            actions = if (topBarActions == null && onOpenSuperApp == null) null else {
+                {
+                    topBarActions?.invoke()
+                    onOpenSuperApp?.let { openSuperApp ->
+                        com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(onClick = openSuperApp) {
+                            top.yukonga.miuix.kmp.basic.Icon(
+                                imageVector = superAppGearIcon,
+                                contentDescription = "在浏览器打开移动交大",
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                }
+            },
         ) { page ->
             val glassTop = page.top
             // 两个 Overlay 都放在这一层 Box 里
@@ -701,3 +715,22 @@ private fun ServiceDetail(
         }
     }
 }
+
+private val superAppGearIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder(
+        name = "SuperAppGear",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        addPath(
+            pathData = androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+                "M21.74 10.89 L22.05 10.95 L22.35 11.02 L22.66 11.1 L22.97 11.18 L22.99 11.59 L23 12 L22.99 12.41 L22.97 12.82 L22.66 12.9 L22.35 12.98 L22.05 13.05 L21.74 13.11 L21.7 13.41 L21.65 13.7 L21.59 14 L21.53 14.29 L21.53 14.29 L21.8 14.45 L22.06 14.62 L22.33 14.8 L22.59 14.98 L22.47 15.37 L22.34 15.76 L22.19 16.15 L22.03 16.53 L21.71 16.5 L21.39 16.46 L21.08 16.42 L20.77 16.37 L20.63 16.64 L20.49 16.9 L20.33 17.16 L20.17 17.41 L20.17 17.41 L20.37 17.66 L20.56 17.91 L20.75 18.16 L20.93 18.42 L20.69 18.75 L20.43 19.07 L20.16 19.38 L19.87 19.68 L19.59 19.55 L19.3 19.41 L19.02 19.26 L18.75 19.11 L18.53 19.31 L18.3 19.51 L18.07 19.7 L17.83 19.88 L17.83 19.88 L17.93 20.18 L18.02 20.48 L18.11 20.78 L18.2 21.09 L17.85 21.31 L17.5 21.53 L17.14 21.73 L16.77 21.91 L16.55 21.69 L16.33 21.46 L16.12 21.22 L15.91 20.99 L15.63 21.1 L15.35 21.21 L15.07 21.31 L14.78 21.4 L14.78 21.4 L14.78 21.71 L14.76 22.03 L14.74 22.34 L14.72 22.66 L14.32 22.75 L13.91 22.83 L13.5 22.9 L13.09 22.95 L12.96 22.66 L12.83 22.37 L12.71 22.07 L12.6 21.78 L12.3 21.8 L12 21.8 L11.7 21.8 L11.4 21.78 L11.4 21.78 L11.29 22.07 L11.17 22.37 L11.04 22.66 L10.91 22.95 L10.5 22.9 L10.09 22.83 L9.68 22.75 L9.28 22.66 L9.26 22.34 L9.24 22.03 L9.22 21.71 L9.22 21.4 L8.93 21.31 L8.65 21.21 L8.37 21.1 L8.09 20.99 L8.09 20.99 L7.88 21.22 L7.67 21.46 L7.45 21.69 L7.23 21.91 L6.86 21.73 L6.5 21.53 L6.15 21.31 L5.8 21.09 L5.89 20.78 L5.98 20.48 L6.07 20.18 L6.17 19.88 L5.93 19.7 L5.7 19.51 L5.47 19.31 L5.25 19.11 L5.25 19.11 L4.98 19.26 L4.7 19.41 L4.41 19.55 L4.13 19.68 L3.84 19.38 L3.57 19.07 L3.31 18.75 L3.07 18.42 L3.25 18.16 L3.44 17.91 L3.63 17.66 L3.83 17.41 L3.67 17.16 L3.51 16.9 L3.37 16.64 L3.23 16.37 L3.23 16.37 L2.92 16.42 L2.61 16.46 L2.29 16.5 L1.97 16.53 L1.81 16.15 L1.66 15.76 L1.53 15.37 L1.41 14.98 L1.67 14.8 L1.94 14.62 L2.2 14.45 L2.47 14.29 L2.41 14 L2.35 13.7 L2.3 13.41 L2.26 13.11 L2.26 13.11 L1.95 13.05 L1.65 12.98 L1.34 12.9 L1.03 12.82 L1.01 12.41 L1 12 L1.01 11.59 L1.03 11.18 L1.34 11.1 L1.65 11.02 L1.95 10.95 L2.26 10.89 L2.3 10.59 L2.35 10.3 L2.41 10 L2.47 9.71 L2.47 9.71 L2.2 9.55 L1.94 9.38 L1.67 9.2 L1.41 9.02 L1.53 8.63 L1.66 8.24 L1.81 7.85 L1.97 7.47 L2.29 7.5 L2.61 7.54 L2.92 7.58 L3.23 7.63 L3.37 7.36 L3.51 7.1 L3.67 6.84 L3.83 6.59 L3.83 6.59 L3.63 6.34 L3.44 6.09 L3.25 5.84 L3.07 5.58 L3.31 5.25 L3.57 4.93 L3.84 4.62 L4.13 4.32 L4.41 4.45 L4.7 4.59 L4.98 4.74 L5.25 4.89 L5.47 4.69 L5.7 4.49 L5.93 4.3 L6.17 4.12 L6.17 4.12 L6.07 3.82 L5.98 3.52 L5.89 3.22 L5.8 2.91 L6.15 2.69 L6.5 2.47 L6.86 2.27 L7.23 2.09 L7.45 2.31 L7.67 2.54 L7.88 2.78 L8.09 3.01 L8.37 2.9 L8.65 2.79 L8.93 2.69 L9.22 2.6 L9.22 2.6 L9.22 2.29 L9.24 1.97 L9.26 1.66 L9.28 1.34 L9.68 1.25 L10.09 1.17 L10.5 1.1 L10.91 1.05 L11.04 1.34 L11.17 1.63 L11.29 1.93 L11.4 2.22 L11.7 2.2 L12 2.2 L12.3 2.2 L12.6 2.22 L12.6 2.22 L12.71 1.93 L12.83 1.63 L12.96 1.34 L13.09 1.05 L13.5 1.1 L13.91 1.17 L14.32 1.25 L14.72 1.34 L14.74 1.66 L14.76 1.97 L14.78 2.29 L14.78 2.6 L15.07 2.69 L15.35 2.79 L15.63 2.9 L15.91 3.01 L15.91 3.01 L16.12 2.78 L16.33 2.54 L16.55 2.31 L16.77 2.09 L17.14 2.27 L17.5 2.47 L17.85 2.69 L18.2 2.91 L18.11 3.22 L18.02 3.52 L17.93 3.82 L17.83 4.12 L18.07 4.3 L18.3 4.49 L18.53 4.69 L18.75 4.89 L18.75 4.89 L19.02 4.74 L19.3 4.59 L19.59 4.45 L19.87 4.32 L20.16 4.62 L20.43 4.93 L20.69 5.25 L20.93 5.58 L20.75 5.84 L20.56 6.09 L20.37 6.34 L20.17 6.59 L20.33 6.84 L20.49 7.1 L20.63 7.36 L20.77 7.63 L20.77 7.63 L21.08 7.58 L21.39 7.54 L21.71 7.5 L22.03 7.47 L22.19 7.85 L22.34 8.24 L22.47 8.63 L22.59 9.02 L22.33 9.2 L22.06 9.38 L21.8 9.55 L21.53 9.71 L21.59 10 L21.65 10.3 L21.7 10.59 L21.74 10.89 Z M19.6 12 L19.45 13.48 L19.02 14.91 L18.32 16.22 L17.37 17.37 L16.22 18.32 L14.91 19.02 L13.48 19.45 L12 19.6 L10.52 19.45 L9.09 19.02 L7.78 18.32 L6.63 17.37 L5.68 16.22 L4.98 14.91 L4.55 13.48 L4.4 12 L4.55 10.52 L4.98 9.09 L5.68 7.78 L6.63 6.63 L7.78 5.68 L9.09 4.98 L10.52 4.55 L12 4.4 L13.48 4.55 L14.91 4.98 L16.22 5.68 L17.37 6.63 L18.32 7.78 L19.02 9.09 L19.45 10.52 Z",
+            ).toNodes(),
+            pathFillType = androidx.compose.ui.graphics.PathFillType.EvenOdd,
+            fill = androidx.compose.ui.graphics.SolidColor(Color.White),
+        )
+    }.build()
+}
+

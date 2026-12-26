@@ -14,18 +14,12 @@ import com.xjtu.toolbox.auth.casSha256
 import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.platform.FileStore
 import com.xjtu.toolbox.platform.keyValueStore
-import com.xjtu.toolbox.util.AppJson
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlin.uuid.Uuid
 
@@ -40,7 +34,12 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
     override val supportsOfflineOcr = true
     override val supportsPersona = true
     override var greetingName: String by mutableStateOf("")
-    override val images: AgentImageLoader = PhoneAgentImages
+    override val images: AgentImageLoader = KtorAgentImageLoader(
+        fetchBytes = { url, maxBytes ->
+            if (safeHttpsImageUrl(url) == null) null
+            else fetchSafeHttpsImageBytes(url, agentImageClient, maxBytes)
+        },
+    )
     private val speechSettings = speechPreferences(accountId)
     private val ocrSettings = ocrPreferences(accountId)
     internal var onPidaiTasksChanged: (() -> Unit)? = null
@@ -113,7 +112,7 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
         config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key ->
             add(KtorDeepSeekWebTools(apiKey = key, localFetch = wechat::readArticle, current = toolCurrent))
         }
-        add(HarmonyAlarmAgentTools(toolCurrent))
+        add(alarmAgentTools(toolCurrent, ::agentSetAlarm))
         if (accountId.isNotBlank() && accountId != DEMO_ACCOUNT_ID) {
             add(ScopedPidaiTaskAgentTools(accountId, isCurrent = toolCurrent, onChanged = {
                 onPidaiTasksChanged?.invoke()
@@ -124,29 +123,31 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
     override fun transport(): AgentTransport = object : AgentTransport {
         override suspend fun stream(
             config: AgentConfig,
-            body: kotlinx.serialization.json.JsonObject,
-            onDelta: (String) -> Unit,
-            onReasoningDelta: (String) -> Unit,
-        ): AgentTransportReply {
+            reqBody: kotlinx.serialization.json.JsonObject,
+            onDelta: suspend (String) -> Unit,
+            onReasoningDelta: suspend (String) -> Unit,
+        ): AgentStreamResult {
             if (!isCurrentAccount()) throw StaleSessionOperation()
-            return visibleChatTransport.stream(config, body, onDelta, onReasoningDelta)
+            return visibleChatTransport.stream(config, reqBody, onDelta, onReasoningDelta)
         }
     }
 
     override fun tools(config: AgentConfig): AgentTools {
         if (!isCurrentAccount()) return AgentTools.None
         val current = ::isCurrentAccount
-        val list = mutableListOf<AgentTools>()
-        academicQueries?.let { list += readOnlyAcademicTools(queries = it, current = current) }
+        val primary = academicQueries?.let { readOnlyAcademicTools(queries = it, current = current) }
         val wechat = KtorWechatSearch(current = current)
-        list += wechat
-        config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key ->
-            list += KtorDeepSeekWebTools(apiKey = key, localFetch = wechat::readArticle, current = current)
+        val extras = buildList<AgentTools> {
+            add(wechat)
+            config.webSearchKey.takeIf { it.isNotEmpty() }?.let { key ->
+                add(KtorDeepSeekWebTools(apiKey = key, localFetch = wechat::readArticle, current = current))
+            }
         }
-        return CompositeAgentTools(list)
+        return if (primary != null) CompositeAgentTools(primary, extras)
+        else CompositeAgentTools(extras.first(), extras.drop(1))
     }
 
-    override fun interactiveTools(config: AgentConfig): AgentTools = CardActionTools(
+    override fun interactiveTools(config: AgentConfig): AgentTools = cardActionTools(
         queries = { academicQueries },
         current = ::isCurrentAccount,
         publishPost = { args ->
@@ -292,39 +293,6 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
         else "当前账号的安全库不可用，MCP 已停止"
 }
 
-private class HarmonyAlarmAgentTools(private val current: () -> Boolean) : AgentTools {
-    override val toolDefinitions: String = buildJsonObject {
-        put("type", "function")
-    }.let {
-        """[{"type":"function","function":{"name":"set_alarm","description":"添加系统提醒闹钟（时间按北京时间 24 小时制）。","parameters":{"type":"object","properties":{"hour":{"type":"integer","description":"小时，0-23"},"minute":{"type":"integer","description":"分钟，0-59"},"message":{"type":"string","description":"闹钟备注"},"days":{"type":"string","description":"重复星期，MON,TUE,WED,THU,FRI,SAT,SUN 逗号分隔；缺省仅一次"}},"required":["hour","minute"]}}}]"""
-    }
-
-    override fun rateLimitKeyOf(toolName: String): String? = null
-
-    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
-        if (toolName != "set_alarm" || !current()) return null
-        val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }.getOrNull() ?: return null
-        val h = args.argInt("hour")
-        val m = args.argInt("minute")
-        val msg = args.argStr("message")?.trim().orEmpty().ifBlank { "闹钟提醒" }
-        val days = args.argStr("days")?.trim().orEmpty().ifBlank { "一次" }
-        return ToolApproval("允许小岱设置系统闹钟？", "${h ?: "?"}:${m?.toString()?.padStart(2, '0') ?: "??"}（$days）：$msg", ToolApproval.Kind.PERSISTENT)
-    }
-
-    override suspend fun execute(name: String, argsJson: String): String {
-        if (!current()) throw StaleSessionOperation()
-        if (name != "set_alarm") return ToolReply.notFound("tool", name)
-        val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }
-            .getOrElse { return ToolReply.badFormat("args", "json_object") }
-        return agentSetAlarm(
-            hour = args.argInt("hour"),
-            minute = args.argInt("minute"),
-            message = args.argStr("message"),
-            days = args.argStr("days"),
-        )
-    }
-}
-
 private val chatClient by lazy {
     HttpClient(toolboxEngine()) {
         followRedirects = false
@@ -336,96 +304,18 @@ private val chatClient by lazy {
     }
 }
 
-private object PhoneAgentImages : AgentImageLoader {
-    private const val MAX_BYTES = 8L * 1024 * 1024
-    private const val TARGET_PX = 1080
-    private const val MAX_CACHE_ENTRIES = 24
-    private const val MAX_FAILED_ENTRIES = 128
-
-    private val cache = MutableStateFlow<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap())
-    private val failed = MutableStateFlow<Set<String>>(emptySet())
-    private val client by lazy {
-        HttpClient(toolboxEngine()) {
-            expectSuccess = false
-            followRedirects = false
-            install(HttpTimeout) {
-                connectTimeoutMillis = 8_000
-                socketTimeoutMillis = 15_000
-                requestTimeoutMillis = 20_000
-            }
+private val agentImageClient by lazy {
+    HttpClient(toolboxEngine()) {
+        expectSuccess = false
+        followRedirects = false
+        install(HttpTimeout) {
+            connectTimeoutMillis = 8_000
+            socketTimeoutMillis = 15_000
+            requestTimeoutMillis = 20_000
         }
-    }
-
-    override fun cached(url: String): androidx.compose.ui.graphics.ImageBitmap? = cache.value[url]
-
-    override fun hasFailed(url: String): Boolean = url in failed.value
-
-    override suspend fun load(url: String): androidx.compose.ui.graphics.ImageBitmap? {
-        if (safeHttpsImageUrl(url) == null || url in failed.value) return null
-        cache.value[url]?.let { return it }
-        val bytes = withContext(Dispatchers.IO) {
-            fetchSafeHttpsImageBytes(url, client, MAX_BYTES)
-        }
-        val bitmap = if (bytes == null) null else try {
-            withContext(Dispatchers.Default) {
-                val size = com.xjtu.toolbox.platform.decodeImageSize(bytes) ?: return@withContext null
-                com.xjtu.toolbox.platform.decodeImage(bytes, size, TARGET_PX)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
-        if (bitmap != null) {
-            cache.update { prev ->
-                val base = if (prev.size >= MAX_CACHE_ENTRIES) {
-                    prev.entries.drop(prev.size - MAX_CACHE_ENTRIES + 1).associate { it.key to it.value }
-                } else prev
-                base + (url to bitmap)
-            }
-        } else {
-            failed.update { prev ->
-                val base = if (prev.size >= MAX_FAILED_ENTRIES) {
-                    prev.drop(prev.size - MAX_FAILED_ENTRIES + 1).toSet()
-                } else prev
-                base + url
-            }
-        }
-        return bitmap
     }
 }
 
 internal suspend fun transcribeSpeech(apiKey: String, wav: ByteArray): Result<String> =
     chatClient.requestSpeechTranscript(apiKey, wav)
 
-/** 卡片按钮的直接动作入口：模型调用仍经 ReviewedAcademicTools + ToolApproval / AgentRunner 拦截。 */
-private class CardActionTools(
-    private val queries: () -> AcademicQueries?,
-    private val current: () -> Boolean,
-    private val publishPost: suspend (String) -> String,
-) : AgentTools {
-    override val toolDefinitions: String = "[]"
-    override fun rateLimitKeyOf(toolName: String): String? = agentToolSite(toolName)
-    override suspend fun execute(name: String, argsJson: String): String {
-        if (!current()) throw StaleSessionOperation()
-        val bound = queries() ?: return ToolReply.notFound("tool", name)
-        val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }
-            .getOrElse { return ToolReply.badFormat("args", "json_object") }
-        val reply = when (name) {
-            AgentPostCard.TOOL -> {
-                if (!bound.allowsPostProposal) ToolReply.notFound("tool", name)
-                else publishPost(argsJson)
-            }
-            "add_todo" -> bound.executeTodoAdd(args) ?: ToolReply.notFound("tool", name)
-            "add_schedule_event" -> bound.executeOrNull("add_schedule_event", args)?.text ?: ToolReply.notFound("tool", name)
-            "save_file" -> bound.executeOrNull("save_file", args)?.text ?: ToolReply.notFound("tool", name)
-            "activity" -> {
-                if (args.argBool(USER_CONFIRMED_ARG) != true) ToolReply.failed("activity", "needs_user_approval")
-                else bound.executeConfirmedActivity(args) ?: ToolReply.notFound("tool", name)
-            }
-            else -> ToolReply.notFound("tool", name)
-        }
-        if (!current()) throw StaleSessionOperation()
-        return reply
-    }
-}

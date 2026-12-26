@@ -83,8 +83,11 @@ interface PidaiStageEnv {
 
     fun deleteShot(path: String) = Unit
 
-    /** 按住说话用的 Key；空 = 语音用不了。 */
+    /** 按住说话用的 Key；空 = 云端语音用不了。 */
     fun voiceKey(): String = ""
+
+    /** 语音是否可用（默认仅在云端 Key 非空时可用；支持端侧离线识别的宿主可覆盖）。 */
+    fun voiceAvailable(): Boolean = voiceKey().isNotBlank()
 
     /** 戳它一下回的那句话，给出去就算说过了；null 不说。 */
     fun pokeLine(): String? = null
@@ -267,7 +270,7 @@ class PidaiStage(
         val key = env.voiceKey()
         // 语音用不了（关了，或主模型不是 DeepSeek 又没另填 DeepSeek Key）：按久了也只是想打开小岱，
         // 照点按处理，不拦下来提示配 Key——那样看着像「打开小岱却要配 Key」
-        if (voice == null || key.isBlank()) {
+        if (voice == null || !env.voiceAvailable()) {
             open()
             return
         }
@@ -336,20 +339,14 @@ internal class PidaiBound(toEdge: Boolean) {
 /** 在底栏和停靠点之间是跳过去的：最高离直线这么高。 */
 private val HOP_HEIGHT = 44.dp
 
-/** 正声明着「这页不要小岱」的页有几个，见 [PidaiHideOrb]。 */
-private var orbHiders by mutableIntStateOf(0)
-
-/** 此刻显示着的页不要小岱。 */
-val pidaiHiddenByPage: Boolean get() = orbHiders > 0
+/** 此刻显示着的页不要小岱（共享真值位于 `:shared:designsystem`）。 */
+val pidaiHiddenByPage: Boolean get() = com.xjtu.toolbox.ui.components.pidaiHiddenByPage
 
 /**
- * 页面自己声明「这页不要小岱」：全屏视频、实时乐跑这类，它在就挡手。组合着的这段时间它不出来、不冒话、不接手势，
- * 开着的输入框先收起（没发出去的话留着，下次打开还在）；离开这页，它回到原来的位置。
+ * 页面自己声明「这页不要小岱」（转发到 `:shared:designsystem`，保留现有包路径兼容）。
  */
 @Composable
-fun PidaiHideOrb() {
-    DisposableEffect(Unit) { orbHiders++; onDispose { orbHiders-- } }
-}
+fun PidaiHideOrb() = com.xjtu.toolbox.ui.components.PidaiHideOrb()
 
 /** [route] 这一页不放小岱。 */
 fun hidesPidai(route: AppRoute): Boolean = route in NO_ORB_ROUTES

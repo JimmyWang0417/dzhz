@@ -723,3 +723,36 @@ fun readOnlyAcademicTools(
     approve = { false },
 )
 
+/** Direct card-button action entry point shared across hosts; model calls still go through [ReviewedAcademicTools]. */
+fun cardActionTools(
+    queries: () -> AcademicQueries?,
+    current: () -> Boolean,
+    publishPost: suspend (String) -> String,
+): AgentTools = object : AgentTools {
+    override val toolDefinitions: String = "[]"
+    override fun rateLimitKeyOf(toolName: String): String? = agentToolSite(toolName)
+    override suspend fun execute(name: String, argsJson: String): String {
+        if (!current()) throw StaleSessionOperation()
+        val bound = queries() ?: return ToolReply.notFound("tool", name)
+        val args = runCatching { com.xjtu.toolbox.util.AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }
+            .getOrElse { return ToolReply.badFormat("args", "json_object") }
+        val reply = when (name) {
+            AgentPostCard.TOOL -> {
+                if (!bound.allowsPostProposal) ToolReply.notFound("tool", name)
+                else publishPost(argsJson)
+            }
+            "add_todo" -> bound.executeTodoAdd(args) ?: ToolReply.notFound("tool", name)
+            "add_schedule_event" -> bound.executeOrNull("add_schedule_event", args)?.text ?: ToolReply.notFound("tool", name)
+            "save_file" -> bound.executeOrNull("save_file", args)?.text ?: ToolReply.notFound("tool", name)
+            "activity" -> {
+                if (args.argBool(USER_CONFIRMED_ARG) != true) ToolReply.failed("activity", "needs_user_approval")
+                else bound.executeConfirmedActivity(args) ?: ToolReply.notFound("tool", name)
+            }
+            else -> ToolReply.notFound("tool", name)
+        }
+        if (!current()) throw StaleSessionOperation()
+        return reply
+    }
+}
+
+

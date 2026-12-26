@@ -3,13 +3,47 @@ package com.xjtu.toolbox.main
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.agent.*
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 
 @Composable
-fun AgentAppearancePreferences(host: AgentHost) {
-    MobilePidaiAppearancePanel(supportsPersona = host.visibleChatTransport == null || host.supportsPersona)
+fun AgentAppearancePreferences(
+    host: AgentHost,
+    pushPreferences: (@Composable () -> Unit)? = null,
+) {
+    MobilePidaiAppearancePanel(
+        supportsPersona = host.visibleChatTransport == null || host.supportsPersona,
+        pushPreferences = pushPreferences,
+    )
+}
+
+@Composable
+fun MobilePidaiPushPreferences(
+    onScheduleSync: () -> Unit = {},
+    extra: (@Composable () -> Unit)? = null,
+) {
+    androidx.compose.foundation.layout.Column(
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+    ) {
+        ProactiveLevelPicker(
+            summary = {
+                when (it) {
+                    ProactiveLevel.OFF -> "关闭点击回复、主动提醒、简报与定时任务"
+                    ProactiveLevel.LOW -> "只提醒考试、上课、余额这类正事，不闲聊；每天早上一份简报"
+                    ProactiveLevel.STANDARD -> "偶尔也会闲聊几句；早上简报、晚上明日预告"
+                }
+            },
+            onPicked = { onScheduleSync() },
+        )
+        extra?.invoke()
+        top.yukonga.miuix.kmp.basic.Text(
+            "后台任务使用你的 API Key，每天最多 ${PidaiTaskBudget.DAILY_BUDGET} 次，仅使用已同步的数据。",
+            style = top.yukonga.miuix.kmp.theme.MiuixTheme.textStyles.footnote1,
+            color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+    }
 }
 
 @Composable
