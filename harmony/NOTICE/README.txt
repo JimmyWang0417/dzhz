@@ -8,7 +8,7 @@ THIRD_PARTY_NOTICES.md。这里补充鸿蒙构建采用的代码与原生依赖�
 Kotlin 与 Compose
 
   Kotlin、kotlinx.coroutines、kotlinx.serialization、kotlinx-datetime、
-  Compose Multiplatform、AndroidX Lifecycle、NavigationEvent、Skiko、
+  Compose Multiplatform、AndroidX Lifecycle、Graphics Shapes、NavigationEvent、Skiko、
   Ktor 及 CPF-KMP-CMP 的鸿蒙适配使用 Apache-2.0。
   JetBrains、The Android Open Source Project、CPF-KMP-CMP 及各项目贡献者。
   Kotlin 发行包原始声明见 Kotlin.txt。
@@ -40,10 +40,6 @@ Kotlin 与 Compose
   Copyright 2020, 2024 The Android Open Source Project
   https://github.com/JetBrains/compose-multiplatform
   只取项目引用的图标与支持代码。
-
-  AndroidX Graphics Shapes 1.1.0, Apache-2.0
-  Copyright 2022–2024 The Android Open Source Project
-  https://developer.android.com/jetpack/androidx/releases/graphics
 
   Kyant Shapes 1.2.1、Backdrop 2.0.1, Apache-2.0
   Copyright 2025 Kyant
