@@ -68,9 +68,10 @@ fun LazyListScope.examListItems(
     endedExpanded: Boolean,
     onToggleEnded: () -> Unit,
     now: LocalDateTime = nowOnCampus(),
+    onSchedulePage: Boolean = false,
 ) {
     items(data.active, key = { "exam_active_${it.courseName}_${it.examDate}_${it.examTime}" }) { exam ->
-        ExamCard(exam, now)
+        ExamCard(exam, now, onSchedulePage = onSchedulePage)
     }
     if (data.ended.isNotEmpty()) {
         // 已考完的整段是**一张卡**：卡头是「已考完的考试 · N 场」，展开后考试逐行排在同一张卡里，

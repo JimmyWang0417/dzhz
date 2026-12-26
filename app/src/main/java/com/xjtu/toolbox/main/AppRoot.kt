@@ -222,7 +222,6 @@ private fun AppSessionContent(
     val openWithWebVpn = rememberWebVpnOpener(loginState, router)
 
     val navStyle by AppearanceSettings.get(context).navBarStyle.collectAsStateWithLifecycle()
-    val reducedEffects by AppearanceSettings.get(context).reducedEffects.collectAsStateWithLifecycle()
     // 全应用的「从这一块打开某页」：ROM 支持就走一镜到底，否则照常压路由（见 seamlessOpener）
     val seamlessOpen = remember(router, loginState) {
         com.xjtu.toolbox.sharedview.seamlessOpener(context, loginState, router::landsOnBar, router::open)
@@ -234,7 +233,7 @@ private fun AppSessionContent(
             loginState.handleAuthExpired(route, onBack)
         },
     ) {
-    ProvideMobileWindow(router, glassStyle = navStyle == CredentialStore.NAV_STYLE_FLOATING, reducedEffects = reducedEffects) {
+    ProvideMobileWindow(router, glassStyle = navStyle == CredentialStore.NAV_STYLE_FLOATING) {
         // 小游戏排行榜与启动公告挂在导航外层、ProvideMobileWindow 内，确保 MorphSheet 进同窗口浮层宿主。
         if (demo == null) LeaderboardHost()
         if (notices != null && !(topRoute == AppRoute.Accounts && !loginState.hasCredentials)) {

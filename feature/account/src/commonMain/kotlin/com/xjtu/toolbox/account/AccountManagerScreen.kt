@@ -3,6 +3,7 @@ package com.xjtu.toolbox.account
 import com.xjtu.toolbox.ui.components.TextLinkDefaults
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.glass.PageScaffold
+import com.xjtu.toolbox.ui.components.hasUserWallpaper
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
 
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
@@ -42,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
@@ -720,21 +722,25 @@ private fun AccountIconAction(
 
 @Composable
 private fun StatusNotice(text: String, onRetry: (() -> Unit)? = null) {
+    val colors = MiuixTheme.colorScheme
+    val wallpaper = hasUserWallpaper
+    val tint = colors.primary.copy(alpha = 0.10f)
+    val ink = if (wallpaper) colors.onSurface else colors.primary
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 10.dp),
         cornerRadius = 16.dp,
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f))
+        colors = CardDefaults.defaultColors(color = if (wallpaper) tint.compositeOver(colors.surface) else tint)
     ) {
         Text(
             text,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.primary,
+            color = ink,
             fontWeight = FontWeight.Bold
         )
-        onRetry?.let { TextLink(text = "重试", onClick = it, modifier = Modifier.align(Alignment.End), contentPadding = TextLinkDefaults.TouchPadding) }
+        onRetry?.let { TextLink(text = "重试", onClick = it, color = ink, modifier = Modifier.align(Alignment.End), contentPadding = TextLinkDefaults.TouchPadding) }
     }
 }
 

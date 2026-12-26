@@ -23,6 +23,7 @@ import androidx.compose.ui.preferredFrameRate
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xjtu.toolbox.data.AppearanceSettings
 import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.ui.components.LocalReducedEffects
 import com.xjtu.toolbox.ui.glass.coui.menu.ProvideCouiMenuBackdrop
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 
@@ -74,6 +75,7 @@ abstract class AppWindowActivity : ComponentActivity() {
         val appearance = AppearanceSettings.get(this)
         setContent {
             val darkMode by appearance.darkMode.collectAsStateWithLifecycle()
+            val reducedEffects by appearance.reducedEffects.collectAsStateWithLifecycle()
             val dynamicColor by appearance.dynamicColor.collectAsStateWithLifecycle()
             val customColorHex by appearance.customColorHex.collectAsStateWithLifecycle()
             val customDarkColorHex by appearance.customDarkColorHex.collectAsStateWithLifecycle()
@@ -84,7 +86,11 @@ abstract class AppWindowActivity : ComponentActivity() {
                 customColorHex = customColorHex,
                 customDarkColorHex = customDarkColorHex,
             ) {
-                CompositionLocalProvider(LocalWindowCornerRadiusPx provides rememberScreenCornerPx()) {
+                // 主题转场和覆盖层都在页面外，简化光效需要从窗口根部传入。
+                CompositionLocalProvider(
+                    LocalWindowCornerRadiusPx provides rememberScreenCornerPx(),
+                    LocalReducedEffects provides reducedEffects,
+                ) {
                 ThemeRevealHost { SystemWallpaperWindow {
                     com.xjtu.toolbox.ui.overlay.OverlayHost {
                         ProvideCouiMenuBackdrop(isolateContent = false) { windowSource ->

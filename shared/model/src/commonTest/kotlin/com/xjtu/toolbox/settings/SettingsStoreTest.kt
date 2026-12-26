@@ -9,6 +9,19 @@ import kotlin.test.assertTrue
 /** 设置偏好的键名与默认值。 */
 class SettingsStoreTest {
     @Test
+    fun `经典模式保留简化光效的偏好但不启用`() {
+        val settings = SettingsStore(freshStore())
+        assertFalse(settings.effectiveReducedEffects)
+        settings.reducedEffects = true
+        assertTrue(settings.effectiveReducedEffects)
+        settings.navBarStyle = SettingsStore.NAV_STYLE_CLASSIC
+        assertFalse(settings.effectiveReducedEffects)
+        assertTrue(settings.reducedEffects)
+        settings.navBarStyle = SettingsStore.NAV_STYLE_FLOATING
+        assertTrue(settings.effectiveReducedEffects)
+    }
+
+    @Test
     fun `头卡外观跨实例保留且无效偏好回退`() {
         val raw = freshStore()
         val settings = SettingsStore(raw)

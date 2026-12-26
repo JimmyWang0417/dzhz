@@ -23,7 +23,7 @@ class AppearanceSettings private constructor(context: Context) {
     val customDarkColorHex: StateFlow<String> = _customDarkColorHex.asStateFlow()
     private val _dynamicColor = MutableStateFlow(store.dynamicColor)
     private val _navBarStyle = MutableStateFlow(store.navBarStyle)
-    private val _reducedEffects = MutableStateFlow(store.reducedEffects)
+    private val _reducedEffects = MutableStateFlow(store.effectiveReducedEffects)
     private val _showQuickActions = MutableStateFlow(store.showQuickActions)
     private val _showChannelBanner = MutableStateFlow(store.showChannelBanner)
     private val _bottomTabs = MutableStateFlow(store.bottomTabs)
@@ -35,7 +35,7 @@ class AppearanceSettings private constructor(context: Context) {
     /** [CredentialStore.NAV_STYLE_FLOATING]（玻璃）或 [CredentialStore.NAV_STYLE_CLASSIC]。 */
     val navBarStyle: StateFlow<String> = _navBarStyle.asStateFlow()
 
-    /** 简化光效，见 [CredentialStore.reducedEffects]。 */
+    /** 简化光效，见 [CredentialStore.effectiveReducedEffects]。 */
     val reducedEffects: StateFlow<Boolean> = _reducedEffects.asStateFlow()
     val showQuickActions: StateFlow<Boolean> = _showQuickActions.asStateFlow()
     val showChannelBanner: StateFlow<Boolean> = _showChannelBanner.asStateFlow()
@@ -51,7 +51,7 @@ class AppearanceSettings private constructor(context: Context) {
         _customColorHex.value = store.customColorHex
         _customDarkColorHex.value = store.customDarkColorHex
         _navBarStyle.value = store.navBarStyle
-        _reducedEffects.value = store.reducedEffects
+        _reducedEffects.value = store.effectiveReducedEffects
         _showQuickActions.value = store.showQuickActions
         _showChannelBanner.value = store.showChannelBanner
         _bottomTabs.value = store.bottomTabs

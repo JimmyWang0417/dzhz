@@ -85,7 +85,7 @@ fun LoadingState(
                     // 没说在加载什么时，主题可以换一句自己的；说了具体内容的不换
                     AppSkins.current?.copy?.loading?.takeIf { message == DEFAULT_LOADING } ?: message,
                     style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = stateTextColor(compact),
                     textAlign = TextAlign.Center,
                 )
             }
@@ -126,10 +126,10 @@ fun ErrorState(
     }
     StateBlock(AppSkins.current?.error, icon, MiuixTheme.colorScheme.error, modifier, compact) {
         if (title != null) {
-            StateTitle(title)
+            StateTitle(title, compact)
             Spacer(Modifier.height(4.dp))
         }
-        StateDetail(message)
+        StateDetail(message, compact)
         if (onRetry != null) {
             Spacer(Modifier.height(if (compact) 12.dp else 16.dp))
             if (retrying) {
@@ -164,8 +164,8 @@ fun ClosedState(
 ) {
     val skin = AppSkins.current
     StateBlock(skin?.closed ?: skin?.empty, icon, quietTint(), modifier, compact) {
-        StateTitle(message)
-        StateSubtitle(subtitle)
+        StateTitle(message, compact)
+        StateSubtitle(subtitle, compact)
         if (onRefresh != null) {
             Spacer(Modifier.height(4.dp))
             if (refreshing) CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp) else TextLink(text = "刷新", onClick = onRefresh)
@@ -189,8 +189,8 @@ fun EmptyState(
     action: (@Composable () -> Unit)? = null,
 ) {
     StateBlock(AppSkins.current?.empty, icon, quietTint(), modifier, compact) {
-        StateTitle(title)
-        StateSubtitle(subtitle)
+        StateTitle(title, compact)
+        StateSubtitle(subtitle, compact)
         if (action != null) {
             Spacer(Modifier.height(8.dp))
             action()
@@ -224,33 +224,41 @@ private fun StateBlock(
     }
 }
 
+// 卡片和弹层有自己的底色。直接放在壁纸上的整页提示使用正文色，不再叠加透明度。
 @Composable
-private fun StateTitle(text: String) = Text(
+private fun stateTextColor(compact: Boolean, opacity: Float = 1f): Color {
+    val colors = MiuixTheme.colorScheme
+    if (!compact && hasUserWallpaper) return colors.onSurface
+    val ink = colors.onSurfaceVariantSummary
+    return ink.copy(alpha = ink.alpha * opacity)
+}
+
+@Composable
+private fun StateTitle(text: String, compact: Boolean) = Text(
     text,
     style = MiuixTheme.textStyles.subtitle,
-    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    color = stateTextColor(compact),
     textAlign = TextAlign.Center,
     modifier = Modifier.padding(horizontal = 32.dp),
 )
 
 @Composable
-private fun StateDetail(text: String) = Text(
+private fun StateDetail(text: String, compact: Boolean) = Text(
     text,
     style = MiuixTheme.textStyles.body2,
-    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    color = stateTextColor(compact),
     textAlign = TextAlign.Center,
     modifier = Modifier.padding(horizontal = 32.dp),
 )
 
 @Composable
-private fun StateSubtitle(text: String) {
+private fun StateSubtitle(text: String, compact: Boolean) {
     if (text.isBlank()) return
-    val ink = MiuixTheme.colorScheme.onSurfaceVariantSummary
     Spacer(Modifier.height(4.dp))
     Text(
         text,
         style = MiuixTheme.textStyles.footnote1,
-        color = ink.copy(alpha = ink.alpha * 0.7f),
+        color = stateTextColor(compact, 0.7f),
         textAlign = TextAlign.Center,
         modifier = Modifier.padding(horizontal = 32.dp)
     )
