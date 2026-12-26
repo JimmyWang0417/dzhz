@@ -16,6 +16,10 @@ import kotlinx.datetime.number
 
 /** 首页那几格「只从课表族缓存本地推算」的状态：教学周、下一场考试、本学期课数与教材册数。 */
 object HomeScheduleStats {
+    /** A complete account snapshot takes precedence. Never populate course history during preview. */
+    fun preview(snapshot: Map<String, HomeStat>, cache: ScheduleCacheStore, today: LocalDate): Map<String, HomeStat> =
+        snapshot.ifEmpty { of(cache, ScheduleCache.readCurrentTerm(cache), today, rememberCourseNames = false) }
+
 
     fun of(
         cache: ScheduleCacheStore,
@@ -110,5 +114,31 @@ internal fun examStat(exams: List<ExamItem>, now: LocalDateTime): HomeStat? {
         exam.title,
         parts.joinToString(" · "),
         startAt = if (exam.hasClock) exam.startAt.toString() else exam.startAt.date.toString(),
+    )
+}
+
+/** 最近一场考试。[hasClock] 为 false 时教务只给了日期。 */
+data class HomeExam(
+    val title: String,
+    val startAt: LocalDateTime,
+    val hasClock: Boolean,
+    /** 「还有 3 天」「近 7 天 2 场」。 */
+    val label: String,
+    /** 考场与座号。 */
+    val place: String? = null,
+)
+
+/** 考试表里最近的一场。 */
+internal fun homeExam(next: ExamCountdown.Next, label: String): HomeExam {
+    val clock = ExamCountdown.startTimeOf(next.exam)
+    return HomeExam(
+        title = next.exam.courseName.ifBlank { "考试" },
+        startAt = LocalDateTime(next.date, clock ?: LocalTime(0, 0)),
+        hasClock = clock != null,
+        label = label,
+        place = listOfNotNull(
+            next.exam.location.takeIf { it.isNotBlank() },
+            next.exam.seatNumber.takeIf { it.isNotBlank() }?.let { "座 $it" },
+        ).joinToString(" · ").ifBlank { null },
     )
 }

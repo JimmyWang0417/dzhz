@@ -11,9 +11,9 @@ function loadScript(name) {
 }
 
 const combined = loadScript('OfflineOcr') + '\n' + loadScript('PdfPageRenderer') + '\n' + loadScript('PdfFiles') +
-  '\n({ pdfOperation, OfflineOcr, recognizePixelMap, recognizeJpegBytes })'
+  '\n({ pdfOperation, AgentPdfSessions, OfflineOcr, recognizePixelMap, recognizeJpegBytes })'
 const token = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
-const samplePdfBase64 = Buffer.from('%PDF-1.7 agent test').toString('base64')
+const staged = '/files/export-' + token + '.part'
 const sampleJpeg = Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 0xff, 0xd9)
 
 function setup({
@@ -27,7 +27,7 @@ function setup({
   parseError = false,
 } = {}) {
   const dirs = new Set(['/cache'])
-  const files = new Map()
+  const files = new Map([[staged, Buffer.from('%PDF-1.7 agent test')]])
   const handles = new Map()
   const events = []
   const deleted = []
@@ -124,6 +124,7 @@ function setup({
     },
     pdfService: { PdfDocument, PdfMatrix: class {}, ParseResult: { PARSE_SUCCESS: 0 } },
     fs: {
+      statSync: path => ({ size: files.get(path)?.length ?? 0, isFile: () => files.has(path) }),
       OpenMode: { READ_ONLY: 0, WRITE_ONLY: 1, CREATE: 2, TRUNC: 4 },
       accessSync: path => dirs.has(path) || files.has(path),
       mkdirSync: path => dirs.add(path),
@@ -146,9 +147,10 @@ function setup({
     clearTimeout,
   })
 
+  const sessions = new mod.AgentPdfSessions()
   return {
-    ...mod,
-    callPdf: (body, active = () => true) => mod.pdfOperation(context, 'agentPdf', token, JSON.stringify(body), active),
+    ...mod, sessions,
+    callPdf: (body, active = () => true, id = token) => mod.pdfOperation(context, 'agentPdf', id, JSON.stringify(body), active, sessions),
     files,
     handles,
     events,
@@ -208,9 +210,9 @@ test('OfflineOcr checks SysCap, enforces RGBA_8888, releases resources on error,
   assert.equal(await instance.recognize(4, Buffer.from(sampleJpeg).toString('base64')), 'recovered')
 })
 
-test('agentPdf info and text handle API 23+ vs <23 and always clean up temp PDF', async () => {
+test('agentPdf info and text handle API 23+ vs <23 and release the staged document on close', async () => {
   const api23 = setup({ apiVersion: 23 })
-  const info23 = JSON.parse(await api23.callPdf({ action: 'info', dataBase64: samplePdfBase64 }))
+  const info23 = JSON.parse(await api23.callPdf({ action: 'info' }))
   assert.deepEqual(info23, {
     pageCount: 3,
     textAvailable: true,
@@ -221,37 +223,41 @@ test('agentPdf info and text handle API 23+ vs <23 and always clean up temp PDF'
     blankPages: [2],
     truncated: false,
   })
-  const text23 = JSON.parse(await api23.callPdf({ action: 'text', dataBase64: samplePdfBase64, pages: [1, 2] }))
+  const text23 = JSON.parse(await api23.callPdf({ action: 'text', pages: [1, 2] }))
   assert.equal(text23.textAvailable, true)
   assert.equal(text23.pages['1'], '第一页标题\n正文')
   assert.equal(text23.pages['2'], '')
-  assert.equal(api23.files.size, 0)
+  await api23.callPdf({ action: 'close' })
+  assert.equal(api23.files.size, 1) // Kotlin owns the stage
   assert.equal(api23.handles.size, 0)
   assert.ok(api23.events.includes('doc.release'))
 
   const api20 = setup({ apiVersion: 20 })
-  const info20 = JSON.parse(await api20.callPdf({ action: 'info', dataBase64: samplePdfBase64 }))
+  const info20 = JSON.parse(await api20.callPdf({ action: 'info' }))
   assert.equal(info20.textAvailable, false)
   assert.deepEqual(info20.blankPages, [1, 2, 3])
-  const text20 = JSON.parse(await api20.callPdf({ action: 'text', dataBase64: samplePdfBase64, pages: [1] }))
+  const text20 = JSON.parse(await api20.callPdf({ action: 'text', pages: [1] }))
   assert.equal(text20.textAvailable, false)
   assert.equal(text20.pages['1'], '')
-  assert.equal(api20.files.size, 0)
+  await api20.callPdf({ action: 'close' })
+  assert.equal(api20.files.size, 1) // Kotlin owns the stage
   assert.ok(api20.events.includes('doc.release'))
 })
 
 test('agentPdf search uses searchKey on API 21+ and reports unavailable below API 21', async () => {
   const api21 = setup({ apiVersion: 21 })
-  const res21 = JSON.parse(await api21.callPdf({ action: 'search', dataBase64: samplePdfBase64, query: '关键词' }))
+  const res21 = JSON.parse(await api21.callPdf({ action: 'search', query: '关键词' }))
   assert.equal(res21.available, true)
   assert.equal(res21.hitPages, 1)
   assert.deepEqual(res21.hits, [{ page: 3, count: 1, snippet: '前后 关键词命中 上下文' }])
-  assert.equal(api21.files.size, 0)
+  await api21.callPdf({ action: 'close' })
+  assert.equal(api21.files.size, 1) // Kotlin owns the stage
 
   const api20 = setup({ apiVersion: 20 })
-  const res20 = JSON.parse(await api20.callPdf({ action: 'search', dataBase64: samplePdfBase64, query: '关键词' }))
+  const res20 = JSON.parse(await api20.callPdf({ action: 'search', query: '关键词' }))
   assert.deepEqual(res20, { available: false, pageCount: 3 })
-  assert.equal(api20.files.size, 0)
+  await api20.callPdf({ action: 'close' })
+  assert.equal(api20.files.size, 1) // Kotlin owns the stage
 })
 
 test('agentPdf render and local OCR run sequentially with RGBA conversion and blank/error fallback cap', async () => {
@@ -267,11 +273,11 @@ test('agentPdf render and local OCR run sequentially with RGBA conversion and bl
       return { value: '' }
     },
   })
-  const rendered = JSON.parse(await host.callPdf({ action: 'render', dataBase64: samplePdfBase64, pages: [1, 2], maxWidth: 1400 }))
+  const rendered = JSON.parse(await host.callPdf({ action: 'render', pages: [1, 2], maxWidth: 1400 }))
   assert.equal(rendered.pages['1'], Buffer.from(sampleJpeg).toString('base64'))
   assert.equal(rendered.pages['2'], Buffer.from(sampleJpeg).toString('base64'))
 
-  const ocr = JSON.parse(await host.callPdf({ action: 'ocr', dataBase64: samplePdfBase64, pages: [1, 2, 3, 4, 5, 6] }))
+  const ocr = JSON.parse(await host.callPdf({ action: 'ocr', pages: [1, 2, 3, 4, 5, 6] }))
   assert.equal(ocr.results.length, 6)
   assert.deepEqual(ocr.results[0], { page: 1, ok: true, text: '第 1 页文字' })
   assert.equal(ocr.results[1].ok, true)
@@ -282,15 +288,45 @@ test('agentPdf render and local OCR run sequentially with RGBA conversion and bl
   assert.equal(ocr.results[2].imageBase64, Buffer.from(sampleJpeg).toString('base64'))
   assert.equal(ocr.results.filter(r => r.imageBase64).length, 4)
   assert.equal(ocr.results[5].imageBase64, undefined)
-  assert.equal(host.files.size, 0)
-  assert.ok(host.deleted.length >= 2)
+  await host.callPdf({ action: 'close' })
+  assert.equal(host.files.size, 1) // Kotlin owns the stage
+  assert.deepEqual(host.deleted, [])
+  assert.equal(host.events.filter(e => e === 'doc.load').length, 1)
+  assert.equal(host.events.filter(e => e === 'doc.release').length, 1)
   assert.equal(host.events.filter(e => e === 'ocr.init').length, host.events.filter(e => e === 'ocr.release').length)
 })
 
-test('agentPdf deletes temp file and releases document when loadDocument fails', async () => {
+test('agentPdf leaves stage ownership to Kotlin and releases document when loadDocument fails', async () => {
   const broken = setup({ parseError: true })
-  await assert.rejects(() => broken.callPdf({ action: 'count', dataBase64: samplePdfBase64 }), /无法打开/)
-  assert.equal(broken.files.size, 0)
+  await assert.rejects(() => broken.callPdf({ action: 'count' }), /无法打开/)
+  await broken.callPdf({ action: 'close' })
+  assert.equal(broken.files.size, 1) // Kotlin owns the stage
   assert.equal(broken.handles.size, 0)
   assert.deepEqual(broken.events, ['doc.load', 'doc.release'])
+})
+
+test('one 32 MiB stage serves count, text and OCR, then a session reset releases it once', async () => {
+  const host = setup()
+  host.files.set(staged, { length: 32 * 1024 * 1024 })
+  const requests = [{ action: 'count' }, { action: 'text', pages: [1] }, { action: 'ocr', pages: [2] }]
+  for (const req of requests) await host.callPdf(req)
+  assert.equal(host.events.filter(e => e === 'doc.load').length, 1)
+  host.sessions.clear()
+  await host.callPdf({ action: 'close' })
+  assert.equal(host.events.filter(e => e === 'doc.release').length, 1)
+  assert.equal(host.handles.size, 0)
+  await assert.rejects(host.callPdf(requests[0], () => true, '../invalid'), /无效/)
+  host.files.set(staged, { length: 32 * 1024 * 1024 + 1 })
+  await assert.rejects(host.callPdf(requests[0]), /32 MB/)
+})
+
+test('reset while OCR owns pixels cancels the result and defers document release', async () => {
+  const host = setup({ ocrImpl: async () => {
+    host.sessions.clear()
+    assert.ok(!host.events.includes('doc.release'))
+    return { value: 'stale' }
+  } })
+  await assert.rejects(host.callPdf({ action: 'ocr', pages: [1] }))
+  assert.equal(host.events.at(-1), 'doc.release')
+  assert.ok(host.events.includes('pixelMap.release'))
 })

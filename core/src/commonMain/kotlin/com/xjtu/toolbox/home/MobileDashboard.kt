@@ -127,12 +127,10 @@ internal class HomePreview private constructor(
             // Prefer the complete account-bound snapshot. The schedule-only calculation remains
             // the fallback for first run, old installations, and an empty snapshot.
             val snapshot = localOr(emptyMap()) { MobileHomeSummaries.readSnapshot(cache) }
-            val schedule = localOr(emptyMap<String, HomeStat>()) {
-                HomeScheduleStats.of(cache, ScheduleCache.readCurrentTerm(cache), today, rememberCourseNames = false)
-            }
+            val initial = localOr(emptyMap()) { HomeScheduleStats.preview(snapshot, cache, today) }
             currentCoroutineContext().ensureActive()
             return if (!current()) Empty else HomePreview(
-                snapshot.takeIf { it.isNotEmpty() } ?: schedule,
+                initial,
                 today, revision, amount?.balance, amount?.cacheTime ?: 0L,
             )
         }

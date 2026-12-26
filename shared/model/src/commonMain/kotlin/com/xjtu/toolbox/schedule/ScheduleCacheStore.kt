@@ -2,6 +2,9 @@ package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.util.AppJson
 
+/** Shared by the mobile preview and the term-change invalidation path. */
+const val HOME_STATS_SNAPSHOT_KEY = "home_stats_snapshot"
+
 /** Address-free service listings in the account's private cache. */
 const val OFFICIAL_DIRECTORY_INDEX = "official_directory_index_v1"
 

@@ -11,7 +11,6 @@ import { renderImportedPdfPage } from './PdfPageRenderer'
 const maxImportBytes: number = 512 * 1024 * 1024
 const maxOutputBytes: number = 16 * 1024 * 1024
 const maxAgentPdfBytes: number = 32 * 1024 * 1024
-const maxAgentPdfBase64Chars: number = Math.ceil(maxAgentPdfBytes / 3) * 4 + 4
 const maxAgentPdfWidth: number = 1400
 const maxAgentPdfPixels: number = 8_000_000
 const maxAgentHeadPages: number = 150
@@ -185,7 +184,6 @@ async function renderPdf(
 
 interface AgentPdfRequest {
   action: string
-  dataBase64?: string
   pages?: number[]
   query?: string
   maxWidth?: number
@@ -208,19 +206,6 @@ interface AgentPdfOcrResult {
   text: string
   reason?: string
   imageBase64?: string
-}
-
-function agentDocsDirectory(context: common.UIAbilityContext): string {
-  const path = context.cacheDir + '/agent_docs'
-  if (!fs.accessSync(path)) {
-    try { fs.mkdirSync(path) } catch (failure) { if (!fs.accessSync(path)) throw (failure as Error) }
-  }
-  return path
-}
-
-function agentTempPdfPath(context: common.UIAbilityContext, token: string): string {
-  if (!tokenFormat.test(token)) throw new Error('无效的文档临时编号')
-  return agentDocsDirectory(context) + '/doc-' + token + '.pdf'
 }
 
 function normalizeAgentMaxWidth(raw?: number): number {
@@ -312,24 +297,6 @@ function extractSnippet(text: string, query: string): string {
   const start = Math.max(0, idx - 40)
   const end = Math.min(text.length, idx + query.length + 60)
   return text.slice(start, end).replace(/\s+/g, ' ').trim().slice(0, 120)
-}
-
-async function writeTempPdf(path: string, bytes: Uint8Array, active: () => boolean): Promise<void> {
-  const buffer = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
-    ? bytes.buffer as ArrayBuffer
-    : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
-  const dest = await fs.open(path, fs.OpenMode.CREATE | fs.OpenMode.TRUNC | fs.OpenMode.WRITE_ONLY)
-  try {
-    let offset = 0
-    while (offset < buffer.byteLength) {
-      checkedActive(active)
-      const count = await fs.write(dest.fd, buffer.slice(offset))
-      if (count <= 0) throw new Error('PDF 临时文件写入不完整')
-      offset += count
-    }
-  } finally {
-    await fs.close(dest)
-  }
 }
 
 async function runAgentPdfInfo(doc: pdfService.PdfDocument, total: number, active: () => boolean): Promise<string> {
@@ -541,33 +508,70 @@ async function runAgentPdfOcr(
   })
 }
 
-async function handleAgentPdf(
-  context: common.UIAbilityContext,
-  token: string,
-  body: string,
-  active: () => boolean
-): Promise<string> {
-  const tempPath = agentTempPdfPath(context, token)
-  const req = JSON.parse(body) as AgentPdfRequest
-  if (!req.dataBase64 || req.dataBase64.length > maxAgentPdfBase64Chars) {
-    throw new Error('PDF 数据为空或超过 32 MB')
+class OpenAgentPdf {
+  doc: pdfService.PdfDocument = new pdfService.PdfDocument()
+  total: number = 0
+  busy: boolean = false
+  closed: boolean = false
+}
+
+// One registry per Ability. Kotlin owns the exclusive private file and unlinks it in finally.
+export class AgentPdfSessions {
+  private docs: Map<string, OpenAgentPdf> = new Map()
+
+  private close(path: string): void {
+    const entry = this.docs.get(path)
+    if (!entry) return
+    entry.closed = true
+    if (entry.busy) return // the last asynchronous page/PixelMap still owns the document
+    this.docs.delete(path)
+    try { entry.doc.releaseDocument() } catch (_) {}
   }
-  const pdfBytes = new util.Base64Helper().decodeSync(req.dataBase64)
-  if (pdfBytes.byteLength < 1 || pdfBytes.byteLength > maxAgentPdfBytes) {
-    throw new Error('PDF 文件为空或超过 32 MB')
+
+  clear(): void {
+    this.docs.forEach((_entry: OpenAgentPdf, path: string) => this.close(path))
   }
-  checkedActive(active)
-  const doc = new pdfService.PdfDocument()
-  try {
-    await writeTempPdf(tempPath, pdfBytes, active)
-    checkedActive(active)
-    if (doc.loadDocument(tempPath) !== pdfService.ParseResult.PARSE_SUCCESS) {
-      throw new Error('PDF 无法打开')
+
+  async run(context: common.UIAbilityContext, token: string, body: string, alive: () => boolean): Promise<string> {
+    if (!tokenFormat.test(token)) throw new Error('无效的文档临时编号')
+    const path = context.filesDir + '/export-' + token + '.part'
+    const req = JSON.parse(body) as AgentPdfRequest
+    if (req.action === 'close') {
+      this.close(path)
+      return ''
     }
-    const total = doc.getPageCount()
-    if (!Number.isSafeInteger(total) || total <= 0) {
-      throw new Error('PDF 没有可读页面')
+    checkedActive(alive)
+    let entry = this.docs.get(path)
+    if (!entry) {
+      const file = fs.statSync(path)
+      if (!file.isFile() || file.size < 1 || file.size > maxAgentPdfBytes) throw new Error('PDF 文件为空或超过 32 MB')
+      entry = new OpenAgentPdf()
+      this.docs.set(path, entry)
     }
+    if (entry.busy || entry.closed) throw new Error('PDF 请求已结束或正在处理')
+    const session: OpenAgentPdf = entry
+    const active = (): boolean => !session.closed && alive()
+    session.busy = true
+    try {
+      if (session.total === 0) {
+        if (session.doc.loadDocument(path) !== pdfService.ParseResult.PARSE_SUCCESS) throw new Error('PDF 无法打开')
+        session.total = session.doc.getPageCount()
+        if (!Number.isSafeInteger(session.total) || session.total <= 0) throw new Error('PDF 没有可读页面')
+      }
+      const result = await this.read(session.doc, session.total, req, active)
+      checkedActive(active)
+      return result
+    } catch (failure) {
+      session.closed = true
+      throw failure as Error
+    } finally {
+      session.busy = false
+      if (session.closed) this.close(path)
+    }
+  }
+
+  private async read(doc: pdfService.PdfDocument, total: number, req: AgentPdfRequest,
+    active: () => boolean): Promise<string> {
     switch (req.action) {
       case 'count':
         return JSON.stringify({ pageCount: total })
@@ -584,12 +588,6 @@ async function handleAgentPdf(
       default:
         throw new Error('未知的 agentPdf 操作')
     }
-  } finally {
-    try {
-      doc.releaseDocument()
-    } finally {
-      discard(tempPath)
-    }
   }
 }
 
@@ -598,7 +596,8 @@ export async function pdfOperation(
   op: string,
   value: string,
   body: string,
-  active: () => boolean
+  active: () => boolean,
+  sessions?: AgentPdfSessions
 ): Promise<string> {
   switch (op) {
     case 'pickPdf':
@@ -610,7 +609,8 @@ export async function pdfOperation(
       return fs.accessSync(source) ? pageCount(source).toString() : ''
     }
     case 'agentPdf':
-      return handleAgentPdf(context, value, body, active)
+      if (!sessions) throw new Error('PDF 会话不可用')
+      return sessions.run(context, value, body, active)
     default:
       throw new Error('未知的 PDF 操作')
   }

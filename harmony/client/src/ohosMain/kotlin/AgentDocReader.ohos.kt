@@ -1,4 +1,4 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.uuid.ExperimentalUuidApi::class)
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 
 package com.xjtu.toolbox.harmony
 
@@ -45,7 +45,6 @@ import org.jetbrains.skia.Surface
 import org.jetbrains.skia.impl.use
 import kotlin.io.encoding.Base64
 import kotlin.math.roundToInt
-import kotlin.uuid.Uuid
 
 internal fun ocrPreferences(accountId: String) = keyValueStore(
     "doc_ocr_" + casSha256(accountId.encodeToByteArray()).toHexString(),
@@ -149,14 +148,21 @@ private class HarmonyAgentDocBackend(
         if (bytes.isEmpty() || bytes.size > MAX_PDF_BYTES) {
             return KmpAgentDoc(ToolReply.failed("read_pdf", "empty_or_too_large"))
         }
-        val pdfBase64 = Base64.encode(bytes)
-        val docKey = "$instanceKey:${KmpAgentDocReader.contentKey(bytes)}"
+        if (!current()) throw CancellationException("账号已切换")
         val pass = try {
-            when (options.mode) {
-                "info" -> readInfo(name, bytes.size, pdfBase64)
-                "search" -> readSearch(name, bytes.size, pdfBase64, options.query?.trim().orEmpty())
-                "images" -> readImages(name, bytes.size, pdfBase64, options.pages)
-                else -> readTextAndFallback(name, bytes, pdfBase64, docKey, options, ocr, offlineOcr)
+            withStagedExport(bytes) { token ->
+                try {
+                    val docKey = "$instanceKey:${KmpAgentDocReader.contentKey(bytes)}"
+                    when (options.mode) {
+                        "info" -> readInfo(name, bytes.size, token)
+                        "search" -> readSearch(name, bytes.size, token, options.query?.trim().orEmpty())
+                        "images" -> readImages(name, bytes.size, token, options.pages)
+                        else -> readTextAndFallback(name, bytes, token, docKey, options, ocr, offlineOcr)
+                    }
+                } finally {
+                    // A post survives cancellation of this coroutine. The Ability also closes on reset.
+                    Host.post("agentPdf", token, """{"action":"close"}""")
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -165,6 +171,7 @@ private class HarmonyAgentDocBackend(
         } catch (e: Exception) {
             return KmpAgentDoc(ToolReply.failed("read_pdf", e.message ?: "pdf_error"))
         }
+        if (!current()) throw CancellationException("账号已切换")
         return KmpAgentDoc("${pass.text}\n${ToolReply.EXTERNAL_DATA}", pass.images)
     }
 
@@ -173,7 +180,7 @@ private class HarmonyAgentDocBackend(
 
     private suspend fun callPdf(
         action: String,
-        dataBase64: String,
+        token: String,
         pages: List<Int>? = null,
         query: String? = null,
         maxWidth: Int = PAGE_WIDTH,
@@ -181,14 +188,13 @@ private class HarmonyAgentDocBackend(
         if (!current()) throw CancellationException("账号已切换")
         val body = buildJsonObject {
             put("action", action)
-            put("dataBase64", dataBase64)
             if (pages != null) {
                 put("pages", buildJsonArray { pages.forEach { add(JsonPrimitive(it)) } })
             }
             if (query != null) put("query", query)
             if (action == "render" || action == "ocr") put("maxWidth", maxWidth)
         }.toString()
-        val raw = Host.call("agentPdf", Uuid.random().toString(), body)
+        val raw = Host.call("agentPdf", token, body)
         if (!current()) throw CancellationException("账号已切换")
         return AppJson.parseToJsonElement(raw).jsonObject
     }
@@ -196,8 +202,8 @@ private class HarmonyAgentDocBackend(
     private fun header(name: String, byteSize: Int, pageCount: Int): String =
         "file: $name; format: pdf; bytes: $byteSize; pages: $pageCount; page_numbering: physical_1_based"
 
-    private suspend fun readInfo(name: String, byteSize: Int, pdfBase64: String): Pass {
-        val json = callPdf("info", pdfBase64)
+    private suspend fun readInfo(name: String, byteSize: Int, token: String): Pass {
+        val json = callPdf("info", token)
         val pageCount = json["pageCount"]?.jsonPrimitive?.intOrNull ?: error("PDF 页数无效")
         val textAvailable = json["textAvailable"]?.jsonPrimitive?.booleanOrNull == true
         val heads = json["heads"]?.jsonArray.orEmpty()
@@ -223,9 +229,9 @@ private class HarmonyAgentDocBackend(
         return Pass(summary)
     }
 
-    private suspend fun readSearch(name: String, byteSize: Int, pdfBase64: String, query: String): Pass {
+    private suspend fun readSearch(name: String, byteSize: Int, token: String, query: String): Pass {
         if (query.isEmpty()) return Pass(ToolReply.missing("query"))
-        val json = callPdf("search", pdfBase64, query = query)
+        val json = callPdf("search", token, query = query)
         val pageCount = json["pageCount"]?.jsonPrimitive?.intOrNull ?: error("PDF 页数无效")
         val head = header(name, byteSize, pageCount)
         if (json["available"]?.jsonPrimitive?.booleanOrNull != true) {
@@ -251,11 +257,11 @@ private class HarmonyAgentDocBackend(
         return Pass(summary)
     }
 
-    private suspend fun readImages(name: String, byteSize: Int, pdfBase64: String, rawPages: String?): Pass {
-        val countJson = callPdf("count", pdfBase64)
+    private suspend fun readImages(name: String, byteSize: Int, token: String, rawPages: String?): Pass {
+        val countJson = callPdf("count", token)
         val pageCount = countJson["pageCount"]?.jsonPrimitive?.intOrNull ?: error("PDF 页数无效")
         val selected = KmpAgentDocReader.selectPages(rawPages, pageCount, IMAGE_PAGES)
-        val rendered = renderPages(pdfBase64, selected)
+        val rendered = renderPages(token, selected)
         val imgs = selected.mapNotNull { rendered[it] }.map { "data:image/jpeg;base64,$it" }
         val note = if (selected.isEmpty()) "" else "\n页面图（第 ${selected.joinToString(",")} 页）在下一条消息中。"
         return Pass("${header(name, byteSize, pageCount)}\nimage_pages: ${selected.joinToString(",")}$note", imgs)
@@ -264,17 +270,17 @@ private class HarmonyAgentDocBackend(
     private suspend fun readTextAndFallback(
         name: String,
         bytes: ByteArray,
-        pdfBase64: String,
+        token: String,
         docKey: String,
         options: KmpAgentDocOptions,
         ocr: AgentOcrClient?,
         offlineOcr: Boolean,
     ): Pass {
-        val countJson = callPdf("count", pdfBase64)
+        val countJson = callPdf("count", token)
         val pageCount = countJson["pageCount"]?.jsonPrimitive?.intOrNull ?: error("PDF 页数无效")
         val selected = KmpAgentDocReader.selectPages(options.pages, pageCount, TEXT_PAGES)
         require(options.textOffset == 0 || selected.size == 1) { "text_offset 只用于单页续读" }
-        val textJson = callPdf("text", pdfBase64, pages = selected)
+        val textJson = callPdf("text", token, pages = selected)
         val pageTexts = textJson["pages"]?.jsonObject ?: JsonObject(emptyMap())
         val empty = mutableListOf<Int>()
         val body = StringBuilder()
@@ -304,12 +310,12 @@ private class HarmonyAgentDocBackend(
         return when {
             empty.isEmpty() -> Pass(baseText)
             options.mode == "text" -> Pass("$baseText\nimage_pages: ${empty.joinToString(",")}; 可用 mode=images 读取")
-            offlineOcr -> runLocalOcr(baseText, pdfBase64, empty.take(OCR_PAGES))
-            ocr != null -> runCloudOcr(baseText, name, pdfBase64, docKey, empty.take(OCR_PAGES), ocr)
+            offlineOcr -> runLocalOcr(baseText, token, empty.take(OCR_PAGES))
+            ocr != null -> runCloudOcr(baseText, name, token, docKey, empty.take(OCR_PAGES), ocr)
             else -> {
                 val toRender = empty.take(IMAGE_PAGES)
                 val more = empty.drop(IMAGE_PAGES)
-                val rendered = renderPages(pdfBase64, toRender)
+                val rendered = renderPages(token, toRender)
                 val imgs = toRender.mapNotNull { rendered[it] }.map { "data:image/jpeg;base64,$it" }
                 val pending = if (more.isEmpty()) "" else "\nimage_pages_pending: ${more.joinToString(",")}"
                 val note = if (imgs.isEmpty()) "" else "\n页面图（第 ${toRender.joinToString(",")} 页）在下一条消息中。"
@@ -318,8 +324,8 @@ private class HarmonyAgentDocBackend(
         }
     }
 
-    private suspend fun runLocalOcr(baseText: String, pdfBase64: String, pages: List<Int>): Pass {
-        val json = callPdf("ocr", pdfBase64, pages = pages)
+    private suspend fun runLocalOcr(baseText: String, token: String, pages: List<Int>): Pass {
+        val json = callPdf("ocr", token, pages = pages)
         val results = json["results"]?.jsonArray ?: JsonArray(emptyList())
         val text = StringBuilder(baseText)
         val fallbackPages = mutableListOf<Int>()
@@ -352,12 +358,12 @@ private class HarmonyAgentDocBackend(
     private suspend fun runCloudOcr(
         baseText: String,
         name: String,
-        pdfBase64: String,
+        token: String,
         docKey: String,
         pages: List<Int>,
         ocr: AgentOcrClient,
     ): Pass {
-        val rendered = renderPages(pdfBase64, pages)
+        val rendered = renderPages(token, pages)
         val results = coroutineScope {
             pages.mapNotNull { page ->
                 val b64 = rendered[page] ?: return@mapNotNull null
@@ -394,9 +400,9 @@ private class HarmonyAgentDocBackend(
         return Pass(text.toString(), fallbackImages)
     }
 
-    private suspend fun renderPages(pdfBase64: String, pages: List<Int>): Map<Int, String> {
+    private suspend fun renderPages(token: String, pages: List<Int>): Map<Int, String> {
         if (pages.isEmpty()) return emptyMap()
-        val json = callPdf("render", pdfBase64, pages = pages)
+        val json = callPdf("render", token, pages = pages)
         val obj = json["pages"]?.jsonObject ?: return emptyMap()
         return buildMap {
             for (page in pages) {

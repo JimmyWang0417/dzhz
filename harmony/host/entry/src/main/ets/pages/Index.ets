@@ -36,7 +36,7 @@ import { DeviceVerification } from './DeviceVerification'
 import { RingerModeWatcher, deviceOperation, publishSystemLanguage } from './Device'
 import { hasPendingLaunch, observeLaunch, deliverLaunch } from '../entryability/Launch'
 import { fileOperation } from './Files'
-import { pdfOperation } from './PdfFiles'
+import { AgentPdfSessions, pdfOperation } from './PdfFiles'
 
 interface Command {
   id: number
@@ -232,6 +232,7 @@ struct Index {
   private transfer: BackgroundTransfer = new BackgroundTransfer(() => {
     if (!this.pageVisible) this.stop()
   }, this.legacyTasks)
+  private agentPdfs?: AgentPdfSessions
   private exports: Set<number> = new Set()
   private foregroundWaiters: Map<number, (ready: boolean) => void> = new Map()
   private lastHiddenAt: number = -1
@@ -1096,6 +1097,7 @@ struct Index {
     this.resumeForegroundWaiters(false)
     for (const id of this.exports) native.receive(id, 1, '')
     this.exports.clear()
+    this.agentPdfs?.clear()
     this.closeWeb(false, true)
     // Keep the barrier raised across failures, including resets with no mounted Web.
     this.sessionInUse = true
@@ -1766,10 +1768,11 @@ struct Index {
         case 'pickPdf':
         case 'renderPdfPage':
         case 'agentPdf':
+          if (command.op === 'agentPdf' && !this.agentPdfs) this.agentPdfs = new AgentPdfSessions()
           this.exports.add(command.id)
           try {
             response = await pdfOperation(this.context(), command.op, command.value, command.body ?? '',
-              () => this.exports.has(command.id))
+              () => this.exports.has(command.id), this.agentPdfs)
           } finally {
             if (!this.exports.delete(command.id)) return
           }
@@ -2080,6 +2083,7 @@ struct Index {
     deviceOperation(this.context(), 'deviceWindowDestroy', '')
     this.resumeForegroundWaiters(false)
     this.exports.clear()
+    this.agentPdfs?.clear()
     this.pageVisible = false
     this.controllerReady = false
     this.stop()

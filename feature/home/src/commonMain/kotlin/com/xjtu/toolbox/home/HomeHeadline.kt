@@ -5,7 +5,6 @@ import com.xjtu.toolbox.emptyroom.StudySeat
 import com.xjtu.toolbox.emptyroom.StudySeatRules
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.schedule.ExamCountdown
 import com.xjtu.toolbox.util.CampusTimeZone
 import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
@@ -31,17 +30,6 @@ sealed interface HeadItem {
     /** 两周没课，也没有任何待办、公告、提示。 */
     data object Empty : HeadItem
 }
-
-/** 最近一场考试。[hasClock] 为 false 时教务只给了日期。 */
-data class HomeExam(
-    val title: String,
-    val startAt: LocalDateTime,
-    val hasClock: Boolean,
-    /** 「还有 3 天」「近 7 天 2 场」。 */
-    val label: String,
-    /** 考场与座号。 */
-    val place: String? = null,
-)
 
 /**
  * 头部要显示的全部内容：大卡 [lead]、它下面一行 [line]、展开后的 [rest]。
@@ -189,20 +177,5 @@ internal fun HomeStat.toExam(): HomeExam? {
         place = parts.drop(if (parts.first().startsWith("近 ")) 2 else 1)
             .drop(if (at != null) 1 else 0)
             .joinToString(" · ").ifBlank { null },
-    )
-}
-
-/** 考试表里最近的一场。 */
-internal fun homeExam(next: ExamCountdown.Next, label: String): HomeExam {
-    val clock = ExamCountdown.startTimeOf(next.exam)
-    return HomeExam(
-        title = next.exam.courseName.ifBlank { "考试" },
-        startAt = LocalDateTime(next.date, clock ?: LocalTime(0, 0)),
-        hasClock = clock != null,
-        label = label,
-        place = listOfNotNull(
-            next.exam.location.takeIf { it.isNotBlank() },
-            next.exam.seatNumber.takeIf { it.isNotBlank() }?.let { "座 $it" },
-        ).joinToString(" · ").ifBlank { null },
     )
 }

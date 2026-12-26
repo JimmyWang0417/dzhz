@@ -68,6 +68,10 @@ object ScheduleCache {
     /** [confirmed]：教务明确返回的，不是按日期推的。 */
     fun writeCurrentTerm(cache: ScheduleCacheStore, termCode: String, confirmed: Boolean = false) {
         if (termCode.isBlank()) return
+        // Invalidate at the change, keeping the first frame a single cache read.
+        runCatching {
+            if (storedCurrentTerm(cache) != termCode) cache.dropJson(HOME_STATS_SNAPSHOT_KEY)
+        }
         runCatching { cache.write(CURRENT_TERM_KEY, termCode) }
         if (confirmed) runCatching { cache.write(CONFIRMED_TERM_KEY, termCode) }
     }

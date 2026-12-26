@@ -45,7 +45,9 @@ internal object PrivatePluginFiles : PluginFiles {
 private val liveImports = mutableSetOf<String>()
 private val temporaryImport = Regex("import-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}[.]part")
 
-internal fun abandonedImport(name: String) = temporaryImport.matches(name) && name !in liveImports
+internal fun activeImportNames(): Set<String> = liveImports.toSet()
+internal fun importStageName(name: String) = temporaryImport.matches(name)
+private fun abandonedImport(name: String) = importStageName(name) && name !in liveImports
 
 internal fun clearAbandonedImports(): Int {
     val dir = opendir(Host.directory) ?: return 0

@@ -20,7 +20,7 @@ import com.xjtu.toolbox.schedule.writeAs
 /** 页面把已取得的结果留给首页。缓存由调用方绑定到发起操作的账号。 */
 object MobileHomeSummaries {
     /** Complete first-frame snapshot, kept in the account-bound cache like Android's DataCache. */
-    const val SNAPSHOT_KEY = "home_stats_snapshot"
+    const val SNAPSHOT_KEY = com.xjtu.toolbox.schedule.HOME_STATS_SNAPSHOT_KEY
     // v4：空结果退避由 6 小时收到 1 小时，同时作废旧戳立即重拉一轮。
     // （升版号是让设备上已有的退避戳失效的唯一手段——戳存在 DataCache 里，重装不清。）
     private const val STAMP_PREFIX = "home_stat_at4_"

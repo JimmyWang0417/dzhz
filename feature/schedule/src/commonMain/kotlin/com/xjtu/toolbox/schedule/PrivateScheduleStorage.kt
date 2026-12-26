@@ -100,7 +100,6 @@ class PrivateScheduleStorage(
     companion object {
         private val lock = Any()
 
-        private const val HOME_STATS_SNAPSHOT_KEY = "home_stats_snapshot"
         private const val HOME_STAT_PREFIX = "home_stat_"
         private const val SCORE_ALL_TERMS_KEY = "score_all_terms"
         private const val PAGE_PREFIX = "page_"

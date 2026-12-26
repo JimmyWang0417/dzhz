@@ -81,7 +81,7 @@ internal suspend fun textbookPageCacheDirectory(): String = "${appCacheDirectory
 internal class HarmonyLocalPdfStore : LocalPdfBookStore {
     private val pages = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val renders = Mutex()
-    private val pending = mutableMapOf<Int, Job>()
+    private val window = PagePrefetch(pages)
     private suspend fun pageDirectory(id: String): String = "${textbookPageCacheDirectory()}/$id"
 
     override suspend fun openBook(ssno: String): Jiaocai1BookHandle? {
@@ -109,22 +109,14 @@ internal class HarmonyLocalPdfStore : LocalPdfBookStore {
     }
 
     override fun prefetchWindow(handle: Jiaocai1BookHandle, center: Int) {
-        val keep = (center - 2..center + 2).filter { it in handle.pages.indices }.toSet()
-        pending.entries.removeAll { (index, job) ->
-            if (index in keep || index == 0 && job.isActive) false
-            else {
-                job.cancel()
-                true
-            }
-        }
-        for (index in keep) {
-            if (pending[index]?.isActive == true) continue
-            pending[index] = pages.launch { pageBytesOrNull(handle, handle.pages[index]) }
+        window.move(handle.ssno, center, handle.pages.size, LocalPdfPolicy.renderWidth) { index ->
+            pageBytesOrNull(handle, handle.pages[index]) != null
         }
     }
 
     override suspend fun evictBook(ssno: String) {
         val id = LocalPdfPolicy.idOf(ssno) ?: return
+        withContext(Dispatchers.Main) { window.forget(ssno) }
         renders.withLock {
             val path = pageDirectory(id)
             withContext(Dispatchers.Default) {
@@ -174,7 +166,7 @@ internal class HarmonyLocalPdfStore : LocalPdfBookStore {
 
     override fun closePages() {
         pages.cancel()
-        pending.clear()
+        window.forget()
     }
 
     private suspend fun render(ssno: String, index: Int, width: Int): ByteArray? = renders.withLock {
@@ -209,6 +201,7 @@ internal class HarmonyLocalPdfStore : LocalPdfBookStore {
             val bytes = ByteArray(size.toInt())
             val total = bytes.usePinned { fread(it.addressOf(0), 1uL, bytes.size.toULong(), input) }
             if (total != bytes.size.toULong() || bytes[0] != 0xff.toByte() || bytes[1] != 0xd8.toByte()) return null
+            if (bytes[bytes.lastIndex - 1] != 0xff.toByte() || bytes.last() != 0xd9.toByte()) return null
             return bytes
         } finally {
             fclose(input)

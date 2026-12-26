@@ -8,6 +8,10 @@ import com.xjtu.toolbox.harmony.isPhoneSessionStore
 import com.xjtu.toolbox.harmony.obsoletePhoneCache
 import com.xjtu.toolbox.platform.qr.QrReader
 import kotlinx.cinterop.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlin.time.Clock
 import kotlinx.coroutines.internal.SynchronizedObject
 import kotlinx.coroutines.internal.synchronized
 import kotlinx.serialization.json.Json
@@ -68,23 +72,33 @@ internal fun clearSessionStores() = synchronized(storeRegistry) {
     }
 }
 
-// Only the first controller of this process may reap abandoned imports and exports. A
-// second window can be created while a picker still owns the current stage.
-private var firstController = true
+// Controllers share a process. Capture the cutoff before any picker can create a new stage.
+private val scannedDirectories = mutableSetOf<String>()
+private val cleanupLock = SynchronizedObject()
 private val abandonedExport = Regex("export-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}[.]part")
 
 // Older builds used recyclable process IDs as disk keys. Remove only obsolete,
 // app-generated service caches. Never touch guest data, user files or settings.
 internal fun discardLegacyCampusCaches(directory: String) {
+    if (!synchronized(cleanupLock) { scannedDirectories.add(directory) }) return
+    val cutoff = Clock.System.now().toEpochMilliseconds()
+    val activeImports = com.xjtu.toolbox.harmony.activeImportNames()
+    CoroutineScope(Dispatchers.Default).launch {
+        reapLegacyFiles(directory, cutoff, activeImports)
+    }
+}
+
+private fun reapLegacyFiles(directory: String, cutoff: Long, activeImports: Set<String>) {
     val dir = opendir(directory) ?: return
-    val cleanupExports = firstController
-    firstController = false
     try {
         while (true) {
             val entry = readdir(dir) ?: break
             val file = entry.pointed.d_name.toKString()
-            if (cleanupExports && (abandonedExport.matches(file) || com.xjtu.toolbox.harmony.abandonedImport(file))) {
-                unlink("$directory/$file")
+            if (abandonedExport.matches(file) || com.xjtu.toolbox.harmony.importStageName(file)) {
+                val path = "$directory/$file"
+                if (file !in activeImports && com.xjtu.toolbox.harmony.lastModifiedMillis(path) in 1L until cutoff) {
+                    unlink(path)
+                }
                 continue
             }
             val encoded = file.removeSuffix(".new").removeSuffix(".bad")
