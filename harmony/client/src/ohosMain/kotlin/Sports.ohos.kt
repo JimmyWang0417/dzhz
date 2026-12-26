@@ -4,13 +4,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.account.KtorAccounts
-import com.xjtu.toolbox.auth.casSha256
-import com.xjtu.toolbox.fitness.*
-import com.xjtu.toolbox.platform.base64UrlEncode
-import com.xjtu.toolbox.platform.reconciliationStore
-import com.xjtu.toolbox.sports.SportsWriteJournal
-import com.xjtu.toolbox.sports.SportsWriteStore
-import com.xjtu.toolbox.util.toHex
 
 /** Only the current browser instance may supply observations to the shared detector. */
 internal class RunWindow(
@@ -64,30 +57,4 @@ internal class RunWindow(
     }
 
     fun leave() { if (current()) close(visited) }
-}
-
-internal class HarmonySports(accounts: KtorAccounts, epoch: Long) {
-    private val delegate = com.xjtu.toolbox.account.KtorSports(accounts, epoch)
-    suspend fun runEntry(accountId: String): Result<String> = delegate.runEntry(accountId)
-    val sports: CampusSportsSource get() = delegate.sports
-    val fitness: FitnessSource get() = delegate.fitness
-}
-
-internal fun phoneFitnessSource(accounts: KtorAccounts, epoch: Long, interactive: Boolean = true): FitnessSource =
-    com.xjtu.toolbox.account.ktorFitnessSource(accounts, epoch, interactive)
-
-private fun journalName(accountId: String): String {
-    require(accountId.isNotBlank())
-    return "sports_pending_write_${base64UrlEncode(accountId.encodeToByteArray())}"
-}
-
-internal fun sportsWriteStore(accountId: String): SportsWriteStore {
-    val name = journalName(accountId)
-    val store = reconciliationStore(name)
-    val journal = object : SportsWriteJournal() {
-        override val coordinationKey: Any = name
-        override fun read(): String? = store.getString("pending")
-        override fun write(text: String) = store.putString("pending", text)
-    }
-    return SportsWriteStore(journal) { casSha256(it).toHex() }
 }

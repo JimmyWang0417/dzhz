@@ -388,7 +388,9 @@ fun mainController(env: napi_env, directory: CPointer<ByteVar>?, database: CPoin
             com.xjtu.toolbox.main.MobileApplication(
                 systemPaletteSeed = { Host.brandColor.value },
                 bindBack = remember(rootBack) { { action -> rootBack.action = action } },
-                session = phoneSession,
+                session = { settings, refreshAppearance ->
+                    com.xjtu.toolbox.mobile.ktorMobileSession(HarmonyMobilePlatform, settings, refreshAppearance)
+                },
             )
         }
     }

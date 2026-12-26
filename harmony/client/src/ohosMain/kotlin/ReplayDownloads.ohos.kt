@@ -49,7 +49,8 @@ internal class HarmonyReplayDownloads(
     private val accountId: String,
     private val scope: CoroutineScope,
     private val freshDetail: suspend (Int) -> LmsActivity,
-) {
+) : com.xjtu.toolbox.lms.KtorLmsReplayDelegate {
+    override val changes get() = manager.changes
     private val partition = replayPartition(accountId)
     private val fileSystem = ReplayFileSystem(replayRoot(partition), ::current)
     private val transfer = LmsReplayTransfer(
@@ -109,13 +110,13 @@ internal class HarmonyReplayDownloads(
         if (!current()) throw CancellationException("账号已切换")
     }
 
-    suspend fun enqueue(courseName: String, title: String, activity: Int, videos: List<LmsReplayVideo>): Int =
+    override suspend fun enqueue(courseName: String, title: String, activity: Int, videos: List<LmsReplayVideo>): Int =
         forCurrentAccount {
             val items = videos.mapNotNull { it.toDownloadItem(lmsReplayTaskKey(activity, it)) }.distinctBy(DownloadItem::url)
             manager.enqueueDownloads(courseName, title, activity, items).size
         }
 
-    suspend fun states(activity: Int): Map<String, String> = forCurrentAccount {
+    override suspend fun states(activity: Int): Map<String, String> = forCurrentAccount {
         manager.replayDownloadStates(activity)
     }
 

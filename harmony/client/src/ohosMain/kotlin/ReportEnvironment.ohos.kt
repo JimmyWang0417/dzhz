@@ -64,8 +64,8 @@ internal suspend fun loadProjectStory(refresh: Boolean) =
 internal class HarmonyReportEnvironment(
     override val reportAccountId: String?,
     override val reportAccountType: AccountType,
-    private val schedule: PhoneScheduleHost,
-    private val card: PhoneCard,
+    private val schedule: com.xjtu.toolbox.schedule.KtorScheduleHost,
+    private val card: com.xjtu.toolbox.card.KtorCampusCard,
     private val accounts: KtorAccounts,
     private val epoch: Long,
     private val reports: PhoneReportArchives,
@@ -73,7 +73,7 @@ internal class HarmonyReportEnvironment(
 ) : ReportPageEnv {
     private val current = schedule.captureSession()
     private val scores = KtorScores(accounts, epoch, interactive = false, preciseInteractive = false)
-    private val sports = HarmonySports(accounts, epoch)
+    private val sports = com.xjtu.toolbox.account.KtorSports(accounts, epoch)
     override val calendar get() = reports.calendar
 
     private fun owns(account: String?) = account == reportAccountId && current()

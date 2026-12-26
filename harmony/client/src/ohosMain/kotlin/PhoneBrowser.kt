@@ -234,7 +234,7 @@ internal class PhoneBrowser(
         Host.post("webBounds", id.toString(), area)
     }
 
-    suspend fun show(lms: LmsIdentity? = null): Boolean {
+    suspend fun show(lms: com.xjtu.toolbox.lms.KtorLmsIdentity? = null): Boolean {
         if (!current() || bounds.isEmpty) return false
         if (mountedOnce && isBrowserAuthHop(url)) {
             failure = "请从原入口重新打开需要验证的网页"

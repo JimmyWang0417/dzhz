@@ -28,7 +28,7 @@ internal class HarmonyLmsFiles(
     private val epoch: Long,
     private val owner: String,
     private val files: ExportedFileHistory,
-) {
+) : com.xjtu.toolbox.lms.KtorLmsFileDelegate {
     private fun current() = files.accountId == owner && accounts.ownsSession(epoch, owner)
 
     private suspend fun requireCurrent() {
@@ -47,12 +47,12 @@ internal class HarmonyLmsFiles(
             }
         }
 
-    suspend fun image(url: String): ByteArray? = withContext(Dispatchers.IO) {
+    override suspend fun image(url: String): ByteArray? = withContext(Dispatchers.IO) {
         requireCurrent()
         campusPublicClient.lmsInlineImage(url) { fetch(it, "", "").bytes }.also { requireCurrent() }
     }
 
-    suspend fun preview(upload: LmsUpload): ByteArray? {
+    override suspend fun preview(upload: LmsUpload): ByteArray? {
         val url = lmsUploadContentUrl(upload, allowPreview = true) ?: return null
         return try {
             fetch(url, upload.name, upload.type).bytes
@@ -63,7 +63,7 @@ internal class HarmonyLmsFiles(
         }
     }
 
-    suspend fun save(job: LmsDownloadJob): LmsDownloadResult {
+    override suspend fun save(job: LmsDownloadJob): LmsDownloadResult {
         val upload = job.upload
         val url = if (upload != null) lmsUploadContentUrl(upload, allowPreview = false) else job.url
         if (url.isNullOrBlank()) return LmsDownloadResult.Failed

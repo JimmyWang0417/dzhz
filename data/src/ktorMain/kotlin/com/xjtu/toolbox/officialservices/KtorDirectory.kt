@@ -1,5 +1,6 @@
-package com.xjtu.toolbox.harmony
+package com.xjtu.toolbox.officialservices
 
+import com.xjtu.toolbox.account.AccountCleanup
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.BrowserLoginScope
 import com.xjtu.toolbox.account.BrowserSessionHandoff
@@ -8,17 +9,15 @@ import com.xjtu.toolbox.account.browserCookieInstalls
 import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.campusIcon
 import com.xjtu.toolbox.auth.casSha256
+import com.xjtu.toolbox.auth.ktorCampusPublicClient
 import com.xjtu.toolbox.browser.browserCarriesCampusSession
 import com.xjtu.toolbox.browser.browserHost
-import com.xjtu.toolbox.officialservices.OfficialServiceIndex
-import com.xjtu.toolbox.officialservices.OfficialServicesAccountSnapshot
-import com.xjtu.toolbox.officialservices.OfficialServicesQuery
-import com.xjtu.toolbox.officialservices.OfficialServicesSource
 import com.xjtu.toolbox.platform.BitmapLruCache
 import com.xjtu.toolbox.platform.decodeImage
 import com.xjtu.toolbox.platform.decodeImageSize
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.settings.cacheOwnerFilter
 import com.xjtu.toolbox.settings.visitAppCache
 import kotlin.concurrent.Volatile
@@ -73,19 +72,26 @@ private fun deleteDirectoryContents(dir: Path) {
 }
 
 /** Wipe one account's cached superapp_services JSON and its cached icons, failing honestly on error. */
-internal suspend fun clearOfficialServicesCache(accountId: String) {
+internal suspend fun clearOfficialServicesCache(
+    accountId: String,
+    cacheDirectory: suspend () -> String,
+) {
     if (accountId.isBlank()) return
-    val cleanup = com.xjtu.toolbox.account.AccountCleanup()
+    val cleanup = AccountCleanup()
     cleanup.step { clearOfficialServicesRawStore(accountId) }
     cleanup.step {
-        val root = knownOfficialCacheRoot ?: appCacheDirectory().also { knownOfficialCacheRoot = it }
+        val root = knownOfficialCacheRoot ?: cacheDirectory().also { knownOfficialCacheRoot = it }
         deleteDirectoryContents(officialServiceIconDir(root, accountId))
     }
     cleanup.finish()
 }
 
 /** Measure or clear one account's raw JSON cache and disk-backed icon cache. */
-internal suspend fun visitOfficialServicesCache(accountId: String, clear: Boolean): Long {
+internal suspend fun visitOfficialServicesCache(
+    accountId: String,
+    clear: Boolean,
+    cacheDirectory: suspend () -> String,
+): Long {
     if (accountId.isBlank()) return 0L
     val rawBytes = runCatching {
         val store = keyValueStore(officialServicesCacheStoreName(accountId))
@@ -96,7 +102,7 @@ internal suspend fun visitOfficialServicesCache(accountId: String, clear: Boolea
         size
     }.getOrDefault(0L)
     val root = try {
-        appCacheDirectory().also { knownOfficialCacheRoot = it }
+        cacheDirectory().also { knownOfficialCacheRoot = it }
     } catch (cancel: CancellationException) {
         throw cancel
     } catch (_: Exception) {
@@ -129,7 +135,12 @@ private fun readCachedIconBytes(dir: Path, url: String): ByteArray? {
 }
 
 @OptIn(ExperimentalUuidApi::class)
-private fun writeCachedIconBytes(dir: Path, url: String, data: ByteArray) {
+private fun writeCachedIconBytes(
+    dir: Path,
+    url: String,
+    data: ByteArray,
+    lastModifiedMillis: (String) -> Long,
+) {
     if (data.size !in 1..MAX_ICON_BYTES) return
     val fs = SystemFileSystem
     try {
@@ -143,13 +154,17 @@ private fun writeCachedIconBytes(dir: Path, url: String, data: ByteArray) {
         } finally {
             fs.delete(tmp, mustExist = false)
         }
-        pruneIconDirectory(dir, preserve = target.name)
+        pruneIconDirectory(dir, preserve = target.name, lastModifiedMillis = lastModifiedMillis)
     } catch (_: Exception) {
         // Best-effort disk cache: never hide a fetched icon on write failure.
     }
 }
 
-private fun pruneIconDirectory(dir: Path, preserve: String) {
+private fun pruneIconDirectory(
+    dir: Path,
+    preserve: String,
+    lastModifiedMillis: (String) -> Long,
+) {
     val fs = SystemFileSystem
     if (!fs.exists(dir) || fs.resolve(dir) != dir) return
     data class Entry(val path: Path, val size: Long, val mtime: Long)
@@ -175,7 +190,10 @@ internal class KtorDirectory(
     private val accounts: KtorAccounts,
     private val epoch: Long,
     private val owner: String?,
-    @Suppress("UNUSED_PARAMETER") cache: com.xjtu.toolbox.schedule.ScheduleCacheStore,
+    @Suppress("UNUSED_PARAMETER") cache: ScheduleCacheStore,
+    private val cacheDirectory: suspend () -> String,
+    private val lastModifiedMillis: (String) -> Long,
+    private val isOnline: () -> Boolean?,
 ) : OfficialServicesSource {
     // Full verbatim JSON cache matches Android OfficialServicesViewModel; offline details stay complete.
     override val offlineIndex: OfficialServiceIndex? = null
@@ -188,7 +206,7 @@ internal class KtorDirectory(
             val accountId = owner ?: return@withContext null
             if (!current(accountId)) return@withContext null
             val dir = try {
-                appCacheDirectory().let { root ->
+                cacheDirectory().let { root ->
                     knownOfficialCacheRoot = root
                     officialServiceIconDir(root, accountId)
                 }
@@ -201,9 +219,9 @@ internal class KtorDirectory(
             val diskBitmap = diskBytes?.let(::decodeIconBitmap)
             if (diskBitmap != null) return@withContext diskBitmap
             if (!current(accountId)) return@withContext null
-            val data = campusPublicClient.campusIcon(url) ?: return@withContext null
+            val data = ktorCampusPublicClient.campusIcon(url) ?: return@withContext null
             val bitmap = decodeIconBitmap(data) ?: return@withContext null
-            if (dir != null && current(accountId)) writeCachedIconBytes(dir, url, data)
+            if (dir != null && current(accountId)) writeCachedIconBytes(dir, url, data, lastModifiedMillis)
             bitmap
         }?.let { bitmap ->
             currentCoroutineContext().ensureActive()
@@ -274,7 +292,7 @@ internal class KtorDirectory(
         }
         checkOwner()
         val verdict = try {
-            accounts.withAccount(epoch) { it.directoryOffCampus(mode, ::defaultNetworkOnline) }
+            accounts.withAccount(epoch) { it.directoryOffCampus(mode, isOnline) }
         } catch (_: AccountSwitchedException) {
             throw CancellationException("账号已切换")
         }

@@ -235,6 +235,7 @@ kotlin {
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("jvmMain") })
             kotlin.srcDir(skikoActuals)
             kotlin.srcDir(repo.resolve("shared/data/src/ktorMain/kotlin"))
+            kotlin.srcDir(repo.resolve("data/src/ktorMain/kotlin"))
             kotlin.srcDir(tasks.named("miuixOhos"))
             dependencies {
                 implementation("org.jetbrains.kotlinx:atomicfu:0.33.0-0.1.0")

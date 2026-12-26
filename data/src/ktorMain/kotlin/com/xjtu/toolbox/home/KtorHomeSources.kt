@@ -1,43 +1,38 @@
-package com.xjtu.toolbox.harmony
+package com.xjtu.toolbox.home
 
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.attendance.AppAttendanceSource
-import com.xjtu.toolbox.attendance.AttendanceSite
 import com.xjtu.toolbox.attendance.AttendanceRecordStore
+import com.xjtu.toolbox.attendance.AttendanceSite
 import com.xjtu.toolbox.auth.AccountType
-import com.xjtu.toolbox.home.CachedHomeStat
-import com.xjtu.toolbox.home.cachedAttendanceHome
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.libraryRequest
 import com.xjtu.toolbox.auth.readScores
 import com.xjtu.toolbox.degree.AppDegreeSourceCore
 import com.xjtu.toolbox.degree.DegreeJwxtRequest
 import com.xjtu.toolbox.degree.degreeGrades
-import com.xjtu.toolbox.home.degreeHomeStat
-import com.xjtu.toolbox.home.LibraryHomeReading
-import com.xjtu.toolbox.home.loadLibraryHome
-import com.xjtu.toolbox.home.cachedLibraryHome
+import com.xjtu.toolbox.jwapp.JwappApiCore
 import com.xjtu.toolbox.library.LibraryLog
 import com.xjtu.toolbox.library.LibraryPages
 import com.xjtu.toolbox.library.LibrarySeatFact
-import com.xjtu.toolbox.platform.withFreshSnapshot
-import kotlinx.serialization.json.Json
-import com.xjtu.toolbox.home.loadScoreHome
-import com.xjtu.toolbox.jwapp.JwappApiCore
 import com.xjtu.toolbox.library.LibraryService
+import com.xjtu.toolbox.library.MyBookingInfo
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import kotlinx.serialization.json.Json
 
 /** 绑定已有的静默站点请求，格式和回退规则由共享首页处理。 */
-internal class PhoneHomeSources(
+internal class KtorHomeSources(
     private val accounts: KtorAccounts,
     private val epoch: Long,
     private val account: String,
     private val cache: ScheduleCacheStore,
+    private val readSmartSeatFact: (String) -> String? = { null },
+    private val onSeatCardUpdated: (String, MyBookingInfo?) -> (suspend (() -> Boolean) -> Unit)? = { _, _ -> null },
 ) {
     private fun isCurrent() = accounts.ownsSession(epoch, account)
-    private var pendingPlan: LibraryRegistration? = null
+    private var pendingPlan: (suspend (() -> Boolean) -> Unit)? = null
 
     private val attendance = AppAttendanceSource(AttendanceSite(accounts, epoch, interactive = false))
     private val scores = JwappApiCore { url, json, _ ->
@@ -59,7 +54,7 @@ internal class PhoneHomeSources(
             val cards = LibraryPages.parseCards(html, url)
             accounts.withIdentityLock {
                 if (!isCurrent()) return@withIdentityLock
-                pendingPlan = updateSeatCard(account, booking)
+                pendingPlan = onSeatCardUpdated(account, booking)
                 LibraryLog.recordCards(account, cards)
                 LibraryLog.recordStatus(account, booking?.area, booking?.seatId, booking?.statusText)
             }
@@ -91,8 +86,7 @@ internal class PhoneHomeSources(
     fun cachedLibrary(now: Long, interval: Long): CachedHomeStat? {
         if (!isCurrent()) return null
         val owner = accounts.state.value.active?.takeIf { it.accountId == account } ?: return null
-        val prefs = smartPrefs(account)
-        val raw = prefs.withFreshSnapshot { prefs.getString("seat") } ?: return null
+        val raw = readSmartSeatFact(account) ?: return null
         if (!isCurrent()) return null
         return cachedLibraryHome(Json.decodeFromString<LibrarySeatFact>(raw), owner.lastUsedAt, now, interval)
     }
@@ -107,7 +101,7 @@ internal class PhoneHomeSources(
             throw error
         }
         val plan = accounts.withIdentityLock { pendingPlan.also { pendingPlan = null } }
-        plan?.submit(::isCurrent)
+        plan?.invoke(::isCurrent)
         return reading
     }
 }

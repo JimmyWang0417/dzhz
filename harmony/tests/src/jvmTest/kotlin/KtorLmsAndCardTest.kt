@@ -1,0 +1,252 @@
+package com.xjtu.toolbox.lms
+
+import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.AccountStore
+import com.xjtu.toolbox.account.KtorAccounts
+import com.xjtu.toolbox.account.SyntheticAccountVault
+import com.xjtu.toolbox.auth.CampusCardLogin
+import com.xjtu.toolbox.auth.CasClient
+import com.xjtu.toolbox.auth.XJTULogin
+import com.xjtu.toolbox.card.CampusCardApiCore
+import com.xjtu.toolbox.card.CardInfo
+import com.xjtu.toolbox.card.KtorCampusCard
+import com.xjtu.toolbox.card.Transaction
+import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.card.TodaySpendSummary
+import com.xjtu.toolbox.widget.BalanceCardStore
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.respondRedirect
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.runBlocking
+import java.security.KeyPairGenerator
+import java.util.Base64
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class KtorLmsAndCardTest {
+    private val originalAccount = AccountContext.activeAccountId
+    private val originalType = AccountContext.activeAccountType
+    private val originalEpoch = AccountContext.switchEpoch
+    private val vault = SyntheticAccountVault()
+    private val store = AccountStore { vault }
+    private val accountId = "lms-card-fixture-1"
+    private val widgetDay = todayOnCampus()
+
+    private val accounts = KtorAccounts(
+        store = store,
+        clearBrowser = {},
+        clearMemory = {},
+        deleteData = {},
+        hasAgentConfig = { false },
+        clearAgentConfig = {},
+    ) {
+        CasClient.create(engine = MockEngine { req ->
+            val url = req.url.toString()
+            when {
+                url == CampusCardLogin.LOGIN_URL ->
+                    respondRedirect("${CampusCardLogin.BASE_URL}/plat/?ticket=fixture")
+                url == "${CampusCardLogin.BASE_URL}/plat/?ticket=fixture" ->
+                    respond("landing")
+                url == CampusCardLogin.TOKEN_URL ->
+                    respond("""{"access_token":"tok"}""")
+                url == CampusCardLogin.USER_URL ->
+                    respond("""{"code":200,"data":{"cardAccount":"card-1","name":"测试","sno":"2200"}}""")
+                url == CampusCardApiCore.CARD_URL ->
+                    respond("""{"code":200,"data":{"card":[{"elec_accamt":12345,"unsettle_amount":50,"barflag":0,"freezeflag":0,"expdate":"20300901","cardname":"学生卡"}]}}""")
+                url == XJTULogin.JWXT_URL ->
+                    respondRedirect("https://login.xjtu.edu.cn/cas/login?service=fixture")
+                req.url.encodedPath == "/cas/jwt/publicKey" -> respond(publicKey)
+                req.url.encodedPath == "/cas/login" && req.method == HttpMethod.Get ->
+                    respond("""<input name="execution" value="fixture"><script>mfaEnabled=false</script>""")
+                req.url.encodedPath == "/cas/login" && req.method == HttpMethod.Post ->
+                    respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, XJTULogin.JWXT_URL + "?ticket=synthetic"))
+                else -> error("Unexpected request: $url")
+            }
+        })
+    }
+
+    @BeforeTest fun setup() {
+        AccountContext.activeAccountId = null
+        BalanceCardStore(accountId).clear()
+    }
+
+    @AfterTest fun cleanup() {
+        BalanceCardStore(accountId).clear()
+        AccountContext.activeAccountId = originalAccount
+        AccountContext.activeAccountType = originalType
+        AccountContext.switchEpoch = originalEpoch
+    }
+
+    private suspend fun login(): Long {
+        store.upsert(
+            Account(accountId, "synthetic", rsaPublicKey = publicKey, rsaKeyTime = System.currentTimeMillis()),
+            setActive = true,
+        )
+        accounts.restore()
+        return accounts.state.value.epoch
+    }
+
+    @Test fun ktorLmsSourceParsesIdentityCoursesTodosAndGuardsWebTransitions() {
+        runBlocking {
+        var profileId = 101
+        val seen = mutableListOf<Pair<String, String?>>()
+        val identity = KtorLmsIdentity()
+        val source = KtorLmsSource(
+            http = { url, form ->
+                seen += url to form
+                when {
+                    url.endsWith(LmsIndexProfile.PROFILE) -> """{"id":$profileId}"""
+                    url.endsWith(LMS_MY_COURSES_PATH) ->
+                        """{"courses":[{"id":7,"name":"高等数学","course_code":"MATH101"}]}"""
+                    url.endsWith(LMS_TODOS_PATH) ->
+                        """{"todo_list":[{"type":"homework","id":9,"course_id":7,"course_name":"高等数学","title":"作业一","end_time":"2026-12-31T23:59:00Z"}]}"""
+                    else -> error("Unexpected LMS url: $url")
+                }
+            },
+            identity = identity,
+            postReceipt = { 0 },
+            rmsRequest = { null },
+        )
+
+        assertFalse(source.supportsDownload)
+        assertFalse(source.supportsVideoQueue)
+        assertNull(source.replayQueueChanges)
+
+        assertEquals(101, source.currentUserId())
+        val courses = source.myCourses()
+        assertEquals(listOf(7 to "高等数学"), courses.map { it.id to it.name })
+        val todos = source.todos()
+        assertEquals(listOf(9 to "作业一"), todos.map { it.id to it.title })
+        assertTrue(seen.any { it.first.endsWith(LMS_MY_COURSES_PATH) && it.second == "" })
+
+        // Web browsing transition invalidates validated session and switches profile -> expired.
+        identity.beginWeb()
+        assertFailsWith<KtorLmsBusyException> { source.myCourses() }
+        identity.endWeb()
+        profileId = 202
+        assertFailsWith<KtorLmsExpired> { source.myCourses() }
+        }
+    }
+
+    @Test fun ktorLmsSourceDelegatesFilesAndReplayQueue() = runBlocking {
+        val replayChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val savedJobs = mutableListOf<LmsDownloadJob>()
+        val source = KtorLmsSource(
+            http = { _, _ -> """{"id":42}""" },
+            identity = KtorLmsIdentity(),
+            files = object : KtorLmsFileDelegate {
+                override suspend fun image(url: String) = byteArrayOf(1, 2, 3)
+                override suspend fun preview(upload: LmsUpload) = byteArrayOf(4, 5)
+                override suspend fun save(job: LmsDownloadJob): LmsDownloadResult {
+                    savedJobs += job
+                    return LmsDownloadResult.Ok
+                }
+            },
+            replayDownloads = object : KtorLmsReplayDelegate {
+                override val changes: Flow<Unit> = replayChanges
+                override suspend fun enqueue(
+                    courseName: String,
+                    activityTitle: String,
+                    activityId: Int,
+                    videos: List<LmsReplayVideo>,
+                ) = videos.size
+                override suspend fun states(activityId: Int) = mapOf("k1" to "DONE")
+            },
+            postReceipt = { 0 },
+            rmsRequest = { null },
+        )
+
+        assertTrue(source.supportsDownload)
+        assertTrue(source.supportsVideoQueue)
+        assertNotNull(source.replayQueueChanges)
+        assertEquals(listOf<Byte>(1, 2, 3), source.imageBytes("https://lms.xjtu.edu.cn/a.png")?.toList())
+        assertEquals(mapOf("k1" to "DONE"), source.replayDownloadStates(12))
+        val job = LmsDownloadJob(
+            url = "https://lms.xjtu.edu.cn/f.pdf",
+            name = "f.pdf",
+            mimeType = "application/pdf",
+            folder = "高等数学",
+            upload = LmsUpload(id = 1, name = "f.pdf", size = 2L, type = "document"),
+        )
+        assertEquals(LmsDownloadResult.Ok, source.saveDownload(job))
+        assertEquals(1, savedJobs.size)
+    }
+
+    @Test fun ktorCampusCardScopesOwnerUpdatesWidgetAndGuardsStaleHomeOverwrite() = runBlocking {
+        val epoch = login()
+        var widgetUpdates = 0
+        val card = KtorCampusCard(
+            accounts = accounts,
+            epoch = epoch,
+            owner = accountId,
+            summarizeToday = { txs, _ ->
+                if (txs.isEmpty()) null
+                else TodaySpendSummary(total = 12.5, breakfast = 3.0, lunch = 9.5, dinner = 0.0)
+            },
+            onWidgetUpdated = { widgetUpdates++ },
+        )
+
+        // Fetch card via KtorAccounts mock engine.
+        val fetched = card.card()
+        assertEquals(123.45, fetched.balance)
+        assertEquals(0.5, fetched.pendingAmount)
+        assertEquals("学生卡", fetched.cardType)
+
+        // Prepare stale home store BEFORE detail write updates snapshot.
+        val staleHome = card.homeSource()
+
+        val newer = fetched.copy(balance = 88.8)
+        card.persistCard(newer, accountId)
+        assertEquals(88.8, card.snapshotFlow.value?.cardInfo?.balance)
+        assertEquals(88.8, card.homeSnapshot(accountId)?.cardInfo?.balance)
+        assertNull(card.homeSnapshot("other-account"))
+        assertEquals(1, widgetUpdates)
+
+        // Slow home write must not overwrite the newer detail snapshot.
+        staleHome.persistCard(fetched.copy(balance = 1.0), accountId)
+        assertEquals(88.8, card.homeSnapshot(accountId)?.cardInfo?.balance)
+        assertEquals(1, widgetUpdates)
+
+        // Full persist covering today updates transactions and widget summary.
+        val tx = Transaction(
+            time = "$widgetDay 12:00:00",
+            merchant = "食堂",
+            amount = -9.5,
+            balance = 79.3,
+            description = "午餐",
+        )
+        card.persist(fetched.copy(balance = 79.3), listOf(tx), widgetDay, widgetDay, accountId)
+        assertEquals(79.3, card.snapshotFlow.value?.cardInfo?.balance)
+        assertEquals(listOf(tx), card.snapshotFlow.value?.transactions)
+        assertEquals(2, widgetUpdates)
+        assertEquals(79.3f, BalanceCardStore(accountId).current(widgetDay).balance)
+        assertEquals(12.5f, BalanceCardStore(accountId).current(widgetDay).todaySpend)
+
+        // Switching epoch invalidates snapshot visibility and blocks stale writes.
+        AccountContext.switchEpoch = epoch + 1
+        assertNull(card.homeSnapshot(accountId))
+        card.persistCard(fetched.copy(balance = 0.1), accountId)
+        assertEquals(2, widgetUpdates)
+    }
+
+    private companion object {
+        val publicKey by lazy {
+            val key = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+            Base64.getEncoder().encodeToString(key.public.encoded)
+        }
+    }
+}

@@ -1,19 +1,17 @@
-package com.xjtu.toolbox.harmony
+package com.xjtu.toolbox.social
 
+import com.xjtu.toolbox.card.KtorCampusCard
 import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.platform.decodeImage
 import com.xjtu.toolbox.platform.decodeImageSize
 import com.xjtu.toolbox.qrlogin.QrFrameDecoder
-import com.xjtu.toolbox.social.MatchHost
-import com.xjtu.toolbox.social.MatchScanOutcome
-import com.xjtu.toolbox.social.matchImageScanOutcome
-import com.xjtu.toolbox.social.toMatchIdentity
+import com.xjtu.toolbox.schedule.KtorScheduleHost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal class HarmonyMatchHost(
-    private val schedule: PhoneScheduleHost,
-    private val card: PhoneCard,
+internal class KtorMatchHost(
+    private val schedule: KtorScheduleHost,
+    private val card: KtorCampusCard,
     private val profile: () -> HelloProfile?,
 ) : MatchHost {
     private val ownsSession = schedule.captureSession()
@@ -28,12 +26,8 @@ internal class HarmonyMatchHost(
         card.homeSnapshot(schedule.accountId)?.transactions.orEmpty()
 }
 
-internal suspend fun scanMatchImage(): MatchScanOutcome {
-    val bytes = try {
-        pickSystemPhotos(1).singleOrNull()
-    } catch (_: HostError) {
-        return matchImageScanOutcome(null)
-    } ?: return MatchScanOutcome()
+internal suspend fun scanMatchQrImage(pickImageBytes: suspend () -> ByteArray?): MatchScanOutcome {
+    val bytes = pickImageBytes() ?: return MatchScanOutcome()
     return withContext(Dispatchers.Default) {
         val size = decodeImageSize(bytes)
         val bitmap = size?.let { decodeImage(bytes, it, 1600) }

@@ -48,12 +48,14 @@ internal val mobileAccounts by lazy {
             cleanup.step { com.xjtu.toolbox.library.LibraryLog.clearAccount(account) }
             cleanup.step { com.xjtu.toolbox.util.LmsSubmitLog.clearAccount(account) }
             cleanup.step { textbookDisk(account).clearPartition() }
-            cleanup.step { clearOfficialServicesCache(account) }
+            cleanup.step { com.xjtu.toolbox.officialservices.clearOfficialServicesCache(account, ::appCacheDirectory) }
             cleanup.step { clearSwipeReminderAccount(account) }
             cleanup.finish()
         },
     )
 }
+
+internal val campusPublicClient get() = com.xjtu.toolbox.auth.ktorCampusPublicClient
 
 internal suspend fun publicRequest(url: String, form: String? = null) =
     campusPublicClient.publicText(url, form)

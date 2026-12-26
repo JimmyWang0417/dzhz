@@ -33,41 +33,7 @@ internal fun obsoletePhoneCache(name: String): Boolean =
 
 /** A web login or logout can change ArkWeb even when the user cancels the page.
  * Reject earlier responses, then verify the LMS account on the next request. */
-internal class LmsIdentity {
-    private var owner: Int? = null
-    private var generation = 0L
-    private var validated = -1L
-    private var browsing = 0
-
-    fun beginWeb() {
-        browsing++
-        generation++
-    }
-
-    fun endWeb() {
-        browsing--
-        generation++
-    }
-
-    suspend fun verify(profile: suspend () -> Int?): Long {
-        if (browsing != 0) throw HostError("请先关闭校园网页")
-        val version = generation
-        if (validated != version) {
-            val user = profile()?.takeIf { it > 0 } ?: throw Expired()
-            checkVersion(version)
-            if (owner != null && owner != user) throw Expired()
-            owner = user
-            validated = version
-        }
-        return version
-    }
-
-    fun checkProfile(version: Long, user: Int?): Int {
-        checkVersion(version)
-        return user?.takeIf { it == owner } ?: throw Expired()
-    }
-
-    fun checkVersion(version: Long) {
-        if (version != generation || browsing != 0) throw HostError("校园网页已切换，请重试")
-    }
-}
+internal class LmsIdentity : com.xjtu.toolbox.lms.KtorLmsIdentity(
+    onBusy = { throw HostError(it) },
+    onExpired = { throw Expired() },
+)

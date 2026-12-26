@@ -1,4 +1,4 @@
-package com.xjtu.toolbox.harmony
+package com.xjtu.toolbox.library
 
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.KtorAccounts
@@ -11,43 +11,55 @@ import com.xjtu.toolbox.auth.libraryRequest
 import com.xjtu.toolbox.auth.withSessionGuard
 import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.error.SessionExpiredFailure
-import com.xjtu.toolbox.library.*
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.platform.keyValueStore
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.JsonObject
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
 
-internal class PhoneLibrary(
+internal data class QuietSeatRefreshTarget(
+    val at: Long,
+    val seat: LibrarySeatFact?,
+)
+
+internal class KtorLibraryHost(
     private val accounts: KtorAccounts,
     private val epoch: Long,
     private val account: String?,
     private val scope: CoroutineScope,
+    private val cacheDirectory: suspend () -> String,
+    private val lastModifiedMillis: (String) -> Long,
+    private val onMyPageSeatCard: (String?, MyBookingInfo?) -> (suspend (() -> Boolean) -> Unit)? = { _, _ -> null },
+    private val onDeskBookingConfirmed: (String?, MyBookingInfo, Long) -> Unit = { _, _, _ -> },
+    private val bulletinQuietEnabled: () -> Boolean = { false },
+    private val claimQuietSeatRefresh: (String, Instant) -> QuietSeatRefreshTarget? = { _, _ -> null },
+    private val onQuietSeatRefreshed: (String, MyBookingInfo?, LibrarySeatFact?) -> (suspend (() -> Boolean) -> Unit)? = { _, _, _ -> null },
 ) {
     private val service = LibraryService(
         exchange = { request -> accounts.withAccount(epoch) { it.libraryRequest(request) } },
         onMyPage = { html, url, booking ->
             val cards = LibraryPages.parseCards(html, url)
-            val plan = accounts.withIdentityLock {
+            val submit = accounts.withIdentityLock {
                 if (!isCurrent()) return@withIdentityLock null
-                val registration = updateSeatCard(account, booking)
+                val registration = onMyPageSeatCard(account, booking)
                 LibraryLog.recordCards(account, cards)
                 LibraryLog.recordStatus(account, booking?.area, booking?.seatId, booking?.statusText)
                 registration
             }
-            if (plan != null) scope.launch { plan.submit(::isCurrent) }
+            if (submit != null) scope.launch { submit(::isCurrent) }
         },
     )
 
-    private val plans = LibraryPlanCache(::appCacheDirectory, ::lastModifiedMillis)
+    private val plans = LibraryPlanCache(cacheDirectory, lastModifiedMillis)
 
     private fun homeCampus(): LibraryHomeCampus? = account?.takeIf { it.isNotBlank() }?.let {
         LibraryHomeCampus(keyValueStore(LibraryHomeCampus.PREF_NAME), AccountContext.suffixFor(it))
@@ -176,7 +188,7 @@ internal class PhoneLibrary(
 
     fun confirmDeskBooking(booking: MyBookingInfo, confirmedAtMs: Long) {
         accounts.withIdentityLock {
-            if (isCurrent()) confirmQuietSeatAtDesk(account, booking, confirmedAtMs)
+            if (isCurrent()) onDeskBookingConfirmed(account, booking, confirmedAtMs)
         }
     }
 
@@ -204,12 +216,12 @@ internal class PhoneLibrary(
                 null
             }
             result?.onSuccess { booking ->
-                val plan = accounts.withIdentityLock {
+                val submit = accounts.withIdentityLock {
                     if (isCurrent() && bulletinQuietEnabled()) {
-                        updateSeatCard(owner, booking, expectedSeat = refresh.seat)
+                        onQuietSeatRefreshed(owner, booking, refresh.seat)
                     } else null
                 }
-                plan?.submit(::isCurrent)
+                submit?.invoke(::isCurrent)
             }
         }
     }

@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.core.net.toolboxEngine
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.prepareGet
 import io.ktor.client.request.prepareRequest
 import io.ktor.client.request.setBody
@@ -13,6 +15,17 @@ import io.ktor.http.contentType
 import io.ktor.utils.io.readRemaining
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
+
+/** No cookie storage or redirects. Account requests use an isolated CAS client. */
+internal val ktorCampusPublicClient by lazy {
+    HttpClient(toolboxEngine()) {
+        followRedirects = false
+        install(HttpTimeout) {
+            connectTimeoutMillis = 10_000
+            requestTimeoutMillis = 20_000
+        }
+    }
+}
 
 /** 匿名公开请求不得访问任何校园会话的 Cookie 存储。 */
 internal suspend fun HttpClient.publicText(url: String, form: String?): String {

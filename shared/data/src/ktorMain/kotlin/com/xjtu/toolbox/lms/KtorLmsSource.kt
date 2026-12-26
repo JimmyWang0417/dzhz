@@ -1,17 +1,34 @@
-package com.xjtu.toolbox.harmony
+package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.lms.*
-import com.xjtu.toolbox.util.*
+import com.xjtu.toolbox.util.safeIntOrNull
+import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
-/** Authenticated requests go only to the mobile host's LMS origin. The parsers
- * are shared with LmsApi in shared/data/LmsParsers.kt. */
-internal class PhoneLms(
-    private val http: Transport,
-    private val identity: LmsIdentity,
-    private val files: HarmonyLmsFiles? = null,
-    private val replayDownloads: HarmonyReplayDownloads? = null,
+fun interface KtorLmsTransport {
+    /** null means GET, including an empty string means POST. */
+    suspend fun request(url: String, form: String?): String
+}
+
+interface KtorLmsFileDelegate {
+    suspend fun image(url: String): ByteArray?
+    suspend fun preview(upload: LmsUpload): ByteArray?
+    suspend fun save(job: LmsDownloadJob): LmsDownloadResult
+}
+
+interface KtorLmsReplayDelegate {
+    val changes: Flow<Unit>
+    suspend fun enqueue(courseName: String, activityTitle: String, activityId: Int, videos: List<LmsReplayVideo>): Int
+    suspend fun states(activityId: Int): Map<String, String>
+}
+
+/** Authenticated requests go only to the LMS origin. Parsers are shared with LmsApi in shared/data. */
+internal class KtorLmsSource(
+    private val http: KtorLmsTransport,
+    private val identity: KtorLmsIdentity,
+    private val files: KtorLmsFileDelegate? = null,
+    private val replayDownloads: KtorLmsReplayDelegate? = null,
+    private val expired: () -> Nothing = { throw KtorLmsExpired() },
     private val postReceipt: suspend (LmsMessageApi.Receipt) -> Int,
     private val rmsRequest: suspend (LmsReplayRequest.Rms) -> JsonObject?,
 ) : LmsSource {
@@ -45,7 +62,8 @@ internal class PhoneLms(
     private suspend fun profileId(): Int? =
         readResponse(LmsIndexProfile.PROFILE, null)["id"].safeIntOrNull()?.takeIf { it > 0 }
 
-    private suspend fun readResponse(path: String, body: String?) = http.lmsResponse(path, body)
+    private suspend fun readResponse(path: String, body: String?): JsonObject =
+        parseLmsResponse(http.request("$LMS_SITE_URL/$path", body), expired = expired) { error(it) }
 
     private val overview = LmsOverview(get = { request(it) }, postJson = ::request, invalid = { error(it) })
 
@@ -98,7 +116,7 @@ internal class PhoneLms(
             identity.checkVersion(version)
             val raw = http.request("$LMS_SITE_URL/$path", null)
             identity.checkVersion(version)
-            parseLmsValue(raw, expired = { throw Expired() }) { error(it) }
+            parseLmsValue(raw, expired = expired) { error(it) }
         }, {
             identity.checkVersion(version)
             identity.checkProfile(version, profileId())
@@ -170,7 +188,7 @@ internal class PhoneLms(
     override val supportsDownload get() = files != null
     override val chooseDownloadLocation = true
     override val supportsVideoQueue get() = replayDownloads != null
-    override val replayQueueChanges get() = replayDownloads?.manager?.changes
+    override val replayQueueChanges get() = replayDownloads?.changes
     override suspend fun imageBytes(url: String) = files?.image(url)
     override suspend fun uploadBytes(upload: LmsUpload): ByteArray? = files?.preview(upload)
     override suspend fun saveDownload(job: LmsDownloadJob): LmsDownloadResult =
@@ -186,5 +204,5 @@ internal class PhoneLms(
         replayDownloads?.states(activityId).orEmpty()
 
     override fun publicPathLabel() = if (replayDownloads == null) "系统文件选择器中指定的位置"
-        else "回放保存在应用内，附件另存到所选位置"
+    else "回放保存在应用内，附件另存到所选位置"
 }

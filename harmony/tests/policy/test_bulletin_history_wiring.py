@@ -6,7 +6,7 @@ from pathlib import Path
 
 HARMONY = Path(__file__).resolve().parents[2]
 REPO = HARMONY.parent
-PHONE = HARMONY / "client/src/ohosMain/kotlin/PhoneApp.kt"
+PHONE = REPO / "data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorCampusPagesWiring.kt"
 CAMPUS = REPO / "data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt"
 TIPS = REPO / "feature/home/src/commonMain/kotlin/com/xjtu/toolbox/tips/TipsUi.kt"
 HISTORY = REPO / "feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/BulletinHistory.kt"
@@ -14,6 +14,7 @@ HISTORY = REPO / "feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/B
 
 class BulletinHistoryWiringTest(unittest.TestCase):
     def test_harmony_passes_the_shared_source_to_tips(self):
+        self.assertFalse((HARMONY / "client/src/ohosMain/kotlin/PhoneApp.kt").exists())
         phone = PHONE.read_text()
         self.assertIn("bulletinHistory = announcements.history", phone)
 

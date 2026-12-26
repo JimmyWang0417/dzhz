@@ -52,11 +52,12 @@ class ArchiveBackendPolicyTest(unittest.TestCase):
 
     def test_settings_export_is_explicitly_partial(self):
         preference = (REPO / "feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/MobileArchivePreference.kt").read_text()
-        phone_app = (HARMONY / "client/src/ohosMain/kotlin/PhoneApp.kt").read_text()
+        self.assertFalse((HARMONY / "client/src/ohosMain/kotlin/PhoneApp.kt").exists())
+        ktor_settings = (REPO / "data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobileSettings.kt").read_text()
         self.assertIn('"共享数据存档"', preference)
         self.assertIn("这份存档属于部分导出", preference)
         self.assertIn("本机文件路径或下载任务", preference)
-        self.assertIn("FullArchiveExportPreference(", phone_app)
+        self.assertIn("FullArchiveExportPreference(", ktor_settings)
 
 
 if __name__ == "__main__":

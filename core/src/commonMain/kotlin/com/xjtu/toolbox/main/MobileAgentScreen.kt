@@ -1,12 +1,15 @@
 package com.xjtu.toolbox.main
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.agent.*
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
+import kotlinx.coroutines.launch
 
 @Composable
 fun AgentAppearancePreferences(
@@ -81,3 +84,61 @@ fun MobileAgentScreen(
         appearanceSection = appearanceSection, pushPreferences = pushPreferences,
     )
 }
+
+@Composable
+fun rememberMobileAgentImagePicker(
+    key: Any?,
+    isCurrent: () -> Boolean,
+    pickImages: suspend (Int, (List<String>) -> Unit) -> Unit,
+): AgentImagePicker {
+    val pickerScope = androidx.compose.runtime.rememberCoroutineScope()
+    var choosing by androidx.compose.runtime.remember(key) { androidx.compose.runtime.mutableStateOf(false) }
+    return AgentImagePicker { room, onPicked ->
+        if (!choosing && isCurrent()) {
+            choosing = true
+            pickerScope.launch {
+                try {
+                    pickImages(room, onPicked)
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    onPicked(emptyList())
+                } finally {
+                    choosing = false
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MobileHoverAgentContent(
+    host: AgentHost,
+    imagePicker: AgentImagePicker,
+    voiceInput: AgentVoiceInput?,
+    session: AgentChatSession?,
+    onNavigate: (AppRoute) -> Unit,
+    onClose: () -> Unit,
+    onToolNavigate: ((AppRoute) -> Boolean)?,
+    appearanceSection: (@Composable () -> Unit)?,
+    pushPreferences: (@Composable () -> Unit)?,
+) {
+    val hoverHeader = androidx.compose.runtime.remember { AgentPageHeader() }
+    MobileAgentScreen(
+        heroLine = ProactiveBubbleHost.heroLine,
+        heroPokes = ProactiveBubbleHost.heroPokes,
+        host = host,
+        onNavigate = { route -> onClose(); onNavigate(route) },
+        extraBottomPadding = 0.dp,
+        onToolNavigate = onToolNavigate,
+        imagePicker = imagePicker,
+        voiceInput = voiceInput,
+        header = hoverHeader,
+        scrollBehavior = null,
+        session = session,
+        contentTopPadding = 0.dp,
+        appearanceSection = appearanceSection,
+        pushPreferences = pushPreferences,
+    )
+}
+

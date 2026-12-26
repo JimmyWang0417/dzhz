@@ -55,7 +55,8 @@ class ShellChecks(unittest.TestCase):
         self.assertIn('fun rememberCouiPageBackdrop(', (design / 'commonMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageBackdrop.kt').read_text())
 
     def test_mobile_reader_keeps_local_books_outside_the_online_session(self):
-        phone = (ROOT / 'client/src/ohosMain/kotlin/PhoneApp.kt').read_text()
+        ktor_mobile = ROOT.parent / 'data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile'
+        phone = (ktor_mobile / 'KtorMobileSession.kt').read_text()
         android = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt').read_text()
         common = (ROOT.parent / 'feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai/MobileTextbookPage.kt').read_text()
         for host in (phone, android):
@@ -68,7 +69,8 @@ class ShellChecks(unittest.TestCase):
         self.assertEqual(phone.count('accounts.textbookLibrary('), 1)
 
     def test_mobile_qr_entries_share_the_session_boundary(self):
-        phone = (ROOT / 'client/src/ohosMain/kotlin/PhoneApp.kt').read_text()
+        ktor_mobile = ROOT.parent / 'data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile'
+        phone = (ktor_mobile / 'KtorMobileSession.kt').read_text()
         android = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/qrlogin/QrLoginScreen.kt').read_text()
         common = (ROOT.parent / 'core/src/commonMain/kotlin/com/xjtu/toolbox/qrlogin/MobileQrLoginScreen.kt').read_text()
         for host in (phone, android):
@@ -82,7 +84,8 @@ class ShellChecks(unittest.TestCase):
 
     def test_chat_full_window_overlays_belong_to_the_shared_mobile_page(self):
         android = ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/main'
-        phone = (ROOT / 'client/src/ohosMain/kotlin/PhoneApp.kt').read_text()
+        ktor_mobile = ROOT.parent / 'data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile'
+        phone = (ktor_mobile / 'KtorMobileSession.kt').read_text()
         common = (ROOT.parent / 'core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileStandalonePage.kt').read_text()
         for host in (phone, (android / 'BarPages.kt').read_text()):
             self.assertIn('MobileAgentPage(', host)
@@ -98,7 +101,8 @@ class ShellChecks(unittest.TestCase):
 
     def test_mobile_schedule_and_accounts_use_the_shared_entry(self):
         android = ROOT.parent / 'app/src/main/java/com/xjtu/toolbox'
-        phone = (ROOT / 'client/src/ohosMain/kotlin/PhoneApp.kt').read_text()
+        ktor_mobile = ROOT.parent / 'data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile'
+        phone = (ktor_mobile / 'KtorMobileSession.kt').read_text()
         for code in (phone, (android / 'main/MainScreen.kt').read_text()):
             self.assertIn('MobileSchedulePage(', code)
             self.assertNotIn('ScheduleScreen(', code)
@@ -120,7 +124,8 @@ class ShellChecks(unittest.TestCase):
         main = ROOT.parent / 'core/src/commonMain/kotlin/com/xjtu/toolbox/main'
         android = ROOT.parent / 'app/src/main/java/com/xjtu/toolbox'
         single = (main / 'MobileApplication.kt').read_text()
-        phone = (ROOT / 'client/src/ohosMain/kotlin/PhoneApp.kt').read_text()
+        phone = (ROOT.parent / 'data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobileSession.kt').read_text()
+        self.assertFalse((ROOT / 'client/src/ohosMain/kotlin/PhoneApp.kt').exists())
         self.assertNotIn('fun PhoneApp(', phone)
         self.assertNotIn('when (destination)', phone)
         self.assertNotIn('MobilePageCatalog', phone)
@@ -366,7 +371,8 @@ override fun Surface(modifier: Modifier) {
 
     def test_report_music_uses_shared_policy_and_anonymous_transport(self):
         mobile = ROOT / 'client/src/ohosMain/kotlin'
-        phone = (mobile / 'PhoneApp.kt').read_text()
+        ktor_mobile = ROOT.parent / 'data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile'
+        phone = (ktor_mobile / 'KtorMobileSession.kt').read_text()
         android = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/termreport/TermReportMusic.kt').read_text()
         audio = (mobile / 'PublicAudio.ohos.kt').read_text()
         shared = (ROOT.parent / 'data/src/reportMain/kotlin/com/xjtu/toolbox/termreport/ReportMusic.kt').read_text()
@@ -392,7 +398,10 @@ override fun Surface(modifier: Modifier) {
 
     def test_production_host_wires_shared_accounts_and_never_requests_browser_login(self):
         kotlin = ROOT / 'client/src/ohosMain/kotlin'
-        app = (kotlin / 'PhoneApp.kt').read_text()
+        ktor_mobile = ROOT.parent / 'data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile'
+        app = '\n'.join((ktor_mobile / name).read_text() for name in (
+            'KtorMobileSession.kt', 'KtorMobileHomeWiring.kt', 'KtorCampusPagesWiring.kt',
+        ))
         self.assertIn('AccountManagerScreen(', app)
         self.assertIn('accountManager = accounts', app)
         self.assertIn('MfaDialogHost(accounts.mfa)', app)
@@ -441,8 +450,8 @@ override fun Surface(modifier: Modifier) {
             self.assertNotRegex(file.read_text(), r'(?:Host\.call|browse)\(\s*"(?:login|http)"|accountManager\s*=\s*null')
 
     def test_official_service_taps_use_the_explicit_browser_login_scope(self):
-        app = (ROOT / 'client/src/ohosMain/kotlin/PhoneApp.kt').read_text()
-        official = app.split('official = {', 1)[1].split('),\n                        },', 1)[0]
+        app = (ROOT.parent / 'data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobileSession.kt').read_text()
+        official = app.split('official = {', 1)[1].split('},\n                        lms = {', 1)[0]
         self.assertIn('directory.browserSession(destination, BrowserLoginScope.DIRECTORY_TAP)', official)
 
     def test_destroying_a_window_does_not_log_out_the_account(self):
@@ -452,26 +461,28 @@ override fun Surface(modifier: Modifier) {
 
     def test_shared_download_and_share_surfaces(self):
         kotlin = ROOT / 'client/src/ohosMain/kotlin'
+        ktor_data = ROOT.parent / 'data/src/ktorMain/kotlin/com/xjtu/toolbox'
         host = ROOT / 'host/entry/src/main/ets/pages'
         files = (host / 'Files.ets').read_text()
-        app = (kotlin / 'PhoneApp.kt').read_text()
+        app = (ktor_data / 'mobile/KtorMobileSession.kt').read_text()
+        ktor_settings = (ktor_data / 'mobile/KtorMobileSettings.kt').read_text()
         study = (kotlin / 'Study.kt').read_text()
         self.assertIn('DownloadManagerScreen(', app)
         self.assertIn('focusFileUri = current.focusFileUri', app)
         self.assertIn('agent.receiveSharedText(', app)
         settings = (ROOT.parent / 'feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/SettingsHost.kt').read_text()
         apk_settings = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/settings/AppSettings.kt').read_text()
-        for host in (app, apk_settings):
-            self.assertIn(': MobileSettingsHost {', host)
-            self.assertNotIn('override val honoredRows', host)
-            self.assertNotRegex(host, r'override\s+val\s+changelog\b')
+        for host_src in (ktor_settings, apk_settings):
+            self.assertIn(': MobileSettingsHost {', host_src)
+            self.assertNotIn('override val honoredRows', host_src)
+            self.assertNotRegex(host_src, r'override\s+val\s+changelog\b')
         self.assertIn('get() = ChangelogSource.entries', settings)
         self.assertIn('SettingsRow.entries.filterTo', settings)
         self.assertIn('HAPTICS,', settings)
         self.assertIn('SCHEDULE_ATTENDANCE,', settings)
-        schedule = (kotlin / 'Schedule.kt').read_text()
+        schedule = (ktor_data / 'schedule/KtorScheduleHost.kt').read_text()
         self.assertIn(': MobileScheduleHost,', schedule)
-        self.assertIn('mobileAccounts.courseLinks(', schedule)
+        self.assertIn('accounts.courseLinks(', schedule)
         self.assertIn('ScheduleCapability.ATTENDANCE', schedule)
         self.assertIn('ScheduleCapability.LMS_LINK', schedule)
         shared_root = (ROOT.parent / 'core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileAppRoot.kt').read_text()
@@ -480,44 +491,44 @@ override fun Surface(modifier: Modifier) {
         self.assertIn('rememberNavBackStack<AppRoute>', shared_root)
         shared_root_path = ROOT.parent / 'core/src/commonMain/kotlin/com/xjtu/toolbox/main'
         window = (shared_root_path / 'MobileApplication.kt').read_text()
-        self.assertIn('MobileApplication(', (kotlin / 'Host.kt').read_text())
-        self.assertIn('session = phoneSession', (kotlin / 'Host.kt').read_text())
+        host_kt = (kotlin / 'Host.kt').read_text()
+        self.assertIn('MobileApplication(', host_kt)
+        self.assertIn('ktorMobileSession(HarmonyMobilePlatform', host_kt)
         self.assertIn('MobileSession(', app)
-        for host in (android, window):
+        for host_src in (android, window):
             for entry in ('MobileAppRoot(', 'MobileWindow(', 'FirstRunLogin(', 'mobileAgreementAccepted('):
-                self.assertIn(entry, host)
-            self.assertNotIn('rememberNavBackStack', host)
+                self.assertIn(entry, host_src)
+            self.assertNotIn('rememberNavBackStack', host_src)
         self.assertIn('AgentShareStore(', (kotlin / 'PhoneAgent.kt').read_text())
         self.assertNotIn('object ZyxfApi', study)
         for old in ('RemoteCommunicationKit', 'studyDownload', 'defaultFilePathUri', 'zyxf.top'):
             self.assertNotIn(old, files + study)
 
     def test_mobile_home_and_public_sources_are_shared(self):
-        kotlin = ROOT / 'client/src/ohosMain/kotlin'
+        ktor_mobile = ROOT.parent / 'data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile'
         app = ROOT.parent / 'app/src/main/java/com/xjtu/toolbox'
-        common = ROOT.parent / 'shared/data/src/commonMain/kotlin/com/xjtu/toolbox'
-        for entry in [app / 'main/MainScreen.kt', kotlin / 'PhoneApp.kt']:
+        for entry in [app / 'main/MainScreen.kt', ktor_mobile / 'KtorMobileHomeWiring.kt']:
             code = entry.read_text()
             self.assertIn('MobileHomePage(', code)
             for duplicated in ('ServiceSearchContent(', 'HomeTopActions(', 'HomeSettingsSheet('):
                 self.assertNotIn(duplicated, code)
-        for entry in [ROOT.parent / 'shared/data/src/jvmAndAndroidMain/kotlin/com/xjtu/toolbox/calendar/SchoolCalendarApi.kt', kotlin / 'MorePages.kt']:
+        for entry in [ROOT.parent / 'shared/data/src/jvmAndAndroidMain/kotlin/com/xjtu/toolbox/calendar/SchoolCalendarApi.kt', ktor_mobile / 'KtorPublicFeeds.kt']:
             self.assertIn('SchoolCalendarSourceCore(', entry.read_text())
         self.assertIn('CdnRoomSource(', (ROOT.parent / 'shared/data/src/jvmAndAndroidMain/kotlin/com/xjtu/toolbox/emptyroom/AppEmptyRoomSource.kt').read_text())
-        self.assertIn('publicRoomSource(', (kotlin / 'MorePages.kt').read_text())
+        self.assertIn('publicRoomSource(', (ktor_mobile / 'KtorPublicFeeds.kt').read_text())
         self.assertNotIn('parseRooms(', (ROOT / 'client/src/commonMain/kotlin/Campus.kt').read_text())
 
     def test_mobile_bulletins_share_startup_and_detail_without_a_second_http_path(self):
         kotlin = ROOT / 'client/src/ohosMain/kotlin'
         android = ROOT.parent / 'app/src/main/java/com/xjtu/toolbox'
-        phone = (kotlin / 'PhoneApp.kt').read_text()
+        phone = (ROOT.parent / 'data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile/KtorMobileSession.kt').read_text()
         shared = (ROOT.parent / 'data/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/MobileBulletins.kt').read_text()
-        for host in (phone, (android / 'main/LaunchNotices.kt').read_text()):
-            self.assertIn('MobileBulletins(', host)
-            self.assertNotIn('BulletinRules.parsePayload(', host)
-        for host in (phone, (android / 'nav/AppNavHost.kt').read_text()):
-            self.assertIn('MobileBulletinDetail(', host)
-            self.assertNotIn('NoticeDetailScreen(', host)
+        for host_src in (phone, (android / 'main/LaunchNotices.kt').read_text()):
+            self.assertIn('MobileBulletins(', host_src)
+            self.assertNotIn('BulletinRules.parsePayload(', host_src)
+        for host_src in (phone, (android / 'nav/AppNavHost.kt').read_text()):
+            self.assertIn('MobileBulletinDetail(', host_src)
+            self.assertNotIn('NoticeDetailScreen(', host_src)
         for source in kotlin.glob('*.kt'):
             self.assertNotIn('BulletinFileRequest(', source.read_text(), source.name)
         detail = phone.split('bulletin = { current ->', 1)[1].split('schedule = {', 1)[0]
@@ -528,12 +539,13 @@ override fun Surface(modifier: Modifier) {
 
     def test_mobile_campus_routes_use_one_shared_screen_dispatcher(self):
         kotlin = ROOT / 'client/src/ohosMain/kotlin'
-        app = (kotlin / 'PhoneApp.kt').read_text()
-        pages = (kotlin / 'MorePages.kt').read_text()
+        ktor_mobile = ROOT.parent / 'data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile'
+        app = (ktor_mobile / 'KtorMobileSession.kt').read_text() + (ktor_mobile / 'KtorCampusPagesWiring.kt').read_text()
+        pages = (ktor_mobile / 'KtorPublicFeeds.kt').read_text()
         shared = (ROOT.parent / 'data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt').read_text()
         android = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt').read_text()
-        for host in (android, app):
-            self.assertIn('MobileCampusPage.pages.getValue(', host)
+        for host_src in (android, app):
+            self.assertIn('MobileCampusPage.pages.getValue(', host_src)
         routes = re.findall(r'\b[A-Z_]+\(AppRoute\.(\w+)\)', shared)
         self.assertGreaterEqual(len(routes), 24)
         self.assertIn('Library', routes)
@@ -569,3 +581,27 @@ override fun Surface(modifier: Modifier) {
         self.assertNotRegex(app + pages, r'AppRoute[.](?:SchoolCourse|Faculty)\s+to\s+"')
         self.assertNotIn('CampusFacultyApi(', app + pages)
         self.assertNotIn('CampusSchoolCourseApi(', app + pages)
+
+    def test_harmony_shell_excludes_deleted_business_and_ui_files(self):
+        kotlin = ROOT / 'client/src/ohosMain/kotlin'
+        deleted = (
+            'PhoneApp.kt', 'PhoneSourcesLms.kt', 'PhoneSources.kt', 'MorePages.kt',
+            'KtorDirectory.kt', 'CampusHostsLibrary.kt', 'Schedule.kt', 'HomeSources.ohos.kt',
+            'Match.ohos.kt', 'AgentAttendance.ohos.kt', 'CouponAgent.ohos.kt',
+            'FacultyAgent.ohos.kt', 'FitnessAgent.ohos.kt', 'SchoolCourseAgent.ohos.kt',
+            'ScheduleAgent.ohos.kt', 'TextbookAgent.ohos.kt', 'ZyxfAgent.ohos.kt',
+        )
+        for name in deleted:
+            self.assertFalse((kotlin / name).exists(), f'{name} must remain deleted from HarmonyOS shell')
+        platform = (kotlin / 'HarmonyMobilePlatform.kt').read_text()
+        self.assertNotIn('@Composable', platform)
+        forbidden_screens = (
+            'MobileHomePage(', 'ProfileTabContent(', 'MobileCampusPage', 'MobileSchedulePage(',
+            'MobileLmsPage(', 'MobileSettingsPage(', 'MobileBrowserToolbar(', 'MobileSportsRunWebScreen(',
+            'DownloadManagerScreen(', 'OfficialServicesDirectoryScreen(', 'MobileAccountManagerScreen(',
+            'MobileCommunityPage(', 'MobileTextbookPage(', 'TermReportPage(',
+        )
+        for path in kotlin.glob('*.kt'):
+            content = path.read_text()
+            for marker in forbidden_screens:
+                self.assertNotIn(marker, content, f'{path.name} must not compose shared screen {marker}')

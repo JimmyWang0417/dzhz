@@ -1,31 +1,47 @@
-package com.xjtu.toolbox.harmony
+package com.xjtu.toolbox.card
 
 import com.xjtu.toolbox.account.AccountContext
-import com.xjtu.toolbox.card.*
 import com.xjtu.toolbox.account.KtorAccounts
-import kotlin.time.Clock
-import com.xjtu.toolbox.widget.BalanceCardStore
 import com.xjtu.toolbox.util.campusDateTimeOf
+import com.xjtu.toolbox.widget.BalanceCardStore
+import kotlin.time.Clock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.LocalDate
 
-internal class PhoneCard private constructor(
+internal class KtorCampusCard private constructor(
     private val accounts: KtorAccounts,
     private val epoch: Long,
-    private val store: CardMemory,
+    private val store: KtorCardMemory,
 ) : CampusCardSource by accounts.campusCard(epoch, store) {
-    constructor(accounts: KtorAccounts, epoch: Long, owner: String?) : this(accounts, epoch, CardMemory(epoch, owner))
+    constructor(
+        accounts: KtorAccounts,
+        epoch: Long,
+        owner: String?,
+        summarizeToday: (List<Transaction>, LocalDate) -> TodaySpendSummary?,
+        onWidgetUpdated: () -> Unit = {},
+    ) : this(accounts, epoch, KtorCardMemory(epoch, owner, summarizeToday, onWidgetUpdated))
 
-    fun homeSnapshot(accountId: String) = store.current(accountId)
+    val snapshotFlow: StateFlow<CampusCardSnapshot?> get() = store.snapshots
+
+    fun homeSnapshot(accountId: String): CampusCardSnapshot? = store.current(accountId)
 
     fun homeSource(): CampusCardSource = accounts.campusCard(epoch, store.homeStore(), interactive = false)
 }
 
-private class CardMemory(private val epoch: Long, private val owner: String?) : CampusCardStore {
+private class KtorCardMemory(
+    private val epoch: Long,
+    private val owner: String?,
+    private val summarizeToday: (List<Transaction>, LocalDate) -> TodaySpendSummary?,
+    private val onWidgetUpdated: () -> Unit,
+) : CampusCardStore {
     // Session IDs are transient. Never persist a user's transactions under a reusable file name.
     private val lock = Mutex()
-    private val cached = androidx.compose.runtime.mutableStateOf<CampusCardSnapshot?>(null)
+    private val cached = MutableStateFlow<CampusCardSnapshot?>(null)
+    val snapshots: StateFlow<CampusCardSnapshot?> = cached.asStateFlow()
 
     fun current(accountId: String?): CampusCardSnapshot? =
         cached.value?.takeIf { validOwner(accountId) }
@@ -39,25 +55,24 @@ private class CardMemory(private val epoch: Long, private val owner: String?) : 
         val account = owner ?: return
         val date = campusDateTimeOf(at).date
         try {
-            BalanceCardStore(account).update(card.balance.toFloat(), at, date,
-                transactions?.let { todaySummaryOf(it, date) }) { validOwner(account) }
+            BalanceCardStore(account).update(
+                card.balance.toFloat(), at, date,
+                transactions?.let { summarizeToday(it, date) },
+            ) { validOwner(account) }
         } catch (_: Exception) {
             // A launcher cache failure must not discard a successful card query.
             return
         }
-        if (validOwner(account)) {
-            Host.post("updateForms", "BalanceCard")
-            Host.post("updateForms", "SmartCard")
-        }
+        if (validOwner(account)) onWidgetUpdated()
     }
 
     // 首页请求发出后，详情页可能已写入更近的数据。
     fun homeStore(): CampusCardStore {
         val before = cached.value
         val unchanged = { cached.value === before }
-        return object : CampusCardStore by this@CardMemory {
+        return object : CampusCardStore by this@KtorCardMemory {
             override suspend fun persistCard(card: CardInfo, accountId: String?) =
-                this@CardMemory.persistCard(card, accountId, unchanged)
+                this@KtorCardMemory.persistCard(card, accountId, unchanged)
 
             override suspend fun persist(
                 card: CardInfo,
@@ -65,7 +80,7 @@ private class CardMemory(private val epoch: Long, private val owner: String?) : 
                 from: LocalDate,
                 to: LocalDate,
                 accountId: String?,
-            ) = this@CardMemory.persist(card, transactions, from, to, accountId, unchanged)
+            ) = this@KtorCardMemory.persist(card, transactions, from, to, accountId, unchanged)
         }
     }
 
@@ -102,8 +117,10 @@ private class CardMemory(private val epoch: Long, private val owner: String?) : 
         lock.withLock {
             if (!validOwner(accountId) || !accept()) return@withLock
             val at = Clock.System.now().toEpochMilliseconds()
-            cached.value = CampusCardSnapshot(card, transactions.toList(), from.toString(), to.toString(),
-                at, transactionsComplete = true)
+            cached.value = CampusCardSnapshot(
+                card, transactions.toList(), from.toString(), to.toString(),
+                at, transactionsComplete = true,
+            )
             val today = campusDateTimeOf(at).date
             updateWidget(card, at, transactions.takeIf { today in from..to })
         }
