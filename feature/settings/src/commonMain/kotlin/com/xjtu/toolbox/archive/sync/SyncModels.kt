@@ -48,6 +48,8 @@ data class RowMutation(
     val add: List<JsonObject>,
     val replace: List<JsonObject>,
     val removeBusinessKeys: Set<String>,
+    /** 上传后需重试时，按本轮已解析的键还原尚未写入本地的行基线。null 代表旧基线没有这行。 */
+    internal val previousHashes: Map<String, String?> = emptyMap(),
 )
 
 sealed interface MergeOutcome {

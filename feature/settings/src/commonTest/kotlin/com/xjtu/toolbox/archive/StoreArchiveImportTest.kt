@@ -1,7 +1,13 @@
 package com.xjtu.toolbox.archive
 
+import com.xjtu.toolbox.schedule.CustomCourse
+import com.xjtu.toolbox.util.AppJson
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -77,6 +83,80 @@ class StoreArchiveImportTest {
         assertEquals("本机那份", target.file(suffix, "agent_sessions/index.json"))
         // 行族按行比对：档案里一行都没有，就什么都不写（不再把空表当一整份文件落下来）
         assertNull(target.file("", "courses/custom_courses.json"))
+    }
+
+    @Test
+    fun `同名同节次且创建时刻相同的预约按分钟区分 合并和镜像重复恢复均不重不漏`() {
+        val family = ArchiveRowFamilies.Family.CUSTOM_COURSES
+        val first = CustomCourse(
+            id = 7, accountId = ArchiveFixture.ACCOUNT_ID, courseName = "预约", termCode = "2025-2026-2",
+            weekBits = "1", dayOfWeek = 1, startSection = 1, endSection = 1, createdAt = now,
+            startMinuteOfDay = 480, endMinuteOfDay = 490,
+        )
+        val second = first.copy(id = 9, startMinuteOfDay = 495, endMinuteOfDay = 505)
+        // 无冲突的档案仍供 v1 读取。旧行与精确行共存时也不能让旧端压成一条。
+        fun version(vararg rows: CustomCourse): Int {
+            val file = ArchiveFile("", family.relPath, AppJson.encodeToString(rows.toList()))
+            return assertIs<ArchiveInspection.Ok>(StoreArchive.inspect(sourceOfArchive(emptyList(), listOf(file)))).manifest.version
+        }
+        assertEquals(1, version(first))
+        assertEquals(1, version(first, first.copy(id = 9)))
+        assertEquals(1, version(first, second.copy(createdAt = now + 1)))
+        assertEquals(2, version(first, second.copy(startMinuteOfDay = -1, endMinuteOfDay = -1)))
+        // 除完整复现外，单独验证只有开始或结束分钟不同的情况。
+        for (other in listOf(second, second.copy(startMinuteOfDay = 480), first.copy(id = 9, startMinuteOfDay = 485))) {
+            val content = AppJson.encodeToString(listOf(first, other))
+            val source = sourceOfArchive(emptyList(), listOf(ArchiveFile("", family.relPath, content)))
+            // 旧端导入先按 manifest.version == 1 校验。不能进入会吞掉第二条预约的旧合并逻辑。
+            assertEquals(2, ArchiveCodec.decodeManifest(assertNotNull(source.readManifest())).version)
+            assertEquals(2, assertIs<ArchiveInspection.Ok>(StoreArchive.inspect(source)).manifest.version)
+            // 历史 v1 包本来就可能含两行，新端也要完整读取。
+            val legacy = object : ArchiveSource by source {
+                override fun readManifest() = ArchiveCodec.encodeManifest(
+                    ArchiveCodec.decodeManifest(checkNotNull(source.readManifest())).copy(version = 1),
+                )
+            }
+            val restored = assertIs<ImportResult.Ok>(StoreArchive.import(legacy, MemoryTarget()))
+            assertEquals(RowFamilyChange(family, 2, 0, 0, 0), restored.rows.single())
+            for (mode in ArchiveImportMode.entries) {
+                val target = MemoryTarget()
+                fun restore() = assertIs<ImportResult.Ok>(StoreArchive.import(source, target, mode)).rows.single()
+                assertEquals(RowFamilyChange(family, 2, 0, 0, 0), restore())
+                assertEquals(RowFamilyChange(family, 0, 0, 2, 0), restore())
+                val saved = assertNotNull(target.file("", family.relPath))
+                assertEquals(listOf(first.copy(id = 1), other.copy(id = 2)), AppJson.decodeFromString<List<CustomCourse>>(saved))
+            }
+        }
+    }
+
+    @Test
+    fun `单条旧日程与分钟预约双向重复导入时合并保留本机 镜像补全时间不丢本机编号`() {
+        val family = ArchiveRowFamilies.Family.CUSTOM_COURSES
+        val precise = CustomCourse(
+            id = 7, accountId = ArchiveFixture.ACCOUNT_ID, courseName = "预约", termCode = "2025-2026-2",
+            weekBits = "1", dayOfWeek = 1, startSection = 1, endSection = 1, createdAt = now,
+            startMinuteOfDay = 480, endMinuteOfDay = 490,
+        )
+        fun json(course: CustomCourse): String {
+            val row = AppJson.encodeToJsonElement(course).jsonObject
+            val saved = if (course.startMinuteOfDay < 0) JsonObject(row - "startMinuteOfDay" - "endMinuteOfDay") else row
+            return AppJson.encodeToString(listOf(saved))
+        }
+        val legacy = precise.copy(startMinuteOfDay = -1, endMinuteOfDay = -1)
+        for ((local, remote) in listOf(legacy to precise, precise to legacy)) {
+            val input = json(remote.copy(id = 123, note = "修改"))
+            val source = sourceOfArchive(emptyList(), listOf(ArchiveFile("", family.relPath, input)))
+            for (mode in ArchiveImportMode.entries) {
+                val target = MemoryTarget().apply { seedFile("", family.relPath, json(local)) }
+                fun restore() = assertIs<ImportResult.Ok>(StoreArchive.import(source, target, mode)).rows.single()
+                val mirror = mode == ArchiveImportMode.MIRROR
+                val unchanged = RowFamilyChange(family, 0, 0, 1, 0)
+                assertEquals(if (mirror) RowFamilyChange(family, 0, 1, 0, 0) else unchanged, restore())
+                assertEquals(unchanged, restore())
+                val saved = AppJson.decodeFromString<List<CustomCourse>>(assertNotNull(target.file("", family.relPath)))
+                assertEquals(if (mirror) precise.copy(note = "修改") else local, saved.single())
+            }
+        }
     }
 
     @Test

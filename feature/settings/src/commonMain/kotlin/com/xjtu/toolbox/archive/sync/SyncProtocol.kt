@@ -15,6 +15,11 @@ import com.xjtu.toolbox.core.net.webdav.headObject
 import com.xjtu.toolbox.core.net.webdav.putObject
 import io.ktor.http.ContentType
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonTransformingSerializer
 
 /** 统一同步目录内的固定相对路径约定（全部位于 `<rootUrl>/<remoteDir>/` 下）。 */
 object SyncPaths {
@@ -55,8 +60,33 @@ data class SyncBlobRef(
     val mime: String = "application/octet-stream",
 )
 
+internal const val MINUTE_SYNC_VERSION = 2
+
+/**
+ * v1 的读取器只解码 Int，从不检查它的值。直接写数字 2 仍会让旧端合并并覆盖多条预约。
+ * v2 开始用结构化版本号，旧端在读取 state.json 时即停止，不能进入合并或发布阶段。
+ */
+private object SyncVersionSerializer : JsonTransformingSerializer<Int>(Int.serializer()) {
+    private val legacy = JsonPrimitive(1)
+    private val current = JsonPrimitive(MINUTE_SYNC_VERSION)
+    private val header = JsonObject(mapOf("major" to current))
+
+    override fun transformSerialize(element: JsonElement): JsonElement = when (element) {
+        legacy -> legacy
+        current -> header
+        else -> error("不支持的同步版本")
+    }
+
+    override fun transformDeserialize(element: JsonElement): JsonElement = when (element) {
+        legacy -> legacy
+        header -> current
+        else -> error("不支持的同步版本")
+    }
+}
+
 @Serializable
 data class SyncState(
+    @Serializable(with = SyncVersionSerializer::class)
     val schemaVersion: Int = 1,
     val rev: Long = 0L,
     val updatedAt: Long = 0L,
@@ -98,6 +128,8 @@ data class SyncBaseline(
     val rowHashes: Map<String, String> = emptyMap(),
     val accountIds: List<String> = emptyList(),
     val sessionsSkipped: Boolean = false,
+    /** 已确认的远端版本下限。旧快照缺失的预约不能当成用户删除。 */
+    val minimumSchemaVersion: Int = 1,
 )
 
 @Serializable

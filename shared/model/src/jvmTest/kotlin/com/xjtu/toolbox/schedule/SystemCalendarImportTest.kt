@@ -51,6 +51,24 @@ class SystemCalendarImportTest {
     }
 
     @Test
+    fun 双周重复按指定周首排序并扣除窗口前的次数() {
+        fun starts(fromDay: Int, weekStart: String = "") = assertNotNull(
+            IcsImport.parse(
+                ics("UID:weekly\r\nDTSTART:20260302T090000\r\nRRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,SU;COUNT=4$weekStart"),
+                LocalDate(2026, 3, fromDay),
+                LocalDate(2026, 4, 2),
+            ),
+        ).map { it.begin }
+        fun dates(vararg days: Int) = days.map { at("2026-03-${it.toString().padStart(2, '0')}T09:00") }
+
+        assertEquals(dates(2, 15, 16, 29), starts(2, ";WKST=SU"))
+        assertEquals(dates(16, 29), starts(16, ";WKST=SU"))
+        assertTrue(starts(30, ";WKST=SU").isEmpty())
+        assertEquals(dates(2, 8, 16, 22), starts(2))
+        assertEquals(dates(16, 22), starts(16, ";WKST=MO"))
+    }
+
+    @Test
     fun 改期只替换相同UID的原始场次() {
         val master = "UID:weekly\r\nSUMMARY:组会\r\nDTSTART;TZID=Asia/Shanghai:20260907T140000\r\nRRULE:FREQ=WEEKLY;COUNT=3"
         val list = parse(

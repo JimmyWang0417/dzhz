@@ -81,6 +81,7 @@ object StoreArchive {
         }
 
         val manifest = ArchiveManifest(
+            version = if (ArchiveRowFamilies.requiresMinuteKeys(files)) MINUTE_ARCHIVE_VERSION else ARCHIVE_VERSION,
             createdAt = ArchiveCodec.formatTimestamp(options.now()),
             createdBy = createdBy,
             appVersion = appVersion,
@@ -587,7 +588,9 @@ object StoreArchive {
             return Validated.Failed("manifest.json 解不开：${it.message ?: it::class.simpleName}")
         }
         if (manifest.format != ARCHIVE_FORMAT) return Validated.Failed("format 不是 $ARCHIVE_FORMAT")
-        if (manifest.version != ARCHIVE_VERSION) return Validated.Failed("不认识的版本 ${manifest.version}")
+        if (manifest.version != ARCHIVE_VERSION && manifest.version != MINUTE_ARCHIVE_VERSION) {
+            return Validated.Failed("不认识的版本 ${manifest.version}")
+        }
 
         val collisions = ArchiveNames.detectCollision(manifest.accounts)
         if (collisions.isNotEmpty()) return Validated.Failed("账号后缀碰撞：${collisions.joinToString()}")

@@ -15,7 +15,7 @@ import com.xjtu.toolbox.archive.StoreValue
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.Sha256
 
-/** 远端快照 / 旧版 `dzhz-archive.zip` 与 [SyncBundle]、标准 `ARCHIVE_VERSION = 1` 预览包之间的转换。 */
+/** 远端快照 / 旧版 `dzhz-archive.zip` 与 [SyncBundle]、标准预览包之间的转换。 */
 internal object SyncLegacyMigration {
 
     fun bundleFromArchiveEntries(
@@ -123,7 +123,7 @@ internal object SyncLegacyMigration {
             k to decoded
         }.toMap()
 
-    /** 把远端统一目录重组为标准 `ARCHIVE_VERSION = 1` zip 条目，供 `ArchiveImportDialog` 预览。 */
+    /** 把远端统一目录重组为标准 zip 条目，供 `ArchiveImportDialog` 预览。 */
     fun reassembleArchiveEntries(
         sharedEntries: Map<String, ByteArray>,
         profilePayload: SyncProfilePayload?,
