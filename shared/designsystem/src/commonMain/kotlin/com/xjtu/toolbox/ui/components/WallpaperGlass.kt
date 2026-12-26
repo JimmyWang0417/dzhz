@@ -20,6 +20,7 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.movedFrom
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.withContext
@@ -45,6 +46,7 @@ import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -111,11 +113,13 @@ class WallpaperGlass {
     }
 
     internal fun publish(frost: ImageBitmap) {
+        WallpaperGlassShader.invalidate()
         frostShader = frost.toLinearShader()
         frostImage = frost
     }
 
     internal fun clear() {
+        WallpaperGlassShader.invalidate()
         frostShader = null
         frostImage = null
     }
@@ -227,16 +231,74 @@ val wallpaperGlassSupported: Boolean by lazy { isRuntimeShaderSupported() }
 
 /** 全进程一份：每次画之前设好参数再取快照，录下来的是当时那份，几张卡共用不会串。 */
 private object WallpaperGlassShader {
-    private var shader: RuntimeShader? = null
+    private var shader: GlassProgram? = null
     private var failed = false
 
-    fun obtain(): RuntimeShader? {
+    // 背景图层重建、快照失效时，下次绘制重新写入所有参数。
+    fun invalidate() { shader?.invalidate() }
+
+    fun obtain(): GlassProgram? {
         if (failed || !wallpaperGlassSupported) return null
         shader?.let { return it }
-        return runCatching { RuntimeShader(WallpaperGlassShaderString) }
+        return runCatching { GlassProgram(RuntimeShader(WallpaperGlassShaderString)) }
             .onFailure { failed = true }
             .getOrNull()
             ?.also { shader = it }
+    }
+}
+
+/** 参数属于着色器实例，不能按卡片记：相邻两次绘制很可能是不同的卡。 */
+internal class GlassProgram(val shader: RuntimeShader) {
+    private var valid = false
+    private var lastSize = Size.Zero
+    private var lastRadius = 0f
+    private var lastOrigin = Offset.Zero
+    private var lastAxis = Offset.Zero
+    private var lastHeight = 0f
+    private var lastAmount = 0f
+    private var lastTint = Color.Unspecified
+    private var lastRimAlpha = 0f
+    private var lastRimWidth = 0f
+
+    fun invalidate() { valid = false }
+
+    fun bind(
+        frost: Shader, size: Size, radius: Float, map: GlassMapping, tint: Color, rimAlpha: Float, density: Density,
+    ) = with(density) {
+        val reset = !valid
+        valid = false // 写到一半出错也不能复用
+        shader.setInputShader("frost", frost)
+        if (reset) {
+            shader.setFloatUniform("frostScale", FROST_SCALE)
+            shader.setFloatUniform("saturation", GLASS_SATURATION)
+            shader.setFloatUniform("dispersion", GLASS_DISPERSION)
+        }
+        val height = REFRACTION_HEIGHT.toPx().coerceAtMost(radius.coerceAtLeast(1f))
+        val amount = -REFRACTION_AMOUNT.toPx()
+        val rimWidth = RIM_WIDTH.toPx()
+        // Size、Offset、Color 自身按打包后的位比较，标量也只跳过逐位相等的值。
+        if (reset || lastSize != size) shader.setFloatUniform("size", size.width, size.height)
+        if (reset || lastRadius.toRawBits() != radius.toRawBits()) shader.setFloatUniform("cornerRadius", radius)
+        if (reset || lastOrigin != map.origin) shader.setFloatUniform("origin", map.origin.x, map.origin.y)
+        if (reset || lastAxis != map.axis) shader.setFloatUniform("axis", map.axis.x, map.axis.y)
+        if (reset || lastHeight.toRawBits() != height.toRawBits()) shader.setFloatUniform("refractionHeight", height)
+        if (reset || lastAmount.toRawBits() != amount.toRawBits()) shader.setFloatUniform("refractionAmount", amount)
+        if (reset || lastTint != tint) {
+            val a = tint.alpha
+            shader.setFloatUniform("tint", tint.red * a, tint.green * a, tint.blue * a, a)
+        }
+        if (reset || lastRimAlpha.toRawBits() != rimAlpha.toRawBits()) shader.setFloatUniform("rimAlpha", rimAlpha)
+        if (reset || lastRimWidth.toRawBits() != rimWidth.toRawBits()) shader.setFloatUniform("rimWidth", rimWidth)
+        lastSize = size
+        lastRadius = radius
+        lastOrigin = map.origin
+        lastAxis = map.axis
+        lastHeight = height
+        lastAmount = amount
+        lastTint = tint
+        lastRimAlpha = rimAlpha
+        lastRimWidth = rimWidth
+        valid = true
     }
 }
 
@@ -287,29 +349,16 @@ private class LiquidGlassNode(
         val r = radius.toPx().coerceAtMost(size.minDimension / 2f)
         // 第一次画时位置回调可能还没来（或背景层的坐标晚一步）：现算一次
         val map = mapping ?: glass.mappingOf(requireLayoutCoordinates())?.also { mapping = it }
-        val shader = WallpaperGlassShader.obtain()
-        if (frost == null || map == null || shader == null) {
+        val program = WallpaperGlassShader.obtain()
+        if (frost == null || map == null || program == null) {
             // 快照还没到的那几帧：先铺一层更浓的白，别透出没糊的壁纸
             drawRoundRect(tint.copy(alpha = (tint.alpha * 1.8f).coerceAtMost(0.9f)), cornerRadius = CornerRadius(r))
             drawContent()
             return
         }
         androidx.compose.ui.util.trace("xjtu:draw:liquidGlass") {
-            shader.setInputShader("frost", frost)
-            shader.setFloatUniform("size", size.width, size.height)
-            shader.setFloatUniform("cornerRadius", r)
-            shader.setFloatUniform("origin", map.origin.x, map.origin.y)
-            shader.setFloatUniform("axis", map.axis.x, map.axis.y)
-            shader.setFloatUniform("frostScale", FROST_SCALE)
-            shader.setFloatUniform("refractionHeight", REFRACTION_HEIGHT.toPx().coerceAtMost(r.coerceAtLeast(1f)))
-            shader.setFloatUniform("refractionAmount", -REFRACTION_AMOUNT.toPx())
-            shader.setFloatUniform("saturation", GLASS_SATURATION)
-            shader.setFloatUniform("dispersion", GLASS_DISPERSION)
-            val a = tint.alpha
-            shader.setFloatUniform("tint", tint.red * a, tint.green * a, tint.blue * a, a)
-            shader.setFloatUniform("rimAlpha", rimAlpha)
-            shader.setFloatUniform("rimWidth", RIM_WIDTH.toPx())
-            drawRoundRect(ShaderBrush(shader.asComposeShader()), cornerRadius = CornerRadius(r))
+            program.bind(frost, size, r, map, tint, rimAlpha, this)
+            drawRoundRect(ShaderBrush(program.shader.asComposeShader()), cornerRadius = CornerRadius(r))
         }
         drawContent()
     }
@@ -341,7 +390,7 @@ fun liquidGlassFill(dark: Boolean): Color = Color.White.copy(alpha = if (dark) 0
  * - 提饱和度、叠卡面那层白，最后加一道细高光（左上、右下两角最亮）。
  * 参数对照 backdrop 库示例（Kyant0/AndroidLiquidGlass）：轻糊、强折射、细高光、几乎不铺白。
  */
-private const val WallpaperGlassShaderString = """
+internal const val WallpaperGlassShaderString = """
 uniform shader frost;
 uniform float2 size;
 uniform float cornerRadius;

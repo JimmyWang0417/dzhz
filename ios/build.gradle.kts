@@ -61,6 +61,10 @@ kotlin {
 
     sourceSets {
         commonMain { kotlin.srcDir(portableSources) }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.test)
+        }
         commonMain.dependencies {
             // :core 用 api 转发全部 :shared:{model,navigation,designsystem,network} 与 :feature:*（Compose、miuix、Ktor 也在里面）
             implementation(project(":core"))
