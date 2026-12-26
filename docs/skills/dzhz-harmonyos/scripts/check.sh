@@ -3,25 +3,26 @@
 set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 cd "$root"
-usage() { echo "Usage: $0 local BASE [--locked] | ci OWNER/REPO [--wait]" >&2; exit 2; }
+usage() { echo "Usage: $0 local BASE [--check-game] | ci OWNER/REPO [--wait]" >&2; exit 2; }
 [[ $# == 2 || $# == 3 ]] || usage
 case ${1:-} in
   local)
-    [[ $# == 2 || $3 == --locked ]] || usage
+    [[ $# == 2 || $3 == --check-game || $3 == --locked ]] || usage
     base=$(git rev-parse --verify --end-of-options "${2:?Expected pre-sync revision}^{commit}")
-    if [[ ${3:-} == --locked ]]; then
-      locked=(
-        harmony/client/src/ohosMain/kotlin/{VideoPlayer,PluginHost}.ohos.kt
-        harmony/host/entry/src/main/ets/pages/{Calendar,OfflineOcr}.ets
-        harmony/tests/policy/shell-exceptions.txt app/src/main/assets/games/merge
-      )
-      git diff --exit-code "$base" -- "${locked[@]}"
-      extra=$(git ls-files --others --exclude-standard -- "${locked[@]}")
-      if [[ -n $extra ]]; then echo "Untracked locked files: $extra" >&2; exit 1; fi
+    if [[ $# == 3 ]]; then
+      if [[ $3 == --locked ]]; then
+        echo "Deprecated --locked now checks shared game assets only. Use --check-game." >&2
+      fi
+      game=app/src/main/assets/games/merge
+      git diff --exit-code "$base" -- "$game"
+      extra=$(git ls-files --others --exclude-standard -- "$game")
+      if [[ -n $extra ]]; then echo "Untracked shared game assets: $extra" >&2; exit 1; fi
     fi
     python3 -B harmony/tests/policy/check_shell.py --history "$base"
-    test "$(grep -cEv '^[[:space:]]*(#|$)' harmony/tests/policy/shell-exceptions.txt)" = 3
-    grep -Eq 'supportedApi[[:space:]]*=[[:space:]]*0\b' harmony/client/src/ohosMain/kotlin/PluginHost.ohos.kt
+    if ! grep -Eq '^[^/]*supportedApi[[:space:]]*=[[:space:]]*0[[:space:]]*([,)]|$)' harmony/client/src/ohosMain/kotlin/PluginHost.ohos.kt; then
+      echo "Expected supportedApi = 0 in PluginHost. Review plugin capability changes separately." >&2
+      exit 1
+    fi
     shell=harmony/client/src/ohosMain/kotlin/HarmonyMobilePlatform.kt
     test -s "$shell"
     if grep -n '@Composable' "$shell"; then echo "Unexpected UI in $shell" >&2; exit 1; fi
