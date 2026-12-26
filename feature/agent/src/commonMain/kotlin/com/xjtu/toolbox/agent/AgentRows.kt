@@ -9,9 +9,14 @@ internal sealed class AgentRow {
 }
 
 /** 只有正文才分段；思考与工具记录在同一段内更新，等待分片时也保留原来的行。 */
-internal fun groupAgentRows(messages: List<ChatMessage>, showReasoning: Boolean, loading: Boolean = false): List<AgentRow> {
+internal fun groupAgentRows(
+    messages: List<ChatMessage>,
+    showReasoning: Boolean,
+    loading: Boolean = false,
+    startIndex: Int = 0,
+): List<AgentRow> {
     val out = mutableListOf<AgentRow>()
-    var i = 0
+    var i = startIndex
     while (i < messages.size) {
         val message = messages[i]
         if (message.role == "user") {
@@ -63,4 +68,49 @@ internal fun groupAgentRows(messages: List<ChatMessage>, showReasoning: Boolean,
         }
     }
     return out
+}
+
+/**
+ * 每个会话各持一份，只传 SnapshotStateList.toList() 的不可变快照。
+ * 流式回复只重分最后一轮。逐条核对前缀引用，防止历史工具更新、推送插入或重新载入后沿用旧行。
+ */
+internal class AgentRowCache(private val showReasoning: Boolean) {
+    private var previous: List<ChatMessage> = emptyList()
+    private var wasLoading = false
+    private var historyEnd = 0
+    private var history: List<AgentRow> = emptyList()
+    private var rows: List<AgentRow> = emptyList()
+
+    fun group(messages: List<ChatMessage>, loading: Boolean): List<AgentRow> {
+        if (messages === previous && loading == wasLoading) return rows
+        // 最后一轮从 user 起算，保留等待占位行；纯推送会话没有 user，整段一起分组。
+        val start = messages.indexOfLast { it.role == "user" }.coerceAtLeast(0)
+        if (start != historyEnd || !sameHistory(messages)) {
+            history = groupAgentRows(messages.subList(0, start), showReasoning)
+            historyEnd = start
+        }
+        // 用原消息的绝对下标生成行键，避免切片后与历史行重名。
+        val tail = groupAgentRows(messages, showReasoning, loading, startIndex = start)
+        rows = if (history.isEmpty()) tail else JoinedRows(history, tail)
+        previous = messages
+        wasLoading = loading
+        return rows
+    }
+
+    private fun sameHistory(messages: List<ChatMessage>): Boolean {
+        if (messages === previous || historyEnd == 0) return true
+        val old = previous.iterator()
+        val current = messages.iterator()
+        repeat(historyEnd) { if (old.next() !== current.next()) return false }
+        return true
+    }
+
+    // LazyColumn 按下标取行，每个分片不必再拷贝整段历史。
+    private class JoinedRows(
+        private val history: List<AgentRow>,
+        private val tail: List<AgentRow>,
+    ) : AbstractList<AgentRow>(), RandomAccess {
+        override val size = history.size + tail.size
+        override fun get(index: Int) = if (index < history.size) history[index] else tail[index - history.size]
+    }
 }

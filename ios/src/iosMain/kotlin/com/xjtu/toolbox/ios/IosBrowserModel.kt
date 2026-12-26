@@ -141,6 +141,7 @@ internal class IosBrowserModel(
     }
 
     private val cookies = webView.configuration.websiteDataStore.httpCookieStore
+    private val events = IosBrowserEvents()
     private var closed = false
     private var entering: Job? = null
     private var turn = 0
@@ -260,7 +261,7 @@ internal class IosBrowserModel(
         val scheme = target.substringBefore(':').lowercase()
         if (scheme != "http" && scheme != "https") {
             if (scheme == "about" || scheme == "blob" || scheme == "data") return allow
-            openApp(scheme, target, tapped)
+            openApp(scheme, target, tapped, action.sourceFrame.mainFrame)
             return cancel
         }
         // 没有目标框架的是要开新窗口，放行后由 openHere 接手
@@ -358,8 +359,22 @@ internal class IosBrowserModel(
         }
     }
 
-    /** 进度、标题、单页应用换地址都没有回调，由界面定时来取。 */
-    fun sync() {
+    /** 仅在页面可见时订阅。切换会话或退出时同步停止监听。 */
+    suspend fun monitor() {
+        if (closed) return
+        val observation = IosEntry.observeBrowser?.invoke(webView, events)
+        try {
+            events.monitor(observed = observation != null) {
+                sync()
+                progress != null
+            }
+        } finally {
+            observation?.cancel()
+        }
+    }
+
+    /** 只允许已提交的文档更新站内历史，仍由 BrowserDocument 校验来源。 */
+    private fun sync() {
         if (closed || preparing) return
         if (webView.loading) {
             progress = webView.estimatedProgress.toFloat()
@@ -416,11 +431,18 @@ internal class IosBrowserModel(
 
     // ── 交给别的 App ──────────────────────────────
 
-    private fun openApp(scheme: String, target: String, tapped: Boolean) {
-        val source = url
+    private fun openApp(scheme: String, target: String, tapped: Boolean, mainFrame: Boolean) {
         when {
-            scheme == "tel" -> browserDialNumber(source, target)?.let { openExternal("tel:$it") } ?: showBriefMessage(BLOCKED_LINK)
-            scheme == "intent" -> browserIntentFallback(source, target)?.let { load(it) } ?: showBriefMessage(BLOCKED_LINK)
+            scheme == "tel" || scheme == "intent" -> {
+                val source = document.gesturePage(currentActionPage(), tapped, mainFrame)
+                if (source == null) {
+                    showBriefMessage(BLOCKED_LINK)
+                } else if (scheme == "tel") {
+                    browserDialNumber(source, target)?.let { openExternal("tel:$it") } ?: showBriefMessage(BLOCKED_LINK)
+                } else {
+                    browserIntentFallback(source, target)?.let { load(it) } ?: showBriefMessage(BLOCKED_LINK)
+                }
+            }
             scheme in APP_SCHEMES -> openExternal(target)
             scheme in REFUSED_SCHEMES -> if (tapped) showBriefMessage(BLOCKED_LINK)
             // 不认识的只在用户点了链接时问一句，脚本自己跳的不理
@@ -475,8 +497,10 @@ internal class IosBrowserModel(
     }
 
     fun toggleDark() {
-        BrowserPreferences.setEnabled(url, !siteDark)
-        siteDark = BrowserPreferences.enabled(url)
+        val current = currentActionPage() ?: return
+        if (darkChoice == null) return
+        BrowserPreferences.setEnabled(current, !siteDark)
+        siteDark = BrowserPreferences.enabled(current)
         applyDark()
     }
 
@@ -486,12 +510,23 @@ internal class IosBrowserModel(
         applyDark()
     }
 
-    fun openInWebVpn(address: String? = webVpnFor(url)) {
-        if (address != null) enter(address, then = "", explicit = true)
+    private fun currentActionPage(): String? = document.actionPage(
+        webView.URL?.absoluteString,
+        committed = !closed && workspace.isCurrent() && shown && !preparing && !provisional && failure == null,
+    )
+
+    fun openInWebVpn(address: String? = currentActionPage()?.let(::webVpnFor)) {
+        if (address != null && !closed && workspace.isCurrent()) enter(address, then = "", explicit = true)
+    }
+
+    fun currentPublicLink(): String? {
+        val current = currentActionPage() ?: return null
+        document.receiveTitle(webView.title)
+        return publicLink(current)
     }
 
     /** 能交给别处的地址：换回原站，去掉登录参数；登录页、带凭据的一律不给。 */
-    fun publicLink(address: String = url): String? {
+    private fun publicLink(address: String): String? {
         browserPublicActionUrl(address, iosWebVpn)?.let { return it }
         // 规则只认 https；明文地址换成 https 过一遍规则，没问题再按原样给
         val original = shareableUrl(address, iosWebVpn)
@@ -558,6 +593,7 @@ internal class IosBrowserModel(
     private fun release() {
         if (closed) return
         closed = true
+        events.close()
         entering?.cancel()
         dialogs.dismissAll()
         downloads.cancelAll()

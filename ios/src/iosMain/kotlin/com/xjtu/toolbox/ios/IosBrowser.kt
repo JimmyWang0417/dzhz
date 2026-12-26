@@ -27,7 +27,6 @@ import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
-import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.components.TextLink
 
@@ -46,17 +45,12 @@ internal fun IosBrowserPage(context: IosPageContext, route: AppRoute.Browser) {
 
     SideEffect { page.onClose = context.back }
     LaunchedEffect(page, dark) { page.useTheme(dark) }
-    LaunchedEffect(page) {
-        while (true) {
-            page.sync()
-            delay(if (page.progress != null) 100L else 400L)
-        }
-    }
+    LaunchedEffect(page) { page.monitor() }
     DisposableEffect(page) { onDispose { page.hidden() } }
     BackHandler(enabled = true) { if (!page.back()) context.back() }
 
     fun useLink(action: (String) -> Unit) {
-        val link = page.publicLink()
+        val link = page.currentPublicLink()
         if (link != null) action(link) else showBriefMessage("当前网页地址无法转发")
     }
 

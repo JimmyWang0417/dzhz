@@ -323,21 +323,21 @@ internal fun ChatPanel(
                 val messages: List<ChatMessage> = if (live) vm.messages.toList().also { frozen[0] = it } else frozen[0]
                 val loading = live && vm.isLoading
                 val listState = rememberLazyListState()
-                val chatRows = groupAgentRows(messages, config.showReasoning, loading)
+                val rowCache = remember(sessionId, config.showReasoning) { AgentRowCache(config.showReasoning) }
+                val chatRows = rowCache.group(messages, loading)
                 LaunchedEffect(chatRows.size, loading) {
                     if (live && chatRows.isNotEmpty() && AgentPushFocus.highlight == null) listState.scrollToItem(chatRows.lastIndex)
                 }
                 // #194：滚到被定位的推送，闪完清掉标记
                 val flashAt = AgentPushFocus.highlight.takeIf { live }
-                val showReasoning = config.showReasoning
+                val flashIndex by rememberUpdatedState(
+                    if (flashAt == null) -1 else chatRows.indexOfFirst { it is AgentRow.Assistant && it.msg.timestamp == flashAt }
+                )
                 LaunchedEffect(flashAt) {
-                    val at = flashAt ?: return@LaunchedEffect
+                    if (flashAt == null) return@LaunchedEffect
                     try {
                         val idx = withTimeoutOrNull(3000) {
-                            snapshotFlow {
-                                groupAgentRows(vm.messages, showReasoning, vm.isLoading)
-                                    .indexOfFirst { it is AgentRow.Assistant && it.msg.timestamp == at }
-                            }.first { it >= 0 }
+                            snapshotFlow { flashIndex }.first { it >= 0 }
                         } ?: return@LaunchedEffect
                         listState.animateScrollToItem(idx)
                         delay(1800)
