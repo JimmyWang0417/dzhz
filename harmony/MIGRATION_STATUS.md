@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | [路由定义](../shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt) | 58 种 | 完整对齐 **4** · 等效替代 **34** · 已接待验 **9** · 系统受限 **6** · 核心已接（扩展暂缓） **0** · 插件暂缓 **3** · 未实现（插件排除） **2**（详见[离线路由审计](OFFLINE_ROUTE_AUDIT.md#58-条路由)） |
 | 暂不做项声明 | 已单列 | 见[暂不做项与原因声明](OFFLINE_ROUTE_AUDIT.md#暂不做项与原因声明)（动态 DEX 执行器、应用市场渠道、独立 ArkUI 转场/金标联盟、UI 壳改写 PR6、无公开写接口的系统免打扰） |
-| 最新已校验 ARM64 未签名 HAP | **44,999,190 B（42.91 MiB / 45.00 MB）** | 相对基线 `191,015,804 B（182.17 MiB）` **−76.44%**（较 Batch D `+92,096 B`），仍远低于 `50 MB` 目标；含 `@ohos/rive@1.0.4`（`libohos_rive.so` 与 `pidai_{whale,cat}.{riv,webp}`，打包临时目录剔除 93 个未用示例 `rawfile` 19.43 MB）；`libkn.so` 压缩 `38,344,251 B` / 原始 `108,010,992 B`，SHA-256 `6fac9678125335302b8d0c23b2ff3cf99445fcc91934f9601b1401ab4d1e8fab`，`build_id` `7557aa42a940f6f631f65e3b2997811228ef1915` |
+| Batch E 本机 ARM64 Release-Lite 未签名 HAP | **44,999,190 B（42.91 MiB / 45.00 MB）** | 相对基线 `191,015,804 B（182.17 MiB）` **−76.44%**（较 Batch D `+92,096 B`），仍远低于 `50 MB` 目标；含 `@ohos/rive@1.0.4`（`libohos_rive.so` 与 `pidai_{whale,cat}.{riv,webp}`，打包临时目录剔除 93 个未用示例 `rawfile` 19.43 MB）；`libkn.so` 压缩 `38,344,251 B` / 原始 `108,010,992 B`，SHA-256 `6fac9678125335302b8d0c23b2ff3cf99445fcc91934f9601b1401ab4d1e8fab`，`build_id` `7557aa42a940f6f631f65e3b2997811228ef1915` |
 | 离线回归（Batch E） | 全通过 | `build.sh test` 策略 **50（49 通过 / 1 跳过）** · Python **53/53** · Node 桥接 **401/401** · 日历模拟 **18/18** · JVM **137 套 / 883 通过**（含 `KtorLmsAndCardTest`） · `Calendar.ets` / `VideoPlayer.ohos.kt` / `PluginHost.ohos.kt` / `OfflineOcr.ets` / `shell-exceptions.txt` 未改动 · 零真实网络上传 |
 | 全部操作通过鸿蒙设备回归 | 本版本暂无逐条通过记录 | 旧版本的登录、冷启动与课表反馈不替代本版验收 |
 | [薄壳例外清单](tests/policy/shell-exceptions.txt) | [3 条逐项核对](SHELL_REVIEW.md) | 包括平台绑定和历史差异。条数不等于缺失页面数，列入例外也不代表获得批准 |
@@ -57,15 +57,33 @@
   - **MIUIX 系统圆角映射**：在 [miuix.gradle.kts](miuix.gradle.kts) 固定 `NavSystemCornerRadius.skiko.kt`（`be4d6e312caf1c813bce7430f6ecf0d5499f7831ff24e81ea220f99b0c36e479`），注入 `LocalSystemCornerRadiusPx` 并接入 `getRoundedCorner()` 与 `rememberNavSystemCornerRadius()`；通过 `test_miuix_adapter.py` 直接校验。
   - **共享 UI、小岱对齐与后台执行器**：新增纯 Kotlin 12 段三次贝塞尔 `MorphingLoader.jvm.kt`、MIUIX 三滚轮 `AppDatePickerDialog.jvm.kt`、`AgentComposer` `"松手填入"` 提示、全 5 类 `HarmonyNetworkFailure.kt` 分类（含 `HarmonyNetworkFailureTest.kt`）、`PhoneAgent` `termWeek`/`loginKey`/`mfaRequests` 接线，以及共享 [KtorPidaiBackgroundRunner.kt](../shared/data/src/ktorMain/kotlin/com/xjtu/toolbox/agent/KtorPidaiBackgroundRunner.kt)（最多 4 轮只读工具循环，支持 `API_CHAT`/`API_RESPONSES`/`API_ANTHROPIC`，结果同步追加至 `pidai_push`）。
   - **第三方声明与文档对齐**：与原生三端 Rive 精简口径一致更新 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)、[harmony/NOTICE/README.txt](NOTICE/README.txt)、[harmony/DEPENDENCIES.md](DEPENDENCIES.md) 与 [docs/pidai-rive.md](../docs/pidai-rive.md)。
-- **Batch E（本轮交付）**：
+- **Batch E（`9926a083`）**：
   - **结构瘦身（删除 17 个文件 / 3,845 行）**：自 `harmony/client/src/ohosMain/kotlin/` 删除 `PhoneApp.kt`（2,458 行）、`MorePages.kt`、`PhoneSourcesLms.kt`、`PhoneSources.kt`、`KtorDirectory.kt`、`CampusHostsLibrary.kt`、`Schedule.kt`、`HomeSources.ohos.kt`、`Match.ohos.kt` 及 8 个 `*Agent*.ohos.kt`；`Sports.ohos.kt` 精简为仅保留 `RunWindow`。
   - **分层迁移**：纯 Compose 移动助手迁入 `core/src/commonMain/kotlin/`（`MobileEmbeddedBrowser.kt`、`MobileSportsRunScreen.kt`、`MobileAuthExpiry.kt`、`MobileAgentScreen.kt`，WasmJs 安全检查通过）；Ktor LMS / 校园卡 / 匿名客户端迁入 `shared/data/`（`KtorLmsIdentity.kt`、`KtorLmsSource.kt`、`KtorCampusCard.kt`、`ktorCampusPublicClient`）；15 个平台无关 Ktor 移动壳与宿主/Agent 编排文件迁入 `data/src/ktorMain/kotlin/`（零 `com.xjtu.toolbox.harmony` / `Host.` 耦合）；鸿蒙端仅留零 `@Composable` 的 680 行薄绑定 [HarmonyMobilePlatform.kt](client/src/ohosMain/kotlin/HarmonyMobilePlatform.kt)，由 [Host.kt](client/src/ohosMain/kotlin/Host.kt) 接入。
   - **测试与基线指标**：更新 `test_shell.py`、`test_archive_backends.py`、`test_bulletin_history_wiring.py`，新增 [KtorLmsAndCardTest.kt](tests/src/jvmTest/kotlin/KtorLmsAndCardTest.kt)；离线全绿（策略 **50：49/1 跳过**、Python **53/53**、Node **401/401**、日历 **18/18**、JVM **137 套 / 883 通过**），`:client:compileKotlinOhosArm64` 零错误。ARM64 Release-Lite 基线 HAP `44,999,190 B`（`libkn.so` 压缩 `38,344,251 B` / 原始 `108,010,992 B`，`.rodata` `0xbcd7ac`、`.text` `0x39fed78`、`.data.rel.ro` `0x1116df0`，`libkn_api.h` `20,072 B`、`_konan_function_` = `0`）；本机峰值内存 `15,740.8 MiB`、Swap `7,467.7 MiB / 8 GiB`、`clang++` 单进程 `8,449.8 MiB`。
 
+### Phase 2 ARM64 Full LTO 实测
+
+**保留默认 Release-Lite。** 在同一 fork 的 GitHub Actions 上，Full LTO 将 HAP 缩小 779,575 B（1.72%），低于 1,000,000 B 的启用门槛。实际链接多用 15 分 27 秒。两次链接都没有命中 Gradle 任务缓存。
+
+| 指标（大小单位 B） | Batch E 本机 | [Batch E CI](https://github.com/JimmyWang0417/dzhz/actions/runs/51922005085) | [Full LTO CI](https://github.com/JimmyWang0417/dzhz/actions/runs/51930128315) |
+| --- | ---: | ---: | ---: |
+| 未签名 HAP | 44,999,190 | 45,362,459 | 44,582,884 |
+| 包内 `libkn.so` 压缩 / 原始 | 38,344,251 / 108,010,992 | 38,367,716 / 108,000,928 | 37,588,140 / 103,995,224 |
+| `.text` | 60,812,664 | 60,813,368 | 57,829,712 |
+| `.rodata` | 12,375,980 | 12,375,996 | 12,371,412 |
+| `.data.rel.ro` | 17,919,472 | 17,908,720 | 17,281,976 |
+| Gradle 链接调用耗时 | — | 13 分 14 秒 | 28 分 41 秒 |
+| 打包脚本耗时（含准备与验证） | 约 34 分钟 | 24 分 49 秒 | 36 分 16 秒 |
+
+- [首次实验](https://github.com/JimmyWang0417/dzhz/actions/runs/51927650820)在 `ModuleDFGBuilder` 耗尽 Kotlin/Native 子进程默认的 3 GiB Java 堆。Gradle 自身的堆配置不能控制该子进程。[打包脚本](tools/package.sh)仅在 `DZHZ_FULL_LTO=true` 的 ARM64 Release 链接调用中通过 `-Pkotlin.native.jvmArgs` 将堆上限调至 12 GiB。未设置或传 `false` 继续使用 Release-Lite。低内存机器请使用默认模式。
+- 修复后在 15 GiB RAM、18 GiB Swap 的 runner 上，每 30 秒采样的内存与 Swap 使用量最高分别为 15,695 MiB 和 3,082 MiB，`oom_kill` 为 0。两份 CI 包都通过 `verify.py`，仅包含预期的两个 `.riv`。Batch E CI 的段大小取自包内 ELF，验证脚本在打包时已对照链接产物核验三段内容。Full LTO 的未剥离 ELF 和包内 ELF 三段大小一致。
+- Full LTO 实验提交 `7a53da023` 的 `libkn_api.h` 为 20,072 B，`_konan_function_` 为 0。20 个 `@CName` 入口在头文件和包内动态符号表中均完整。HAP SHA-256 为 `15a5c10648f9e017754d11b488c7d8423367cf118a94cc7c3d65441d62f106ee`，`build_id` 为 `ced4f8ff88776b8ad8d1fd9d9ac05e2ab4723494`。未做真机运行验证。
+- [打包回归](tests/test_phone_package.py)覆盖显式开启、默认模式、显式关闭、调试包和模拟器。仅显式开启的 ARM64 Release 链接接收 12 GiB 堆参数。
+
 ### 后续待办与暂缓项
 
 - **Stage 1–7 与 Batch A–E 开发及离线验证已全部完成**；本轮仅鸿蒙端适配，未执行真实 HAP Store 上架，也未启用 ArkGuard。
-- **下一步待办**：**`DZHZ_FULL_LTO=true` 体积实验与条件启用**（本机仅 `8 GiB Swap`、Release-Lite 已达 `7.3 GiB`，强烈建议在 GitHub Actions `15 GiB RAM + 18 GiB Swap` 环境实测；若无 OOM、耗时可控、`verify.py` 与 `@CName` 导出完整且 HAP 明显缩小，再将 `harmony/client/build.gradle.kts:186` 翻转为默认开启，`DZHZ_FULL_LTO=false` 回退；**不启用 ArkGuard**）。
 - **待条件具备后推进**：真机与真实校园服务验收；配置 `HAPSTORE_API_KEY` 与 `HAPSTORE_APP_ID` 后按需手动触发 HAP Store 真实发布。
 - **继续暂缓**：动态 DEX 执行器（`supportedApi = 0`）、应用市场正式更新渠道、独立 ArkUI 转场/金标联盟、`PhoneBrowser.kt` UI 壳改写（PR6；`PhoneApp.kt` 已在 Batch E 删除）。
 

@@ -1,8 +1,12 @@
 import io
-from pathlib import Path
+import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 import zipfile
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from verify import verify_artwork, verify_math_fonts, verify_phone_libraries
@@ -35,6 +39,40 @@ class PhonePackageTest(unittest.TestCase):
                     if logo is None or logo == b"stale":
                         with self.assertRaisesRegex(ValueError, "report icon"):
                             verify_artwork(hap, info, True)
+
+    def test_full_lto_heap_is_scoped_to_arm64_release_link(self):
+        # Stop at the link invocation without launching Gradle or touching real artifacts.
+        with tempfile.TemporaryDirectory() as stage:
+            tools = Path(stage) / 'tools'
+            tools.mkdir()
+            script = shutil.copy(Path(__file__).resolve().parents[1] / 'tools/package.sh', tools)
+            gradle = tools / 'gradle.sh'
+            gradle.write_text(
+                '#!/bin/bash\n'
+                'printf "%s\\n" "$@"\n'
+                'if [[ "$*" == *:client:link* ]]; then exit 42; fi\n'
+            )
+            gradle.chmod(0o755)
+            for abi, build, lto, enabled in [
+                ('arm64-v8a', 'release', 'true', True),
+                ('arm64-v8a', 'release', None, False),
+                ('arm64-v8a', 'release', 'false', False),
+                ('arm64-v8a', 'debug', 'true', False),
+                ('x86_64', 'release', 'true', False),
+            ]:
+                with self.subTest(abi=abi, build=build, lto=lto):
+                    env = dict(os.environ, CI='true', DZHZ_SIMULATOR_PACKAGE='true', DZHZ_BUILD_TYPE=build)
+                    env.pop('DZHZ_FULL_LTO', None)
+                    if lto is not None:
+                        env['DZHZ_FULL_LTO'] = lto
+                    run = subprocess.run(['bash', script, abi], env=env, capture_output=True, text=True)
+                    self.assertEqual(run.returncode, 42, run.stderr)
+                    args = run.stdout.splitlines()
+                    flags = [arg for arg in args if arg.startswith('-Pkotlin.native.jvmArgs=')]
+                    self.assertEqual(len(flags), int(enabled))
+                    if enabled:
+                        self.assertIn('-Xmx12g', flags[0])
+                        self.assertEqual(args[-2:], [flags[0], ':client:linkReleaseSharedOhosArm64'])
 
     def test_phone(self):
         self.check_package()
