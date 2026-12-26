@@ -16,24 +16,29 @@ export function cancelFormRead(id: string): void {
 }
 
 // Only the local schedule snapshot can ask for a read. Never request permission from a widget.
-async function applyCalendar(context: common.Context, id: string, name: string, window: string,
+async function applyCalendar(context: common.Context, ids: string[], name: string, window: string,
   token: string, pendingRead: Object): Promise<void> {
-  const alive = (): boolean => inFlight.get(id) === pendingRead
+  const current = (id: string): boolean => inFlight.get(id) === pendingRead
+  const alive = (): boolean => ids.some(current)
   try {
     if (!canIUse('SystemCapability.Applications.CalendarData') || !alive()) return
     const rows = await readRows(context, window, alive)
     if (!alive() || rows === '[]') return
     const reply: CalendarReply = { name, token, rows }
-    const data = launcherData(context.filesDir, 'calendar:' + JSON.stringify(reply), undefined, id)
-    if (alive()) await formProvider.updateForm(id, data)
+    // Re-read after CalendarKit: account, term, selection and time may have changed.
+    const data = launcherData(context.filesDir, 'calendar:' + JSON.stringify(reply), undefined, ids[0], undefined, context)
+    await publish(ids.filter(current), data)
   } finally {
-    if (alive()) inFlight.delete(id)
+    for (const id of ids) if (current(id)) inFlight.delete(id)
   }
 }
 
 export function launcherData(directory: string, name: string, height?: number, formId?: string, width?: number,
-  context?: common.Context): formBindingData.FormBindingData {
-  if (formId && !name.startsWith('calendar:')) cancelFormRead(formId)
+  context?: common.Context, batch?: string[]): formBindingData.FormBindingData {
+  const ids: string[] = batch ?? (formId ? [formId] : [])
+  if (!name.startsWith('calendar:')) {
+    for (const id of ids) cancelFormRead(id)
+  }
   // FormKit merges updates. Explicitly replace private fields even if the store is locked.
   const cleared = '{"rows":[],"countText":"","balance":"--","today":"--","breakfast":"--","lunch":"--","dinner":"--","updated":"--:--","emptyTitle":"","emptyDetail":"","day":"","week":"","firstTitle":"","firstDetail":"","firstRows":[],"secondTitle":"","secondDetail":"","secondRows":[],"blocks":[],"wide":false,"hint":"","editing":false,"selected":"","multiple":false,"choices":[],"position":""}'
   let fields = JSON.parse(cleared) as Record<string, Object>
@@ -48,18 +53,20 @@ export function launcherData(directory: string, name: string, height?: number, f
       const data = JSON.parse(value) as Record<string, Object>
       const window = data['calendarWindow']
       const token = data['calendarToken']
-      if (context && formId && typeof window === 'string' && typeof token === 'string') {
+      if (context && formId && !name.startsWith('calendar:') && typeof window === 'string' && typeof token === 'string') {
         const pendingRead = new Object()
-        inFlight.set(formId, pendingRead)
+        for (const id of ids) inFlight.set(id, pendingRead)
         // Never replay a navigation action when the asynchronous read returns.
         const target = kind.startsWith('StackCard:') ? 'StackCard:' + formId :
           kind.startsWith('SmartCard:') ? 'SmartCard:' + formId + ':0:0' : kind.split(':')[0]
-        applyCalendar(context, formId, target, window, token, pendingRead).catch(() => {})
+        applyCalendar(context, ids, target, window, token, pendingRead).catch(() => {})
       }
       const delay = data['nextChangeMs']
       if (formId && typeof delay === 'number' && Number.isFinite(delay) && delay > 0 && delay < 86400000) {
         // FormKit accepts intervals of at least five minutes. Midnight is scheduled by the profile.
-        formProvider.setFormNextRefreshTime(formId, Math.max(5, Math.ceil((delay + 1000) / 60000))).catch(() => {})
+        for (const id of ids) {
+          formProvider.setFormNextRefreshTime(id, Math.max(5, Math.ceil((delay + 1000) / 60000))).catch(() => {})
+        }
       }
       for (const key of Object.keys(fields)) {
         if (data[key] !== undefined) fields[key] = data[key]
@@ -112,6 +119,17 @@ async function instances(directory: string): Promise<LauncherInstance[]> {
   return (JSON.parse(native.launcherForm(directory, 'registry:list')) as LauncherList).forms
 }
 
+// Dispatch synchronously from a single native snapshot. Never cache across an await.
+async function publish(ids: string[], data: formBindingData.FormBindingData): Promise<void> {
+  await Promise.all(ids.map(async (id: string) => {
+    try {
+      await formProvider.updateForm(id, data)
+    } catch (_) {
+      // Removed while this update was in flight.
+    }
+  }))
+}
+
 // After a shared selection changes, render the other instances without replaying the action.
 export function updateForms(directory: string, changed: string = '', context?: common.Context,
   updatedInstance?: string): Promise<void> {
@@ -123,12 +141,18 @@ export function updateForms(directory: string, changed: string = '', context?: c
         item.formName === 'SmartCard' ||
         (changed !== 'NoticeCard' && item.formName === 'StackCard') ||
         (changed === 'schedule' && ['ScheduleCard', 'TwoDayCard'].includes(item.formName))))
+    const grouped = new Set<string>()
     for (const item of forms) {
-      try {
-        await formProvider.updateForm(item.formId, launcherData(directory, item.formName, undefined, item.formId, undefined, context))
-      } catch (_) {
-        // Removed while this update was in flight.
+      const name = item.formName
+      if (grouped.has(name)) continue
+      let ids = [item.formId]
+      // These two bindings have no instance-specific fields. Stack, Smart and actions stay separate.
+      if (name === 'ScheduleCard' || name === 'TwoDayCard') {
+        grouped.add(name)
+        ids = forms.filter(other => other.formName === name).map(other => other.formId)
       }
+      const data = launcherData(directory, name, undefined, item.formId, undefined, context, ids)
+      await publish(ids, data)
     }
   }).catch(() => {})
   return pending

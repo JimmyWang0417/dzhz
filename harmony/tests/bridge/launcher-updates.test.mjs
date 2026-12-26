@@ -78,3 +78,50 @@ test('SmartCard async calendar reply preserves formId with zeroed dimensions', a
   assert.equal(updates[0][0], '33')
   assert.equal(updates[0][1].hint, '日历已合并')
 })
+
+test('two matching cards share only this synchronous snapshot and calendar query, with independent cancellation', async () => {
+  const reads = [], pending = [], updates = [], alarms = []
+  let revision = 1
+  const api = load('({updateForms, cancelFormRead})', {
+    formBindingData: { createFormBindingData: JSON.parse },
+    canIUse: () => true,
+    native: { launcherForm(dir, command, database) {
+      assert.equal(database, '/db')
+      reads.push(command)
+      if (command.startsWith('calendar:')) {
+        const {token} = JSON.parse(command.slice(9))
+        return JSON.stringify({hint: token === String(revision) ? 'merged' : 'fresh'})
+      }
+      return JSON.stringify({hint: 'base', calendarWindow: 'w', calendarToken: String(revision), nextChangeMs: 5000})
+    } },
+    readRows: (_, window, alive) => new Promise(resolve => pending.push({resolve, window, alive})),
+    formProvider: {
+      getPublishedRunningFormInfos: async () => ['1','2'].map(formId => ({ formId, formName: 'ScheduleCard' })),
+      async updateForm(id, data) { updates.push([id, data.hint]) },
+      async setFormNextRefreshTime(id) { alarms.push(id) },
+    },
+  })
+  const refresh = () => api.updateForms('/private', 'schedule', { filesDir: '/private', databaseDir: '/db' })
+  await refresh()
+  assert.deepEqual(reads, ['ScheduleCard'])
+  assert.deepEqual(alarms, ['1','2'])
+  assert.equal(pending.length, 1)
+  api.cancelFormRead('1')
+  assert.equal(pending[0].alive(), true)
+  pending[0].resolve('[{}]')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(updates, [['1','base'], ['2','base'], ['2','merged']])
+  await refresh()
+  revision++
+  pending[1].resolve('[{}]')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(updates.slice(-2), [['1','fresh'], ['2','fresh']])
+  assert.equal(reads.length, 4)
+  await refresh()
+  await refresh()
+  assert.equal(pending[2].alive(), false)
+  pending[2].resolve('[{}]')
+  pending[3].resolve('[]')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(reads.length, 6)
+})

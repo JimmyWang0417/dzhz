@@ -431,8 +431,7 @@ test('a schedule step moves once and redraws only other instances sharing the se
   ext.onFormEvent('6', '{"step":"prev"}')
   await api.drain()
   assert.deepEqual(sent, [['1', '4'], ['6', '4'], ['6', '3'], ['1', '3']])
-  assert.deepEqual(reads, ['ScheduleCard:next', 'ScheduleCard', 'ScheduleCard',
-    'ScheduleCard:prev', 'ScheduleCard', 'ScheduleCard'])
+  assert.deepEqual(reads, ['ScheduleCard:next', 'ScheduleCard', 'ScheduleCard:prev', 'ScheduleCard'])
 })
 
 test('library delay preserves pending work and allows an alternating single follow-up without battery constraints', async () => {
