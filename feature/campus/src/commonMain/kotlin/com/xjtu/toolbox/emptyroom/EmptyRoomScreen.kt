@@ -111,6 +111,11 @@ private fun roomTypeMatches(seats: Int, type: String): Boolean = when (type) {
 private fun slotBreaks(n: Int): Set<Int> =
     if (n == PERIOD_COUNT) com.xjtu.toolbox.ui.components.DaySlotBreaks else emptySet()
 
+/** 节次从 1 开始。缺少任一节的状态时，不能判为整段空闲。 */
+internal fun RoomInfo.isFreeDuring(startPeriod: Int, endPeriod: Int): Boolean =
+    startPeriod in 1..endPeriod && endPeriod <= PERIOD_COUNT &&
+        (startPeriod..endPeriod).all { status.getOrNull(it - 1) == 0 }
+
 /** 计算教室从 startPeriod 开始的连续空闲节数 */
 private fun consecutiveFree(status: List<Int>, startPeriod: Int): Int {
     if (startPeriod < 0 || startPeriod >= status.size) return 0
@@ -229,13 +234,7 @@ fun EmptyRoomScreen(
     // 智能排序 + 筛选
     val displayRooms = remember(rooms, smartFilter, effectivePeriod, startPeriod, endPeriod) {
         // 先按用户选定的节数区间过滤：所有选定节次均空闲
-        val rangeFiltered = rooms.filter { room ->
-            // 没有节次数据的教室不知道空不空，不列出来
-            if (room.status.isEmpty()) return@filter false
-            val start0 = (startPeriod - 1).coerceIn(0, room.status.lastIndex)
-            val end0 = (endPeriod - 1).coerceIn(start0, room.status.lastIndex)
-            (start0..end0).all { room.status.getOrNull(it) == 0 }
-        }
+        val rangeFiltered = rooms.filter { it.isFreeDuring(startPeriod, endPeriod) }
 
         val filtered = when (smartFilter) {
             "现在空闲" -> if (effectivePeriod >= 0) rangeFiltered.filter { it.status.getOrNull(effectivePeriod) == 0 } else rangeFiltered
