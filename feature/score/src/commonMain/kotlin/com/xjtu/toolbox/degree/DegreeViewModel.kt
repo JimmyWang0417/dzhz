@@ -6,13 +6,16 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.cache.DemoData
 import com.xjtu.toolbox.cache.SavedPages
+import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.safeStringOrNull
 import com.xjtu.toolbox.util.todayOnCampus
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -36,11 +39,29 @@ object DegreeConfirmations {
 }
 
 /** 自己的方案先显示上次的、再现查；别的方案每次现查。 */
-internal class DegreeViewModel(private val source: DegreeSource, private val pages: SavedPages? = null) : ViewModel() {
-    private val demo = source is com.xjtu.toolbox.demo.DemoDegreeSource
-    private var raw: DegreeRaw? = null
+internal class DegreeViewModel(
+    private val source: DegreeSource,
+    pages: SavedPages? = null,
+    planStore: (String) -> KeyValueStore = { keyValueStore(it) },
+) : ViewModel() {
+    private val demo = source is DemoData
+    private val epoch = AccountContext.switchEpoch
+    private val account = degreeAccount(source)
+    private val preference = account?.let { DegreePlanPreference(it, planStore) }
+    private val pages = pages.takeIf { account != null && !demo }
     private var mine: DegreeRaw? = null
-    private var browsingPlan: DegreePlanSummary? = null
+    private var recalculateJob: Job? = null
+
+    private fun current() = epoch == AccountContext.switchEpoch && account == degreeAccount(source)
+
+    var defaultPlan by mutableStateOf(preference?.load()); private set
+    var viewingPlan by mutableStateOf(defaultPlan); private set
+    val browsing: Boolean get() = viewingPlan != null
+    val isDefaultPlan: Boolean get() = browsing && viewingPlan?.code == defaultPlan?.code
+    val canPersist: Boolean get() = preference != null && current()
+    val canSaveDefault: Boolean get() = canPersist && browsing && !isDefaultPlan && !isLoading &&
+        error == null && progress != null && viewingPlan?.name?.isNotBlank() == true
+    var gradesMissing by mutableStateOf(false); private set
 
     var progress by mutableStateOf<DegreeProgress?>(null); private set
     var isLoading by mutableStateOf(true); private set
@@ -50,10 +71,7 @@ internal class DegreeViewModel(private val source: DegreeSource, private val pag
     var savedAt by mutableStateOf<Long?>(null); private set
     var recalculating by mutableStateOf(false); private set
     var notice by mutableStateOf<String?>(null); private set
-    var confirmed by mutableStateOf(DegreeConfirmations.load(demo)); private set
-
-    /** 正在看别的方案：用成绩对照估算，不读教务报告，也不套用个人抵扣。 */
-    var browsing by mutableStateOf(false); private set
+    private var confirmed = if (account == null) emptyMap() else DegreeConfirmations.load(demo)
 
     var planResults by mutableStateOf<List<DegreePlanSummary>>(emptyList()); private set
     var planHasMore by mutableStateOf(false); private set
@@ -62,8 +80,10 @@ internal class DegreeViewModel(private val source: DegreeSource, private val pag
     private var planJob: Job? = null
     private var loadJob: Job? = null
 
-    /** 换方案时默认看自己这一级：转专业基本是看同级的方案。 */
-    val defaultGrade: String get() = mine?.grade ?: todayOnCampus().year.toString()
+    /** 直接打开保存的方案时，尚未请求个人报告，年级来自目录项。 */
+    val defaultGrade: String
+        get() = listOf(viewingPlan?.grade, mine?.grade, defaultPlan?.grade)
+            .firstOrNull { it?.length == 4 && it.toIntOrNull() != null } ?: todayOnCampus().year.toString()
 
     val gradeChoices: List<String>
         get() {
@@ -76,87 +96,133 @@ internal class DegreeViewModel(private val source: DegreeSource, private val pag
     }
 
     fun load() {
+        if (!current()) return
         loadJob?.cancel()
         isLoading = true
         error = null
-        val plan = browsingPlan
+        val plan = viewingPlan
+        if (plan != null) notice = null
         loadJob = viewModelScope.launch {
             try {
                 if (plan != null) {
                     val fresh = source.fetchPlan(plan)
-                    raw = fresh
-                    rebuild(fresh)
+                    if (!isActive || !current()) return@launch
+                    check(plan.code.isNotBlank() && fresh.planCode == plan.code &&
+                        (fresh.groups.isNotEmpty() || fresh.courses.isNotEmpty())) { "找不到这个培养方案" }
+                    // 即使取数端意外附带了个人报告，也不能用来评估其他方案。
+                    progress = DegreeBuilder.build(fresh.copy(report = null))
+                    gradesMissing = fresh.gradesMissing
                 } else {
                     if (mine == null) pages?.read<DegreeRaw>(PAGE_KEY)?.let { last ->
-                        raw = last.value
-                        mine = last.value
+                        if (!isActive || !current()) return@launch
                         savedAt = last.at
-                        rebuild(last.value)
+                        showMine(last.value)
                     }
+                    if (!isActive || !current()) return@launch
                     val fresh = source.fetch()
+                    if (!isActive || !current()) return@launch
                     // 成绩这次没取到：上次的更全，留着上次的
                     if (fresh.gradesMissing && savedAt != null) throw IllegalStateException("成绩暂时没取到")
-                    raw = fresh
-                    mine = fresh
                     savedAt = null
-                    rebuild(fresh)
+                    showMine(fresh)
                     isLoading = false
                     if (!fresh.gradesMissing) pages?.write(PAGE_KEY, fresh)
                 }
-                isLoading = false
-            } catch (e: CancellationException) {
-                throw e
+                if (isActive && current()) isLoading = false
             } catch (e: Exception) {
+                ensureActive()
+                if (!current()) return@launch
                 error = e
                 isLoading = false
-                if (plan != null) notice = "这个方案没打开"
+                if (plan != null && progress != null) notice = "刷新失败，显示上次的估算结果"
             }
         }
     }
 
-    private fun rebuild(data: DegreeRaw) {
-        // 别的方案不套用个人抵扣：那些是对自己方案的确认
-        progress = DegreeBuilder.build(data, if (browsingPlan == null) confirmed else emptyMap())
+    private fun showMine(data: DegreeRaw) {
+        mine = data
+        progress = DegreeBuilder.build(data, confirmed)
+        gradesMissing = data.gradesMissing
+    }
+
+    fun saveAsDefault() {
+        if (canSaveDefault) persist(viewingPlan)
+    }
+
+    private fun persist(plan: DegreePlanSummary?): Boolean {
+        if (preference == null || !current()) return false
+        if (!preference.save(plan)) {
+            // 回滚本身也可能失败，以实际能读回的选择为准。
+            defaultPlan = preference.load(fallback = defaultPlan)
+            notice = if (defaultPlan == plan) "存储异常，请重新打开页面确认默认方案" else "默认方案未保存，请重试"
+            return false
+        }
+        defaultPlan = plan
+        notice = null
+        return true
+    }
+
+    fun clearDefault() {
+        if (persist(null) && browsing) backToMine()
+    }
+
+    /** 桌面端换页会复用账号下的 ViewModel。重进时结束临时预览，首次进入避免重复请求。 */
+    fun onPageEntered() {
+        if (!current()) return
+        val saved = preference?.load(fallback = defaultPlan)
+        defaultPlan = saved
+        if (viewingPlan == saved) return
+        if (saved != null) browse(saved) else backToMine()
+    }
+
+    fun openDefault() {
+        defaultPlan?.let(::browse)
     }
 
     fun browse(plan: DegreePlanSummary) {
-        browsingPlan = plan
-        browsing = true
-        notice = null
+        if (!current()) return
+        recalculateJob?.cancel()
+        recalculating = false
+        viewingPlan = plan
         progress = null
+        gradesMissing = false
         load()
     }
 
+    /** 临时查看教务方案不修改下次打开的默认项。 */
     fun backToMine() {
-        browsingPlan = null
-        browsing = false
+        if (!current()) return
+        loadJob?.cancel()
+        viewingPlan = null
         notice = null
         val own = mine
-        if (own != null) {
-            loadJob?.cancel()
-            raw = own
+        if (own != null && savedAt == null) {
             isLoading = false
             error = null
-            rebuild(own)
+            showMine(own)
         } else {
             progress = null
+            gradesMissing = false
+            mine = null
             load()
         }
     }
 
     fun searchPlans(keyword: String, grade: String) {
+        if (!current()) return
         planJob?.cancel()
         planLoading = true
         planError = null
         planJob = viewModelScope.launch {
             try {
                 val page = source.searchPlans(keyword.trim(), grade)
+                if (!isActive || !current()) return@launch
                 planResults = page.plans
                 planHasMore = page.total > page.plans.size
                 planLoading = false
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                ensureActive()
+                if (!current()) return@launch
                 planResults = emptyList()
                 planHasMore = false
                 planError = "没查到方案，稍后再试"
@@ -167,19 +233,21 @@ internal class DegreeViewModel(private val source: DegreeSource, private val pag
 
     /** 用户点了「重新计算」才走教务那边算，算完再读一遍。 */
     fun recalculate() {
-        if (recalculating) return
+        if (recalculating || browsing || !current()) return
         recalculating = true
         notice = null
-        viewModelScope.launch {
+        recalculateJob = viewModelScope.launch {
             try {
-                if (!source.recalculate()) notice = "教务还在计算，稍后下拉刷新看看"
+                val done = source.recalculate()
+                if (!isActive || !current()) return@launch
+                if (!done) notice = "教务还在计算，稍后下拉刷新看看"
                 load()
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                ensureActive()
+                if (!current()) return@launch
                 notice = "重新计算没成功，下面还是上次的结果"
             } finally {
-                recalculating = false
+                if (isActive) recalculating = false
             }
         }
     }
@@ -191,9 +259,10 @@ internal class DegreeViewModel(private val source: DegreeSource, private val pag
     fun undoConfirm(code: String) = update(confirmed - code.trim().uppercase())
 
     private fun update(value: Map<String, String>) {
+        if (browsing || !current()) return
         confirmed = value
-        DegreeConfirmations.save(value, demo)
-        raw?.let(::rebuild)
+        if (account != null) DegreeConfirmations.save(value, demo)
+        mine?.let(::showMine)
     }
 
     private companion object {

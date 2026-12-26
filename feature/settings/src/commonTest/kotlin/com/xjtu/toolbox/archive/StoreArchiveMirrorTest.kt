@@ -20,6 +20,32 @@ class StoreArchiveMirrorTest {
     private val now = ArchiveFixture.FIXED_NOW
 
     @Test
+    fun `默认培养方案随备份恢复 支持账号后缀和未登记的本地存储名`() {
+        val key = "default_plan_" + com.xjtu.toolbox.util.Sha256.hex(ArchiveFixture.ACCOUNT_ID)
+        val plan = StoreValue.S("""{"code":"A","name":"方案甲","college":"学院","grade":"2026"}""")
+        val confirmed = StoreValue.S("确认的抵扣")
+        for ((base, accountSuffix) in listOf("degree" to "", "degree" to suffix, "degree_unknown" to "")) {
+            val store = base + accountSuffix
+            val source = StoreSnapshot(store, mapOf(key to plan, "confirmed" to confirmed), mapOf(key to now))
+            val exported = StoreArchive.exportBinary(ArchiveFixture.accounts, "desktop", "test", listOf(source))
+            val file = exported.getValue(ArchivePaths.storePath(base, accountSuffix))
+            assertEquals(source, ArchiveCodec.decodeStore(file.decodeToString()).snapshot)
+
+            val target = MirrorTarget()
+            val backup = archiveSourceOfBytes(exported)
+            assertIs<ImportResult.Ok>(StoreArchive.import(backup, target, ArchiveImportMode.MERGE))
+            assertEquals(source, target.store(store))
+            val cleared = StoreSnapshot(store, mapOf("confirmed" to confirmed))
+            // 合并不会删除本机独有的键。镜像在备份仍含抵扣确认的情况下对齐这个账号的店。
+            val withoutPlan = archiveOf(listOf(cleared))
+            assertIs<ImportResult.Ok>(StoreArchive.import(withoutPlan, target, ArchiveImportMode.MERGE))
+            assertEquals(source, target.store(store))
+            assertIs<ImportResult.Ok>(StoreArchive.import(withoutPlan, target, ArchiveImportMode.MIRROR))
+            assertEquals(cleared, target.store(store))
+        }
+    }
+
+    @Test
     fun `镜像档：档案声明过的店按档案对齐，档案里没有的键删掉、值不同就覆盖、不看年龄`() {
         val target = MirrorTarget()
         target.seed(

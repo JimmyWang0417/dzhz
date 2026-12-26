@@ -113,6 +113,15 @@ class ArchiveRegistryTest {
     }
 
     @Test
+    fun `默认培养方案与抵扣确认都参与核心同步 未剥离账号后缀时也能分类`() {
+        for (store in listOf("degree", "degree_2210000001", "degree_a_b", "degree_fallback", "degreedefault")) {
+            for (key in listOf("default_plan_abc", "confirmed")) {
+                assertEquals(ArchiveRegistry.SyncClass.CORE_SYNC, ArchiveRegistry.syncClassForKey(store, key), store)
+            }
+        }
+    }
+
+    @Test
     fun `WRITTEN_AT_STORE 永不进档案且 syncClassForKey 分层正确`() {
         val writtenAt = assertNotNull(ArchiveRegistry.allEntries()[ArchiveRegistry.WRITTEN_AT_STORE])
         assertEquals(ArchiveRegistry.Scope.GLOBAL, writtenAt.scope)
