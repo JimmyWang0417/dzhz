@@ -70,6 +70,8 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import com.xjtu.toolbox.ui.components.SmallTitle
+import com.xjtu.toolbox.ui.components.BuildNotice
+import com.xjtu.toolbox.ui.components.LocalBuildNotices
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.ui.components.TextField
@@ -763,7 +765,11 @@ private fun AddAccountDialog(
         title = "添加账号",
         onDismissRequest = onDismiss
     ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            BuildNotice(LocalBuildNotices.current.login)
             TextField(
                 value = username, onValueChange = { username = it; error = null },
                 label = "学号 / 手机号", singleLine = true,

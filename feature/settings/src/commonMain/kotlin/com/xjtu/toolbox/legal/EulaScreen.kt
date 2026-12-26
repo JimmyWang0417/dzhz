@@ -4,6 +4,8 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import com.xjtu.toolbox.ui.components.BuildNotice
+import com.xjtu.toolbox.ui.components.LocalBuildNotices
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.glassSource
@@ -72,6 +74,7 @@ fun EulaScreen(onAccept: () -> Unit) {
                 .padding(horizontal = 16.dp)
         ) {
             Spacer(Modifier.height(8.dp + page.top))
+            BuildNotice(LocalBuildNotices.current.eula, Modifier.padding(bottom = 16.dp))
             Text(
                 "请仔细阅读以下条款。继续使用本应用即表示您同意以下全部内容。",
                 style = MiuixTheme.textStyles.body2,

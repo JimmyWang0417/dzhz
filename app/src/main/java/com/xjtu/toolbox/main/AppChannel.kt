@@ -1,7 +1,10 @@
 package com.xjtu.toolbox.main
 
 import com.xjtu.toolbox.BuildConfig
+import com.xjtu.toolbox.settings.BuildNotices
 import com.xjtu.toolbox.update.PrBuild
+
+internal val buildNotices = BuildNotices(PrBuild.current?.number, BuildConfig.IS_DEV_APP)
 
 /**
  * 当前包的发布频道（#723）：Beta（CI 的 `-beta.N` 后缀）/ Dev（debug 包，或 `-dev.N` / `-dev.local` 后缀）；
