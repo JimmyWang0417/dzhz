@@ -1,6 +1,6 @@
 # 岱宗盒子开发文档
 
-[贡献指南](../CONTRIBUTING.md)集中维护开发规范。[开发技能](skills/README.md)提供鸿蒙适配和主题制作的判断依据与实例。
+[贡献指南](../CONTRIBUTING.md)集中维护开发规范。[开发技能](skills/README.md)提供鸿蒙适配的判断依据与排错实例。
 
 ## 界面与交互
 
@@ -10,7 +10,7 @@
 | 页面结构、字号、颜色、按钮、空状态 | [视觉刻度](ui-guidelines.md#视觉刻度) · [MIUIX 组件](ui-guidelines.md#页面与-miuix-组件) · [没有内容时](ui-guidelines.md#没有内容时) |
 | 手势、键鼠、玻璃材质与动效 | [触屏与键鼠](ui-guidelines.md#触屏与键鼠) · [COUI 玻璃件](ui-guidelines.md#coui-玻璃件) · [动效](ui-guidelines.md#动效) |
 | 手机页面注册、导航、卡片展开 | [手机外壳](mobile-shell.md) · [首页卡片转场](one-take-sharedview-kit.md) |
-| 主题配色、图片、图标与状态图 | [制作主题](skills/dzhz-theme/SKILL.md) · [主题包格式](skills/dzhz-theme/themes.md) |
+| 主题配色、图片、图标与状态图 | [主题包格式](themes.md) · [查看预览](themes.md#看效果) |
 
 ## 平台与发布
 

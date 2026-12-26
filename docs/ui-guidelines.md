@@ -2,7 +2,7 @@
 
 [首页大卡](#首页大卡放什么) · [视觉刻度](#视觉刻度) · [MIUIX 组件](#页面与-miuix-组件) · [动效](#动效) · [空状态](#没有内容时) · [触屏与键鼠](#触屏与键鼠) · [COUI 玻璃件](#coui-玻璃件)
 
-页面注册与导航见[手机外壳](mobile-shell.md)，卡片展开见[转场说明](one-take-sharedview-kit.md)，制作主题见[主题技能](skills/dzhz-theme/SKILL.md)。更多内容见[开发文档目录](README.md)。
+页面注册与导航见[手机外壳](mobile-shell.md)，卡片展开见[转场说明](one-take-sharedview-kit.md)，制作主题见[主题包格式](themes.md)。更多内容见[开发文档目录](README.md)。
 
 ## 主线组合
 
