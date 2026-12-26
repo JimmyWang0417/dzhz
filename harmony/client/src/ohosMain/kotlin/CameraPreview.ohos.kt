@@ -17,7 +17,8 @@ import org.jetbrains.skia.impl.use
 // Both the N-API callback and the owner run on the UI thread. Never queue camera bytes in Host.
 private class PreviewFrame(val width: Int, val height: Int, val bytes: ByteArray)
 private class PreviewOwner(val token: Int) {
-    val frames = Channel<PreviewFrame>(Channel.CONFLATED)
+    val slot = FrameSlot()
+    val frames = Channel<PreviewFrame>(1)
 }
 private var nextCameraToken = 0
 private var cameraOwner: PreviewOwner? = null
@@ -27,7 +28,9 @@ fun cameraFrame(token: Int, width: Int, height: Int, pixels: CPointer<ByteVar>?)
     val owner = cameraOwner ?: return
     if (owner.token != token || pixels == null || width <= 0 || height <= 0 ||
         width.toLong() * height > 1920 * 1080) return
-    owner.frames.trySend(PreviewFrame(width, height, pixels.readBytes(width * height * 4)))
+    owner.slot.offer {
+        owner.frames.trySend(PreviewFrame(width, height, pixels.readBytes(width * height * 4))).isSuccess
+    }
 }
 
 private suspend fun cameraFrames(deliver: suspend (ImageBitmap) -> Boolean) = withContext(Dispatchers.Main) {
@@ -46,6 +49,7 @@ private suspend fun cameraFrames(deliver: suspend (ImageBitmap) -> Boolean) = wi
     }
     try {
         for (frame in owner.frames) {
+            owner.slot.consumed()
             if (owner !== cameraOwner) break
             val info = ImageInfo(frame.width, frame.height, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)
             val bitmap = Image.makeRaster(info, frame.bytes, frame.width * 4).use { it.toComposeImageBitmap() }

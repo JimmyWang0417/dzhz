@@ -22,6 +22,7 @@ suspend fun decodeImageForWidth(bytes: ByteArray, wantWidthPx: Int, halveSample:
  * **只在主线程读写**：组合、`produceState` 的取值都在主线程，解码本身在 [decodeImageForWidth] 里切走。
  */
 class BitmapLruCache(private val budgetBytes: Long = imageMemoryCacheBudgetBytes().toLong()) {
+    val publicLoads by lazy { PublicImageLoads<ImageBitmap>() }
     private val lru = LinkedHashMap<String, ImageBitmap>()
     private var bytes = 0L
 

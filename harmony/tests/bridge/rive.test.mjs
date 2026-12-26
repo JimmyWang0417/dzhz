@@ -196,10 +196,13 @@ test('RiveSurfaces initializes lazily, emits schema on signal 80, dispatches inp
     blink: 'TRIGGER',
   })
 
-  surfaces.command('riveNumber', '-7', JSON.stringify({ name: 'gazeX', value: 0.5 }))
+  surfaces.command('riveNumber', '-7', JSON.stringify({ gazeX: 0.5, gazeY: -1, voice: 0.25 }))
   surfaces.command('riveTrigger', '-7', JSON.stringify({ name: 'poke' }))
   surfaces.command('rivePlaying', '-7', '0')
   assert.ok(h.calls.includes('number:gazeX=0.5'))
+  assert.ok(h.calls.indexOf('number:gazeY=-1') > h.calls.indexOf('number:gazeX=0.5'))
+  assert.ok(h.calls.indexOf('number:voice=0.25') > h.calls.indexOf('number:gazeY=-1'))
+  assert.ok(h.calls.indexOf('trigger:poke') > h.calls.indexOf('number:voice=0.25'))
   assert.ok(h.calls.includes('trigger:poke'))
   assert.ok(h.calls.includes('renderer:stop'))
 

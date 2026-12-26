@@ -31,8 +31,9 @@ internal class CommunityByteImages(
         val picture by produceState<ImageBitmap?>(pictures[url], url) {
             if (value == null) {
                 try {
-                    val bytes = load(url) ?: return@produceState
-                    value = decodeImageForWidth(bytes, 720)?.also { pictures[url] = it }
+                    value = pictures[url] ?: pictures.publicLoads.read(url, "720:crop:default", load) {
+                        decodeImageForWidth(it, 720)
+                    }?.also { pictures[url] = it }
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (_: Exception) {

@@ -52,8 +52,9 @@ internal class ByteMarkdownPictures(
         val key = width?.let { "$it:$url" }
         if (key != null) cache[key]?.let { return it }
         return try {
-            val bytes = load(url) ?: return null
-            val image = decodeImageForWidth(bytes, width ?: Int.MAX_VALUE) ?: return null
+            val image = cache.publicLoads.read(url, "$width:fit:default", load) {
+                decodeImageForWidth(it, width ?: Int.MAX_VALUE)
+            } ?: return null
             currentCoroutineContext().ensureActive()
             if (key != null) cache[key] = image
             image

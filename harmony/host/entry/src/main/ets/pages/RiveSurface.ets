@@ -26,10 +26,6 @@ interface RiveSurfaceArgs {
   viewModelName: string
 }
 
-interface NumberCommand {
-  name: string
-  value: number
-}
 
 interface TriggerCommand {
   name: string
@@ -343,9 +339,10 @@ export class RiveSurfaces {
     }
     if (!payload) return
     if (name === 'riveNumber') {
-      const cmd = JSON.parse(payload) as NumberCommand
-      if (typeof cmd.name === 'string' && typeof cmd.value === 'number') {
-        lane.setNumber(cmd.name, cmd.value)
+      const values = JSON.parse(payload) as Record<string, number>
+      for (const key of Object.keys(values)) {
+        const value = values[key]
+        if (typeof value === 'number' && Number.isFinite(value)) lane.setNumber(key, value)
       }
     } else if (name === 'riveTrigger') {
       const cmd = JSON.parse(payload) as TriggerCommand
