@@ -24,7 +24,7 @@
 
 [可选诊断补丁](tools/perf-probe.patch) 只在独立的鸿蒙测试工作树中使用。仓库根目录执行 `git apply --check harmony/tools/perf-probe.patch` 和 `git apply harmony/tools/perf-probe.patch` 后构建测试包。按进程、单次启动拆分 HiLog，再用 `python3 harmony/tools/perf_summary.py < run.log` 汇总。补丁只记录事件、单调时间和计数，不记录账号、URL、文件内容或像素。正式构建不应用补丁。
 
-- `preview`、`dashboard`、`refresh` 分别表示预读返回、本地数据就绪和首页首轮刷新返回。结合 DevEco Profiler 的首帧与首次课表点击响应判断可操作时间。教材对照读取字节、锁等待 P95 和首张页图实际显示时间。
+- `preview`、`term`、`dashboard`、`refresh` 分别表示首页摘要预读返回、课表缓存读取返回、本地数据就绪和首页首轮刷新返回。结合 DevEco Profiler 的首帧与首次课表点击响应判断可操作时间。教材对照读取字节、锁等待 P95 和首张页图实际显示时间。
 - `head_hidden` 统计头图在上拉完全离屏后的绘制。将 `glass_record` 的单调时间和图层编号对齐实际帧，检查同一帧内的多次录制。`grid_changed`、`grid_same` 统计首次组合后的网格提交。覆盖深浅色、经典与玻璃模式、转场、好友叠加、滚动返回。玻璃可能仍采样离屏图层，未暂停绘制或重置动画。
 - 同机、同系统、同账号规模和操作轨迹下对比正式包与旧版本。用无日志包测帧耗时 P95、主线程长任务和峰值内存。额外核对 PDF 识别结果、同作者多帖与详情往返、扫码连续 30 秒成功率和首次识别延迟。日志开销会干扰耗时，未采集的指标不能记零。
 

@@ -8,7 +8,7 @@ import sys
 
 SAMPLE = re.compile(r"\bDZHZ_PERF (\d+) (\w+) (-?\d+)\b")
 BYTES = ("camera_copy", "page_bytes", "agentPdf", "riveNumber")
-MARKERS = ("controller", "preview", "dashboard", "refresh")
+MARKERS = ("controller", "preview", "term", "dashboard", "refresh")
 
 
 def summarize(lines):

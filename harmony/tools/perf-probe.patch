@@ -12,8 +12,10 @@
 +    com.xjtu.toolbox.harmony.perfSample("controller")
      initMainHandler(env)
      val rootBack = RootBack()
-@@ -470,2 +472,7 @@
-     }.getOrDefault(false)
+--- a/harmony/client/src/commonMain/kotlin/FrameInputs.kt
++++ b/harmony/client/src/commonMain/kotlin/FrameInputs.kt
+@@ -31,2 +31,7 @@
+     fun consumed() { queued = false }
  }
 +
 +private val perfOrigin = kotlin.time.TimeSource.Monotonic.markNow()
@@ -22,17 +24,27 @@
 +}
 --- a/core/src/commonMain/kotlin/com/xjtu/toolbox/home/MobileDashboard.kt
 +++ b/core/src/commonMain/kotlin/com/xjtu/toolbox/home/MobileDashboard.kt
-@@ -196,5 +196,8 @@
+@@ -151,5 +151,8 @@
+                 HomePreview.read(account, cache, com.xjtu.toolbox.util.todayOnCampus(), revision.value, current)
+             }
+-            if (current()) value = loaded
++            if (current()) {
++                value = loaded
++                com.xjtu.toolbox.harmony.perfSample("preview")
++            }
+             if (accountType != null && loaded !== HomePreview.Empty) {
+                 revision.collectLatest { version -> loaded.readPushed(cache, accountType, version, current) }
+@@ -196,5 +199,8 @@
                      )
                  }
 -                if (current()) value = loaded
 +                if (current()) {
 +                    value = loaded
-+                    com.xjtu.toolbox.harmony.perfSample("preview")
++                    com.xjtu.toolbox.harmony.perfSample("term")
 +                }
              }
          }
-@@ -259,5 +262,8 @@
+@@ -259,5 +265,8 @@
                  )
              }
 -            if (current()) value = fresh

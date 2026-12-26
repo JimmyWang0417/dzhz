@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import subprocess
 import unittest
 
 spec = importlib.util.spec_from_file_location("perf_summary", Path(__file__).parents[1] / "tools/perf_summary.py")
@@ -8,6 +9,20 @@ spec.loader.exec_module(perf)
 
 
 class PerfSummaryTest(unittest.TestCase):
+    def test_probe_still_applies_to_production_sources(self):
+        root = Path(__file__).resolve().parents[2]
+        # A device-test checkout may already have the complete patch applied.
+        for flags in ([], ["--reverse"]):
+            result = subprocess.run(
+                ["git", "apply", "--check", *flags, "harmony/tools/perf-probe.patch"],
+                cwd=root, capture_output=True, text=True,
+            )
+            if result.returncode == 0:
+                return
+            if not flags:
+                forward_error = result.stderr
+        self.fail(forward_error)
+
     def test_nearest_rank_and_single_launch(self):
         rows = ["unrelated", "I DZHZ_PERF 10 controller 1", "I DZHZ_PERF 24 preview 1",
                 "I DZHZ_PERF 25 page_bytes 15", "I DZHZ_PERF 26 page_bytes 3",
