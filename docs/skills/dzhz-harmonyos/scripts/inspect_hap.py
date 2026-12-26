@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Verify a phone HAP and measure its packaged ARM64 library with GNU binutils."""
 import argparse
+from contextlib import redirect_stdout
+import io
 import hashlib
 import json
 from pathlib import Path
@@ -10,7 +12,7 @@ import sys
 import tempfile
 from zipfile import ZipFile
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
 sys.path.insert(0, str(ROOT / "harmony/tools"))
 from verify import RIVE_RAW_ASSETS, verify
 
@@ -29,14 +31,16 @@ def main():
     parser.add_argument("--header", type=Path, help="matching libkn_api.h from a local link")
     args = parser.parse_args()
     metadata = args.hap.with_name("source.txt")
-    verify(args.hap, "arm64-v8a", metadata=metadata if metadata.exists() else None)
+    with redirect_stdout(io.StringIO()) as report:
+        verify(args.hap, "arm64-v8a", metadata=metadata if metadata.exists() else None)
+    identity = json.loads(report.getvalue())
     sources = ROOT / "harmony/client/src/ohosMain/kotlin"
     names = {name for path in sources.rglob("*.kt")
              for name in re.findall(r'@CName\(\s*"([\w]+)"', path.read_text())}
     if not names:
         raise SystemExit("No @CName declarations found")
     result = {"hap_bytes": args.hap.stat().st_size, "sha256": hashlib.sha256(args.hap.read_bytes()).hexdigest(),
-              "header": None}
+              "build_id": identity["build_id"], "header": None}
     if args.header:
         content = args.header.read_text()
         result["header"] = check_exports("libkn_api.h", set(re.findall(r"\b\w+\b", content)), names)

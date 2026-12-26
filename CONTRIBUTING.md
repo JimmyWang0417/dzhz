@@ -295,20 +295,4 @@ Review 与合并：
 - 修改规则时，必须在同一个 PR 中更新负责执行该规则的 CI 检查、单元测试或脚本。规则与实现不一致时，以本文件为准，并尽快修正实现。
 - 模块专属的设计与实现细节放在 `docs/` 下，只写现行行为与约束，不写开发过程记录；过时内容直接删除。
 
-| 文档 | 内容 |
-|---|---|
-| [`docs/release.md`](docs/release.md) | 发版渠道、预览构建、止血、R2 分发、PR 测试包 |
-| [`docs/desktop.md`](docs/desktop.md) | 桌面端打包、CI、凭据存储 |
-| [`docs/api-contract.md`](docs/api-contract.md) | serve 模式运行方式与 `/api/*` 契约 |
-| [`docs/archive-format.md`](docs/archive-format.md) | 三端通用的存档格式 |
-| [`docs/pidai.md`](docs/pidai.md) | 小岱：中断、结果卡、读文档、语音输入、MCP |
-| [`docs/pidai-rive.md`](docs/pidai-rive.md) | 小岱 Rive 角色原型：结论、素材属性、体积与开销 |
-| [`docs/plugins.md`](docs/plugins.md) | Android 插件：包格式、API、构建与安装、限制 |
-| [`docs/mobile-shell.md`](docs/mobile-shell.md) | 手机外壳：安卓、iOS、鸿蒙共用哪些，各端要接什么 |
-| [`docs/one-take-sharedview-kit.md`](docs/one-take-sharedview-kit.md) | 首页卡片「一镜到底」转场 |
-| [`docs/themes.md`](docs/themes.md) | 主题包：格式、能换什么、怎么出图看效果 |
-| [`docs/ui-guidelines.md`](docs/ui-guidelines.md) | 界面约定：刻度、颜色、页面骨架与 MIUIX 组件、COUI 玻璃件 |
-| [`docs/campus-sports.md`](docs/campus-sports.md) | Android 校园体育的接口、缓存和办理边界 |
-| [`docs/library-plan.md`](docs/library-plan.md) | 图书馆座位图：标注数据、工具、画法 |
-| [`docs/bundled-content.md`](docs/bundled-content.md) | 随包带的文本（校园指南等）：放哪、怎么读、各端怎么带 |
-| [`iosApp/README.md`](iosApp/README.md) | iOS 端：现状、运行方式、代码位置、开发提示 |
+按任务查阅[开发文档目录](docs/README.md)，包括[界面约定](docs/ui-guidelines.md)、[手机外壳](docs/mobile-shell.md)、[开发技能](docs/skills/README.md)和[发版与分发](docs/release.md)。

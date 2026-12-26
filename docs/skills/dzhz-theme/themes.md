@@ -2,7 +2,7 @@
 
 一套主题是一份 `theme.json`，加上它提到的图片。**只有数据，没有代码**：画什么、什么颜色归作者；画在哪、多大、怎么动归 App。内置的「小猫」也是这样一份包，走同一条路读进来。
 
-读取和校验在 `shared/designsystem/.../ui/skin/ThemePackage.kt` 的 `readTheme`，改格式时这篇、代码和 `skills/dzhz-theme/` 一起改。
+读取和校验在 `shared/designsystem/.../ui/skin/ThemePackage.kt` 的 `readTheme`，改格式时这篇、代码和 [主题技能](SKILL.md) 一起改。
 
 **现在能做到哪**：App 里只能选内置主题，还不能安装别人做的包，也不能从市场下载；写好的主题可以用下面的命令出图看效果。
 

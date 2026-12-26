@@ -14,6 +14,7 @@
 - **认证与插件**　保留门户重试，继续限制回调目标、二维码登录入口和插件会话域。插件运行时契约与 WebUI 校验随上游同步，`supportedApi = 0`，不执行 DEX。旧版小岱每日预算只从同一账号的无损分区继承。
 - **发包**　沿用 [同步前的 CI](https://github.com/JimmyWang0417/dzhz/actions/runs/51937292834) 的 Release-Lite 与 libdeflate 12 设置。该次 HAP 为 43,578,782 B。未开启 ArkGuard 或商店发布。
 - **离线验证**　`harmony/tools/build.sh test` 策略 49 通过、1 跳过，Python 58、桥接 403、日历 18、JVM 142 套 933 项均通过。另在鸿蒙独立测试工程临时引入原有考试和学期排序函数，定向运行 `ScheduleTodayTest` 与 `LmsHomeTest` 共 19 项通过，未计入常规回归。
+- **同步后验包**　[修复后的 CI](https://github.com/JimmyWang0417/dzhz/actions/runs/51945535864) 对应 `44fc84d83`。Material 3 已经引入 CPF 的 `graphics-shapes`，重复编译源码会导致原生链接报 `already bound`。改为复用同一 KLIB 后，测试和 ARM64 打包成功，商店发布跳过。未签名 HAP 为 43,768,277 B，较同步前增加 189,495 B。包内 `libkn.so` 压缩后为 36,855,071 B，原始大小为 108,559,352 B。下载后校验和与 `verify.py` 复验通过，仅有小岱猫和鲸两份 `.riv`。动态符号表保留全部 20 个 `@CName` 入口，`_konan_function_` 为 0。工作流未提供本次头文件。
 - **待设备验收**　系统切换语言后的前台恢复、真实天气与日程通知、门户登录和成绩单系统另存，以及 WebDAV 全屏页返回和恢复流程。
 
 ## 通用鸿蒙壳实现原则

@@ -14,7 +14,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 // 主题包：一份 theme.json，加上它提到的图片和字体。只有数据，没有代码。
-// 内置的「小猫」和以后装进来的主题走同一条路读进来，格式说明见 docs/themes.md，改这里要一起改。
+// 内置的「小猫」和以后装进来的主题走同一条路读进来，格式说明见 docs/skills/dzhz-theme/themes.md，改这里要一起改。
 
 /** 主题格式的版本：加了旧 App 读不懂、又不能当没看见的东西时才加一。 */
 const val THEME_API = 1
