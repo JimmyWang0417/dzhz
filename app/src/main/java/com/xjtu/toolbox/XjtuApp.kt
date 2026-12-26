@@ -168,7 +168,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         // 后台调度要读账号（AccountStore → 加密存储首次打开要走 keystore），不占主线程。
         // 顺带预热了 SecurePrefs 的缓存，首帧里界面再取账号时直接命中。
         applicationScope.launch {
-            com.xjtu.toolbox.notification.DynamicScheduleScheduler.refresh(this@XjtuApp)
+            com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestForegroundRefresh(this@XjtuApp).join()
             com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
             com.xjtu.toolbox.notification.LibraryCountdownNotifier.syncFromStore(this@XjtuApp)
             com.xjtu.toolbox.notification.StudySeatReminders.sync(this@XjtuApp)

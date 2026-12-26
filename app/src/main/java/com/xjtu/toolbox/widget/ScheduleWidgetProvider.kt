@@ -108,13 +108,17 @@ object ScheduleWidgetUpdater {
         return emptyMap()
     }
 
-    fun requestUpdate(context: Context, resetToToday: Boolean = true, refreshSmartWidget: Boolean = true) {
+    private fun refreshSelectedDay(context: Context, resetToToday: Boolean) {
         context.sendBroadcast(
             Intent(context, ScheduleWidget2x2Provider::class.java).apply {
                 action = ACTION_REFRESH
                 putExtra(EXTRA_RESET_TO_TODAY, resetToToday)
             }
         )
+    }
+
+    fun requestUpdate(context: Context, resetToToday: Boolean = true, refreshSmartWidget: Boolean = true) {
+        refreshSelectedDay(context, resetToToday)
         context.sendBroadcast(
             Intent(context, ScheduleWidget4x2Provider::class.java).apply {
                 action = ACTION_REFRESH
@@ -131,20 +135,15 @@ object ScheduleWidgetUpdater {
     }
 
     fun handleAction(context: Context, action: String?): Boolean {
-        when (action) {
-            ACTION_DAY_PREV -> {
-                adjustSelectedDayOfWeek(context, -1)
-                requestUpdate(context, resetToToday = false)
-                return true
-            }
-
-            ACTION_DAY_NEXT -> {
-                adjustSelectedDayOfWeek(context, 1)
-                requestUpdate(context, resetToToday = false)
-                return true
-            }
+        val delta = when (action) {
+            ACTION_DAY_PREV -> -1
+            ACTION_DAY_NEXT -> 1
+            else -> return false
         }
-        return false
+        adjustSelectedDayOfWeek(context, delta)
+        // 只有 2×2 共用浏览日期。4×2、智能卡、堆叠和刷卡提醒都用真实日期。
+        refreshSelectedDay(context, resetToToday = false)
+        return true
     }
 
     internal fun resetBrowseSelectionToToday(context: Context) {

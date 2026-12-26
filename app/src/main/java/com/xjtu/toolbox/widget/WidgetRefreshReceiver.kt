@@ -3,12 +3,14 @@ package com.xjtu.toolbox.widget
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 
 /**
  * 装完新包重画桌面小组件。
@@ -24,11 +26,11 @@ import java.util.concurrent.TimeUnit
 class WidgetRefreshReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED -> return refreshAll(context)
+            Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED -> return refreshAllWidgets(context)
             Intent.ACTION_MY_PACKAGE_REPLACED -> Unit
             else -> return
         }
-        refreshAll(context)
+        refreshAllWidgets(context)
         WorkManager.getInstance(context).enqueueUniqueWork(
             "widget_refresh_after_update",
             ExistingWorkPolicy.REPLACE,
@@ -38,21 +40,34 @@ class WidgetRefreshReceiver : BroadcastReceiver() {
 
     class Delayed(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
         override suspend fun doWork(): Result {
-            refreshAll(applicationContext)
+            refreshAllWidgets(applicationContext)
             return Result.success()
         }
     }
+}
 
-    private companion object {
-        fun refreshAll(context: Context) {
-            runCatching {
-                ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
-                CampusCardWidgetUpdater.requestUpdate(context)
-                NoticeWidgetUpdater.requestUpdate(context)
-                TodoWidgetUpdater.requestUpdate(context)
-                // 智能卡片按「此刻」判场景，换包 / 改时区 / 改系统时间之后必须重算一遍
-                SmartWidgetUpdater.requestUpdate(context)
-            }
-        }
+/** 启动、换包、校时共用一批。课表和校园卡都不再各发一次智能卡广播，刷卡提醒仍要重排。 */
+internal fun refreshAllWidgets(
+    context: Context,
+    syncSwipe: (Context) -> Unit = { com.xjtu.toolbox.notification.SwipeReminders.requestSync(it) },
+) {
+    requestRefresh("课表") {
+        ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false, refreshSmartWidget = false)
+    }
+    requestRefresh("校园卡") { CampusCardWidgetUpdater.requestUpdate(context, refreshSmartWidget = false) }
+    requestRefresh("智能卡片") { SmartWidgetUpdater.requestUpdate(context) }
+    requestRefresh("刷卡提醒") { syncSwipe(context) }
+    requestRefresh("通知") { NoticeWidgetUpdater.requestUpdate(context) }
+    requestRefresh("待办") { TodoWidgetUpdater.requestUpdate(context) }
+}
+
+// 单个组件发不出广播时，同批其他组件和提醒仍需刷新。
+private inline fun requestRefresh(name: String, request: () -> Unit) {
+    try {
+        request()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        Log.w("WidgetRefresh", "${name}刷新请求失败", error)
     }
 }

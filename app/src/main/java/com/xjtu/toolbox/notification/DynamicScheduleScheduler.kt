@@ -42,6 +42,7 @@ internal object DynamicScheduleScheduler {
     /** 本轮刷新出错时，隔多久再试一次；不能直接撤掉闹钟，否则不打开 App 就再也醒不过来。 */
     private const val RETRY_MS = 15 * 60_000L
     private val lock = Mutex()
+    private val foreground = ScheduleRefreshBatch()
 
     fun isEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled", false)
@@ -64,13 +65,29 @@ internal object DynamicScheduleScheduler {
     fun canScheduleExactly(context: Context): Boolean =
         context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
 
+    fun requestForegroundRefresh(context: Context): Job {
+        val app = context.applicationContext as XjtuApp
+        val version = ScheduleRefreshVersion(
+            AccountContext.activeAccountId, AccountContext.switchEpoch, com.xjtu.toolbox.dev.DemoOptions.generation,
+            com.xjtu.toolbox.home.HomeSignals.scheduleVersion, CampusWeatherStore.snapshots.value,
+            com.xjtu.toolbox.venue.VenueOrderCache.revision.value,
+        )
+        return foreground.request(app.applicationScope, version) { refreshLocked(app) }
+    }
+
     fun requestRefresh(context: Context): Job {
         val app = context.applicationContext as XjtuApp
         return app.applicationScope.launch { refresh(app) }
     }
 
     /** 由应用 IO scope 或广播的 goAsync 调用，只读当前账号的本机缓存与 Room。 */
-    suspend fun refresh(context: Context) = lock.withLock {
+    suspend fun refresh(context: Context) {
+        // 闹钟、设置、预约及课程写入等显式事件无条件在锁内重读，不沿用之前的计算。
+        foreground.invalidate()
+        refreshLocked(context)
+    }
+
+    private suspend fun refreshLocked(context: Context) = lock.withLock {
         val generation = com.xjtu.toolbox.dev.DemoOptions.generation
         try {
             if (com.xjtu.toolbox.dev.DemoOptions.isActive()) {
@@ -178,6 +195,7 @@ internal object DynamicScheduleScheduler {
     }
 
     internal fun cancel(context: Context) {
+        foreground.invalidate()
         context.getSystemService(AlarmManager::class.java)?.cancel(alarmIntent(context))
         DynamicScheduleNotifier.cancel(context)
     }

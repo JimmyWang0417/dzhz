@@ -10,7 +10,7 @@ import com.xjtu.toolbox.jiaocai1.LOCAL_PDF_PREFIX
 import com.xjtu.toolbox.jiaocai1.LocalPdfBookStore
 import com.xjtu.toolbox.jiaocai1.LocalPdfPolicy
 import com.xjtu.toolbox.jiaocai1.localPdfShelfRecord
-import com.xjtu.toolbox.jiaocai1.pageBytesOrNull
+import com.xjtu.toolbox.jiaocai1.LocalPdfPrefetch
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlin.coroutines.resume
 import kotlin.math.sqrt
@@ -27,13 +27,10 @@ import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -264,8 +261,7 @@ private fun renderPage(path: String, index: Int, width: Int): ByteArray? = withP
 
 /** 本机导入的 PDF：原件一直留着，画好的页图放 Caches，系统清掉了就重画。 */
 internal class IosLocalPdfStore : LocalPdfBookStore {
-    private val prefetch = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val pending = mutableMapOf<Int, Job>()
+    private val prefetch = LocalPdfPrefetch(CoroutineScope(SupervisorJob() + Dispatchers.IO))
 
     /** 一次只画一页：大图各占几十兆内存，几页一起画会被系统杀掉。 */
     private val rendering = Mutex()
@@ -291,12 +287,13 @@ internal class IosLocalPdfStore : LocalPdfBookStore {
     }
 
     override fun prefetchWindow(handle: Jiaocai1BookHandle, center: Int) {
-        val keep = (center - 2..center + 2).filter { it in handle.pages.indices }.toSet()
-        pending.keys.filterNot { it in keep }.forEach { pending.remove(it)?.cancel() }
-        for (index in keep) {
-            if (pending[index]?.isActive == true) continue
-            pending[index] = prefetch.launch { pageBytesOrNull(handle, handle.pages[index]) }
-        }
+        val id = LocalPdfPolicy.idOf(handle.ssno) ?: return
+        val width = LocalPdfPolicy.renderWidth
+        prefetch.move(
+            handle, center, width,
+            cachedSize = { SystemFileSystem.metadataOrNull(cacheOf(id, it, width))?.size },
+            load = { render(handle.ssno, it, width) },
+        )
     }
 
     override suspend fun evictBook(ssno: String) {
@@ -329,10 +326,7 @@ internal class IosLocalPdfStore : LocalPdfBookStore {
         return true
     }
 
-    override fun closePages() {
-        prefetch.cancel()
-        pending.clear()
-    }
+    override fun closePages() = prefetch.close()
 
     private suspend fun render(ssno: String, index: Int, width: Int): ByteArray? {
         val id = LocalPdfPolicy.idOf(ssno) ?: return null
@@ -349,7 +343,7 @@ internal class IosLocalPdfStore : LocalPdfBookStore {
 
     private fun readCached(path: Path): ByteArray? = runCatching {
         if (!SystemFileSystem.exists(path)) return null
-        SystemFileSystem.source(path).buffered().use { it.readByteArray() }.takeIf { it.isNotEmpty() }
+        SystemFileSystem.source(path).buffered().use { it.readByteArray() }.takeIf(LocalPdfPolicy::hasJpegMarkers)
     }.getOrNull()
 
     /** 缓存写不进去（空间不够）不影响看书。先写旁边再改名，不会留下半张图。 */
