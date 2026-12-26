@@ -13,8 +13,15 @@ interface SkikoWindow {
     val useShortEdge: Boolean
     /** 固定使用物理屏幕短边（dp/pt）时返回该值（例如 iOS 分屏仍按设备类别判断）；否则按窗口尺寸计算。 */
     val screenShortEdgeDp: Int? get() = null
+    /** 物理屏幕短边（dp），仅供材质/阴影等视觉参数使用，不改变窗口布局断点。 */
+    val displayShortSideDp: Int? get() = screenShortEdgeDp
+    /** 当前显示器刷新率（Hz）；取不到时 null。 */
+    val refreshRateHz: Float? get() = null
+    /** 当前系统响铃是否处于静音模式。 */
+    val isRingerSilent: Boolean get() = false
     fun haptic(feel: HapticFeel)
     fun setSystemBars(darkTheme: Boolean)
+    fun setLightStatusBarIcons(light: Boolean?) = Unit
     fun acquireScreenOn(): () -> Unit
 }
 

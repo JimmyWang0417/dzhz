@@ -75,7 +75,13 @@ class MiuixAdapterTest(unittest.TestCase):
         self.assertIn("import androidx.compose.runtime.derivedStateOf as computedStateOf", imports)
         self.assertIn("    HarmonyOS,", (common / "utils/Utils.kt").read_text().splitlines())
         self.assertIn("    return bounds.isEmpty", (ohos / "blur/internal/RenderEffectCompat.skiko.kt").read_text())
-        self.assertIn("@get:androidx.annotation.RestrictTo", (ohos / "utils/Utils.skiko.kt").read_text())
+        utils_ohos = (ohos / "utils/Utils.skiko.kt").read_text()
+        self.assertIn("@get:androidx.annotation.RestrictTo", utils_ohos)
+        self.assertIn("val LocalSystemCornerRadiusPx = compositionLocalOf { 0f }", utils_ohos)
+        self.assertIn("LocalDensity.current", utils_ohos)
+        self.assertIn("actual fun getRoundedCorner(): Dp = with(LocalDensity.current)", utils_ohos)
+        nav_corner = (ohos / "nav/core/NavSystemCornerRadius.skiko.kt").read_text()
+        self.assertIn("top.yukonga.miuix.kmp.utils.getRoundedCorner()", nav_corner)
         self.assertTrue((ohos / "utils/PagerNonTouchScroll.ios.kt").is_file())
         dynamic = (generated / "common/commonMain/dynamiccolor/DynamicColor.kt").read_text()
         self.assertNotIn("internal fun copy", dynamic)
@@ -88,8 +94,9 @@ class MiuixAdapterTest(unittest.TestCase):
         for task, relative, changed in (
             ("miuixCommon", Path("miuix-glass/src/commonMain/kotlin") / PACKAGE / rail, True),
             ("miuixOhos", Path("miuix-core/src/skikoMain/kotlin") / PACKAGE / "utils/Utils.skiko.kt", False),
+            ("miuixOhos", Path("miuix-nav/src/skikoMain/kotlin") / PACKAGE / "nav/core/NavSystemCornerRadius.skiko.kt", True),
         ):
-            with self.subTest(task=task):
+            with self.subTest(task=task, relative=str(relative)):
                 source = self.miuix / relative
                 content = source.read_bytes()
                 if changed:

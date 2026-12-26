@@ -13,7 +13,8 @@
 | 安卓 | [rive-android](https://github.com/rive-app/rive-android) 11.17.2，MIT | 官方 Compose 组件 |
 | 桌面 | [Rive-CMP](https://github.com/muazkadan/Rive-CMP) 0.7.0，Apache-2.0。社区项目，里面打包的是官方 C++ 运行时 | CPU 画进一块位图，贴到 Compose |
 | 网页 | 官方 [`@rive-app/canvas-advanced`](https://github.com/rive-app/rive-wasm) 2.61.0，MIT | 画在不上屏的画布上，读回像素贴到 Compose |
-| iOS、鸿蒙 | 还没接，见[下面](#ios-和鸿蒙怎么接) | |
+| 鸿蒙 | [`@ohos/rive`](https://ohpm.openharmony.cn/#/cn/detail/@ohos%2Frive) 1.0.4，MIT | 通过 `SurfacePidaiRig` + `RiveSurface.ets` 纹理 `XComponent` 挂载（待真机验收） |
+| iOS | 还没接，见[下面](#ios-和鸿蒙怎么接) | |
 
 - 桌面和网页不嵌原生视图或网页画布（`WebElementView`）：小岱要整只歪倒、压扁，这是图层变换，外面的视图跟不了，还会盖住弹窗。两端共用 `PixelRigRenderer`，各自只实现打开素材、写属性、推进、画一帧。
 - 桌面只用 Rive-CMP 的底层类，不用它的 Compose 组件：组件不能指定 ViewModel 名，缺属性也不报。它标着实验性，升级时先跑 `DesktopRiveTest`。
@@ -69,7 +70,7 @@
 - 外面有 `PidaiMotion` 的歪倒和压扁。嵌原生视图时先确认它跟得上图层变换；跟不上就画进像素，实现 `RigPlayer` 交给 `PixelRigRenderer`（在 `:feature:agent-rive`）。
 - 能点的是外面那一层，角色自己不接触摸。
 
-iOS 用官方 [rive-ios](https://github.com/rive-app/rive-ios)，等 iOS 骨架（#990）合入。鸿蒙可用 `@ohos/rive` 1.0.4（移植自 rive-android 10.5.0）：文档写了 `autoBind`，没写怎么写数值属性，要先在设备上确认；写不了就只实现 `Still`、`Render` 里直接调 `onFailed`，显示静态图。鸿蒙工程编不了 `:feature:agent-rive`，实现放在它自己的工程里。两端都还没有实测过。
+iOS 用官方 [rive-ios](https://github.com/rive-app/rive-ios)，等 iOS 骨架（#990）合入，目前尚未接入。鸿蒙已接入 `@ohos/rive` 1.0.4（基于 `rive-android` 10.5.0，MIT）：通过 [RiveSurface.ets](../harmony/host/entry/src/main/ets/pages/RiveSurface.ets) 调用 `'@ohos/rive'` 顶层公开 API（`File`/`Artboard`/`StateMachine`/`ViewModelInstance`/`Renderer`）渲染至纯纹理 `XComponentType.TEXTURE` 槽位，由共享 [SurfacePidaiRig.kt](../feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/SurfacePidaiRig.kt) 驱动并在 [Host.kt](../harmony/client/src/ohosMain/kotlin/Host.kt) 注册 `pidai_whale` 与 `pidai_cat`（打包时剔除 `@ohos/rive` HAR 附带的 93 个未用示例 `rawfile`，ARM64 包体积净增约 3.9 MB）。真机渲染帧率、功耗与变形跟随仍待设备验收。
 
 ## 体积
 

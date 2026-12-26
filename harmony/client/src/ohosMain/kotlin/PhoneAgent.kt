@@ -43,6 +43,13 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
     private val speechSettings = speechPreferences(accountId)
     private val ocrSettings = ocrPreferences(accountId)
     internal var onPidaiTasksChanged: (() -> Unit)? = null
+    internal var termWeekProvider: (() -> Int?)? = null
+    internal var loginKeyValue: String = ""
+    internal var mfaSource: kotlinx.coroutines.flow.Flow<AgentMfaRequest?>? = null
+    override fun termWeek(): Int? = if (!isCurrentAccount() || accountId == DEMO_ACCOUNT_ID) null else termWeekProvider?.invoke()
+    override val loginKey: String get() = if (accountId == DEMO_ACCOUNT_ID) accountId else loginKeyValue
+    override val mfaRequests: kotlinx.coroutines.flow.Flow<AgentMfaRequest?>?
+        get() = if (!isCurrentAccount() || accountId == DEMO_ACCOUNT_ID) null else mfaSource
     private val files = PhoneAgentFiles(accountId, ::isCurrentAccount)
     private val conversations = AgentFileSessions(files, newId = { Uuid.random().toString() },
         storedForm = { it.copy(llmHistory = "[]") })

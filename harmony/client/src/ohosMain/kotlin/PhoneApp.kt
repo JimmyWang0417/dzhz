@@ -549,12 +549,26 @@ private fun bindPhoneAccount(
             syncWebDavDeferredSchedule(id, agent::isCurrentAccount)
             if (id != null) syncPidaiDeferredSchedule(id, agent::isCurrentAccount)
         }
-        DisposableEffect(agent, schedule, library, homeAccount?.accountId, profileData, accountType, campusCard, lms, foreground, studyHost, foregroundLms) {
+        DisposableEffect(accounts, scope) {
+            val callback: () -> Unit = { scope.action { accounts.applyNetworkMode() } }
+            Host.onNetworkChanged = callback
+            onDispose { if (Host.onNetworkChanged === callback) Host.onNetworkChanged = null }
+        }
+        DisposableEffect(agent, schedule, library, homeAccount?.accountId, loggedIn, profileData, accountType, campusCard, lms, foreground, studyHost, foregroundLms) {
             if (homeAccount != null && agent.isCurrentAccount()) {
                 val docReader = HarmonyAgentDocReader(config = agent::loadConfig, current = agent::isCurrentAccount)
                 val docCache = com.xjtu.toolbox.agent.AgentDocumentCache()
                 agent.onPidaiTasksChanged = {
                     scope.launch { syncPidaiDeferredSchedule(homeAccount.accountId, agent::isCurrentAccount) }
+                }
+                agent.termWeekProvider = {
+                    runCatching { ScheduleCache.currentWeek(schedule.screenCache) }.getOrNull()
+                }
+                agent.loginKeyValue = "$loggedIn|${homeAccount.accountId}"
+                agent.mfaSource = accounts.mfa.activeMfaRequest.let { flow ->
+                    kotlinx.coroutines.flow.flow {
+                        flow.collect { req -> emit(req?.let { com.xjtu.toolbox.agent.AgentMfaRequest(it.siteName) }) }
+                    }
                 }
                 val agentLocate: suspend () -> Pair<Double, Double>? = {
                     if (!agent.isCurrentAccount()) null
@@ -775,7 +789,12 @@ private fun bindPhoneAccount(
                     },
                 )
             }
-            onDispose { agent.academicQueries = null }
+            onDispose {
+                agent.academicQueries = null
+                agent.termWeekProvider = null
+                agent.loginKeyValue = ""
+                agent.mfaSource = null
+            }
         }
         val study: ZyxfBrowseViewModel = androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = studyOwner) {
             ZyxfBrowseViewModel(studyHost)

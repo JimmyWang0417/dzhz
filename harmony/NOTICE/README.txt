@@ -23,7 +23,8 @@ Kotlin 与 Compose
   MIUIX 0.9.5-rc03, Apache-2.0
   Copyright 2025, 2026, compose-miuix-ui contributors
   https://github.com/compose-miuix-ui/miuix
-  构建时在拷贝中调整状态计算、搜索动画、平台判定、裁剪和声明注解，
+  构建时在拷贝中调整状态计算、搜索动画、平台判定、裁剪、声明注解和系统圆角映射
+  （LocalSystemCornerRadiusPx 与 NavSystemCornerRadius.skiko.kt），
   使用 Skiko 实现和移动端滚动逻辑，保留上游的图形生成程序。
 
   MaterialKolor 6.1.0, MIT
@@ -100,5 +101,13 @@ Markdown 解析与语法高亮
   @ohos/rive 1.0.4 (ohos_tpc / Rive), MIT
   Copyright (c) 2020-2024 Rive
   许可全文见 ohos-rive-MIT.txt。
-  https://ohpm.openharmony.cn/#/cn/detail/@ohos%2Frive
+  OHPM: https://ohpm.openharmony.cn/#/cn/detail/@ohos%2Frive
+  上游源码: https://gitcode.com/openharmony-tpc/openharmony_tpc_samples/tree/master/ohos_rive
+  （基于 rive-android 10.5.0 移植）
+  构建打包时仅在临时构建目录剔除 HAR 附带的 93 个未用上游示例/测试
+  rawfile，不修改源码与原生库。
 
+构建与发布工具（不随安装包分发）
+
+  仓库中的 harmony/tools/hapstore_cli.py 为可选的 CI / 本地发布辅助脚本，
+  仅在构建机或工作流环境按需运行，不打入 HAP。

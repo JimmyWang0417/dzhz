@@ -91,6 +91,8 @@ internal fun AgentComposer(
     onOpenShared: (() -> Unit)? = null,
     /** 语音输入所处阶段；null = 这一端或这份配置没有语音输入，不画麦克风。 */
     voicePhase: VoicePhase? = null,
+    /** 松手识别完成后是否自动发送；false 时填入草稿，占位提示改为「松手填入」。 */
+    voiceAutoSend: Boolean = true,
     /** 按住麦克风：开始录。 */
     onVoiceStart: () -> Unit = {},
     /** 松手：结束并识别；[cancel] 为真（上滑取消）丢掉这段。 */
@@ -286,7 +288,7 @@ internal fun AgentComposer(
                         when {
                             contextExhausted -> "这轮对话满了，新建一个吧"
                             voicePhase == VoicePhase.RECORDING && voiceArmed -> "松手取消"
-                            voicePhase == VoicePhase.RECORDING -> "正在听，松手发送，上滑取消"
+                            voicePhase == VoicePhase.RECORDING -> if (voiceAutoSend) "正在听，松手发送，上滑取消" else "正在听，松手填入，上滑取消"
                             holdHint -> "按住麦克风说话"
                             else -> placeholder
                         },

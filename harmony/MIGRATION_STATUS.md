@@ -1,6 +1,6 @@
 # 鸿蒙薄壳迁移进度
 
-**当前基线：`upstream/dev` `056eb919`（含 PR `#1251` `SavedPages` + PR `#1248` 及其 5 个后续修复，合并提交 `e5dcacb3`）+ Stage 6（ARM64 包体积深度优化 `39.06 MiB`）+ Stage 7（HAP Store CI 发布链路与离线 dry-run 校验就绪，默认 `publish_hapstore: false` / `hapstore_dry_run: true`，未执行真实上架，2026-12-25 更新，仅鸿蒙端适配）。** 已完成 Wave 1/2、Stage 2、Stage 3/4、Stage 5（Wave 3 通用插件鸿蒙壳，`supportedApi = 0`）、`upstream/dev` `056eb919` 同步与 `SavedPages` 鸿蒙新壳接线、Stage 6 ARM64 包体积优化（`40,958,479 B` / `39.06 MiB`，远低于 `50 MB` 目标），以及 Stage 7 HAP Store CI 发布链路打通（仅离线校验与 mocked-HTTP 单测，不触发真实上传）。58 条路由分类维持不变（`完整对齐 4 / 等效替代 34 / 已接待验 9 / 系统受限 6 / 核心已接（扩展暂缓） 0 / 插件暂缓 3 / 未实现（插件排除） 2`）；整机与真实服务验收尚未完成。路由链接指向本分支的共享入口。
+**当前基线：`upstream/dev` `056eb919`（合并提交 `e5dcacb3`）+ Stage 6/7 + Batch A–D（成绩/图书馆/合成大西交修复、共享层收敛、`@ohos/rive@1.0.4` 2B 接入与通用纹理插槽策略、系统信号 `52..55`、MIUIX 圆角映射、共享 UI 与后台任务执行器、第三方声明对齐，2026-12-26 更新，仅鸿蒙端适配）。** 已完成 Wave 1/2、Stage 2、Stage 3/4、Stage 5（`supportedApi = 0`）、Stage 6 包体积优化、Stage 7 HAP Store CI 发布链路（默认 `publish_hapstore: false` / `hapstore_dry_run: true`，未执行真实上架）及 Batch A–D 全量修复与对齐。58 条路由分类维持不变（`完整对齐 4 / 等效替代 34 / 已接待验 9 / 系统受限 6 / 核心已接（扩展暂缓） 0 / 插件暂缓 3 / 未实现（插件排除） 2`）；整机与真实服务验收尚未完成。路由链接指向本分支的共享入口。
 
 > **当前验证口径**　模拟器不是默认步骤。先用共享契约、离线合成、JVM/Node/ArkTS 定向测试和静态审计完成可验证工作。只有系统回执无法由替身覆盖，且目标 API 在隔离环境中确实可用时，才启动一次性探针。模拟器结果只记为模拟器结果，不能替代真机、真实校园服务、双机通信、市场渠道或真实里程验收。x86_64 可单独构建模拟器专用测试包；正式合并不纳入模拟器架构配置或产物。历史章节中的模拟器记录保留为证据，不表示本轮仍需重复启动。
 
@@ -8,18 +8,18 @@
 
 鸿蒙适配直接以通用宿主为目标，把 ArkWeb、定位后台任务、权限和生命周期等系统能力映射到共享层接口。业务规则由共享层承载，鸿蒙层负责平台 API 与生命周期映射，不为单个页面或业务另建一套规则。具体场景可用于验证映射，但不先针对单一场景硬编码、再重构成通用壳。
 
-| 核对维度 | 结果（`dev` `056eb919` 同步 + Stage 6 + Stage 7） | 如何理解 |
+| 核对维度 | 结果（Batch A–D） | 如何理解 |
 | --- | --- | --- |
 | [路由定义](../shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt) | 58 种 | 完整对齐 **4** · 等效替代 **34** · 已接待验 **9** · 系统受限 **6** · 核心已接（扩展暂缓） **0** · 插件暂缓 **3** · 未实现（插件排除） **2**（详见[离线路由审计](OFFLINE_ROUTE_AUDIT.md#58-条路由)） |
 | 暂不做项声明 | 已单列 | 见[暂不做项与原因声明](OFFLINE_ROUTE_AUDIT.md#暂不做项与原因声明)（动态 DEX 执行器、应用市场渠道、独立 ArkUI 转场/金标联盟、UI 壳改写 PR6、无公开写接口的系统免打扰） |
-| 最新已校验 ARM64 未签名 HAP | **40,958,479 B（39.06 MiB / 40.96 MB）** | 相对基线 `191,015,804 B（182.17 MiB）` **−78.56%**，相对 Stage 5 `74,132,446 B（70.70 MiB）` **−44.75%**；Release-Lite K/N + Release Hvigor + `.so` DEFLATE-9（仅 4 个 `.so` 压缩 `38,354,431 B` / 原始 `108,013,904 B`，其中 `libkn.so` `37,894,846 B` / strip 后 `106,600,368 B`，其余 92 条目保持 `STORED` `2,585,244 B`），SHA-256 `8ff969a329b96bd1f0aeea05cc896388dafe611ccc06d87a5567e4951642af3e`，`build_id` `bec46760a44cbb735ffc875edd7a0f8d7fb2d321`，129/129 动态导出符号 0 缺失、`libentry.so → libkn.so` 21/21 桥接符号全部解析（Stage 7 未改动 Kotlin/ArkTS/Gradle，此包保持字节一致） |
-| 离线回归（Stage 6 / Stage 7） | 全通过 | Stage 6 完整构建回归：鸿蒙 `jvmTest` **876/876（135 suites）** · Node 全部 `.test.mjs` **438/438**；Stage 7 离线回归：`harmony/tests` Python **53/53**（含新增 `test_hapstore_cli.py` **11/11**）· Python `check_shell.py` 退出 0 · 策略测试 **47（46 通过 / 1 跳过）** · `Calendar.ets` 未改动 · 零真实网络上传 |
+| 最新已校验 ARM64 未签名 HAP | **44,907,094 B（42.83 MiB / 44.91 MB）** | 相对基线 `191,015,804 B（182.17 MiB）` **−76.49%**，仍远低于 `50 MB` 目标；含 `@ohos/rive@1.0.4`（`libohos_rive.so` 与 `pidai_{whale,cat}.{riv,webp}`，打包临时目录剔除 93 个未用示例 `rawfile` 19.43 MB），SHA-256 `6d2203da40f3a825fa6140d84e40c4c9a6fac65b4948a4faaf0b618285c1d6c7`，`build_id` `a66b704b36ec690d61506190d369951584f0a449` |
+| 离线回归（Batch D） | 全通过 | `build.sh test` 策略 **49（48 通过 / 1 跳过）** · Python **53/53** · Node 桥接 **401/401** · 日历模拟 **18/18** · `test_miuix_adapter.py` 通过 · `:feature:agent:jvmTest :feature:settings:jvmTest :shared:designsystem:compileKotlinJvm` 通过 · `Calendar.ets` / `VideoPlayer.ohos.kt` / `PluginHost.ohos.kt` 未改动 · 零真实网络上传 |
 | 全部操作通过鸿蒙设备回归 | 本版本暂无逐条通过记录 | 旧版本的登录、冷启动与课表反馈不替代本版验收 |
 | [薄壳例外清单](tests/policy/shell-exceptions.txt) | [3 条逐项核对](SHELL_REVIEW.md) | 包括平台绑定和历史差异。条数不等于缺失页面数，列入例外也不代表获得批准 |
 
-## 当前总览与推进路线（2026-12-25）
+## 当前总览与推进路线（2026-12-26）
 
-### 已完成（Wave 1 `c7e299dd` + Wave 2 `a09d8c7a` + Stage 2 `761a9601` + Stage 3/4 `5ae69db6` + Stage 5 `7d88f0af` + `upstream/dev` `056eb919` 同步 `e5dcacb3` + Stage 6 `a7caa725` + Stage 7）
+### 已完成（Wave 1 `c7e299dd` + Wave 2 `a09d8c7a` + Stage 2 `761a9601` + Stage 3/4 `5ae69db6` + Stage 5 `7d88f0af` + `upstream/dev` `056eb919` 同步 `e5dcacb3` + Stage 6 `a7caa725` + Stage 7 + Batch A `50c85f50` + Batch B `238f42c9` + Batch C `a5211791` + Batch D）
 
 - **58 路由细化审计**：完整对齐 **4**、等效替代 **34**、已接待验 **9**（`#1`/`#3`/`#10`/`#17`/`#19`/`#35`/`#42`/`#44`/`#49`）、系统受限 **6**（`#2`/`#21`/`#30`/`#32`/`#38`/`#45`）、核心已接（扩展暂缓） **0**、插件暂缓 **3**（`#24`/`#34`/`#37`）、未实现（插件排除） **2**（`#33`/`#36`）。
 - **Wave 1–2 并行交付**（已合入 `c7e299dd` / `a09d8c7a`）：
@@ -43,21 +43,27 @@
   - **合入 PR `#1251`（`SavedPages`）并新增鸿蒙壳**：在 [PrivateScheduleStorage.kt](../feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/PrivateScheduleStorage.kt) 的 `storesCacheKey` 纳入 `page_*` 前缀键（跨重启落盘，自动纳入清除缓存 `visitCache` 与删号 `clearAccount`，不进设置存档）；在 [PhoneApp.kt](client/src/ohosMain/kotlin/PhoneApp.kt) 绑定 `SavedPagesHost.open`（带 `switchEpoch`、安全库就绪态、`DEMO_ACCOUNT_ID` 与 `ownsSession` 守卫）、传入 `RoomAgentQueries` `reasonOf` 并复用共享 `OfficialServicesQuery.ORIGIN`（无硬编码 URL）；在 [MobileNavDisplay.kt](../core/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileNavDisplay.kt) `SettlingGate` 接入 `SavedPagesHost.awaitSettled`（1s 超时兜底）；将 `#1251` 的 `SavedRun`/`savedAt`/`savedPages`/`savedSubtitle`/`isRefreshing` 同步补齐到 `core` 的 [CampusSportsViewModel.kt](../core/src/commonMain/kotlin/com/xjtu/toolbox/sports/CampusSportsViewModel.kt) 与 [MobileCampusSportsScreen.kt](../core/src/commonMain/kotlin/com/xjtu/toolbox/sports/MobileCampusSportsScreen.kt)；同步合并 `SsActivityViewModel`/`CouponViewModel`/`VenueViewModel`/`NotificationViewModel` 的 `SavedPages` 与既有安全守卫。
   - **重复声明与重命名碰撞清理**：消解 6 处跨模块重复定义（`QrCamera`、`OfficialServicesQuery`、`AppRoute.isPluginManagement`、`lmsHomeSummary`、`publishGradeChange`/`GradeChangePublisher.kt`、`core` `CampusSportsViewModel`），恢复 `ServiceSearchContent.kt` 与 `GlobalSearchScreen.kt` 重命名碰撞，并修复 `AgentHost.kt` 与 `CampusGuide.kt` 两处自动合并重复项。
 - **Stage 6 ARM64 包体积深度优化（`a7caa725`，远低于 `≤ 50 MB` 目标）**：
-  - **导出白名单裁剪**：新增 [c_export_entry_points.txt](client/c_export_entry_points.txt) 并通过 `-Xbinary=cExportEntryPointsPath` 仅保留全部 20 个宿主 `@CName` 入口 + `androidx.compose.export.ui.arkui.*` + `org.jetbrains.compose.ohos.generated.*`，将 `_konan_function_` 导出桩从 `90,287` 降至 **`0`**、`libkn_api.h` 从 `4.68 MiB` 降至 `20,072 B`，解锁 `internalize,globaldce` 死代码消除。
-  - **16 GiB 内存可控 Release-Lite 链接**：在 [build.gradle.kts](client/build.gradle.kts) `RELEASE` 启用 `smallBinary=true`、`codesizeOpt=true`、`llvmOptimizationLevel=Os`、`runtimeAssertionsMode=ignore`、`-Xllvm-lto-passes=internalize,globaldce`、`-Xoverride-konan-properties=clangOptFlags.ohos_arm64=-O1 -ffunction-sections -fdata-sections` 与 `-Xbackend-threads=1`（默认禁用高内存全局分析阶段，保留 `DZHZ_FULL_LTO=true` 开关），峰值 swap 仅 `2,215 MiB` 即可稳定成链。
-  - **无损标准 DEFLATE-9 打包**：在 [package.sh](tools/package.sh) 中将 `arm64-v8a` 默认切至 `release`（`x86_64` 维持 `debug`），并在 `release` 模式下仅对 Hvigor 原生标记为 `ZIP_DEFLATED` 的 4 个 `.so` 重压至 RFC 1951 `compresslevel=9`，其余 92 个资源/配置条目原样保持 `ZIP_STORED`。
-  - **实测结果**：最终未签名 ARM64 HAP 为 **`40,958,479 B`（`39.06 MiB` / `40.96 MB`）**（较 `182.17 MiB` 基线 **−78.56%**，较 Stage 5 `70.70 MiB` **−44.75%**；其中 `libkn.so` strip 后 `106,600,368 B` / 压缩后 `37,894,846 B`），SHA-256 `8ff969a329b96bd1f0aeea05cc896388dafe611ccc06d87a5567e4951642af3e`，`build_id` `bec46760a44cbb735ffc875edd7a0f8d7fb2d321`；`verify.py`、`sha256sum -c`、`unzip -t`、129/129 动态导出符号核对（0 缺失）、`libentry.so → libkn.so` 21/21 符号解析与全量离线回归均通过。
-- **Stage 7 HAP Store CI 发布链路与离线 dry-run（本轮交付，未执行真实上架）**：
-  - **官方 CLI 与编排脚本**：原样引入 [hapstore_cli.py](tools/hapstore_cli.py)（Python 3.9+ 标准库，`hso_<64-hex>` 密钥校验、`HEAD` 204 预检、流式 multipart 上传），新增 [hapstore_publish.py](tools/hapstore_publish.py)（`SHA256SUMS.sha256` 与 `verified.txt` 校验、从 `changelog.json` 生成鸿蒙专用 UTF-8 Markdown 说明且截断至 `≤ 10,000` 字、默认 `--mode dry-run`、密钥仅从环境变量读取且在错误/报告/摘要中脱敏）。
-  - **工作流隔离接入**：在 [harmonyos.yml](../.github/workflows/harmonyos.yml) 新增独立 `publish-hapstore` job（`needs: hap`，显式屏蔽 `pull_request`/`push`，`workflow_dispatch` 与 `workflow_call` 默认 `publish_hapstore: false`、`hapstore_dry_run: true`；`secrets.HAPSTORE_API_KEY` 仅注入发布 job 环境变量、`vars.HAPSTORE_APP_ID` 通过仓库变量传入，所有 `uses:` 均固定 40 位 SHA，维持 `permissions: contents: read`；同步将 `harmony/client/c_export_entry_points.txt` 加入缓存键）。
-  - **后续启用真实发布配置位置**：GitHub 仓库 `Settings → Secrets and variables → Actions` 配置 Secret `HAPSTORE_API_KEY`（开放 API 页生成的 `hso_<64-hex>`）与 Variable `HAPSTORE_APP_ID`（「个人中心 → 我的投稿」编辑地址中的数字 ID）。先以 `workflow_dispatch` 勾选 `publish_hapstore=true`、`hapstore_dry_run=true` 验证 runner dry-run，确认无误后再将 `hapstore_dry_run=false` 执行真实上传。
-  - **离线验证结果**：新增 [test_hapstore_cli.py](tests/test_hapstore_cli.py)（mocked `HTTPSConnection`、dry-run 禁网、fail-closed 校验与工作流安全护栏）；`harmony/tests` Python **53/53** 通过（含新增 11 项）、`check_shell.py` 退出 0、策略测试 **47（46 通过 / 1 跳过）**、`ruby -ryaml` 校验工作流结构与默认值通过；对本地 Stage 6 ARM64 HAP（`40,958,479 B`）执行 `--mode dry-run` 校验通过（`notes_length: 2140`、`network_called: false`、未发起任何 `www.sydxky.cn` 请求）。
+  - **导出白名单裁剪**：新增 [c_export_entry_points.txt](client/c_export_entry_points.txt) 并通过 `-Xbinary=cExportEntryPointsPath` 仅保留全部宿主 `@CName` 入口 + `androidx.compose.export.ui.arkui.*` + `org.jetbrains.compose.ohos.generated.*`，将 `_konan_function_` 导出桩从 `90,287` 降至 **`0`**、`libkn_api.h` 从 `4.68 MiB` 降至 `20,072 B`，解锁 `internalize,globaldce` 死代码消除。
+  - **16 GiB 内存可控 Release-Lite 链接**：在 [build.gradle.kts](client/build.gradle.kts) `RELEASE` 启用 `smallBinary=true`、`codesizeOpt=true`、`llvmOptimizationLevel=Os`、`runtimeAssertionsMode=ignore`、`-Xllvm-lto-passes=internalize,globaldce`、`-Xoverride-konan-properties=clangOptFlags.ohos_arm64=-O1 -ffunction-sections -fdata-sections` 与 `-Xbackend-threads=1`（默认禁用高内存全局分析阶段，保留 `DZHZ_FULL_LTO=true` 开关）。
+  - **无损标准 DEFLATE-9 打包**：在 [package.sh](tools/package.sh) 中将 `arm64-v8a` 默认切至 `release`（`x86_64` 维持 `debug`），并在 `release` 模式下仅对 Hvigor 原生标记为 `ZIP_DEFLATED` 的动态库重压至 RFC 1951 `compresslevel=9`，其余资源/配置条目保持 `ZIP_STORED`。
+- **Stage 7 HAP Store CI 发布链路与离线 dry-run（未执行真实上架）**：
+  - **官方 CLI 与编排脚本**：原样引入 [hapstore_cli.py](tools/hapstore_cli.py)（可选 CI/本地发布辅助脚本，不打入 HAP），新增 [hapstore_publish.py](tools/hapstore_publish.py)（`SHA256SUMS.sha256` 与 `verified.txt` 校验、默认 `--mode dry-run`、密钥脱敏）。
+  - **工作流隔离接入**：在 [harmonyos.yml](../.github/workflows/harmonyos.yml) 新增独立 `publish-hapstore` job（默认 `publish_hapstore: false`、`hapstore_dry_run: true`）。
+- **Batch A（`50c85f50`）**：修复成绩（`LoginType.JWAPP`）、图书馆（`LoginType.LIBRARY`）及「合成大西交」白屏（`loadData` + `GAME_DOCUMENT`），补齐共享接线并删除 `PhoneInsightHost.ohos.kt`。
+- **Batch B（`238f42c9`）**：将 `MobileProactive`、`KtorAgentImageLoader`、`cardActionTools`、`alarmAgentTools`、`superAppGearIcon`、`PidaiHideOrb` 及 `MobileApplication` 槽位收敛至共享层，删除 `PhoneProactive.ohos.kt` 并精简 `PhoneAgent.kt` / `PhoneApp.kt`。
+- **Batch C（`a5211791`）**：以方案 2B 接入 `@ohos/rive@1.0.4`（仅顶层 `'@ohos/rive'` 公开 API、通用纹理 `XComponentType.TEXTURE` 槽位 [RiveSurface.ets](host/entry/src/main/ets/pages/RiveSurface.ets) + [SurfacePidaiRig.kt](../feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/SurfacePidaiRig.kt)），采用方案 1 通用结构化纹理插槽策略（[check_shell.py](tests/policy/check_shell.py)，`shell-exceptions.txt` 维持 3 条），并在 [package.sh](tools/package.sh) 临时目录剔除 `@ohos/rive` HAR 附带的 93 个未用示例 `rawfile`（19.43 MB）及在 [verify.py](tools/verify.py) 新增泄漏 `.riv` 护栏。
+- **Batch D（本轮交付）**：
+  - **系统信号 `52..55` 与窗口/音频/网络能力**：在 `Device.ets` 新增 `BarState`（`deviceBars` / `deviceLightStatusBar` 独立覆盖与销毁复位）与 `RingerModeWatcher`（信号 `52`）；在 `WindowCorners.ets` 发布刷新率（信号 `53`）与物理短边 dp（信号 `54`，API `< 23` 不触发 `windowStage`）；新增 [NetworkWatcher.ets](host/entry/src/main/ets/pages/NetworkWatcher.ets)（`@kit.NetworkKit` 300ms 合并信号 `55`）；在 `Index.ets` 移除死分支 `agentOfflineOcr`（保留 `OfflineOcr.ets` 供 `PdfFiles.ets` 复用）；扩展 `SkikoWindow.kt`、`PlatformSystemBars.skiko.kt`、`ImmersiveDialog.jvm.kt`（反转极性 `light = !lightSystemBars`）、`Haptics.skiko.kt`、`CouiPlatform.skiko.kt`、`Host.kt` 与 `PhoneApp.kt`。
+  - **MIUIX 系统圆角映射**：在 [miuix.gradle.kts](miuix.gradle.kts) 固定 `NavSystemCornerRadius.skiko.kt`（`be4d6e312caf1c813bce7430f6ecf0d5499f7831ff24e81ea220f99b0c36e479`），注入 `LocalSystemCornerRadiusPx` 并接入 `getRoundedCorner()` 与 `rememberNavSystemCornerRadius()`；通过 `test_miuix_adapter.py` 直接校验。
+  - **共享 UI、小岱对齐与后台执行器**：新增纯 Kotlin 12 段三次贝塞尔 `MorphingLoader.jvm.kt`、MIUIX 三滚轮 `AppDatePickerDialog.jvm.kt`、`AgentComposer` `"松手填入"` 提示、全 5 类 `HarmonyNetworkFailure.kt` 分类（含 `HarmonyNetworkFailureTest.kt`）、`PhoneAgent` `termWeek`/`loginKey`/`mfaRequests` 接线，以及共享 [KtorPidaiBackgroundRunner.kt](../shared/data/src/ktorMain/kotlin/com/xjtu/toolbox/agent/KtorPidaiBackgroundRunner.kt)（最多 4 轮只读工具循环，支持 `API_CHAT`/`API_RESPONSES`/`API_ANTHROPIC`，结果同步追加至 `pidai_push`）。
+  - **第三方声明与文档对齐**：与原生三端 Rive 精简口径一致更新 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)、[harmony/NOTICE/README.txt](NOTICE/README.txt)、[harmony/DEPENDENCIES.md](DEPENDENCIES.md) 与 [docs/pidai-rive.md](../docs/pidai-rive.md)。
 
 ### 后续待办与暂缓项
 
-- **Stage 1–7 开发与离线验证已全部完成**；本轮仅鸿蒙端适配，未执行真实 HAP Store 上架。
-- **待条件具备后推进**：真机与真实校园服务验收；配置 `HAPSTORE_API_KEY` 与 `HAPSTORE_APP_ID` 后按需手动触发 HAP Store 真实发布。
+- **Stage 1–7 与 Batch A–D 开发及离线验证已全部完成**；本轮仅鸿蒙端适配，未执行真实 HAP Store 上架。
+- **待条件具备后推进**：真机与真实校园服务验收；配置 `HAPSTORE_API_KEY` 与 `HAPSTORE_APP_ID` 后按需手动触发 HAP Store 真实发布；可选 Batch E 结构瘦身（以及之后的 `DZHZ_FULL_LTO=true` 体积实验，不启用 ArkGuard）。
 - **继续暂缓**：动态 DEX 执行器（`supportedApi = 0`）、应用市场正式更新渠道、独立 ArkUI 转场/金标联盟、`PhoneApp.kt`/`PhoneBrowser.kt` UI 壳改写（PR6）。
+
 
 ## 历史快照：2026-12-21 上游增量与验收边界
 

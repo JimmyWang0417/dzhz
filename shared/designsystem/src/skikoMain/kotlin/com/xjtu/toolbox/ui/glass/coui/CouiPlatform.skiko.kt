@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.ui.glass.coui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.input.pointer.PointerEvent
@@ -9,6 +10,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.Density
+import com.xjtu.toolbox.platform.LocalSkikoWindow
+import com.xjtu.toolbox.platform.defaultSkikoWindow
 import com.xjtu.toolbox.ui.theme.AppFontFamily
 
 internal actual val Canvas.couiRunsShaders: Boolean get() = true
@@ -17,13 +20,15 @@ internal actual val Canvas.couiRunsShaders: Boolean get() = true
 internal actual fun PointerEvent.isFromPlatform(): Boolean = false
 
 @Composable
-internal actual fun displayRefreshRate(): Float = 60f
+internal actual fun displayRefreshRate(): Float =
+    (LocalSkikoWindow.current ?: defaultSkikoWindow())?.refreshRateHz?.takeIf { it.isFinite() && it > 0f } ?: 60f
 
-/** 窗口大小随便拖，投影不该跟着变：按一般手机的短边算，和安卓上同一副样子。 */
-private val PhoneShortSideDp = lazyOf(412f)
-
+/** 窗口大小随便拖，投影不该跟着变：有物理短边时按实际值算，否则按一般手机的短边（412dp）。 */
 @Composable
-internal actual fun rememberDisplayShortSideDp(): Lazy<Float> = PhoneShortSideDp
+internal actual fun rememberDisplayShortSideDp(): Lazy<Float> {
+    val dp = (LocalSkikoWindow.current ?: defaultSkikoWindow())?.displayShortSideDp?.takeIf { it > 0 }?.toFloat() ?: 412f
+    return remember(dp) { lazyOf(dp) }
+}
 
 internal actual fun Modifier.Node.observePreDraw(onPreDraw: () -> Unit): () -> Unit = {}
 

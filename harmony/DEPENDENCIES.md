@@ -1,6 +1,6 @@
 # HarmonyOS 原生依赖
 
-核验日期为 2026-12-16。鸿蒙使用独立的 [Gradle 工程](settings.gradle.kts)。ArkTS Stage 宿主通过 N-API 载入 Kotlin/Native 的 `libkn.so`，Compose 渲染共享界面。手机构建目标仅为 `ohosArm64` / `arm64-v8a`。宿主声明的最低兼容版本是 HarmonyOS 5.0.5（API 17）。
+核验日期为 2026-12-26。鸿蒙使用独立的 [Gradle 工程](settings.gradle.kts)。ArkTS Stage 宿主通过 N-API 载入 Kotlin/Native 的 `libkn.so`，Compose 渲染共享界面。手机构建目标仅为 `ohosArm64` / `arm64-v8a`。宿主声明的最低兼容版本是 HarmonyOS 5.0.5（API 17）。
 
 [主项目版本表](../gradle/libs.versions.toml)保留 Kotlin 2.4.20、Compose 1.13.0、MIUIX 0.9.5-rc03、Ktor 3.6.0。鸿蒙用下列配套工具链重新编译共享源码，不会给其他目标引入鸿蒙 SDK。测试工程使用主项目版本表和 JVM 平台实现。
 
@@ -31,6 +31,7 @@
 
 - Compose 兼容层将 `computedStateOf` 映射到 `derivedStateOf`，搜索栏复用 `AnimatedVisibility` 的进入与退出动画，未使用新版的捕获动画。
 - [鸿蒙平台实现](client/src/ohosMain/kotlin/Miuix.ohos.kt)返回新加的 `Platform.HarmonyOS`。保留触屏手势，复用移动端无 UIKit 依赖的分页滚轮和触控板逻辑。Skiko 使用共享宿主窗口。系统返回、边缘手势和软键盘仍需设备回归。
+- 系统圆角映射：`miuixOhos` 同时固定 `miuix-nav/src/skikoMain/kotlin/top/yukonga/miuix/kmp/nav/core/NavSystemCornerRadius.skiko.kt`（SHA-256 `be4d6e312caf1c813bce7430f6ecf0d5499f7831ff24e81ea220f99b0c36e479`），在 `Utils.skiko.kt` 声明 `LocalSystemCornerRadiusPx` 并令 `getRoundedCorner()` 与 `rememberNavSystemCornerRadius()` 按 `LocalDensity.current` 读取宿主 `Host.windowCornerRadiusPx`。
 - Skiko 0.150 缺少 `localClipBounds`。模糊滤镜只跳过空块，交由 Skia 裁剪其余内容，部分不可见区域可能增加绘制开销。平台声明与通用声明的 `RestrictTo` 注解保持一致。
 - [MaterialKolor 6.1.0](https://github.com/jordond/MaterialKolor) 从 `com.materialkolor:material-color-utilities` 源码包编译。保留 Google 的调色算法，用 Kotlin 数据类替代 Poko 编译器插件，保留数组按内容比较，处理复制方法重名和私有构造函数可见性。MaterialKolor 使用 MIT，内含的 Material Color Utilities 使用 Apache-2.0。
 - [图标提取脚本](tools/icons.py)从 JetBrains 发布的 AndroidX Material Icons Core 和 Extended 1.7.3（Apache-2.0）提取引用到的 Kotlin 源码。它匹配静态导入和 `Icons.*` 引用。新增别名或动态选择图标时检查生成结果。MIUIX Symbol 是独立图标集。宿主[启动图标与头像](README.md#图标与授权)按独立的素材授权选择，与这两套图标分开管理。
@@ -39,6 +40,12 @@
 - [kmp-pinyin](../thirdparty/pinyin/README.md) 使用上游仓库已纳入的 commonMain 源码。手机端和 JVM 测试通过共享模型的 searchRanked 调用。HAP 内同时包含其 MIT 许可和拼音数据声明。
 
 在 CPF Compose 1.12.0-0.1.0 和 Skiko 0.150.1-0.1.0 上，原 JVM 的 `PlatformLiquidBackground` 仅画线性渐变，模拟器可见头卡缺少纹理。手机两端现共用 [原着色器和可见性规则](../shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/MobileLiquidBackground.kt)，[鸿蒙实际接口](client/src/ohosMain/kotlin/LiquidBackground.ohos.kt) 只转交参数。若上游 Skiko 实现直接支持相同手机绘制路径，可移除该绑定和 JVM 文件排除项。
+
+## 骨骼动画运行时（@ohos/rive）
+
+- **依赖与摘要**：[OHPM 锁文件](host/entry/oh-package-lock.json5)固定 `@ohos/rive@1.0.4`（`https://ohpm.openharmony.cn/ohpm/@ohos/rive/-/rive-1.0.4.har`，SHA-512 `sha512-vFX7Yq13wZokXoIdar6jb8ZKIduvd5XmRzFULu4QvhoF5x72HDlrVFUYp7MOu4Gxlpnzp07HKLity9ZTn7E/rw==`）。
+- **上游来源与许可**：[openharmony-tpc/openharmony_tpc_samples (`ohos_rive`)](https://gitcode.com/openharmony-tpc/openharmony_tpc_samples/tree/master/ohos_rive)，基于 `rive-android` 10.5.0 移植，MIT（Copyright (c) 2020-2024 Rive，全文见 [NOTICE/ohos-rive-MIT.txt](NOTICE/ohos-rive-MIT.txt)）。
+- **接入方式与资源裁剪**：仅通过 [RiveSurface.ets](host/entry/src/main/ets/pages/RiveSurface.ets) 调用 `'@ohos/rive'` 顶层公开 API，经纯纹理 `XComponentType.TEXTURE` 槽位挂载，由共享 [SurfacePidaiRig.kt](../feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/SurfacePidaiRig.kt) 驱动。`@ohos/rive@1.0.4` HAR 内含 93 个未用上游示例/测试 `rawfile`（约 19.43 MB）；[package.sh](tools/package.sh) 仅在临时构建目录剔除该目录，不修改仓库或上游 HAR，并由 [verify.py](tools/verify.py) 拦截任何泄漏至 `resources/rawfile/rive/` 外的 `.riv` 文件。
 
 ## HTTP 与原生库
 

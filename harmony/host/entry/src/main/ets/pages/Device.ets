@@ -133,34 +133,56 @@ class WindowBrightness {
   }
 }
 
+class BarState {
+  baseInk: string = '#FF000000'
+  statusOverride: string | undefined = undefined
+
+  get active(): boolean {
+    return this.statusOverride !== undefined || this.baseInk !== '#FF000000'
+  }
+}
+
 class WindowState {
   brightness: WindowBrightness = new WindowBrightness()
   privacy: WindowFlag = new WindowFlag()
   awake: WindowFlag = new WindowFlag()
+  bars: BarState = new BarState()
 }
 
 const flags: Map<number, WindowState> = new Map<number, WindowState>()
 let windowQueue: Promise<string> = Promise.resolve('ok')
 
+async function applyBars(win: window.Window, bars: BarState): Promise<void> {
+  const transparent = '#00000000'
+  await win.setWindowSystemBarProperties({
+    statusBarColor: transparent,
+    navigationBarColor: transparent,
+    statusBarContentColor: bars.statusOverride ?? bars.baseInk,
+    navigationBarContentColor: bars.baseInk,
+  })
+}
+
 async function updateWindow(context: common.UIAbilityContext, op: string, value: string): Promise<string> {
   try {
     const win = context.windowStage.getMainWindowSync()
-    if (op === 'deviceBars') {
-      const ink = value === 'dark' ? '#FFFFFFFF' : '#FF000000'
-      const transparent = '#00000000'
-      await win.setWindowSystemBarProperties({
-        statusBarColor: transparent,
-        navigationBarColor: transparent,
-        statusBarContentColor: ink,
-        navigationBarContentColor: ink
-      })
-      return 'ok'
-    }
     const id = win.getWindowProperties().id
     let state = flags.get(id)
     if (state === undefined) {
       state = new WindowState()
       flags.set(id, state)
+    }
+    if (op === 'deviceBars') {
+      state.bars.baseInk = value === 'dark' ? '#FFFFFFFF' : '#FF000000'
+      await applyBars(win, state.bars)
+      return 'ok'
+    }
+    if (op === 'deviceLightStatusBar') {
+      if (value === 'light') state.bars.statusOverride = '#FFFFFFFF'
+      else if (value === 'dark') state.bars.statusOverride = '#FF000000'
+      else state.bars.statusOverride = undefined
+      await applyBars(win, state.bars)
+      if (!state.privacy.active && !state.awake.active && !state.brightness.active && !state.bars.active) flags.delete(id)
+      return 'ok'
     }
     let ok = false
     if (op === 'devicePrivacyOn' || op === 'devicePrivacyOff') {
@@ -176,11 +198,12 @@ async function updateWindow(context: common.UIAbilityContext, op: string, value:
       await state.awake.setSuspended(win, op === 'deviceWindowHide')
     }
     if (op === 'deviceWindowDestroy') {
+      state.bars.statusOverride = undefined
       await state.awake.releaseAll(win, false)
       await state.privacy.releaseAll(win, true)
     }
     if (op === 'deviceWindowDestroy' ||
-      (!state.privacy.active && !state.awake.active && !state.brightness.active)) flags.delete(id)
+      (!state.privacy.active && !state.awake.active && !state.brightness.active && !state.bars.active)) flags.delete(id)
     return ok ? 'ok' : 'unavailable'
   } catch (_) {
     return 'unavailable'
@@ -245,4 +268,45 @@ export async function deviceOperation(context: common.UIAbilityContext, op: stri
     .catch((): string => 'unavailable')
   return windowQueue
 }
+
+export class RingerModeWatcher {
+  private release?: () => void
+
+  start(publish: (silent: boolean) => void): void {
+    this.stop()
+    if (!canIUse('SystemCapability.Multimedia.Audio.Core') || !canIUse('SystemCapability.Multimedia.Audio.Volume')) {
+      return
+    }
+    let group: audio.AudioVolumeGroupManager
+    try {
+      group = audio.getAudioManager().getVolumeManager().getVolumeGroupManagerSync(audio.DEFAULT_VOLUME_GROUP_ID)
+    } catch (_) {
+      return
+    }
+    let active = true
+    let previous: boolean | undefined = undefined
+    const emit = (silent: boolean): void => {
+      if (!active || previous === silent) return
+      previous = silent
+      publish(silent)
+    }
+    const onChange = (mode: audio.AudioRingMode): void => {
+      emit(mode === audio.AudioRingMode.RINGER_MODE_SILENT)
+    }
+    this.release = (): void => {
+      active = false
+      try { group.off('ringerModeChange', onChange) } catch (_) {}
+    }
+    try { group.on('ringerModeChange', onChange) } catch (_) {}
+    try {
+      emit(group.getRingerModeSync() === audio.AudioRingMode.RINGER_MODE_SILENT)
+    } catch (_) {}
+  }
+
+  stop(): void {
+    this.release?.()
+    this.release = undefined
+  }
+}
+
 

@@ -125,7 +125,7 @@ function setup({
       reads++
       return queue.shift() ?? ''
     },
-    receive: (...reply) => (reply[0] === 0 && reply[1] === 50 ? palette : reply[0] === 0 && reply[1] === 51 ? radii : replies).push(reply),
+    receive: (...reply) => (reply[0] === 0 && reply[1] === 50 ? palette : reply[0] === 0 && reply[1] === 51 ? radii : reply[0] === 0 && reply[1] >= 52 && reply[1] <= 55 ? [] : replies).push(reply),
     subscribe(callback) {
       if (failSubscribe) throw new Error('subscription failed')
       subscriptions.set(++subscribeCalls, callback)
@@ -167,7 +167,8 @@ function setup({
     CameraPreview: class { cancel() {} },
     ForegroundFix: class { cancel() {} },
     OfflineSpeech: class { cancel() {} },
-    OfflineOcr: class { cancel() {} async recognize() { return '' } },
+    RingerModeWatcher: class { start() {} stop() {} },
+    NetworkWatcher: class { start() {} stop() {} },
     TransientLease: class { active = false; acquire() { this.active = true } release() { this.active = false } stop() { this.active = false } },
     publishAgentAlarm: async () => JSON.stringify({ ok: false, reason: 'stub' }),
     capturePageSnapshot: async () => '',

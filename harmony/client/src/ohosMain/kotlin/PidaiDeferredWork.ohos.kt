@@ -2,28 +2,29 @@ package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
-import com.xjtu.toolbox.agent.AgentAnthropicFormat
-import com.xjtu.toolbox.agent.AgentConfig
-import com.xjtu.toolbox.agent.AgentResponsesFormat
+import com.xjtu.toolbox.agent.AgentFileSessions
+import com.xjtu.toolbox.agent.AgentPushFocus
+import com.xjtu.toolbox.agent.CompositeAgentTools
 import com.xjtu.toolbox.agent.KtorAgentWire
 import com.xjtu.toolbox.agent.KtorDeepSeekWebTools
+import com.xjtu.toolbox.agent.KtorPidaiBackgroundRunner
 import com.xjtu.toolbox.agent.KtorWechatSearch
 import com.xjtu.toolbox.agent.PidaiDeferredPayload
 import com.xjtu.toolbox.agent.PidaiTask
 import com.xjtu.toolbox.agent.PidaiTaskBudget
 import com.xjtu.toolbox.agent.PidaiTaskStore
 import com.xjtu.toolbox.agent.SecureAgentConfig
+import com.xjtu.toolbox.agent.StoredConversation
+import com.xjtu.toolbox.agent.StoredMessage
 import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxItem
-import com.xjtu.toolbox.inbox.InboxRules
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.XjtuDeepLink
 import com.xjtu.toolbox.platform.DeferredTask
-import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.nowOnCampus
-import com.xjtu.toolbox.util.safeStringOrNull
+import com.xjtu.toolbox.util.weekdayZh
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import kotlinx.coroutines.CancellationException
@@ -33,20 +34,13 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.addJsonObject
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.put
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.number
 import kotlin.time.Clock
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 private const val PIDAI_WORK_TIMEOUT_MS = 85_000L
-private const val PIDAI_SYSTEM_PROMPT =
-    "你是小岱，正在后台执行用户设定的定时任务。后台没有登录学校系统，不能查询课表、成绩或余额。" +
-        "若没有值得提醒的内容，请只输出 {\"title\":\"\",\"body\":\"\"}。" +
-        "否则只输出 JSON：{\"title\":\"不超过 16 字\",\"body\":\"不超过 150 字，纯文本不含 Markdown\"}。"
 
 private val pidaiBackgroundClient by lazy {
     HttpClient(toolboxEngine()) {
@@ -94,7 +88,8 @@ internal suspend fun syncPidaiDeferredSchedule(accountId: String, isCurrent: () 
  * 后台执行到点的小岱定时任务：
  * - 只读当前激活账号 ID 与 fail-closed 安全库中的模型配置，绝不加载密码或登录学校系统。
  * - 每日预算最多 [PidaiTaskBudget.DAILY_BUDGET] 次，单次上限 [PIDAI_WORK_TIMEOUT_MS]。
- * - 仅允许无鉴权公开查询（公开搜索/公众号搜索），结果写入「消息收纳」并发出 < 64 KiB 通知负载。
+ * - 经共享 [KtorPidaiBackgroundRunner] 运行最多 4 轮只读公开工具调用（公众号/联网搜索），
+ *   结果写入「消息收纳」、追加至「推送记录」会话并发出 < 64 KiB 通知负载。
  */
 internal suspend fun collectPidaiWork(id: Int): String = withContext(Dispatchers.IO) {
     if (id != PidaiDeferredPayload.WORK_ID) return@withContext ""
@@ -121,6 +116,7 @@ internal suspend fun collectPidaiWork(id: Int): String = withContext(Dispatchers
     val webTools = config.webSearchKey.takeIf { it.isNotBlank() }?.let {
         KtorDeepSeekWebTools(apiKey = it, localFetch = wechat::readArticle, current = ::current)
     }
+    val tools = CompositeAgentTools(wechat, listOfNotNull(webTools))
 
     try {
         withTimeout(PIDAI_WORK_TIMEOUT_MS) {
@@ -131,9 +127,15 @@ internal suspend fun collectPidaiWork(id: Int): String = withContext(Dispatchers
                 PidaiTaskStore.markRun(owner, task.id, nowMs)
                 if (!PidaiTaskBudget.take(owner, today)) break
 
-                val reply = runSinglePublicTask(wire, config, today, task.prompt, webTools, ::current) ?: continue
+                val (title, body) = KtorPidaiBackgroundRunner.runPublicTask(
+                    wire = wire,
+                    config = config,
+                    today = today,
+                    prompt = task.prompt,
+                    tools = tools,
+                    current = ::current,
+                ) ?: continue
                 if (!current()) break
-                val (title, body) = parsePidaiBrief(reply) ?: continue
                 InboxStore.post(
                     InboxItem(
                         id = "pidai:task:${task.id}:$today",
@@ -146,6 +148,7 @@ internal suspend fun collectPidaiWork(id: Int): String = withContext(Dispatchers
                     ),
                     owner,
                 )
+                appendPidaiPushLog(owner, title, body, now, nowMs, ::current)
                 notices += PidaiDeferredPayload.Notice(
                     id = PidaiDeferredPayload.NOTICE_ID + (index % PidaiDeferredPayload.MAX_NOTICES),
                     title = title,
@@ -164,54 +167,31 @@ internal suspend fun collectPidaiWork(id: Int): String = withContext(Dispatchers
     PidaiDeferredPayload.encode(notices)
 }
 
-private suspend fun runSinglePublicTask(
-    wire: KtorAgentWire,
-    config: AgentConfig,
-    today: String,
-    prompt: String,
-    webTools: KtorDeepSeekWebTools?,
+@OptIn(ExperimentalUuidApi::class)
+private fun appendPidaiPushLog(
+    owner: String,
+    title: String,
+    body: String,
+    now: LocalDateTime,
+    atMs: Long,
     current: () -> Boolean,
-): String? {
-    val contextNote = if (webTools != null) {
-        "（如任务需要最新公开信息，请直接依据你的知识简洁总结，或提示用户打开应用内小岱联网查询。）"
-    } else {
-        "（当前未启用联网搜索，仅做纯离线提醒。）"
-    }
-    val messages = buildJsonArray {
-        addJsonObject { put("role", "system"); put("content", PIDAI_SYSTEM_PROMPT) }
-        addJsonObject { put("role", "user"); put("content", "今天：$today\n任务：$prompt\n$contextNote") }
-    }
-    val format = config.copy(thinkingEnabled = false)
-    val reqBody: JsonObject = when (format.effectiveApiFormat) {
-        AgentConfig.API_RESPONSES -> AgentResponsesFormat.request(format, messages, null)
-        AgentConfig.API_ANTHROPIC -> AgentAnthropicFormat.request(
-            format, messages, emptyList(), emptyList(), serverSearch = false, allowTools = false,
+) {
+    if (!current()) return
+    runCatching {
+        val hh = now.hour.toString().padStart(2, '0')
+        val mm = now.minute.toString().padStart(2, '0')
+        val header = "**$title**\n\n_${now.month.number}月${now.day}日 ${weekdayZh(now.dayOfWeek.ordinal + 1)} $hh:$mm · 定时任务_"
+        val content = "$header\n\n${body.replace("](", "] (")}"
+        val sessions = AgentFileSessions(
+            PhoneAgentFiles(owner, current),
+            newId = { Uuid.random().toString() },
+            storedForm = { it.copy(llmHistory = "[]") },
         )
-        else -> buildJsonObject {
-            put("model", format.effectiveModel)
-            put("stream", true)
-            put("messages", messages)
-        }
-    }
-    return try {
-        if (!current()) return null
-        wire.stream(format, reqBody, {}, {}).content.takeIf { it.isNotBlank() }
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (_: Exception) {
-        null
+        val old = sessions.load(AgentPushFocus.SESSION_ID) ?: StoredConversation()
+        val updated = old.copy(messages = old.messages + StoredMessage(role = "assistant", content = content, timestamp = atMs))
+        sessions.save(AgentPushFocus.SESSION_ID, updated, AgentPushFocus.SESSION_TITLE)
+        sessions.rename(AgentPushFocus.SESSION_ID, AgentPushFocus.SESSION_TITLE, lock = true)
+        AgentPushFocus.notifyAppended()
     }
 }
 
-private fun parsePidaiBrief(raw: String): Pair<String, String>? {
-    val cleaned = raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-    val start = cleaned.indexOf('{')
-    val end = cleaned.lastIndexOf('}')
-    val json = if (start >= 0 && end > start) {
-        runCatching { AppJson.parseToJsonElement(cleaned.substring(start, end + 1)).jsonObject }.getOrNull()
-    } else null
-    val title = InboxRules.markdownToPlain(json?.get("title")?.safeStringOrNull().orEmpty()).trim()
-    val body = InboxRules.markdownToPlain(json?.get("body")?.safeStringOrNull().orEmpty()).trim()
-    if (title.isEmpty() || body.isEmpty()) return null
-    return title to body
-}

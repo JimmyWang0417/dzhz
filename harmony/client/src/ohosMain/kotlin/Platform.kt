@@ -26,12 +26,7 @@ actual fun platformLog(level: LogLevel, tag: String, message: String, error: Thr
     if (level == LogLevel.ERROR) println("Dzhz: $tag ${error?.let { it::class.simpleName } ?: "error"}")
 }
 actual fun deviceInstallId(salt: String): String? = null // Shared AnonymousId persists a random installation ID, as on desktop.
-actual fun classifyNetworkFailure(e: Throwable): NetworkFailure? = when {
-    e.message.orEmpty().contains("timeout", true) -> NetworkFailure.TIMEOUT
-    e.message.orEmpty().contains("certificate", true) -> NetworkFailure.TLS
-    e is kotlinx.io.IOException -> NetworkFailure.IO
-    else -> null
-}
+actual fun classifyNetworkFailure(e: Throwable): NetworkFailure? = classifyCurlNetworkFailure(e)
 actual fun secureRandomInt(bound: Int): Int {
     require(bound > 0)
     val file = checkNotNull(fopen("/dev/urandom", "rb"))

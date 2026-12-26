@@ -88,7 +88,7 @@ function setup({ cornerRadius = 32 } = {}) {
     webAllowsViewport: () => true,
     webBackSteps: () => 0,
     read: () => queue.shift() ?? '',
-    receive: (...reply) => (reply[0] === 0 && reply[1] === 51 ? radii : reply[0] === 0 && reply[1] === 50 ? [] : replies).push(reply),
+    receive: (...reply) => (reply[0] === 0 && reply[1] === 51 ? radii : reply[0] === 0 && (reply[1] === 50 || (reply[1] >= 52 && reply[1] <= 55)) ? [] : replies).push(reply),
     subscribe(callback) {
       subscriptions.set(++subscribeCalls, callback)
       if (queue.length) notify()
@@ -125,7 +125,8 @@ function setup({ cornerRadius = 32 } = {}) {
     CameraPreview: class { cancel() {} },
     ForegroundFix: class { cancel() {} },
     OfflineSpeech: class { cancel() {} },
-    OfflineOcr: class { cancel() {} async recognize() { return '' } },
+    RingerModeWatcher: class { start() {} stop() {} },
+    NetworkWatcher: class { start() {} stop() {} },
     TransientLease: class { active = false; acquire() {} release() {} stop() {} },
     publishAgentAlarm: async () => '',
     capturePageSnapshot: async () => '',

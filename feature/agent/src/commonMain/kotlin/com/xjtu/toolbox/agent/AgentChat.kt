@@ -611,6 +611,7 @@ internal fun ChatPanel(
             pageBackdrop = if (glass) couiChatBackdrop else null,
             onOpenShared = if (sharedMaterials != null) ({ showSharedMaterials = true }) else null,
             voicePhase = voice?.phase,
+            voiceAutoSend = voice?.autoSendTranscript ?: true,
             onVoiceStart = {
                 // 键盘留着：一收，输入栏往下掉，按钮就从手指底下跑了
                 // 松手识别完直接发出去；输入框里已经打了字的，接在后面一起发

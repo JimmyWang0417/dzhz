@@ -93,7 +93,7 @@ function setup({ readSession = () => '', configCookieSync, onRunJavaScript, getU
     webBackSteps: () => 0,
     read: () => queue.shift() ?? '',
     receive: (...reply) => {
-      if (reply[0] !== 0 || (reply[1] !== 50 && reply[1] !== 51)) replies.push(reply)
+      if (reply[0] !== 0 || reply[1] < 50 || reply[1] > 55) replies.push(reply)
     },
     subscribe(callback) {
       subscriptions.set(++subscribeCalls, callback)
@@ -131,7 +131,8 @@ function setup({ readSession = () => '', configCookieSync, onRunJavaScript, getU
     CameraPreview: class { cancel() {} },
     ForegroundFix: class { cancel() {} },
     OfflineSpeech: class { cancel() {} },
-    OfflineOcr: class { cancel() {} async recognize() { return '' } },
+    RingerModeWatcher: class { start() {} stop() {} },
+    NetworkWatcher: class { start() {} stop() {} },
     TransientLease: class { active = false; acquire() {} release() {} stop() {} },
     publishAgentAlarm: async () => '',
     capturePageSnapshot: async () => '',

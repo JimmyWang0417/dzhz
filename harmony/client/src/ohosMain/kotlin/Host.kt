@@ -35,6 +35,10 @@ object Host {
     lateinit var directory: String
     lateinit var databaseDirectory: String
     val windowCornerRadiusPx = androidx.compose.runtime.mutableFloatStateOf(0f)
+    val ringerSilent = androidx.compose.runtime.mutableStateOf(false)
+    val displayRefreshRate = androidx.compose.runtime.mutableFloatStateOf(0f)
+    val displayShortSideDp = androidx.compose.runtime.mutableIntStateOf(0)
+    var onNetworkChanged: (() -> Unit)? = null
     val brandColor = androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.Color?>(null)
     private val outgoingLock = SynchronizedObject()
     private val outgoing = ArrayDeque<Pair<Int, ByteArray>>()
@@ -97,6 +101,7 @@ object Host {
     fun detach() {
         OhosBleGatt.detach()
         OhosNearLink.detach()
+        onNetworkChanged = null
         val pending = waiting.values.map { it.result }
         waiting.clear()
         synchronized(outgoingLock) { outgoing.clear() }
@@ -170,16 +175,18 @@ object Host {
             }
             return
         }
-        if (id == 0 && success == 51) {
-            windowCornerRadiusPx.floatValue = value.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0f } ?: 0f
+        if (id == 0) {
+            when (success) {
+                50 -> brandColor.value = value.toIntOrNull()?.takeIf { it in 0..0xFFFFFF }
+                    ?.let { androidx.compose.ui.graphics.Color(0xFF000000.toInt() or it) }
+                51 -> windowCornerRadiusPx.floatValue = value.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0f } ?: 0f
+                52 -> ringerSilent.value = value == "1"
+                53 -> displayRefreshRate.floatValue = value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0f } ?: 0f
+                54 -> displayShortSideDp.intValue = value.toIntOrNull()?.takeIf { it > 0 } ?: 0
+                55 -> onNetworkChanged?.invoke()
+            }
             return
         }
-        if (id == 0 && success == 50) {
-            brandColor.value = value.toIntOrNull()?.takeIf { it in 0..0xFFFFFF }
-                ?.let { androidx.compose.ui.graphics.Color(0xFF000000.toInt() or it) }
-            return
-        }
-        if (id == 0) return
         if (success >= 10) {
             waiting[id]?.browser?.event(id, success, value)
             return
@@ -312,6 +319,12 @@ private var nextScreenOwner = 0L
 
 private class PhoneWindow(private val owner: RootBack) : SkikoWindow {
     override val useShortEdge = true
+    override val displayShortSideDp: Int?
+        get() = Host.displayShortSideDp.intValue.takeIf { it > 0 }
+    override val refreshRateHz: Float?
+        get() = Host.displayRefreshRate.floatValue.takeIf { it.isFinite() && it > 0f }
+    override val isRingerSilent: Boolean
+        get() = Host.ringerSilent.value
 
     override fun haptic(feel: com.xjtu.toolbox.ui.HapticFeel) {
         if (currentBack === owner) Host.post("deviceHaptic", feel.name)
@@ -319,6 +332,16 @@ private class PhoneWindow(private val owner: RootBack) : SkikoWindow {
 
     override fun setSystemBars(darkTheme: Boolean) {
         if (currentBack === owner) Host.post("deviceBars", if (darkTheme) "dark" else "light")
+    }
+
+    override fun setLightStatusBarIcons(light: Boolean?) {
+        if (currentBack !== owner) return
+        val value = when (light) {
+            true -> "light"
+            false -> "dark"
+            null -> ""
+        }
+        Host.post("deviceLightStatusBar", value)
     }
 
     override fun acquireScreenOn(): () -> Unit {
@@ -359,6 +382,7 @@ fun mainController(env: napi_env, directory: CPointer<ByteVar>?, database: CPoin
         CompositionLocalProvider(
             LocalWindowInfo provides phoneWindow,
             com.xjtu.toolbox.platform.LocalWindowCornerRadiusPx provides Host.windowCornerRadiusPx.floatValue,
+            top.yukonga.miuix.kmp.utils.LocalSystemCornerRadiusPx provides Host.windowCornerRadiusPx.floatValue,
             LocalSkikoWindow provides remember(rootBack) { PhoneWindow(rootBack) },
         ) {
             com.xjtu.toolbox.main.MobileApplication(

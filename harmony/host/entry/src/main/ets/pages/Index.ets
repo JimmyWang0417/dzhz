@@ -7,7 +7,7 @@ import { WebDownloads } from './WebDownloads'
 import { WebHistory } from './WebHistory'
 import { chooseWebFiles, answerWebFiles } from './WebFiles'
 import { OfflineSpeech } from './OfflineSpeech'
-import { OfflineOcr } from './OfflineOcr'
+import { NetworkWatcher } from './NetworkWatcher'
 import { capturePageSnapshot } from './PageSnapshot'
 import { updateDeferredSchedule } from '../entryability/DeferredSchedule'
 import { registerReportSurface, reportCommand, reportOutput } from './LocalReport'
@@ -33,7 +33,7 @@ import { CameraPreview } from './CameraPreview'
 import { ForegroundFix } from './ForegroundFix'
 import { MicrophonePermission } from './MicrophonePermission'
 import { DeviceVerification } from './DeviceVerification'
-import { deviceOperation } from './Device'
+import { RingerModeWatcher, deviceOperation } from './Device'
 import { hasPendingLaunch, observeLaunch, deliverLaunch } from '../entryability/Launch'
 import { fileOperation } from './Files'
 import { pdfOperation } from './PdfFiles'
@@ -219,7 +219,8 @@ struct Index {
   private rive: RiveSurfaces = new RiveSurfaces()
   private fix: ForegroundFix = new ForegroundFix()
   private speech: OfflineSpeech = new OfflineSpeech()
-  private offlineOcr: OfflineOcr = new OfflineOcr()
+  private ringer: RingerModeWatcher = new RingerModeWatcher()
+  private network: NetworkWatcher = new NetworkWatcher()
   private agentLease: TransientLease = new TransientLease()
   private microphone: MicrophonePermission = new MicrophonePermission()
   private verification: DeviceVerification = new DeviceVerification()
@@ -856,9 +857,22 @@ struct Index {
   private corners: WindowCorners = new WindowCorners()
 
   private observeWindow(): void {
-    this.corners.start(this.context(), (radius: number) => {
-      this.windowCornerPx = radius
-      native.receive(0, 51, String(radius))
+    this.corners.start(
+      this.context(),
+      (radius: number) => {
+        this.windowCornerPx = radius
+        native.receive(0, 51, String(radius))
+      },
+      (refreshRate: number, shortSideDp: number) => {
+        if (refreshRate > 0) native.receive(0, 53, String(refreshRate))
+        if (shortSideDp > 0) native.receive(0, 54, String(shortSideDp))
+      },
+    )
+    this.ringer.start((silent: boolean) => {
+      native.receive(0, 52, silent ? '1' : '0')
+    })
+    this.network.start(() => {
+      native.receive(0, 55, '1')
     })
   }
 
@@ -959,12 +973,13 @@ struct Index {
 
   private stop(): void {
     this.corners.stop()
+    this.ringer.stop()
+    this.network.stop()
     this.gatt.stop()
     this.nearLink.stop()
     this.cameraPreview.cancel()
     this.fix.cancel()
     this.speech.cancel()
-    this.offlineOcr.cancel()
     this.verification.cancel()
     const subscription = this.subscription
     if (!subscription) return
@@ -1071,7 +1086,6 @@ struct Index {
     this.legacyTasks.clear(this.context())
     this.agentLease.stop()
     this.bgGeo.stop()
-    this.offlineOcr.cancel()
     this.scheduleNotice.reset()
     this.resumeForegroundWaiters(false)
     for (const id of this.exports) native.receive(id, 1, '')
@@ -1409,7 +1423,6 @@ struct Index {
           this.cameraPreview.cancel(id)
           this.fix.cancel(id)
           this.speech.cancel(id)
-          this.offlineOcr.cancel(id)
           this.verification.cancel(id)
           this.exports.delete(id)
           this.foregroundWaiters.get(id)?.(false)
@@ -1419,11 +1432,6 @@ struct Index {
         case 'speechLocal': {
           if (!this.pageVisible || !this.controllerReady) throw new Error('页面已关闭')
           response = await this.speech.recognize(command.id, command.body ?? '')
-          break
-        }
-        case 'agentOfflineOcr': {
-          if (!this.pageVisible || !this.controllerReady) throw new Error('页面已关闭')
-          response = await this.offlineOcr.recognize(command.id, command.body ?? '')
           break
         }
         case 'agentSetAlarm': {
@@ -1983,9 +1991,10 @@ struct Index {
   onPageHide(): void {
     this.gestureSource = ''
     this.corners.stop()
+    this.ringer.stop()
+    this.network.stop()
     this.downloads?.abort()
     this.speech.cancel()
-    this.offlineOcr.cancel()
     if (!this.pageVisible) return
     this.locationGeneration++
     this.guardRevision++
@@ -2048,6 +2057,8 @@ struct Index {
     this.bgGeo.stop()
     this.webLease.close()
     this.corners.stop()
+    this.ringer.stop()
+    this.network.stop()
     this.downloads?.clear()
     this.finishWebFiles()
     this.finishQueuedReminders()
@@ -2057,7 +2068,6 @@ struct Index {
     this.agentLease.stop()
     this.deferredCommands = []
     this.speech.cancel()
-    this.offlineOcr.cancel()
     unregisterVideoSurface(this.video)
     unregisterRiveSurface(this.rive)
     this.videoWindow.update(this.context(), '', 'restore')

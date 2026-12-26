@@ -188,6 +188,10 @@ tasks.register<Sync>("miuixOhos") {
             "895965ddccb8ba61e178233f06129604e135bd3d439aa82fd986963e2f90f14b",
         )
         miuixRoot.requireMiuixSource(
+            "miuix-nav/src/skikoMain/kotlin/$miuixPackage/nav/core/NavSystemCornerRadius.skiko.kt",
+            "be4d6e312caf1c813bce7430f6ecf0d5499f7831ff24e81ea220f99b0c36e479",
+        )
+        miuixRoot.requireMiuixSource(
             "miuix-blur/src/skikoMain/kotlin/$miuixPackage/blur/internal/RenderEffectCompat.skiko.kt",
             "ae0140d47e5712363e4b210601017d0ead7d1076abd16f0f220526a318d55bb9",
         )
@@ -200,10 +204,26 @@ tasks.register<Sync>("miuixOhos") {
         from(miuixRoot.resolve("miuix-$module/src/skikoMain/kotlin")) {
             if (module == coreModule) {
                 // OHOS Kotlin requires the actual getter to carry the expect getter annotation.
+                // Also wire LocalSystemCornerRadiusPx into getRoundedCorner() without touching shared app sources.
                 filesMatching("$miuixPackage/utils/Utils.skiko.kt") {
                     filter { line: String ->
-                        if (line == "actual val hasPathColorFilterBug: Boolean = false") {
-                            "@get:androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)\n$line"
+                        when (line) {
+                            "import androidx.compose.runtime.Composable" ->
+                                "$line\nimport androidx.compose.runtime.compositionLocalOf\nimport androidx.compose.ui.platform.LocalDensity"
+                            "actual val hasPathColorFilterBug: Boolean = false" ->
+                                "@get:androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)\n$line\nval LocalSystemCornerRadiusPx = compositionLocalOf { 0f }"
+                            "actual fun getRoundedCorner(): Dp = 0.dp" ->
+                                "actual fun getRoundedCorner(): Dp = with(LocalDensity.current) { LocalSystemCornerRadiusPx.current.coerceAtLeast(0f).toDp() }"
+                            else -> line
+                        }
+                    }
+                }
+            }
+            if (module == "nav") {
+                filesMatching("$miuixPackage/nav/core/NavSystemCornerRadius.skiko.kt") {
+                    filter { line: String ->
+                        if (line == "actual fun rememberNavSystemCornerRadius(): Dp = 0.dp") {
+                            "actual fun rememberNavSystemCornerRadius(): Dp = top.yukonga.miuix.kmp.utils.getRoundedCorner()"
                         } else line
                     }
                 }
