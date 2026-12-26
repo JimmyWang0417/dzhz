@@ -45,13 +45,13 @@ harmony/tools/build.sh --skip-tests arm64-v8a
 
 | 内容 | 路径 |
 | --- | --- |
-| 手机用 ARM64 调试包 | `harmony/build/artifacts/arm64-v8a/dzhz-arm64-v8a-unsigned.hap` |
+| 手机用 ARM64 未签名包 | `harmony/build/artifacts/arm64-v8a/dzhz-arm64-v8a-unsigned.hap` |
 | 包校验 | 每个架构目录中的 `SHA256SUMS.sha256` 和 `verified.txt` |
 | JVM 用例与日历用例 | `harmony/tests/build/test-results/` |
 | JVM HTML 报告 | `harmony/tests/build/reports/tests/jvmTest/index.html` |
 | 构建摘要 | `harmony/build/logs/` |
 
-构建产物为 **unsigned debug**。ARM64 包还需要与 `com.xjtu.toolbox.harmony` 和设备匹配的合法签名，未签名包不能作为正式版直接分发。签名材料不进入仓库、普通 PR 和工作流。
+默认 ARM64 产物为 **未签名 Release-Lite**。ARM64 包还需要与 `com.xjtu.toolbox.harmony` 和设备匹配的合法签名，未签名包不能作为正式版直接分发。签名材料不进入仓库、普通 PR 和工作流。
 
 ```bash
 abi=arm64-v8a
@@ -60,6 +60,20 @@ python3 harmony/tools/verify.py "harmony/build/artifacts/$abi/dzhz-$abi-unsigned
 ```
 
 [打包脚本](tools/package.sh)每次调用 Gradle 的链接任务，清空对应架构的旧输出，创建干净的 Hvigor 工程，复制 Compose 资源和许可证。通过 [HAP 校验](tools/verify.py) 后再发布到产物目录。校验包括入口、Ark 字节码、资源、四个 ELF 库的架构，以及包内 `libkn.so` 和当次链接文件的代码段、常量段与构建标记。Hvigor 会剥离调试信息，因此不能只比整个动态库的哈希。
+
+### Release HAP 无损压缩
+
+[重打包脚本](tools/repack_hap.py)在 Hvigor 生成未签名包后、签名之前运行。默认模式保留每个文件的 ZIP 存储方式。对于已使用 DEFLATE 的 ARM64 原生库，脚本逐个比较系统 libdeflate 12 级和 zlib 9 级的输出，采用较小的结果。只需构建机提供 `libdeflate.so.0`（Ubuntu 包名 `libdeflate0`），手机端没有新增依赖。
+
+- `DZHZ_HAP_COMPRESSOR=auto` 为默认值。构建机缺少 libdeflate 时自动使用 zlib 9。设为 `zlib` 可强制回退，设为 `libdeflate` 可在缺库时直接报错。
+- `DZHZ_COMPRESS_RAWFILES=true` 仅供设备验证，默认关闭。它只尝试压缩指定目录的文本、KaTeX 字体和两份 Rive 动画数据。无体积收益的条目保持原样。验收时需检查冷启动、动画、公式、离线内容、学期报告及许可页面。
+
+```bash
+# 使用原有 zlib 打包路径
+DZHZ_HAP_COMPRESSOR=zlib harmony/tools/build.sh --skip-tests arm64-v8a
+# 单独验证资源压缩
+DZHZ_COMPRESS_RAWFILES=true harmony/tools/build.sh --skip-tests arm64-v8a
+```
 
 ## ARM64 手机验收
 

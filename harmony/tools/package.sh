@@ -130,29 +130,8 @@ hvigorw --mode module -p product=default -p module=entry@default -p buildMode="$
 hap="$out/dzhz-$abi-unsigned.hap"
 cp entry/build/default/outputs/default/entry-default-unsigned.hap "$hap"
 if [[ $hvigor_mode == release ]]; then
-    python3 - "$hap" <<'PY'
-import pathlib, sys, zipfile
-src = pathlib.Path(sys.argv[1])
-tmp = src.with_suffix(".hap.repacked")
-with zipfile.ZipFile(src, "r") as zin, zipfile.ZipFile(tmp, "w") as zout:
-    for info in zin.infolist():
-        data = zin.read(info.filename)
-        out_info = zipfile.ZipInfo(filename=info.filename, date_time=info.date_time)
-        out_info.compress_type = info.compress_type
-        out_info.comment = info.comment
-        out_info.extra = info.extra
-        out_info.create_system = info.create_system
-        out_info.create_version = info.create_version
-        out_info.extract_version = info.extract_version
-        out_info.flag_bits = info.flag_bits & ~0x8
-        out_info.internal_attr = info.internal_attr
-        out_info.external_attr = info.external_attr
-        if info.compress_type == zipfile.ZIP_DEFLATED:
-            zout.writestr(out_info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
-        else:
-            zout.writestr(out_info, data, compress_type=zipfile.ZIP_STORED)
-tmp.replace(src)
-PY
+    python3 -B "$project/tools/repack_hap.py" "$hap" \
+        --compressor "${DZHZ_HAP_COMPRESSOR:-auto}" --rawfiles "${DZHZ_COMPRESS_RAWFILES:-false}"
 fi
 python3 "$project/tools/verify.py" "$hap" "$abi" "$native/libkn.so" --metadata "$project/client/build/phoneVersion/version.properties" > "$out/verified.txt"
 cat "$out/verified.txt"

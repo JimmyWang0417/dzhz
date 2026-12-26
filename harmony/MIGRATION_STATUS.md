@@ -81,6 +81,20 @@
 - Full LTO 实验提交 `7a53da023` 的 `libkn_api.h` 为 20,072 B，`_konan_function_` 为 0。20 个 `@CName` 入口在头文件和包内动态符号表中均完整。HAP SHA-256 为 `15a5c10648f9e017754d11b488c7d8423367cf118a94cc7c3d65441d62f106ee`，`build_id` 为 `ced4f8ff88776b8ad8d1fd9d9ac05e2ab4723494`。未做真机运行验证。
 - [打包回归](tests/test_phone_package.py)覆盖显式开启、默认模式、显式关闭、调试包和模拟器。仅显式开启的 ARM64 Release 链接接收 12 GiB 堆参数。
 
+### Phase 3 ARM64 HAP 无损重压缩
+
+以 [`4296f0388` 的 CI 产物](https://github.com/JimmyWang0417/dzhz/actions/runs/51934846751)为输入，在 Linux 构建机使用 libdeflate 1.23 对同一未签名 HAP 的副本进行对照。保持 Release-Lite、原生代码和资源内容不变。
+
+| 打包选项 | HAP 大小（B） | 相对 zlib 9 减少（B） | 改变 ZIP 存储方式的条目 |
+| --- | ---: | ---: | ---: |
+| zlib 9 回退 | 45,362,458 | 0 | 0 |
+| 默认自动选择，构建机有 libdeflate | 43,578,782 | 1,783,676（3.93%） | 0 |
+| 另启用资源压缩 | 42,449,851 | 2,912,607（6.42%） | 54 |
+
+- [打包参数和回退方式](README.md#release-hap-无损压缩)。默认模式下 `libkn.so` 压缩后从 38,367,716 B 降到 36,668,953 B，原始大小仍为 108,000,928 B。zlib 回退包与输入包逐字节相同。
+- 三份包均通过 `verify.py` 和鸿蒙 SDK 的 `app_unpacking_tool.jar` 解包检查。107 个文件解压后逐一比对，内容全部一致。
+- **待真机验证**。额外资源压缩默认关闭。实验包仅将 2 个 Rive 文件、20 个 KaTeX 字体、20 个声明文件、3 个离线内容文件和 9 个学期报告文件从存储改为 DEFLATE，游戏、图片、Ark 字节码与清单保持原存储方式。
+
 ### 后续待办与暂缓项
 
 - **Stage 1–7 与 Batch A–E 开发及离线验证已全部完成**；本轮仅鸿蒙端适配，未执行真实 HAP Store 上架，也未启用 ArkGuard。
