@@ -41,6 +41,24 @@ class UnifiedSyncEngineTest {
     private val fakeZip = JsonZipCodec()
 
     @Test
+    fun eachBundleTakesOneFreshSnapshotAndStillFiltersSessions() {
+        val requested = mutableListOf<Boolean>()
+        val file = ArchiveFile(account.suffix, "agent_sessions/convo_1.json", "{}")
+        val provider = object : SyncSnapshotProvider by FakeHost(emptyList()) {
+            override fun snapshot(includeSessions: Boolean): SyncSourceSnapshot {
+                requested += includeSessions
+                return SyncSourceSnapshot(listOf(account), emptyList(), listOf(file))
+            }
+        }
+        val withoutSessions = SyncBundleBuilder.buildLocalBundle(provider, options.copy(syncSessions = false))
+        val withSessions = SyncBundleBuilder.buildLocalBundle(provider, options.copy(syncSessions = true))
+        assertEquals(listOf(false, true), requested)
+        assertEquals(listOf(account), withoutSessions.accounts)
+        assertTrue(withoutSessions.files.isEmpty())
+        assertEquals(listOf(file), withSessions.files)
+    }
+
+    @Test
     fun `首次推送与无变更 UpToDate 快速路径不重下快照，且凭据零泄露`() = runTest {
         val transport = FakeSyncTransport()
         val host = FakeHost(listOf(account)).apply {
@@ -911,6 +929,22 @@ class UnifiedSyncEngineTest {
         }
         assertIs<SyncOutcome.Failed>(engine.syncNow(SyncTrigger.MANUAL_SYNC))
         assertEquals(1L, baseline.load(destKey)!!.rev)
+    }
+
+    @Test
+    fun `发布过程中切号即使快照相同也不应用或保存新基线`() = runTest {
+        val transport = FakeSyncTransport()
+        val baseline = MemoryBaselineStorage()
+        val host = FakeHost(listOf(account)).apply {
+            seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark"))))
+            partitionOf = { if (SyncPaths.STATE_FILE in transport.objects) "accB" else "accA" }
+        }
+        val engine = engineFor(transport, host, DeviceFormFactor.MOBILE_COMPACT, "mobile-001", baselineStorage = baseline)
+
+        assertIs<SyncOutcome.Failed>(engine.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertTrue(SyncPaths.STATE_FILE in transport.objects)
+        val destKey = "${config.serverUrl.trimEnd('/')}|${config.remoteDir.trim('/')}|${config.username}"
+        assertTrue(baseline.load(destKey) == null)
     }
 
     @Test

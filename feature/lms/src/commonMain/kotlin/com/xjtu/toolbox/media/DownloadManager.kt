@@ -94,6 +94,10 @@ class DownloadManager(
      */
     suspend fun getAllTasks(): List<DownloadTask> = store.getAll()
 
+    suspend fun getTask(id: Long): DownloadTask? = store.getById(id)
+
+    suspend fun isDownloading(id: Long): Boolean = store.isDownloading(id)
+
     /** 一次快照（任务全表 + 计数）：屏上的列表与那一行计数都读它。 */
     override suspend fun snapshot(): DownloadsSnapshot {
         lock.withLock { verifyCompleted() }
@@ -250,7 +254,7 @@ class DownloadManager(
     override suspend fun resumeDownload(taskId: Long) = start(taskId)
 
     /** 取消下载：删记录、删文件（没有别的任务指着同一个文件时）。 */
-    override suspend fun cancelDownload(taskId: Long) = removeTask(taskId, deleteFile = true)
+    override suspend fun cancelDownload(taskId: Long) = removeTask(taskId, deleteFile = true, cancelActive = true)
 
     /** 暂停所有下载（排队中的也停，免得名额一空它们就接着开始）。 */
     override suspend fun pauseAll() {
@@ -273,30 +277,31 @@ class DownloadManager(
 
     /** 删除已完成的任务记录（不动文件）。 */
     suspend fun deleteCompleted() {
-        lock.withLock { store.getCompletedTasks().forEach { store.deleteById(it.id) } }
+        lock.withLock { store.deleteCompleted() }
     }
 
     /**
      * 删除单个任务记录。正在下载的不删（要删先暂停或走 [cancelDownload]；服务端据此回 409）。
      * 没下完的（等待、暂停、失败）半截文件一律删；下完的按 [deleteFile] 决定。
      */
-    override suspend fun deleteTask(taskId: Long, deleteFile: Boolean) {
-        val task = store.getById(taskId) ?: return
-        if (task.status == DownloadStatus.DOWNLOADING) return
-        removeTask(taskId, deleteFile = deleteFile || task.status != DownloadStatus.COMPLETED)
-    }
+    override suspend fun deleteTask(taskId: Long, deleteFile: Boolean) =
+        removeTask(taskId, deleteFile, cancelActive = false)
 
-    private suspend fun removeTask(taskId: Long, deleteFile: Boolean) {
+    private suspend fun removeTask(taskId: Long, deleteFile: Boolean, cancelActive: Boolean) {
         val worker = lock.withLock {
             val task = store.getById(taskId) ?: return
-            store.deleteById(taskId)
+            if (cancelActive) {
+                store.deleteById(taskId)
+            } else if (!store.deleteUnlessDownloading(taskId)) {
+                return
+            }
             workers.remove(taskId)?.also { it.cancel() }.let { it to task }
         }
         val (job, task) = worker
         // 等写入协程真退出再删文件，不然它可能又把文件写出来
         job?.join()
         emitProgress(taskId, -1, -1, DownloadStatus.CANCELLED)
-        if (!deleteFile) return
+        if (!deleteFile && task.status == DownloadStatus.COMPLETED) return
         // 旧版本可能有几行指着同一个文件：还有别的行用着就不删
         if (store.existsByFilePath(task.filePath)) return
         engine.discardPartial(task.filePath)

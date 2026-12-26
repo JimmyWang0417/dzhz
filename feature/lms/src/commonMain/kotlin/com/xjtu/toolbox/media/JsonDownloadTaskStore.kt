@@ -38,6 +38,21 @@ class JsonDownloadTaskStore(private val store: KeyValueStore) : DownloadTaskStor
 
     override suspend fun getAll(): List<DownloadTask> = lock.withLock { rows.byCreateTimeDesc() }
 
+    override suspend fun getById(id: Long): DownloadTask? = lock.withLock {
+        // 与按创建时间稳定降序后取首条一致，包括旧表中的重复编号和同时间记录。
+        var newest: DownloadTask? = null
+        for (task in rows) {
+            if (task.id == id && (newest == null || task.createTime > newest.createTime)) newest = task
+        }
+        newest
+    }
+
+    private fun hasDownloadLocked(id: Long) = rows.any { it.id == id && it.status == DownloadStatus.DOWNLOADING }
+
+    override suspend fun isDownloading(id: Long): Boolean = lock.withLock { hasDownloadLocked(id) }
+
+    override suspend fun existsByFilePath(path: String): Boolean = lock.withLock { rows.any { it.filePath == path } }
+
     override suspend fun getActiveTasks(): List<DownloadTask> = lock.withLock {
         rows.filter { it.isActive }.byCreateTimeDesc()
     }
@@ -62,6 +77,11 @@ class JsonDownloadTaskStore(private val store: KeyValueStore) : DownloadTaskStor
 
     override suspend fun deleteById(id: Long) {
         mutate { it.removeAll { row -> row.id == id } }
+    }
+
+    override suspend fun deleteUnlessDownloading(id: Long): Boolean = lock.withLock {
+        if (hasDownloadLocked(id)) return@withLock false
+        rows.removeAll { it.id == id }.also { if (it) persist() }
     }
 
     override suspend fun deleteCompleted() {

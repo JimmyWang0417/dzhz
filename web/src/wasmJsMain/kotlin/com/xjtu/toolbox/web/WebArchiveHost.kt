@@ -33,6 +33,7 @@ import com.xjtu.toolbox.archive.sync.SyncBaseline
 import com.xjtu.toolbox.archive.sync.SyncBaselineStorage
 import com.xjtu.toolbox.archive.sync.SyncRollbackStorage
 import com.xjtu.toolbox.archive.sync.SyncSnapshotProvider
+import com.xjtu.toolbox.archive.sync.SyncSourceSnapshot
 import com.xjtu.toolbox.archive.sync.SyncZipCodec
 import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
 import com.xjtu.toolbox.core.net.webdav.WebDavClient
@@ -53,7 +54,7 @@ internal object WebArchiveHost {
 
     /** 读端内 store 投影（`localStorage` 的 `xjtu-toolbox.` 前缀）。 */
     fun readStores(backend: ArchiveStoreBackend = archiveStoreBackend()): List<StoreSnapshot> =
-        backend.storeNames().mapNotNull { backend.readStore(it) }
+        backend.readAllStores()
 
     /** 纯组装：已投影的 stores 与行数组 → [StoreArchive.export] 的档案字节映射（本端没有账号，全在 `global/`）。 */
     fun buildArchive(
@@ -186,10 +187,20 @@ internal object WebArchiveHost {
         override val supportsBinaryFiles: Boolean = false
         override val supportsSessions: Boolean = false
         override fun accounts() = emptyList<com.xjtu.toolbox.archive.ArchiveAccount>()
+        override fun snapshot(includeSessions: Boolean): SyncSourceSnapshot {
+            val all = WebArchiveHost.readStores()
+            return SyncSourceSnapshot(
+                accounts = accounts(),
+                stores = all.filterNot { it.rawName == ArchiveScoreReport.WEB_STORE },
+                files = WebArchiveRows.filesOf() + listOfNotNull(scoreFileOf(all)),
+            )
+        }
         override fun readStores(): List<StoreSnapshot> =
-            readStores(archiveStoreBackend()).filterNot { it.rawName == ArchiveScoreReport.WEB_STORE }
-        override fun readFiles(): List<ArchiveFile> =
-            WebArchiveRows.filesOf() + listOfNotNull(scoreFileOf(readStores(archiveStoreBackend())))
+            WebArchiveHost.readStores().filterNot { it.rawName == ArchiveScoreReport.WEB_STORE }
+        override fun readFiles(): List<ArchiveFile> {
+            val score = archiveStoreBackend().readStore(ArchiveScoreReport.WEB_STORE)
+            return WebArchiveRows.filesOf() + listOfNotNull(scoreFileOf(listOfNotNull(score)))
+        }
         override fun readBinaryFiles() = emptyList<com.xjtu.toolbox.archive.ArchiveBinaryFile>()
         override fun importTarget(): ArchiveImportTarget = WebArchiveImportTarget()
     }

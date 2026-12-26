@@ -10,6 +10,7 @@ import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
 import com.xjtu.toolbox.archive.archiveDataRoot
 import com.xjtu.toolbox.archive.archiveStoreBackend
+import com.xjtu.toolbox.archive.sync.SyncSourceSnapshot
 import com.xjtu.toolbox.desktop.archive.ArchiveCheck
 import com.xjtu.toolbox.desktop.archive.DesktopArchiveHost
 import com.xjtu.toolbox.desktop.archive.DesktopArchiveIo
@@ -25,6 +26,7 @@ import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -50,6 +52,27 @@ class DesktopArchiveJvmTest {
         return backend.storeNames().associateWith { backend.readStore(it) }
     }
 
+
+    @Test
+    fun syncSnapshotCollectsOncePerCallAndRejectsAnAccountSwitch() {
+        val previous = AccountContext.activeAccountId
+        val calls = mutableListOf<Pair<String?, Boolean>>()
+        try {
+            AccountContext.activeAccountId = "first"
+            val provider = DesktopArchiveHost.desktopSnapshotProvider { account, sessions ->
+                calls += account to sessions
+                if (calls.size == 3) AccountContext.activeAccountId = "third"
+                SyncSourceSnapshot(emptyList(), emptyList(), emptyList())
+            }
+            provider.snapshot(includeSessions = true)
+            AccountContext.activeAccountId = "second"
+            provider.snapshot(includeSessions = false)
+            assertEquals(listOf<Pair<String?, Boolean>>("first" to true, "second" to false), calls)
+            assertFailsWith<IllegalStateException> { provider.snapshot(includeSessions = true) }
+        } finally {
+            AccountContext.activeAccountId = previous
+        }
+    }
 
     @Test
     fun `A13 端内 store 名与档案路径是纯字符串拼接（正向）`() = withRoot { root ->
