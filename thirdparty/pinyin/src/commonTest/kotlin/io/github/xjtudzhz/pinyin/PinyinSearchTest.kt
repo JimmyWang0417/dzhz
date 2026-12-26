@@ -9,6 +9,20 @@ import kotlin.test.assertTrue
 
 class PinyinSearchTest {
 
+    @Test
+    fun eachReadingMatchesTableOrder() {
+        for (code in PinyinTable.FIRST - 1..PinyinTable.LAST + 1) {
+            val c = code.toChar()
+            val expected = Pinyin.syllableIds(c)
+            var visited = 0
+            assertFalse(Pinyin.anyReading(c) { id ->
+                assertEquals(expected[visited++], id)
+                false
+            })
+            assertEquals(expected.size, visited)
+        }
+    }
+
     private fun kind(text: String, query: String, fuzzy: Boolean = true) = PinyinSearch.match(text, query, fuzzy)
 
     @Test

@@ -66,12 +66,13 @@ public object PinyinSearch {
             val c = text[ti]
             val ok = (c == query[qi] && from(ti + 1, qi + 1)) ||
                 (c.isWhitespace() && qi > 0 && from(ti + 1, qi)) ||
-                Pinyin.syllableIds(c).any { id -> spellings(id).any { s -> viaReading(s, ti, qi) } }
+                Pinyin.anyReading(c) { id -> spellings(id).any { s -> viaReading(s, ti, qi) } }
             if (!ok) failed[key] = true
             return ok
         }
 
         private fun viaReading(spelling: String, ti: Int, qi: Int): Boolean {
+            if (spelling.firstOrNull() != query[qi]) return false
             val left = query.length - qi
             for (k in minOf(spelling.length, left) downTo 1) {
                 if (!query.regionMatches(qi, spelling, 0, k)) continue

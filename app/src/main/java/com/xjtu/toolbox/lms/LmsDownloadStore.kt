@@ -13,6 +13,9 @@ import java.io.OutputStream
 typealias LmsDownloadRecord = DownloadedFile
 
 object LmsDownloadStore {
+    private val updates = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    internal val changes: kotlinx.coroutines.flow.StateFlow<Long> get() = updates
+
     private const val PREFS = "lms_downloads"
     private const val KEY_RECORDS = "records"
     private const val ZYXF_IDS_PREFS = "zyxf_download_ids"
@@ -31,8 +34,11 @@ object LmsDownloadStore {
     fun getAll(context: Context): List<LmsDownloadRecord> =
         readDownloads(context, publishedOnly = false, includeOlderZyxf = false).orEmpty()
 
-    fun listForDownloadManager(context: Context): List<LmsDownloadRecord> =
-        readDownloads(context, publishedOnly = false, includeOlderZyxf = true).orEmpty()
+    internal fun attachmentList(context: Context, onScanFailure: () -> Unit): List<LmsDownloadRecord> =
+        readDownloads(context, publishedOnly = false, includeOlderZyxf = false, onScanFailure = onScanFailure).orEmpty()
+
+    fun listForDownloadManager(context: Context, onScanFailure: () -> Unit = {}): List<LmsDownloadRecord> =
+        readDownloads(context, publishedOnly = false, includeOlderZyxf = true, onScanFailure = onScanFailure).orEmpty()
 
     /** null 表示扫描失败，调用方应继续使用上一份结果。 */
     fun scanPublished(context: Context): List<LmsDownloadRecord>? =
@@ -43,6 +49,7 @@ object LmsDownloadStore {
         context: Context,
         publishedOnly: Boolean,
         includeOlderZyxf: Boolean,
+        onScanFailure: () -> Unit = {},
     ): List<LmsDownloadRecord>? {
         val raw = com.xjtu.toolbox.data.recordPreferences(context, PREFS)
             .getString(KEY_RECORDS, "[]") ?: "[]"
@@ -65,7 +72,10 @@ object LmsDownloadStore {
                 }
             }.sortedByDescending { it.savedAt }
         }.getOrDefault(emptyList())
-        val discovered = discoverDownloads(context) ?: return if (publishedOnly) null else stored
+        val discovered = discoverDownloads(context) ?: run {
+            onScanFailure()
+            return if (publishedOnly) null else stored
+        }
         val sourceIds = context.getSharedPreferences(ZYXF_IDS_PREFS, Context.MODE_PRIVATE).all
         val published = discovered.associateBy { it.uri }
         val history = stored.filter { (it.zyxfFileId == null && it.uri !in sourceIds) || it.uri in published }
@@ -94,12 +104,14 @@ object LmsDownloadStore {
     fun add(context: Context, record: LmsDownloadRecord) {
         val records = (listOf(record) + getAll(context).filterNot { it.uri == record.uri }).take(HISTORY_LIMIT)
         save(context, records)
+        updates.value++
     }
 
     @Synchronized
     fun remove(context: Context, uri: String, fileDeleted: Boolean) {
         if (fileDeleted) forgetZyxfId(context, uri)
         save(context, getAll(context).filterNot { it.uri == uri }.take(HISTORY_LIMIT))
+        updates.value++
     }
 
     private fun forgetZyxfId(context: Context, uri: String) {

@@ -13,6 +13,25 @@ class InboxAcknowledgeTest {
         InboxItem(id = id, category = category, source = "公寓用电管理系统", title = title, time = time)
 
     @Test
+    fun badgeMatchesDisplayedRowsAcrossTiesAndExpiry() {
+        val rows = List(120) { i -> msg("id$i", "标题${i % 5}", now - i % 4 * hour, "c${i % 3}") }
+        for (messages in listOf(rows, rows.reversed(), rows.shuffled(kotlin.random.Random(41)))) {
+            val data = InboxData(
+                messages = messages,
+                todos = rows.groupBy { it.category },
+                off = setOf("c1"),
+                readAt = mapOf("id0" to now, "id4" to now - InboxRules.FINISHED_KEEP_MS),
+                cleared = setOf("id8"),
+            )
+            for (at in listOf(now, now + InboxRules.FINISHED_KEEP_MS, now + InboxRules.KEEP_MS)) {
+                val expected = InboxRules.groups(data, at).count { it.unread } +
+                    InboxRules.todos(data, at).count { it.id !in data.seenTodos }
+                assertEquals(expected, InboxRules.badge(data, at))
+            }
+        }
+    }
+
+    @Test
     fun `点开气泡：对应的收纳消息标已读，待办标已看，别的不动`() {
         val grade = msg("grade:30", "出了 2 门新成绩", now - hour, InboxCategories.GRADE)
         val other = msg("attendance:x", "考勤异常", now - hour, InboxCategories.ATTENDANCE)

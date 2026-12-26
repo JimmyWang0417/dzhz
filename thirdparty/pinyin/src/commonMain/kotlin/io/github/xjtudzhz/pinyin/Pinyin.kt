@@ -34,6 +34,17 @@ public object Pinyin {
         return IntArray(to - from) { readings[from + it].code - PinyinTable.BASE }
     }
 
+    /** 匹配器按词表顺序试读音，命中就停，避免为每个候选字分配数组。 */
+    internal inline fun anyReading(c: Char, accept: (Int) -> Boolean): Boolean {
+        val i = c.code - PinyinTable.FIRST
+        if (i < 0 || c.code > PinyinTable.LAST) return false
+        val start = offsets[i]
+        val end = offsets[i + 1]
+        val table = readings
+        for (j in start until end) if (accept(table[j].code - PinyinTable.BASE)) return true
+        return false
+    }
+
     internal fun syllable(id: Int): String = syllables[id]
 
     internal val syllableCount: Int get() = syllables.size
