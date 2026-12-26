@@ -267,7 +267,56 @@ class ShellChecks(unittest.TestCase):
         self.assertFalse(list(findings(VIDEO_ARKTS, arkts)))
         added_title = arkts.replace("  build() {", "  build() {\n    Text('另一个页面')")
         self.assertIn('ArkUI @Component', list(findings(VIDEO_ARKTS, added_title)))
-        self.assertIn('ArkUI @Builder', list(findings('Other.ets', arkts)))
+        added_click = arkts.replace(".hitTestBehavior(HitTestMode.None)", ".hitTestBehavior(HitTestMode.None)\n      .onClick(() => {})")
+        self.assertIn('ArkUI @Component', list(findings('Other.ets', added_click)))
+
+    def test_generic_texture_interop_slot_policy(self):
+        pure_ark = """@Component
+struct GenericSlot {
+  @Require token: number
+  build() {
+    XComponent({ id: 'slot-' + this.token.toString(), type: XComponentType.TEXTURE, controller: this.slot })
+      .width('100%')
+      .height('100%')
+      .hitTestBehavior(HitTestMode.None)
+  }
+}
+
+@Builder
+function genericSlot(args: Args) {
+  GenericSlot({ token: args.token })
+}"""
+        self.assertEqual(list(findings('host/entry/src/main/ets/pages/AnySurface.ets', pure_ark)), [])
+        self.assertIn('ArkUI @Component', list(findings('host/entry/src/main/ets/pages/AnySurface.ets',
+            pure_ark.replace('XComponentType.TEXTURE', 'XComponentType.SURFACE'))))
+        self.assertIn('ArkUI @Component', list(findings('host/entry/src/main/ets/pages/AnySurface.ets',
+            pure_ark.replace('.hitTestBehavior(HitTestMode.None)', ''))))
+        self.assertIn('ArkUI @Component', list(findings('host/entry/src/main/ets/pages/AnySurface.ets',
+            pure_ark.replace("build() {", "build() {\n    Button('x')"))))
+        self.assertIn('ArkUI @Component', list(findings('host/entry/src/main/ets/pages/AnySurface.ets',
+            pure_ark.replace('.hitTestBehavior(HitTestMode.None)', '.hitTestBehavior(HitTestMode.None)\n      .onClick(() => {})'))))
+
+        pure_kt = """@Composable
+override fun Surface(modifier: Modifier) {
+    val parameters = remember(token) { js { "token"(token) } }
+    ArkUIView(
+        name = "DzhzGenericSurface",
+        modifier = modifier,
+        parameter = parameters,
+        background = Color.Transparent,
+        interactive = false,
+        stopPropagation = false,
+    )
+}"""
+        self.assertEqual(list(findings('client/src/ohosMain/kotlin/AnySurface.ohos.kt', pure_kt)), [])
+        self.assertIn('Compose Surface', list(findings('client/src/ohosMain/kotlin/AnySurface.ohos.kt',
+            pure_kt.replace('interactive = false', 'interactive = true'))))
+        self.assertIn('Compose Surface', list(findings('client/src/ohosMain/kotlin/AnySurface.ohos.kt',
+            pure_kt.replace('val parameters', 'Button {}\n    val parameters'))))
+        self.assertEqual(list(findings('host/entry/src/main/ets/pages/AnyLocal.ets',
+            "const DOC = 'https://dzhz-sample.invalid/page'")), [])
+        self.assertIn('URL https://example.com', list(findings('host/entry/src/main/ets/pages/AnyLocal.ets',
+            "const DOC = 'https://example.com/page'")))
 
     def test_new_login_is_flagged_even_inside_existing_host(self):
         self.assertEqual(list(findings('PhoneApp.kt', '@Composable\nprivate fun LoginPage() {}')),

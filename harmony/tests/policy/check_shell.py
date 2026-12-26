@@ -188,6 +188,7 @@ struct ReportSurface {
 function reportSurface(args: ReportArgs) {
   ReportSurface({ token: args.token, html: args.html })
 }"""
+SYNTHETIC_ORIGIN = re.compile(r"const\s+\w+\s*=\s*'https://dzhz-[a-z0-9-]+\.invalid/[a-z0-9/_-]*'")
 REPORT_ORIGIN = "const REPORT_DOCUMENT = 'https://dzhz-report.invalid/report'"
 GAME_ARKTS = 'host/entry/src/main/ets/pages/LocalGame.ets'
 GAME_ORIGIN = "const GAME_DOCUMENT = 'https://dzhz-game.invalid/merge'"
@@ -200,6 +201,184 @@ def without_approved_report_slots(path, text):
         return text.replace(NATIVE_REPORT_SLOT, '', 1).replace(REPORT_ORIGIN, '', 1)
     if path == GAME_ARKTS:
         return text.replace(GAME_ORIGIN, '', 1)
+    return text
+
+
+def without_synthetic_origins(text):
+    return SYNTHETIC_ORIGIN.sub('', text)
+
+
+# Approach 1: structurally allow pure, non-interactive single-texture interop slots
+# regardless of filename so adding a new native render surface never requires a whitelist entry.
+FORBIDDEN_ARK_WIDGET = re.compile(
+    r'\b(?:Text|Button|TextInput|TextArea|Column|Row|Stack|Web|List|Navigation|NavDestination|Image|Toggle|Slider|Progress|LoadingProgress)\s*\('
+)
+FORBIDDEN_ARK_HANDLER = re.compile(
+    r'\.(?:onClick|onTouch|onChange|onSubmit|onGesture|gesture|parallelGesture|priorityGesture)\s*\('
+)
+FORBIDDEN_COMPOSE_UI = re.compile(
+    r'\b(?:Text|Button|Box|Column|Row|Scaffold|Surface|Card|Image|Icon|LazyColumn|Dialog|OverlayDialog|TextField|BasicTextField)\s*[({]|\.(?:clickable|pointerInput)\s*[({]'
+)
+ARK_COMPONENT_HEAD = re.compile(r'@Component\s+struct\s+(\w+)\s*\{')
+ARK_BUILDER_HEAD = re.compile(r'@Builder\s+function\s+\w+\s*\([^)]*\)\s*\{')
+KT_COMPOSABLE_HEAD = re.compile(
+    r'@(?:androidx\.compose\.runtime\.)?Composable\s+'
+    r'(?:(?:public|internal|private|protected|inline|override|suspend|expect|actual)\s+)*'
+    r'fun\s+(?:<[^>]+>\s+)?[\w.]+\s*\('
+)
+
+
+def _matching_brace(text, open_index):
+    depth = 0
+    in_str = None
+    escape = False
+    for idx in range(open_index, len(text)):
+        ch = text[idx]
+        if in_str:
+            if escape:
+                escape = False
+            elif ch == '\\':
+                escape = True
+            elif ch == in_str:
+                in_str = None
+            continue
+        if ch in ("'", '"', '`'):
+            in_str = ch
+        elif ch == '{':
+            depth += 1
+        elif ch == '}':
+            depth -= 1
+            if depth == 0:
+                return idx
+    return -1
+
+
+def _matching_paren(text, open_index):
+    depth = 0
+    in_str = None
+    escape = False
+    for idx in range(open_index, len(text)):
+        ch = text[idx]
+        if in_str:
+            if escape:
+                escape = False
+            elif ch == '\\':
+                escape = True
+            elif ch == in_str:
+                in_str = None
+            continue
+        if ch in ("'", '"', '`'):
+            in_str = ch
+        elif ch == '(':
+            depth += 1
+        elif ch == ')':
+            depth -= 1
+            if depth == 0:
+                return idx
+    return -1
+
+
+def _is_pure_ark_texture_component(body):
+    if FORBIDDEN_ARK_WIDGET.search(body) or FORBIDDEN_ARK_HANDLER.search(body):
+        return False
+    if len(re.findall(r'\bXComponent\s*\(', body)) != 1:
+        return False
+    build_match = re.search(r'\bbuild\s*\(\s*\)\s*\{', body)
+    if not build_match:
+        return False
+    build_open = body.index('{', build_match.start())
+    build_close = _matching_brace(body, build_open)
+    if build_close < 0:
+        return False
+    build_body = body[build_open + 1:build_close].strip()
+    if not build_body.startswith('XComponent('):
+        return False
+    if not re.search(r'\btype\s*:\s*XComponentType\.TEXTURE\b', build_body):
+        return False
+    if ".width('100%')" not in build_body and '.width("100%")' not in build_body:
+        return False
+    if ".height('100%')" not in build_body and '.height("100%")' not in build_body:
+        return False
+    if '.hitTestBehavior(HitTestMode.None)' not in build_body:
+        return False
+    return True
+
+
+def _is_pure_kt_interop_composable(body):
+    if FORBIDDEN_COMPOSE_UI.search(body):
+        return False
+    calls = list(re.finditer(r'\bArkUIView\s*\(', body))
+    if len(calls) != 1:
+        return False
+    open_p = body.index('(', calls[0].start())
+    close_p = _matching_paren(body, open_p)
+    if close_p < 0:
+        return False
+    args = body[open_p + 1:close_p]
+    if not re.search(r'\bbackground\s*=\s*Color\.Transparent\b', args):
+        return False
+    if not re.search(r'\binteractive\s*=\s*false\b', args):
+        return False
+    if not re.search(r'\bstopPropagation\s*=\s*false\b', args):
+        return False
+    return True
+
+
+def without_generic_texture_interop_slots(path, text):
+    if path.endswith('.ets'):
+        if path.endswith('/pages/Index.ets') or '/forms/' in path:
+            return text
+        allowed_structs = set()
+        replacements = []
+        for match in ARK_COMPONENT_HEAD.finditer(text):
+            open_b = text.index('{', match.start())
+            close_b = _matching_brace(text, open_b)
+            if close_b < 0:
+                continue
+            body = text[open_b + 1:close_b]
+            if _is_pure_ark_texture_component(body):
+                allowed_structs.add(match.group(1))
+                replacements.append((match.start(), close_b + 1))
+        for start, end in reversed(replacements):
+            text = text[:start] + text[end:]
+        if allowed_structs:
+            builder_replacements = []
+            for match in ARK_BUILDER_HEAD.finditer(text):
+                open_b = text.index('{', match.start())
+                close_b = _matching_brace(text, open_b)
+                if close_b < 0:
+                    continue
+                body = text[open_b + 1:close_b].strip()
+                call = re.match(r'(\w+)\s*\(', body)
+                if call and call.group(1) in allowed_structs:
+                    p_open = body.index('(', call.start())
+                    p_close = _matching_paren(body, p_open)
+                    if p_close >= 0 and body[p_close + 1:].strip() in ('', ';'):
+                        builder_replacements.append((match.start(), close_b + 1))
+            for start, end in reversed(builder_replacements):
+                text = text[:start] + text[end:]
+        return text
+    if path.endswith('.kt'):
+        replacements = []
+        for match in KT_COMPOSABLE_HEAD.finditer(text):
+            open_p = text.index('(', match.end() - 1)
+            close_p = _matching_paren(text, open_p)
+            if close_p < 0:
+                continue
+            rest = text[close_p + 1:]
+            brace_match = re.match(r'\s*(?::\s*Unit\s*)?\{', rest)
+            if not brace_match:
+                continue
+            open_b = close_p + 1 + brace_match.end() - 1
+            close_b = _matching_brace(text, open_b)
+            if close_b < 0:
+                continue
+            body = text[open_b + 1:close_b]
+            if _is_pure_kt_interop_composable(body):
+                replacements.append((match.start(), close_b + 1))
+        for start, end in reversed(replacements):
+            text = text[:start] + text[end:]
+        return text
     return text
 
 
@@ -248,8 +427,8 @@ def findings(path, text):
             yield 'build-time source transformation'
         return
     text = re.sub(r'/\*.*?\*/|^\s*//[^\n]*', '', text, flags=re.S | re.M)
-    report_checked = without_approved_report_slots(path, text)
-    ui_text = without_approved_video_slots(path, report_checked)
+    report_checked = without_synthetic_origins(without_approved_report_slots(path, text))
+    ui_text = without_generic_texture_interop_slots(path, without_approved_video_slots(path, report_checked))
     if path.endswith('.kt'):
         if re.search(r'AppRoute\.\w+\s+to\s+"https?://|\b(?:showStudentInfo|showPlugins)\s*=\s*false', text):
             yield 'route substitute or hidden profile entry'

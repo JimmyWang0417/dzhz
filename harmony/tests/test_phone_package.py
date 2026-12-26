@@ -12,7 +12,7 @@ class PhonePackageTest(unittest.TestCase):
     def check_package(self, extra=None, devices=('phone',)):
         header = b'\x7fELF\x02\x01' + bytes(12) + b'\xb7\x00'
         with zipfile.ZipFile(io.BytesIO(), 'w') as hap:
-            for name in ('libentry', 'libkn', 'libskikobridge', 'libc++_shared'):
+            for name in ('libentry', 'libkn', 'libskikobridge', 'libc++_shared', 'libohos_rive'):
                 hap.writestr(f'libs/arm64-v8a/{name}.so', header)
             if extra:
                 hap.writestr(*extra)

@@ -71,7 +71,10 @@ config['buildOption']['externalNativeOptions']['abiFilters'] = [abi]
 other = "arm64-v8a" if abi == "x86_64" else "x86_64"
 config["buildOption"]["nativeLib"] = {
     "debugSymbol": {"strip": True},
-    "filter": {"excludes": [f"**/{other}/*.so", f"{other}/*.so"]},
+    "filter": {
+        "excludes": [f"**/{other}/*.so", f"{other}/*.so"],
+        "pickFirsts": ["**/libc++_shared.so"],
+    },
 }
 if hvigor_mode == "release":
     # Keep NAPI and exported bridge symbols unmangled in release ArkTS builds.
@@ -89,9 +92,11 @@ fonts=.deps/latex-fonts-katex-jvm.jar
 printf '%s  %s\n' 03283ea17e4d52fc4b78750c2afe8f4ed102965fcb6214736117de338a343e4c "$fonts" | sha256sum -c --status
 unzip -q "$fonts" 'composeResources/com.hrm.latex.fonts.katex.resources/font/*.ttf' -d "$entry/src/main/resources/rawfile"
 python3 -B tools/game_assets.py "$entry/src/main/resources/rawfile"
-mkdir -p "$entry/src/main/resources/rawfile/content" "$entry/src/main/resources/rawfile/termreport"
+mkdir -p "$entry/src/main/resources/rawfile/content" "$entry/src/main/resources/rawfile/termreport" "$entry/src/main/resources/rawfile/rive"
 cp -R ../shared/model/src/commonMain/resources/content/. "$entry/src/main/resources/rawfile/content/"
 cp -R ../data/src/commonMain/resources/termreport/. "$entry/src/main/resources/rawfile/termreport/"
+cp ../feature/agent-rive/res/raw/pidai_cat.riv ../feature/agent-rive/res/raw/pidai_whale.riv "$entry/src/main/resources/rawfile/rive/"
+cp ../feature/agent-rive/res/drawable-nodpi/pidai_cat.webp ../feature/agent-rive/res/drawable-nodpi/pidai_whale.webp "$entry/src/main/resources/rawfile/rive/"
 cp ../shared/designsystem/src/jvmMain/composeResources/drawable/hero_forest.webp "$resources/drawable/"
 media="$stage/AppScope/resources/base/media"
 app_icon="$media/icon.svg"
@@ -112,6 +117,9 @@ cp ../thirdparty/pinyin/LICENSE "$notice/kmp-pinyin-LICENSE.txt"
 cp ../thirdparty/pinyin/NOTICE "$notice/kmp-pinyin-NOTICE.txt"
 cd "$stage"
 ohpm install --all
+# @ohos/rive 1.0.4 bundles ~19.4 MB of upstream demo/test rawfiles in its HAR.
+# Remove only that HAR's unused rawfile directory inside the ephemeral staging tree.
+find "$stage/oh_modules" -path '*/@ohos/rive/src/main/resources/rawfile' -type d -exec rm -rf {} + 2>/dev/null || true
 hvigorw --mode module -p product=default -p module=entry@default -p buildMode="$hvigor_mode" clean assembleHap --no-daemon
 hap="$out/dzhz-$abi-unsigned.hap"
 cp entry/build/default/outputs/default/entry-default-unsigned.hap "$hap"

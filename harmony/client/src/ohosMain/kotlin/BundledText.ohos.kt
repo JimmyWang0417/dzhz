@@ -56,3 +56,22 @@ internal fun readRawFileText(dir: String, name: String): String {
 actual suspend fun readBundledText(name: String): String = withContext(Dispatchers.IO) {
     readRawFileText(BUNDLED_CONTENT_DIR, name)
 }
+
+/** 从鸿蒙 HAP 的 `rawfile/` 按相对路径读取小体积二进制资源（例如静态预览图）。 */
+internal fun readRawFileBytes(path: String): ByteArray? {
+    val segments = path.split('/')
+    if (segments.isEmpty() || segments.any { !safeAssetName.matches(it) || ".." in it }) return null
+    val reader = synchronized(rawFileLock) { rawFileReader } ?: return null
+    return memScoped {
+        val cPath = path.cstr.ptr
+        val size = reader(cPath, null, 0)
+        if (size !in 1..MAX_RAW_FILE_BYTES) return@memScoped null
+        ByteArray(size).also { buffer ->
+            val copied = buffer.usePinned { pinned ->
+                reader(cPath, pinned.addressOf(0), size)
+            }
+            if (copied != size) return@memScoped null
+        }
+    }
+}
+

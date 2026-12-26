@@ -94,3 +94,11 @@ Markdown 解析与语法高亮
   kotlinx-collections-immutable 0.5.1 及 atomicfu，Apache-2.0。
   huarangmeng/latex 1.6.3 和 KaTeX 0.16.11 字体，MIT 授权及版权
   声明见同目录 THIRD_PARTY_NOTICES.md。
+
+骨骼动画
+
+  @ohos/rive 1.0.4 (ohos_tpc / Rive), MIT
+  Copyright (c) 2020-2024 Rive
+  许可全文见 ohos-rive-MIT.txt。
+  https://ohpm.openharmony.cn/#/cn/detail/@ohos%2Frive
+

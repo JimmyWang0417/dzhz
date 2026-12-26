@@ -99,6 +99,8 @@ def verify_phone_libraries(hap, module, abi):
     prefix = f"libs/{abi}/"
     libraries = {name for name in hap.namelist() if name.endswith(".so")}
     required = {"libentry.so", "libkn.so", "libskikobridge.so", "libc++_shared.so"}
+    if abi == "arm64-v8a":
+        required.add("libohos_rive.so")
     if not {prefix + name for name in required} <= libraries:
         raise ValueError(f"missing {abi} phone libraries")
     for path in libraries:
@@ -118,6 +120,8 @@ TERMREPORT_ASSETS = (
     "star-chart.css", "star-lot.css", "year-moments.css", "year.css",
     "project-story-snapshot.json",
 )
+RIVE_RAW_ASSETS = ("pidai_cat.riv", "pidai_whale.riv")
+RIVE_STILL_ASSETS = ("pidai_cat.webp", "pidai_whale.webp")
 
 
 def verify_bundled_assets(hap, check_source):
@@ -125,6 +129,8 @@ def verify_bundled_assets(hap, check_source):
     groups = [
         ("content", CONTENT_ASSETS, repo / "shared/model/src/commonMain/resources/content"),
         ("termreport", TERMREPORT_ASSETS, repo / "data/src/commonMain/resources/termreport"),
+        ("rive", RIVE_RAW_ASSETS, repo / "feature/agent-rive/res/raw"),
+        ("rive", RIVE_STILL_ASSETS, repo / "feature/agent-rive/res/drawable-nodpi"),
     ]
     names = set(hap.namelist())
     for folder, files, source_dir in groups:
@@ -137,6 +143,12 @@ def verify_bundled_assets(hap, check_source):
                 raise ValueError(f"empty bundled asset {entry}")
             if check_source and data != (source_dir / filename).read_bytes():
                 raise ValueError(f"bundled asset differs from source: {entry}")
+    leaked_riv = sorted(
+        n for n in names
+        if n.startswith("resources/rawfile/") and n.endswith(".riv") and not n.startswith("resources/rawfile/rive/")
+    )
+    if leaked_riv:
+        raise ValueError(f"unexpected sample .riv leaked from dependency HAR: {leaked_riv[0]}")
 
 
 def verify(path, abi, native=None, metadata=None):

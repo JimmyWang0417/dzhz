@@ -12,6 +12,7 @@ import { capturePageSnapshot } from './PageSnapshot'
 import { updateDeferredSchedule } from '../entryability/DeferredSchedule'
 import { registerReportSurface, reportCommand, reportOutput } from './LocalReport'
 import { VideoSurfaces, VideoWindow, registerVideoSurface, unregisterVideoSurface } from './VideoSurface'
+import { RiveSurfaces, registerRiveSurface, unregisterRiveSurface } from './RiveSurface'
 import { BackgroundTransfer, LegacyContinuousTaskCoordinator, TransientLease } from './BackgroundTransfer'
 import { ScheduleNotice } from './ScheduleNotice'
 import { prunePluginReminders, publishAgentAlarm, syncLocalReminders, syncPluginReminder, syncScheduleProxyReminders } from './PluginNotice'
@@ -215,6 +216,7 @@ struct Index {
   private cameraPreview: CameraPreview = new CameraPreview()
   private video: VideoSurfaces = new VideoSurfaces()
   private videoWindow: VideoWindow = new VideoWindow()
+  private rive: RiveSurfaces = new RiveSurfaces()
   private fix: ForegroundFix = new ForegroundFix()
   private speech: OfflineSpeech = new OfflineSpeech()
   private offlineOcr: OfflineOcr = new OfflineOcr()
@@ -887,6 +889,8 @@ struct Index {
     try {
       this.video = new VideoSurfaces()
       registerVideoSurface(this.video)
+      this.rive = new RiveSurfaces()
+      registerRiveSurface(this.rive)
       registerReportSurface()
       // The previous window can have a different display. Reset before Compose reads its first frame.
       native.receive(0, 51, '0')
@@ -1369,6 +1373,12 @@ struct Index {
         case 'videoSpeed':
         case 'videoRelease':
           this.video.command(command.op, command.value, command.body, this.context().filesDir)
+          return
+        case 'riveNumber':
+        case 'riveTrigger':
+        case 'rivePlaying':
+        case 'riveDispose':
+          this.rive.command(command.op, command.value, command.body)
           return
         case 'localReminderSync':
           response = await syncLocalReminders(this.context(), command.body ?? '')
@@ -1996,6 +2006,7 @@ struct Index {
       this.webLease.invalidate()
     }
     this.video.visibility(false)
+    this.rive.visibility(false)
     deviceOperation(this.context(), 'deviceWindowHide', '')
     this.syncGame()
     if (!this.transfer.active && !this.agentLease.active) {
@@ -2021,6 +2032,7 @@ struct Index {
       try { this.web.onActive() } catch (_) {}
     }
     this.video.visibility(true)
+    this.rive.visibility(true)
     deviceOperation(this.context(), 'deviceWindowShow', '')
     if (this.subscription) {
       this.controller?.onPageShow()
@@ -2047,6 +2059,7 @@ struct Index {
     this.speech.cancel()
     this.offlineOcr.cancel()
     unregisterVideoSurface(this.video)
+    unregisterRiveSurface(this.rive)
     this.videoWindow.update(this.context(), '', 'restore')
     deviceOperation(this.context(), 'deviceWindowDestroy', '')
     this.resumeForegroundWaiters(false)

@@ -45,6 +45,7 @@
 | --- | --- | --- |
 | 屁岱回答的公式排版 | huarangmeng/latex 1.6.3（latex-renderer、latex-fonts-katex） | MIT |
 | 公式字体 | KaTeX 0.16.11 字体（Khan Academy，经 latex-fonts-katex 打包） | MIT |
+| 鸿蒙骨骼动画运行时 | @ohos/rive 1.0.4（ohos_tpc / Rive） | MIT |
 
 玻璃底栏和 C9 校徽素材的说明见文末。
 
