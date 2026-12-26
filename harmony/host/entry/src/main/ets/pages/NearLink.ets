@@ -257,7 +257,7 @@ class Operation {
     // SSAP has no server-side subscription callback. A 1-byte 0x00 marker
     // signals subscription and never enters shared framing.
     await client.writeProperty(
-      makeProperty(this.profile.service, this.profile.write, Uint8Array.of(0).buffer, ssap.Operation.WRITE_NO_RESPONSE),
+      makeProperty(this.profile.service, this.profile.write, new ArrayBuffer(1), ssap.Operation.WRITE_NO_RESPONSE),
       ssap.PropertyWriteType.WRITE_NO_RESPONSE,
     )
     if (this.closed) return
