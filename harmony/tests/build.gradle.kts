@@ -135,6 +135,9 @@ kotlin {
 }
 
 tasks.withType<Test>().configureEach {
+    // Shared assertions use the Chinese catalog regardless of the runner locale.
+    systemProperty("user.language", "zh")
+    systemProperty("user.country", "CN")
     systemProperty("xjtu.toolbox.keyValueRoot", layout.buildDirectory.dir("preferences").get().asFile.absolutePath)
 }
 
