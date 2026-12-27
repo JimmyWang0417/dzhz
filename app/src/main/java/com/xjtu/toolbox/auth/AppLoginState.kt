@@ -3,6 +3,8 @@ package com.xjtu.toolbox.auth
 import com.xjtu.toolbox.util.toHex
 import com.xjtu.toolbox.account.freshRsaPublicKey
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import androidx.compose.animation.*
@@ -22,7 +24,11 @@ private const val REBIND_RETRY_MS = 500L
 
 // ── 登录状态 ──────────────────────────────
 
-class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder, com.xjtu.toolbox.main.SiteLoginHost {
+class AppLoginState internal constructor(
+    private val probe: suspend AppLoginState.() -> CampusProbe.Verdict,
+) : com.xjtu.toolbox.account.AppLoginStateHolder, com.xjtu.toolbox.main.SiteLoginHost {
+    constructor() : this({ CampusProbe.detect(ywtbToken()) })
+
     override var activeUsername by mutableStateOf("")
     // 会话真相唯一来源：sessionManager.getSite(siteKey)；cookie 只存在 SessionManager 的两个 backend 里。
 
@@ -202,53 +208,76 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder, com.xjtu.too
 
     fun retrySession(): String = "${com.xjtu.toolbox.account.AccountContext.activeAccountId}|${com.xjtu.toolbox.account.AccountContext.switchEpoch}|${com.xjtu.toolbox.dev.DemoOptions.generation}"
 
-    /**
-     * 网络变了：重新判定校内外并通知 SessionManager 切换 active backend（两边的会话都保留以便快速切回）。
-     * 和 [ensureCampusDetected] 共用一把锁，同一时刻只有一次判定。
-     *
-     * @param networkSwitched 换了一张网（WiFi / 数据互切）。这时结论变了是正常的，不用复查。
-     */
-    suspend fun onNetworkChanged(networkSwitched: Boolean = false): Boolean =
-        campusDetectMutex.withLock { redetect(networkSwitched) }
+    // 每次回调创建新对象，按引用辨别代次。防抖或探测取消时保留本轮未消费的换网信息。
+    private class NetworkRevision(val switched: Boolean = false, val evict: Boolean = false)
+    private val networkGuard = Any()
+    private var network = NetworkRevision()
 
-    /** 需要结论时调：缓存还新鲜、或刚判过离线就不重探（真来了网，网络回调会触发 [onNetworkChanged]）。 */
-    override suspend fun ensureCampusDetected() {
-        campusDetectMutex.withLock {
-            val now = System.currentTimeMillis()
-            if (isOnCampus != null && now - campusDetectTime < CAMPUS_CACHE_MS) return
-            if (now - offlineAt < OFFLINE_RETRY_MS) return
-            redetect(networkSwitched = false)
+    internal fun noteNetworkChange(online: Boolean, switched: Boolean, routeChanged: Boolean) {
+        synchronized(networkGuard) {
+            network = NetworkRevision(network.switched || switched, network.evict || switched || routeChanged)
+            hasNetwork = online
+            campusDetectTime = 0L
+            offlineAt = 0L
         }
     }
 
-    private suspend fun redetect(networkSwitched: Boolean): Boolean {
-        val prev = isOnCampus
-        campusDetectTime = 0L
-        // 换了网络，旧结论作废：跟随全局模式的站点等这次判定落定再登
-        if (networkSwitched) sessionManager?.unsettleAccessMode()
-        // 设置里的实验开关「校外全部经 WebVPN」：改设置也走这里（onNetworkModeChanged → onNetworkChanged）
-        credentialStoreRef?.let {
-            sessionManager?.setAllSitesViaWebVpn(it.allSitesViaWebVpn)
-            syncRouteSettings(it)
-        }
-        try {
-            val now = detectCampusNetwork(trustFirst = networkSwitched)
-            isOnCampus = now
-            // 先换绑再放行（onNetworkChanged 内部落定），等着的站点才不会按旧模式出发
-            sessionManager?.onNetworkChanged(
-                if (now) com.xjtu.toolbox.auth.AccessMode.NORMAL
-                else com.xjtu.toolbox.auth.AccessMode.WEBVPN
-            )
-            if (prev != null && prev != now) {
-                android.util.Log.w("AppLoginState", "Access mode changed: $prev → $now")
-                // 各站点已由 SessionManager.onNetworkChanged 换绑到另一边；网关会话下次用到时再续
-                webVpnBackend?.markWebVpnStale()
-                return true
+    /** 改偏好和系统网络回调都强制重探；会话恢复与普通访问可以复用同一网络下的缓存。 */
+    suspend fun onNetworkChanged(): Boolean = campusDetectMutex.withLock { redetect() }
+
+    override suspend fun ensureCampusDetected() {
+        campusDetectMutex.withLock {
+            synchronized(networkGuard) {
+                val now = System.currentTimeMillis()
+                if (isOnCampus != null && now - campusDetectTime < CAMPUS_CACHE_MS) return
+                if (now - offlineAt < OFFLINE_RETRY_MS) return
             }
-            return false
+            redetect()
+        }
+    }
+
+    private suspend fun redetect(): Boolean {
+        val revision = synchronized(networkGuard) {
+            campusDetectTime = 0L
+            network
+        }
+        val owner = retrySession()
+        val manager = sessionManager
+        val mode = credentialStoreRef?.networkMode
+        val allSites = credentialStoreRef?.allSitesViaWebVpn
+        val prev = isOnCampus
+        if (revision.switched) manager?.unsettleAccessMode()
+        try {
+            if (revision.evict) manager?.evictConnections()
+            credentialStoreRef?.let {
+                manager?.setAllSitesViaWebVpn(it.allSitesViaWebVpn)
+                syncRouteSettings(it)
+            }
+            val now = detectCampusNetwork(mode, trustFirst = revision.switched)
+            val caller = currentCoroutineContext()
+            // 会话恢复或其他页面触发的探测不归网络回调协程所有。代次核对与发布之间不能插入换网。
+            synchronized(networkGuard) {
+                caller.ensureActive()
+                if (revision !== network || owner != retrySession() || manager !== sessionManager ||
+                    mode != credentialStoreRef?.networkMode || allSites != credentialStoreRef?.allSitesViaWebVpn
+                ) return false
+                if (now == null) {
+                    offlineAt = System.currentTimeMillis()
+                    return false
+                }
+                isOnCampus = now
+                manager?.onNetworkChanged(if (now) AccessMode.NORMAL else AccessMode.WEBVPN)
+                offlineAt = 0L
+                campusDetectTime = System.currentTimeMillis()
+                network = NetworkRevision()
+                if (prev != null && prev != now) {
+                    webVpnBackend?.markWebVpnStale()
+                    return true
+                }
+                return false
+            }
         } finally {
-            // 判定被取消或出错也要放行，否则跟随全局模式的站点每次都要等满超时
-            sessionManager?.settleAccessMode()
+            manager?.settleAccessMode()
         }
     }
 
@@ -303,9 +332,12 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder, com.xjtu.too
         // 网关登录态随 backend 走：切账号时 reconfigureForAccount 会整体换掉 backends，
         // 这里额外置一次，覆盖「尚未 reconfigure 就先清内存态」的调用顺序。
         webVpnBackend?.markWebVpnStale()
-        isOnCampus = null
-        campusDetectTime = 0L
-        offlineAt = 0L
+        synchronized(networkGuard) {
+            network = NetworkRevision()
+            isOnCampus = null
+            campusDetectTime = 0L
+            offlineAt = 0L
+        }
         ywtbUserInfo = null
         cachedNickname = null
         // 清账号和作废旧账号的站点登录在同一把锁里：门禁按账号重建，不会再等它们；
@@ -420,7 +452,7 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder, com.xjtu.too
     }
 
     /**
-     * 检测是否在校园网内（带 10 分钟缓存），探测本身见 [CampusProbe]。
+     * 检测是否在校园网内。这里只返回候选结果，离线返回 null，探测本身见 [CampusProbe]。
      *
      * 波动保护：只凭「内网探针全连不上」得出的弱结论若和缓存不同，隔 1.5 秒再探一次，
      * 两次一致才改判；探针连上或服务器明确回答的强结论直接采用，刚换了网络（[trustFirst]）
@@ -429,34 +461,25 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder, com.xjtu.too
      * 手动模式短路：用户在「设置 → 连接模式」选了「强制直连」/「强制 WebVPN」时，
      * 跳过探测直接返回对应结果。
      */
-    suspend fun detectCampusNetwork(trustFirst: Boolean = false): Boolean {
-        when (credentialStoreRef?.networkMode) {
+    private suspend fun detectCampusNetwork(mode: String?, trustFirst: Boolean): Boolean? {
+        when (mode) {
             CredentialStore.NETWORK_DIRECT -> return true
             CredentialStore.NETWORK_VPN -> return false
             else -> {} // 自动检测：走下面的真实探测逻辑
         }
+        if (!hasNetwork) return null
         val cached = isOnCampus
-        if (cached != null && System.currentTimeMillis() - campusDetectTime < CAMPUS_CACHE_MS) {
-            android.util.Log.d("Campus", "detectCampus: using cached result=$cached (age=${(System.currentTimeMillis() - campusDetectTime) / 1000}s)")
-            return cached
-        }
-        val first = CampusProbe.detect(ywtbToken())
-        if (first.offline) {
-            android.util.Log.d("Campus", "detectCampus: offline, keeping cached=$cached")
-            offlineAt = System.currentTimeMillis()
-            return cached ?: false
-        }
-        offlineAt = 0L
+        val first = probe()
+        if (first.offline) return null
         val result = if (first.strong || trustFirst || cached == null || cached == first.onCampus) {
             first.onCampus
         } else {
             kotlinx.coroutines.delay(1500L)
-            val second = CampusProbe.detect(ywtbToken())
+            val second = probe()
             if (!second.offline && second.onCampus == first.onCampus) second.onCampus
             else cached.also { android.util.Log.d("Campus", "detectCampus: 复查不一致（$second），按波动处理，保留 $cached") }
         }
         android.util.Log.d("Campus", "detectCampus: final result=$result (${first.why})")
-        campusDetectTime = System.currentTimeMillis()
         return result
     }
 
