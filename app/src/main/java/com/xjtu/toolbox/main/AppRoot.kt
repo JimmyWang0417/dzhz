@@ -219,7 +219,7 @@ private fun AppSessionContent(
 
     if (demo == null) FirstRunLogin(onboarding, restore.gateReady, { loginState.hasCredentials }, router::open)
 
-    val notices = if (demo == null) rememberLaunchNotices(credentialStore) else null
+    val notices = if (demo == null) rememberLaunchNotices(credentialStore, loginState.accountId) else null
     if (notices != null) LaunchNoticeDialogs(notices)
 
     val openWithWebVpn = rememberWebVpnOpener(loginState, router)

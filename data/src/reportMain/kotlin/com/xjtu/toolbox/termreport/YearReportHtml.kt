@@ -21,10 +21,10 @@ internal val MONTH_COLORS = listOf(
     "#2F80C8", "#4A5CC4", "#7D52C2", "#B84A90", "#8C6146", "#47546A",
 )
 
-private fun monthColor(m: Int) = MONTH_COLORS[(m - 1).coerceIn(0, 11)]
+internal fun monthColor(m: Int) = MONTH_COLORS[(m - 1).coerceIn(0, 11)]
 
-private const val PAPER_FROM = "#FBF7EE"
-private const val PAPER_TO = "#F2EADB"
+internal const val PAPER_FROM = "#FBF7EE"
+internal const val PAPER_TO = "#F2EADB"
 
 fun YearReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri: String? = null): String {
     // 每页一个函数，数据不够的页返回 null 不出现；这里只管顺序：先说你是谁，再按四季从冬天走到冬天，最后是整年的数
@@ -94,7 +94,7 @@ private fun YearReport.coverSlide(): String = slide("封面", PAPER_FROM, PAPER_
 // ── 四季 ─────────────────────────────────────────────
 
 /** 每一季的纸色（浅）和点缀色（深，压得住字）。 */
-private fun seasonColors(key: SeasonKey): Triple<String, String, String> = when (key) {
+internal fun seasonColors(key: SeasonKey): Triple<String, String, String> = when (key) {
     SeasonKey.SPRING -> Triple("#FDF6F7", "#F6E2E8", "#C9577D")
     SeasonKey.SUMMER -> Triple("#F4FAF3", "#DFEFE0", "#2B8A5E")
     SeasonKey.AUTUMN -> Triple("#FCF7EA", "#F3E2C0", "#B9771C")
@@ -149,7 +149,7 @@ private fun seasonFx(key: SeasonKey): String {
     }
 }
 
-private fun LocalDate.dot() = "$monthNumber.$dayOfMonth"
+internal fun LocalDate.dot() = "$monthNumber.$dayOfMonth"
 
 private fun YearReport.seasonSlide(s: Season): String {
     val (from, to, accent) = seasonColors(s.key)
@@ -524,242 +524,3 @@ private fun formatSeasonMomentYou(key: SeasonKey, span: String, you: String): St
     key == SeasonKey.WINTER_END && you.contains("吃了") -> "$span，你$you，还好有口热的"
     else -> "$span，你$you"
 }
-
-// ── 那一刻：离校返校、节日留校、最晚的一夜、写给你 ─────────────────
-
-private fun seasonOf(d: LocalDate) = SeasonKey.entries.first { d.monthNumber in it.months }
-
-/** 插进季节之间的那几页：日期 → 页面，按日期排。 */
-private fun YearReport.momentSlides(): List<Pair<LocalDate, String>> = buildList {
-    trips.forEach { add(it.leaveDate to tripSlide(it)) }
-    // 除夕和春节挨着，合成一页；中秋另一页
-    stays.groupBy { seasonOf(it.date) }.values.forEach { add(it.first().date to staySlide(it)) }
-    lateNight?.let { add(it.date to nightSlide(it)) }
-}.sortedBy { it.first }
-
-/** 离校与返校：走之前最后一笔、回来第一顿。 */
-private fun YearReport.tripSlide(t: Trip): String {
-    val (from, to, accent) = seasonColors(seasonOf(t.leaveDate))
-    val backPlace = t.backPlace.ifBlank { t.back.substringAfter("在", "") }
-    val isFav = backPlace.isNotBlank() && card?.topCanteen?.first == backPlace
-    val closing = when {
-        t.backMeal && backPlace.isNotBlank() && isFav -> "隔了 ${t.days} 天，回来第一顿还是${backPlace}，果然还是这口"
-        t.backMeal && backPlace.isNotBlank() -> "隔了 ${t.days} 天，回来第一顿还是${backPlace}，一进门就还是熟悉的味道"
-        backPlace.isNotBlank() -> "隔了 ${t.days} 天，回来第一站是${backPlace}"
-        else -> "隔了 ${t.days} 天，终于又回到这里"
-    }
-    return slide("${t.label}离校", from, to, accent, null) {
-        raw(ReportScene.trip())
-        lead("plane", "${t.label}，你离开学校")
-        count(t.days.toLong(), 72, suf = "天")
-        raw(buildString {
-            append("<ol class=\"yr-trip\">")
-            append("<li style=\"--i:0\"><b>${t.leaveDate.dot()}</b><span>走之前最后一笔</span><p>${esc(t.leave)}</p></li>")
-            append("<li style=\"--i:1\"><b>${t.backDate.dot()}</b><span>${if (t.backMeal) "回来第一顿" else "回来第一笔"}</span><p>${esc(t.back)}</p></li>")
-            append("</ol>")
-        })
-        quote(closing)
-    }
-}
-
-/** 留在学校的节日：除夕、春节一页，中秋一页。 */
-private fun YearReport.staySlide(list: List<StayDay>): String {
-    val autumn = list.all { it.name == "中秋" }
-    val ate = list.any { it.ateAtCanteen }
-    val (from, to, accent) = seasonColors(seasonOf(list.first().date))
-    val names = list.joinToString("和") { it.name }
-    return slide("${names}在学校", from, to, accent, null) {
-        raw(ReportScene.festival(moon = autumn))
-        lead("bowl", "$names，你在学校")
-        raw(buildString {
-            append("<ol class=\"yr-stay\">")
-            list.forEachIndexed { i, d -> append("<li style=\"--i:$i\"><b>${esc(d.name)} · ${d.date.dot()}</b><p>${esc(d.line)}</p></li>") }
-            append("</ol>")
-        })
-        quote(when {
-            autumn && year == 2026 -> "130 周年限定的那盒月饼，那天拆开吃了吗"
-            autumn -> "学校发的那盒月饼，那天拆开吃了吗"
-            ate -> "那天食堂人不多，饭菜热乎就好"
-            else -> "那天校园安静得很，还好有亮着的灯"
-        })
-    }
-}
-
-/** 这一年最晚的一夜。 */
-private fun YearReport.nightSlide(n: LateNight): String {
-    val (from, to, accent) = seasonColors(seasonOf(n.date))
-    return slide("最晚的一夜", from, to, accent, null) {
-        raw(ReportScene.night())
-        lead("moon", "这一年最晚的一夜")
-        big(if (n.clock == "零点多") "零点多" else "凌晨 ${n.clock}", 56)
-        body(buildString {
-            append("${n.date.md()}，你还醒着")
-            n.where?.let { append("，在${it}刷了一笔卡") }
-            if (n.examWeek) append("，那是期末周")
-        })
-        if (n.nights > 1) note("moon", "这一年有 ${n.nights} 个晚上，过了零点你还没睡")
-        val nearDawn = n.clock.startsWith("3:") || n.clock.startsWith("4:")
-        quote(when {
-            n.isMeal && nearDawn -> "快天亮了，还好有口热的"
-            n.isMeal -> "这么晚了，还好有口热的"
-            n.examWeek -> "期末周的凌晨，宿舍楼里大概不止你一盏灯还亮着"
-            else -> "那天真的熬得太晚了，希望第二天你睡了个懒觉"
-        })
-    }
-}
-
-/**
- * 写给你：一封克制、具体的信，少说「我」，把这一年的真实切片轻轻串起来。
- * 能说的数不到两样（新装、本机几乎没记录）就不写，硬凑的信不如没有。
- */
-private fun YearReport.letterSlide(): String? {
-    val nights = lateNight?.nights ?: 0
-    val kept = listOfNotNull(
-        courses?.sections?.takeIf { it > 0 }?.let { "上了 $it 节课" },
-        card?.meals?.takeIf { it > 0 }?.let { "吃了 $it 顿饭" },
-        library?.days?.takeIf { it > 0 }?.let { "跑了 $it 天图书馆" },
-        nights.takeIf { it > 0 }?.let { "还有 $it 个过了零点还没睡的晚上" },
-    )
-    if (kept.size < 2) return null
-    val lines = buildList {
-        add(if (until >= LocalDate(year, 12, 31)) "翻到这里，$year 年也就真的过完了。" else "翻到这里，$year 年也就快过完了。")
-        add("这一年你" + kept.joinToString("，") + "。说起来只是几个数，可都是你一天一天过出来的。")
-        val stay = stays.firstOrNull()
-        val failed = grades?.failed ?: 0
-        val madeUp = journey?.madeUp ?: 0
-        when {
-            madeUp == 1 -> add("挂过的那门课后来也过了，总算把这茬翻篇了。")
-            madeUp > 1 -> add("挂过的那 $madeUp 门课后来都过了，总算把这茬翻篇了。")
-            failed > 0 -> add("今年有 $failed 门课这次没过，补考时再把它们拿下就好。")
-            stay != null -> add("那个安静的${stay.name}，食堂的灯也替你留着。")
-            lateNight != null -> {
-                val at = if (lateNight.clock == "零点多") "零点多" else "凌晨 ${lateNight.clock}"
-                add("还有 ${lateNight.date.md()} 那个熬到 $at 的晚上，那天实在太晚了。")
-            }
-        }
-        add(
-            if (cohort?.graduatedThisYear(year) == true) "走出校门后的第一个冬天，天冷了多穿点，按时吃饭。"
-            else "冬天冷，考完试好好睡几个懒觉。"
-        )
-        add("明年见。")
-    }
-    return slide("写给你", PAPER_FROM, PAPER_TO, monthColor(12), null) {
-        raw(ReportScene.letter())
-        raw(buildString {
-            append("<div class=\"yr-letter\">")
-            lines.forEachIndexed { i, t -> append("<p style=\"--i:$i\">${esc(t)}</p>") }
-            append("<p class=\"yr-sign\" style=\"--i:${lines.size}\">—— 岱宗盒子</p></div>")
-        })
-    }
-}
-
-/** 那一刻几页的样式。 */
-private val MOMENT_CSS by lazy { reportAsset("year-moments.css") }
-
-/** SVG 坐标：一位小数、固定用「.」作小数点（跟系统语言区域走会变成「12,5」，整张图就坏了）。 */
-private fun Double.c1(): String = reportDecimal(this, 1)
-
-/** 12 个月的花销曲线：一笔画出来，每个月一个彩色的点。[lastMonth] 之后的月份还没到，不画。 */
-private fun monthCurve(monthly: List<Double>, lastMonth: Int): String {
-    val w = 320.0
-    val h = 130.0
-    val pad = 14.0
-    val shown = monthly.take(lastMonth.coerceIn(1, 12))
-    val max = shown.maxOrNull()?.takeIf { it > 0 } ?: 1.0
-    fun x(i: Int) = pad + i * (w - 2 * pad) / 11
-    fun y(v: Double) = h - 22 - v / max * (h - 44)
-    val pts = shown.mapIndexed { i, v -> x(i) to y(v) }
-    val d = pts.mapIndexed { i, (px, py) -> "${if (i == 0) "M" else "L"}${px.c1()} ${py.c1()}" }.joinToString("")
-    val peak = shown.withIndex().maxByOrNull { it.value }?.index
-    return buildString {
-        append("<svg class=\"yr-curve\" viewBox=\"0 0 $w $h\">")
-        append("<path class=\"ln\" pathLength=\"100\" d=\"$d\"/>")
-        pts.forEachIndexed { i, (px, py) ->
-            append("<circle class=\"pt\" style=\"--c:${monthColor(i + 1)};transition-delay:${400 + i * 70}ms\" cx=\"${px.c1()}\" cy=\"${py.c1()}\" r=\"${if (i == peak) 6 else 4.2}\"/>")
-        }
-        for (i in 0 until 12) append("<text x=\"${x(i).c1()}\" y=\"${h - 4}\">${i + 1}</text>")
-        peak?.let { i -> append("<text class=\"pk sens\" x=\"${x(i).c1()}\" y=\"${(pts[i].second - 12).c1()}\">¥${shown[i].toLong()}</text>") }
-        append("</svg>")
-    }
-}
-
-/**
- * 盒子这一年：今年发了几版、多了几颗星、多少人参与。
- * 不在这里放「推荐给同学」的二维码：这页后面就是写给明年、写给你，推广会打断情绪；海报上已经有码了。
- */
-private fun YearReport.boxYearSlide(p: ProjectStory): String = slide("盒子这一年", PAPER_FROM, PAPER_TO, monthColor(8), null) {
-    val y = year.toString()
-    val releases = p.releases.filter { it.d.startsWith(y) }
-    val starsThisYear = p.stars.count { it.startsWith(y) }
-    lead("sparkle", "岱宗盒子的 $y")
-    if (releases.isNotEmpty()) {
-        count(releases.size.toLong(), 70, suf = "个版本")
-        small("从 ${releases.first().v} 到 ${releases.last().v}")
-    } else {
-        count(p.commits.toLong(), 70, suf = "次提交")
-    }
-    if (starsThisYear > 0) fact("今年新加的 Star", "$starsThisYear 颗", "star")
-    fact("一共", "${p.stars.size} 颗 Star", "star")
-    if (p.people > 0) fact("参与的人", "${p.people} 位", "user")
-    if (p.issuesClosed > 0) fact("解决的问题", "${p.issuesClosed} 个", "check")
-    small(
-        if (p.people > 0) "写盒子的 ${p.people} 个人，大多也在交大上课，说不定你们在食堂排过同一队"
-        else "写盒子的人大多也在交大上课，说不定你们在食堂排过同一队"
-    )
-}
-
-/** 年度海报：大年份 + 关键词 + 几条这一年最有记忆点的数字，和学期海报同一套入场（翻起、盖章、彩带）。 */
-private fun YearReport.posterSlide(logo: String?): String {
-    val busiest = (courses?.perMonth ?: card?.monthly?.map { it.toInt() })?.withIndex()?.maxByOrNull { it.value }?.index?.plus(1) ?: 1
-    val c1 = monthColor(busiest)
-    val c2 = monthColor((busiest + 5) % 12 + 1)
-    val kw = keyword()
-    val why = when (kw) {
-        "三餐" -> "一日三餐，把自己照顾得很好"
-        "寻味" -> "把食堂吃了个遍，哪个窗口好吃，问你就对了"
-        "满课" -> "课表排得满满当当，教学楼之间的路，闭着眼都能走"
-        "早起" -> "那么多个早八，你见过这座校园最早醒来的样子"
-        "丰收" -> "一年的课都过来了，出分那几天，总算能松口气"
-        "自习" -> "图书馆那个座位，陪你熬过了好多个下午"
-        "守夜" -> "那么多个夜里还醒着，新的一年，早点睡吧"
-        "长伴" -> "一年到头，天天打卡"
-        "好奇" -> "这一年冒出来的许多好奇，你都认真去寻找过答案"
-        "计划" -> "再乱的日子，到你手里都能理出头绪"
-        "手谈" -> "忙里偷闲下几盘棋，这一年也有慢下来的时候"
-        else -> "普普通通的一年，回头看，也有不少想记住的时候"
-    }
-    val lines = buildList {
-        card?.topCanteen?.let { (name, n) -> add("去了 $n 次$name") }
-        courses?.early?.takeIf { it > 0 }?.let { add("赶了 $it 次早八") }
-        courses?.let { add("上了 ${it.courses} 门课、${it.sections} 节") }
-        library?.let { add("图书馆约座 ${it.days} 天") }
-        lateNight?.let { add("最晚的一夜熬到${if (it.clock == "零点多") "零点多" else "凌晨 ${it.clock}"}") }
-        card?.let { add("吃了 ${it.meals} 顿饭") }
-        usage?.let { add("打开盒子 ${it.launches} 次") }
-    }.take(5)
-    return slide("年度海报", PAPER_FROM, PAPER_TO, c1, null, id = "poster-slide") {
-        celebrate = true
-        raw(buildString {
-            append("<div class=\"pz\" style=\"--c1:$c1;--c2:$c2\"><b class=\"pz-orb\"></b><div class=\"pz-card\"><b class=\"pz-holo\"></b>")
-            append("<div class=\"pz-kw\" aria-hidden=\"true\">${esc(kw)}</div>")
-            append("<div class=\"yr-stripe\">${(1..12).joinToString("") { "<i style=\"background:${monthColor(it)}\"></i>" }}</div>")
-            append("<div class=\"pz-top\"><span>岱宗盒子 · 致 $year</span><span>我的 $year</span></div>")
-            append("<div class=\"yr-head\"><div class=\"pz-title\" style=\"${fontSize(84)}\"><i class=\"pz-wave\"></i><span>$year</span></div><span class=\"yr-seal\">${esc(kw)}</span></div>")
-            append("<div class=\"pz-why\">${esc(why)}</div>")
-            if (lines.isNotEmpty()) {
-                append("<ol class=\"pz-hl\">")
-                lines.forEachIndexed { i, h -> append("<li style=\"--i:$i\"><em>${(i + 1).toString().padStart(2, '0')}</em><span>${esc(h)}</span></li>") }
-                append("</ol>")
-            }
-            append("<div class=\"pz-foot\"><div><b>岱宗盒子</b><span>致 $year</span></div>")
-            append("<div class=\"pz-qr\">${posterQrSvg(logo)}<span>$SITE</span></div></div>")
-            append("</div></div>")
-        })
-    }
-}
-
-/** 纸质年历主题：盖在学期总结那套深色样式上面。 */
-private val PAPER_CSS by lazy { reportAsset("year.css") }
-
-/** 体测摘要里的等级字样（摘要格式「总分 · 学年 · 等级」）。 */
-private val FITNESS_GRADES = setOf("优秀", "良好", "及格", "不及格", "合格", "不合格")
