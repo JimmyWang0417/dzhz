@@ -909,6 +909,18 @@ private fun ScheduleMainContent(
         SkeletonList(
             Modifier.fillMaxSize().padding(top = listTopPadding).semantics { contentDescription = "正在加载日程" },
         )
+    } else if (vm.loginRequired) {
+        EmptyState(
+            title = vm.errorMessage.orEmpty(),
+            icon = Icons.Filled.CalendarMonth,
+            modifier = Modifier.fillMaxSize().padding(top = listTopPadding, bottom = contentBottomPadding),
+        ) {
+            TextButton(
+                text = "去登录",
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                onClick = { onNavigate(AppRoute.Accounts) },
+            )
+        }
     } else if (vm.errorMessage != null) {
         ErrorState(
             message = vm.errorMessage!!,
