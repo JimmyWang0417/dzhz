@@ -37,14 +37,60 @@ class LmsHomeTest {
             listOf(LmsActivity(3, type = LmsActivityType.HOMEWORK))
         }, { true }) { error("offline") }
         assertEquals("未命名", stat?.value)
-        assertEquals("课程2", stat?.detail)
+        assertEquals("课程和待办同步不完整｜课程2", stat?.detail)
+        assertTrue(assertNotNull(stat).needsRetry)
     }
 
     @Test fun emptyActivityListRetainsCourseLinksAndLimit() = runTest {
         val stat = loadLmsHome({ (1..12).map { course(it) } }, { emptyList() }, { true }) {}
         assertEquals("12 门课程", stat?.value)
+        assertEquals("本学期暂无作业或资料", stat?.detail)
+        assertFalse(assertNotNull(stat).needsRetry)
         assertEquals(LMS_HOME_TILE_LINES, stat?.lines?.size)
         assertEquals("app:" + AppRoute.Lms(1).id, stat?.lines?.first()?.link)
+    }
+
+    @Test fun partialReadWithNoVisibleActivityIsNotAnEmptySemester() = runTest {
+        val stat = assertNotNull(loadLmsHome({ listOf(course(1), course(2)) }, {
+            if (it == 1) error("timeout")
+            emptyList()
+        }, { true }) {})
+        assertTrue(stat.needsRetry)
+        assertEquals("部分课程未同步", stat.detail)
+        assertEquals(2, stat.lines.size)
+    }
+
+    @Test fun partialReadKeepsActivityAndNoticeWhenDeadlineIsReworded() = runTest {
+        val stat = assertNotNull(loadLmsHome({ listOf(course(1), course(2)) }, {
+            if (it == 2) error("offline")
+            listOf(homework("2026-12-24T15:59:00Z"))
+        }, { true }) {})
+        assertEquals("第6章作业", stat.value)
+        assertEquals("部分课程未同步｜课程1 · 明天 23:59 截止", stat.withLmsDue(now).detail)
+        assertTrue(stat.needsRetry)
+    }
+
+    @Test fun failedDeadlinesDoNotMarkTheRefreshComplete() = runTest {
+        val stat = assertNotNull(loadLmsHome({ listOf(course(1)) }, { emptyList() }, { true }) { error("todos") })
+        assertEquals("待办未同步", stat.detail)
+        assertTrue(stat.needsRetry)
+    }
+
+    @Test fun allFailedActivitiesStillCollectDeadlinesAndDoNotPublishAnEmptyResult() = runTest {
+        var collected = false
+        assertFailsWith<IllegalStateException> {
+            loadLmsHome({ listOf(course(1), course(2)) }, { error("offline") }, { true }) { collected = true }
+        }
+        assertTrue(collected)
+    }
+
+    @Test fun failedRefreshLabelsPreviousResultsWithoutClaimingThereIsNoHomework() {
+        val cached = tile(homework("2026-12-24T15:59:00Z"))
+        val fallback = unavailableLmsHome(cached, now)
+        assertEquals(cached.value, fallback.value)
+        assertEquals(cached.lines, fallback.lines)
+        assertEquals("同步失败 · 12/23 12:00", fallback.withLmsDue(now).detail)
+        assertEquals("下拉重试", unavailableLmsHome(null, null).detail)
     }
 
     @Test fun switchingStopsRequestsAndDiscardsOutput() = runTest {

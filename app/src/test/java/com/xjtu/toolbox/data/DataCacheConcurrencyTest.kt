@@ -90,7 +90,8 @@ class DataCacheConcurrencyTest {
         val target = File(dir, "key.json").apply { mkdirs() }
         val sentinel = File(target, "sentinel").apply { writeText("old") }
         try {
-            cache.put("key", "new")
+            assertFalse(cache.put("key", "new"))
+            assertFalse(cache.invalidate("key"))
             assertEquals("old", sentinel.readText())
             assertTrue("S1_TEMP_LEAK: failed replacement left a temporary file",
                 dir.listFiles().orEmpty().none { it.name.endsWith(".tmp") })

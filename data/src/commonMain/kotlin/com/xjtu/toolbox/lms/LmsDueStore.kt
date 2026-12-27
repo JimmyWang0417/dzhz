@@ -46,33 +46,23 @@ object LmsDueStore {
     private fun store(account: String): KeyValueStore =
         keyValueStore("lms_due" + AccountContext.suffixFor(account.ifEmpty { null }))
 
+    /** 两处写入都成功才算采集完成。任一步失败都交给调用方重试，空列表也要同步清掉旧待办。 */
     fun save(items: List<LmsDue>, account: String): List<LmsDue> = synchronized(writeLock) {
-        if (items.isEmpty()) return@synchronized emptyList()
-        runCatching {
-            val kv = store(account)
-            val existing = readItems(kv)
-            val merged = mergeDue(existing, items)
-            writeItems(kv, merged)
-            InboxStore.setTodos(
-                InboxCategories.LMS,
-                OwnInbox.lmsTodos(merged),
-                account.ifEmpty { null },
-            )
-            merged
-        }.getOrElse {
-            Log.w(TAG, "作业截止缓存写入失败", it)
-            emptyList()
-        }
+        val kv = store(account)
+        val merged = mergeDue(readItems(kv), items)
+        kv.putStringDurably(WITH_SOURCE, AppJson.encodeToString(merged))
+        InboxStore.setTodosDurably(
+            InboxCategories.LMS,
+            OwnInbox.lmsTodos(merged),
+            account.ifEmpty { null },
+        )
+        merged
     }
 
     fun load(account: String): List<LmsDue> = runCatching { readItems(store(account)) }.getOrDefault(emptyList())
 
     private fun readItems(kv: KeyValueStore): List<LmsDue> {
         return (kv.getString(WITH_SOURCE) ?: kv.getString(KEY))?.let { decode(it) }.orEmpty()
-    }
-
-    private fun writeItems(kv: KeyValueStore, items: List<LmsDue>) {
-        kv.putString(WITH_SOURCE, AppJson.encodeToString(items))
     }
 
     private fun decode(raw: String): List<LmsDue> =

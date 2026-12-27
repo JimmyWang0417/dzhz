@@ -14,16 +14,14 @@ import com.xjtu.toolbox.fitness.orderedFitnessYears
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
-import com.xjtu.toolbox.lms.LmsCourseSummary
+import com.xjtu.toolbox.lms.loadLmsHome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.toLocalDateTime
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.lms.lmsTermOrder
 import com.xjtu.toolbox.library.hintText
-import com.xjtu.toolbox.lms.newestTermCourses
 import kotlin.time.Clock
 
 /** 学分展示：保留 .5，整数不带 .0；四舍五入到十分位避免浮点累加截断。 */
@@ -444,43 +442,12 @@ object HomeStatsRefresher {
         return HomeStat("未预约", text.summary, seats + listOfNotNull(text.tail.takeIf { it.isNotEmpty() }?.let { HomeLine(it) }))
     }
 
-    /**
-     * 思源学堂最新的作业 / 资料；挑哪条、怎么写见 [com.xjtu.toolbox.lms.lmsHomeSummary]。
-     *
-     * 两个坑：
-     * 1. **学期要自己挑最新的**。思源里 2025-2026 春季学期比秋季更"新"，但课程列表并不
-     *    按此排序，直接遍历全部课程会把上学年的旧作业也捞进来。这里按 [lmsTermOrder]
-     *    选出最大的那一档，只看该学期的课。
-     * 2. **活动确实带时间戳**（`LmsActivity.updatedAt` / `createdAt`），所以能排序取最新——
-     *    此前不确定有没有时间字段，看模型确认是有的。
-     *
-     * 成本：该学期每门课一次活动请求（实测 11 门），外加未交作业各一次提交态查询；整个源一天只刷一次。
-     * 不能只取前几门：待办和日程页的作业截止也从这一轮出，课程列表又不按重要性排，
-     * 截断后排在后面的课（#121 里的英语排第 9）作业就永远进不了待办。
-     */
+    /** 最新学期逐门取活动，学校待办单独采集。取数完整性与重试策略由共享层判断。 */
     private suspend fun lmsLatest(site: SiteSession): HomeStat? {
         val api = com.xjtu.toolbox.lms.LmsApi(site)
-        val courses = api.getMyCourses()
-        Log.d(TAG, "lms: 课程 ${courses.size} 门")
-        if (courses.isEmpty()) return null
-
-        // 最新学期 = 学期 code 最大的一档。为什么不能用 sort，见 [lmsTermOrder] 的注释。
-        val inTerm = newestTermCourses(courses)
-        Log.d(TAG, "lms: 最新学期 ${inTerm.firstOrNull()?.semester?.code}，取 ${inTerm.size} 门：${inTerm.map { it.name }}")
-
-        // 逐门课拉活动只为磁贴上「最新作业 / 资料」那几行；单门课失败只记日志
-        val perCourse = inTerm.mapNotNull { c ->
-            if (!roundIsCurrent()) return@mapNotNull null
-            c to runCatching { api.getCourseActivities(c.id) }
-                .onFailure { Log.w(TAG, "lms: 课程 ${c.name} 活动拉取失败：${it.message}") }
-                .getOrDefault(emptyList())
+        return loadLmsHome(api::getMyCourses, api::getCourseActivities, ::roundIsCurrent) {
+            com.xjtu.toolbox.lms.LmsDueCollector.collect(api, roundAccount.orEmpty(), isCurrent = ::roundIsCurrent)
         }
-        // 待办和日程页「接下来」读的截止缓存（LmsDueStore）也从这一轮写，它们自己从不发请求
-        runCatching { com.xjtu.toolbox.lms.LmsDueCollector.collect(api, roundAccount.orEmpty(), isCurrent = ::roundIsCurrent) }
-            .onFailure { Log.w(TAG, "lms: 学校待办拉取失败：${it.message}") }
-
-        Log.d(TAG, "lms: 活动共 ${perCourse.sumOf { it.second.size }} 条，类型分布=${perCourse.flatMap { it.second }.groupingBy { it.type }.eachCount()}")
-        return com.xjtu.toolbox.lms.lmsHomeSummary(perCourse)
     }
 
     /** 手机当前连着能上网的网络。不要求系统验证通过：校园网没过认证页时也算有网，失败照常计。 */
@@ -527,7 +494,8 @@ object HomeStatsRefresher {
             var justLoggedIn = false
             val coldStart = firstRunInProcess
             firstRunInProcess = false
-            val existing = HomeStats.collect(context, null).keys
+            // 失败占位卡不是缓存内容，冷启动仍要重试。
+            val existing = HomeStats.collect(context, null, includeFailureNotices = false).keys
             Log.d(TAG, "start; coldStart=$coldStart 已有内容=$existing stamps=${stamps.mapValues { (now - it.value) / 60000 }} (分钟前)")
             for (s in sources(manager).sortedWith(compareBy<Source> { it.loginType != null }.thenBy { runOrder.indexOf(it.route).let { i -> if (i < 0) Int.MAX_VALUE else i } })) {
                 if (s.loginType != null && !canLogin) continue
@@ -566,9 +534,13 @@ object HomeStatsRefresher {
                         Log.d(TAG, "abort round: account switched during ${s.route.id}")
                         return
                     }
-                    HomeStats.push(context, s.route, stat?.value, stat?.detail, roundAccount, stat?.lines.orEmpty(), dueAt = stat?.dueAt)
-                    if (stat == null) HomeStats.markEmpty(context, s.route, s.ttlMs, roundAccount)
-                    else HomeStats.markFetched(context, s.route, roundAccount)
+                    val saved = HomeStats.push(context, s.route, stat?.value, stat?.detail, roundAccount, stat?.lines.orEmpty(), dueAt = stat?.dueAt)
+                    if (s.route.id == AppRoute.Lms().id) check(saved) { "思源首页摘要保存失败" }
+                    when {
+                        stat == null -> HomeStats.markEmpty(context, s.route, s.ttlMs, roundAccount)
+                        stat.needsRetry -> HomeStats.markFailed(context, s.route, s.ttlMs, roundAccount)
+                        else -> HomeStats.markFetched(context, s.route, roundAccount)
+                    }
                     HomeSignals.bumpStatsVersion()
                     Log.d(TAG, "${s.route.id} -> ${stat?.value ?: "无数据（1 小时后重试）"}")
                 } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
@@ -591,8 +563,13 @@ object HomeStatsRefresher {
                     // 同样不写失败戳：这不是故障，是"现在不该由我来做"。
                     Log.d(TAG, "${s.route.id}: 需短信验证，后台跳过")
                 } catch (e: Exception) {
+                    val online = isOnline(context)
+                    if (s.route.id == AppRoute.Lms().id && !accountChanged()) {
+                        HomeStats.markLmsUnavailable(context, roundAccount, online)
+                        HomeSignals.bumpStatsVersion()
+                    }
                     // 手机这会儿没网（切网、进电梯）不是源的问题：不写失败戳、整轮停下，网络回来时再跑
-                    if (!isOnline(context)) {
+                    if (!online) {
                         Log.d(TAG, "abort round: offline (${s.route.id}: ${e.message})")
                         return
                     }

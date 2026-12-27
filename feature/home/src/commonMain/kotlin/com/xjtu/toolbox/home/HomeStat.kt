@@ -16,6 +16,8 @@ data class HomeStat(
     val startAt: String? = null,
     /** 思源格专用：作业的截止时刻（epoch 毫秒）。摘要会存一整天，「明天」「已截止」要在读出来时按当下重写。 */
     val dueAt: Long? = null,
+    /** 本轮只拿到部分数据。保留可用内容，但按失败间隔重试，不把调度状态写进摘要缓存。 */
+    @kotlinx.serialization.Transient val needsRetry: Boolean = false,
 )
 
 /**
