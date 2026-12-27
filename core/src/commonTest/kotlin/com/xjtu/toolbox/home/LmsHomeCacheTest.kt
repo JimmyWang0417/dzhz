@@ -11,13 +11,15 @@ class LmsHomeCacheTest {
     private val owner = "home-lms-offline-fixture"
     private val id = AppRoute.Lms().id
     private var tick = 900_000_000L
-    private val store = KeyValueScheduleCacheStore(keyValueStore("home-lms-fixture")) { tick }
+    private val fixture = keyValueStore("home-lms-fixture")
+    private val store = KeyValueScheduleCacheStore(fixture) { tick }
     private val lms = StoreLmsCache(store)
     private fun course(id: Int, term: String = "2026-1") =
         LmsCourseSummary(id = id, name = "课程$id", semester = LmsSemester(code = term))
 
     @BeforeTest @AfterTest fun clear() {
-        store.visitCache(true)
+        // JVM 键枚举隐藏时间戳。直接清空本测试专用的分区，避免上一用例的课表或课纲残留。
+        fixture.clear()
         HomeRefreshState.clearAccount(owner)
     }
 
@@ -34,8 +36,9 @@ class LmsHomeCacheTest {
         val version = store.revision.value
         val cached = assertNotNull(cachedLmsHome(store) { tick })
         assertEquals(start + MobileHomeSummaries.PUSHED_TTL_MS, cached.validThrough)
-        assertEquals("作业 · 作业甲", cached.stat.value)
-        assertEquals("资料 · 资料乙", cached.stat.detail)
+        assertEquals("作业甲", cached.stat.value)
+        assertEquals(listOf("课程2 · 作业甲", "课程3 · 资料乙"), cached.stat.lines.map { it.text })
+        assertEquals(first.deadlineInstant()?.toEpochMilliseconds(), cached.stat.dueAt)
         assertEquals(listOf(2 to 7, 3 to 8).map { (c, a) -> "app:" + AppRoute.Lms(c, a).id },
             cached.stat.lines.map { it.link })
         tick = cached.validThrough + 1
@@ -67,7 +70,7 @@ class LmsHomeCacheTest {
         lms.writeOutline(1, LmsCourseOutline(activities = listOf(homework)))
         val version = store.revision.value
         round.refresh(false, AppRoute.Lms())
-        assertEquals("作业 · 新作业", round.stats[id]?.value)
+        assertEquals("新作业", round.stats[id]?.value)
         assertEquals(version, store.revision.value)
         assertNull(state.last(id))
     }

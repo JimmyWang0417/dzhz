@@ -30,14 +30,16 @@ class HomeAcademicPreviewTest {
     private val owner = "academic-preview-owner"
     private val term = "2025-2026-2"
     private var tick = beijingEpochMs("2026-03-08 23:59:00")
-    private val store = KeyValueScheduleCacheStore(keyValueStore("academic-preview-fixture")) { tick }
+    private val fixture = keyValueStore("academic-preview-fixture")
+    private val store = KeyValueScheduleCacheStore(fixture) { tick }
     private val scores = StoreJwappScoreCache(store)
     private val grades = listOf(TermScore(term, "春季", listOf(ScoreItem(courseName = "数学", score = "85"))))
     private val attendance = AttendanceWaterRecord(termString = term, date = "2026-03-02", courseName = "数学", status = WaterType.NORMAL)
     private val weekly = listOf(CourseAttendanceStat("数学", "", 1, 0, 0, 0, 0, 1))
 
     @BeforeTest @AfterTest fun clear() {
-        store.visitCache(true)
+        // JVM 键枚举隐藏时间戳。直接清空本测试专用的分区，避免上一用例的课表或课纲残留。
+        fixture.clear()
         HomeRefreshState.clearAccount(owner)
         InboxStore.clearAccount(owner)
     }

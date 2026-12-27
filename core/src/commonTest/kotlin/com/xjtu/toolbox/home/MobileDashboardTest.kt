@@ -248,9 +248,11 @@ class MobileDashboardTest {
         fun today(synced: Boolean, courses: List<CourseItem> = emptyList()) =
             stats(TermAgenda("term", courses, now.date, 16, synced = synced))[key]
         assertNull(today(false))
-        assertEquals("今天的课都上完了", today(true)?.lines?.single()?.text)
+        assertEquals("今天没课", today(true)?.lines?.single()?.text)
         val own = CourseItem(courseName = "自习", dayOfWeek = 1, weekBits = "1", courseCode = "custom_1",
             startMinuteOfDay = 660, endMinuteOfDay = 720)
+        val ended = own.copy(startMinuteOfDay = 480, endMinuteOfDay = 540)
+        assertEquals("今天的课都上完了", today(true, listOf(ended))?.lines?.single()?.text)
         assertEquals("11:00  自习", today(false, listOf(own))?.lines?.single()?.text)
     }
 

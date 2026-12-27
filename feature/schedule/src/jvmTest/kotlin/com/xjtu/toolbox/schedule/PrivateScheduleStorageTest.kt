@@ -155,6 +155,9 @@ class PrivateScheduleStorageTest {
             assertEquals("[1]", refreshed.readJson(key, 20L))
             assertEquals(0L, refreshed.ageMsOfJson(key))
             assertNull(cache(schedule) { 250L }.readJson(key, 20L))
+            // TTL 只影响正常读取，离线兜底仍应拿到最后刷新的一份。
+            assertEquals("[1]", refreshed.readJsonStale(key))
+            refreshed.dropJson(key)
             assertNull(refreshed.readJsonStale(key))
         }
     }
