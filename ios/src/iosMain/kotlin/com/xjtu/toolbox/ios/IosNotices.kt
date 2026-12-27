@@ -168,7 +168,7 @@ private fun NoticeSwitches(usable: Boolean) {
                     commit(on, row.needsPermission) { reminders.setEnabled(row.kind, on) }
                 },
             )
-            if (row.kind == ReminderKind.LMS_MESSAGE) {
+            if (row.kind == ReminderKind.LMS) {
                 LmsReminderFilterPreference(read = { reminders.filterCompletedLms }, enabled = usable) {
                     reminders.filterCompletedLms = it
                 }

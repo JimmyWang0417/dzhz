@@ -168,6 +168,9 @@ private fun DesktopNoticeSection() {
                 lms = it
             },
         )
+        LmsReminderFilterPreference(read = { reminders.filterCompletedLms }, parentHasIcon = false) {
+            reminders.filterCompletedLms = it
+        }
         SwitchPreference(
             title = ReminderKind.LMS_MESSAGE.title,
             summary = "作业退回、成绩、讨论回复、公告等",
@@ -177,9 +180,6 @@ private fun DesktopNoticeSection() {
                 lmsMessage = it
             },
         )
-        LmsReminderFilterPreference(read = { reminders.filterCompletedLms }, showIcon = false) {
-            reminders.filterCompletedLms = it
-        }
         SwitchPreference(
             title = ReminderKind.GRADE.title,
             summary = "出新成绩时提醒一次",
