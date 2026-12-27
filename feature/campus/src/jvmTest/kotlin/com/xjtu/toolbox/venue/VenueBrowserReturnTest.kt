@@ -35,7 +35,7 @@ class VenueBrowserReturnTest {
 
     @Test fun paymentOrDismissalRefreshesOnceWhenVisibleWithoutReplayingAnAction() {
         val vm = ordersPage()
-        val before = vm.orders.single()
+        val before = checkNotNull(vm.orders).single()
         assertTrue(vm.beginPayment(before.orderId))
         vm.refreshAfterPayment(visible = false, resumed = true)
         vm.refreshAfterPayment(visible = true, resumed = false)
@@ -43,7 +43,7 @@ class VenueBrowserReturnTest {
         assertEquals(listOf(1), source.pages)
         vm.refreshAfterPayment(visible = true, resumed = true)
         vm.refreshAfterPayment(visible = true, resumed = true)
-        assertTrue(vm.orders.isEmpty())
+        assertTrue(checkNotNull(vm.orders).isEmpty())
         flush()
         assertEquals(listOf(1, 1), source.pages)
         assertTrue(vm.beginPayment(before.orderId)) // The user returned without paying.
@@ -51,7 +51,7 @@ class VenueBrowserReturnTest {
         vm.refreshAfterPayment(visible = true, resumed = true)
         flush()
         assertEquals(listOf(1, 1, 1), source.pages)
-        assertFalse(vm.orders.single().canPay)
+        assertFalse(checkNotNull(vm.orders).single().canPay)
         assertFalse(vm.beginPayment(before.orderId))
         vm.cancelOrder(before)
         flush()
@@ -72,16 +72,16 @@ class VenueBrowserReturnTest {
         source.wait = fresh
         old.complete(Unit)
         flush()
-        assertTrue(vm.orders.isEmpty())
+        assertTrue(checkNotNull(vm.orders).isEmpty())
         fresh.complete(Unit)
         flush()
         assertEquals(listOf(1, 1, 1), source.pages)
-        assertFalse(vm.orders.single().canCancel)
+        assertFalse(checkNotNull(vm.orders).single().canCancel)
     }
 
     @Test fun accountSwitchBeforeReturningPreventsPaymentCancelAndRefresh() {
         val vm = ordersPage()
-        val order = vm.orders.single()
+        val order = checkNotNull(vm.orders).single()
         assertTrue(vm.beginPayment(order.orderId))
         epoch++
         vm.refreshAfterPayment(visible = true, resumed = true)
@@ -94,7 +94,7 @@ class VenueBrowserReturnTest {
 
     @Test fun cancelledOrderCannotBePaidOrCancelledAgainWhileRereading() {
         val vm = ordersPage()
-        val order = vm.orders.single()
+        val order = checkNotNull(vm.orders).single()
         source.wait = CompletableDeferred()
         vm.cancelOrder(order)
         flush()
@@ -103,12 +103,12 @@ class VenueBrowserReturnTest {
         source.wait!!.complete(Unit)
         flush()
         assertEquals(1, source.cancels)
-        assertFalse(vm.orders.single().canCancel)
+        assertFalse(checkNotNull(vm.orders).single().canCancel)
     }
 
     @Test fun accountSwitchInvalidatesInFlightRead() {
         val vm = ordersPage()
-        val order = vm.orders.single()
+        val order = checkNotNull(vm.orders).single()
         assertTrue(vm.beginPayment(order.orderId))
         source.wait = CompletableDeferred()
         vm.refreshAfterPayment(visible = true, resumed = true)
@@ -116,7 +116,7 @@ class VenueBrowserReturnTest {
         epoch++
         source.wait!!.complete(Unit)
         flush()
-        assertTrue(vm.orders.isEmpty())
+        assertTrue(checkNotNull(vm.orders).isEmpty())
         assertFalse(vm.beginPayment(order.orderId))
         vm.cancelOrder(order)
         vm.refreshAfterPayment(visible = true, resumed = true)
@@ -155,12 +155,12 @@ class VenueBrowserReturnTest {
         vm.refreshAfterPayment(visible = true, resumed = true)
         flush()
         assertEquals(listOf(1, 2, 1, 2), source.pages)
-        assertEquals(listOf("fixture", "order2"), vm.orders.map { it.orderId })
+        assertEquals(listOf("fixture", "order2"), checkNotNull(vm.orders).map { it.orderId })
         assertFalse(vm.beginPayment("order2"))
         vm.loadOrders(reset = false)
         flush()
         assertEquals(3, source.pages.last())
-        assertEquals(3, vm.orders.size)
+        assertEquals(3, checkNotNull(vm.orders).size)
         assertEquals(0, source.bookings)
         assertEquals(0, source.cancels)
     }
@@ -181,7 +181,7 @@ class VenueBrowserReturnTest {
         vm.refreshAfterPayment(visible = true, resumed = true)
         flush()
         assertEquals(listOf(1, 2, 3, 1, 2, 1), source.pages)
-        assertTrue(vm.orders.isEmpty())
+        assertTrue(checkNotNull(vm.orders).isEmpty())
     }
 
     @Test fun returningFromPaymentCannotReplayTheOldSliderCallback() {
@@ -225,7 +225,7 @@ class VenueBrowserReturnTest {
         source.onPage = { if (it == 2) error("offline fixture") }
         vm.refreshAfterPayment(visible = true, resumed = true)
         flush()
-        assertTrue(vm.orders.isEmpty())
+        assertTrue(checkNotNull(vm.orders).isEmpty())
         assertTrue(vm.ordersError != null)
         assertFalse(vm.beginPayment("order2"))
         source.onPage = {}
@@ -234,7 +234,7 @@ class VenueBrowserReturnTest {
         flush()
         assertEquals(listOf(1, 2, 1, 2, 1, 2), source.pages)
         assertNull(vm.ordersError)
-        assertFalse(vm.orders.last().canPay)
+        assertFalse(checkNotNull(vm.orders).last().canPay)
         assertEquals(0, source.bookings)
         assertEquals(0, source.cancels)
     }

@@ -16,7 +16,15 @@ suspend fun fetchServedSchedule(
     source: JwxtScheduleSource,
     termCode: String,
     userInitiated: Boolean = false,
-): ServedSchedule = ScheduleSourceRouter.fetch(source, termCode, manager, userInitiated)
+): ServedSchedule = ServedSchedule(
+    courses = ScheduleSourceRouter.getSchedule(
+        jwxt = source,
+        termCode = termCode,
+        manager = manager,
+        userInitiated = userInitiated,
+    ),
+    sourceKey = ScheduleSourceRouter.servedSource().key,
+)
 
 /** 节假日：`HolidayApi` 包一层（键 `holiday_dates` 与 JSON 格式不能改）。 */
 class DataHolidaySource : HolidaySource {

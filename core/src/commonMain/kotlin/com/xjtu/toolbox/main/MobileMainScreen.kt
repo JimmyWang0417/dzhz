@@ -339,13 +339,7 @@ fun MobileMainScreen(
         restoreStep = restoreStep,
         page = { shellPage, insets ->
             SideEffect { MobileBriefMessageDock.clearance = insets.messageClearance }
-            Box(Modifier.fillMaxSize().graphicsLayer {
-                // 扫一扫覆盖层放大时，底下的页面慢慢往后退（搜索页只做淡入，不后退）
-                val reveal = qr.progress.value
-                val s = lerp(1f, ButtonZoom.RECEDE_SCALE, reveal)
-                scaleX = s
-                scaleY = s
-            }.pointerInput(Unit) {
+            Box(Modifier.fillMaxSize().pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -386,7 +380,14 @@ fun MobileMainScreen(
                     BottomTab.PIDAI.name -> pages.agent(frame(agentScrollBehavior), agentHeader)
                     BottomTab.COURSES.name -> pages.schedule(frame(coursesScrollBehavior), scheduleHeader)
                     BottomTab.TOOLS.name -> pages.study?.page?.invoke(frame(toolsScrollBehavior))
-                    BottomTab.PROFILE.name -> pages.profile(frame(profileScrollBehavior))
+                    // 只有“我的”打开扫一扫。避免缩放其他页面的玻璃按钮和投影。
+                    BottomTab.PROFILE.name -> Box(Modifier.fillMaxSize().graphicsLayer {
+                        val scale = lerp(1f, ButtonZoom.RECEDE_SCALE, qr.progress.value)
+                        scaleX = scale
+                        scaleY = scale
+                    }) {
+                        pages.profile(frame(profileScrollBehavior))
+                    }
                     else -> bar.firstOrNull { it.id == shellPage.tab?.id && (!demo || isDemoTabAvailable(it)) }?.route?.let { route ->
                         RouteTabPage(route, insets, host) { pages.route(route) { tabs.select(BottomTab.HOME) } }
                     }

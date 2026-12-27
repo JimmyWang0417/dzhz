@@ -37,7 +37,7 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
     override val images: AgentImageLoader = KtorAgentImageLoader(
         fetchBytes = { url, maxBytes ->
             if (safeHttpsImageUrl(url) == null) null
-            else fetchSafeHttpsImageBytes(url, agentImageClient, maxBytes)
+            else kotlinx.coroutines.withContext(io) { fetchSafeHttpsImageBytes(url, agentImageClient, maxBytes) }
         },
     )
     private val speechSettings = speechPreferences(accountId)

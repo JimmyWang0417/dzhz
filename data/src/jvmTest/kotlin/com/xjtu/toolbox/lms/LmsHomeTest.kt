@@ -43,7 +43,7 @@ class LmsHomeTest {
     @Test fun emptyActivityListRetainsCourseLinksAndLimit() = runTest {
         val stat = loadLmsHome({ (1..12).map { course(it) } }, { emptyList() }, { true }) {}
         assertEquals("12 门课程", stat?.value)
-        assertEquals(LMS_HOME_TILE_LINES, stat?.lines?.size)
+        assertEquals(8, stat?.lines?.size)
         assertEquals("app:" + AppRoute.Lms(1).id, stat?.lines?.first()?.link)
     }
 

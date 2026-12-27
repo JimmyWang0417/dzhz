@@ -111,7 +111,7 @@ import kotlinx.serialization.json.JsonObject
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import com.xjtu.toolbox.ui.components.ThemedLoader
 import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.ui.components.TextField
 import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
@@ -407,7 +407,7 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
             when {
                 flow.error != null -> Callout(flow.error.orEmpty(), cs.error)
                 flow.committing || manifest == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    InfiniteProgressIndicator()
+                    ThemedLoader()
                     Spacer(Modifier.width(10.dp))
                     Text(
                         text = when {

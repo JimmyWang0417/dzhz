@@ -39,6 +39,13 @@ private val sharedClient: OkHttpClient by lazy {
         .build()
 }
 
+internal fun getRoomResponse(url: String): RoomResponse {
+    val request = Request.Builder().url(url).get().build()
+    return sharedClient.newCall(request).execute().use { response ->
+        RoomResponse(response.code, if (response.isSuccessful) response.body.string() else "")
+    }
+}
+
 class EmptyRoomApi(store: EmptyRoomStore? = null) {
 
     private val cdnBaseUrl = "https://gh-release.xjtutoolbox.com/"
