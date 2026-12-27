@@ -234,7 +234,7 @@ internal fun Route.downloadRoutes(
                 manager.deleteTask(id, deleteFile = deleteFile)
                 // ⚠️ `:data` 的 `deleteTask` 对「正在下载」那一条是**空操作**（它只在非 downloading 时真删）。
                 // 回查一次再答：行还在 ⇒ 如实回 409，不谎报成功（屏上点删除、那一行却还在，是最坏的一种）。
-                manager.getAllTasks().any { it.id == id && it.status == DownloadStatus.DOWNLOADING }
+                manager.isDownloading(id)
             }
                 .onSuccess { stillDownloading ->
                     if (stillDownloading) {
@@ -255,7 +255,7 @@ internal fun Route.downloadRoutes(
             val id = call.parameters["id"]?.trim()?.toLongOrNull()
                 ?: return@post call.respondBadRequestMessage(DOWNLOAD_ID_MESSAGE)
             runCatching {
-                val task = manager.getAllTasks().firstOrNull { it.id == id }
+                val task = manager.getTask(id)
                 // ⚠️ `:data` 的 `pauseDownload` **不看当前状态**（直接 updateStatus(PAUSED)）⇒ 拿一个已完成的任务
                 // 调它会把那一行改回「已暂停」（之后 resumeAll 还会把它重新下一遍）。所以本层先判状态。
                 when {
@@ -280,7 +280,7 @@ internal fun Route.downloadRoutes(
             val id = call.parameters["id"]?.trim()?.toLongOrNull()
                 ?: return@post call.respondBadRequestMessage(DOWNLOAD_ID_MESSAGE)
             runCatching {
-                val task = manager.getAllTasks().firstOrNull { it.id == id }
+                val task = manager.getTask(id)
                 when {
                     task == null -> DownloadActionRefusal.GONE
                     task.status !in RESUMABLE_STATUSES -> DownloadActionRefusal.WRONG_STATE(task.statusLabel)
@@ -303,7 +303,7 @@ internal fun Route.downloadRoutes(
             val id = call.parameters["id"]?.trim()?.toLongOrNull()
                 ?: return@post call.respondBadRequestMessage(DOWNLOAD_ID_MESSAGE)
             runCatching {
-                val task = manager.getAllTasks().firstOrNull { it.id == id }
+                val task = manager.getTask(id)
                 if (task == null) {
                     DownloadActionRefusal.GONE
                 } else {

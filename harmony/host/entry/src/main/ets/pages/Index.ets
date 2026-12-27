@@ -238,6 +238,8 @@ struct Index {
   private lastHiddenAt: number = -1
   private waitingForHide: Set<number> = new Set()
   @State private gameArea: GameArea | undefined = undefined
+  private gameHtml: string = ''
+  @State private gamePainted: boolean = false
   private gameLoaded: boolean = false
   private gameRestart: number = 0
   @State private webRequests: Command[] = []
@@ -275,15 +277,17 @@ struct Index {
     this.gameArea = area
     if (!active) {
       this.gameLoaded = false
+      this.gameHtml = ''
+      this.gamePainted = false
       this.gameRestart = area.restart
-      this.webRequests = [{ id: area.token, op: 'gameSurface', value: 'about:blank' }]
+      this.webRequests = [{ id: area.token, op: 'gameSurface', value: GAME_DOCUMENT }]
     }
     this.syncGame()
   }
 
   private attachGame(command: Command): void {
     const area = this.gameArea
-    if (!area || area.token !== command.id || command.op !== 'gameSurface') return
+    if (!area || area.token !== command.id || command.op !== 'gameSurface' || this.gameHtml) return
     const bridge = new LocalGameBridge(area.best, (event: number, text: string) => {
       if (this.gameArea?.token === command.id && this.pageVisible && !this.gameArea.paused) {
         native.receive(command.id, event, text)
@@ -292,11 +296,25 @@ struct Index {
     try {
       this.web.registerJavaScriptProxy(bridge, 'AndroidGameBridge',
         ['progress', 'submitScore', 'bestScore', 'clearBestScore', 'restoreBestScore', 'finishRun', 'playSound'])
-      const html = buildLocalGameHtml(this.getUIContext().getHostContext(), area.dark)
-      this.web.loadData(html, 'text/html', 'UTF-8', GAME_DOCUMENT, GAME_DOCUMENT)
+      this.gameHtml = buildLocalGameHtml(this.getUIContext().getHostContext(), area.dark)
     } catch (_) {
       this.failGame(command.id)
     }
+  }
+
+  // Serve one packaged document as the initial navigation. loadData races
+  // the Web component's src and exposes a data: navigation to ArkWeb.
+  private gameResponse(command: Command, url: string, main: boolean): WebResourceResponse | null {
+    const current = this.gameArea?.token === command.id && command.op === 'gameSurface'
+    if (current && !main && localAsset(command.value, url, false)) return null
+    const ok = current && main && url === GAME_DOCUMENT && this.gameHtml.length > 0
+    const response = new WebResourceResponse()
+    response.setResponseCode(ok ? 200 : 403)
+    response.setReasonMessage(ok ? 'OK' : 'Forbidden')
+    response.setResponseMimeType(ok ? 'text/html' : 'text/plain')
+    response.setResponseEncoding('UTF-8')
+    response.setResponseData(ok ? this.gameHtml : '')
+    return response
   }
 
   private failGame(token: number): void {
@@ -1304,6 +1322,7 @@ struct Index {
     if (command.op === 'gameSurface') {
       this.gameArea = undefined
       this.gameLoaded = false
+      this.gameHtml = ''
       try { this.web.deleteJavaScriptRegister('AndroidGameBridge') } catch (_) {}
     }
     try {
@@ -1859,10 +1878,14 @@ struct Index {
         Column() {
           Web({ src: command.value, controller: this.web, incognitoMode: true })
             .layoutWeight(1).width('100%')
+            .onFirstContentfulPaint(() => {
+              if (command.op === 'gameSurface' && this.gameArea?.token === command.id) this.gamePainted = true
+            })
             .javaScriptAccess(true).domStorageAccess(command.op !== 'gameSurface').fileAccess(false)
             .javaScriptOnDocumentStart(command.op === 'web' && this.browser?.locationOrigin !== undefined && this.browser?.bgLocationBridge === true ? [{ script: SPORTS_BG_GEO_SCRIPT, scriptRules: [this.browser.locationOrigin + '/*'] }] : [])
             .blockNetwork(false)
-            .onlineImageAccess(command.op !== 'gameSurface')
+            // ArkWeb also gates inline WebP on this flag. CSP and gameResponse restrict the document to local assets.
+            .onlineImageAccess(true)
             .zoomAccess(command.op !== 'gameSurface')
             .onControllerAttached(() => {
               this.attachUserAgent(command)
@@ -1873,14 +1896,7 @@ struct Index {
             })
             .onInterceptRequest((event) => {
               if (command.op !== 'gameSurface') return null
-              const requestUrl = event.request.getRequestUrl()
-              if (this.gameArea?.token === command.id && localAsset(command.value, requestUrl, event.request.isMainFrame())) return null
-              const denied = new WebResourceResponse()
-              denied.setResponseCode(403)
-              denied.setReasonMessage('Forbidden')
-              denied.setResponseMimeType('text/plain')
-              denied.setResponseData('')
-              return denied
+              return this.gameResponse(command, event.request.getRequestUrl(), event.request.isMainFrame())
             })
             .mixedMode(MixedMode.None)
             .darkMode(command.op === 'web' && this.browser?.dark ? WebDarkMode.On : WebDarkMode.Off)
@@ -1925,8 +1941,8 @@ struct Index {
               if (event) this.documentHttpError(command, event)
             })
             .onPageEnd((event) => {
-              if (this.gameArea?.token === command.id) {
-                if (event?.url === GAME_DOCUMENT) {
+              if (command.op === 'gameSurface') {
+                if (this.gameArea?.token === command.id && event?.url === GAME_DOCUMENT) {
                   this.gameLoaded = true
                   this.syncGame()
                 }
@@ -1980,17 +1996,19 @@ struct Index {
               this.browserEvent(command, 13, 'tls')
             })
         }
-        .width(this.getUIContext().px2vp(this.overlayRect?.width ?? (this.gameArea ?? this.browser)?.width ?? 0))
+        // Ignore transient window offsets captured while the full-width game slides into view.
+        .width(command.op === 'gameSurface' ? '100%' : this.getUIContext().px2vp(this.overlayRect?.width ?? this.browser?.width ?? 0))
         .height(this.getUIContext().px2vp(this.overlayRect?.height ?? (this.gameArea ?? this.browser)?.height ?? 0))
-        .position({
-          x: this.getUIContext().px2vp(this.overlayRect?.x ?? (this.gameArea ?? this.browser)?.x ?? 0),
-          y: this.getUIContext().px2vp(this.overlayRect?.y ?? (this.gameArea ?? this.browser)?.y ?? 0)
+        .position(command.op === 'gameSurface' ? { left: 0, bottom: 0 } : {
+          x: this.getUIContext().px2vp(this.overlayRect?.x ?? this.browser?.x ?? 0),
+          y: this.getUIContext().px2vp(this.overlayRect?.y ?? this.browser?.y ?? 0)
         })
         .borderRadius(this.getUIContext().px2vp(this.overlayRect ? this.overlayCornerPx : 0))
         .clip(this.overlayRect !== undefined)
         // A Compose overlay blocks interaction without suspending or reloading the underlying document.
-        .opacity(this.browser?.covered ? 0 : 1)
-        .hitTestBehavior(this.browser?.covered ? HitTestMode.None : HitTestMode.Default)
+        // Keep the shared backdrop visible until ArkWeb paints. Page end can arrive earlier.
+        .opacity(this.browser?.covered || (command.op === 'gameSurface' && !this.gamePainted) ? 0 : 1)
+        .hitTestBehavior(this.browser?.covered || (command.op === 'gameSurface' && !this.gamePainted) ? HitTestMode.None : HitTestMode.Default)
         .visibility((!this.pageVisible && !this.locationHeld) || this.gameArea?.paused || this.browser?.hidden ? Visibility.Hidden : Visibility.Visible)
         .backgroundColor($r('sys.color.ohos_id_color_background'))
       }, (command: Command) => command.id.toString())

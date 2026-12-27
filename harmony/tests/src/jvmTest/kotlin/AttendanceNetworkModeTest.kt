@@ -167,7 +167,7 @@ class AttendanceNetworkModeTest {
         }
     }
 
-    // MockEngine 在真实调度器上应答。虚拟时钟会在应答前跳过 networkCheck 的 4 秒超时。
+    // MockEngine responds on a real dispatcher. Virtual time can expire the route probe before it responds.
     @Test fun switchRechecksOnlyTheRouteAndLeavesBusinessCallsToTheCaller() = runBlocking {
         val direct = """{"code":0,"data":true}"""
         val gateway = """{"code":0,"data":false}"""

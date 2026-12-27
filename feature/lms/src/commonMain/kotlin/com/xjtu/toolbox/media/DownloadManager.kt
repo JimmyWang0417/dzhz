@@ -195,6 +195,8 @@ class DownloadManager(
         store.getById(id)?.let { verifyCompleted(it, refresh = true) }
     }
 
+    suspend fun isDownloading(id: Long): Boolean = store.isDownloading(id)
+
     override suspend fun playbackTask(selected: DownloadTask): DownloadTask? = lock.withLock {
         recover()
         if (selected.status != DownloadStatus.COMPLETED || selected.id in removing) return@withLock null
@@ -394,7 +396,7 @@ class DownloadManager(
     override suspend fun resumeDownload(taskId: Long) = start(taskId)
 
     /** 取消下载：删记录、删文件（没有别的任务指着同一个文件时）。 */
-    override suspend fun cancelDownload(taskId: Long) = removeTask(taskId, deleteFile = true)
+    override suspend fun cancelDownload(taskId: Long) = removeTask(taskId, deleteFile = true, allowDownloading = true)
 
     /** 暂停所有下载（排队中的也停，免得名额一空它们就接着开始）。 */
     override suspend fun pauseAll() {
@@ -417,7 +419,7 @@ class DownloadManager(
 
     /** 删除已完成的任务记录（不动文件）。 */
     suspend fun deleteCompleted() {
-        lock.withLock { store.getCompletedTasks().forEach { store.deleteById(it.id) } }
+        lock.withLock { store.deleteCompleted() }
     }
 
     /**
@@ -437,17 +439,18 @@ class DownloadManager(
         verified.remove(task.id to path)
     }
 
-    private suspend fun removeTask(taskId: Long, deleteFile: Boolean, allowDownloading: Boolean = true) = withContext(NonCancellable) {
+    private suspend fun removeTask(taskId: Long, deleteFile: Boolean, allowDownloading: Boolean) = withContext(NonCancellable) {
         val pending = lock.withLock {
             recover()
             val task = store.getById(taskId) ?: return@withContext
-            if (taskId in removing || (!allowDownloading && task.status == DownloadStatus.DOWNLOADING)) return@withContext
+            if (taskId in removing || (!allowDownloading && store.isDownloading(taskId))) return@withContext
             if (!deleteFile && (task.status == DownloadStatus.COMPLETED || task.status == DownloadStatus.FAILED)) {
                 // 复核失败不等于用户授权删除正式文件。清理失败时保留记录供重试。
                 if (task.status == DownloadStatus.FAILED && !store.hasOtherTaskAtPath(task.filePath, taskId)) {
                     engine.discardPartial(task.filePath)
                 }
-                store.deleteById(taskId)
+                if (allowDownloading) store.deleteById(taskId)
+                else if (!store.deleteUnlessDownloading(taskId)) return@withContext
                 verified.remove(task.id to task.filePath)
                 return@withLock null
             }

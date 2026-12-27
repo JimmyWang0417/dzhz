@@ -67,6 +67,27 @@ class ReplayTaskStoreTest {
     private fun store(db: ReplayDatabase, legacy: String? = null) =
         ReplayTaskStore(db, { legacy }, { it.filePath.startsWith("/mine/") && it.videoUrl == "opaque" }, { true }) { it() }
 
+    @Test fun guardedDeleteUsesTheCurrentRowAndRollsBackOnCommitFailure() = runBlocking {
+        SqliteReplay().use { db ->
+            val tasks = store(db)
+            val id = tasks.insert(task)
+            tasks.updateStatus(id, DownloadStatus.DOWNLOADING, null)
+            db.queries.clear()
+            assertTrue(tasks.isDownloading(id))
+            assertFalse(tasks.deleteUnlessDownloading(id))
+            assertTrue(db.queries.all { "WHERE id=$id" in it })
+            assertEquals(DownloadStatus.DOWNLOADING, tasks.getById(id)?.status)
+            tasks.updateStatus(id, DownloadStatus.PAUSED, null)
+            db.failCommit = true
+            assertFailsWith<IllegalStateException> { tasks.deleteUnlessDownloading(id) }
+            db.failCommit = false
+            assertNotNull(tasks.getById(id))
+            assertTrue(tasks.deleteUnlessDownloading(id))
+            assertNull(tasks.getById(id))
+            assertFalse(tasks.isDownloading(id))
+        }
+    }
+
     @Test fun separateReaderAllocatesWithoutReadingUncommittedInserts() = runBlocking {
         SqliteReplay().use { db ->
             val adapter = object : ReplayDatabase by db {

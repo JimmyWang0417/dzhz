@@ -8,6 +8,9 @@ interface ArchiveStoreBackend {
     /** 读一个 store 的全部键；不存在 ⇒ null。 */
     fun readStore(rawName: String): StoreSnapshot?
 
+    /** 一次导出全部存储；浏览器可在一次枚举中按存储名分组。 */
+    fun readAllStores(): List<StoreSnapshot> = storeNames().mapNotNull(::readStore)
+
     /** 端上存在的 store 里，registry 标了「不进档案」的。 */
     fun excludedNames(): List<String> = emptyList()
 }

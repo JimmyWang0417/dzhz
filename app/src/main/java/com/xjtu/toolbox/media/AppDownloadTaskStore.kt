@@ -26,6 +26,8 @@ class AppDownloadTaskStore(private val dao: DownloadTaskDao) : DownloadTaskStore
 
     override suspend fun deleteById(id: Long) = dao.deleteById(id)
 
+    override suspend fun deleteUnlessDownloading(id: Long): Boolean = dao.deleteUnlessDownloading(id) > 0
+
     override suspend fun deleteCompleted() = dao.deleteCompleted()
 
     override suspend fun updateStatus(id: Long, status: String, errorMessage: String?) =

@@ -191,7 +191,7 @@ class UnifiedSyncEngine(
             val nextRev = if (shouldPush) (fetched.state?.rev ?: 0L) + 1L else fetched.state!!.rev
             val ts = nowMs()
             if (!shouldPush) {
-                when (val check = checkDigestUnchanged(options, localDigest, attempt)) {
+                when (val check = checkDigestUnchanged(options, localDigest, attempt, startPartition)) {
                     is DigestCheck.Error -> return check.outcome
                     is DigestCheck.Changed -> return@repeat
                     is DigestCheck.Unchanged -> Unit
@@ -207,7 +207,7 @@ class UnifiedSyncEngine(
                 )?.let { return it }
                 return buildSynced(nextRev, uploaded = false, ok, blobsUploaded = 0, migrated = false)
             }
-            when (val check = checkDigestUnchanged(options, localDigest, attempt)) {
+            when (val check = checkDigestUnchanged(options, localDigest, attempt, startPartition)) {
                 is DigestCheck.Error -> return check.outcome
                 is DigestCheck.Changed -> return@repeat
                 is DigestCheck.Unchanged -> Unit
@@ -247,7 +247,7 @@ class UnifiedSyncEngine(
                     return pushed.outcome
                 }
                 is PushResult.Ok -> {
-                    when (val check = checkDigestUnchanged(options, localDigest, attempt)) {
+                    when (val check = checkDigestUnchanged(options, localDigest, attempt, startPartition)) {
                         is DigestCheck.Error -> return check.outcome
                         is DigestCheck.Changed -> {
                             reconcileBaseline = buildReconcileBaseline(options, baseline, local, ok, nextRev, pushed)
@@ -273,9 +273,14 @@ class UnifiedSyncEngine(
         return failWithBackoff("远端同步冲突重试已用尽")
     }
 
-    private fun checkDigestUnchanged(options: SyncOptions, localDigest: String, attempt: Int): DigestCheck {
+    private fun checkDigestUnchanged(options: SyncOptions, localDigest: String, attempt: Int, startPartition: String?): DigestCheck {
         val currentDigest = runCatching {
-            SyncBundleBuilder.bundleDigest(SyncBundleBuilder.buildLocalBundle(provider, options))
+            val bundle = SyncBundleBuilder.buildLocalBundle(provider, options)
+            // 两个账号的快照内容可能完全相同。重新采集后仍须核对本轮的账号分区。
+            check(startPartition == null || provider.importTarget().rowAccountPartition() == startPartition) {
+                "同步期间账号已变更，已中止本次同步"
+            }
+            SyncBundleBuilder.bundleDigest(bundle)
         }.getOrElse {
             if (it is CancellationException) throw it
             return DigestCheck.Error(failWithBackoff(it.message ?: "重新校验本地数据失败", it))

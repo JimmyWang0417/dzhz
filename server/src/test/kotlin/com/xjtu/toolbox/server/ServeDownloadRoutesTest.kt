@@ -10,6 +10,8 @@ import com.xjtu.toolbox.media.DownloadRequest
 import com.xjtu.toolbox.media.DownloadStatus
 import com.xjtu.toolbox.media.DownloadTask
 import com.xjtu.toolbox.media.DownloadTaskStore
+import com.xjtu.toolbox.platform.dataRootOverride
+import com.xjtu.toolbox.platform.jvmFileKeyValueStore
 import io.ktor.server.cio.CIOApplicationEngine
 import io.ktor.server.engine.EmbeddedServer
 import java.io.File
@@ -61,6 +63,92 @@ class ServeDownloadRoutesTest {
         fileSystem = TempFileSystem(root),
         scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
     )
+
+    @Test
+    fun singleTaskActionsDoNotRequestSortedLists() = withFakeProxy {
+        val root = checkNotNull(dataRootOverride)
+        val file = File(root, "shared.mp4").apply { writeText("保留") }
+        val prefs = jvmFileKeyValueStore(File(root, "lookup.properties"))
+        val path = file.absolutePath.replace('\\', '/')
+        val rows = (1..500).joinToString(",", "[", "]") { i ->
+            val id = if (i >= 498) 498 else i
+            val time = minOf(i, 499)
+            """{"id":$id,"createTime":$time,"activityTitle":"$i","status":"paused","filePath":"$path"}"""
+        }
+        prefs.putString(ServeDownloadTaskStore.KEY_ROWS, rows)
+        val store = ServeDownloadTaskStore(prefs)
+        val sorted = runBlocking { store.getAll() }
+        assertEquals(500, sorted.size)
+        runBlocking {
+            assertEquals(sorted.first { it.id == 498L }, store.getById(498))
+            assertEquals("499", store.getById(498)?.activityTitle)
+            assertNull(store.getById(501))
+            assertTrue(store.existsByFilePath(path))
+        }
+
+        val lists = java.util.concurrent.atomic.AtomicInteger()
+        val counted = object : DownloadTaskStore by store {
+            override suspend fun getAll(): List<DownloadTask> {
+                lists.incrementAndGet()
+                return store.getAll()
+            }
+        }
+        val engine = GatedEngine()
+        val manager = DownloadManager(counted, engine, TempFileSystem(root), CoroutineScope(Dispatchers.Unconfined))
+        val http = serve(ServeSession(), AccessToken.newToken(), manager)
+        assertEquals(200, http.postJson(SESSION_PATH + "/login", LOGIN_BODY).statusCode())
+        assertEquals(200, http.postJson("$DOWNLOAD_PATH/1/$DOWNLOAD_RESUME", "").statusCode())
+        runBlocking { withTimeout(10_000) { engine.started.await() } }
+        assertEquals(409, http.delete("$DOWNLOAD_PATH/1").statusCode())
+        assertEquals(200, http.postJson("$DOWNLOAD_PATH/1/$DOWNLOAD_PAUSE", "").statusCode())
+        assertEquals(200, http.delete("$DOWNLOAD_PATH/1").statusCode())
+        assertEquals(200, http.postJson("$DOWNLOAD_PATH/2/$DOWNLOAD_CANCEL", "").statusCode())
+        assertTrue(file.exists())
+        assertEquals(0, lists.get())
+    }
+
+    @Test
+    fun deleteProtectsOlderDownloadWithDuplicateId() = withFakeProxy {
+        val root = checkNotNull(dataRootOverride)
+        val file = File(root, "duplicate.mp4").apply { writeText("下载中") }
+        val path = file.absolutePath.replace('\\', '/')
+        val prefs = jvmFileKeyValueStore(File(root, "duplicate.properties"))
+        // 旧表的状态更新命中首行，按编号查询却会读出最新一行。
+        prefs.putString(
+            ServeDownloadTaskStore.KEY_ROWS,
+            """[
+                {"id":7,"createTime":1,"status":"paused","filePath":"$path"},
+                {"id":7,"createTime":2,"status":"completed","filePath":"$path"},
+                {"id":7,"createTime":3,"status":"pending","filePath":"$path"}
+            ]""".trimIndent(),
+        )
+        val store = ServeDownloadTaskStore(prefs)
+        val engine = GatedEngine()
+        val manager = DownloadManager(store, engine, TempFileSystem(root), CoroutineScope(Dispatchers.Unconfined))
+        val http = serve(ServeSession(), AccessToken.newToken(), manager)
+        assertEquals(200, http.postJson(SESSION_PATH + "/login", LOGIN_BODY).statusCode())
+        assertEquals(200, http.postJson("$DOWNLOAD_PATH/7/$DOWNLOAD_RESUME", "").statusCode())
+        try {
+            val before = runBlocking {
+                withTimeout(10_000) { engine.started.await() }
+                assertEquals(DownloadStatus.PENDING, store.getById(7)?.status)
+                assertTrue(store.isDownloading(7))
+                store.getAll()
+            }
+            assertEquals(409, http.delete("$DOWNLOAD_PATH/7").statusCode())
+            runBlocking {
+                assertEquals(before, store.getAll())
+                manager.deleteCompleted()
+                assertEquals(before.filterNot { it.status == DownloadStatus.COMPLETED }, store.getAll())
+            }
+            assertEquals("下载中", file.readText())
+            assertEquals(200, http.postJson("$DOWNLOAD_PATH/7/$DOWNLOAD_CANCEL", "").statusCode())
+            assertNull(runBlocking { store.getById(7) })
+            assertTrue(!file.exists())
+        } finally {
+            engine.release.complete(Unit)
+        }
+    }
 
     // ── 进门条件 ───────────────────────────────────────────────────────
 

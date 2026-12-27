@@ -202,11 +202,22 @@ interface SyncRollbackStorage {
     fun saveAll(json: String)
 }
 
+/** 一次本地打包的原始数据。摘要复核和下次同步都要重新采集。 */
+data class SyncSourceSnapshot(
+    val accounts: List<ArchiveAccount>,
+    val stores: List<StoreSnapshot>,
+    val files: List<ArchiveFile>,
+)
+
 interface SyncSnapshotProvider {
     val createdBy: String
     val appVersion: String
     val supportsBinaryFiles: Boolean get() = true
     val supportsSessions: Boolean get() = true
+    /** 能整批读取的端可在此复用同一份数据，并在关闭会话同步时跳过正文读取。 */
+    fun snapshot(includeSessions: Boolean): SyncSourceSnapshot =
+        SyncSourceSnapshot(accounts(), readStores(), readFiles())
+
     fun accounts(): List<ArchiveAccount>
     fun readStores(): List<StoreSnapshot>
     fun readFiles(): List<ArchiveFile>

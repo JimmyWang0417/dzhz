@@ -2,7 +2,11 @@ package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.library.*
 import com.xjtu.toolbox.library.LibraryRequest.Mode
+import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
 import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.Url
+import io.ktor.http.headersOf
 import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
@@ -96,8 +100,38 @@ class LibraryGatewayTest {
         reject(cookie.copy(form = fields.toList()))
     }
 
+    // toVpnUrl 对网关原址不做包装。用非默认端口生成同一主机的编码，再还原为默认 HTTPS 路径。
+    private val vpn = CampusWebVpnCodec(::webVpnAesCfb128)
+    private val wrappedGateway = vpn.toVpnUrl("https://$host:8443/").replace("/https-8443/", "/https/")
+
+    @Test fun wrappedGatewayLoginIsOnlyAValidCasLoginRedirect() {
+        val policy = LibraryOrigins(vpn)
+        val cas = Url(CasEndpoint.LOGIN.url)
+        val wrapped = wrappedGateway + "login?ticket=synthetic%2F1+2"
+        fun redirect(source: Url, target: String) =
+            policy.redirectHeaders(source, Url(vpn.toVpnUrl(source.toString())), headersOf(HttpHeaders.Location, target))
+                .get(HttpHeaders.Location)
+        assertEquals("https://$host/login?ticket=synthetic%2F1+2", redirect(cas, wrapped))
+        assertNull(policy.logical(Url(wrapped)))
+        assertNull(policy.wire(Url(wrapped)))
+        assertFalse(policy.canPost(Url("https://$host/login")))
+        for (source in listOf(Url(CasEndpoint.DETECT.url), Url("${LibraryPages.BASE_URL}/seat/"))) {
+            assertFailsWith<CasOriginRejected> { redirect(source, wrapped) }
+        }
+        for (target in listOf(
+            wrapped.replace("/https/", "/http/"),
+            wrapped.replace("/https/", "/https-8443/"),
+            wrapped.replace("https://", "http://"),
+            wrapped.replace(host, "$host:8443"),
+            wrapped.replace(host, "user@$host"),
+            wrapped + "#fragment",
+            wrappedGateway + "login/extra",
+            wrappedGateway + Url(wrapped).encodedPathAndQuery.removePrefix("/"),
+            vpn.toVpnUrl("https://other.xjtu.edu.cn/login"),
+        )) assertFailsWith<CasOriginRejected> { redirect(cas, target) }
+    }
+
     @Test fun libraryColdStartCompletesWebVpnCasAndUnwrapsActionLinks() = runBlocking {
-        val vpn = com.xjtu.toolbox.webvpn.CampusWebVpnCodec(::webVpnAesCfb128)
         val keyPair = java.security.KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
         val pubKey = java.util.Base64.getEncoder().encodeToString(keyPair.public.encoded)
         val casLoginUrl = "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fwebvpn.xjtu.edu.cn%2Flogin%3Fcas_login%3Dtrue"
@@ -135,6 +169,14 @@ class LibraryGatewayTest {
                 }
                 logical.startsWith("https://login.xjtu.edu.cn/cas/login") && request.method == io.ktor.http.HttpMethod.Post -> {
                     casLogins++
+                    respond(
+                        "",
+                        io.ktor.http.HttpStatusCode.Found,
+                        headersOf(HttpHeaders.Location, Url(wrappedGateway + "login?ticket=fixture").encodedPathAndQuery),
+                    )
+                }
+                raw == "https://$host/login?ticket=fixture" -> {
+                    assertEquals(io.ktor.http.HttpMethod.Get, request.method)
                     hasTicket = true
                     respond(
                         "",
@@ -150,6 +192,7 @@ class LibraryGatewayTest {
                 raw == "https://$host/" -> respond("gateway-ok")
                 logical == "${LibraryPages.BASE_URL}/seat/" -> {
                     assertTrue(hasTicket, "Library seat must not be requested before WebVPN ticket is acquired")
+                    assertTrue(request.headers[HttpHeaders.Cookie].orEmpty().contains("wengine_vpn_ticketwebvpn_xjtu_edu_cn=tok"))
                     respond("<div class=\"btn-group\">座位</div>")
                 }
                 logical == "${LibraryPages.BASE_URL}/my/" -> {

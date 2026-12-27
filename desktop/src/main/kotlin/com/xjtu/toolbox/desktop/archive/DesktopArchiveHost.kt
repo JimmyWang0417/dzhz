@@ -37,6 +37,7 @@ import com.xjtu.toolbox.archive.FileSyncBaselineStorage
 import com.xjtu.toolbox.archive.FileSyncRollbackStorage
 import com.xjtu.toolbox.archive.sync.SyncOptions
 import com.xjtu.toolbox.archive.sync.SyncSnapshotProvider
+import com.xjtu.toolbox.archive.sync.SyncSourceSnapshot
 import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
 import com.xjtu.toolbox.archive.sync.WebDavSyncTransport
 import com.xjtu.toolbox.core.net.webdav.WebDavClient
@@ -135,10 +136,11 @@ object DesktopArchiveHost {
      * （B-9，桌面那一族的真身是键值店，`JvmFileBackend` 直接读 `schedule_cache<suffix>.properties`）；
      * 三族行数组见 [readRowFiles]，成绩缓存族见 [readScoreFiles]。
      */
-    fun readFiles(backend: ArchiveFileBackend?, suffixes: List<String>): List<ArchiveFile> {
+    fun readFiles(backend: ArchiveFileBackend?, suffixes: List<String>, includeSessions: Boolean = true): List<ArchiveFile> {
         val fb = backend ?: return emptyList()
+        val prefixes = if (includeSessions) FILES_PREFIXES else FILES_PREFIXES - "agent_sessions"
         return suffixes.flatMap { suffix ->
-            FILES_PREFIXES.flatMap { prefix ->
+            prefixes.flatMap { prefix ->
                 fb.list(suffix, prefix).mapNotNull { rel ->
                     fb.read(suffix, rel)?.let { ArchiveFile(suffix, rel, it) }
                 }
@@ -292,7 +294,16 @@ object DesktopArchiveHost {
         }
     }
 
-    private fun desktopSnapshotProvider(): SyncSnapshotProvider = object : SyncSnapshotProvider {
+    internal fun desktopSnapshotProvider(
+        collect: (String?, Boolean) -> SyncSourceSnapshot = { account, sessions ->
+            collectExportSnapshot(
+                now = { Clock.System.now().toEpochMilliseconds() },
+                storeOf = { secureKeyValueStore(it) },
+                accountId = account,
+                includeSessions = sessions,
+            )
+        },
+    ): SyncSnapshotProvider = object : SyncSnapshotProvider {
         override val createdBy: String = DesktopArchiveHost.createdBy
         override val appVersion: String = DesktopArchiveHost.appVersion
         override val supportsBinaryFiles: Boolean = false
@@ -301,22 +312,20 @@ object DesktopArchiveHost {
         @Volatile private var pinnedAccountId: String? = null
         @Volatile private var pinnedAtMs: Long = 0L
 
-        private fun snapshot(): ExportSnapshot {
+        override fun snapshot(includeSessions: Boolean): SyncSourceSnapshot {
             val account = AccountContext.activeAccountId
+            val result = collect(account, includeSessions)
+            check(account == AccountContext.activeAccountId) { "采集期间账号已变更，已中止同步" }
             pinnedAccountId = account
             pinnedAtMs = System.currentTimeMillis()
-            return collectExportSnapshot(
-                now = { Clock.System.now().toEpochMilliseconds() },
-                storeOf = { secureKeyValueStore(it) },
-                accountId = account,
-            )
+            return result
         }
 
-        override fun accounts(): List<ArchiveAccount> = snapshot().accounts
+        override fun accounts(): List<ArchiveAccount> = snapshot(includeSessions = true).accounts
 
-        override fun readStores(): List<StoreSnapshot> = snapshot().stores
+        override fun readStores(): List<StoreSnapshot> = snapshot(includeSessions = true).stores
 
-        override fun readFiles(): List<ArchiveFile> = snapshot().files
+        override fun readFiles(): List<ArchiveFile> = snapshot(includeSessions = true).files
 
         override fun readBinaryFiles(): List<ArchiveBinaryFile> = emptyList()
 
@@ -382,17 +391,12 @@ object DesktopArchiveHost {
         override fun undoRows(relPath: String, undo: RowsUndo): Boolean = false
     }
 
-    private data class ExportSnapshot(
-        val accounts: List<ArchiveAccount>,
-        val stores: List<StoreSnapshot>,
-        val files: List<ArchiveFile>,
-    )
-
     private fun collectExportSnapshot(
         now: () -> Long,
         storeOf: (String) -> KeyValueStore,
         accountId: String?,
-    ): ExportSnapshot {
+        includeSessions: Boolean = true,
+    ): SyncSourceSnapshot {
         val accounts = accountsFrom(AccountStore().list())
         val suffixes = (accounts.map { it.suffix } + ANONYMOUS_SUFFIXES).distinct()
         // 无账号后缀的旧书架、下载记录没有可靠的归属；保留本地文件，但不随普通 store 导出。
@@ -408,10 +412,10 @@ object DesktopArchiveHost {
             .filter { it.base in fileFamilyBases }
             .map { it.raw }
             .toSet()
-        return ExportSnapshot(
+        return SyncSourceSnapshot(
             accounts = accounts,
             stores = stores.filterNot { it.rawName in fileFamilyStores },
-            files = readFiles(archiveFileBackend(), suffixes) +
+            files = readFiles(archiveFileBackend(), suffixes, includeSessions) +
                 readRowFiles(storeOf, accountId, accounts.map { it.accountId }) +
                 readScoreFiles(accounts.map { it.accountId }, now = now),
         )
