@@ -144,6 +144,9 @@ tasks.withType<Test>().configureEach {
 // Use the JVM compilation of the real shared catalog, without running any test classes.
 val catalog = kotlin.targets.getByName("jvm").compilations.getByName("main")
 tasks.register<JavaExec>("launcherProfile") {
+    // The manifest has one static shortcut profile. Keep it independent of the build host.
+    systemProperty("user.language", "zh")
+    systemProperty("user.country", "CN")
     val app = file("../host/AppScope/app.json5")
     val module = file("../host/entry/src/main/module.json5")
     val profile = layout.buildDirectory.file("profiles/shortcuts_config.json").get().asFile
