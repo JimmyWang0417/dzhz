@@ -56,7 +56,7 @@ import kotlin.math.abs
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 import com.xjtu.toolbox.ui.overlay.MorphDialog
 import com.xjtu.toolbox.ui.overlay.morphSource
 import com.xjtu.toolbox.ui.overlay.rememberElementAnchor

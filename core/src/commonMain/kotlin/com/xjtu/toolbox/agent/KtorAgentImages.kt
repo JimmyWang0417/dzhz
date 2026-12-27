@@ -5,7 +5,6 @@ import com.xjtu.toolbox.platform.decodeImage
 import com.xjtu.toolbox.platform.decodeImageSize
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
@@ -28,7 +27,7 @@ class KtorAgentImageLoader(
     override suspend fun load(url: String): ImageBitmap? {
         if (url in failed.value) return null
         cache.value[url]?.let { return it }
-        val bytes = withContext(Dispatchers.IO) { fetchBytes(url, maxBytes) }
+        val bytes = fetchBytes(url, maxBytes)
         val bitmap = if (bytes == null) null else try {
             withContext(Dispatchers.Default) {
                 val size = decodeImageSize(bytes) ?: return@withContext null

@@ -15,6 +15,7 @@ import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PrivateScheduleStorageTest {
     @get:Rule val files = TemporaryFolder()

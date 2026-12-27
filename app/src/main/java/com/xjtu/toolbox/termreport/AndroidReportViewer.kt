@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.view.HapticFeedbackConstants
+import com.xjtu.toolbox.ui.hapticsAllowed
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -72,7 +73,7 @@ private class AndroidReportSurface(private val context: Context) : ReportViewerS
                     addJavascriptInterface(object {
                         @JavascriptInterface
                         fun tick() {
-                            post { performHapticFeedback(HapticFeedbackConstants.CONFIRM) }
+                            post { if (hapticsAllowed(context)) performHapticFeedback(HapticFeedbackConstants.CONFIRM) }
                         }
                     }, "DzHaptic")
                     handle = this
