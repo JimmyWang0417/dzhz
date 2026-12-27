@@ -4,6 +4,7 @@ import com.xjtu.toolbox.account.AccountContext
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.Bulletin
+import com.xjtu.toolbox.l10n.L10nTbdSource
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.util.WEEKDAY_NAMES_ZH
@@ -131,6 +132,12 @@ interface HomeHost {
 
     /** 点版本 Badge 的提示回调（`:app` 弹短提示）；默认空实现，Badge 照画但点了没反应。 */
     val onChannelBadgeTap: () -> Unit get() = {}
+
+    /** 当前应用版本名；翻译协作横幅的关闭记录按「版本 + 语言」生效，升级后会重新出现。 */
+    val appVersion: String get() = ""
+
+    /** 宿主额外带的 l10n 字符串表（首页自己的和公共的已内置），用来统计待定译文数。 */
+    val translationSources: List<L10nTbdSource> get() = emptyList()
 
     /** 能不能下拉刷新首页（#950）；不能的端（默认）下拉只有回弹。 */
     val canPullRefresh: Boolean get() = false

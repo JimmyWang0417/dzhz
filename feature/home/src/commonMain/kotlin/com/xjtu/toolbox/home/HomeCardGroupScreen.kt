@@ -680,6 +680,7 @@ private fun CardGroupScroll(
             modifier = Modifier.graphicsLayer { alpha = 1f - 0.6f * motion.editProgress() },
         )
         Column(Modifier.widthIn(max = env.contentMaxWidth).fillMaxWidth()) {
+            HomeTranslationBanner(host, Modifier.padding(start = 16.dp, end = 16.dp, top = SECTION_GAP))
             CardGroupBoardColumn(env)
 
             // 「新建分组」和角标、标题区走同一根装饰进度，高度连续展开。单独给它一条展开动画的话，

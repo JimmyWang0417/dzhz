@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.singletonState
@@ -124,6 +125,19 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
     var showQuickActions: Boolean
         get() = store.getBoolean(KEY_SHOW_QUICK_ACTIONS, true)
         set(value) = store.putBoolean(KEY_SHOW_QUICK_ACTIONS, value)
+
+    /**
+     * 首页「翻译协作」横幅的关闭记录，值为 `<appVersion>|<语言 tag>`。
+     * 升级 App 或切换语言后与当前组合对不上，横幅自动重新出现。
+     */
+    fun isTranslationBannerDismissed(appVersion: String, language: ResolvedLanguage): Boolean =
+        store.getString(KEY_TRANSLATION_BANNER_DISMISSED) == translationBannerToken(appVersion, language)
+
+    fun dismissTranslationBanner(appVersion: String, language: ResolvedLanguage) =
+        store.putString(KEY_TRANSLATION_BANNER_DISMISSED, translationBannerToken(appVersion, language))
+
+    private fun translationBannerToken(appVersion: String, language: ResolvedLanguage): String =
+        "$appVersion|${language.tag}"
 
     /** 预览包（beta/dev）底部的频道横幅；stable 版没有横幅，此项无效果。 */
     var showChannelBanner: Boolean
@@ -337,6 +351,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         private const val KEY_ALL_SITES_VIA_WEBVPN = "network_all_sites_via_webvpn"
         private const val KEY_SHOW_QUICK_ACTIONS = "show_quick_actions"
         private const val KEY_SHOW_CHANNEL_BANNER = "show_channel_banner"
+        const val KEY_TRANSLATION_BANNER_DISMISSED = "translation_banner_dismissed"
         private const val KEY_SCHEDULE_ATTENDANCE_BADGE = "schedule_attendance_badge"
         private const val KEY_SCHEDULE_OPEN_WEEK_VIEW = "schedule_open_week_view"
         private const val KEY_EULA_VERSION = "eula_accepted_version"

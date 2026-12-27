@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.demo.homeStats
@@ -26,6 +27,7 @@ import com.xjtu.toolbox.home.HomeScheduleStats
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.HomeTone
 import com.xjtu.toolbox.home.homeDateLabel
+import com.xjtu.toolbox.l10n.L10nTbdSource
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.schedule.ScheduleCache
@@ -168,6 +170,9 @@ internal class IosHomeHost(
     private val workspace get() = context.workspace
     private val demo get() = workspace.demo
     private val showQuickActions = iosSettings.showQuickActions
+
+    override val appVersion: String get() = IOS_VERSION
+    override val translationSources: List<L10nTbdSource> get() = listOf(AttendanceStrings)
 
     override val honoredCards: Set<HomeCard> =
         if (showQuickActions) HomeCard.entries.toSet() else HomeCard.entries.toSet() - HomeCard.QUICK_ACTIONS

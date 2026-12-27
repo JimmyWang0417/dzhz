@@ -75,6 +75,7 @@ object ArchiveRegistry {
         "seamless_transition",
         "browser_follow_dark",
         "show_channel_banner",
+        "translation_banner_dismissed",
         "eula_accepted_version",
         "home_plugin_group_added_v2",
         "home_background_mode",

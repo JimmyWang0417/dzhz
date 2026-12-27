@@ -38,4 +38,13 @@ class AttendanceL10nTest {
         AppLocale.overrideForTest(ResolvedLanguage.EN)
         assertTrue("Failed to load attendance" in err.resolve())
     }
+
+    @Test
+    fun tbdEntriesAreCountedPerLanguageAndKeepMarker() {
+        assertEquals(0, AttendanceStrings.tbdCount(ResolvedLanguage.ZH_CN))
+        assertEquals(4, AttendanceStrings.tbdCount(ResolvedLanguage.EN))
+        assertTrue(AttendanceStrings.hasTbd(ResolvedLanguage.EN))
+        assertTrue(AttendanceStrings.of(ResolvedLanguage.EN).tabStreams.endsWith("(?)"))
+        assertEquals("Check-ins(?)", AttendanceStrings.of(ResolvedLanguage.EN).tabStreams)
+    }
 }

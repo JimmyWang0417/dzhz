@@ -140,7 +140,15 @@ abstract class GenerateL10nTask : DefaultTask() {
                     )
                 }
             }
-            L10nEntry(key = key, identifier = identifier, zh = parsedZh, en = parsedEn)
+            val zhTbd = L10nTbd.isTbd(zhTemplate)
+            L10nEntry(
+                key = key,
+                identifier = identifier,
+                zh = parsedZh,
+                en = parsedEn,
+                zhTbd = zhTbd,
+                enTbd = enTemplate?.let(L10nTbd::isTbd) ?: zhTbd,
+            )
         }
 
         // 检查转换后的标识符是否冲突
@@ -199,6 +207,9 @@ abstract class CheckL10nCompletenessTask : DefaultTask() {
             }
         }
 
+        val zhTbd = zhMap.values.count(L10nTbd::isTbd)
+        val enTbd = zhMap.count { (key, zhRaw) -> enMap[key]?.let(L10nTbd::isTbd) ?: L10nTbd.isTbd(zhRaw) }
+
         val total = zhMap.size
         val translated = total - missing.size
         val pct = if (total == 0) 100 else translated * 100 / total
@@ -207,6 +218,8 @@ abstract class CheckL10nCompletenessTask : DefaultTask() {
         if (missing.isNotEmpty()) {
             logger.lifecycle("  missing in en.json (${missing.size}): ${missing.joinToString(", ")}")
         }
+        // TBD 只是提示，不拦构建
+        logger.lifecycle("[l10n] ${modulePath.orNull}: TBD entries zh-CN=$zhTbd, en=$enTbd")
         if (extra.isNotEmpty()) {
             logger.warn("  stale keys in en.json (${extra.size}): ${extra.joinToString(", ")}")
         }
@@ -242,7 +255,21 @@ internal data class L10nEntry(
     val identifier: String,
     val zh: ParsedTemplate,
     val en: ParsedTemplate?,
+    /** zh-CN 译文是否带 [L10nTbd.MARKER]。 */
+    val zhTbd: Boolean = false,
+    /** 英文生效文案（缺失时回退 zh-CN）是否带 [L10nTbd.MARKER]。 */
+    val enTbd: Boolean = false,
 )
+
+/**
+ * 待定译文（TBD）标记：译文以 `(?)` 结尾（前导空格可有可无）表示译法尚未敲定，
+ * 原样保留在 UI 文案里，让读者一眼看出这条还在征集意见。
+ */
+internal object L10nTbd {
+    const val MARKER = "(?)"
+
+    fun isTbd(raw: String): Boolean = raw.trimEnd().endsWith(MARKER)
+}
 
 /** 轻量零依赖扁平 JSON 对象解析器，忽略 `@` 开头的元数据键。 */
 internal object L10nJsonParser {
@@ -573,6 +600,7 @@ internal object L10nCodegen {
         appendLine("package $pkg")
         appendLine()
         appendLine("import com.xjtu.toolbox.l10n.AppLocale")
+        appendLine("import com.xjtu.toolbox.l10n.L10nTbdSource")
         appendLine("import com.xjtu.toolbox.l10n.ResolvedLanguage")
         appendLine()
         appendLine("interface $tableName {")
@@ -607,7 +635,9 @@ internal object L10nCodegen {
         }
         appendLine("}")
         appendLine()
-        appendLine("object $objName {")
+        val zhTbdCount = entries.count { it.zhTbd }
+        val enTbdCount = entries.count { it.enTbd }
+        appendLine("object $objName : L10nTbdSource {")
         appendLine("    fun of(language: ResolvedLanguage): $tableName = when (language) {")
         appendLine("        ResolvedLanguage.ZH_CN -> ${objName}Zh")
         appendLine("        ResolvedLanguage.EN -> ${objName}En")
@@ -615,6 +645,11 @@ internal object L10nCodegen {
         appendLine()
         appendLine("    val current: $tableName")
         appendLine("        get() = of(AppLocale.current)")
+        appendLine()
+        appendLine("    override fun tbdCount(language: ResolvedLanguage): Int = when (language) {")
+        appendLine("        ResolvedLanguage.ZH_CN -> $zhTbdCount")
+        appendLine("        ResolvedLanguage.EN -> $enTbdCount")
+        appendLine("    }")
         appendLine("}")
     }
 

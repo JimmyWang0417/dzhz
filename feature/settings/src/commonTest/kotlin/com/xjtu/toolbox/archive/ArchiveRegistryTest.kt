@@ -173,7 +173,7 @@ class ArchiveRegistryTest {
         }
         listOf(
             "dynamic_color", "reduced_effects", "home_liquid_refraction", "seamless_transition",
-            "browser_follow_dark", "show_channel_banner", "eula_accepted_version",
+            "browser_follow_dark", "show_channel_banner", "translation_banner_dismissed", "eula_accepted_version",
             "home_plugin_group_added_v2", "home_background_mode", "home_background_blur",
             "home_widget_material", "last_seen_changelog_version", "last_run_version",
             "last_auto_update_check_at", "update_channel", "update_track",
