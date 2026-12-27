@@ -38,6 +38,7 @@ import com.xjtu.toolbox.schedule.ScheduleSource
 import com.xjtu.toolbox.settings.ChangelogEntry
 import com.xjtu.toolbox.settings.bundledChangelog
 import com.xjtu.toolbox.settings.ScheduleSourceOption
+import com.xjtu.toolbox.settings.LmsReminderFilterPreference
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
 import com.xjtu.toolbox.settings.SettingsHost
@@ -176,6 +177,9 @@ private fun DesktopNoticeSection() {
                 lmsMessage = it
             },
         )
+        LmsReminderFilterPreference(read = { reminders.filterCompletedLms }, showIcon = false) {
+            reminders.filterCompletedLms = it
+        }
         SwitchPreference(
             title = ReminderKind.GRADE.title,
             summary = "出新成绩时提醒一次",

@@ -33,6 +33,13 @@ class LmsMessageApiTest {
     }
 
     @Test
+    fun `过滤截止提醒时已读回执保留其他类型但不包含作业截止`() = runTest {
+        assertTrue(api("{}").markNotificationsRead(LMS_NON_DEADLINE_TYPES))
+        val types = posted.single().substringAfter('?').split('&').map { it.substringAfter('=') }
+        assertEquals(LMS_NOTIFICATION_TYPES - "homework_expiring", types)
+    }
+
+    @Test
     fun `机构编号是 0 时照样回执已读`() = runTest {
         val bulletin = api("""{"bulletins":[{"id":5,"title":"公告","course_id":9}]}""").bulletins(org = false, page = 1).single()
         assertTrue(api("{}", org = 0).markBulletinRead(bulletin))

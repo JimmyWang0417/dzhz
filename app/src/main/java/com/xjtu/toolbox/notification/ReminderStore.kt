@@ -6,6 +6,10 @@ internal object ReminderStore {
 
     private val state by lazy { ReminderState() }
 
+    var filterCompletedLms: Boolean
+        get() = state.filterCompletedLms
+        set(value) { state.filterCompletedLms = value }
+
     fun isEnabled(kind: ReminderKind): Boolean = state.isEnabled(kind)
 
     fun setEnabled(kind: ReminderKind, value: Boolean) = state.setEnabled(kind, value)

@@ -50,6 +50,48 @@ class LmsReminderTest {
     }
 
     /** 安卓没有收件账号就不发通知：每一批都得带着。 */
+    @Test fun onlyMessageSubscriptionFiltersBeforeDeliveryWithoutConsumingHiddenIds() = runBlocking {
+        state.setEnabled(due, false)
+        val deadline = message(1, "homework_expiring").copy(courseId = 2, activityId = 1)
+        val rows = listOf(deadline, deadline.copy(id = "2", courseId = 3), message(3))
+        assertEquals(rows, reminder.visibleMessages(rows, false, { true }) { error("默认不查") })
+        state.filterCompletedLms = true
+        val visible = reminder.visibleMessages(rows, false, { true }) { if (it == 2) setOf(1) else emptySet() }
+        val batches = reminder.checkMessages(visible, owner)
+        assertEquals(listOf("lms:ntf:2", "lms:ntf:3"), batches.flatMap { it.inboxIds })
+        batches.forEach { reminder.onDelivery(it, true) }
+        val returned = reminder.visibleMessages(rows, false, { true }) { emptySet() }
+        assertEquals(listOf("lms:ntf:1"), reminder.checkMessages(returned, owner).single().inboxIds)
+    }
+
+    @Test fun completedDueAffectsOnlyTheReminderAndNotTestsOrScheduleHistory() = runBlocking {
+        state.filterCompletedLms = true
+        val rows = listOf(homework, homework.copy(id = 2, title = "未交"), homework.copy(type = "exam"))
+        val batch = reminder.checkFilteredDue(rows, owner, state.generation(due), { true }) { setOf(1) }.single()
+        assertEquals("作业快截止了", batch.title)
+        assertTrue("未交" in batch.lines.single())
+        val ids = InboxStore.readForWidget(owner).todos.getValue(InboxCategories.LMS).map { it.id }
+        assertEquals(setOf("lms:2:1", "lms:2:2", "lms:exam:2:1"), ids.toSet())
+        assertEquals(3, LmsDeadlineCache.load(owner).size)
+        assertTrue(reminder.checkFilteredDue(rows, owner, state.generation(due), { true }) { setOf(1, 2) }.isEmpty())
+    }
+
+    @Test fun messageToggleDoesNotCancelLocalDeadlineButBothRespectFilterChanges() {
+        val d = state.generation(due)
+        val m = state.generation(messages)
+        state.setEnabled(messages, false)
+        assertTrue(state.lmsCurrent(due, d, m))
+        state.setEnabled(messages, true)
+        assertTrue(!state.lmsCurrent(messages, d, m))
+        val next = state.generation(messages)
+        state.filterCompletedLms = true
+        assertTrue(!state.lmsCurrent(due, d, next))
+        assertTrue(!state.lmsCurrent(messages, d, next))
+        val current = state.generation(messages)
+        state.setEnabled(due, false)
+        assertTrue(!state.lmsCurrent(messages, state.generation(due) - 1, current))
+    }
+
     @Test fun messagesCarryTheirRecipient() {
         val batches = reminder.messageBatches(listOf(message(1)), emptySet(), false, owner)
         assertEquals(listOf<String?>(owner), batches.map { it.message.recipient })

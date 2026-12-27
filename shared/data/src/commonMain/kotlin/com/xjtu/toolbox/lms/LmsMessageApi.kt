@@ -9,6 +9,7 @@ private const val BULLETIN_CONDITIONS = """{"start_date":null,"end_date":null,"k
 
 /** 学生能收到的学堂消息类型（消息接口要客户端点名），分组见 [LmsNotificationGroups]。 */
 internal val LMS_NOTIFICATION_TYPES = LmsNotificationGroups.ALL.flatMap { it.types }
+internal val LMS_NON_DEADLINE_TYPES = LMS_NOTIFICATION_TYPES.filterNot { it == "homework_expiring" }
 
 internal class LmsMessageApi(
     private val read: suspend (String) -> JsonObject,

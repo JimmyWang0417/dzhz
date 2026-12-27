@@ -36,6 +36,7 @@ import com.xjtu.toolbox.notification.ReminderRules
 import com.xjtu.toolbox.notification.ReminderState
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.schedule.SystemCalendarSource
+import com.xjtu.toolbox.settings.LmsReminderFilterPreference
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
 import com.xjtu.toolbox.ui.components.AppDropdownPreference
@@ -167,6 +168,11 @@ private fun NoticeSwitches(usable: Boolean) {
                     commit(on, row.needsPermission) { reminders.setEnabled(row.kind, on) }
                 },
             )
+            if (row.kind == ReminderKind.LMS_MESSAGE) {
+                LmsReminderFilterPreference(read = { reminders.filterCompletedLms }, enabled = usable) {
+                    reminders.filterCompletedLms = it
+                }
+            }
         }
     }
     Footnote(

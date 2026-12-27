@@ -23,6 +23,7 @@ import com.xjtu.toolbox.lms.LmsBulletin
 import com.xjtu.toolbox.lms.LmsClassroomApi
 import com.xjtu.toolbox.lms.LmsClassroomSource
 import com.xjtu.toolbox.lms.LmsCourseCatalog
+import com.xjtu.toolbox.lms.LMS_NON_DEADLINE_TYPES
 import com.xjtu.toolbox.lms.LmsCourseOutline
 import com.xjtu.toolbox.lms.LmsCourseTools
 import com.xjtu.toolbox.lms.LmsCourseToolsApi
@@ -237,6 +238,8 @@ private class IosLmsSource(
     override suspend fun notifications(offset: Int) = io { messages.notifications(offset) }
     override suspend fun unreadNotificationCount() = io { messages.unreadNotificationCount() }
     override suspend fun markNotificationsRead() = io { messages.markNotificationsRead() }
+    override suspend fun markNonDeadlineNotificationsRead() = io { messages.markNotificationsRead(LMS_NON_DEADLINE_TYPES) }
+    override suspend fun completedHomework(courseId: Int) = io { catalog.completedHomework(courseId) }
     override suspend fun forumCategoryTopics(categoryId: Int, page: Int) = io { messages.forumCategoryTopics(categoryId, page) }
     override suspend fun forumTopicReplies(topicId: Int) = io { messages.forumTopicReplies(topicId) }
 

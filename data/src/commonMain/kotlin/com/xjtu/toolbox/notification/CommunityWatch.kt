@@ -23,7 +23,7 @@ class CommunityWatch(
     private val deliver: (List<InboxItem>, String) -> Unit = { items, owner -> InboxStore.postDurably(items, owner) },
 ) {
     companion object {
-        const val PREFS = "reminder_watch"
+        const val PREFS = REMINDER_PREFERENCES
         const val ID = 3
         const val NAME = "community_watch"
         const val INTERVAL_MS = 4 * 60 * 60 * 1000L

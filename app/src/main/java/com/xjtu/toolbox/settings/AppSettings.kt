@@ -371,6 +371,9 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
             startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Indigo) },
             onCheckedChange = { on -> applyReminder(ReminderKind.LMS_MESSAGE, on) }
         )
+        LmsReminderFilterPreference(read = { ReminderStore.filterCompletedLms }) {
+            ReminderStore.filterCompletedLms = it
+        }
         SwitchPreference(
             title = ReminderKind.GRADE.title,
             summary = "出分后推送课名，不显示分数",

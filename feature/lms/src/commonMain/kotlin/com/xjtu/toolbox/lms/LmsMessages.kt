@@ -42,8 +42,11 @@ private const val TAG = "LmsMessages"
 /** 学堂消息列表多久算旧：再进页时超过它就重拉第一页。 */
 private val STALE_AFTER = kotlin.time.Duration.parse("2m")
 
-/** 学校公告与学堂消息，跟着 [LmsPageCache] 走：切页回来不重拉。消息按条数、两种公告各按页往下翻。 */
-internal class LmsMessagesState {
+/** 学校公告与学堂消息，跟着 [LmsPageCache] 走。消息按条数、两种公告各按页往下翻。 */
+internal class LmsMessagesState(private val filterCompletedLms: () -> Boolean = { false }) {
+    private var filtering = false
+    private val hiddenUnreadIds = mutableSetOf<String>()
+
     var notifications by mutableStateOf<List<LmsNotification>?>(null)
     // offset 按服务端已返回的条数推进。新消息插入会让相邻页重叠，去重后的行数不能当游标。
     var notificationOffset by mutableIntStateOf(0)
@@ -108,13 +111,55 @@ internal class LmsMessagesState {
         return if (bulletin != null) bulletinCardKey(bulletin) else n.activityId?.let(::activityCardKey)
     }
 
-    suspend fun refreshUnread(source: LmsSource) = coroutineScope {
-        val n = async { runCatching { source.unreadNotificationCount() }.getOrNull() }
-        val org = async { runCatching { source.unreadBulletinIds(org = true) }.getOrNull() }
-        val course = async { runCatching { source.unreadBulletinIds(org = false) }.getOrNull() }
-        n.await()?.let { unreadNotifications = it }
+    private suspend fun completed(source: LmsSource, rows: List<LmsNotification>, gen: Int) =
+        completedLmsHomework(rows, isCurrent = { gen == generation }, lookup = source::completedHomework)
+
+    /** 翻页与结束条件只看原始条数。未读数按消息 id 去重，重叠页只扣一次。 */
+    private fun applyNotifications(rows: List<LmsNotification>, done: Set<Pair<Int, Int>>, append: Boolean) {
+        val previous = if (append) notifications.orEmpty() else emptyList()
+        if (!append) {
+            hiddenUnreadIds.clear()
+            notificationOffset = 0
+        }
+        val merged = (previous + rows).distinctBy { it.id }
+        if (!filtering) {
+            notifications = merged
+        } else {
+            // 重叠页中已在别处读过的消息不再占服务端未读数，也不应被加回本地角标。
+            for (row in rows) if (!row.unread) hiddenUnreadIds.remove(row.id)
+            val before = hiddenUnreadIds.size
+            val (hidden, visible) = merged.partition { it.isCompletedDeadline(done) }
+            for (row in hidden) if (row.unread) hiddenUnreadIds.add(row.id)
+            for (row in rows) {
+                if (!row.unread || !row.isCompletedDeadline(done)) hiddenUnreadIds.remove(row.id)
+            }
+            if (append) unreadNotifications = (unreadNotifications + before - hiddenUnreadIds.size).coerceAtLeast(0)
+            notifications = visible
+        }
+        notificationOffset += rows.size
+        notificationsEnd = rows.size < LMS_MESSAGE_PAGE_SIZE
+    }
+
+    suspend fun refreshUnread(source: LmsSource, preview: Boolean = true) = coroutineScope {
+        val gen = generation
+        val n = async { attempt { source.unreadNotificationCount() }.getOrNull() }
+        val org = async { attempt { source.unreadBulletinIds(org = true) }.getOrNull() }
+        val course = async { attempt { source.unreadBulletinIds(org = false) }.getOrNull() }
+        val count = n.await()
+        // 课程页首次显示入口时没有消息缓存，只检查第一页，不能为一个角标扫完整个收件箱。
+        val hidden = when {
+            count == null || count <= 0 || !filterCompletedLms() -> 0
+            !preview -> hiddenUnreadIds.size
+            else -> {
+                val rows = attempt { source.notifications() }.getOrNull().orEmpty().distinctBy { it.id }
+                val done = completed(source, rows, gen)
+                rows.count { it.unread && it.isCompletedDeadline(done) }
+            }
+        }
         val o = org.await()
         val c = course.await()
+        if (gen != generation) return@coroutineScope
+        if (count != null) unreadNotifications = (count - hidden).coerceAtLeast(0)
         if (o != null && c != null) unreadBulletins = o.mapTo(HashSet()) { -it } + c
     }
 
@@ -135,7 +180,8 @@ internal class LmsMessagesState {
     /** 进页时要不要重拉：没拉过、有没看的新消息、或者离上次拉已经有一会儿了。 */
     fun needsRefresh(): Boolean {
         val at = refreshedAt ?: return true
-        return notifications == null || unreadNotifications > 0 || at.elapsedNow() > STALE_AFTER
+        // 可能刚从学堂提交页回来，原通知的未读状态和服务器时间都不会反映提交动作。
+        return filtering || filterCompletedLms() || notifications == null || unreadNotifications > 0 || at.elapsedNow() > STALE_AFTER
     }
 
     /** 正在整页重拉的轮数；期间不翻页（翻页按的是马上要被归零的旧页码）。 */
@@ -144,17 +190,22 @@ internal class LmsMessagesState {
 
     private suspend fun refreshOnce(source: LmsSource) = coroutineScope {
         val gen = ++generation
+        val filter = filterCompletedLms()
+        if (filter != filtering) {
+            notifications = null
+            hiddenUnreadIds.clear()
+        }
         val n = async { source.notifications() }
         val org = async { attempt { source.orgBulletins(1) } }
         val course = async { attempt { source.allCourseBulletins(1) } }
         val list = n.await()
+        val done = if (filter) completed(source, list, gen) else emptySet()
         // 又来了一轮重拉：这一轮作废，别拿旧结果盖新的
         if (gen != generation) return@coroutineScope
         // 消息先上屏，不等公告
-        notificationOffset = list.size
         moreError = null
-        notifications = list.distinctBy { it.id }
-        notificationsEnd = list.size < LMS_MESSAGE_PAGE_SIZE
+        filtering = filter
+        applyNotifications(list, done, append = false)
         val orgResult = org.await()
         val courseResult = course.await()
         if (gen != generation) return@coroutineScope
@@ -164,7 +215,7 @@ internal class LmsMessagesState {
         orgEnd = false
         courseEnd = false
         applyBulletins(orgResult, courseResult)
-        refreshUnread(source)
+        refreshUnread(source, preview = false)
     }
 
     /** 往下翻一页：消息接着已有条数取；公告两路各取下一页（没拉到过的那路从第一页重试）。 */
@@ -177,10 +228,9 @@ internal class LmsMessagesState {
             when (tab) {
                 MessagesTab.Notifications -> if (!notificationsEnd) {
                     val next = source.notifications(notificationOffset)
+                    val done = if (filtering) completed(source, next, gen) else emptySet()
                     if (gen != generation) return
-                    notificationOffset += next.size
-                    notifications = (notifications.orEmpty() + next).distinctBy { it.id }
-                    notificationsEnd = next.size < LMS_MESSAGE_PAGE_SIZE
+                    applyNotifications(next, done, append = true)
                 }
                 MessagesTab.Bulletins -> coroutineScope {
                     val org = if (orgEnd) null else async { attempt { source.orgBulletins(orgPage + 1) } }
@@ -222,7 +272,21 @@ internal class LmsMessagesState {
     // 学校接口按类型批量确认，无法只标记某次通知展示的几条。通知直达时保持未读。
     suspend fun acknowledgeList(source: LmsSource, fresh: Boolean, fromReminder: Boolean) {
         if (fromReminder || !fresh || tab != MessagesTab.Notifications || unreadNotifications <= 0 || notifications == null) return
-        if (attempt { source.markNotificationsRead() }.getOrDefault(false)) markNotificationsReadLocally()
+        val gen = generation
+        if (filtering || filterCompletedLms()) {
+            // 同类型的截止消息可能在尚未翻到的页，不能用全量确认顺带标掉。
+            fun canMark(n: LmsNotification) = n.unread && n.type != "homework_expiring"
+            if (notifications.orEmpty().none(::canMark)) return
+            if (!attempt { source.markNonDeadlineNotificationsRead() }.getOrDefault(false)) return
+            val count = attempt { source.unreadNotificationCount() }.getOrNull()
+            if (gen != generation) return
+            val rows = notifications.orEmpty()
+            unreadNotifications = (count?.minus(hiddenUnreadIds.size)
+                ?: (unreadNotifications - rows.count(::canMark))).coerceAtLeast(0)
+            notifications = rows.map { if (canMark(it)) it.copy(unread = false) else it }
+        } else if (attempt { source.markNotificationsRead() }.getOrDefault(false) && gen == generation) {
+            markNotificationsReadLocally()
+        }
     }
 
     /** 已读同步成功后，本地的未读数和每行的未读点一起清掉。 */
@@ -335,11 +399,7 @@ internal fun LmsMessagesPage(
             loading = false
         }
     }
-    // 只在还没拉过时整页拉：从公告详情返回是新的一次组合，再整页重拉会把列表打回第一页，
-    // 还和底部自动翻页撞在一起（见 LmsMessagesState.generation）。数据跟着 LmsPageCache 走，切页回来不重拉。
-    // 进页要不要重拉第一页（已有的列表先留着，不闪成转圈）：没拉过、离开期间来了新消息（入口数字变了）、
-    // 或者隔得久了才拉；从公告详情退回来这种马上回来的不拉，列表停在原处。
-    // 重拉期间底部不翻页、在途的翻页作废（见 LmsMessagesState.generation），不会重复
+    // 默认复用缓存。打开过滤后返回时重新核对作业状态，重拉期间暂停翻页。
     LaunchedEffect(Unit) { if (state.needsRefresh()) load() else fresh = true }
     LaunchedEffect(tab, state.notifications, state.unreadNotifications, fresh, fromReminder) {
         state.acknowledgeList(source, fresh, fromReminder)
@@ -389,7 +449,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.notificationItems(
     onOpen: (LmsNotification) -> Unit,
 ) {
     val list = state.notifications.orEmpty()
-    if (list.isEmpty()) item(key = "empty_n") { EmptyLine("暂时没有学堂消息") }
+    if (list.isEmpty() && state.notificationsEnd) item(key = "empty_n") { EmptyLine("暂时没有学堂消息") }
     items(list, key = { "n_${it.id}" }) { n ->
         // 只有刚点开的那条挂键（见 LmsMessagesState.openedNotification）
         val sharedKey = if (n.id == state.openedNotification) state.sharedKeyOf(n) else null

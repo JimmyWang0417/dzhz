@@ -77,7 +77,7 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
     val selectedTypes = mutableStateMapOf<String, String?>()
     val details = mutableStateMapOf<Int, LmsActivity>()
     /** 学校公告与学堂消息。 */
-    val messages = LmsMessagesState()
+    val messages = LmsMessagesState { LmsReminderPreferences().filterCompletedLms }
     val forumTopics = mutableStateMapOf<Int, List<LmsForumTopic>>()
     /** 讨论区分区 id →（已拉到第几页, 共几页）。 */
     val forumPaging = mutableStateMapOf<Int, Pair<Int, Int>>()
