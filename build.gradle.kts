@@ -52,5 +52,9 @@ subprojects {
     val forks = providers.gradleProperty("testForks").orNull?.toIntOrNull() ?: 2
     tasks.withType<Test>().configureEach {
         maxParallelForks = forks.coerceAtLeast(1)
+        // 统一测试默认语言为简体中文，避免英文 CI runner 上既有中文断言漂移；
+        // 需要测试英文等语言时在单测内显式调用 AppLocale.overrideForTest(...)。
+        systemProperty("user.language", "zh")
+        systemProperty("user.country", "CN")
     }
 }

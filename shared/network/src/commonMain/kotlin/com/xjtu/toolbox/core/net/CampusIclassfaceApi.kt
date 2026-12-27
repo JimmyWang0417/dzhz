@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.iclassface.CheckinRecord
 import com.xjtu.toolbox.iclassface.IclassfaceSource
 import com.xjtu.toolbox.util.arr
@@ -19,7 +20,7 @@ class CampusIclassfaceApi(
     override suspend fun fetchRecords(date: LocalDate): List<CheckinRecord> {
         requireServe()
         val data = client.serveData(
-            "查询签到记录",
+            NetworkStrings.current.iclassfaceQueryRecords,
             baseUrl,
             RECORDS_PATH,
             listOf(DATE_PARAM to date.toString()),
@@ -38,7 +39,7 @@ class CampusIclassfaceApi(
     }
 
     private fun requireServe() {
-        if (mode != ApiMode.SERVE) serveOnly("人脸识别签到取数", RECORDS_PATH)
+        if (mode != ApiMode.SERVE) serveOnly("iclassface records", RECORDS_PATH)
     }
 }
 

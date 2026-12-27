@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.attendance.AttendanceCapabilities
 import com.xjtu.toolbox.attendance.AttendanceSource
 import com.xjtu.toolbox.attendance.AttendanceStream
@@ -43,7 +44,7 @@ class CampusAttendanceApi(
 
     override suspend fun getTermList(): List<TermInfo> {
         requireServe()
-        val data = client.serveData("加载考勤学期", baseUrl, TERMS_PATH)
+        val data = client.serveData(NetworkStrings.current.attendanceLoadTerms, baseUrl, TERMS_PATH)
         return data.arr("terms").orEmpty().mapNotNull { element ->
             val term = element as? JsonObject ?: return@mapNotNull null
             val bh = term["bh"].safeString().trim()
@@ -62,8 +63,8 @@ class CampusAttendanceApi(
     override suspend fun getTermBh(): String {
         requireServe()
         currentTermBh?.let { return it }
-        val term = client.serveData("加载当前学期", baseUrl, RECORDS_PATH)["term"].safeString().trim()
-        if (term.isEmpty()) error("加载当前学期：服务端返回缺少 term")
+        val term = client.serveData(NetworkStrings.current.attendanceLoadCurrentTerm, baseUrl, RECORDS_PATH)["term"].safeString().trim()
+        if (term.isEmpty()) error(NetworkStrings.current.attendanceMissingTerm)
         currentTermBh = term
         return term
     }
@@ -75,7 +76,7 @@ class CampusAttendanceApi(
     ): List<AttendanceWaterRecord> {
         requireServe()
         val data = client.serveData(
-            "加载考勤流水",
+            NetworkStrings.current.attendanceLoadRecords,
             baseUrl,
             RECORDS_PATH,
             // 空值参数不发：省略 `?term=` 由服务端算当前学期。
@@ -139,7 +140,7 @@ class CampusAttendanceApi(
         requireServe()
         // 同样只认学期号：日期窗由服务端按该学期的起止推。
         val term = viewedTermBh ?: getTermBh()
-        val data = client.serveData("加载打卡流水", baseUrl, STREAMS_PATH, listOf("term" to term))
+        val data = client.serveData(NetworkStrings.current.attendanceLoadStreams, baseUrl, STREAMS_PATH, listOf("term" to term))
         return data.arr("streams").orEmpty().mapNotNull { element ->
             val row = element as? JsonObject ?: return@mapNotNull null
             AttendanceStream(
@@ -155,7 +156,7 @@ class CampusAttendanceApi(
     /** `GET /api/attendance/stats`（`?term=` 省略 = 服务端算当前学期）。 */
     private suspend fun statsOf(term: String?): List<CourseAttendanceStat> {
         requireServe()
-        val data = client.serveData("统计考勤", baseUrl, STATS_PATH, listOf("term" to term.orEmpty()))
+        val data = client.serveData(NetworkStrings.current.attendanceLoadStats, baseUrl, STATS_PATH, listOf("term" to term.orEmpty()))
         return data.arr("stats").orEmpty().mapNotNull { element ->
             val row = element as? JsonObject ?: return@mapNotNull null
             val name = row["courseName"].safeString().trim()
@@ -176,7 +177,7 @@ class CampusAttendanceApi(
     private fun requireServe() {
         if (mode != ApiMode.SERVE) {
             serveOnly(
-                "考勤取数",
+                "attendance",
                 "$TERMS_PATH + $RECORDS_PATH",
             )
         }

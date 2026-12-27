@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.emptyroom.EmptyRoomSource
 import com.xjtu.toolbox.emptyroom.LiveRoom
 import com.xjtu.toolbox.emptyroom.LiveSnapshot
@@ -48,7 +49,7 @@ class CampusEmptyRoomApi(
 
     override suspend fun liveSnapshot(campus: String, force: Boolean): LiveSnapshot {
         if (mode != ApiMode.SERVE) {
-            throw RuntimeException("本端只有 CDN 课表可用（campus-api 没有智慧教室实时端点）")
+            throw RuntimeException(NetworkStrings.current.emptyRoomCdnOnly)
         }
         val data = getData(
             "/api/emptyroom/rooms",
@@ -122,14 +123,14 @@ class CampusEmptyRoomApi(
         if (mode == ApiMode.SERVE) {
             val room = roomName.trim()
             val data = getData("/api/emptyroom/seat-count", "room" to room)
-            val seats = data["seats"] ?: error("serve 座位数响应缺少 seats（$room）")
+            val seats = data["seats"] ?: error("serve seats response missing seats ($room)")
             return if (seats.isNull) null else seats.intValue
         }
         return cachedRooms.firstOrNull { it.room == roomName }?.seats?.takeIf { it > 0 }
     }
 
     private fun requireCdn(direct: Boolean) {
-        if (direct) throw RuntimeException("本端只有 CDN 课表可用，没有直查教务这一档")
+        if (direct) throw RuntimeException(NetworkStrings.current.emptyRoomNoDirectJwxt)
     }
 
     /** 某天全校区全楼的教室行（[cachedDate] 命中就不重复请求，[force] 绕过）。 */
@@ -138,7 +139,7 @@ class CampusEmptyRoomApi(
         val data = getData("/api/emptyroom/cdn", "date" to date)
         if (data["noData"].safeBoolean()) {
             // campus-api 的 note 就是它自己的话（"该日期暂无数据（CDN 404）"），原样往上报
-            throw NoDataException(data["note"].safeString().ifBlank { "当天暂无空闲教室数据，请稍后再试" })
+            throw NoDataException(data["note"].safeString().ifBlank { NetworkStrings.current.emptyRoomNoDataToday })
         }
         val rows = data.arr("rooms").orEmpty().mapNotNull { row ->
             val obj = row as? JsonObject ?: return@mapNotNull null
@@ -177,17 +178,17 @@ class CampusEmptyRoomApi(
 
     private suspend fun getData(path: String, vararg query: Pair<String, String>): JsonObject {
         // serve 契约的信封见 ApiMode / serveData：code == HTTP 状态码、失败文案在 message
-        if (mode == ApiMode.SERVE) return client.serveData("加载空闲教室", baseUrl, path, query.toList())
+        if (mode == ApiMode.SERVE) return client.serveData(NetworkStrings.current.emptyRoomLoad, baseUrl, path, query.toList())
         val text = client.get("$baseUrl$path") {
             query.forEach { (k, v) -> if (v.isNotEmpty()) parameter(k, v) }
         }.bodyAsText()
         val envelope = AppJson.parseToJsonElement(text) as? JsonObject
-            ?: error("campus-api 空闲教室返回不是 JSON 对象")
+            ?: error(NetworkStrings.current.campusApiNotJson(NetworkStrings.current.emptyRoomModuleName))
         if (envelope["code"]?.let { !it.isNull } == true && envelope["code"].safeString() != "0") {
-            error("campus-api 空闲教室失败：${envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }}")
+            error(NetworkStrings.current.campusApiFailed(NetworkStrings.current.emptyRoomModuleName, envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }))
         }
         return envelope["data"] as? JsonObject
-            ?: error("campus-api 空闲教室返回缺少 data：${text.take(120)}")
+            ?: error(NetworkStrings.current.campusApiMissingData(NetworkStrings.current.emptyRoomModuleName, text.take(120)))
     }
 
     // ─── serve 模式────────────────────────────────────────────
@@ -222,7 +223,7 @@ class CampusEmptyRoomApi(
         }
         refreshServeSources(data)
         if (data["noData"].safeBoolean()) {
-            throw NoDataException(data["note"].safeString().ifBlank { "当天暂无空闲教室数据，请稍后再试" })
+            throw NoDataException(data["note"].safeString().ifBlank { NetworkStrings.current.emptyRoomNoDataToday })
         }
         onProgress(requested.size, requested.size)
         return parseServeRoomRows(data)

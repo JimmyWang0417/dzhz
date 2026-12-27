@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.yellowpage
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.readAs
 import com.xjtu.toolbox.schedule.readStaleAs
@@ -85,7 +86,7 @@ class YellowPageApi(
     /** 解析 getList 的响应体。 */
     internal fun parseListBody(root: kotlinx.serialization.json.JsonObject): Pair<List<YellowPageCategory>, List<YellowPageDepartment>> {
         val data = root.obj("d")
-            ?: throw RuntimeException("黄页接口缺少数据")
+            ?: throw RuntimeException(NetworkStrings.current.yellowPageMissingData)
         val categories = AppJson.decodeFromJsonElement<List<YellowPageCategory>>(data.requireArr("categories"))
             .filter { it.status == 1 }
             .sortedWith(compareBy({ it.sort }, { it.id }))
@@ -101,7 +102,7 @@ class YellowPageApi(
             ?.get("page_update_time")
             ?.safeString()
             .orEmpty()
-        return LocalDateTime.parse(raw).let { "${it.year}年${formatTwoDigits(it.month.ordinal + 1)}月${formatTwoDigits(it.day)}日" }
+        return LocalDateTime.parse(raw).let { NetworkStrings.current.yellowPageDateFormat(it.year, formatTwoDigits(it.month.ordinal + 1), formatTwoDigits(it.day)) }
     }
 
 
@@ -112,11 +113,11 @@ class YellowPageApi(
         val body = response.bodyAsText()
         if (!response.status.isSuccess()) {
             // 只带状态码，不让上游 HTML 混进用户可见文案
-            throw RuntimeException("黄页接口 HTTP ${response.status.value}")
+            throw RuntimeException(NetworkStrings.current.yellowPageHttpError(response.status.value))
         }
         AppJson.parseToJsonElement(body).jsonObject.also {
             if (it.safeGet("e").safeInt(0) != 0) {
-                throw RuntimeException(it.safeGet("m").safeString("黄页接口返回错误"))
+                throw RuntimeException(it.safeGet("m").safeString(NetworkStrings.current.yellowPageApiError))
             }
         }
     }

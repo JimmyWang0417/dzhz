@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.coupon.CouponDetail
 import com.xjtu.toolbox.coupon.CouponFilter
 import com.xjtu.toolbox.coupon.CouponPage
@@ -28,7 +29,7 @@ class CampusCouponApi(
     override suspend fun queryCoupons(filter: CouponFilter, page: Int, pageSize: Int): CouponPage {
         requireServe()
         val data = client.serveData(
-            "加载加餐券",
+            NetworkStrings.current.couponLoadList,
             baseUrl,
             LIST_PATH,
             // 参数只认一套 ASCII 写法（枚举名小写）：`available` / `usable` / `used_up` / `expired`。
@@ -63,7 +64,7 @@ class CampusCouponApi(
 
     override suspend fun getCouponDetail(showCardId: String): CouponDetail {
         requireServe()
-        val data = client.serveData("加载加餐券详情", baseUrl, DETAIL_PATH, listOf("showCardId" to showCardId))
+        val data = client.serveData(NetworkStrings.current.couponLoadDetail, baseUrl, DETAIL_PATH, listOf("showCardId" to showCardId))
         // `showCardId` 用**请求给的那个**（响应里那一格就是请求原样回）
         return CouponDetail(
             showCardId = showCardId,
@@ -89,14 +90,14 @@ class CampusCouponApi(
             ACTIVATE_PATH,
             buildJsonObject { put("showCardId", showCardId) }.toString(),
         )
-        if (!outcome.ok) error("领取：${outcome.message}")
+        if (!outcome.ok) error(NetworkStrings.current.couponActivateFailed(outcome.message))
     }
 
     /** 封面图要带 `egc` 的 `Authorization`，浏览器直连只会拿到登录页 ⇒ 给 `null`。 */
     override suspend fun loadImage(url: String): ByteArray? = null
 
     private fun requireServe() {
-        if (mode != ApiMode.SERVE) serveOnly("加餐券取数", "$LIST_PATH + $DETAIL_PATH + $ACTIVATE_PATH")
+        if (mode != ApiMode.SERVE) serveOnly("coupons", "$LIST_PATH + $DETAIL_PATH + $ACTIVATE_PATH")
     }
 }
 

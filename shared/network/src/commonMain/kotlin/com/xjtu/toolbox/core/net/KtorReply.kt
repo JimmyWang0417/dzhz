@@ -30,7 +30,7 @@ class KtorReply(
     fun text(): String = bytes.decodeToString()
 
     suspend fun stream(): ByteReadChannel =
-        streamProvider?.invoke() ?: error("这条响应是文本类，已经读完放在 bytes 里了")
+        streamProvider?.invoke() ?: error("This response is text-based and has already been read into bytes")
 
     /** 无论哪条路都能安全调：文本类已经读完，二进制类把未读的流放掉。 */
     suspend fun discard() {

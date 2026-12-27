@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import io.ktor.client.HttpClient
 import io.ktor.client.network.sockets.ConnectTimeoutException
 import io.ktor.client.network.sockets.SocketTimeoutException
@@ -20,7 +21,7 @@ import kotlinx.io.readByteArray
 /** 语音转文字，失败给一句能直接提示用户的原因。传进来的客户端不要跟重定向、不要自动重试。 */
 suspend fun HttpClient.requestSpeechTranscript(apiKey: String, wav: ByteArray): Result<String> =
     try {
-        if (apiKey.isBlank() || apiKey.any(Char::isISOControl)) error("请核对 DeepSeek Key")
+        if (apiKey.isBlank() || apiKey.any(Char::isISOControl)) error(NetworkStrings.current.speechCheckApiKey)
         val text = preparePost(AgentConfig.DEEPSEEK_BASE_URL + DeepSeekSpeech.PATH) {
             bearerAuth(apiKey)
             timeout {
@@ -37,19 +38,19 @@ suspend fun HttpClient.requestSpeechTranscript(apiKey: String, wav: ByteArray): 
         }.execute { response ->
             val limit = 1_048_576
             val data = response.bodyAsChannel().readRemaining(limit.toLong() + 1).readByteArray()
-            if (data.size > limit) error("识别结果过长")
+            if (data.size > limit) error(NetworkStrings.current.speechResultTooLong)
             DeepSeekSpeech.transcript(response.status.value, data.decodeToString())
         }
         Result.success(text)
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: HttpRequestTimeoutException) {
-        Result.failure(IllegalStateException("识别超时"))
+        Result.failure(IllegalStateException(NetworkStrings.current.speechTimeout))
     } catch (_: ConnectTimeoutException) {
-        Result.failure(IllegalStateException("识别超时"))
+        Result.failure(IllegalStateException(NetworkStrings.current.speechTimeout))
     } catch (_: SocketTimeoutException) {
-        Result.failure(IllegalStateException("识别超时"))
+        Result.failure(IllegalStateException(NetworkStrings.current.speechTimeout))
     } catch (failure: Exception) {
         val message = (failure as? IllegalStateException)?.message
-        Result.failure(IllegalStateException(message ?: "网络不通，识别失败"))
+        Result.failure(IllegalStateException(message ?: NetworkStrings.current.speechNetworkFailed))
     }

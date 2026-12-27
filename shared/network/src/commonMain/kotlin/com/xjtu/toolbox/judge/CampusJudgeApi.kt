@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.judge
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.core.net.serveAction
 import com.xjtu.toolbox.core.net.serveData
@@ -52,7 +53,7 @@ class CampusJudgeApi(
     private var serveComment: String = ""
 
     override val confirmText: String
-        get() = if (serveComment.isNotBlank()) "（主观题统一填写「$serveComment」），确定继续？" else "，确定继续？"
+        get() = if (serveComment.isNotBlank()) NetworkStrings.current.judgeConfirmWithComment(serveComment) else NetworkStrings.current.judgeConfirmDefault
 
     override suspend fun load(): Pair<List<CampusQuestionnaire>, List<CampusQuestionnaire>> {
         val all = fetchRows(term = term).map { parse(it) }
@@ -61,13 +62,13 @@ class CampusJudgeApi(
 
     override fun card(q: CampusQuestionnaire): JudgeCard =
         if (mode == ApiMode.SERVE) {
-            JudgeCard(key = q.responseId, course = q.courseName, teacher = q.teacher, tag = q.tag.ifBlank { "评教" }, deadline = q.deadline)
+            JudgeCard(key = q.responseId, course = q.courseName, teacher = q.teacher, tag = q.tag.ifBlank { NetworkStrings.current.judgeTagDefault }, deadline = q.deadline)
         } else {
             JudgeCard(
                 key = "${q.wjdm}_${q.jxbid}",
                 course = q.courseName,
                 teacher = q.teacher,
-                tag = when (q.pgType) { "01" -> "期末评教"; "05" -> "过程评教"; else -> "评教" },
+                tag = when (q.pgType) { "01" -> NetworkStrings.current.judgeTagFinal; "05" -> NetworkStrings.current.judgeTagProcess; else -> NetworkStrings.current.judgeTagDefault },
             )
         }
 
@@ -77,10 +78,10 @@ class CampusJudgeApi(
      * `submitted:false` 不是失败：已评过 ⇒ 200 + `submitted:false`（幂等），屏上照样从「未评」里移走。
      */
     override suspend fun judge(q: CampusQuestionnaire) {
-        if (mode != ApiMode.SERVE) error("Web 端评教是只读的（campus-api 永不实现提交）")
+        if (mode != ApiMode.SERVE) error(NetworkStrings.current.judgeWebReadonly)
         val body = buildJsonObject { put("responseId", q.responseId) }.toString()
         val outcome = client.serveAction(baseUrl, SUBMIT_PATH, body)
-        if (!outcome.ok) error("提交评教：${outcome.message}")
+        if (!outcome.ok) error(NetworkStrings.current.judgeSubmitFailed(outcome.message))
     }
 
     private suspend fun fetchRows(term: String?): List<JsonObject> {
@@ -124,17 +125,17 @@ class CampusJudgeApi(
 
     private suspend fun getData(path: String, vararg query: Pair<String, String>): JsonObject {
         // serve 契约的信封见 ApiMode / serveData：code == HTTP 状态码、失败文案在 message
-        if (mode == ApiMode.SERVE) return client.serveData("评教", baseUrl, path, query.toList())
+        if (mode == ApiMode.SERVE) return client.serveData(NetworkStrings.current.judgeModuleName, baseUrl, path, query.toList())
         val text = client.get("$baseUrl$path") {
             query.forEach { (k, v) -> if (v.isNotEmpty()) parameter(k, v) }
         }.bodyAsText()
         val envelope = AppJson.parseToJsonElement(text) as? JsonObject
-            ?: error("campus-api 评教返回不是 JSON 对象")
+            ?: error(NetworkStrings.current.campusApiNotJson(NetworkStrings.current.judgeModuleName))
         if (envelope["code"]?.let { !it.isNull } == true && envelope["code"].safeString() != "0") {
-            error("campus-api 评教失败：${envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }}")
+            error(NetworkStrings.current.campusApiFailed(NetworkStrings.current.judgeModuleName, envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }))
         }
         return envelope["data"] as? JsonObject
-            ?: error("campus-api 评教返回缺少 data：${text.take(120)}")
+            ?: error(NetworkStrings.current.campusApiMissingData(NetworkStrings.current.judgeModuleName, text.take(120)))
     }
 }
 

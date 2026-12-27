@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.plugin
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -32,7 +33,7 @@ class PluginCatalog(
             body to MarketIndexParser.parse(body)
         } catch (e: IOException) {
             currentCoroutineContext().ensureActive()
-            diskIndex?.let { return@withLock Loaded(it, failureReason(e) + "，显示的是上次的目录") }
+            diskIndex?.let { return@withLock Loaded(it, NetworkStrings.current.pluginCatalogStaleSuffix(failureReason(e))) }
             throw IOException(failureReason(e), e)
         }
         currentCoroutineContext().ensureActive()

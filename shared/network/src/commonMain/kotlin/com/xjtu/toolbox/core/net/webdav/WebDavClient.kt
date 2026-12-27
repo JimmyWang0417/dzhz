@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net.webdav
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.core.net.webdav.WebDavClientSupport.applyAuth
 import io.ktor.client.HttpClient
@@ -99,12 +100,12 @@ class WebDavClient internal constructor(
             when {
                 status == HttpStatusCode.NotFound -> handleMissingTargetDir(client, t)
                 WebDavClientSupport.isProbeOk(status) -> fetchMeta(client, t)
-                else -> error("WebDAV 连接失败（HTTP ${status.value}）")
+                else -> error(NetworkStrings.current.webdavClientConnectionFailed(status.value))
             }
         }
 
     private suspend fun handleMissingTargetDir(client: HttpClient, t: WebDavTarget): RemoteBackupMeta {
-        if (t.remoteDir.isEmpty()) error("WebDAV 主目录不存在（HTTP 404），请检查服务器地址")
+        if (t.remoteDir.isEmpty()) error(NetworkStrings.current.webdavClientRootDirMissing)
         WebDavClientSupport.verifyRootDir(client, t)
         return RemoteBackupMeta(exists = false, fileName = t.fileName, dirExists = false)
     }
@@ -119,8 +120,8 @@ class WebDavClient internal constructor(
         bytes: ByteArray,
         maxBytes: Long = DEFAULT_MAX_DOWNLOAD_BYTES,
     ): Result<RemoteBackupMeta> {
-        if (maxBytes <= 0L) return WebDavClientSupport.badArg("上传上限必须大于 0")
-        if (bytes.size.toLong() > maxBytes) return WebDavClientSupport.badArg("备份文件超过大小上限")
+        if (maxBytes <= 0L) return WebDavClientSupport.badArg(NetworkStrings.current.webdavClientUploadLimitMustBePositive)
+        if (bytes.size.toLong() > maxBytes) return WebDavClientSupport.badArg(NetworkStrings.current.webdavClientBackupExceedsSizeLimit)
         return withClient(config) { client, t ->
             WebDavClientSupport.ensureDir(client, t)
             val url = WebDavUrlPolicy.buildFileUrl(t.base, t.remoteDir, t.fileName)
@@ -131,7 +132,7 @@ class WebDavClient internal constructor(
                 setBody(ByteArrayContent(bytes, ContentType.Application.Zip))
             }.execute { resp ->
                 WebDavClientSupport.guardStatus(resp.status)
-                if (!resp.status.isSuccess()) error("上传备份失败（HTTP ${resp.status.value}）")
+                if (!resp.status.isSuccess()) error(NetworkStrings.current.webdavClientUploadBackupFailed(resp.status.value))
                 WebDavClientSupport.readMeta(t.fileName, resp.headers, bytes.size.toLong())
             }
         }
@@ -139,7 +140,7 @@ class WebDavClient internal constructor(
 
     /** 流式有界下载远端备份文件，超限立即中止避免 OOM。 */
     suspend fun download(config: WebDavConfig, maxBytes: Long = DEFAULT_MAX_DOWNLOAD_BYTES): Result<ByteArray> {
-        if (maxBytes <= 0L) return WebDavClientSupport.badArg("下载上限必须大于 0")
+        if (maxBytes <= 0L) return WebDavClientSupport.badArg(NetworkStrings.current.webdavClientDownloadLimitMustBePositive)
         return withClient(config) { client, t ->
             val url = WebDavUrlPolicy.buildFileUrl(t.base, t.remoteDir, t.fileName)
             client.prepareRequest(url) {
@@ -148,10 +149,10 @@ class WebDavClient internal constructor(
                 applyAuth(t)
             }.execute { resp ->
                 WebDavClientSupport.guardStatus(resp.status)
-                if (resp.status == HttpStatusCode.NotFound) error("远端备份文件不存在（HTTP 404）")
-                if (!resp.status.isSuccess()) error("下载备份失败（HTTP ${resp.status.value}）")
+                if (resp.status == HttpStatusCode.NotFound) error(NetworkStrings.current.webdavClientRemoteBackupNotFound)
+                if (!resp.status.isSuccess()) error(NetworkStrings.current.webdavClientDownloadBackupFailed(resp.status.value))
                 val declared = resp.headers[HttpHeaders.ContentLength]?.toLongOrNull()
-                if (declared != null && declared > maxBytes) error("远端备份超过大小上限")
+                if (declared != null && declared > maxBytes) error(NetworkStrings.current.webdavClientRemoteBackupExceedsLimit)
                 WebDavClientSupport.readBounded(resp.bodyAsChannel(), maxBytes)
             }
         }
@@ -188,7 +189,7 @@ class WebDavClient internal constructor(
             when {
                 resp.status == HttpStatusCode.NotFound -> RemoteBackupMeta(exists = false, fileName = t.fileName)
                 resp.status.isSuccess() -> WebDavClientSupport.readMeta(t.fileName, resp.headers)
-                else -> error("获取备份信息失败（HTTP ${resp.status.value}）")
+                else -> error(NetworkStrings.current.webdavClientGetBackupInfoFailed(resp.status.value))
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net.webdav
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import io.ktor.http.URLBuilder
 import io.ktor.http.URLProtocol
 import io.ktor.http.encodeURLPathPart
@@ -43,7 +44,7 @@ object WebDavUrlPolicy {
         val trimmed = raw.trim()
         precheckServerUrl(trimmed)?.let { return fail(it) }
         val parsed = runCatching { URLBuilder().takeFrom(trimmed).build() }
-            .getOrElse { return fail("服务器地址格式不正确") }
+            .getOrElse { return fail(NetworkStrings.current.webdavUrlPolicyAddressFormatInvalid) }
         checkParsedUrl(
             parsed.protocol, parsed.user, parsed.password,
             parsed.encodedQuery, parsed.encodedFragment, parsed.host, parsed.port,
@@ -52,13 +53,13 @@ object WebDavUrlPolicy {
     }
 
     private fun precheckServerUrl(trimmed: String): String? {
-        if (trimmed.isEmpty()) return "请输入 WebDAV 服务器地址"
-        if (trimmed.any { it.isISOControl() || it == '\\' || it.isWhitespace() }) return "服务器地址包含非法字符"
-        if ('?' in trimmed || '#' in trimmed) return "服务器地址不能包含查询参数或锚点"
+        if (trimmed.isEmpty()) return NetworkStrings.current.webdavUrlPolicyInputRequired
+        if (trimmed.any { it.isISOControl() || it == '\\' || it.isWhitespace() }) return NetworkStrings.current.webdavUrlPolicyAddressContainsInvalidChars
+        if ('?' in trimmed || '#' in trimmed) return NetworkStrings.current.webdavUrlPolicyNoQueryOrFragment
         val schemeEnd = trimmed.indexOf("://")
-        if (schemeEnd <= 0) return "服务器地址必须以 http:// 或 https:// 开头"
+        if (schemeEnd <= 0) return NetworkStrings.current.webdavUrlPolicyMustStartWithHttp
         val scheme = trimmed.substring(0, schemeEnd).lowercase()
-        if (scheme != "http" && scheme != "https") return "仅支持 http 或 https 协议"
+        if (scheme != "http" && scheme != "https") return NetworkStrings.current.webdavUrlPolicyOnlyHttpHttpsSupported
         val afterScheme = trimmed.substring(schemeEnd + 3)
         val pathStart = afterScheme.indexOf('/')
         val authority = if (pathStart == -1) afterScheme else afterScheme.substring(0, pathStart)
@@ -85,7 +86,7 @@ object WebDavUrlPolicy {
 
     /** 规范化远端目录路径；允许为空串（根目录），拒绝路径穿越段。 */
     fun normalizeRemoteDir(raw: String): Result<String> {
-        if (hasControlOrBackslash(raw)) return fail("远端目录包含非法字符")
+        if (hasControlOrBackslash(raw)) return fail(NetworkStrings.current.webdavUrlPolicyRemoteDirContainsInvalidChars)
         val trimmed = raw.trim().trim('/')
         if (trimmed.isEmpty()) return Result.success("")
         val segments = trimmed.split('/')
@@ -95,9 +96,9 @@ object WebDavUrlPolicy {
 
     /** 校验单段安全备份文件名。 */
     fun normalizeFileName(raw: String = DEFAULT_FILE_NAME): Result<String> {
-        if (hasControlOrBackslash(raw) || '/' in raw) return fail("备份文件名不能包含路径分隔符或控制字符")
+        if (hasControlOrBackslash(raw) || '/' in raw) return fail(NetworkStrings.current.webdavUrlPolicyFilenameContainsPathSepOrControl)
         val trimmed = raw.trim()
-        if (trimmed.isEmpty() || trimmed == "." || trimmed == "..") return fail("备份文件名不合法")
+        if (trimmed.isEmpty() || trimmed == "." || trimmed == "..") return fail(NetworkStrings.current.webdavUrlPolicyFilenameInvalid)
         return Result.success(trimmed)
     }
 
@@ -120,9 +121,9 @@ object WebDavUrlPolicy {
         buildDirUrl(base, remoteDir) + normalizeFileName(fileName).getOrThrow().encodeURLPathPart()
 
     private fun validateDirSegment(segment: String): String? = when {
-        hasControlOrBackslash(segment) || '/' in segment -> "远端目录包含非法字符"
-        segment.isBlank() -> "远端目录不能包含空路径段"
-        segment == "." || segment == ".." -> "远端目录不能包含 . 或 .."
+        hasControlOrBackslash(segment) || '/' in segment -> NetworkStrings.current.webdavUrlPolicyRemoteDirContainsInvalidChars
+        segment.isBlank() -> NetworkStrings.current.webdavUrlPolicyRemoteDirEmptySegment
+        segment == "." || segment == ".." -> NetworkStrings.current.webdavUrlPolicyRemoteDirDotDot
         else -> null
     }
 
@@ -145,37 +146,37 @@ object WebDavUrlPolicy {
         host: String,
         port: Int,
     ): String? = when {
-        protocol != URLProtocol.HTTPS && protocol != URLProtocol.HTTP -> "仅支持 http 或 https 协议"
-        user != null || password != null -> "请勿在服务器地址中包含用户名或密码"
-        query.isNotEmpty() || fragment.isNotEmpty() -> "服务器地址不能包含查询参数或锚点"
-        host.isBlank() || hasControlOrBackslash(host) -> "服务器地址缺少有效主机名"
-        port !in 1..65535 -> "服务器地址端口无效"
+        protocol != URLProtocol.HTTPS && protocol != URLProtocol.HTTP -> NetworkStrings.current.webdavUrlPolicyOnlyHttpHttpsSupported
+        user != null || password != null -> NetworkStrings.current.webdavUrlPolicyNoUserPassInAddress
+        query.isNotEmpty() || fragment.isNotEmpty() -> NetworkStrings.current.webdavUrlPolicyNoQueryOrFragment
+        host.isBlank() || hasControlOrBackslash(host) -> NetworkStrings.current.webdavUrlPolicyMissingValidHostname
+        port !in 1..65535 -> NetworkStrings.current.webdavUrlPolicyPortInvalid
         else -> null
     }
 
     private fun validateAuthority(authority: String): String? {
-        if (authority.isEmpty()) return "服务器地址缺少主机名"
-        if ('@' in authority) return "请勿在服务器地址中包含用户名或密码"
+        if (authority.isEmpty()) return NetworkStrings.current.webdavUrlPolicyMissingHostname
+        if ('@' in authority) return NetworkStrings.current.webdavUrlPolicyNoUserPassInAddress
         val portText = if (authority.startsWith('[')) {
             val close = authority.indexOf(']')
-            if (close <= 1) return "IPv6 地址格式不正确"
+            if (close <= 1) return NetworkStrings.current.webdavUrlPolicyIpv6FormatInvalid
             val rest = authority.substring(close + 1)
             when {
                 rest.isEmpty() -> null
                 rest.startsWith(':') -> rest.substring(1)
-                else -> return "服务器地址端口格式不正确"
+                else -> return NetworkStrings.current.webdavUrlPolicyPortFormatInvalid
             }
         } else {
             val colon = authority.indexOf(':')
             when {
                 colon == -1 -> null
-                authority.indexOf(':', colon + 1) != -1 -> return "IPv6 地址必须使用方括号包裹"
+                authority.indexOf(':', colon + 1) != -1 -> return NetworkStrings.current.webdavUrlPolicyIpv6MustBeBracketed
                 else -> authority.substring(colon + 1)
             }
         } ?: return null
         val port = portText.toIntOrNull()
         return if (portText.isEmpty() || !portText.all { it in '0'..'9' } || port == null || port !in 1..65535) {
-            "服务器地址端口无效"
+            NetworkStrings.current.webdavUrlPolicyPortInvalid
         } else {
             null
         }

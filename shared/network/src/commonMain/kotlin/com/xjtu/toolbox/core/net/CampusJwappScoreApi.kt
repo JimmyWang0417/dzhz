@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.jwapp.CjcxScore
 import com.xjtu.toolbox.jwapp.JwappScoreSource
 import com.xjtu.toolbox.jwapp.JwxtScoreSupplement
@@ -34,7 +35,7 @@ class CampusJwappScoreApi(
     override suspend fun getGrade(termCode: String?): List<TermScore> {
         requireServe()
         val data = client.serveData(
-            "加载学期成绩",
+            NetworkStrings.current.jwappScoreLoadTerm,
             baseUrl,
             SCORES_PATH,
             // 省略 `?term=` = 全部学期（服务端请求体里是 `{"termCode":"*"}`）；给了个空白串是「形状不对」
@@ -49,7 +50,7 @@ class CampusJwappScoreApi(
 
     override suspend fun preciseScores(): List<CjcxScore> {
         requireServe()
-        val data = client.serveData("加载教务精确成绩", baseUrl, PRECISE_SCORES_PATH)
+        val data = client.serveData(NetworkStrings.current.jwappScoreLoadPrecise, baseUrl, PRECISE_SCORES_PATH)
         return data.arr("scores").orEmpty().mapNotNull { element ->
             (element as? JsonObject)?.toCjcxScore()
         }
@@ -59,31 +60,31 @@ class CampusJwappScoreApi(
     override suspend fun getScoreDetail(courseId: String): ScoreDetail {
         requireServe()
         val id = courseId.trim()
-        if (id.isEmpty()) throw IllegalArgumentException("courseId 不能为空（取自 scores 那一行的 id）")
+        if (id.isEmpty()) throw IllegalArgumentException("courseId must not be empty (expected id from scores row)")
         val data = client.serveData(
-            "加载分项成绩",
+            NetworkStrings.current.jwappScoreLoadDetail,
             baseUrl,
             SCORE_DETAIL_PATH,
             listOf(COURSE_ID_PARAM to id),
         )
         // 字段缺失 = 「形状没对上」；显式 null = 上游说这门课没有分项（两件事）
-        val detail = data["detail"] ?: error("serve 分项成绩响应缺少 detail（$id）")
+        val detail = data["detail"] ?: error("serve score detail response missing detail ($id)")
         if (detail.isNull) throw NoScoreDetailException()
         return (detail as? JsonObject)?.toScoreDetail()
-            ?: error("serve 分项成绩响应的 detail 不是对象（$id）")
+            ?: error("serve score detail response detail is not a JSON object ($id)")
     }
 
     /** 成绩报表（`GET /api/jwxt/grades`）：学号由服务端按当前账号取，本端不传（隐私红线）。 */
     override suspend fun reportedGrades(): List<ReportedGrade> {
         requireServe()
-        val data = client.serveData("加载成绩报表", baseUrl, GRADES_PATH)
+        val data = client.serveData(NetworkStrings.current.jwappScoreLoadReport, baseUrl, GRADES_PATH)
         val grades = data.arr("grades") ?: return emptyList()
         // 服务端的 `GradeDto` 与 `:model` 的 `ReportedGrade` 字段一一对应 ⇒ 直接按模型解码
         return AppJson.decodeFromJsonElement<List<ReportedGrade>>(grades)
     }
 
     private fun requireServe() {
-        if (mode != ApiMode.SERVE) serveOnly("移动教务成绩取数", "$SCORES_PATH + $PRECISE_SCORES_PATH + $SCORE_DETAIL_PATH + $GRADES_PATH")
+        if (mode != ApiMode.SERVE) serveOnly("jwapp scores", "$SCORES_PATH + $PRECISE_SCORES_PATH + $SCORE_DETAIL_PATH + $GRADES_PATH")
     }
 }
 

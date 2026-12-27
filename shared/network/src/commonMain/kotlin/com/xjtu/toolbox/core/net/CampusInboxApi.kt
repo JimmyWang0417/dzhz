@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.inbox.InboxRules
@@ -44,7 +45,7 @@ class CampusInboxApi(
         runCatching { InboxStore.post(parseMessages(sources), account) }
         runCatching { InboxStore.setTodos(InboxCategories.SCHOOL_TODO, parseTodos(sources), account) }
         runCatching {
-            val bookings = listOf("reservations" to "预约中心", "bus" to "校车")
+            val bookings = listOf("reservations" to NetworkStrings.current.inboxSourceReservations, "bus" to NetworkStrings.current.inboxSourceBus)
                 .mapNotNull { (key, name) -> bookingTodo(sources, key, name, now) }
             InboxStore.setTodos(InboxCategories.BOOKING, bookings, account)
         }
@@ -59,7 +60,7 @@ class CampusInboxApi(
             if (clean(m["appId"]) == TRANSACTION_APP_ID) return@mapNotNull null
             val id = clean(m["id"]) ?: return@mapNotNull null
             val body = InboxRules.plainText(raw(m["content"]))
-            val source = InboxRules.signature(body) ?: clean(m["appName"]) ?: "学校通知"
+            val source = InboxRules.signature(body) ?: clean(m["appName"]) ?: NetworkStrings.current.inboxSourceNotice
             if (InboxRules.isShortLived(source)) return@mapNotNull null
             val link = clean(m["mobileUrl"]) ?: clean(m["url"])
             InboxItem(
@@ -82,11 +83,11 @@ class CampusInboxApi(
             InboxItem(
                 id = "todo:" + (clean(t["taskId"]) ?: "$title@${clean(t["addTime"]).orEmpty()}"),
                 category = InboxCategories.SCHOOL_TODO,
-                source = clean(t["appName"]) ?: "事务中心",
+                source = clean(t["appName"]) ?: NetworkStrings.current.inboxSourceServiceCenter,
                 title = title,
                 body = listOfNotNull(
                     node.takeIf { it.isNotBlank() },
-                    "已超时".takeIf { timeOut == "true" || timeOut == "True" || timeOut == "1" },
+                    NetworkStrings.current.inboxStatusTimedOut.takeIf { timeOut == "true" || timeOut == "True" || timeOut == "1" },
                 ).joinToString(" · "),
                 time = beijingEpochMs(clean(t["addTime"])),
                 route = link?.takeIf { it.startsWith("http") }?.let { AppRoute.Browser(it).id },
@@ -101,7 +102,7 @@ class CampusInboxApi(
             id = "booking:$name",
             category = InboxCategories.BOOKING,
             source = name,
-            title = "$name 有 $total 个待使用的预约",
+            title = NetworkStrings.current.inboxPendingReservations(name, total),
             time = now,
             route = null,
         )
@@ -120,7 +121,7 @@ class CampusInboxApi(
 
     /** serve 模式 */
     private suspend fun serveRefresh(account: String?) {
-        val data = client.serveData("刷新消息收纳", baseUrl, "/api/inbox")
+        val data = client.serveData(NetworkStrings.current.inboxRefresh, baseUrl, "/api/inbox")
         val now = Clock.System.now().toEpochMilliseconds()
         // 各接口互不影响（失败的保留上次结果）
         runCatching { InboxStore.post(parseServeItems(data.arr("messages")), account) }
@@ -164,12 +165,12 @@ class CampusInboxApi(
             query.forEach { (k, v) -> if (v.isNotEmpty()) parameter(k, v) }
         }.bodyAsText()
         val envelope = AppJson.parseToJsonElement(text) as? JsonObject
-            ?: error("campus-api 收纳返回不是 JSON 对象")
+            ?: error(NetworkStrings.current.campusApiNotJson(NetworkStrings.current.inboxModuleName))
         if (envelope["code"]?.let { !it.isNull } == true && envelope["code"].safeString() != "0") {
-            error("campus-api 收纳失败：${envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }}")
+            error(NetworkStrings.current.campusApiFailed(NetworkStrings.current.inboxModuleName, envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }))
         }
         return envelope["data"] as? JsonObject
-            ?: error("campus-api 收纳返回缺少 data：${text.take(120)}")
+            ?: error(NetworkStrings.current.campusApiMissingData(NetworkStrings.current.inboxModuleName, text.take(120)))
     }
 
     private companion object {

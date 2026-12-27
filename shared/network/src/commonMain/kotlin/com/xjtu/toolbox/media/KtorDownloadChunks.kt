@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.media
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.HttpRequestBuilder
@@ -20,7 +21,7 @@ fun HttpRequestBuilder.downloadTimeout() = timeout {
 
 suspend fun ByteReadChannel.readDownloadBlock(limit: Long): ByteArray =
     withTimeoutOrNull(DOWNLOAD_IDLE_MS) { readRemaining(limit).readByteArray() }
-        ?: throw IOException("下载连接超时")
+        ?: throw IOException(NetworkStrings.current.downloadConnectionTimeout)
 
 /** 分块读完整个响应并核对长度。要在 Ktor 的 `execute { }` 里调用：出了那个块，响应就关了。 */
 suspend fun ByteReadChannel.copyDownloadChunks(
@@ -32,11 +33,11 @@ suspend fun ByteReadChannel.copyDownloadChunks(
         currentCoroutineContext().ensureActive()
         val bytes = readDownloadBlock(64L * 1024)
         if (bytes.isEmpty()) break
-        check(expectedBytes == null || bytes.size <= expectedBytes - received) { "响应长度与下载内容不一致" }
+        check(expectedBytes == null || bytes.size <= expectedBytes - received) { NetworkStrings.current.downloadLengthMismatch }
         write(bytes, received)
         received += bytes.size
     }
-    check(expectedBytes == null || received == expectedBytes) { "文件下载不完整" }
+    check(expectedBytes == null || received == expectedBytes) { NetworkStrings.current.downloadIncomplete }
     currentCoroutineContext().ensureActive()
     return received
 }
