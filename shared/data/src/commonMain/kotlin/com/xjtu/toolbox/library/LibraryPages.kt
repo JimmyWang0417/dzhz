@@ -103,6 +103,11 @@ object LibraryPages {
         // ② 模板不认识，退回文本启发式。先认「暂无预约」：页面上的统计数字（「今日累计 120 人次」）
         //    也长得像兴庆的三位数座位号，先查座位号会把它当成一条预约。
         if (listOf("暂无座位预约", "暂无预约", "没有预约", "无预约").any { it in bodyText }) return MyPage.NoBooking
+        // 新版 /my/ 的空页只在历史申请区给出提示。仍有座位或操作时不能据此确认取消成功。
+        if (bodyText.trimEnd().endsWith("暂无入馆申请") && "预约状态" !in bodyText &&
+            !SEAT_ID_REGEX.containsMatchIn(bodyText) && !LOAD_ERROR.containsMatchIn(bodyText) &&
+            actionsFromConfirmModal(html, finalUrl).isEmpty() && parseActionsFromHtml(doc, finalUrl).isEmpty()
+        ) return MyPage.NoBooking
         if (!SEAT_ID_REGEX.containsMatchIn(bodyText)) {
             return MyPage.Unrecognized
         }

@@ -92,6 +92,23 @@ class LibraryPortableTest {
         assertNull(result.getOrThrow())
     }
 
+    @Test fun emptyEntryApplicationsStopFallback() = runBlocking {
+        var calls = 0
+        val result = LibraryBookingQuery.fetch(emptySet(), {
+            calls++
+            page("<html><body><h3>您的历史申请记录：</h3><div>暂无入馆申请</div></body></html>")
+        })
+        assertNull(result.getOrThrow())
+        assertEquals(1, calls)
+    }
+
+    @Test fun emptyHistoryCannotHideErrorsOrActions() = runBlocking {
+        for (prefix in listOf("无法读取当前预约", """<a href="/my/?cancel=1&ri=1">取消预约</a>""")) {
+            val html = "<html><body>$prefix<div>暂无入馆申请</div></body></html>".padEnd(80)
+            assertTrue(LibraryBookingQuery.fetch(emptySet(), { page(html) }).isFailure)
+        }
+    }
+
     @Test fun missingPageIsNotSuccessfulCancellation() = runBlocking {
         val result = LibraryBookingQuery.fetch(emptySet(), { page("<body>暂无可用服务，请稍后再试</body>".padEnd(80)) })
         assertTrue(result.isFailure)

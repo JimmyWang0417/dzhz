@@ -75,8 +75,13 @@ class YwtbLogin(
             if (target.protocol != URLProtocol.HTTPS || target.port != 443 ||
                 target.user != null || target.password != null || target.fragment.isNotEmpty() ||
                 target.host != service.host || target.encodedPath != service.encodedPath ||
-                target.parameters.names().any { it != "ticket" && it !in service.parameters.names() }
+                target.parameters.names().any { it != "ticket" && it != "path" && it != "redirect" }
             ) return null
+            // 门户有时在原服务参数和 ticket 之间插入 redirect=true。它只是一项标记。
+            val path = target.parameters.getAll("path")
+            val redirect = target.parameters.getAll("redirect")
+            if (path != null && path != service.parameters.getAll("path")) return null
+            if (redirect != null && (redirect != listOf("true") || path == null)) return null
             return target.parameters.getAll("ticket")?.singleOrNull()?.takeIf { it.isNotBlank() }
         }
 

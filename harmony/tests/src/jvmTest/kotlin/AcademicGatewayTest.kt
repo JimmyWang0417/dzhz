@@ -301,7 +301,15 @@ class AcademicGatewayTest {
         val valid = "$service&ticket=fixture"
         assertEquals("fixture", YwtbLogin.landingTicket(Url(valid)))
         assertEquals(Url(valid), portal.logical(Url(vpn.toVpnUrl(valid))))
+        val flagged = "$service&redirect=true&ticket=fixture"
+        assertEquals("fixture", YwtbLogin.landingTicket(Url(flagged)))
+        assertEquals(Url(flagged), portal.logical(Url(vpn.toVpnUrl(flagged))))
         for (bad in listOf(
+            "$flagged&redirect=true", "$flagged&path=other", "$flagged&ticket=again",
+            flagged.replace("redirect=true", "redirect=https%3A%2F%2Fexample.org"),
+            flagged.replace("redirect=true", "redirect=false"),
+            flagged.replace("main.html", "other.html"),
+            "https://ywtb.xjtu.edu.cn/?redirect=true&ticket=fixture",
             valid.replace("ywtb.", "other."), valid.replace("/?", "/other?"),
             "$valid&ticket=second", "$valid&extra=unknown", "$valid#fragment",
             valid.replace("https:", "http:"), valid.replace("cn/?", "cn:444/?"),
