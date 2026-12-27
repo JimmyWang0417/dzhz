@@ -144,8 +144,10 @@ internal class PublicHomeRound(
                         HomeRefreshFailure.RETRY -> Unit
                     }
                     currentCoroutineContext().ensureActive()
-                    if (!current() || online() == false) return
-                    state.mark(key, HomeRefreshPolicy.retryStamp(clock(), feed.ttlMs, failed = true))
+                    if (!current()) return
+                    val stillOnline = online() != false
+                    state.failed(feed, stillOnline, clock())
+                    if (!stillOnline) return
                     continue
                 }
                 currentCoroutineContext().ensureActive()

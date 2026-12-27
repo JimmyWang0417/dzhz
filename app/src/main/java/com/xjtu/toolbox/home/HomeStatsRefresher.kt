@@ -318,7 +318,8 @@ object HomeStatsRefresher {
             var justLoggedIn = false
             val coldStart = firstRunInProcess
             firstRunInProcess = false
-            val existing = HomeStats.collect(context, null).keys
+            // 失败占位卡不是缓存内容，冷启动仍要重试。
+            val existing = HomeStats.collect(context, null, includeFailureNotices = false).keys
             Log.d(TAG, "start; coldStart=$coldStart 已有内容=$existing stamps=${stamps.mapValues { (now - it.value) / 60000 }} (分钟前)")
             for (s in MobileHomeFeed.ordered(sources(manager))) {
                 if (s.loginType != null && !canLogin) continue
@@ -357,9 +358,13 @@ object HomeStatsRefresher {
                         Log.d(TAG, "abort round: account switched during ${s.route.id}")
                         return
                     }
-                    HomeStats.publish(context, s.route, stat, roundAccount)
-                    if (stat == null) HomeStats.markEmpty(context, s.route, s.ttlMs, roundAccount)
-                    else HomeStats.markFetched(context, s.route, roundAccount)
+                    val saved = HomeStats.publish(context, s.route, stat, roundAccount)
+                    if (s.route.id == AppRoute.Lms().id) check(saved) { "思源首页摘要保存失败" }
+                    when {
+                        stat == null -> HomeStats.markEmpty(context, s.route, s.ttlMs, roundAccount)
+                        stat.needsRetry -> HomeStats.markFailed(context, s.route, s.ttlMs, roundAccount)
+                        else -> HomeStats.markFetched(context, s.route, roundAccount)
+                    }
                     HomeSignals.bumpStatsVersion()
                     Log.d(TAG, "${s.route.id} -> ${stat?.value ?: "无数据（1 小时后重试）"}")
                 } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
@@ -379,8 +384,13 @@ object HomeStatsRefresher {
                         }
                         HomeRefreshFailure.RETRY -> Unit
                     }
+                    val online = isOnline(context)
+                    if (s.route.id == AppRoute.Lms().id && !accountChanged()) {
+                        HomeStats.markLmsUnavailable(context, roundAccount, online)
+                        HomeSignals.bumpStatsVersion()
+                    }
                     // 手机这会儿没网（切网、进电梯）不是源的问题：不写失败戳、整轮停下，网络回来时再跑
-                    if (!isOnline(context)) {
+                    if (!online) {
                         Log.d(TAG, "abort round: offline (${s.route.id}: ${e.message})")
                         return
                     }

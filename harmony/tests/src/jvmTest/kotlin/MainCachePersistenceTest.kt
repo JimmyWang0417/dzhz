@@ -30,13 +30,15 @@ import kotlin.test.assertTrue
 class MainCachePersistenceTest {
     private val homeSnapshotKey = "home_stats_snapshot"
     private val homeStatCouponKey = "home_stat_coupon"
-    private val homeStatStampKey = "home_stat_at4_lms_start_time"
+    private val homeStatStampKey = "home_stat_at4_lms_complete_v1"
+    private val lmsUnavailableKey = "home_lms_unavailable"
     private val scoreAllTermsKey = "score_all_terms"
     private val pagePrefix = "page_"
 
     private fun isPersistedMainKey(key: String): Boolean =
         key == homeSnapshotKey ||
             (key.startsWith("home_stat_") && key.length > "home_stat_".length) ||
+            key == lmsUnavailableKey ||
             key == scoreAllTermsKey ||
             (key.startsWith(pagePrefix) && key.length > pagePrefix.length)
 
@@ -108,6 +110,7 @@ class MainCachePersistenceTest {
             cacheA.writeJson(homeSnapshotKey, snapshotJson)
             cacheA.writeJson(homeStatCouponKey, statJson)
             cacheA.writeJson(homeStatStampKey, "1000")
+            cacheA.writeJson(lmsUnavailableKey, "1")
             StoreJwappScoreCache(cacheA).write(scores)
             rawA.putStringDurably("unrelated_keep", "keep")
             cacheB.writeJson(homeSnapshotKey, """{"coupon":{"value":"9 张","count":9}}""")
@@ -125,6 +128,8 @@ class MainCachePersistenceTest {
 
             assertEquals(snapshotJson, reopenedCacheA.readJson(homeSnapshotKey, JwappScoreCache.DEFAULT_TTL_MS))
             assertEquals(statJson, reopenedCacheA.readJson(homeStatCouponKey, JwappScoreCache.DEFAULT_TTL_MS))
+            assertEquals("1", reopenedCacheA.readJsonStale(lmsUnavailableKey))
+            assertNull(reopenedCacheB.readJsonStale(lmsUnavailableKey))
             assertEquals("1000", reopenedCacheA.readJson(homeStatStampKey, JwappScoreCache.DEFAULT_TTL_MS))
             assertEquals("""{"term":"2026秋"}""", reopenedCacheA.readJsonStale(pageKey))
             assertEquals(scores, StoreJwappScoreCache(reopenedCacheA).read(JwappScoreCache.DEFAULT_TTL_MS))
@@ -143,6 +148,7 @@ class MainCachePersistenceTest {
             assertNull(reopenedCacheA.readJsonStale(homeSnapshotKey))
             assertNull(reopenedCacheA.readJsonStale(homeStatCouponKey))
             assertNull(reopenedCacheA.readJsonStale(homeStatStampKey))
+            assertNull(reopenedCacheA.readJsonStale(lmsUnavailableKey))
             assertNull(reopenedCacheA.readJsonStale(scoreAllTermsKey))
             assertNull(reopenedCacheA.readJsonStale(pageKey))
             assertEquals("keep", reopenedRawA.getString("unrelated_keep"))

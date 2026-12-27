@@ -109,6 +109,7 @@ class PrivateScheduleStorage(
                 StoreLmsCache.isSnapshotKey(key) ||
                 key == OFFICIAL_DIRECTORY_INDEX ||
                 key == HOME_STATS_SNAPSHOT_KEY ||
+                key == "home_lms_unavailable" ||
                 (key.startsWith(HOME_STAT_PREFIX) && key.length > HOME_STAT_PREFIX.length) ||
                 key == SCORE_ALL_TERMS_KEY ||
                 (key.startsWith(PAGE_PREFIX) && key.length > PAGE_PREFIX.length)

@@ -261,10 +261,29 @@ internal class HomeRefreshState(
             } else clock() + MobileHomeSummaries.displayTtl(id)
             rows.value = rows.value + (id to Row(stat, until))
         }
-        val stamp = if (stat == null) HomeRefreshPolicy.retryStamp(now, feed.ttlMs, failed = false) else now
+        val stamp = when {
+            stat == null -> HomeRefreshPolicy.retryStamp(now, feed.ttlMs, failed = false)
+            stat.needsRetry -> HomeRefreshPolicy.retryStamp(now, feed.ttlMs, failed = true)
+            else -> now
+        }
         mark(id, stamp) {
             if (id in publicKeys) publicCache?.let { MobileHomeSummaries.publish(it, feed.route, stat) }
         }
+    }
+
+    suspend fun failed(feed: HomeFeed, online: Boolean, now: Long) {
+        val id = feed.route.id
+        if (id == lmsKey) {
+            // 断网不记失败退避。重连后必须能绕过上一次成功的刷新戳。
+            if (!online) stamps.remove(id)
+            withContext(Dispatchers.Default) {
+                publishIfCurrent {
+                    if (!online) runCatching { store?.remove(MobileHomeSummaries.stampKey(id)) }
+                    learningCache?.let { cache -> runCatching { MobileHomeSummaries.markLmsUnavailable(cache) } }
+                }
+            }
+        }
+        if (online) mark(id, HomeRefreshPolicy.retryStamp(now, feed.ttlMs, failed = true))
     }
 
     suspend fun mark(id: String, value: Long, save: () -> Unit = {}) {

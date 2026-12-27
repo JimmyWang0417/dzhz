@@ -1,13 +1,17 @@
 package com.xjtu.toolbox.lms
 
 import com.xjtu.toolbox.error.AccountSwitchedFailure
+import com.xjtu.toolbox.error.CampusAuthenticationBlocked
 import com.xjtu.toolbox.error.SessionExpiredFailure
+import com.xjtu.toolbox.error.SiteAuthenticationDeferred
 import com.xjtu.toolbox.home.HomeLine
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.util.CampusTimeZone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -18,7 +22,9 @@ private suspend fun <T> optionalRead(read: suspend () -> T): T? = try {
     read()
 } catch (e: Exception) {
     currentCoroutineContext().ensureActive()
-    if (e is CancellationException || e is AccountSwitchedFailure || e is SessionExpiredFailure) throw e
+    if (e is CancellationException || e is AccountSwitchedFailure || e is SessionExpiredFailure ||
+        e is CampusAuthenticationBlocked || e is SiteAuthenticationDeferred
+    ) throw e
     null
 }
 
@@ -35,14 +41,26 @@ suspend fun loadLmsHome(
     if (!current()) return null
     val inTerm = newestTermCourses(courses())
     if (inTerm.isEmpty()) return null
+    var failed = 0
     val perCourse = inTerm.map { course ->
         if (!current()) return null
-        course to optionalRead { activities(course.id) }.orEmpty()
+        val items = optionalRead { activities(course.id) }
+        if (items == null) failed++
+        course to items.orEmpty()
     }
     if (!current()) return null
-    optionalRead { collectDeadlines() }
+    // 待办是独立请求，即使所有活动都失败也要尝试，不让其中一路的问题阻断另一路。
+    val deadlinesOk = optionalRead { collectDeadlines() } != null
     if (!current()) return null
-    return lmsHomeSummary(perCourse)
+    // null 表示没有课程，会清除旧缓存。全失败必须走异常路径保留上一份摘要。
+    check(failed < inTerm.size) { "思源学堂课程活动全部获取失败" }
+    if (failed == 0 && deadlinesOk) return lmsHomeSummary(perCourse)
+    val notice = when {
+        failed > 0 && !deadlinesOk -> "课程和待办同步不完整"
+        failed > 0 -> "部分课程未同步"
+        else -> "待办未同步"
+    }
+    return lmsHomeSummary(perCourse, complete = false, notice = notice).copy(needsRetry = true)
 }
 
 /**
@@ -56,6 +74,7 @@ fun lmsHomeSummary(
     perCourse: List<Pair<LmsCourseSummary, List<LmsActivity>>>,
     complete: Boolean = true,
     now: Instant = Clock.System.now(),
+    notice: String? = null,
 ): HomeStat {
     val inTerm = perCourse.map { it.first }
     val wanted = setOf(LmsActivityType.HOMEWORK, LmsActivityType.MATERIAL)
@@ -64,7 +83,7 @@ fun lmsHomeSummary(
     if (acts.isEmpty()) {
         return HomeStat(
             "${inTerm.size} 门课程",
-            if (complete) "本学期暂无作业或资料" else "部分课程活动未缓存",
+            notice ?: if (complete) "本学期暂无作业或资料" else "部分课程活动未缓存",
             inTerm.take(LMS_HOME_TILE_LINES).map { HomeLine(it.name, "app:${AppRoute.Lms(it.id).id}") },
         )
     }
@@ -79,7 +98,8 @@ fun lmsHomeSummary(
     val homework = newest.type == LmsActivityType.HOMEWORK
     return HomeStat(
         newest.title.ifBlank { UNTITLED },
-        shortCourse(course) + if (homework) "" else "${SEPARATOR}资料",
+        // 提示放在课程名前，重算截止时间时仍保留它。
+        (notice?.let { "$it｜" } ?: "") + shortCourse(course) + if (homework) "" else "${SEPARATOR}资料",
         latest.map { t -> HomeLine("${t.second.take(6)} · ${t.third.title.ifBlank { UNTITLED }}", "app:${AppRoute.Lms(t.first, t.third.id).id}") },
         // 资料的结束时间不是截止
         dueAt = if (homework) newest.deadlineInstant()?.toEpochMilliseconds() else null,
@@ -94,6 +114,15 @@ fun HomeStat.withLmsDue(now: Instant = Clock.System.now()): HomeStat {
     return copy(detail = course + SEPARATOR + text)
 }
 
+/** 仅在读取时标记旧数据，不能把旧摘要写回去延长它的有效期。 */
+fun unavailableLmsHome(cached: HomeStat?, lastUpdate: Instant?): HomeStat {
+    if (cached == null) return HomeStat("思源同步失败", "下拉重试")
+    val time = lastUpdate?.toLocalDateTime(CampusTimeZone)
+    val stamp = if (time == null) "上次数据" else
+        "${time.month.ordinal + 1}/${time.day} ${time.hour.toString().padStart(2, '0')}:${time.minute.toString().padStart(2, '0')}"
+    return cached.copy(detail = "同步失败 · $stamp", dueAt = null)
+}
+
 private const val UNTITLED = "未命名"
 private const val SEPARATOR = " · "
 
@@ -104,4 +133,32 @@ private const val COURSE_MAX_CHARS = 10
 private fun shortCourse(name: String): String {
     val plain = name.trim().replace(SEPARATOR, " ").ifBlank { "未命名课程" }
     return if (plain.length <= COURSE_MAX_CHARS) plain else plain.take(COURSE_MAX_CHARS - 1) + "…"
+}
+
+/**
+ * 选出"最新学期"的全部课程。
+ *
+ * 认不出学期的课（`academic_year` / `semester` 为 null）不参与，也不会被当成最新；
+ * 一门都认不出时退化成不筛——宁可多查几门，也别让待办空着。
+ */
+fun newestTermCourses(courses: List<LmsCourseSummary>): List<LmsCourseSummary> {
+    fun order(c: LmsCourseSummary) = lmsTermOrder(c.semester.code, c.academicYear.code)
+    val newest = courses.mapNotNull(::order).maxOrNull() ?: return courses
+    return courses.filter { order(it) == newest }
+}
+
+/**
+ * 思源学期排序键：`2026-1` → `202601`，越大越新；认不出返回 null。
+ *
+ * 为什么不用 `academicYear.sort` + `semester.sort`：实测 `academic_year.sort` 恒为 0
+ * （字段在，值不区分学年），退化后只剩 `semester.sort`，而它的顺序是**越旧越大**
+ * （2025-1=5 > 2025-2=4 > 2026-1=1），于是"最新学期"恰好选中一年前那个。
+ * `semester.name` / `real_name` 实测全是 null，`code` 是唯一单调可比的锚点。
+ */
+fun lmsTermOrder(semesterCode: String?, academicYearCode: String?): Int? {
+    val year = semesterCode?.substringBefore('-')?.trim()?.toIntOrNull()
+        ?: academicYearCode?.substringBefore('-')?.trim()?.toIntOrNull()
+        ?: return null
+    val term = semesterCode?.substringAfter('-', "")?.trim()?.toIntOrNull() ?: 0
+    return year * 100 + term
 }
