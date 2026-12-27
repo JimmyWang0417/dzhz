@@ -18,13 +18,17 @@ class AcademicLandingJvmTest {
             assertEquals("synthetic", YwtbLogin.landingTicket(url(portal)))
             assertNull(YwtbLogin.landingTicket(url(portal.replace("ywtb.", "other."))))
             assertNull(YwtbLogin.landingTicket(url("$portal&ticket=another")))
-            // 学校、网关怎么拼剩下的部分都认：多一个参数、结尾的 #、跳到 main.html
+            // 只在约定的回调路径上提取唯一凭证，直连和网关执行相同检查。
             val path = "path=https%3A%2F%2Fywtb.xjtu.edu.cn%2Fmain.html%23%2FIndex"
-            for (tail in listOf("?$path&ticket=a.b", "?$path&ticket=a.b&vpn-1=", "?$path&ticket=a.b#/Index", "main.html?ticket=a.b", "other/page?ticket=a.b", "?ticket=a.b&ticket=a.b")) {
-                assertEquals(tail, "a.b", YwtbLogin.landingTicket(url("https://ywtb.xjtu.edu.cn/$tail")))
+            assertEquals("a.b", YwtbLogin.landingTicket(url("https://ywtb.xjtu.edu.cn/?$path&ticket=a.b")))
+            for (tail in listOf("?$path&ticket=a.b&vpn-1=", "?$path&ticket=a.b#/Index", "main.html?ticket=a.b", "other/page?ticket=a.b", "?ticket=a.b&ticket=a.b")) {
+                assertNull(tail, YwtbLogin.landingTicket(url("https://ywtb.xjtu.edu.cn/$tail")))
             }
-            for (tail in listOf("index?token=a.b==&state=1", "index/?token=a.b==", "index?token=a.b==#/", "index?x=1&token=a.b==", "mobile?token=a.b==")) {
+            for (tail in listOf("index?token=a.b==&state=1", "index?x=1&token=a.b==", "mobile?token=a.b==")) {
                 assertEquals(tail, "a.b==", JwappLogin.landingToken(url("http://jwapp.xjtu.edu.cn/app/$tail")))
+            }
+            for (tail in listOf("index/?token=a.b==", "index?token=a.b==#/")) {
+                assertNull(tail, JwappLogin.landingToken(url("http://jwapp.xjtu.edu.cn/app/$tail")))
             }
             // 域名不对、明文、没有凭证的不放过
             assertNull(YwtbLogin.landingTicket(url("http://ywtb.xjtu.edu.cn/?ticket=a.b")))

@@ -45,11 +45,10 @@ class AccountStore internal constructor(openStore: () -> KeyValueStore) {
 
     /**
      * upsert 一个账号（按 accountId 去重），并可选设为激活。
-     * 账号表解不开（换了系统用户、换了机器）时按空表写入，否则重新登录永远存不下来；
-     * 安全存储只是暂时不可用时照常抛出，不覆盖原表。
+     * 任何写入前都要确认整张账号表可读。显示时可以跳过损坏项，写回时不能丢失原记录。
      */
     fun upsert(account: Account, setActive: Boolean = false): Unit = synchronizedBlock(lock) {
-        val list = readAccountsOrNull().orEmpty().toMutableList()
+        val list = readAccounts(forWrite = true).toMutableList()
         val idx = list.indexOfFirst { it.accountId == account.accountId }
         if (idx >= 0) list[idx] = account else list.add(account)
         writeAccounts(list)
@@ -63,7 +62,7 @@ class AccountStore internal constructor(openStore: () -> KeyValueStore) {
     fun clearActive() = synchronizedBlock(lock) { prefs.remove(KEY_ACTIVE) }
 
     fun remove(accountId: String): Unit = synchronizedBlock(lock) {
-        val list = readAccountsOrNull()
+        val list = readAccountsOrNull(forWrite = true)
         if (list != null && list.any { it.accountId == accountId }) {
             writeAccounts(list.filterNot { it.accountId == accountId })
         }
@@ -73,7 +72,7 @@ class AccountStore internal constructor(openStore: () -> KeyValueStore) {
 
     /** 更新单个账号的局部字段，返回更新后的账号。 */
     fun update(accountId: String, block: (Account) -> Account): Account? = synchronizedBlock(lock) {
-        val list = readAccountsOrNull()?.toMutableList() ?: return@synchronizedBlock null
+        val list = readAccountsOrNull(forWrite = true)?.toMutableList() ?: return@synchronizedBlock null
         val idx = list.indexOfFirst { it.accountId == accountId }
         if (idx < 0) return@synchronizedBlock null
         val updated = block(list[idx])
@@ -93,8 +92,8 @@ class AccountStore internal constructor(openStore: () -> KeyValueStore) {
         return decodeAccounts(raw, forWrite)
     }
 
-    private fun readAccountsOrNull(): List<Account>? = try {
-        readAccounts()
+    private fun readAccountsOrNull(forWrite: Boolean = false): List<Account>? = try {
+        readAccounts(forWrite)
     } catch (e: SecureStoreUnavailable) {
         throw e
     } catch (_: Exception) {
@@ -115,7 +114,7 @@ class AccountStore internal constructor(openStore: () -> KeyValueStore) {
             val accounts = rows.orEmpty()
                 .mapNotNull { el -> runCatching { AppJson.decodeFromJsonElement<Account>(el) }.getOrNull() }
                 .filter { it.accountId.isNotBlank() }
-            // 清理关联数据前要确认整张表都读得懂；平时坏条目跳过，不能让一条坏记录挡住登录和删号。
+            // 只读展示时跳过坏条目，修改账号和清理关联数据必须能解码整表。
             if (forWrite && rows?.size != accounts.size) throw SecureStoreUnavailable("decode", -1)
             return accounts
         }
