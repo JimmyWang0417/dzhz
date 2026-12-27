@@ -1241,31 +1241,35 @@ private fun bindKtorAccount(
                             }
                         },
                         schedule = {
-                            val owner = key(schedule) { rememberMobilePageOwner() }
-                            CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
-                                MobileSchedulePage(
-                                    host = schedule, scrollBehavior = scrollBehavior, onNavigate = ::open,
-                                    contentTopPadding = top, contentBottomPadding = bottom,
-                                    header = scheduleHeader,
-                                    onAuthExpiredBack = ::back, standaloneBack = if (tab == null) ::back else null,
-                                    wallpaperEditor = { courses, week, dismiss ->
-                                        val current = remember(schedule) { schedule.captureSession() }
-                                        ScheduleWallpaperEditor(
-                                            courses, week, dismiss,
-                                            LocalWindowInfo.current.containerSize,
-                                            saveImage = { image, name -> platform.savePngToAlbum(image, name, current) },
-                                            saveAndViewImage = { image, name -> platform.saveAndViewPng(image, name, current) },
-                                        )
-                                    },
-                                    systemCalendarPanel = { load, export, dismiss ->
-                                        SystemCalendarPanelContent(
-                                            load, dismiss,
-                                            rememberPicker = { platform.calendar.icsPicker(it) },
-                                            onExport = export,
-                                            preferences = { SystemCalendarReadPreferences(platform.calendar.readHost) },
-                                        )
-                                    },
-                                )
+                            // Restoring a guest can replace the host without changing the account ID.
+                            // Restart bindings and header effects with their ViewModelStore.
+                            key(schedule) {
+                                val owner = rememberMobilePageOwner()
+                                CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                                    MobileSchedulePage(
+                                        host = schedule, scrollBehavior = scrollBehavior, onNavigate = ::open,
+                                        contentTopPadding = top, contentBottomPadding = bottom,
+                                        header = scheduleHeader,
+                                        onAuthExpiredBack = ::back, standaloneBack = if (tab == null) ::back else null,
+                                        wallpaperEditor = { courses, week, dismiss ->
+                                            val current = remember(schedule) { schedule.captureSession() }
+                                            ScheduleWallpaperEditor(
+                                                courses, week, dismiss,
+                                                LocalWindowInfo.current.containerSize,
+                                                saveImage = { image, name -> platform.savePngToAlbum(image, name, current) },
+                                                saveAndViewImage = { image, name -> platform.saveAndViewPng(image, name, current) },
+                                            )
+                                        },
+                                        systemCalendarPanel = { load, export, dismiss ->
+                                            SystemCalendarPanelContent(
+                                                load, dismiss,
+                                                rememberPicker = { platform.calendar.icsPicker(it) },
+                                                onExport = export,
+                                                preferences = { SystemCalendarReadPreferences(platform.calendar.readHost) },
+                                            )
+                                        },
+                                    )
+                                }
                             }
                         },
                         scan = {

@@ -185,22 +185,33 @@ def expect_guest(ui, stage, *required, absent=()):
         time.sleep(0.5)
 
 
+def empty_account_controls(ui):
+    # The Harmony layout can omit decorative titles and the saved-count badge.
+    if ui.android:
+        return EMPTY_ACCOUNTS
+    return tuple(label for label in EMPTY_ACCOUNTS if label not in ('账号管理', '已保存 0'))
+
+
 def check_onboarding(ui):
     # Upstream AppRoot.FirstRunLogin opens Accounts once after EULA acceptance.
     # Inspect the already-open screen without accepting the EULA or relaunching.
-    accounts = expect_guest(ui, 'account manager', *EMPTY_ACCOUNTS)
+    accounts = expect_guest(ui, 'account manager', *empty_account_controls(ui))
     # The old browser-session manager uses the same button label to open CAS.
     # Tap only once the APK's empty saved-account page has been confirmed.
     ui.tap(accounts['添加账号'])
     dialog = expect_guest(ui, 'add-account dialog', *ADD_ACCOUNT)
     ui.tap(dialog['取消'])
-    expect_guest(ui, 'account manager after cancel', *EMPTY_ACCOUNTS, absent=('登录并添加', '取消'))
+    expect_guest(ui, 'account manager after cancel', *empty_account_controls(ui), absent=('登录并添加', '取消'))
 
 
 def check_schedule(ui):
     launch = expect_guest(ui, 'launch', '首页', '日程')
     ui.tap(launch['日程'])
     schedule = expect_guest(ui, 'guest schedule', *GUEST_SCHEDULE, '首页', absent=('重试',))
+    ui.tap(schedule['去登录'])
+    expect_guest(ui, 'schedule account manager', *empty_account_controls(ui))
+    ui.back()
+    schedule = expect_guest(ui, 'return to guest schedule', *GUEST_SCHEDULE, '首页', absent=('重试',))
     ui.tap(schedule['首页'])
     expect_guest(ui, 'return home', '常用功能')
 

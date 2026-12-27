@@ -24,7 +24,8 @@ PAGES = {
     'add': ('添加账号', '学号 / 手机号', '密码', '登录并添加', '取消'),
 }
 TRANSITIONS = {
-    ('home', '日程'): 'schedule', ('schedule', '首页'): 'home',
+    ('home', '日程'): 'schedule', ('schedule', '去登录'): 'accounts',
+    ('accounts', 'Back'): 'schedule', ('schedule', '首页'): 'home',
     ('home', '我的'): 'profile', ('profile', '设置'): 'settings',
     ('settings', 'Back'): 'profile', ('profile', '首页'): 'home',
     ('accounts', '添加账号'): 'add', ('add', '取消'): 'accounts',
@@ -273,14 +274,19 @@ class GuestSmokeTest(unittest.TestCase):
     def test_harmony_settings_need_no_decorative_title(self):
         self.exercise('harmony', {'settings': ('外观', '返回')})
 
+    def test_harmony_schedule_login_opens_empty_accounts_without_decorative_text(self):
+        controls = ('当前账号', '未登录', '还没有保存账号', '新增账号', '添加账号')
+        emulator = self.exercise('harmony', {'accounts': controls})
+        self.assertEqual(emulator.actions[1:3], [('schedule', '去登录'), ('accounts', 'Back')])
+
     def test_native_guest_sequence(self):
         emulator = self.exercise('harmony')
-        self.assertEqual(emulator.actions, list(TRANSITIONS)[:6])
+        self.assertEqual(emulator.actions, list(TRANSITIONS)[:8])
         self.assertEqual(emulator.images, ['home'])
 
     def test_onboarding_checks_open_dialog_without_starting_from_schedule(self):
         emulator = self.exercise('harmony', launch_flag='--onboarding')
-        self.assertEqual(emulator.actions, list(TRANSITIONS)[6:])
+        self.assertEqual(emulator.actions, list(TRANSITIONS)[8:])
         self.assertEqual(emulator.images, [])
 
     def test_tab_wins_over_same_named_tile_and_text(self):
