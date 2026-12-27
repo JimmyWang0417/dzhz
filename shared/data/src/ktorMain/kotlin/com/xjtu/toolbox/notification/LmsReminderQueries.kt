@@ -6,6 +6,7 @@ import com.xjtu.toolbox.auth.requestLms
 import com.xjtu.toolbox.lms.LMS_SITE_URL
 import com.xjtu.toolbox.lms.LMS_TODOS_PATH
 import com.xjtu.toolbox.lms.LmsIndexProfile
+import com.xjtu.toolbox.lms.LmsCourseCatalog
 import com.xjtu.toolbox.lms.LmsMessageApi
 import com.xjtu.toolbox.lms.parseLmsResponse
 import com.xjtu.toolbox.lms.parseLmsTodos
@@ -19,6 +20,9 @@ private suspend fun CampusSession.reminderLmsRead(path: String) = parseLmsRespon
 )
 
 internal suspend fun CampusSession.reminderLmsTodos() = parseLmsTodos(reminderLmsRead(LMS_TODOS_PATH))
+
+internal suspend fun CampusSession.reminderCompletedHomework(courseId: Int) =
+    LmsCourseCatalog { reminderLmsRead(it) }.completedHomework(courseId)
 
 internal suspend fun CampusSession.reminderLmsNotifications(offset: Int, enabled: () -> Boolean) = LmsMessageApi(
     read = { reminderLmsRead(it) },

@@ -5,6 +5,9 @@ import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.jwapp.ScoreItem
 import com.xjtu.toolbox.jwapp.TermScore
+import com.xjtu.toolbox.lms.LmsDeadlineCache
+import com.xjtu.toolbox.lms.LmsNotification
+import com.xjtu.toolbox.lms.LmsTodo
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -13,6 +16,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.*
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 
 class CampusReminderWorkTest {
     private val owner = "watch_test_67"
@@ -23,7 +28,7 @@ class CampusReminderWorkTest {
 
     @BeforeTest @AfterTest fun clear() {
         prefs.clear()
-        com.xjtu.toolbox.lms.LmsDeadlineCache.clear(owner)
+        LmsDeadlineCache.clear(owner)
         GradeCursorStore.clearAccount(owner)
         InboxStore.clearAccount(owner)
     }
@@ -111,6 +116,65 @@ class CampusReminderWorkTest {
         task.join()
         assertTrue(task.isCancelled)
         assertEquals(1, opens)
+    }
+
+    private suspend fun filteredLearning(
+        activation: () -> Long = { 1L },
+        lookup: suspend (Int) -> Set<Int>,
+    ): String {
+        val now = Clock.System.now()
+        val submitted = LmsTodo("homework", 1, 7, "课程", "已交练习", (now + 2.hours).toString())
+        val deadline = LmsNotification(
+            id = "1", type = "homework_expiring", courseId = 7, activityId = 1,
+            title = "已交消息", unread = true, timestamp = now.toEpochMilliseconds(),
+        )
+        state.filterCompletedLms = true
+        state.setEnabled(ReminderKind.LMS_MESSAGE, true)
+        return work.dispatch(CampusWatch.LEARNING.taskId, null,
+            cache = { _, _ -> error("cache") }, holidays = { error("holidays") },
+            timetable = { _, _ -> error("timetable") },
+            learning = { _, _, query ->
+                query(
+                    { listOf(submitted, submitted.copy(id = 2, title = "待交练习")) },
+                    { _, _ -> listOf(deadline, deadline.copy(id = "2", activityId = 2, title = "待交消息")) },
+                    lookup,
+                )
+            },
+            grades = { _, _ -> error("grades") }, balance = { _, _ -> error("balance") },
+            active = { Account(accountId = owner, lastUsedAt = activation()) },
+        )
+    }
+
+    @Test fun filteredDispatchChecksOnceAndKeepsTheOriginalTodoHistory() = runBlocking {
+        state.setEnabled(ReminderKind.LMS, true)
+        val calls = mutableListOf<Int>()
+        val result = filteredLearning { calls += it; setOf(1) }
+        assertEquals(listOf(7), calls)
+        assertTrue("待交练习" in result)
+        assertFalse("已交练习" in result || "待交消息" in result || "已交消息" in result)
+        val saved = LmsDeadlineCache.load(owner)
+        assertEquals(setOf(1, 2), saved.map { it.activityId }.toSet())
+        assertTrue(saved.none { it.submitted })
+    }
+
+    @Test fun filteredMessagesKeepUnknownDeadlinesAndSkipCompletedOnes() = runBlocking {
+        state.setEnabled(ReminderKind.LMS, false)
+        val result = filteredLearning { setOf(1) }
+        assertTrue("待交消息" in result)
+        assertFalse("已交消息" in result)
+        assertTrue(LmsDeadlineCache.load(owner).isEmpty())
+        val unknown = filteredLearning { error("offline") }
+        assertTrue("已交消息" in unknown && "待交消息" in unknown)
+    }
+
+    @Test fun reactivatingTheAccountDuringLookupDiscardsBothStreams() = runBlocking {
+        state.setEnabled(ReminderKind.LMS, true)
+        var stamp = 1L
+        val result = filteredLearning({ stamp }) { stamp++; setOf(1) }
+        assertEquals(2L, stamp)
+        assertEquals("", result)
+        assertTrue(LmsDeadlineCache.load(owner).isEmpty())
+        assertTrue(InboxStore.readForWidget(owner).messages.isEmpty())
     }
 
     @Test fun newLearningSubscriptionDuringVaultOpenWaitsForNextDispatch() = runBlocking {

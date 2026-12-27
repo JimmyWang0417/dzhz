@@ -2,6 +2,8 @@ package com.xjtu.toolbox.notification
 
 import com.xjtu.toolbox.community.CommunityActivityKind
 
+const val REMINDER_PREFERENCES = "reminder_watch"
+
 /**
  * 后台提醒。学校那几项互相独立，各自一个开关，也各自一份去重游标。
  *

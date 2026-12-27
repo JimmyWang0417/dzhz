@@ -4,7 +4,42 @@ import com.xjtu.toolbox.util.safeParseJsonObject
 import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
-class LmsMessageApiTest {
+class HarmonyLmsMessageApiTest {
+    @Test
+    fun ktorFilterUsesTheCurrentCourseAndExcludesDeadlineReceipts() = runTest {
+        val identity = KtorLmsIdentity()
+        val writes = mutableListOf<String>()
+        var changePage = false
+        val source = KtorLmsSource(
+            http = { url, form ->
+                assertNull(form)
+                when (url) {
+                    "$LMS_SITE_URL/${LmsIndexProfile.PROFILE}" -> """{"id":11}"""
+                    "$LMS_SITE_URL/api/courses/7/homework-activities?page=1&page_size=100" -> {
+                        if (changePage) identity.beginWeb()
+                        """{"homework_activities":[{"id":1,"submitted":true},{"id":2,"status":"returned"}]}"""
+                    }
+                    else -> fail("Unexpected LMS request: $url")
+                }
+            },
+            identity = identity,
+            postReceipt = { writes += it.path; 200 },
+            rmsRequest = { fail("Unexpected replay request") },
+        )
+        assertEquals(setOf(1), source.completedHomework(7))
+        assertTrue(writes.isEmpty())
+        assertTrue(source.markNonDeadlineNotificationsRead())
+        assertTrue(writes.single().startsWith("ntf/users/11/notifications/read?types="))
+        assertTrue("types=homework_redo" in writes.single())
+        assertFalse("homework_expiring" in writes.single())
+        assertTrue(source.markNotificationsRead())
+        assertTrue("types=homework_expiring" in writes.last())
+
+        changePage = true
+        assertFailsWith<KtorLmsBusyException> { source.completedHomework(7) }
+        assertEquals(2, writes.size)
+    }
+
     @Test
     fun listsNeverSendReadReceipts() = runTest {
         val requests = mutableListOf<String>()

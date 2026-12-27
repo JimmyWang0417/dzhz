@@ -86,6 +86,8 @@ internal class KtorLmsSource(
 
     override suspend fun courseOutline(courseId: Int): LmsCourseOutline = courseCatalog { it.outline(courseId) }
 
+    override suspend fun completedHomework(courseId: Int) = courseCatalog { it.completedHomework(courseId) }
+
     override suspend fun currentUserId() = request(LmsIndexProfile.PROFILE)["id"].safeIntOrNull()?.takeIf { it > 0 }
 
     private suspend fun <T> readActivity(block: suspend (LmsActivityReader) -> T): T {
@@ -180,6 +182,7 @@ internal class KtorLmsSource(
     override suspend fun unreadNotificationCount() = messages.unreadNotificationCount()
     override suspend fun markBulletinRead(bulletin: LmsBulletin) = messages.markBulletinRead(bulletin)
     override suspend fun markNotificationsRead() = messages.markNotificationsRead()
+    override suspend fun markNonDeadlineNotificationsRead() = messages.markNotificationsRead(LMS_NON_DEADLINE_TYPES)
     override suspend fun forumCategoryTopics(categoryId: Int, page: Int) = messages.forumCategoryTopics(categoryId, page)
     override suspend fun forumTopicReplies(topicId: Int) = messages.forumTopicReplies(topicId)
 

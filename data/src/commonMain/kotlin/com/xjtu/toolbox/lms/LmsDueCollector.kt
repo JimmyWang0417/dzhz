@@ -40,6 +40,7 @@ object LmsDueCollector {
         account: String,
         publish: (() -> Unit) -> Unit = { it() },
         notifications: List<LmsNotification> = emptyList(),
+        completedHomework: suspend (List<LmsDue>) -> Set<LmsDue> = { emptySet() },
         isCurrent: () -> Boolean,
     ): List<LmsDue> {
         if (!isCurrent()) return emptyList()
@@ -48,7 +49,8 @@ object LmsDueCollector {
         val items = merge(todos, LmsDueStore.load(account), now, notifications)
         Log.d(TAG, "学校待办 ${todos.size} 条，合并后 ${items.size} 条")
         if (!isCurrent()) return emptyList()
-        return publishHomework(items, account, publish, isCurrent)
+        val completed = completedHomework(items)
+        return publishHomework(items, account, publish, completed, isCurrent)
     }
 
     // 同步发布期间其他采集可能已写入更正，提醒和已读标识必须使用锁内合并后的截止。
@@ -56,11 +58,13 @@ object LmsDueCollector {
         items: List<LmsDue>,
         account: String,
         publish: (() -> Unit) -> Unit,
+        completed: Set<LmsDue> = emptySet(),
         isCurrent: () -> Boolean,
     ): List<LmsDue> {
         var saved = emptyList<LmsDue>()
         publish { if (isCurrent()) saved = LmsDueStore.save(items, account) }
-        return saved.filter { !it.exam }
+        // 只采信本轮核实的完整记录。并发刷新带回的更新待交记录（包括退回重交）优先。
+        return saved.filter { !it.exam && it !in completed }
     }
 
     private data class NotificationDeadline(val timestamp: Long, val deadline: Instant)

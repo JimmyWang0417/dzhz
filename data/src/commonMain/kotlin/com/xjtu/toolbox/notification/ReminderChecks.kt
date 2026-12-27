@@ -69,6 +69,8 @@ class ReminderChecks(
     /** 思源学堂作业快截止。每份作业只提醒一次：第一次落进窗口时发，发出去了才记。 */
     /** 思源：作业截止（[ReminderKind.LMS]）与学堂新消息（[ReminderKind.LMS_MESSAGE]）各听各的开关，共用一次登录。 */
     suspend fun lms() {
+        val dueGeneration = state.generation(ReminderKind.LMS)
+        val messageGeneration = state.generation(ReminderKind.LMS_MESSAGE)
         val dueOn = state.isEnabled(ReminderKind.LMS)
         val messagesOn = state.isEnabled(ReminderKind.LMS_MESSAGE)
         if (!host.isCurrent() || (!dueOn && !messagesOn)) return
@@ -77,36 +79,40 @@ class ReminderChecks(
         val epoch = AccountContext.switchEpoch
         val site = host.site(LoginType.LMS) ?: return
         val api = LmsApi(site)
-        fun current() = host.isCurrent() && host.account == account && AccountContext.switchEpoch == epoch
-        if (!current()) return
+        fun current(kind: ReminderKind) = host.isCurrent() && host.account == account &&
+            AccountContext.switchEpoch == epoch && state.lmsCurrent(kind, dueGeneration, messageGeneration)
+        fun messagesCurrent() = current(ReminderKind.LMS_MESSAGE)
+        fun dueCurrent() = current(ReminderKind.LMS)
         val reminder = LmsReminder(state, clock)
         fun deliver(kind: ReminderKind, batch: LmsReminder.Batch) {
             host.publishIfCurrent {
-                if (current() && host.deliver(batch.message)) state.markSeen(kind, batch.ids)
+                if (current(kind) && host.deliver(batch.message)) state.markSeen(kind, batch.ids)
             }
         }
-        val notifications = if (messagesOn) {
+        val notifications = if (messagesOn && messagesCurrent()) {
             // 学堂消息失败不影响后续的作业采集，取消和切号仍中止本轮。
             val recent = try {
-                reminder.recentNotifications(::current) { offset -> api.getNotifications(offset = offset) }
+                reminder.recentNotifications(::messagesCurrent) { offset -> api.getNotifications(offset = offset) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 emptyList()
             }
-            if (!current()) return
-            reminder.messageBatches(recent, state.seen(ReminderKind.LMS_MESSAGE).toSet(), dueOn, account)
-                .forEach { deliver(ReminderKind.LMS_MESSAGE, it) }
-            recent
+            val visible = reminder.visibleMessages(recent, dueOn, ::messagesCurrent, api::completedHomework)
+            if (messagesCurrent()) {
+                reminder.messageBatches(visible, state.seen(ReminderKind.LMS_MESSAGE).toSet(), dueOn, account)
+                    .forEach { deliver(ReminderKind.LMS_MESSAGE, it) }
+                recent
+            } else emptyList()
         } else {
             emptyList()
         }
-        if (!dueOn || !current()) return
+        if (!dueOn || !dueCurrent()) return
         val due = LmsDueCollector.collect(api, account.orEmpty(), { write ->
-            host.publishIfCurrent { if (current()) write() }
-        }, notifications, ::current)
+            host.publishIfCurrent { if (dueCurrent()) write() }
+        }, notifications, { reminder.completedDue(it, ::dueCurrent, api::completedHomework) }, ::dueCurrent)
         // 请求期间切过账号（含切走又切回）：这批作业属于别的账号，不弹也不记游标
-        if (!current()) return
+        if (!dueCurrent()) return
         reminder.dueBatch(due, state.seen(ReminderKind.LMS).toSet())?.let { deliver(ReminderKind.LMS, it) }
     }
 

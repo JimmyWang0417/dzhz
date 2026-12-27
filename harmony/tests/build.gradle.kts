@@ -26,11 +26,22 @@ val campusSources = tasks.register<Sync>("campusSources") {
     }
     from("../../data/src/commonMain/kotlin") {
         include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt")
+        include("**/notification/CommunityWatch.kt", "**/notification/ReminderState.kt", "**/notification/ReminderRules.kt")
+        include("**/notification/CampusReminderWork.kt", "**/notification/LmsReminder.kt", "**/notification/CampusCardReminder.kt")
+        include("**/notification/GradeReminder.kt", "**/notification/ScheduleReminder.kt", "**/notification/ExamChangeTracker.kt")
+        include("**/notification/LmsNoticeHandoff.kt", "**/notification/LmsNoticeAckState.kt")
     }
+    from("../../feature/notice/src/commonMain/kotlin") { include("**/inbox/OwnInbox.kt") }
+    from("../../data/src/reportMain/kotlin") {
+        include("**/termreport/TermReportGrades.kt", "**/termreport/TermReportCalendar.kt", "**/termreport/ReportAnalysisEnv.kt")
+        include("**/termreport/ProjectStoryData.kt", "**/termreport/ReportAvailability.kt", "**/termreport/ReportDocuments.kt", "**/termreport/ReportAssets.kt")
+    }
+    from("../../shared/navigation/src/commonMain/kotlin") { include("**/nav/XjtuDeepLink.kt") }
     into(layout.buildDirectory.dir("campusSources"))
 }
 
 val jvmActualSources = tasks.register<Sync>("jvmActualSources") {
+    from("../../data/src/jvmMain/kotlin") { include("**/termreport/ReportAssets.jvm.kt") }
     from("../../shared/data/src/ktorMain/kotlin")
     from("../../shared/data/src/jvmAndAndroidMain/kotlin") {
         include("**/auth/CasJvmCrypto.kt", "**/plugin/PluginJvmCrypto.kt")
@@ -39,6 +50,9 @@ val jvmActualSources = tasks.register<Sync>("jvmActualSources") {
 }
 
 val sharedTests = tasks.register<Sync>("sharedTests") {
+    from("../../data/src/jvmTest/kotlin") {
+        include("**/notification/LmsReminderPreferencesTest.kt", "**/notification/LmsReminderTest.kt", "**/notification/CampusReminderWorkTest.kt")
+    }
     from("../../feature/jiaocai/src/jvmTest/kotlin") { include("**/jiaocai1/LocalPdfPrefetchTest.kt") }
     from("../../feature/webvpn/src/commonTest/kotlin") { include("**/browser/BrowserDownloadTest.kt", "**/browser/BrowserDirectoryTest.kt") }
     from("../../feature/lms/src/commonTest/kotlin") {
@@ -62,6 +76,7 @@ val sharedTests = tasks.register<Sync>("sharedTests") {
         include("**/jiaocai/TextbookQueryTest.kt")
         include("**/lms/LmsStudyStatsTest.kt", "**/lms/LmsClassroomTest.kt", "**/lms/LmsLearningRecordsTest.kt", "**/lms/LmsCourseToolsTest.kt")
         include("**/lms/LmsActivityMediaTest.kt", "**/lms/LmsReplayApiTest.kt", "**/lms/LmsCourseCatalogTest.kt")
+        include("**/lms/LmsDeadlineFilterTest.kt", "**/lms/LmsMessageApiTest.kt")
     }
     into(layout.buildDirectory.dir("sharedTests"))
 }

@@ -6,6 +6,7 @@ import com.xjtu.toolbox.util.arr
 import com.xjtu.toolbox.util.encodeUrlComponent
 import com.xjtu.toolbox.util.safeBoolean
 import com.xjtu.toolbox.util.safeInt
+import com.xjtu.toolbox.util.safeString
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 
@@ -41,6 +42,27 @@ internal class LmsCourseCatalog(private val get: suspend (String) -> JsonObject?
         null
     }
 
+    private suspend fun homeworks(courseId: Int) =
+        pagedItems(LmsPath.HOMEWORKS.path(courseId), "homework_activities")
+
+    // 只取作业栏。提交次数包含已退回的历史版本，不能作为隐藏提醒的依据。
+    suspend fun completedHomework(courseId: Int): Set<Int> {
+        require(courseId > 0)
+        return homeworks(courseId).groupBy { it["id"].safeInt() }
+            .filter { (id, rows) -> id > 0 && rows.all { it.confirmsSubmission(courseId) } }
+            .keys
+    }
+
+    private fun JsonObject.confirmsSubmission(courseId: Int): Boolean {
+        if ("course_id" in this && get("course_id").safeInt() != courseId) return false
+        if ("type" in this && get("type").safeString() != "homework") return false
+        if (get("is_draft").safeBoolean() || get("is_redo").safeBoolean()) return false
+        val status = (get("submission_status") ?: get("status")).safeString()
+        if (status in setOf("returned", "redo", "draft", "not_submitted")) return false
+        if ("submitted" in this) return get("submitted").safeBoolean()
+        return status in setOf("submitted", "pending_review", "graded")
+    }
+
     suspend fun outline(courseId: Int): LmsCourseOutline {
         val fetched = activities(courseId)
         val base = fetched.orEmpty()
@@ -52,7 +74,7 @@ internal class LmsCourseCatalog(private val get: suspend (String) -> JsonObject?
                 "conditions" to """{"category":"all","itemsSortBy":{"predicate":"chapter","reverse":false}}""",
             )
         }
-        val homeworks = fetchTabOrNull("homework-activities") { pagedItems(LmsPath.HOMEWORKS.path(courseId), "homework_activities") }
+        val homeworks = fetchTabOrNull("homework-activities") { homeworks(courseId) }
 
         val baseIds = base.mapTo(HashSet()) { it.id }
         val examActivities = exams.orEmpty().map { o ->

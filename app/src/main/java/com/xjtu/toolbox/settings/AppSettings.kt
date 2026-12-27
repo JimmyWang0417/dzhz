@@ -360,6 +360,9 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
             startAction = { SettingsIcon(Icons.AutoMirrored.Filled.Assignment, SettingsColors.Indigo) },
             onCheckedChange = { on -> applyReminder(ReminderKind.LMS, on) }
         )
+        LmsReminderFilterPreference(read = { ReminderStore.filterCompletedLms }) {
+            ReminderStore.filterCompletedLms = it
+        }
         SwitchPreference(
             title = ReminderKind.LMS_MESSAGE.title,
             summary = "作业退回、成绩、讨论回复、公告等；各类可在系统通知设置的「学堂消息」里单独关",

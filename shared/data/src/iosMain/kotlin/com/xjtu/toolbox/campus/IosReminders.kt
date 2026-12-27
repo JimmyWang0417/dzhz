@@ -16,6 +16,7 @@ import com.xjtu.toolbox.notification.KtorNoticeSource
 import com.xjtu.toolbox.notification.NoticeSource
 import com.xjtu.toolbox.notification.readReminderSchedule
 import com.xjtu.toolbox.notification.reminderBalance
+import com.xjtu.toolbox.notification.reminderCompletedHomework
 import com.xjtu.toolbox.notification.reminderGrades
 import com.xjtu.toolbox.notification.reminderLmsNotifications
 import com.xjtu.toolbox.notification.reminderLmsTodos
@@ -41,6 +42,8 @@ class IosReminderReader internal constructor(
     suspend fun balance(): Pair<CardInfo, List<Transaction>> = session.reminderBalance()
 
     suspend fun lmsTodos(): List<LmsTodo> = session.reminderLmsTodos()
+
+    suspend fun completedHomework(courseId: Int): Set<Int> = session.reminderCompletedHomework(courseId)
 
     suspend fun lmsNotifications(offset: Int, enabled: () -> Boolean): List<LmsNotification> =
         session.reminderLmsNotifications(offset, enabled)

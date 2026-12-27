@@ -69,6 +69,12 @@ interface LmsSource {
     /** 学堂消息全部标成已读。 */
     suspend fun markNotificationsRead(): Boolean = false
 
+    /** 过滤截止消息时，只确认其他类型的已读。不能分类型确认的端不发回执。 */
+    suspend fun markNonDeadlineNotificationsRead(): Boolean = false
+
+    /** 本轮确实已交且未退回的作业 ID，未接入的端不隐藏任何截止提醒。 */
+    suspend fun completedHomework(courseId: Int): Set<Int> = emptySet()
+
     /** 讨论区某分区下的帖子（`GET /api/forum/categories/{id}`）；本端没接时恒空。 */
     suspend fun forumCategoryTopics(categoryId: Int, page: Int = 1): LmsForumCategoryResult = LmsForumCategoryResult()
 

@@ -57,14 +57,17 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
             CampusWatch.LEARNING -> this.learning(
                 owner, ::owns, attach, subscriptions, quietUntil = quietUntil,
             ) { enabled, due, messages, reminders ->
-                learning(owner, enabled) { todos, page ->
-                    LearningReading(
-                        if (due()) optionalReminderRead { todos() } else null,
-                        if (messages()) optionalReminderRead {
-                            reminders.recentNotifications(messages) { offset -> page(offset, messages) }
-                        } else null,
-                    )
-                }
+                learning(owner, enabled, LearningQuery { todos, page, lookup ->
+                    val pending = if (due()) optionalReminderRead { todos() } else null
+                    val recent = if (messages()) optionalReminderRead {
+                        reminders.recentNotifications(messages) { offset -> page(offset, messages) }
+                    } else null
+                    val checked = if (pending != null && due() && state.filterCompletedLms)
+                        reminders.readDue(pending, owner, due, lookup) else null
+                    val visible = if (recent != null && messages())
+                        reminders.visibleMessages(recent, due(), messages, lookup) else null
+                    LearningReading(pending, visible, checked)
+                })
             }
             CampusWatch.GRADES, CampusWatch.BALANCE -> collect(watch, owner, ::owns,
                 grades = { grades(owner, it) }, balance = { balance(owner, it) }, attach = attach,
@@ -107,7 +110,10 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
         }
     }
 
-    data class LearningReading(val todos: List<LmsTodo>?, val messages: List<LmsNotification>?)
+    data class LearningReading(
+        val todos: List<LmsTodo>?, val messages: List<LmsNotification>?,
+        val checkedDue: LmsReminder.DueReading? = null,
+    )
 
     suspend fun learning(
         owner: String, owns: () -> Boolean,
@@ -118,8 +124,13 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
     ): String {
         val due = subscriptions[ReminderKind.LMS]
         val messages = subscriptions[ReminderKind.LMS_MESSAGE]
+        // 启用过滤后，消息补查是否省略取决于本地截止提醒的接管状态。
+        val dueGeneration = if (messages != null && state.filterCompletedLms)
+            due ?: state.generation(ReminderKind.LMS) else null
         fun dueEnabled() = due != null && state.enabledGeneration(ReminderKind.LMS) == due
-        fun messagesEnabled() = messages != null && state.enabledGeneration(ReminderKind.LMS_MESSAGE) == messages
+        fun messagesEnabled() = messages != null && if (dueGeneration == null)
+            state.enabledGeneration(ReminderKind.LMS_MESSAGE) == messages
+        else state.lmsCurrent(ReminderKind.LMS_MESSAGE, dueGeneration, messages)
         fun current() = owns() && (dueEnabled() || messagesEnabled())
         fun canReadDue() = due != null && owns() && dueEnabled()
         fun canReadMessages() = messages != null && owns() && messagesEnabled()
@@ -131,7 +142,9 @@ class CampusReminderWork(private val state: ReminderState = ReminderState()) {
         val output = buildList {
             if (reading.todos != null && canReadDue()) {
                 todosUpdated = true
-                addAll(reminders.checkDue(reading.todos, owner, due))
+                val checked = reading.checkedDue
+                addAll(if (checked == null) reminders.checkDue(reading.todos, owner, due)
+                    else reminders.publishDue(checked.items, owner, due, checked.completed))
             }
             if (reading.messages != null && canReadMessages())
                 addAll(reminders.checkMessages(reading.messages, owner, messages))
@@ -280,10 +293,18 @@ private fun String.preview(limit: Int): String {
     return take(end) + "…"
 }
 
-typealias LearningQuery = suspend (
-    suspend () -> List<LmsTodo>,
-    suspend (Int, () -> Boolean) -> List<LmsNotification>,
-) -> CampusReminderWork.LearningReading
+fun interface LearningQuery {
+    suspend operator fun invoke(
+        todos: suspend () -> List<LmsTodo>,
+        page: suspend (Int, () -> Boolean) -> List<LmsNotification>,
+        lookup: suspend (Int) -> Set<Int>,
+    ): CampusReminderWork.LearningReading
+
+    suspend operator fun invoke(
+        todos: suspend () -> List<LmsTodo>,
+        page: suspend (Int, () -> Boolean) -> List<LmsNotification>,
+    ) = invoke(todos, page) { emptySet() }
+}
 
 /** 普通单项错误仍可尝试下一项。认证已失效时不让同一后台任务再次登录或发布部分结果。 */
 internal suspend fun <T> optionalReminderRead(label: String? = null, read: suspend () -> T): T? = try {

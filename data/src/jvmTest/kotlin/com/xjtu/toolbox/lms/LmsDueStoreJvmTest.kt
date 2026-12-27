@@ -141,6 +141,13 @@ class LmsDueStoreJvmTest {
             }) { true }
             assertEquals(listOf(corrected.copy(fetchedAt = 4)), result)
             assertEquals(LmsDueStore.load(account).filterNot { it.exam }, result)
+            // 查到已交之后，另一轮刚取回退回重交的记录，旧证据不能压掉它。
+            val returned = corrected.copy(fetchedAt = 5)
+            val refreshed = LmsDueCollector.publishHomework(result, account, { write ->
+                LmsDueStore.save(listOf(returned), account)
+                write()
+            }, completed = result.toSet()) { true }
+            assertEquals(listOf(returned), refreshed)
             assertTrue(LmsDueCollector.publishHomework(batch, account, { }) { true }.isEmpty())
             assertTrue(LmsDueCollector.publishHomework(batch, account, { it() }) { false }.isEmpty())
         } finally {

@@ -10,6 +10,8 @@ import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.LmsNotification
 import com.xjtu.toolbox.lms.LmsNotificationGroups
 import com.xjtu.toolbox.lms.LmsTodo
+import com.xjtu.toolbox.lms.completedLmsHomework
+import com.xjtu.toolbox.lms.isCompletedDeadline
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.synchronizedBlock
@@ -17,6 +19,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlin.time.Duration.Companion.hours
 
 /** 学堂两种提醒共用的分页、筛选与分组。网络请求先完成，发布时再核对开关和账号。 */
 class LmsReminder(
@@ -51,6 +54,41 @@ class LmsReminder(
         }
         Log.w("ReminderChecks", "学堂消息翻了 $MAX_MESSAGE_PAGES 页还没到两周前，先报这些")
         return all.values.toList()
+    }
+
+    /** 本地截止提醒开启时已接管这类消息，无需为即将丢弃的远端通知查两次。 */
+    suspend fun visibleMessages(
+        notifications: List<LmsNotification>,
+        dueEnabled: Boolean,
+        current: () -> Boolean,
+        lookup: suspend (Int) -> Set<Int>,
+    ): List<LmsNotification> {
+        if (dueEnabled || !state.filterCompletedLms) return notifications
+        val since = clock().toEpochMilliseconds() - MESSAGE_WINDOW_MS
+        val candidates = notifications.filter {
+            it.unread && it.timestamp >= since && it.type == "homework_expiring"
+        }
+        val completed = completedLmsHomework(candidates, isCurrent = current, lookup = lookup)
+        return notifications.filterNot { it.isCompletedDeadline(completed) }
+    }
+
+    /** 只复查提醒窗口内的作业。结果用于本轮展示，不能改写日程和周报使用的历史。 */
+    suspend fun completedDue(
+        items: List<LmsDue>,
+        current: () -> Boolean,
+        lookup: suspend (Int) -> Set<Int>,
+    ): Set<LmsDue> {
+        if (!state.filterCompletedLms) return emptySet()
+        val now = clock()
+        val horizon = now + ReminderRules.LMS_AHEAD_HOURS.hours
+        val candidates = items.filter { item ->
+            if (item.exam || item.submitted) return@filter false
+            val deadline = runCatching { Instant.parse(item.deadline) }.getOrNull() ?: return@filter false
+            deadline in now..horizon
+        }
+        val keys = candidates.map { it.courseId to it.activityId }
+        val completed = completedLmsHomework(emptyList(), keys, current, lookup)
+        return candidates.filterTo(mutableSetOf()) { completed.contains(it.courseId to it.activityId) }
     }
 
     internal fun dueBatch(items: List<LmsDue>, seen: Set<String>): Batch? {
@@ -114,11 +152,35 @@ class LmsReminder(
 
     /** 待办包含测试，截止提醒只报作业。 */
     fun checkDue(todos: List<LmsTodo>, owner: String, expectedGeneration: Int? = null): List<ReminderMessage> =
+        publishDue(LmsDeadlineCache.merge(todos, LmsDeadlineCache.load(owner), clock()), owner, expectedGeneration, emptySet())
+
+    suspend fun checkFilteredDue(
+        todos: List<LmsTodo>, owner: String, expectedGeneration: Int,
+        current: () -> Boolean, lookup: suspend (Int) -> Set<Int>,
+    ): List<ReminderMessage> {
+        val reading = readDue(todos, owner, current, lookup)
+        if (!current()) return emptyList()
+        return publishDue(reading.items, owner, expectedGeneration, reading.completed)
+    }
+
+    // 在只读会话关闭后才发布。同一份快照保留原始 fetchedAt，不能在补查后重新生成。
+    class DueReading internal constructor(internal val items: List<LmsDue>, internal val completed: Set<LmsDue>)
+
+    internal suspend fun readDue(
+        todos: List<LmsTodo>, owner: String, current: () -> Boolean, lookup: suspend (Int) -> Set<Int>,
+    ): DueReading {
+        val items = LmsDeadlineCache.merge(todos, LmsDeadlineCache.load(owner), clock())
+        return DueReading(items, completedDue(items, current, lookup))
+    }
+
+    internal fun publishDue(
+        items: List<LmsDue>, owner: String, expectedGeneration: Int?, completed: Set<LmsDue>,
+    ): List<ReminderMessage> =
         prepare(ReminderKind.LMS, owner, expectedGeneration) { seen, _ ->
-            val items = LmsDeadlineCache.merge(todos, LmsDeadlineCache.load(owner), clock())
             val saved = LmsDeadlineCache.save(items, owner) ?: return@prepare emptyList()
+            // 和首页、课表使用同一份待办，临时过滤不能触发完成、重开或清除忽略标记。
             setTodos(OwnInbox.lmsTodos(saved), owner)
-            listOfNotNull(dueBatch(saved, seen))
+            listOfNotNull(dueBatch(saved.filterNot { it in completed }, seen))
         }
 
     fun checkMessages(

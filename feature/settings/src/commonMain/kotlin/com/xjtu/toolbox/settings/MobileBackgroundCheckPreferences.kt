@@ -52,7 +52,7 @@ fun MobileBackgroundCheckPreferences(
     separateLmsChannels: Boolean = false,
     ready: Boolean = true,
     restoresPermissionResult: Boolean = true,
-    footer: @Composable () -> Unit = {},
+    afterLmsDue: @Composable () -> Unit = {},
 ) {
     // Only launchers that restore a pending result may restore a disabled switch.
     var pending by if (restoresPermissionResult) rememberSaveable { mutableStateOf<String?>(null) }
@@ -82,7 +82,7 @@ fun MobileBackgroundCheckPreferences(
                     }
                 },
             )
+            if (row.kind == ReminderKind.LMS) afterLmsDue()
         }
-        footer()
     }
 }

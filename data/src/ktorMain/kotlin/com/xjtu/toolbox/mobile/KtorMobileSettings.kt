@@ -21,6 +21,7 @@ import com.xjtu.toolbox.main.AgentAppearancePreferences
 import com.xjtu.toolbox.main.MobilePidaiPushPreferences
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notification.CampusWatch
+import com.xjtu.toolbox.notification.ReminderState
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.plugin.MobilePluginManagement
 import com.xjtu.toolbox.schedule.KtorScheduleHost
@@ -33,6 +34,7 @@ import com.xjtu.toolbox.settings.FullArchiveExportPreference
 import com.xjtu.toolbox.settings.FullArchiveImportPreference
 import com.xjtu.toolbox.settings.LauncherPreference
 import com.xjtu.toolbox.settings.LauncherShortcutEditor
+import com.xjtu.toolbox.settings.LmsReminderFilterPreference
 import com.xjtu.toolbox.settings.MobileBackgroundCheckPreferences
 import com.xjtu.toolbox.settings.MobileCachePreference
 import com.xjtu.toolbox.settings.MobileDataPrivacySection
@@ -157,6 +159,12 @@ internal class KtorMobileSettingsHost(
                     permissionLauncher = launcher,
                     onCheckedChange = { kind, enabled ->
                         scope.launch { notices.campus.reconcile(kind, enabled) }
+                    },
+                    afterLmsDue = {
+                        val reminders = remember { ReminderState() }
+                        LmsReminderFilterPreference(read = { reminders.filterCompletedLms }) {
+                            reminders.filterCompletedLms = it
+                        }
                     },
                 )
             },

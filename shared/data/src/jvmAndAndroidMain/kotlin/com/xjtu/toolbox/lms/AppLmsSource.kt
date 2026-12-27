@@ -109,6 +109,12 @@ class AppLmsSource private constructor(
     override suspend fun markNotificationsRead(): Boolean =
         withContext(Dispatchers.IO) { api().markNotificationsRead() }
 
+    override suspend fun markNonDeadlineNotificationsRead(): Boolean =
+        withContext(Dispatchers.IO) { api().markNotificationsRead(LMS_NON_DEADLINE_TYPES) }
+
+    override suspend fun completedHomework(courseId: Int): Set<Int> =
+        withContext(Dispatchers.IO) { api().completedHomework(courseId) }
+
     override suspend fun forumCategoryTopics(categoryId: Int, page: Int): LmsForumCategoryResult =
         withContext(Dispatchers.IO) { api().getForumCategoryTopics(categoryId, page) }
 

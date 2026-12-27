@@ -83,9 +83,7 @@ internal suspend fun collectCampusWork(id: Int): String = withContext(Dispatcher
         },
         learning = { owner, enabled, read ->
             withReminderSession(owner, enabled) { session ->
-                read(session::reminderLmsTodos) { offset, messagesEnabled ->
-                    session.reminderLmsNotifications(offset, messagesEnabled)
-                }
+                read(session::reminderLmsTodos, session::reminderLmsNotifications, session::reminderCompletedHomework)
             }
         },
         grades = { owner, enabled -> withReminderSession(owner, enabled) { it.reminderGrades() } },

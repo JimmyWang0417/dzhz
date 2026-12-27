@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.lms.LmsReminderPreferences
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
@@ -27,6 +28,17 @@ class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {
 
     fun isEnabled(kind: ReminderKind): Boolean = access { enabled(kind) }
 
+    /** 过滤条件变动时，两路思源检查都应丢弃在途结果，保留已送达的游标。 */
+    var filterCompletedLms: Boolean
+        get() = access { store.getBoolean(LmsReminderPreferences.FILTER_COMPLETED, false) }
+        set(value) = access {
+            if (store.getBoolean(LmsReminderPreferences.FILTER_COMPLETED, false) == value) return@access
+            for (kind in listOf(ReminderKind.LMS, ReminderKind.LMS_MESSAGE)) {
+                store.putInt("generation_${kind.key}", readGeneration(kind) + 1)
+            }
+            store.putBoolean(LmsReminderPreferences.FILTER_COMPLETED, value)
+        }
+
     /** 在同一份快照中读取开关与代数。未订阅的项目不能在任务中途加入。 */
     internal fun enabledGeneration(kind: ReminderKind): Int? = access {
         if (enabled(kind)) readGeneration(kind) else null
@@ -41,6 +53,12 @@ class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {
     internal fun recordGradeCheck(expected: Int?, post: () -> ReminderMessage?): ReminderMessage? = access {
         val kind = ReminderKind.GRADE
         if (!enabled(kind) || (expected != null && readGeneration(kind) != expected)) null else post()
+    }
+
+    // 学堂消息是否接管截止通知取决于两路开关，本地作业提醒只取决于自身。
+    internal fun lmsCurrent(kind: ReminderKind, due: Int, messages: Int): Boolean = access {
+        enabled(kind) && readGeneration(ReminderKind.LMS) == due &&
+            (kind == ReminderKind.LMS || readGeneration(ReminderKind.LMS_MESSAGE) == messages)
     }
 
     fun generation(kind: ReminderKind): Int = access { readGeneration(kind) }

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.lms
 
 import com.xjtu.toolbox.lms.LMS_API_LOG_TAG as TAG
+import com.xjtu.toolbox.network.cancellingCalls
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeStringOrNull
@@ -65,6 +66,9 @@ class LmsApi(private val site: SiteSession) {
         catalog.activities(courseId) ?: throw LmsBadResponse("课程活动响应不对")
 
     suspend fun getCourseOutline(courseId: Int): LmsCourseOutline = catalog.outline(courseId)
+
+    suspend fun completedHomework(courseId: Int): Set<Int> =
+        cancellingCalls { catalog.completedHomework(courseId) }
 
     // ── 公告与学堂消息（新站；接口与已读规则见 #826）──────────────
 

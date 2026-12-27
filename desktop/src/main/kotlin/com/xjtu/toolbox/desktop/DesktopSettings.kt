@@ -38,6 +38,7 @@ import com.xjtu.toolbox.schedule.ScheduleSource
 import com.xjtu.toolbox.settings.ChangelogEntry
 import com.xjtu.toolbox.settings.bundledChangelog
 import com.xjtu.toolbox.settings.ScheduleSourceOption
+import com.xjtu.toolbox.settings.LmsReminderFilterPreference
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
 import com.xjtu.toolbox.settings.SettingsHost
@@ -167,6 +168,9 @@ private fun DesktopNoticeSection() {
                 lms = it
             },
         )
+        LmsReminderFilterPreference(read = { reminders.filterCompletedLms }, parentHasIcon = false) {
+            reminders.filterCompletedLms = it
+        }
         SwitchPreference(
             title = ReminderKind.LMS_MESSAGE.title,
             summary = "作业退回、成绩、讨论回复、公告等",
