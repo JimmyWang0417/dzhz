@@ -337,7 +337,6 @@ dependencies {
     implementation(project(":feature:schedule"))
     implementation(project(":feature:score"))
     implementation(project(":feature:settings"))
-    implementation(project(":feature:termreport"))
     implementation(project(":feature:webvpn"))
     // 插件系统的稳定 API；插件 APK 也编译时依赖它（见 plugin/api）
     implementation(project(":plugin:api"))
