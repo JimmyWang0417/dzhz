@@ -135,10 +135,14 @@ class AcademicGatewayTest {
     }
 
     @Test fun jwappCodeCallbackUpgradesToHttpsWithoutPlaintextRequests() = runTest {
+        checkJwappCallback("http://jwapp.xjtu.edu.cn/app/index?token=synthetic%2Fcode-tok")
+        checkJwappCallback("http://jwapp.xjtu.edu.cn/app/mobile?token=synthetic%2Fcode-tok")
+    }
+
+    private suspend fun checkJwappCallback(httpToken: String) {
         val authorizesw = "https://org.xjtu.edu.cn/openplatform/oauth/authorizesw?redirect_uri=http://jwapp.xjtu.edu.cn/app/index&code=OC-1&state=1234"
         val httpCode = "http://jwapp.xjtu.edu.cn/app/index?code=SW-123&state=1234"
         val httpsCode = "https://jwapp.xjtu.edu.cn/app/index?code=SW-123&state=1234"
-        val httpToken = "http://jwapp.xjtu.edu.cn/app/index?token=synthetic%2Fcode-tok"
         val wrappedToken = vpn.toVpnUrl(httpToken)
         for (tokenLocation in listOf(httpToken, wrappedToken, Url(wrappedToken).encodedPathAndQuery)) {
             var codeCalls = 0
@@ -346,7 +350,12 @@ class AcademicGatewayTest {
     @Test fun malformedHttpCallbacksCannotBecomeCredentials() {
         val mobile = AcademicOrigins(LoginType.JWAPP, vpn)
         val source = Url(JwappLogin.JWAPP_URL)
+        val mobileLanding = landing.replace("/app/index", "/app/mobile")
+        val mobileCode = mobileLanding.replace("token=", "code=")
+        assertNull(JwappLogin.codeCallbackHttps(Url(mobileCode)))
         for (location in listOf(
+            mobileCode, mobileLanding.replace("/mobile?", "/mobile/other?"),
+            "$mobileLanding&token=second", "$mobileLanding#fragment",
             landing.replace("jwapp.", "other."), landing.replace("jwapp.", "user@jwapp."),
             landing.replace("/app/", ":81/app/"), landing.replace("/index?", "/index/other?"),
             vpn.toVpnUrl(landing).replace("https:", "http:"),

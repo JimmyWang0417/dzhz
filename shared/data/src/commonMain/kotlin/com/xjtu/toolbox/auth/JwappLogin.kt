@@ -52,7 +52,9 @@ class JwappLogin(
         /** OkHttp 看到网关包装地址，Ktor 看到逻辑目标地址；保留原始编码令牌。 */
         internal fun landingToken(url: CasUrl): String? {
             val plain = casPlainUrl(url)
-            if (plain.host != callback.host || plain.casEncodedPath != callback.encodedPath) return null
+            if (plain.host != callback.host) return null
+            // 学校也会将最终 token 发往 /app/mobile，换取 token 的 code 回调仍限 /app/index。
+            if (plain.casEncodedPath != callback.encodedPath && plain.casEncodedPath != "/app/mobile") return null
             val target = Url(plain.toString())
             if (target.user != null || target.password != null || target.fragment.isNotEmpty() ||
                 target.protocol != URLProtocol.HTTP && target.protocol != URLProtocol.HTTPS ||

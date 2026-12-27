@@ -14,15 +14,15 @@ import com.xjtu.toolbox.util.Sha256
 internal object SyncBundleBuilder {
 
     fun buildLocalBundle(provider: SyncSnapshotProvider, options: SyncOptions): SyncBundle {
-        val accounts = provider.accounts()
-        val rawStores = provider.readStores()
+        val effectiveSessions = options.syncSessions && provider.supportsSessions
+        val (accounts, rawStores, rawFiles) = provider.snapshot(effectiveSessions)
         val suffixes = accounts.map { it.suffix } + listOf("default", "_")
         val blobBytes = linkedMapOf<String, ByteArray>()
         val blobRefs = linkedMapOf<String, SyncBlobRef>()
         val stores = normalizeStores(rawStores, suffixes, options.syncMedia, blobBytes, blobRefs)
         val profileKeys = if (options.syncProfile) extractProfileKeys(rawStores, suffixes) else emptyMap()
-        val effectiveSessions = options.syncSessions && provider.supportsSessions
-        val files = provider.readFiles().filter { f ->
+        // 兼容仍提供完整文件列表的端，在公共层保留会话过滤。
+        val files = rawFiles.filter { f ->
             if (!effectiveSessions && SyncSessionMerger.isSessionFile(f.relPath)) false
             else !isExcludedFileFamily(f.relPath)
         }

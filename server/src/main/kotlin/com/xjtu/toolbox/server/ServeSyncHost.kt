@@ -246,9 +246,17 @@ internal class ServeSnapshotProvider(
         ArchiveAccount(it.accountId, ArchiveNames.suffixFor(it.accountId), it.accountType.name, it.lastUsedAt)
     }
     override fun readStores(): List<StoreSnapshot> = archiveStoreBackend().let { b -> b.storeNames().mapNotNull(b::readStore) }
-    override fun readFiles(): List<ArchiveFile> {
+    override fun snapshot(includeSessions: Boolean): SyncSourceSnapshot {
+        val accounts = accounts()
+        // Serve 的文件层只有会话。未授权同步时连目录和正文也不读。
+        return SyncSourceSnapshot(accounts, readStores(), if (includeSessions) sessionFiles(accounts) else emptyList())
+    }
+
+    override fun readFiles(): List<ArchiveFile> = sessionFiles(accounts())
+
+    private fun sessionFiles(accounts: List<ArchiveAccount>): List<ArchiveFile> {
         val fb = fileBackend() ?: return emptyList()
-        return discoverSessionSuffixes(dataRoot, accounts().map { it.suffix }).flatMap { s ->
+        return discoverSessionSuffixes(dataRoot, accounts.map { it.suffix }).flatMap { s ->
             fb.list(s, "agent_sessions").mapNotNull { rel -> fb.read(s, rel)?.let { ArchiveFile(s, rel, it) } }
         }
     }

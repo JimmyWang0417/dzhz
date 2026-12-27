@@ -18,6 +18,7 @@ import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
@@ -166,7 +167,8 @@ class AttendanceNetworkModeTest {
         }
     }
 
-    @Test fun switchRechecksOnlyTheRouteAndLeavesBusinessCallsToTheCaller() = runTest {
+    // MockEngine responds on a real dispatcher. Virtual time can expire the route probe before it responds.
+    @Test fun switchRechecksOnlyTheRouteAndLeavesBusinessCallsToTheCaller() = runBlocking {
         val direct = """{"code":0,"data":true}"""
         val gateway = """{"code":0,"data":false}"""
         with(Fixture(SettingsStore.NETWORK_AUTO, false, direct)) {

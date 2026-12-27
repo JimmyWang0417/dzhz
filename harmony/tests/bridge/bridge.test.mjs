@@ -170,6 +170,13 @@ function setup({
     OfflineSpeech: class { cancel() {} },
     publishSystemLanguage,
     RingerModeWatcher: class { start() {} stop() {} },
+    WebResourceResponse: class {
+      setResponseCode(code) { this.code = code }
+      setReasonMessage(reason) { this.reason = reason }
+      setResponseMimeType(mime) { this.mime = mime }
+      setResponseEncoding(encoding) { this.encoding = encoding }
+      setResponseData(data) { this.data = data }
+    },
     NetworkWatcher: class { start() {} stop() {} },
     TransientLease: class { active = false; acquire() { this.active = true } release() { this.active = false } stop() { this.active = false } },
     publishAgentAlarm: async () => JSON.stringify({ ok: false, reason: 'stub' }),
@@ -2094,7 +2101,7 @@ test('H22d accepts only about:blank, the synthetic game document, and inlined we
   assert.ok(!html.includes('src="./index.js"'))
 })
 
-test('H22d attaches seven bridge callbacks before loadData, ignores about:blank pageEnd, and cleans up', async () => {
+test('H22d serves the initial game document locally and rejects stale or foreign requests', async () => {
   const host = setup()
   host.show()
   const page = host.page
@@ -2104,20 +2111,32 @@ test('H22d attaches seven bridge callbacks before loadData, ignores about:blank 
     }) })
   }
   await render(false, 0)
+  assert.equal(page.gamePainted, false)
   const controller = page.web
-  assert.equal(page.webRequests[0].value, 'about:blank')
-  page.attachGame(page.webRequests[0])
-  assert.equal(controller.loadedData.length, 1)
-  assert.equal(controller.loadedData[0].hadProxy, true)
-  assert.equal(controller.loadedData[0].baseUrl, 'https://dzhz-game.invalid/merge')
+  const initial = page.webRequests[0]
+  const url = 'https://dzhz-game.invalid/merge'
+  assert.equal(initial.value, url)
+  assert.equal(page.gameResponse(initial, url, true).code, 403)
+  page.attachGame(initial)
+  assert.equal(controller.loadedData.length, 0)
+  const response = page.gameResponse(initial, url, true)
+  assert.equal(response.code, 200)
+  assert.equal(response.mime, 'text/html')
+  assert.equal(response.encoding, 'UTF-8')
+  assert.ok(response.data.includes("default-src 'none'"))
+  assert.equal(page.gameResponse(initial, url, false).code, 403)
+  assert.equal(page.gameResponse(initial, 'https://example.com', true).code, 403)
+  assert.equal(page.gameResponse(initial, 'data:text/html,x', true).code, 403)
+  assert.equal(page.gameResponse(initial, 'data:image/webp;base64,UklGR', false), null)
   const { name, methods, bridge } = controller.proxy
   assert.equal(name, 'AndroidGameBridge')
   assert.deepEqual([...methods], [
     'progress', 'submitScore', 'bestScore', 'clearBestScore', 'restoreBestScore', 'finishRun', 'playSound',
   ])
   assert.equal(bridge.bestScore(), 17)
-  page.gameLoaded = false
+  page.gamePainted = true
   page.syncGame()
+  assert.equal(controller.scripts.length, 0)
   bridge.progress(24, false)
   bridge.progress(25, true)
   bridge.submitScore(25)
@@ -2137,11 +2156,13 @@ test('H22d attaches seven bridge callbacks before loadData, ignores about:blank 
   ])
   page.gameLoaded = true
   page.syncGame()
+  assert.equal(controller.scripts.at(-1), 'window.resumeGame();')
   page.onPageHide()
   assert.equal(controller.scripts.at(-1), 'window.pauseGame();')
   bridge.finishRun(20)
   page.onPageShow()
   await render(true, 0)
+  assert.equal(page.gamePainted, true)
   bridge.submitScore(20)
   await render(false, 1)
   await render(false, 1)
@@ -2151,6 +2172,11 @@ test('H22d attaches seven bridge callbacks before loadData, ignores about:blank 
   assert.equal(controller.proxy, undefined)
   assert.ok(controller.stopped)
   await render(false, 0, -2)
+  assert.equal(page.gamePainted, false)
+  page.attachGame(initial)
+  assert.equal(page.gameResponse(initial, url, true).code, 403)
+  assert.equal(page.web.proxy, undefined)
+  assert.equal(page.web.loadedData.length, 0)
   await page.handle({ id: 0, op: 'gameClose', value: '-1' })
   bridge.submitScore(20)
   assert.equal(page.gameArea.token, -2)
@@ -2186,11 +2212,15 @@ test('H22d a failed local renderer returns once and does not bind to ordinary br
 test('H22d the Web node uses the same allowlist for navigation and subresource interception', () => {
   const code = readSource('pages/Index.ets')
   assert.match(code, /\.blockNetwork\(false\)/)
-  assert.match(code, /\.onlineImageAccess\(command\.op !== 'gameSurface'\)/)
+  assert.match(code, /\.onlineImageAccess\(true\)/)
+  assert.match(code, /\.onFirstContentfulPaint\([\s\S]*?this\.gameArea\?\.token === command\.id\) this\.gamePainted = true/)
+  assert.match(code, /\.opacity\(this\.browser\?\.covered \|\| \(command\.op === 'gameSurface' && !this\.gamePainted\)/)
+  assert.match(code, /\.position\(command\.op === 'gameSurface' \? \{ left: 0, bottom: 0 \}/)
   assert.match(code, /\.domStorageAccess\(command\.op !== 'gameSurface'\)\.fileAccess\(false\)/)
-  assert.match(code, /\.onInterceptRequest\([\s\S]*?localAsset\(command\.value, requestUrl, event\.request\.isMainFrame\(\)\)[\s\S]*?denied\.setResponseCode\(403\)/)
+  assert.match(code, /\.onInterceptRequest\([\s\S]*?return this\.gameResponse\(command, event\.request\.getRequestUrl\(\), event\.request\.isMainFrame\(\)\)/)
   assert.match(code, /\.onLoadIntercept\([\s\S]*?!localAsset\(command\.value, url, event\.data\.isMainFrame\(\)\)/)
   assert.match(code, /\.onPageEnd\([\s\S]*?event\?\.url === GAME_DOCUMENT/)
+  assert.doesNotMatch(code.split('.onControllerAttached(')[1].split('.onInterceptRequest(')[0], /gamePageEnd|loadData/)
   assert.match(code, /\.onHttpErrorReceive\([\s\S]*?command\.op === 'gameSurface'[\s\S]*?this\.failGame\(command\.id\)/)
 })
 

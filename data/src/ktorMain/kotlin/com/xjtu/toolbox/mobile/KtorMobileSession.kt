@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.mobile
 
+import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -1402,7 +1403,7 @@ private fun bindKtorAccount(
                                 val surface = remember(session) { platform.game.createSurface(session) { leave() } }
                                 val visible = LocalPageVisible.current.value
                                 MobileBoundsSurface(
-                                    modifier = modifier,
+                                    modifier = modifier.background(display.background),
                                     visible = visible,
                                     onBoundsAndVisibility = { bounds, shown ->
                                         surface.display(bounds, display.copy(paused = display.paused || !shown))

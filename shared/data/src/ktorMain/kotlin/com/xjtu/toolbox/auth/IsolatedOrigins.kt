@@ -17,13 +17,21 @@ internal abstract class IsolatedOrigins(private val vpn: WebVpnCodec?) {
 
     protected open fun acceptsGatewayPath(path: String): Boolean = false
 
-    fun logical(url: Url): Url? {
+    fun logical(url: Url): Url? = logical(url, redirectSource = null)
+
+    private fun logical(url: Url, redirectSource: Url?): Url? {
         if (!url.isHttps || url.port != 443 || url.user != null || url.password != null) return null
         val host = url.host.lowercase()
         if (host == WebVpnUrl.INSTITUTION) {
             if (vpn == null) return null
             if (WebVpnUrl.isGatewayRoot(url.encodedPath) || acceptsGatewayPath(url.encodedPath)) return url
             val plain = vpn.fromVpnUrl(url.toString())?.let(::casUrlOrNull) ?: return null
+            // CAS 有时把网关自己的登录回调也包了一层。仅在这一步还原，票据必须由网关本身签发。
+            if (redirectSource != null && redirectSource.isCasOrigin() &&
+                redirectSource.host == XJTULogin.CAS_HOST && XJTULogin.isCasLoginUrl(redirectSource) &&
+                plain.isCasOrigin() && plain.host == WebVpnUrl.INSTITUTION &&
+                WebVpnUrl.isLoginPath(plain.encodedPath) && plain.fragment.isEmpty()
+            ) return plain
             return plain.takeIf(::accepts)
         }
         return url.takeIf(::accepts)
@@ -58,7 +66,7 @@ internal abstract class IsolatedOrigins(private val vpn: WebVpnCodec?) {
         val raw = extractLocation(headers) ?: return headers
         val path = raw.substringBefore('?').substringBefore('#')
         val base = redirectBase(path, source, wireSource)
-        val next = resolveRedirectTarget(base, path, raw) ?: throw CasOriginRejected()
+        val next = resolveRedirectTarget(source, base, path, raw) ?: throw CasOriginRejected()
         return replaceLocation(headers, next.toString())
     }
 
@@ -79,11 +87,11 @@ internal abstract class IsolatedOrigins(private val vpn: WebVpnCodec?) {
         else -> source
     }
 
-    private fun resolveRedirectTarget(base: Url, path: String, raw: String): Url? {
+    private fun resolveRedirectTarget(source: Url, base: Url, path: String, raw: String): Url? {
         // Ktor 解析带新票据的根相对路径时可能得到空路径，因此直接基于已校验域名拼接。
         val resolved = if (path == "/") casUrlOrNull("${base.protocol.name}://${base.host}$raw") else base.casResolve(raw)
         if (resolved == null) return null
-        return if (resolved.protocol == URLProtocol.HTTP) wire(resolved)?.let(::logical) else logical(resolved)
+        return if (resolved.protocol == URLProtocol.HTTP) wire(resolved)?.let(::logical) else logical(resolved, source)
     }
 
     protected fun replaceLocation(headers: Headers, target: String): Headers = Headers.build {

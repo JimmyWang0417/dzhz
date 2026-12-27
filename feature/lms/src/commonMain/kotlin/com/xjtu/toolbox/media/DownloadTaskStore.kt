@@ -15,6 +15,9 @@ interface DownloadTaskStore {
     suspend fun hasOtherTaskAtPath(path: String, exceptId: Long): Boolean =
         getAll().any { it.id != exceptId && it.filePath == path }
 
+    /** 旧表即使有重复编号，也要检查所有同号任务。 */
+    suspend fun isDownloading(id: Long): Boolean = getAll().any { it.id == id && it.status == DownloadStatus.DOWNLOADING }
+
     suspend fun existsByFilePath(path: String): Boolean = getAll().any { it.filePath == path }
 
     /** 活跃任务：`downloading` / `paused` / `pending`（创建时间倒序）。 */
@@ -33,6 +36,13 @@ interface DownloadTaskStore {
     suspend fun getByStatus(status: String): List<DownloadTask>
 
     suspend fun deleteById(id: Long)
+
+    /** 普通删除要保护同编号的所有下载中记录。允许重复编号的存储需原子地检查并删除。 */
+    suspend fun deleteUnlessDownloading(id: Long): Boolean {
+        if (isDownloading(id)) return false
+        deleteById(id)
+        return true
+    }
 
     /** 删掉所有已完成任务的记录（**不动文件**）。 */
     suspend fun deleteCompleted()

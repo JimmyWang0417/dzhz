@@ -122,6 +122,16 @@ internal class ReplayTaskStore(
     }
     override suspend fun getAll() = access { rows("") }
     override suspend fun getById(id: Long) = access { byId(id) }
+    private fun downloading(id: Long) = db.query(
+        "SELECT status FROM tasks WHERE id=$id"
+    ) { it.text(0) }.singleOrNull() == DownloadStatus.DOWNLOADING
+
+    override suspend fun isDownloading(id: Long) = access { downloading(id) }
+    override suspend fun deleteUnlessDownloading(id: Long) = access(true) {
+        if (downloading(id)) return@access false
+        db.execute("DELETE FROM tasks WHERE id=$id")
+        true
+    }
     override suspend fun getActiveTasks() = access { rows(active) }
     override suspend fun getCompletedTasks() = getByStatus(DownloadStatus.COMPLETED)
     override suspend fun getByStatus(status: String) = access { rows(status(status)) }

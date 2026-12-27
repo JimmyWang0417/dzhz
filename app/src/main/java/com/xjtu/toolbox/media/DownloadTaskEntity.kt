@@ -66,6 +66,9 @@ interface DownloadTaskDao {
     @Query("DELETE FROM download_tasks WHERE id = :id")
     suspend fun deleteById(id: Long)
 
+    @Query("DELETE FROM download_tasks WHERE id = :id AND status != 'downloading'")
+    suspend fun deleteUnlessDownloading(id: Long): Int
+
     @Query("DELETE FROM download_tasks WHERE status = 'completed'")
     suspend fun deleteCompleted()
 

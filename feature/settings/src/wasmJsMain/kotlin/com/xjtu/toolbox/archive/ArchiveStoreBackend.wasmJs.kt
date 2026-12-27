@@ -21,6 +21,22 @@ private object WebStoreBackend : ArchiveStoreBackend {
         return names.sorted()
     }
 
+    override fun readAllStores(): List<StoreSnapshot> {
+        // localStorage.key 是跨 Wasm 边界的同步调用。一次分组，保留各店内原始键序和后缀。
+        val groups = mutableMapOf<String, MutableMap<String, StoreValue>>()
+        for (i in 0 until localStorage.length) {
+            val key = localStorage.key(i) ?: continue
+            if (!key.startsWith(PREFIX)) continue
+            val separator = key.indexOf('.', PREFIX.length)
+            if (separator <= PREFIX.length) continue
+            val name = key.substring(PREFIX.length, separator)
+            val values = groups.getOrPut(name) { linkedMapOf() }
+            val raw = localStorage.getItem(key) ?: continue
+            values[key.substring(separator + 1)] = inferValue(raw)
+        }
+        return groups.keys.sorted().map { ArchiveCodec.normalizeWrittenAt(it, groups.getValue(it)) }
+    }
+
     override fun readStore(rawName: String): StoreSnapshot? {
         val prefix = "$PREFIX$rawName."
         val keys = linkedMapOf<String, StoreValue>()

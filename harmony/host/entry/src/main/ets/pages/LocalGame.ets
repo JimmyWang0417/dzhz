@@ -2,7 +2,7 @@ import { common } from '@kit.AbilityKit'
 import { util } from '@kit.ArkTS'
 
 // H22d. Package the unmodified merge game rawfiles into a single CSP-restricted document loaded
-// via loadData after the JS bridge is attached. The caller supplies dimensions and state, never
+// via request interception after the JS bridge is attached. The caller supplies dimensions and state, never
 // a location, script, or bridge method name.
 export interface GameArea {
   token: number

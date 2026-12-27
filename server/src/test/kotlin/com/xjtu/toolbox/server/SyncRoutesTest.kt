@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.archive.ArchiveFileBackend
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.JvmFileBackend
 import com.xjtu.toolbox.archive.sync.SyncOptions
@@ -272,8 +273,20 @@ class SyncRoutesTest {
             assertFalse("_not_dir" in suffixes)
             assertFalse("_escape" in suffixes, "指向数据根外部的符号链接目录必须被忽略")
 
-            val provider = ServeSnapshotProvider(root, fileBackend = { JvmFileBackend(root) })
-            val files = provider.readFiles()
+            var reads = 0
+            val backend = JvmFileBackend(root)
+            val counted = object : ArchiveFileBackend by backend {
+                override fun read(suffix: String, relPath: String): String? {
+                    reads++
+                    return backend.read(suffix, relPath)
+                }
+            }
+            val provider = ServeSnapshotProvider(root, fileBackend = { counted })
+            assertTrue(provider.snapshot(includeSessions = false).files.isEmpty())
+            assertEquals(0, reads)
+            val files = provider.snapshot(includeSessions = true).files
+            assertEquals(1, reads)
+            assertEquals(provider.readFiles(), files)
             assertTrue(files.any { it.suffix == "_imported" && it.relPath == "agent_sessions/convo_1.json" && it.content == """{"id":"1"}""" })
         } finally {
             dataRootOverride = prevRoot
