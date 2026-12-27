@@ -10,7 +10,7 @@ import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.LmsDueCollector
 import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.platform.secureKeyValueStore
-import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.schedule.CourseLinkAccess
 import com.xjtu.toolbox.schedule.CustomCourseStore
 import com.xjtu.toolbox.schedule.DataCourseLinkAccess
@@ -88,7 +88,7 @@ internal class DesktopScheduleHost(private val auth: DesktopAuth) : ScheduleHost
         val name = if (fileName.endsWith(".$ext", ignoreCase = true)) fileName else "$fileName.$ext"
         val saved = DesktopFileDialogs.saveBytes("导出日历", name, content.toByteArray(Charsets.UTF_8))
         val file = saved.getOrNull()
-        showBriefMessage(
+        showFailure(
             when {
                 saved.isFailure -> "导出失败：文件写不进去，换个位置或文件名再试"
                 file != null -> "已导出到 ${file.path}"

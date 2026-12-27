@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,7 +22,6 @@ import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.system.exitProcess
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Offline visual review; all transactions and notices below are fabricated. */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -37,7 +37,7 @@ fun main(args: Array<String>) {
         SwingUtilities.invokeAndWait {
             scene = ImageComposeScene(width, height, Density(1f)) {
                 XJTUToolBoxTheme(darkModeOverride = if (dark) "dark" else "light") {
-                    Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) { content() }
+                    Box(Modifier.fillMaxSize().background(DzhzTheme.colors.page)) { content() }
                 }
             }
             scene.render(0)

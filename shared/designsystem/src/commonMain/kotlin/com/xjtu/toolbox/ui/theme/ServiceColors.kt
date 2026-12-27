@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ui.theme
 
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.theme.SemanticColors
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 

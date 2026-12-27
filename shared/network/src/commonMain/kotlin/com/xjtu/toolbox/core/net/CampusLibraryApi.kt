@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.library.AreaStats
 import com.xjtu.toolbox.library.BookResult
 import com.xjtu.toolbox.library.LibraryCampus
@@ -94,13 +95,13 @@ class CampusLibraryApi(
     }
 
     /** 没有布局端点（见类 KDoc [hasSeatPlan]）；屏与 ViewModel 都不会走到这里。 */
-    override suspend fun seatLayout(areaCode: String): SeatLayout = noEndpoint("座位布局")
+    override suspend fun seatLayout(areaCode: String): SeatLayout = noEndpoint(NetworkStrings.current.libraryFeatureSeatLayout)
 
     /** 没有平面图图片端点（见类 KDoc [hasSeatPlan]）；屏与 ViewModel 都不会走到这里。 */
-    override suspend fun planBase(areaCode: String): ByteArray? = noEndpoint("平面图底图")
+    override suspend fun planBase(areaCode: String): ByteArray? = noEndpoint(NetworkStrings.current.libraryFeaturePlanBase)
 
     /** 同上。 */
-    override suspend fun planTiles(areaCode: String): Map<Int, ByteArray> = noEndpoint("平面图状态图")
+    override suspend fun planTiles(areaCode: String): Map<Int, ByteArray> = noEndpoint(NetworkStrings.current.libraryFeaturePlanTiles)
 
     override suspend fun myBooking(): Result<MyBookingInfo?> {
         if (mode == ApiMode.SERVE) return serveMyBooking()
@@ -121,7 +122,7 @@ class CampusLibraryApi(
                 )
             }
             // 认不出就失败：不装作「没有预约」（与 :app 的 fetchMyBooking 同一条规矩）
-            else -> Result.failure(IllegalStateException("图书馆预约页面认不出来（state=$state），不敢当成「没有预约」"))
+            else -> Result.failure(IllegalStateException(NetworkStrings.current.libraryUnrecognizedReservationPage(state)))
         }
     }
     /** serve 模式：`{my:{seatId,area,statusText,actionUrls}|null}`。 */
@@ -144,7 +145,7 @@ class CampusLibraryApi(
     }
 
     /** 没有 `/qavail/` 这一档（那是 :app 直连图书馆站点的查询）；扫码那条入口只在 App 上，走不到这里。 */
-    override suspend fun seatAvailability(qr: LibrarySeatQr): LibrarySeatStatus = noEndpoint("/qavail/ 座位状态")
+    override suspend fun seatAvailability(qr: LibrarySeatQr): LibrarySeatStatus = noEndpoint(NetworkStrings.current.libraryFeatureSeatAvail)
 
     // ─── 本端已知的旁证（:`app` 那边是 LibraryApi 里那几张「学到的表」）──────
 
@@ -203,7 +204,7 @@ class CampusLibraryApi(
         }
         if (outcome.code == 409) return false
         forgetAreas()
-        throw IllegalStateException(outcome.message.ifBlank { "切换校区没有确认结果" })
+        throw IllegalStateException(outcome.message.ifBlank { NetworkStrings.current.librarySwitchCampusUnconfirmed })
     }
 
     override suspend fun bookSeat(seatId: String, areaCode: String, autoSwap: Boolean): BookResult {
@@ -219,9 +220,9 @@ class CampusLibraryApi(
         // 地址 → 标签 → 动作码：地址必须是「我的预约」刚报出来的那一条（反表见 [serveMyBooking]），
         // 标签在这四个里才有人画这个按钮（`/api/library/action` 的动作表）。
         val label = serveUrlToLabel[actionUrl]
-            ?: throw IllegalStateException("这条动作地址不是「我的预约」页报出来的：$actionUrl")
+            ?: throw IllegalStateException(NetworkStrings.current.libraryUnexpectedActionUrl(actionUrl))
         return postAction(SERVE_PAGE_ACTION_CODES[label]
-            ?: throw IllegalStateException("本端不认识这个动作：$label"))
+            ?: throw IllegalStateException(NetworkStrings.current.libraryUnknownAction(label)))
     }
 
 
@@ -264,10 +265,10 @@ class CampusLibraryApi(
     }
 
     private fun readOnly(): Nothing =
-        throw RuntimeException("本端只读：campus-api 不提供图书馆的预约/换座/签到/切校区")
+        throw RuntimeException(NetworkStrings.current.libraryReadonly)
 
     private fun noEndpoint(what: String): Nothing =
-        throw RuntimeException("本端没有$what：campus-api 不提供这个端点（见 LibrarySource.hasSeatPlan）")
+        throw RuntimeException(NetworkStrings.current.libraryNoEndpoint(what))
 
     private fun blankToNull(value: String): String? = value.trim().takeIf { it.isNotEmpty() }
 
@@ -300,18 +301,18 @@ class CampusLibraryApi(
     /** 拆 `{code,data}` 信封；`code!=0` 按场馆/校园卡那套报法显式失败。 */
     private suspend fun getData(path: String, vararg query: Pair<String, String>): JsonObject {
         // serve 契约的信封见 ApiMode / serveData：code == HTTP 状态码、失败文案在 message
-        if (mode == ApiMode.SERVE) return client.serveData("图书馆", baseUrl, path, query.toList())
+        if (mode == ApiMode.SERVE) return client.serveData(NetworkStrings.current.libraryModuleName, baseUrl, path, query.toList())
         val text = client.get("$baseUrl$path") {
             query.forEach { (k, v) -> parameter(k, v) }
         }.bodyAsText()
         val envelope = AppJson.parseToJsonElement(text) as? JsonObject
-            ?: error("campus-api 图书馆返回不是 JSON 对象")
+            ?: error(NetworkStrings.current.campusApiNotJson(NetworkStrings.current.libraryModuleName))
         if (envelope["code"]?.let { !it.isNull } == true && envelope["code"].safeString() != "0") {
             // 会话掉了也照实报错：Web 端没有 CAS 会话可重登，抛 SessionExpiredFailure 只会让屏白白退页。
-            error("campus-api 图书馆失败：${envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }}")
+            error(NetworkStrings.current.campusApiFailed(NetworkStrings.current.libraryModuleName, envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }))
         }
         return envelope["data"] as? JsonObject
-            ?: error("campus-api 图书馆返回缺少 data：${text.take(120)}")
+            ?: error(NetworkStrings.current.campusApiMissingData(NetworkStrings.current.libraryModuleName, text.take(120)))
     }
 
     private companion object {
@@ -320,10 +321,10 @@ class CampusLibraryApi(
 
         /** 「我的预约」页上那四个动作的文案 → 动作码（服务端那张「动作码 → 文案」表的反表）。 */
         val SERVE_PAGE_ACTION_CODES = mapOf(
-            "入馆签到" to "signin",
-            "中途离开" to "leave",
-            "中途返回" to "back",
-            "取消预约" to "cancel",
+            "入馆签到" to "signin", // l10n-ignore
+            "中途离开" to "leave", // l10n-ignore
+            "中途返回" to "back", // l10n-ignore
+            "取消预约" to "cancel", // l10n-ignore
         )
 
         /** serve 契约里有没有座位布局 / 平面图端点。 */

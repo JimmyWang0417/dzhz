@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.agent
 
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.feedback.Bubble
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -9,8 +15,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -18,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.Composable
@@ -31,7 +34,6 @@ import com.xjtu.toolbox.util.singletonState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,12 +46,8 @@ import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 import kotlin.time.Instant
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
-import com.xjtu.toolbox.ui.glass.CouiGlassPanel
-import com.xjtu.toolbox.ui.glass.CouiPageBackdrop
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.glass.GlassPanel
+import io.github.dzhz.ui.glass.GlassPageBackdrop
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxRules
@@ -493,7 +491,7 @@ object ProactiveRules {
 /**
  * 屁岱主动气泡。
  *
- * 材质换成 COUI 浮层（[CouiGlassPanel]）：原来那套 kyant `drawBackdrop` + 自定义尖角形状
+ * 材质换成 COUI 浮层（[GlassPanel]）：原来那套 kyant `drawBackdrop` + 自定义尖角形状
  * 一起删掉了——COUI 的浮层只认圆角矩形（SDF），尖角画不了，所以气泡现在是一块圆角卡片，
  * 从自己底边中点弹出来。
  */
@@ -508,7 +506,7 @@ fun ProactiveBubbleView(
      * 玻璃采样源：页面内容那层（`LocalCouiGlassBarBackdrop` 转出来的）。
      * null（经典风格 / 非 Android）时退回主色实底——气泡承白字，兜底不能是纯白/黑。
      */
-    pageBackdrop: CouiPageBackdrop? = null,
+    pageBackdrop: GlassPageBackdrop? = null,
     modifier: Modifier = Modifier,
     /** 从哪一点弹出来、收回哪一点；默认自己底边中点，底栏上传小岱球所在的那一点。 */
     pivot: TransformOrigin = TransformOrigin(0.5f, 1f),
@@ -574,61 +572,20 @@ fun ProactiveBubbleView(
             contentAlignment = Alignment.BottomCenter,
             label = "proactiveBubbleSwap",
         ) { shown ->
-        val bubbleShape = RoundedCornerShape(18.dp)
-        val isDark = LocalIsDarkTheme.current
-        val accent = MiuixTheme.colorScheme.primary
-        // 玻璃之上还要叠一层够浓的主色，不然文字在模糊+高光背景上会花。深色模式下
-        // 背景本身更暗，主色不用叠那么浓也能撑住对比度；浅色模式下背景更亮，要叠浓一点。
-        val glassSurfaceTint = accent.copy(alpha = if (isDark) 0.72f else 0.85f)
-        CouiGlassPanel(
-            pageBackdrop = pageBackdrop,
-            modifier = Modifier
-                .wrapContentWidth()
-                .widthIn(max = maxWidth)
-                // 气泡是冒出来浮在页面上的，给它一圈和自己同色的柔影：像主色的光晕，
-                // 不是灰黑的投影。
-                .dropShadow(bubbleShape) {
-                    radius = 14.dp.toPx()
-                    color = accent
-                    alpha = if (isDark) 0.45f else 0.30f
-                    offset = androidx.compose.ui.geometry.Offset(0f, 4.dp.toPx())
-                }
-                .clickable(onClick = onOpen),
-            cornerRadius = 18.dp,
-            tint = glassSurfaceTint,
-            // 兜底不能是纯白/纯黑：气泡上承的是白字。
-            fallbackColor = accent,
-        ) {
+        Bubble(Modifier.widthIn(max = maxWidth), floating = true, padding = PaddingValues(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), onClick = onOpen) {
         Row(
-            Modifier
-                .wrapContentWidth()
-                .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 shown.text,
-                modifier = Modifier.wrapContentWidth(),
-                style = MiuixTheme.textStyles.body2,
+                modifier = Modifier.weight(1f, fill = false),
+                style = DzhzTheme.type.small,
                 fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onPrimary,
                 maxLines = if (shown.fullReveal) 2 else 1,
                 overflow = if (shown.fullReveal) TextOverflow.Clip else TextOverflow.Ellipsis,
             )
             Spacer(Modifier.width(6.dp))
-            Box(
-                Modifier
-                    .size(20.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onDismiss),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Default.Close,
-                    contentDescription = "关闭提醒",
-                    tint = MiuixTheme.colorScheme.onPrimary.copy(alpha = 0.7f),
-                    modifier = Modifier.size(13.dp),
-                )
-            }
+            AppIconButton(onDismiss, Modifier.size(28.dp)) { Icon(Icons.Default.Close, "关闭提醒", Modifier.size(14.dp), tint = DzhzTheme.colors.muted) }
         }
         }
         }

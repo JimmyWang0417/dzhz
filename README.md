@@ -118,7 +118,7 @@
 需要 Android Studio 或 Android SDK（API 37）、JDK 21、Git。
 
 ```bash
-git clone https://github.com/xjtu-dzhz/dzhz.git
+git clone --recurse-submodules https://github.com/xjtu-dzhz/dzhz.git
 cd dzhz
 ./gradlew assembleDebug        # 产物在 app/build/outputs/apk/debug/
 ./gradlew testDebugUnitTest

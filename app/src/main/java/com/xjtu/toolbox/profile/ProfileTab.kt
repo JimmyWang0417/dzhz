@@ -19,7 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
+import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 import com.xjtu.toolbox.account.AccountActivation
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.ProfileCustomAvatar
@@ -43,7 +43,7 @@ internal fun ProfileTab(
     accountManager: com.xjtu.toolbox.account.AccountManager,
     onNavigate: (AppRoute) -> Unit,
     demo: DemoStudent? = null,
-    scrollBehavior: CouiTopBarScrollBehavior? = null,
+    scrollBehavior: GlassTopBarScrollBehavior? = null,
     /** 悬浮底栏的总占位高度（= MainScreen 的 floatingBarReserve）：底栏浮在内容之上，页面末尾得自己留出来。 */
     extraBottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
     onWarmupRequest: () -> Unit = {},
@@ -63,7 +63,7 @@ internal fun ProfileTab(
     // 全程不阻塞 UI，也不显示加载态——拿不到就退回原有的 YWTB 基础信息。
     val ctx = LocalContext.current
     // 只在副作用里等它变真，组合里不读（读了整页每次切底栏都重组）
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
     var helloProfile by remember(loginState.accountId) {
         mutableStateOf(if (demo != null) com.xjtu.toolbox.hello.HelloProfile(
             name = demo.name, sno = demo.studentId, departmentName = demo.department,

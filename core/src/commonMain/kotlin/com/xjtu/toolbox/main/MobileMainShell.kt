@@ -3,9 +3,9 @@ package com.xjtu.toolbox.main
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import com.xjtu.toolbox.nav.ZoomOrigin
+import io.github.dzhz.ui.nav.ZoomOrigin
 import com.xjtu.toolbox.shell.*
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
+import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 
 /** 手机的顶栏、底栏、覆盖层和安全区只有一个装配点。独立页自行处理窗口边距。 */
 @Composable
@@ -14,7 +14,7 @@ fun MobileMainShell(
     glassStyle: Boolean,
     agent: AgentPageHeader,
     schedule: ScheduleHeader,
-    scrollFor: (ShellTab?) -> CouiTopBarScrollBehavior?,
+    scrollFor: (ShellTab?) -> GlassTopBarScrollBehavior?,
     toolsSearchBar: @Composable () -> Unit,
     onScan: (ZoomOrigin) -> Unit,
     onSettings: () -> Unit,
@@ -29,7 +29,7 @@ fun MobileMainShell(
     overlays: (@Composable (ShellHandles) -> Unit)? = null,
     restoring: Boolean = false,
     restoreStep: String = "",
-    barAnchor: com.xjtu.toolbox.ui.overlay.ElementAnchor? = null,
+    barAnchor: io.github.dzhz.ui.overlay.ElementAnchor? = null,
 ) {
     val insets = mobileShellWindowInsets()
     val showBar = nav.selected != null
@@ -45,7 +45,7 @@ fun MobileMainShell(
                 toolsSearchBar = toolsSearchBar, onScan = onScan, onSettings = onSettings,
             )
         },
-        barAccessory = barAccessory, barAnchor = barAnchor, barBubble = barBubble, railOverlay = railOverlay,
+        barAccessory = barAccessory, barAnchor = barAnchor, barBubble = barBubble, sideOverlay = railOverlay,
         overlays = { handles ->
             if (BottomTab.of(nav.selected?.id) == BottomTab.PIDAI) agent.overlays.Content()
             overlays?.invoke(handles)

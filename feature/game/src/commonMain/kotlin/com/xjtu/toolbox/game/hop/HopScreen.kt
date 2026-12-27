@@ -1,18 +1,23 @@
 package com.xjtu.toolbox.game.hop
 
-import com.xjtu.toolbox.ui.theme.AppFontFamily
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.PictureChoices
+import io.github.dzhz.ui.controls.FloatingTools
+import io.github.dzhz.ui.controls.FloatingTool
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.theme.AppFontFamily
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,7 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -40,7 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import com.xjtu.toolbox.platform.KeepScreenOn
+import io.github.dzhz.ui.platform.KeepScreenOn
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -55,8 +59,6 @@ import com.xjtu.toolbox.game.GameSound
 import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.LocalGameRecord
 import com.xjtu.toolbox.game.ui.ClearBestScoreButton
-import com.xjtu.toolbox.game.ui.rememberBestScoreReset
-import com.xjtu.toolbox.ui.components.AppSnackbarHost
 import com.xjtu.toolbox.game.Sfx
 import com.xjtu.toolbox.game.board.Leaderboard
 import com.xjtu.toolbox.game.board.LeaderboardAskDialog
@@ -67,14 +69,12 @@ import com.xjtu.toolbox.game.ui.GameMenu
 import com.xjtu.toolbox.game.ui.PauseMenu
 import com.xjtu.toolbox.game.ui.RestartConfirmMenu
 import com.xjtu.toolbox.game.ui.leaveIcon
-import com.xjtu.toolbox.ui.rememberHaptics
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Refresh
-import top.yukonga.miuix.kmp.basic.Icon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.graphics.ImageBitmap
@@ -82,8 +82,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 
 /** 画面宽度对应多少个世界单位。 */
 private const val VIEW_UNITS = 5.0f
@@ -203,9 +201,8 @@ fun HopScreen(
             paused = true
         } else onBack()
     }
-    BackHandler(enabled = !paused && !picking) { leave() }
+    BackHandler(enabled = !paused) { leave() }
     BackHandler(enabled = confirmRestart) { confirmRestart = false }
-    BackHandler(enabled = picking) { picking = false }
     // 换地标时记下时刻：新的一座淡入，顶上浮出它的名字
     LaunchedEffect(landmarkIndex) { landmarkShownAt = fx.time }
 
@@ -294,8 +291,6 @@ fun HopScreen(
         best = maxOf(best, game.score)
         boardAsk = Leaderboard.report(GameIds.HOP, game.score)
     }
-
-    val bestScoreReset = rememberBestScoreReset()
     Box(Modifier.fillMaxSize()) {
         Canvas(
             Modifier
@@ -379,17 +374,10 @@ fun HopScreen(
         ) {
             // 左上：返回 + 分数
             Row(verticalAlignment = Alignment.Top) {
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(ink.copy(alpha = 0.08f))
-                        .clickable(remember { MutableInteractionSource() }, SinkFeedback(), onClick = ::leave),
-                    contentAlignment = Alignment.Center,
-                ) {
+                AppIconButton(::leave) {
                     Icon(leaveIcon(inProgress), contentDescription = if (inProgress) "暂停" else "返回", tint = ink, modifier = Modifier.size(22.dp))
                 }
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(8.dp))
                 Column {
                     Text(shownScore.toString(), fontSize = 46.sp, fontWeight = FontWeight.Black, color = ink, lineHeight = 48.sp)
                     Text("最高 ${if (inProgress) maxOf(best, score) else best}", fontSize = 13.sp, color = ink.copy(alpha = 0.55f))
@@ -398,98 +386,38 @@ fun HopScreen(
                     }
                 }
             }
-            // 窄屏时让操作按钮换行，给分数留出空间。
-            FlowRow(
-                Modifier.weight(1f).padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    Icons.Filled.Refresh,
-                    contentDescription = "重新开始",
-                    tint = ink,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(ink.copy(alpha = 0.08f))
-                        .clickable(remember { MutableInteractionSource() }, SinkFeedback()) {
-                            if (inProgress) {
-                                game.cancelCharge()
-                                paused = true
-                                confirmRestart = true
-                            } else restart()
-                        }
-                        .padding(8.dp)
-                        .size(20.dp),
-                )
-                if (Leaderboard.enabled) {
-                    Icon(
-                        Icons.Default.EmojiEvents,
-                        contentDescription = "排行榜",
-                        tint = ink,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(ink.copy(alpha = 0.08f))
-                            .clickable(remember { MutableInteractionSource() }, SinkFeedback()) {
-                                game.cancelCharge()
-                                Leaderboard.openRanking(GameIds.HOP)
-                            }
-                            .padding(8.dp)
-                            .size(20.dp),
-                    )
-                }
-                Icon(
-                    if (GameSound.enabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                    contentDescription = if (GameSound.enabled) "关闭音效" else "打开音效",
-                    tint = ink,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(ink.copy(alpha = 0.08f))
-                        .clickable(remember { MutableInteractionSource() }, SinkFeedback()) {
-                            GameSound.enabled = !GameSound.enabled
-                        }
-                        .padding(8.dp)
-                        .size(20.dp),
-                )
+            // 竖着放，窄屏也给分数留得出地方
+            Column(Modifier.weight(1f).padding(top = 4.dp), Arrangement.spacedBy(8.dp), Alignment.End) {
+                PillButton(skin.title, { game.cancelCharge(); picking = true }, small = true)
                 ClearBestScoreButton(
                     LocalGameRecord.HOP,
-                    bestScoreReset,
                     enabled = !inProgress,
-                    button = { enabled, onClick ->
-                        Icon(
-                            Icons.Default.DeleteOutline,
-                            contentDescription = "清除最高分",
-                            tint = if (enabled) ink else ink.copy(alpha = 0.38f),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(ink.copy(alpha = 0.08f))
-                                .clickable(
-                                    remember { MutableInteractionSource() },
-                                    SinkFeedback(),
-                                    enabled = enabled,
-                                    onClick = onClick,
-                                )
-                                .padding(8.dp)
-                                .size(20.dp),
+                    button = { canClear, clear ->
+                        FloatingTools(
+                            listOfNotNull(
+                                FloatingTool(Icons.Filled.Refresh, "重新开始") {
+                                    if (inProgress) {
+                                        game.cancelCharge()
+                                        paused = true
+                                        confirmRestart = true
+                                    } else restart()
+                                },
+                                if (Leaderboard.enabled) FloatingTool(Icons.Default.EmojiEvents, "排行榜") {
+                                    game.cancelCharge()
+                                    Leaderboard.openRanking(GameIds.HOP)
+                                } else null,
+                                FloatingTool(
+                                    if (GameSound.enabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                    if (GameSound.enabled) "关闭音效" else "打开音效",
+                                ) { GameSound.enabled = !GameSound.enabled },
+                                FloatingTool(Icons.Default.DeleteOutline, "清除最高分", enabled = canClear, onClick = clear),
+                            ),
+                            vertical = true,
                         )
                     },
                 ) {
                     best = GameStore.bestScore(GameIds.HOP)
                 }
-                Text(
-                    skin.title,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ink,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(ink.copy(alpha = 0.08f))
-                        .clickable(remember { MutableInteractionSource() }, SinkFeedback()) {
-                            game.cancelCharge()
-                            picking = true
-                        }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                )
             }
         }
 
@@ -527,12 +455,32 @@ fun HopScreen(
             )
         }
 
-        when {
-            picking -> SkinPicker(skin, panel, ink, fx, frame) {
-                skin = it
-                GameStore.putString(PREF_SKIN, it.id)
-                picking = false
+        RoundDialog(show = picking, title = "选角色", onDismissRequest = { picking = false }) {
+            PictureChoices(
+                HopSkin.entries.map { it.title },
+                selected = HopSkin.entries.indexOf(skin),
+                onSelect = { i ->
+                    skin = HopSkin.entries[i]
+                    GameStore.putString(PREF_SKIN, skin.id)
+                    picking = false
+                },
+                columns = 2,
+            ) { i ->
+                Canvas(Modifier.size(110.dp)) {
+                    if (frame < 0) return@Canvas // 读帧号让预览每帧重画
+                    drawSkin(
+                        HopSkin.entries[i],
+                        PieceState(
+                            feet = Offset(size.width / 2, size.height * 0.85f), scale = size.width * 0.9f,
+                            squash = 0f, flying = false, flight = 0f, side = 1, tilt = 0f,
+                            time = fx.time, sinceLand = 1f,
+                        ),
+                    )
+                }
             }
+        }
+
+        when {
             over -> GameMenu(
                 title = "掉下去了",
                 big = score.toString(),
@@ -542,11 +490,10 @@ fun HopScreen(
                     "退出" to onBack,
                     if (Leaderboard.enabled) "排行榜" to { Leaderboard.openRanking(GameIds.HOP) } else null,
                 ),
-                accent = ACCENT, panel = panel, ink = ink,
+                onBack = onBack,
             )
             confirmRestart -> RestartConfirmMenu(
                 onConfirm = { asker.leave(score, ::restartKeepingScore) }, onCancel = { confirmRestart = false },
-                accent = ACCENT, panel = panel, ink = ink,
             )
             paused -> PauseMenu(
                 big = score.toString(),
@@ -554,67 +501,13 @@ fun HopScreen(
                 onResume = { paused = false },
                 onRestart = { asker.leave(score, ::restartKeepingScore) },
                 onExit = { asker.leave(score, onBack) },
-                accent = ACCENT, panel = panel, ink = ink,
+                onBack = { asker.leave(score, onBack) },
             )
         }
-        AppSnackbarHost(bestScoreReset.snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
 
     LeaderboardAskDialog(boardAsk) { boardAsk = null }
     RunAskDialog(asker)
-}
-
-private val ACCENT = Color(0xFF6C63FF)
-
-/** 选角色：每格里角色在原地做它的待机动作，点一下就换。 */
-@Composable
-private fun SkinPicker(current: HopSkin, panel: Color, ink: Color, fx: HopFx, frame: Int, onPick: (HopSkin) -> Unit) {
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.45f))
-            .clickable(remember { MutableInteractionSource() }, indication = null) { onPick(current) },
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            Modifier
-                .padding(28.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(panel)
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text("选角色", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = ink.copy(alpha = 0.7f))
-            Spacer(Modifier.height(14.dp))
-            HopSkin.entries.chunked(2).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-                    row.forEach { s ->
-                        Column(
-                            Modifier
-                                .size(120.dp, 140.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(if (s == current) ACCENT.copy(alpha = 0.15f) else ink.copy(alpha = 0.05f))
-                                .clickable(remember { MutableInteractionSource() }, SinkFeedback()) { onPick(s) },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Canvas(Modifier.size(110.dp)) {
-                                if (frame < 0) return@Canvas // 读帧号让预览每帧重画
-                                drawSkin(
-                                    s,
-                                    PieceState(
-                                        feet = Offset(size.width / 2, size.height * 0.85f), scale = size.width * 0.9f,
-                                        squash = 0f, flying = false, flight = 0f, side = 1, tilt = 0f,
-                                        time = fx.time, sinceLand = 1f,
-                                    ),
-                                )
-                            }
-                            Text(s.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (s == current) ACCENT else ink)
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 /** 画角色：先在脚下落影子，再按当前状态交给皮肤去画。 */

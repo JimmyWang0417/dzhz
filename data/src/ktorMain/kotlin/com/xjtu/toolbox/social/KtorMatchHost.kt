@@ -2,8 +2,8 @@ package com.xjtu.toolbox.social
 
 import com.xjtu.toolbox.card.KtorCampusCard
 import com.xjtu.toolbox.hello.HelloProfile
-import com.xjtu.toolbox.platform.decodeImage
-import com.xjtu.toolbox.platform.decodeImageSize
+import io.github.dzhz.ui.platform.decodeImage
+import io.github.dzhz.ui.platform.decodeImageSize
 import com.xjtu.toolbox.qrlogin.QrFrameDecoder
 import com.xjtu.toolbox.schedule.KtorScheduleHost
 import kotlinx.coroutines.Dispatchers

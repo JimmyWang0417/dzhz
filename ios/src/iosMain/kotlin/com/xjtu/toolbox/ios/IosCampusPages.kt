@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -58,18 +59,18 @@ import com.xjtu.toolbox.notification.NotificationScreen
 import com.xjtu.toolbox.notification.NotificationSource
 import com.xjtu.toolbox.pay.PaymentCodeScreen
 import com.xjtu.toolbox.pay.PaymentSelectionStore
-import com.xjtu.toolbox.platform.BitmapLruCache
-import com.xjtu.toolbox.platform.decodeImage
-import com.xjtu.toolbox.platform.decodeImageSize
+import io.github.dzhz.ui.platform.BitmapLruCache
+import io.github.dzhz.ui.platform.decodeImage
+import io.github.dzhz.ui.platform.decodeImageSize
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.secureKeyValueStore
-import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.platform.toPngBytes
+import com.xjtu.toolbox.platform.showFailure
+import io.github.dzhz.ui.platform.toPngBytes
 import com.xjtu.toolbox.schedule.ScheduleCache
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.glass.LocalGlassStyle
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.sensitive
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.glass.LocalGlassStyle
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.platform.sensitive
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.venue.MobileVenuePage
 import com.xjtu.toolbox.yellowpage.YellowPageScreen
@@ -82,12 +83,16 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import platform.UIKit.UIScreen
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.xjtu.toolbox.main.AppRouter
 import com.xjtu.toolbox.main.LoginGate
 import com.xjtu.toolbox.main.SiteLoginHost
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 
 /** 没有演示数据的功能。首页不会给入口，从深链进来才会看到。 */
 @Composable
@@ -128,7 +133,7 @@ internal fun IosCampusCardPage(context: IosPageContext) {
 /** 海报交给系统分享面板，「存储图像」和发给别人都在里面。 */
 private val mealReportExport = MealReportExport("保存或分享") { image ->
     val png = withContext(Dispatchers.Default) { image.toPngBytes() }
-    if (png == null || !shareIosBytes("干饭人账单.png", png)) showBriefMessage("图片导出失败")
+    if (png == null || !shareIosBytes("干饭人账单.png", png)) showFailure("图片导出失败")
 }
 
 /** 付款码：盖在当前页上的一张卡，不进返回栈。演示账号由跳转那一步拦下。 */
@@ -290,7 +295,7 @@ private fun IosFacultyPhoto(member: FacultyMember, modifier: Modifier) {
     Image(
         bitmap = photo,
         contentDescription = null,
-        modifier = modifier.background(MiuixTheme.colorScheme.surfaceContainer),
+        modifier = modifier.background(DzhzTheme.colors.card),
         contentScale = ContentScale.Crop,
         // 证件照的脸在上半，裁剪时对齐顶部
         alignment = Alignment.TopCenter,
@@ -309,7 +314,18 @@ internal fun IosNotificationPage(context: IosPageContext) {
         onAskAgent = context::askPidai,
         // 真实账号传 null：页面自己按账号记住选了哪些来源
         preferences = remember(demo) { if (demo) keyValueStore("notification_sources_demo") else null },
+        article = if (demo) null else ({ link, close -> IosArticle(context, link, close) }),
     )
+}
+
+/** 分栏右边的原文。每篇自己一份网页，换一篇或关掉就释放，不攒着。 */
+@Composable
+private fun IosArticle(context: IosPageContext, link: String, close: () -> Unit) {
+    val owner = remember(link) { object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() } }
+    DisposableEffect(owner) { onDispose { owner.viewModelStore.clear() } }
+    CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+        IosBrowserPage(IosPageContext(context.workspace, context.bulletins, close, context.open), AppRoute.Browser(link))
+    }
 }
 
 /** 带着这段内容打开小岱，只填进输入框，由用户自己发。 */

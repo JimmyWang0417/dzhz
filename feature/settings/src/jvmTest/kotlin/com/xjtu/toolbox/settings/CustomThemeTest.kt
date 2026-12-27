@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.SideEffect
@@ -10,12 +12,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
-import com.xjtu.toolbox.ui.theme.readableOn
+import io.github.dzhz.ui.theme.readableOn
 import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.test.*
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @OptIn(ExperimentalComposeUiApi::class)
 class CustomThemeTest {
@@ -42,12 +42,12 @@ class CustomThemeTest {
                                 customDarkColorHex = darkHex,
                                 applySystemBars = false,
                             ) {
-                                val colors = MiuixTheme.colorScheme
-                                SideEffect { primary = colors.primary; foreground = colors.onPrimary }
-                                Column(Modifier.fillMaxSize().background(colors.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Text("主题预览 · $mode · $hex", color = colors.onSurface)
-                                    Box(Modifier.fillMaxWidth().background(colors.primary).padding(12.dp)) {
-                                        Text("应用主题色", color = colors.onPrimary)
+                                val colors = DzhzTheme.colors
+                                SideEffect { primary = colors.accent; foreground = colors.onAccent }
+                                Column(Modifier.fillMaxSize().background(colors.page).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text("主题预览 · $mode · $hex", color = colors.ink)
+                                    Box(Modifier.fillMaxWidth().background(colors.accent).padding(12.dp)) {
+                                        Text("应用主题色", color = colors.onAccent)
                                     }
                                 }
                             }

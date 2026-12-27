@@ -4,9 +4,9 @@ import androidx.compose.runtime.*
 import com.xjtu.toolbox.bulletin.MobileUpdateStatus
 import com.xjtu.toolbox.bulletin.MobileUpdates
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.SmallTitle
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
 import kotlinx.coroutines.launch
 
 @Composable
@@ -23,7 +23,7 @@ fun MobileUpdateSection(updates: MobileUpdates) {
         is MobileUpdateStatus.Available -> "新版本 ${release?.release?.version}"
     }
     SmallTitle("更新")
-    CouiSettingsCard {
+    SettingsCard {
         ArrowPreference(
             title = if (release != null) "前往更新" else "检查更新",
             summary = if (busy) "正在处理…" else summary,

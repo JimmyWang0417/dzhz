@@ -1,5 +1,20 @@
 package com.xjtu.toolbox.ui.skin
 
+import com.xjtu.toolbox.ui.skin.BoxSkin
+import io.github.dzhz.ui.skin.AppSkin
+import io.github.dzhz.ui.skin.SkinArt
+import io.github.dzhz.ui.skin.SkinCard
+import io.github.dzhz.ui.skin.SkinHero
+import io.github.dzhz.ui.skin.SkinLayer
+import io.github.dzhz.ui.skin.SkinLoader
+import io.github.dzhz.ui.skin.SkinPattern
+import io.github.dzhz.ui.skin.SkinSeed
+import io.github.dzhz.ui.skin.SkinShape
+import io.github.dzhz.ui.skin.SkinThumb
+import io.github.dzhz.ui.skin.SkinTiles
+import io.github.dzhz.ui.skin.SkinWallpaper
+import io.github.dzhz.ui.skin.placed
+import io.github.dzhz.ui.skin.skinIcon
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -203,10 +218,11 @@ internal val CatParts: Map<String, List<SkinShape>> = buildMap {
     }
 }
 
-internal val CatSkin: AppSkin by lazy { AppSkin(
+internal val CatSkin: BoxSkin by lazy { BoxSkin(CatLook, pidai = "kitten", copy = CatCopy) }
+
+private val CatLook: AppSkin by lazy { AppSkin(
     id = "cat",
     name = "小猫",
-    pidai = "kitten",
     light = SkinSeed(accent = Apricot, background = Color(0xFFFBF4EA)),
     dark = SkinSeed(accent = Apricot, background = Color(0xFF1C1713)),
     hero = SkinHero(
@@ -235,17 +251,18 @@ internal val CatSkin: AppSkin by lazy { AppSkin(
     closed = CatAtDoor,
     progressTip = CatHappy,
     switchThumb = SkinThumb(on = SkinArt(PawBox, paw(ApricotDark)), off = SkinArt(PawBox, paw(Color(0xFFBFAE9C)))),
-    copy = SkinCopy(
-        loading = "毛线球滚过来了…",
-        freeDay = "去晒会儿太阳吧",
-        greeting = mapOf(
-            "lateNight" to "猫都睡了", "dawn" to "天快亮了", "morning" to "早呀",
-            "forenoon" to "上午好喵", "noon" to "开饭啦", "siesta" to "眯一会儿",
-            "afternoon" to "下午好喵", "evening" to "晚上好喵", "night" to "晚安喵",
-        ),
-        chatter = listOf("毛线球又滚远了", "今天适合晒太阳", "窗台上有只猫", "打个盹再学也行", "小鱼干藏好了"),
-    ),
+    loadingText = "毛线球滚过来了…",
 ) }
+
+private val CatCopy = SkinCopy(
+    freeDay = "去晒会儿太阳吧",
+    greeting = mapOf(
+        "lateNight" to "猫都睡了", "dawn" to "天快亮了", "morning" to "早呀",
+        "forenoon" to "上午好喵", "noon" to "开饭啦", "siesta" to "眯一会儿",
+        "afternoon" to "下午好喵", "evening" to "晚上好喵", "night" to "晚安喵",
+    ),
+    chatter = listOf("毛线球又滚远了", "今天适合晒太阳", "窗台上有只猫", "打个盹再学也行", "小鱼干藏好了"),
+)
 
 private const val BOOK = "M12 7c-2 -1.7 -5 -2.3 -8.5 -2v13.5c3.500 -.3 6.500 .3 8.500 2 2 -1.7 5 -2.300 8.500 -2V5C17 4.700 14 5.300 12 7zM12 7v13.500"
 private const val CALENDAR = "M4.500 6h15v14h-15zM4.500 10h15M8.500 3.500v4M15.500 3.500v4"

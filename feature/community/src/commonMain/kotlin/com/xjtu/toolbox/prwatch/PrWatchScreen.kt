@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.prwatch
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import com.xjtu.toolbox.platform.showFailure
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,29 +42,25 @@ import com.xjtu.toolbox.community.LocalCommunityBarScroll
 import com.xjtu.toolbox.community.communityTime
 import com.xjtu.toolbox.community.navigationBarBottom
 import com.xjtu.toolbox.error.FriendlyError
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.components.AppPageScaffold
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiPreferenceItem
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.SmallTitle
-import com.xjtu.toolbox.ui.components.SwitchPreference
-import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import io.github.dzhz.ui.page.AppPageScaffold
+import io.github.dzhz.ui.feedback.DropRefresh
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.PreferenceItem
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.glass.rememberReportedScrollState
+import io.github.dzhz.ui.theme.SemanticColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 装 PR 测试包这件事，各端给什么就能做什么。 */
 interface PrWatchHost {
@@ -182,8 +182,8 @@ private fun PullListPage(
     val error = state.error
 
     WatchPage("PR 与 CI", onBack, refreshing = state.loading, onRefresh = { state.round++ }) {
-        CouiSettingsCard {
-            CouiPreferenceItem(
+        SettingsCard {
+            PreferenceItem(
                 title = "GitHub 账号",
                 summary = if (login == null) "登录后可以直接安装测试包，查询次数也更多" else null,
                 value = login?.let { "@$it" } ?: "未登录",
@@ -198,10 +198,10 @@ private fun PullListPage(
             list.isEmpty() -> EmptyState("现在没有开着的 PR", compact = true)
             else -> {
                 SmallTitle("开着的 PR")
-                CouiSettingsCard {
+                SettingsCard {
                     list.forEach { pull ->
                         val items = state.checks[pull.headSha]
-                        CouiPreferenceItem(
+                        PreferenceItem(
                             title = pull.title,
                             summary = listOfNotNull(
                                 "#${pull.number}",
@@ -255,7 +255,7 @@ private fun PullPage(
     LaunchedEffect(round, signedIn) {
         loading = true
         // 列表刚拉过，第一次进来不用再查一遍 PR 本身
-        if (round > 0) loadPart("加载 PR", onError = ::showBriefMessage) {
+        if (round > 0) loadPart("加载 PR", onError = ::showFailure) {
             val fresh = source.pull(first.number)
             // 有了新提交，旧提交的检查不能再挂在它名下
             if (fresh.headSha != pull.headSha) checks = null
@@ -288,11 +288,11 @@ private fun PullPage(
     WatchPage("PR #${first.number}", onBack, refreshing = loading, onRefresh = { round++ }) {
         Text(
             pull.title,
-            style = MiuixTheme.textStyles.title4,
+            style = DzhzTheme.type.title,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
         )
-        CouiSettingsCard {
+        SettingsCard {
             ArrowPreference(
                 title = "打开 PR 页面",
                 summary = listOf(
@@ -331,9 +331,9 @@ private fun PullPage(
             items.isEmpty() -> Hint("这次提交还没有检查。")
             else -> {
                 Hint(items.summary())
-                CouiSettingsCard {
+                SettingsCard {
                     items.forEach { item ->
-                        CouiPreferenceItem(
+                        PreferenceItem(
                             title = item.name,
                             onClick = if (item.url.isNotEmpty()) ({ open(item.url) }) else null,
                             trailing = { StateText(item.state, chevron = item.url.isNotEmpty()) },
@@ -360,8 +360,8 @@ private fun PackageBlock(
         installed = host.installed()
         onPauseOrDispose { }
     }
-    CouiSettingsCard {
-        CouiPreferenceItem(
+    SettingsCard {
+        PreferenceItem(
             title = pkg.headSha.take(InstalledPr.SHORT_SHA),
             summary = "第 ${pkg.runNumber} 次构建 · ${communityTime(pkg.createdAt)} · ${pkg.sizeBytes / 1_000_000} MB",
             value = if (pkg.isInstalledAs(installed)) "已安装" else null,
@@ -379,16 +379,15 @@ private fun PackageBlock(
     }
     val install = host.onInstall
     val direct = install != null && signedIn
-    Button(
+    PillButton(
+        text = if (direct) "下载并安装" else "去浏览器下载",
         onClick = { if (install != null && signedIn) install(pull, pkg) else open(pkg.browserUrl) },
-        colors = ButtonDefaults.buttonColorsPrimary(),
+        primary = true,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        Text(if (direct) "下载并安装" else "去浏览器下载", color = MiuixTheme.colorScheme.onPrimary)
-    }
-    if (install != null && !signedIn) CouiSettingsCard {
+    )
+    if (install != null && !signedIn) SettingsCard {
         ArrowPreference(title = "登录 GitHub 账号", summary = "登录后可以直接在这里下载安装", onClick = onSignIn)
-    } else if (direct) CouiSettingsCard {
+    } else if (direct) SettingsCard {
         ArrowPreference(title = "去浏览器下载", summary = "这里下载不了时用，浏览器里也要登录过 GitHub", onClick = { open(pkg.browserUrl) })
     } else {
         Hint("浏览器里要登录过 GitHub 才能下载。")
@@ -407,12 +406,12 @@ internal fun noPackageText(pull: PullRequest): String = when {
 @Composable
 private fun WatchPage(title: String, onBack: () -> Unit, refreshing: Boolean, onRefresh: () -> Unit, content: @Composable () -> Unit) {
     CommunityPage(title = title, onBack = onBack, edgeToEdgeBottom = true) { top ->
-        AppPullToRefresh(
-            isRefreshing = refreshing,
+        DropRefresh(
+            refreshing = refreshing,
             onRefresh = onRefresh,
             scrollBehavior = LocalCommunityBarScroll.current,
             topPadding = top,
-            indicateBackgroundLoad = false,
+            showLoading = false,
             modifier = Modifier.fillMaxSize(),
         ) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberReportedScrollState())) {
@@ -431,7 +430,7 @@ private fun StateText(state: CheckState?, chevron: Boolean) = Row(verticalAlignm
     if (chevron) Icon(
         Icons.AutoMirrored.Filled.KeyboardArrowRight,
         contentDescription = null,
-        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f),
+        tint = DzhzTheme.colors.muted.copy(alpha = 0.6f),
         modifier = Modifier.padding(start = 4.dp).size(20.dp),
     )
 }
@@ -443,16 +442,16 @@ private fun StateText(state: CheckState) {
         CheckState.FAILED -> "没过" to colors.danger.foreground
         CheckState.RUNNING -> "在跑" to colors.warning.foreground
         CheckState.PASSED -> "通过" to colors.success.foreground
-        CheckState.SKIPPED -> "跳过" to MiuixTheme.colorScheme.onSurfaceVariantSummary
+        CheckState.SKIPPED -> "跳过" to DzhzTheme.colors.muted
     }
-    Text(text, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = color)
+    Text(text, style = DzhzTheme.type.note, fontWeight = FontWeight.Medium, color = color)
 }
 
 @Composable
-private fun Hint(text: String, color: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary) {
+private fun Hint(text: String, color: Color = DzhzTheme.colors.muted) {
     Text(
         text,
-        style = MiuixTheme.textStyles.footnote1,
+        style = DzhzTheme.type.note,
         color = color,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 4.dp),
     )

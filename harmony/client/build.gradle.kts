@@ -74,6 +74,9 @@ fun stringsTask(module: String, pkg: String, name: String) =
         outputDir.set(layout.buildDirectory.dir("generated/l10n/$name"))
     }
 
+val networkStrings = stringsTask("shared/network", "network", "NetworkStrings")
+val navigationStrings = stringsTask("shared/navigation", "navigation", "NavigationStrings")
+val homeStrings = stringsTask("feature/home", "home", "HomeStrings")
 val commonStrings = stringsTask("shared/designsystem", "ui", "CommonStrings")
 val attendanceStrings = stringsTask("feature/attendance", "attendance", "AttendanceStrings")
 
@@ -206,6 +209,8 @@ kotlin {
     }
     sourceSets {
         commonMain {
+            for (module in listOf("ui", "markdown")) kotlin.srcDir(rootProject.file(".deps/dzhz-ui/$module/src/commonMain/kotlin"))
+            kotlin.srcDir(rootProject.file(".deps/dzhz-ui/markdown/src/ohosMain/kotlin"))
             val modules = listOf("shared/model", "shared/designsystem", "shared/network", "shared/navigation",
                 "thirdparty/backdrop", "thirdparty/pinyin", "feature/game", "feature/home", "feature/schedule", "feature/agent", "core",
                 "feature/campus", "feature/attendance", "feature/account", "feature/score", "feature/webvpn",
@@ -215,14 +220,21 @@ kotlin {
             kotlin.srcDir(rootProject.file(".deps/icons"))
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("commonMain") })
             kotlin.exclude("**/ui/markdown/GithubCoil.kt")
+            kotlin.exclude("**/DefaultMarkdownBackend.kt")
             kotlin.srcDir(tasks.named("miuixCommon"))
             kotlin.exclude("**/DemoAccountSettings.kt", "**/DemoAccounts.kt")
             kotlin.srcDir(portableSources)
             kotlin.srcDir(phoneVersion)
             kotlin.srcDir(embedQaDictionary)
+            kotlin.srcDir(networkStrings)
+            kotlin.srcDir(navigationStrings)
+            kotlin.srcDir(homeStrings)
             kotlin.srcDir(commonStrings)
             kotlin.srcDir(attendanceStrings)
             dependencies {
+                implementation("io.github.xjtu-dzhz:material-color-utilities:6.1.0-ohos.1")
+                implementation("org.jetbrains.androidx.navigationevent:navigationevent-compose:$cmp")
+                implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0-0.1.0")
                 implementation("org.jetbrains.compose.foundation:foundation:$cmp")
                 implementation("org.jetbrains.compose.material3:material3:$cmp")
                 implementation("org.jetbrains.androidx.graphics:graphics-shapes:1.1.0-0.1.0")
@@ -240,7 +252,7 @@ kotlin {
         val skikoMain by creating {
             dependsOn(commonMain.get())
             kotlin.srcDir(repo.resolve("shared/designsystem/src/skikoMain/kotlin"))
-            kotlin.srcDir(repo.resolve("thirdparty/backdrop/src/skikoMain/kotlin"))
+            kotlin.srcDir(rootProject.file(".deps/dzhz-ui/ui/src/skikoMain/kotlin"))
         }
         ohosMain {
             dependsOn(skikoMain)
@@ -249,6 +261,7 @@ kotlin {
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("appleMain") })
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("jvmMain") })
             kotlin.srcDir(skikoActuals)
+            kotlin.srcDir(rootProject.file(".deps/dzhz-ui/ui/src/ohosMain/kotlin"))
             kotlin.srcDir(repo.resolve("shared/data/src/ktorMain/kotlin"))
             kotlin.srcDir(repo.resolve("data/src/ktorMain/kotlin"))
             kotlin.srcDir(tasks.named("miuixOhos"))

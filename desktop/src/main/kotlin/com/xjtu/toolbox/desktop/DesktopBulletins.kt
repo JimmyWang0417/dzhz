@@ -13,6 +13,7 @@ import com.xjtu.toolbox.bulletin.BulletinStore
 import com.xjtu.toolbox.feedback.FeedbackApi
 import com.xjtu.toolbox.feedback.FeedbackStore
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -96,7 +97,7 @@ internal class DesktopBulletins(
             val ok = runCatching {
                 FeedbackApi.vote(pollId = bulletin.id, selected = selected, anonId = FeedbackStore.anonId())
             }.isSuccess
-            showBriefMessage(if (ok) "已投票，感谢参与" else "投票没发出去，可到反馈页改投")
+            if (ok) showBriefMessage("已投票，感谢参与") else showFailure("投票没发出去，可到反馈页改投")
         }
         store.recordVote(bulletin.id, selected)
         refreshHero()

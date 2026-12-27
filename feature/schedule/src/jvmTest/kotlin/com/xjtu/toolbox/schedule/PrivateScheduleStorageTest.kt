@@ -257,6 +257,7 @@ class PrivateScheduleStorageTest {
             var active = true
             val pageKey = "page_attendance"
             assertEquals(true, PrivateScheduleStorage.storesCacheKey(pageKey))
+            assertEquals(true, PrivateScheduleStorage.storesCacheKey("home_lms_unavailable"))
             assertEquals(false, PrivateScheduleStorage.storesCacheKey("page_"))
             val ownerCache = cache(schedule(owner) { active })
             val otherCache = cache(schedule(other))

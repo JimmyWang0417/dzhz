@@ -7,7 +7,7 @@ import androidx.compose.ui.geometry.Rect
 import com.xjtu.toolbox.game.MergeDisplay
 import com.xjtu.toolbox.game.merge.MergeGameSession
 import com.xjtu.toolbox.mobile.KtorGameSurfaceHandle
-import com.xjtu.toolbox.platform.decodeImageFull
+import io.github.dzhz.ui.platform.decodeImageFull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*

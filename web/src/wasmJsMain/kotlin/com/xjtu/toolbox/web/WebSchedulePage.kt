@@ -27,7 +27,7 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.schedule.CustomCourse
 import com.xjtu.toolbox.schedule.ScheduleHost
-import com.xjtu.toolbox.ui.components.TextLink
+import io.github.dzhz.ui.controls.TextLink
 import com.xjtu.toolbox.util.Sha256
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException

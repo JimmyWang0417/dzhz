@@ -18,7 +18,7 @@ import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.elapsedRealtimeMs
 import com.xjtu.toolbox.platform.keyValueStore
-import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.schedule.CourseLinkAccess
 import com.xjtu.toolbox.schedule.CustomCourseStore
 import com.xjtu.toolbox.schedule.HolidaySource
@@ -162,7 +162,7 @@ internal class IosScheduleHost(private val workspace: IosWorkspace) : ScheduleHo
     /** 弹系统分享面板，里面有「存储到文件」和其他日历应用。返回 true 只表示已经交给系统。 */
     override fun shareFile(content: String, fileName: String, mimeType: String): Boolean {
         workspace.scope.launch {
-            if (!shareIosBytes(fileName, content.encodeToByteArray())) showBriefMessage("导出失败")
+            if (!shareIosBytes(fileName, content.encodeToByteArray())) showFailure("导出失败")
         }
         return true
     }

@@ -1,10 +1,10 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 学堂自己按登录身份选择课程视图，客户端不拼接角色、个人标识或未确认的 AI 子路由。 */
 internal fun courseToolsUrl(siteUrl: String, courseId: Int): String {
@@ -29,8 +29,8 @@ internal fun LmsAiAssistantSection(source: LmsSource, courseId: Int, onOpenUrl: 
         }
         if (onOpenUrl != null) Text(
             "请在学堂课程页使用已开通的 AI 对话和答疑，字幕和章节请在对应视频中查看。",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
         )
         CourseToolsLinks(source, courseId, onOpenUrl)
     }

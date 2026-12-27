@@ -5,6 +5,7 @@ package com.xjtu.toolbox.web
 import com.xjtu.toolbox.dzpz.TranscriptSaveSink
 import com.xjtu.toolbox.platform.base64UrlEncode
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 
 /**
  * 「把这份成绩单 PDF 存到本端该存的地方」在浏览器这一端的实现：**交回给浏览器自己下**
@@ -28,7 +29,7 @@ internal object WebTranscriptSaveSink : TranscriptSaveSink {
 
     override suspend fun save(filename: String, bytes: ByteArray) {
         val error = saveBase64File(filename.ifBlank { "transcript.pdf" }, PDF_MIME, base64UrlEncode(bytes))
-        if (error.isNotEmpty()) showBriefMessage("保存成绩单失败：$error")
+        if (error.isNotEmpty()) showFailure("保存成绩单失败：$error")
     }
 
     private const val PDF_MIME = "application/pdf"

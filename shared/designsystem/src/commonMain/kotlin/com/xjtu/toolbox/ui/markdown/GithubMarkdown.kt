@@ -1,30 +1,42 @@
 package com.xjtu.toolbox.ui.markdown
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.media.PictureState
+import io.github.dzhz.ui.media.PictureBox
+import io.github.dzhz.ui.lists.ExpandRow
+import androidx.compose.ui.semantics.onClick
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.surface.AppInsetColor
+import io.github.dzhz.ui.overlay.rememberElementAnchor
+import io.github.dzhz.ui.overlay.elementAnchor
+import io.github.dzhz.ui.overlay.ElementAnchor
+import io.github.dzhz.ui.media.PictureViewer
+import io.github.dzhz.ui.lists.QuoteBlock
+import androidx.compose.ui.semantics.semantics
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.markdown.CodeBlock
+import io.github.dzhz.ui.markdown.MarkdownText
+import io.github.dzhz.ui.markdown.MathBlock
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,10 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -51,8 +60,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.mikepenz.markdown.compose.Markdown
 import com.mikepenz.markdown.compose.components.MarkdownComponentModel
 import com.mikepenz.markdown.compose.components.markdownComponents
@@ -64,16 +71,10 @@ import com.mikepenz.markdown.model.markdownAnnotator
 import com.mikepenz.markdown.model.markdownAnnotatorConfig
 import com.xjtu.toolbox.community.CommunityRepo
 import com.xjtu.toolbox.community.GithubRefKind
-import com.xjtu.toolbox.ui.components.ZoomableBox
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * GitHub 风格 Markdown（GFM）渲染：社区帖子、公告、投票、反馈回复、更新说明共用。
- * 用 mikepenz/multiplatform-markdown-renderer，颜色和字号取自 MIUIX 主题，图片经 Coil 加载。
+ * 用 mikepenz/multiplatform-markdown-renderer，颜色和字号取自应用主题，图片经 Coil 加载。
  * 小岱的流式回答和公式走 [MarkdownText]。
  *
  * [textStyle] 比 body1 小时标题不放大、只加粗（公告条这类小字场合）。
@@ -82,42 +83,42 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun GithubMarkdown(
     markdown: String,
     modifier: Modifier = Modifier.fillMaxWidth(),
-    color: Color = MiuixTheme.colorScheme.onSurface,
-    textStyle: TextStyle = MiuixTheme.textStyles.body1.copy(lineHeight = 24.sp),
+    color: Color = DzhzTheme.colors.ink,
+    textStyle: TextStyle = DzhzTheme.type.body.copy(lineHeight = 24.sp),
 ) {
-    val colors = MiuixTheme.colorScheme
-    val styles = MiuixTheme.textStyles
-    val dark = colors.surface.luminance() < 0.5f
+    val colors = DzhzTheme.colors
+    val styles = DzhzTheme.type
+    val dark = colors.page.luminance() < 0.5f
     val text = textStyle.copy(color = color)
-    val markdownColors = remember(color, colors.dividerLine, dark) {
+    val markdownColors = remember(color, colors.outline, dark) {
         DefaultMarkdownColors(
             text = color,
-            codeBackground = colors.onSurface.copy(alpha = 0.07f),
-            inlineCodeBackground = colors.onSurface.copy(alpha = 0.07f),
-            dividerColor = colors.dividerLine,
-            tableBackground = colors.onSurface.copy(alpha = 0.03f),
+            codeBackground = colors.ink.copy(alpha = 0.07f),
+            inlineCodeBackground = colors.ink.copy(alpha = 0.07f),
+            dividerColor = colors.outline,
+            tableBackground = colors.ink.copy(alpha = 0.03f),
             alert = markdownAlertColors(dark),
         )
     }
-    val compact = textStyle.fontSize < styles.body1.fontSize
+    val compact = textStyle.fontSize < styles.body.fontSize
     fun heading(style: TextStyle, weight: FontWeight) =
         if (compact) text.copy(fontWeight = FontWeight.Bold) else style.copy(color = color, fontWeight = weight)
     val typography = DefaultMarkdownTypography(
-        h1 = heading(styles.title2, FontWeight.Bold),
-        h2 = heading(styles.title3, FontWeight.Bold),
-        h3 = heading(styles.title4, FontWeight.SemiBold),
-        h4 = heading(styles.headline1, FontWeight.SemiBold),
-        h5 = heading(styles.headline2, FontWeight.SemiBold),
-        h6 = heading(styles.headline2, FontWeight.Medium),
+        h1 = heading(styles.title, FontWeight.Bold),
+        h2 = heading(styles.body, FontWeight.Bold),
+        h3 = heading(styles.body, FontWeight.SemiBold),
+        h4 = heading(styles.body, FontWeight.Medium),
+        h5 = heading(styles.body, FontWeight.Medium),
+        h6 = heading(styles.body, FontWeight.Medium),
         text = text,
-        code = styles.body2.copy(color = color, fontFamily = FontFamily.Monospace),
+        code = styles.small.copy(color = color, fontFamily = FontFamily.Monospace),
         inlineCode = text.copy(fontFamily = FontFamily.Monospace, fontSize = TextUnit.Unspecified),
-        quote = styles.body2.copy(color = colors.onSurfaceVariantSummary, lineHeight = 22.sp),
+        quote = styles.small.copy(color = colors.muted, lineHeight = 22.sp),
         paragraph = text,
         ordered = text,
         bullet = text,
         list = text,
-        textLink = TextLinkStyles(style = SpanStyle(color = colors.primary, fontWeight = FontWeight.Medium)),
+        textLink = TextLinkStyles(style = SpanStyle(color = colors.accent, fontWeight = FontWeight.Medium)),
         table = text,
         alertTitle = text.copy(fontWeight = FontWeight.Bold),
     )
@@ -128,15 +129,15 @@ fun GithubMarkdown(
     LaunchedEffect(refs, refNumbers) { refs?.request(refNumbers) }
     val knownRefs = refs?.kinds?.filterKeys { it in refNumbers }.orEmpty()
     // 引用垫一层浅底圆角，和正文分得开；内容仍是标准的「> 」引用，只是这边画得像卡片
-    val quoteBackground = colors.onSurface.copy(alpha = 0.05f)
+    val quoteBackground = colors.ink.copy(alpha = 0.05f)
     val components = markdownComponents(
         blockQuote = { model ->
-            Box(Modifier.padding(vertical = 2.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(quoteBackground)) {
+            Box(Modifier.padding(vertical = 2.dp).fillMaxWidth().clip(ContinuousRoundedShape(Corners.Menu)).background(quoteBackground)) {
                 MarkdownBlockQuote(model.content, model.node, model.typography.quote)
             }
         },
         // 围栏代码块换成自己的染色实现（#739）：语言认得出的染 GitHub 同款配色，认不出的照常
-        codeFence = { model -> HighlightedCodeFence(model, colors.onSurface.copy(alpha = 0.07f)) },
+        codeFence = { model -> HighlightedCodeFence(model, colors.ink.copy(alpha = 0.07f)) },
     )
     @Composable
     fun TextPart(text: String, textModifier: Modifier) {
@@ -157,17 +158,16 @@ fun GithubMarkdown(
         TextPart(single.markdown, modifier)
         return
     }
-    val bar = typography.quote.color
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         parts.forEach { part ->
             when (part) {
                 is PostPart.Text -> TextPart(part.markdown, Modifier.fillMaxWidth())
                 is PostPart.Image -> PostImage(part)
-                is PostPart.QuotedImages -> QuoteCard(quoteBackground, bar) { part.images.forEach { PostImage(it) } }
+                is PostPart.QuotedImages -> QuoteBlock(Modifier.padding(vertical = 2.dp)) { part.images.forEach { PostImage(it) } }
                 is PostPart.Details ->
-                    if (part.quoted) QuoteCard(quoteBackground, bar) { DetailsBlock(part, color, textStyle) }
+                    if (part.quoted) QuoteBlock(Modifier.padding(vertical = 2.dp)) { DetailsBlock(part, color, textStyle) }
                     else DetailsBlock(part, color, textStyle)
-                is PostPart.Math -> MathBlock(MdBlock.Math(part.tex, part.raw), color, quoteBackground, live = true)
+                is PostPart.Math -> MathBlock(part.tex, part.raw, color, quoteBackground)
             }
         }
     }
@@ -365,33 +365,15 @@ private fun appendImagePart(parts: MutableList<PostPart>, image: PostPart.Image,
 @Composable
 private fun DetailsBlock(details: PostPart.Details, color: Color, textStyle: TextStyle) {
     var expanded by remember(details) { mutableStateOf(details.open) }
-    val angle by animateFloatAsState(if (expanded) 90f else 0f)
-    val colors = MiuixTheme.colorScheme
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(colors.onSurface.copy(alpha = 0.04f))
-            .animateContentSize(),
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { expanded = !expanded }
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block) {
+        ExpandRow(
+            expanded, { expanded = !expanded },
+            header = {
+                // 标题也是 Markdown，能带链接和代码，不能当一行普通文字
+                GithubMarkdown(details.summary, Modifier.weight(1f).semantics { onClick(if (expanded) "收起" else "展开", null) }, color, textStyle)
+            },
         ) {
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = if (expanded) "收起" else "展开",
-                tint = colors.onSurfaceVariantSummary,
-                modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = angle },
-            )
-            Spacer(Modifier.width(6.dp))
-            GithubMarkdown(details.summary, Modifier.weight(1f), color, textStyle)
-        }
-        if (expanded && details.body.isNotBlank()) {
-            GithubMarkdown(details.body, Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp), color, textStyle)
+            if (details.body.isNotBlank()) GithubMarkdown(details.body, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), color, textStyle)
         }
     }
 }
@@ -465,53 +447,15 @@ private fun HighlightedCodeFence(model: MarkdownComponentModel, background: Colo
         model.content.substring(model.node.startOffset, model.node.endOffset)
     }
     val parsed = remember(slice) { parseFenceSlice(slice) }
-    val dark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
-    val annotated = remember(parsed, slice, dark) {
-        val (info, code) = parsed ?: ("" to slice)
-        highlightCode(code, fenceLanguage(info), codeTheme(dark))
-    }
-    val scroll = rememberScrollState()
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(background)
-            .horizontalScroll(scroll)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    ) {
-        androidx.compose.foundation.text.BasicText(
-            annotated,
-            style = model.typography.code,
-            softWrap = false,
-        )
-        HorizontalScrollHint(scroll, MiuixTheme.colorScheme.onSurfaceVariantSummary)
-    }
-}
-
-/** 引用里的图片、折叠块：和 [MarkdownBlockQuote] 同一张浅底卡片、同一条左侧竖线。 */
-@Composable
-private fun QuoteCard(background: Color, bar: Color, content: @Composable ColumnScope.() -> Unit) {
-    Box(Modifier.padding(vertical = 2.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(background)) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .drawBehind {
-                    val x = 4.dp.toPx()
-                    drawLine(bar, Offset(x, 2.dp.toPx()), Offset(x, size.height - 2.dp.toPx()), 2.dp.toPx())
-                }
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            content = content,
-        )
-    }
+    val (info, code) = parsed ?: ("" to slice)
+    CodeBlock(code, Modifier.padding(vertical = 4.dp), info, background, style = model.typography.code)
 }
 
 private enum class ImageStatus { LOADING, FAILED, READY }
 
 /**
  * 正文里的一张图：知道比例就一次占好位，不知道先占一块，加载完平滑变到真实比例。
- * 加载中转圈；失败了（GitHub 图床在国内常连不上，桌面和 Web 端也没配网络取图）点一下重试，
+ * 加载中是一块呼吸的底色；失败了（GitHub 图床在国内常连不上，桌面和 Web 端也没配网络取图）点一下重试，
  * 或者去浏览器里打开；加载好了点开全屏缩放。
  */
 @Composable
@@ -527,31 +471,40 @@ private fun PostImage(image: PostPart.Image) {
     // 按屏宽解码、高不限（#384）：不给尺寸时 Coil 按首帧那块 180dp 高的占位去缩图，
     // 盒子按真实比例撑开后显示的还是那张小图，于是发糊
     val decodeWidth = LocalWindowInfo.current.containerSize.width.coerceAtLeast(1)
-    // 列表里的缩略图已在内存里：大图到之前先用它垫着，就不转圈
-    var placeholder by remember(image.url) { mutableStateOf(false) }
+    // 列表里的缩略图已在内存里：大图到之前先用它垫着，就不再从底色变清
+    val preview = githubPictures.hasPreview(image.url)
+    var placeholder by remember(image.url) { mutableStateOf(preview) }
     val extra = LocalMarkdownImageModifier.current?.invoke(image.url) ?: Modifier
+    // 点开时从这张图长到满屏，关掉缩回来
+    val anchor = rememberElementAnchor()
     Box(
         Modifier
+            .elementAnchor(anchor)
             .postImageFrame(image.width, ratio, extra)
             .clickable(enabled = supported && status != ImageStatus.LOADING) {
                 if (status == ImageStatus.FAILED) { status = ImageStatus.LOADING; attempt++ } else viewing = true
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (supported) key(attempt) {
-            githubPictures.Render(
-                image.url, image.alt.ifBlank { null }, Modifier.fillMaxSize(), decodeWidth,
-                onLoading = { placeholder = it },
-                onError = { status = ImageStatus.FAILED },
-                onReady = { size ->
-                    status = ImageStatus.READY
-                    if (ratio == null && size.width > 0f && size.height > 0f) ratio = size.width / size.height
-                },
-            )
+        if (status == ImageStatus.FAILED) PostImageFailed(supported, image.url)
+        else key(attempt) {
+            PictureBox(
+                if (status == ImageStatus.READY || placeholder) PictureState.Ready else PictureState.Loading,
+                Modifier.fillMaxSize(), corner = 12.dp,
+            ) {
+                githubPictures.Render(
+                    image.url, image.alt.ifBlank { null }, Modifier.fillMaxSize(), decodeWidth,
+                    onLoading = { placeholder = it },
+                    onError = { status = ImageStatus.FAILED },
+                    onReady = { size ->
+                        status = ImageStatus.READY
+                        if (ratio == null && size.width > 0f && size.height > 0f) ratio = size.width / size.height
+                    },
+                )
+            }
         }
-        PostImageOverlay(status, supported, placeholder, image.url)
     }
-    if (viewing) ImageViewer(image.url, image.alt, onDismiss = { viewing = false })
+    if (supported) ImageViewer(viewing, image.url, image.alt, decodeWidth, ratio, anchor, onDismiss = { viewing = false })
 }
 
 private fun knownAspectRatio(width: Int?, height: Int?): Float? {
@@ -571,50 +524,33 @@ private fun Modifier.postImageFrame(width: Int?, ratio: Float?, extra: Modifier)
         .then(sized)
         .then(extra)
         .clip(RoundedCornerShape(12.dp))
-        .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+        .background(DzhzTheme.colors.ink.copy(alpha = 0.05f))
 }
 
 @Composable
-private fun PostImageOverlay(status: ImageStatus, supported: Boolean, placeholder: Boolean, url: String) {
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+private fun PostImageFailed(supported: Boolean, url: String) {
+    val summary = DzhzTheme.colors.muted
     val uriHandler = LocalUriHandler.current
-    when (status) {
-        ImageStatus.LOADING -> if (!placeholder) CircularProgressIndicator(size = 24.dp)
-        ImageStatus.FAILED -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Outlined.BrokenImage, contentDescription = null, tint = summary)
-            Text(
-                if (supported) "图片加载失败，点按重试" else "暂不支持在应用内加载此来源的图片",
-                style = MiuixTheme.textStyles.footnote1, color = summary,
-            )
-            Text(
-                "在浏览器中打开",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable { runCatching { uriHandler.openUri(url) } }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-            )
-        }
-        ImageStatus.READY -> Unit
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Icons.Outlined.BrokenImage, contentDescription = null, tint = summary)
+        Text(
+            if (supported) "图片加载失败，点按重试" else "暂不支持在应用内加载此来源的图片",
+            style = DzhzTheme.type.note, color = summary,
+        )
+        TextLink("在浏览器中打开", { runCatching { uriHandler.openUri(url) } })
     }
 }
 
-/** 正文图片全屏查看：双指缩放、双击放大，没放大时单击或点左上角关闭。 */
+/** 正文图片全屏查看：从图上长出来，双指缩放、双击放大，没放大时单击、下拉或点关闭都收回去。 */
 @Composable
-private fun ImageViewer(url: String, alt: String, onDismiss: () -> Unit) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            ZoomableBox(Modifier.fillMaxSize(), key = url, onTap = onDismiss) { zoom ->
-                githubPictures.Render(url, alt.ifBlank { null }, zoom, width = null)
-            }
-            IconButton(onClick = onDismiss, modifier = Modifier.statusBarsPadding().padding(8.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color.White)
-            }
-        }
+private fun ImageViewer(
+    open: Boolean, url: String, alt: String, thumbWidth: Int, ratio: Float?, anchor: ElementAnchor, onDismiss: () -> Unit,
+) {
+    PictureViewer(open, onDismiss, description = alt.ifBlank { "图片" }, anchor = { anchor }, ratio = { ratio }) { _, zoom ->
+        // 原图到之前先用正文里那张垫着，放大的过程不会是一片黑
+        var ready by remember(url) { mutableStateOf(false) }
+        if (!ready) githubPictures.Render(url, null, zoom, thumbWidth)
+        githubPictures.Render(url, null, zoom, width = null, onReady = { ready = true })
     }
 }
 

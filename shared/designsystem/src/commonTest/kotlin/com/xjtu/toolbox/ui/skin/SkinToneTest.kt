@@ -1,8 +1,11 @@
 package com.xjtu.toolbox.ui.skin
 
+import io.github.dzhz.ui.skin.SkinTone
+import io.github.dzhz.ui.skin.deriveSkinTone
+import io.github.dzhz.ui.controls.hsvComponents
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.Color
-import com.xjtu.toolbox.ui.theme.contrast
+import io.github.dzhz.ui.theme.contrast
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -19,7 +22,7 @@ class SkinToneTest {
 
     @Test
     fun `内置主题的字都看得清`() {
-        for (skin in AppSkins.all) {
+        for (skin in AppSkins.all.map { it.look }) {
             check("${skin.name} 浅色", skin.tone(dark = false))
             check("${skin.name} 深色", skin.tone(dark = true))
         }
@@ -36,16 +39,16 @@ class SkinToneTest {
 
     @Test
     fun `作者的主色原样保留，色相不跑`() {
-        val tone = AppSkins.all.first { it.id == "cat" }.tone(dark = false)
+        val tone = AppSkins.all.first { it.id == "cat" }.look.tone(dark = false)
         assertEquals(Color(0xFFF3A85C), tone.accent)
-        val (from, _, _) = tone.accent.toHsv()
-        val (to, _, _) = tone.primary.toHsv()
+        val (from, _, _) = tone.accent.hsvComponents()
+        val (to, _, _) = tone.primary.hsvComponents()
         assertTrue(kotlin.math.abs(from - to) < 3f, "当字用的主色只变深浅：$from → $to")
     }
 
     @Test
     fun `字压在整屏背景的哪一处都看得清`() {
-        for (skin in AppSkins.all) for (dark in listOf(false, true)) {
+        for (skin in AppSkins.all.map { it.look }) for (dark in listOf(false, true)) {
             val tone = skin.tone(dark)
             val wallpaper = skin.wallpaper ?: continue
             val shapes = wallpaper.layers.filter { it.night == null || it.night == dark }.flatMap { layer ->
@@ -64,7 +67,7 @@ class SkinToneTest {
 
     @Test
     fun `图标和小图的路径都解析得了`() {
-        for (skin in AppSkins.all) {
+        for (skin in AppSkins.all.map { it.look }) {
             assertTrue(skin.icons.isNotEmpty())
             val arts = listOfNotNull(skin.hero?.subject, skin.hero?.subjectDark, skin.hero?.pattern?.art, skin.perch, skin.loader?.still, skin.loader?.spin, skin.empty, skin.progressTip, skin.switchThumb?.on, skin.switchThumb?.off, skin.wallpaper?.pattern?.art, skin.wallpaper?.patternDark?.art) + skin.wallpaper?.layers.orEmpty().map { it.art }
             arts.forEach { art -> art.shapes.forEach { assertTrue(PathParser().parsePathString(it.d).toNodes().size > 1, it.d) } }

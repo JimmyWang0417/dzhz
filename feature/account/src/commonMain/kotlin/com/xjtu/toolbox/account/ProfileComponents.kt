@@ -1,20 +1,28 @@
 package com.xjtu.toolbox.account
 
-import com.xjtu.toolbox.ui.input.appSinkFeedback
+import androidx.compose.ui.semantics.Role
+import io.github.dzhz.ui.controls.CornerMark
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.PreferenceItem
+import io.github.dzhz.ui.controls.Avatar
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.controls.Tag
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Settings
-import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.components.CouiSectionDivider
+import io.github.dzhz.ui.adaptive.readableWidth
+import io.github.dzhz.ui.lists.SectionDivider
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +31,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,7 +38,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Download
@@ -55,17 +61,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.rememberSeamlessOrigin
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
-import com.xjtu.toolbox.ui.components.HeroMesh
-import com.xjtu.toolbox.ui.components.appCardShadow
-import com.xjtu.toolbox.ui.components.pressHighlight
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.xjtu.toolbox.nav.rememberSeamlessOpen
+import io.github.dzhz.ui.nav.rememberZoomOrigin
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.lists.PreferenceSpec
+import io.github.dzhz.ui.motion.HeroMesh
+import io.github.dzhz.ui.surface.appCardShadow
 
 /** 「我的」页各卡的圆角与间距，和首页同一档。 */
 val PROFILE_RADIUS = 24.dp
@@ -90,21 +91,12 @@ fun ProfileHeroCard(
     modifier: Modifier = Modifier,
     onAvatarClick: (() -> Unit)? = null,
 ) {
-    val primary = MiuixTheme.colorScheme.primary
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Box(
-        modifier
-            .fillMaxWidth()
-            .appCardShadow(shape = RoundedCornerShape(PROFILE_RADIUS), strong = true)
-            .squircleClip(PROFILE_RADIUS)
-            .background(AppCardColor)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = appSinkFeedback(),
-                enabled = isLoggedIn,
-                onClick = onClick,
-            ),
-    ) {
+    val primary = DzhzTheme.colors.accent
+    val muted = DzhzTheme.colors.muted
+    SolidCard(
+        modifier.fillMaxWidth().appCardShadow(shape = ContinuousRoundedShape(Corners.Card), strong = true),
+        onClick = if (isLoggedIn) onClick else null,
+    ) { Box {
         HeroMesh(
             base = AppCardColor,
             accent = primary,
@@ -125,54 +117,33 @@ fun ProfileHeroCard(
                     .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
                     .size(76.dp)
             ) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
+                // 右下角的小相机：告诉人「头像可以点」
+                CornerMark(isLoggedIn && onAvatarClick != null, color = primary, size = 24.dp, bottom = true, mark = { Icon(Icons.Default.PhotoCamera, null, Modifier.size(13.dp)) }) {
+                Avatar(
+                    name = if (isLoggedIn) name else "",
+                    modifier = Modifier
                         .clip(CircleShape)
-                        .background(primary)
                         .border(3.dp, AppCardColor, CircleShape)
-                        .then(if (isLoggedIn && onAvatarClick != null) Modifier.clickable(onClick = onAvatarClick) else Modifier),
-                    contentAlignment = Alignment.Center,
+                        .then(if (isLoggedIn && onAvatarClick != null) Modifier.clickable(role = Role.Button, onClickLabel = "更换头像", onClick = onAvatarClick) else Modifier),
+                    size = 76.dp,
+                    color = primary,
+                    loaded = !isLoggedIn || avatar != null,
                 ) {
-                    when {
-                        isLoggedIn && avatar != null -> Image(
-                            bitmap = avatar,
-                            contentDescription = "头像",
-                            modifier = Modifier.fillMaxSize().clip(CircleShape),
-                            contentScale = ContentScale.Crop,
-                        )
-                        isLoggedIn -> Text(
-                            name.take(1),
-                            color = MiuixTheme.colorScheme.onPrimary,
-                            style = MiuixTheme.textStyles.title2,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        else -> Icon(Icons.Default.Person, null, Modifier.size(38.dp), tint = MiuixTheme.colorScheme.onPrimary)
-                    }
+                    if (!isLoggedIn) Icon(Icons.Default.Person, null, Modifier.size(38.dp), tint = Color.White)
+                    else if (avatar != null) Image(
+                        bitmap = avatar,
+                        contentDescription = "头像",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
                 }
-                if (isLoggedIn && onAvatarClick != null) {
-                    // 右下角的小相机：告诉人「头像可以点」
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomEnd)
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onAvatarClick)
-                            .background(AppCardColor)
-                            .padding(2.dp)
-                            .clip(CircleShape)
-                            .background(primary),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Default.PhotoCamera, contentDescription = "更换头像", tint = Color.White, modifier = Modifier.size(12.dp))
-                    }
                 }
             }
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     if (isLoggedIn) name else "岱宗盒子",
-                    style = MiuixTheme.textStyles.title3,
+                    style = DzhzTheme.type.title,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -180,7 +151,7 @@ fun ProfileHeroCard(
                 Spacer(Modifier.height(3.dp))
                 Text(
                     if (isLoggedIn) subtitle else "登录以使用全部功能",
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = DzhzTheme.type.note,
                     color = muted,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -194,20 +165,11 @@ fun ProfileHeroCard(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             tags.forEach { tag ->
-                                Text(
-                                    tag,
-                                    style = MiuixTheme.textStyles.footnote2,
-                                    color = primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .squircleBackground(primary.copy(alpha = 0.10f), 8.dp)
-                                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                                )
+                                Tag(tag)
                             }
                         }
                     } else {
-                        Text("点这里管理账号", style = MiuixTheme.textStyles.footnote2, color = primary)
+                        Text("点这里管理账号", style = DzhzTheme.type.note, color = primary)
                     }
                 }
             }
@@ -215,21 +177,12 @@ fun ProfileHeroCard(
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(22.dp), tint = muted.copy(alpha = 0.6f))
             }
         }
-    }
-}
-
-/** 列表行的点击：按压反馈用共享的 [pressHighlight]。 */
-@Composable
-fun Modifier.profilePressOverlay(enabled: Boolean = true, onClick: () -> Unit): Modifier {
-    val interactionSource = remember { MutableInteractionSource() }
-    return this
-        .clickable(interactionSource = interactionSource, indication = null, enabled = enabled, onClick = onClick)
-        .pressHighlight(interactionSource)
+    } }
 }
 
 /**
  * 菜单行：纯图标（不带底块）+ 标题 / 说明 + 右箭头，行高、字号、图标尺寸都跟设置页那套
- * COUI 规格走（[CouiPreferenceSpec]）。[route] 非空时点开的页面从这一行一镜到底（ROM 支持才生效）。
+ * COUI 规格走（[PreferenceSpec]）。[route] 非空时点开的页面从这一行一镜到底（ROM 支持才生效）。
  */
 @Composable
 fun ProfileMenuRow(
@@ -238,68 +191,31 @@ fun ProfileMenuRow(
     title: String,
     onClick: () -> Unit,
     subtitle: String? = null,
-    titleColor: Color = MiuixTheme.colorScheme.onSurface,
-    trailingIcon: ImageVector? = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+    /** 代替右箭头的图标，例如跳到外面。 */
+    trailingIcon: ImageVector? = null,
     route: AppRoute? = null,
-    subtitleMaxLines: Int = 1,
 ) {
-    val origin = rememberSeamlessOrigin(16.dp, composeFallback = false)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = CouiPreferenceSpec.rowMinHeight)
-            .then(if (route != null) origin.modifier else Modifier)
-            .profilePressOverlay(onClick = { if (route != null) origin.open(route, onClick) else onClick() })
-            .padding(
-                horizontal = CouiPreferenceSpec.rowPaddingHorizontal,
-                vertical = CouiPreferenceSpec.rowPaddingVertical,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(CouiPreferenceSpec.iconSize))
-        Spacer(Modifier.width(CouiPreferenceSpec.iconSpacing))
-        Column(
-            Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(CouiPreferenceSpec.summarySpacing),
-        ) {
-            Text(
-                title,
-                fontSize = CouiPreferenceSpec.titleSize,
-                fontWeight = FontWeight.Medium,
-                color = titleColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    subtitle,
-                    fontSize = CouiPreferenceSpec.summarySize,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = subtitleMaxLines,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        if (trailingIcon != null) {
-            Icon(
-                trailingIcon, null, Modifier.size(20.dp),
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.55f),
-            )
-        }
-    }
+    val origin = rememberZoomOrigin(16.dp, zoom = false)
+    val seamless = rememberSeamlessOpen()
+    PreferenceItem(
+        title,
+        if (route != null) origin.modifier else Modifier,
+        summary = subtitle,
+        icon = {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(PreferenceSpec.iconSize))
+            Spacer(Modifier.width(PreferenceSpec.iconSpacing))
+        },
+        showChevron = trailingIcon == null,
+        trailing = trailingIcon?.let {
+            { Icon(it, null, Modifier.size(20.dp), tint = DzhzTheme.colors.muted.copy(alpha = 0.55f)) }
+        },
+        onClick = { if (route != null) seamless(origin, route, fallback = onClick) else onClick() },
+    )
 }
 
 /** 一组菜单行的外壳。 */
 @Composable
-fun ProfileMenuGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .squircleClip(PROFILE_RADIUS)
-            .background(AppCardColor),
-        content = content,
-    )
-}
+fun ProfileMenuGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = SolidCard(modifier.fillMaxWidth(), content = content)
 
 /** 账号管理那一行；[accountCount] 为 0 时说明退回「切换或添加账号」。 */
 @Composable
@@ -366,14 +282,14 @@ fun AccountProfileContent(
             )
             ProfileMenuGroup {
                 ProfileAccountsRow(Color(0xFF5C6BC0), accountCount, onNavigate)
-                CouiSectionDivider()
+                SectionDivider()
                 ProfileDownloadsRow(Color(0xFFFFA726), null, onNavigate)
-                CouiSectionDivider()
+                SectionDivider()
                 ProfileTipsRow(Color(0xFFFFA726), onNavigate)
             }
             ProfileMenuGroup {
                 ProfileFeedbackRow(Color(0xFF42A5F5), onNavigate)
-                CouiSectionDivider()
+                SectionDivider()
                 ProfileMenuRow(
                     Icons.Default.Forum, Color(0xFF26A69A), "社区", subtitle = "提建议 · 报问题",
                     onClick = { onNavigate(AppRoute.Community) }, route = AppRoute.Community,

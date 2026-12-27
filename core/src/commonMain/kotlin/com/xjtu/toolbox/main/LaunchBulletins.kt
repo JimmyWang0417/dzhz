@@ -16,6 +16,7 @@ import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -151,7 +152,7 @@ class LaunchBulletins(
     private fun submitPoll(bulletin: Bulletin, selected: List<String>) {
         scope.launch {
             val ok = runCatching { vote(bulletin.id, selected) }.isSuccess
-            showBriefMessage(if (ok) "已投票，感谢参与" else "投票没发出去，可到反馈页改投")
+            if (ok) showBriefMessage("已投票，感谢参与") else showFailure("投票没发出去，可到反馈页改投")
         }
         store.recordVote(bulletin.id, selected)
         refreshHero()

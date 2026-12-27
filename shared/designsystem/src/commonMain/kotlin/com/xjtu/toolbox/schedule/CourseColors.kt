@@ -19,13 +19,12 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
-import com.xjtu.toolbox.ui.components.AppColorPicker
-import com.xjtu.toolbox.ui.components.hsvComponents
+import io.github.dzhz.ui.controls.AppColorPicker
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.hsvComponents
+import io.github.dzhz.ui.overlay.RoundDialog
 import com.xjtu.toolbox.util.singletonState
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.TextButton
-import com.xjtu.toolbox.ui.components.TextField
-import top.yukonga.miuix.kmp.window.WindowDialog
+import io.github.dzhz.ui.fields.TextField
 
 /**
  * 课程自定义颜色：按课程名存、按账号分开。课表和思源学堂共用，同名课程改一处两处生效。
@@ -150,7 +149,7 @@ fun CourseColorPickerDialog(
 ) {
     var color by remember { mutableStateOf(initial) }
     var hex by remember { mutableStateOf(CourseColors.toHex(initial)) }
-    WindowDialog(show = true, title = title, summary = summary, onDismissRequest = onDismiss) {
+    RoundDialog(show = true, title = title, summary = summary, onDismissRequest = onDismiss) {
         Column {
             AppColorPicker(
                 color = color,
@@ -172,18 +171,18 @@ fun CourseColorPickerDialog(
             )
             Spacer(Modifier.height(16.dp))
             Row {
-                TextButton(
+                PillButton(
                     text = "恢复默认",
                     onClick = { onConfirm(null) },
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(12.dp))
-                TextButton(
+                PillButton(
                     text = "确定",
                     onClick = { onConfirm(color) },
                     enabled = CourseColors.parseHex(hex) != null,
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
         }

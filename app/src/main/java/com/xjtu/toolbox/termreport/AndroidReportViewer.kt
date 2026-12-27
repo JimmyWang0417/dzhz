@@ -4,7 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.view.HapticFeedbackConstants
-import com.xjtu.toolbox.ui.hapticsAllowed
+import io.github.dzhz.ui.hapticsAllowed
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest

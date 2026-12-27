@@ -1,8 +1,13 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.AppIconButton
+import androidx.compose.ui.semantics.onClick
+import io.github.dzhz.ui.controls.IconTile
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -14,8 +19,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
@@ -39,24 +42,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.overlay.rememberMorphSharedText
-import com.xjtu.toolbox.ui.theme.readableOn
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.overlay.rememberMorphSharedText
+import io.github.dzhz.ui.theme.readableOn
 
 /*
  * 课程详情顶上的色块：课格点开后自己长成的那一块（见 MorphSheet）。
@@ -114,17 +112,11 @@ internal fun CourseDetailHeader(
 ) {
     DetailHeader(courseName, subtitle, color, glyph) {
         if (canPickColor) {
-            val ink = readableOn(color, preferred = Color.White)
-            Box(
-                Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(ink.copy(alpha = 0.16f))
-                    .clickable(role = Role.Button, onClickLabel = "换颜色", onClick = onPickColor)
-                    .semantics { contentDescription = "课程颜色" },
-                contentAlignment = Alignment.Center,
+            AppIconButton(
+                onPickColor,
+                Modifier.semantics { contentDescription = "课程颜色"; onClick(label = "换颜色", action = null) },
             ) {
-                Icon(Icons.Default.Palette, null, tint = ink, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Palette, null, tint = readableOn(color, preferred = Color.White), modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -150,12 +142,7 @@ internal fun DetailHeader(
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(ink.copy(alpha = 0.18f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(glyph, null, tint = ink, modifier = Modifier.size(24.dp))
-            }
+            IconTile(glyph, ink, size = 40.dp)
             Spacer(Modifier.weight(1f))
             trailing()
         }
@@ -164,7 +151,7 @@ internal fun DetailHeader(
         Text(
             title,
             modifier = sharedName.modifier,
-            style = MiuixTheme.textStyles.headline2,
+            style = DzhzTheme.type.body,
             fontWeight = FontWeight.Bold,
             color = ink,
             maxLines = 2,
@@ -175,7 +162,7 @@ internal fun DetailHeader(
             Spacer(Modifier.height(3.dp))
             Text(
                 subtitle,
-                style = MiuixTheme.textStyles.footnote1,
+                style = DzhzTheme.type.note,
                 color = ink.copy(alpha = 0.82f),
             )
         }

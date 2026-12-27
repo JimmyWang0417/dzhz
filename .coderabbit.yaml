@@ -3,3 +3,5 @@ reviews:
   request_changes_workflow: false
   auto_review:
     auto_incremental_review: false
+    # 默认只审合入 main 的 PR，这里加上 dev
+    base_branches: ["dev"]

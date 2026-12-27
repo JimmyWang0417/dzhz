@@ -14,39 +14,56 @@ class MainTabStateTest {
 
     private fun tabs(vararg ids: String) = MainTabState(home).apply { bar = BarTab.barOf(ids.toList()) }
 
+    /** 点底栏逛过几格都一样：按一次回首页，再按就该离开了。 */
     @Test
-    fun backWalksThroughVisitedTabsOnce() {
+    fun backGoesHomeNoMatterHowManyTabsWereVisited() {
         val tabs = tabs(home, courses, tools, profile)
-        val onBar = tabs.bar.mapTo(HashSet()) { it.id }
-        tabs.selectedId = courses
-        tabs.selectedId = profile
-        tabs.selectedId = courses
-
-        assertFalse(tabs.returning)
-        assertTrue(tabs.back(onBar))
-        assertEquals(profile, tabs.selectedId)
-        assertTrue(tabs.returning)
-        assertTrue(tabs.back(onBar))
+        for (id in listOf(courses, profile, tools)) tabs.select(id)
+        assertTrue(tabs.back())
         assertEquals(home, tabs.selectedId)
-        assertFalse(tabs.back(onBar))
+        assertFalse(tabs.back())
     }
 
+    /** 从页面内容跳过来的：先回原来那格，只退这一步，再回首页。 */
     @Test
-    fun backSkipsTabsRemovedFromTheBar() {
+    fun backReturnsToWhereAJumpCameFrom() {
         val tabs = tabs(home, courses, tools, profile)
-        tabs.selectedId = tools
-        tabs.selectedId = profile
-        assertTrue(tabs.back(setOf(home, profile)))
+        tabs.select(profile)
+        tabs.jumpTo(tools)
+        tabs.jumpTo(courses)
+        tabs.jumpTo(courses)
+        assertTrue(tabs.back())
+        assertEquals(tools, tabs.selectedId)
+        assertTrue(tabs.back())
+        assertEquals(home, tabs.selectedId)
+        assertFalse(tabs.back())
+    }
+
+    /** 跳过来以后又点了底栏（哪怕点的就是这一格），或那一格已移出底栏：直接回首页。 */
+    @Test
+    fun tappingTheBarForgetsTheJump() {
+        val tabs = tabs(home, courses, tools)
+        tabs.select(tools)
+        tabs.jumpTo(courses)
+        tabs.select(courses)
+        assertTrue(tabs.back())
+        assertEquals(home, tabs.selectedId)
+
+        tabs.select(tools)
+        tabs.jumpTo(courses)
+        tabs.bar = BarTab.barOf(listOf(home, courses))
+        assertTrue(tabs.back())
         assertEquals(home, tabs.selectedId)
     }
 
+    /** 跳去首页后按返回该离开应用，不能又回到来的那格。 */
     @Test
-    fun jumpHomeLeavesNoWayBackToThePreviousTab() {
+    fun jumpingHomeLeavesNoWayBack() {
         val tabs = tabs(home, profile)
-        tabs.selectedId = profile
-        tabs.jumpHome()
+        tabs.select(profile)
+        tabs.jumpTo(home)
         assertEquals(home, tabs.selectedId)
-        assertFalse(tabs.back(setOf(home, profile)))
+        assertFalse(tabs.back())
     }
 
     @Test
@@ -69,9 +86,9 @@ class MainTabStateTest {
     fun pidaiReadsTheTabNameExceptOnHomeAndItsOwnTab() {
         val tabs = tabs(home, BottomTab.PIDAI.name, courses)
         assertEquals(null, tabs.pidaiTabTitle())
-        tabs.selectedId = BottomTab.PIDAI.name
+        tabs.select(BottomTab.PIDAI.name)
         assertEquals(null, tabs.pidaiTabTitle())
-        tabs.selectedId = courses
+        tabs.select(courses)
         assertEquals("日程", tabs.pidaiTabTitle())
     }
 }

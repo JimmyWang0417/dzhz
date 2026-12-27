@@ -8,9 +8,9 @@ import com.xjtu.toolbox.faculty.FacultyKtor
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.PublicHomeCards
 import com.xjtu.toolbox.home.PublicHomeFeeds
-import com.xjtu.toolbox.platform.BitmapLruCache
-import com.xjtu.toolbox.platform.decodeImage
-import com.xjtu.toolbox.platform.decodeImageSize
+import io.github.dzhz.ui.platform.BitmapLruCache
+import io.github.dzhz.ui.platform.decodeImage
+import io.github.dzhz.ui.platform.decodeImageSize
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.yellowpage.mobileYellowPageApi

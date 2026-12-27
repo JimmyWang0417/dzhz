@@ -1,24 +1,24 @@
 name: 缺陷反馈
-description: 闪退、报错、显示不对、数据对不上
+description: 闪退、报错、显示异常或数据错误
 title: "[Bug] "
 labels: ["🐛 Type:Bug", "🕒 State:Awaiting Triage"]
 body:
   - type: markdown
     attributes:
       value: |
-        学校系统本身挂了请用「校园系统状态」。别贴密码、Cookie、完整学号，截图记得打码。
+        学校系统自身的故障请使用「校园系统状态」。请勿提交密码、Cookie 或完整学号，截图中的个人信息需打码。
   - type: textarea
     id: what-happened
     attributes:
-      label: 出了什么问题
-      description: 在哪个页面、做了什么、看到了什么。能稳定复现的话顺手写下步骤。
+      label: 问题描述
+      description: 说明所在页面、操作步骤、实际结果和预期结果。可稳定复现时请附复现步骤。
     validations:
       required: true
   - type: input
     id: version
     attributes:
       label: 应用版本
-      description: 设置 → 关于 里能看到
+      description: 在「设置 → 关于」中查看
       placeholder: 例如 6.0.1 或 6.0.1-beta.3
     validations:
       required: true
@@ -31,14 +31,14 @@ body:
     id: priority
     attributes:
       label: 优先级
-      description: 可不选，仅供排期参考，以维护者标签为准。
+      description: 可留空，仅供排期参考，以维护者标签为准。
       options:
-        - 高：闪退或核心功能用不了
-        - 中：影响体验但能绕过
-        - 低：轻微显示或细节问题
+        - 高：闪退或核心功能不可用
+        - 中：影响使用，但有替代方法
+        - 低：轻微的显示或细节问题
   - type: textarea
     id: log
     attributes:
-      label: 崩溃日志或报错原文
-      description: 没有就空着
+      label: 错误日志
+      description: 崩溃日志或报错原文，如无可留空
       render: text

@@ -16,8 +16,8 @@ import kotlinx.serialization.Serializable
 import kotlin.time.Clock
 import kotlin.time.Instant
 
+/** 各端直接查 Open-Meteo，成功后一小时内不再请求。 */
 object CampusWeatherStore {
-    private const val URL = "https://api.dzhz.top/announcements/weather/forecast"
     private const val FRESH_SECONDS = 3600L
     private const val RETRY_SECONDS = 60L
     private val prefs by lazy { keyValueStore("campus_weather") }
@@ -50,8 +50,8 @@ object CampusWeatherStore {
         if (lastAttempt?.let { now.epochSeconds - it in 0 until RETRY_SECONDS } == true) return@withLock previous
         val downloaded = try {
             withTimeoutOrNull(8_000) {
-                val response = client.get(URL)
-                if (response.status.isSuccess()) response.body<CampusWeather>() else null
+                val response = client.get(OPEN_METEO_URL)
+                if (response.status.isSuccess()) response.body<OpenMeteoForecast>().toCampusWeather(Clock.System.now().epochSeconds) else null
             }
         } catch (e: CancellationException) {
             throw e

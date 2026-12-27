@@ -1,7 +1,9 @@
 package com.xjtu.toolbox.web
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.background
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,14 +27,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.home.AppServices
 import com.xjtu.toolbox.schedule.CampusScheduleApi
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 后端自检：CORS 检查。 */
 @Composable
 fun ProbeScreen() {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     var results by remember { mutableStateOf<List<ProbeResult>?>(null) }
 
     LaunchedEffect(Unit) {
@@ -51,14 +50,14 @@ fun ProbeScreen() {
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text(
             "Web 数据源自检",
-            color = cs.onSurface,
+            color = cs.ink,
             fontSize = 17.sp,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
         )
         Text(
             "同一个 :core 客户端（Ktor JS 引擎）分别打同源反代与跨源直连；" +
                 "下面最后一行的失败就是「浏览器必须同源」的证据。",
-            color = cs.onBackgroundVariant,
+            color = cs.muted,
             fontSize = 11.sp,
             modifier = Modifier.padding(horizontal = 14.dp),
         )
@@ -66,21 +65,18 @@ fun ProbeScreen() {
 
         val list = results
         if (list == null) {
-            Text("探测中…", color = cs.onSurface, modifier = Modifier.padding(14.dp))
+            Text("探测中…", color = cs.ink, modifier = Modifier.padding(14.dp))
             return@Column
         }
         list.forEach { r ->
-            Card(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
-                insideMargin = PaddingValues(12.dp),
-            ) {
+            SolidCard(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), padding = PaddingValues(12.dp)) {
                 Row {
-                    Text(if (r.ok) "✓" else "✗", color = if (r.ok) Color(0xFF2E7D32) else cs.error, fontSize = 16.sp)
+                    Text(if (r.ok) "✓" else "✗", color = if (r.ok) Color(0xFF2E7D32) else cs.danger, fontSize = 16.sp)
                     Spacer(Modifier.width(8.dp))
                     Column {
-                        Text("${r.label}  (${r.ms} ms)", color = cs.onSurface, fontSize = 13.sp)
-                        Text(r.url, color = cs.onBackgroundVariant, fontSize = 10.sp)
-                        Text(r.detail, color = cs.onBackgroundVariant, fontSize = 11.sp)
+                        Text("${r.label}  (${r.ms} ms)", color = cs.ink, fontSize = 13.sp)
+                        Text(r.url, color = cs.muted, fontSize = 10.sp)
+                        Text(r.detail, color = cs.muted, fontSize = 11.sp)
                     }
                 }
             }
@@ -88,55 +84,49 @@ fun ProbeScreen() {
         // ── 本端支持清单（`WebSupport`，与首页宫格/学辅目录同一份真源）在页面上的现场快照 ──
         // 它不联网、也不依赖上面那几发探测：只想让“哪些能点、哪些还没有”在一张页上可核。
         Spacer(Modifier.height(8.dp))
-        Card(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
-            insideMargin = PaddingValues(12.dp),
-        ) {
+        SolidCard(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), padding = PaddingValues(12.dp)) {
             Column {
                 Text(
                     "本端支持的路由类型（${WebSupport.openableRouteTypes.size} 条）",
-                    color = cs.onSurface,
+                    color = cs.ink,
                     fontSize = 13.sp,
                 )
                 Text(
                     WebSupport.openableRouteTypes.mapNotNull { it.simpleName }.sorted().joinToString(" · "),
-                    color = cs.onBackgroundVariant,
+                    color = cs.muted,
                     fontSize = 10.sp,
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "服务目录里能点进去的（${WebSupport.openableCatalog.size}/${AppServices.all.size}）：" +
                         WebSupport.openableCatalog.joinToString(" · ") { it.title },
-                    color = cs.onBackgroundVariant,
+                    color = cs.muted,
                     fontSize = 10.sp,
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "目录里有、本端还没有屏的（${WebSupport.unsupportedCatalog.size}）：" +
                         WebSupport.unsupportedCatalog.joinToString(" · ") { it.title },
-                    color = cs.onBackgroundVariant,
+                    color = cs.muted,
                     fontSize = 10.sp,
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "这张清单与 `AppPage` 的 `when` 分支必须同时改（加一屏要改哪两处，见 `WebSupport` 的 KDoc）：" +
                         "只加分支不加清单 = 那一屏没有入口；只加清单不加分支 = 点进去会看到「清单与分支对不上」。",
-                    color = cs.primary,
+                    color = cs.accent,
                     fontSize = 10.sp,
                 )
             }
         }
         Spacer(Modifier.height(8.dp))
-        Card(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
-            insideMargin = PaddingValues(12.dp),
-        ) {
+        SolidCard(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), padding = PaddingValues(12.dp)) {
             Column {
-                Text("浏览器能力（这一份部署的）", color = cs.onSurface, fontSize = 13.sp)
+                Text("浏览器能力（这一份部署的）", color = cs.ink, fontSize = 13.sp)
                 Text(
                     "这几条不是代码能决定的，而是**当前这个地址**决定的（安全上下文）：HTTPS 或 localhost " +
                         "有，明文 HTTP + 非 localhost 没有（可用 --https）。",
-                    color = cs.onBackgroundVariant,
+                    color = cs.muted,
                     fontSize = 10.sp,
                 )
                 Spacer(Modifier.height(6.dp))
@@ -144,13 +134,13 @@ fun ProbeScreen() {
                     Row {
                         Text(
                             if (row.present) "✓" else "✗",
-                            color = if (row.present) Color(0xFF2E7D32) else cs.error,
+                            color = if (row.present) Color(0xFF2E7D32) else cs.danger,
                             fontSize = 14.sp,
                         )
                         Spacer(Modifier.width(8.dp))
                         Column {
-                            Text(row.label, color = cs.onSurface, fontSize = 12.sp)
-                            Text(row.note, color = cs.onBackgroundVariant, fontSize = 10.sp)
+                            Text(row.label, color = cs.ink, fontSize = 12.sp)
+                            Text(row.note, color = cs.muted, fontSize = 10.sp)
                         }
                     }
                     Spacer(Modifier.height(6.dp))
@@ -158,12 +148,9 @@ fun ProbeScreen() {
             }
         }
         Spacer(Modifier.height(8.dp))
-        Card(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
-            insideMargin = PaddingValues(12.dp),
-        ) {
+        SolidCard(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), padding = PaddingValues(12.dp)) {
             Column {
-                Text("装成 App / 系统通知（PWA）", color = cs.onSurface, fontSize = 13.sp)
+                Text("装成 App / 系统通知（PWA）", color = cs.ink, fontSize = 13.sp)
                 Spacer(Modifier.height(6.dp))
                 // 注册是异步的：进这一屏时可能还没好，所以给一颗「重查」把这一屏重算一遍（一个计数器）。
                 var recheck by remember { mutableStateOf(0) }
@@ -197,41 +184,26 @@ fun ProbeScreen() {
                 }
                 Spacer(Modifier.height(6.dp))
                 Row {
-                    Text(
-                        "要一下通知权限",
-                        color = cs.primary,
-                        fontSize = 12.sp,
-                        modifier = Modifier.clickable {
-                            WebPwa.requestNotificationPermission { value ->
-                                action = "权限现在是：$value"
-                                recheck++
-                            }
-                        },
-                    )
+                    TextLink("要一下通知权限", {
+                                                WebPwa.requestNotificationPermission { value ->
+                                                    action = "权限现在是：$value"
+                                                    recheck++
+                                                }
+                                            }, color = cs.accent)
                     Spacer(Modifier.width(16.dp))
-                    Text(
-                        "发一条测试通知",
-                        color = cs.primary,
-                        fontSize = 12.sp,
-                        modifier = Modifier.clickable {
-                            WebPwa.showTestNotification("岱宗盒子","这是一条测试通知（点它会把窗口拉到前台）。") { ok, why ->
-                                action = if (ok) "发出去了（点通知试试）" else "发不出去：$why"
-                            }
-                        },
-                    )
+                    TextLink("发一条测试通知", {
+                                                WebPwa.showTestNotification("岱宗盒子","这是一条测试通知（点它会把窗口拉到前台）。") { ok, why ->
+                                                    action = if (ok) "发出去了（点通知试试）" else "发不出去：$why"
+                                                }
+                                            }, color = cs.accent)
                     Spacer(Modifier.width(16.dp))
-                    Text(
-                        "重查",
-                        color = cs.primary,
-                        fontSize = 12.sp,
-                        modifier = Modifier.clickable { recheck++ },
-                    )
+                    TextLink("重查", { recheck++ }, color = cs.accent)
                 }
                 if (action.isNotEmpty()) {
-                    Text(action, color = cs.onBackgroundVariant, fontSize = 10.sp)
+                    Text(action, color = cs.muted, fontSize = 10.sp)
                 }
                 Spacer(Modifier.height(6.dp))
-                Text(WebPwa.widgetNote, color = cs.onBackgroundVariant, fontSize = 10.sp)
+                Text(WebPwa.widgetNote, color = cs.muted, fontSize = 10.sp)
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -241,17 +213,17 @@ fun ProbeScreen() {
 /** PWA 那张卡里的一行：✓/✗ + 一句「这一份部署里它到哪一步了」（文案由调用方给，见 [WebPwa] 的 KDoc）。 */
 @Composable
 private fun pwaRow(label: String, present: Boolean, note: () -> String) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     Row {
         Text(
             if (present) "✓" else "✗",
-            color = if (present) Color(0xFF2E7D32) else cs.error,
+            color = if (present) Color(0xFF2E7D32) else cs.danger,
             fontSize = 14.sp,
         )
         Spacer(Modifier.width(8.dp))
         Column {
-            Text(label, color = cs.onSurface, fontSize = 12.sp)
-            Text(note(), color = cs.onBackgroundVariant, fontSize = 10.sp)
+            Text(label, color = cs.ink, fontSize = 12.sp)
+            Text(note(), color = cs.muted, fontSize = 10.sp)
         }
     }
     Spacer(Modifier.height(6.dp))

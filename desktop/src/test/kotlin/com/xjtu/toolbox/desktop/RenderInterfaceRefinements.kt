@@ -2,6 +2,8 @@
 
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -19,8 +21,6 @@ import com.xjtu.toolbox.score.ReportedGrade
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import java.io.File
 import javax.swing.SwingUtilities
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.system.exitProcess
 
 /** 真实组件的离屏验收：过程卡尺寸、教室两种语义、成绩汇总口径与楼中楼展开。 */
@@ -48,7 +48,7 @@ fun main(args: Array<String>) {
         SwingUtilities.invokeAndWait {
             result = ImageComposeScene(412, 915, Density(1f)) {
                 XJTUToolBoxTheme(darkModeOverride = "light") {
-                    Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) { content() }
+                    Box(Modifier.fillMaxSize().background(DzhzTheme.colors.page)) { content() }
                 }
             }
             result.render(0)
@@ -169,7 +169,7 @@ fun main(args: Array<String>) {
     val parent = GithubDiscussionComment("parent", "", "同学", false, replyCount = 6, previewReplies = replies.take(2))
     val community = scene {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-            Text("楼中楼回复", style = MiuixTheme.textStyles.title3)
+            Text("楼中楼回复", style = DzhzTheme.type.title)
             // 楼中楼的 loader 归宿主所有（真实页面在 ViewModel 里），这里用组合作用域造一个
             val scope = rememberCoroutineScope()
             val state = remember {

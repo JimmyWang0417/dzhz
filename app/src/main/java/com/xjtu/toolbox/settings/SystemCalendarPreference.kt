@@ -25,14 +25,14 @@ import androidx.core.app.ActivityCompat
 import com.xjtu.toolbox.calendar.SystemCalendar
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.util.readLimitedBytes
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.SmallTitle
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.xjtu.toolbox.ui.overlay.MorphSheet
+import io.github.dzhz.ui.overlay.RoundSheet
 
 /** 原系统日历入口的 Android 授权及读取绑定。 */
 @Composable
@@ -99,7 +99,7 @@ internal fun SystemCalendarAndroidExtras(onIcs: (String) -> Unit, onExport: (() 
     Column(Modifier.fillMaxWidth()) {
         SystemCalendarPreference()
         SmallTitle("导入和导出")
-        CouiSettingsCard {
+        SettingsCard {
             ArrowPreference(
                 title = "导入日历文件 (ICS)",
                 summary = "存成本学期可编辑的自建日程；全天和跨天的跳过",
@@ -117,7 +117,7 @@ internal fun SystemCalendarPanel(onIcs: (String) -> Unit, onDismiss: () -> Unit)
     // 同窗口弹层：关掉时先演完滑出再交给调用方移出（返回键、跟手返回、点外部、下拉都走这里）；
     // 正文的滚动、导航条避让由弹层自己做
     var visible by remember { mutableStateOf(true) }
-    MorphSheet(
+    RoundSheet(
         visible = visible,
         onDismissRequest = { visible = false },
         onDismissed = onDismiss,

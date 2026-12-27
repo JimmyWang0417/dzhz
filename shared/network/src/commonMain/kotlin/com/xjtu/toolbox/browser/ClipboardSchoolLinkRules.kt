@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.browser
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 /** 剪贴板提醒气泡的固定 id：主界面气泡靠它识别「这是剪贴板提醒」。 */
 const val CLIPBOARD_LINK_MESSAGE_ID = "clipboard_link"
 
@@ -76,7 +77,7 @@ fun clipboardTargetKey(target: String): String {
 }
 
 /** 剪贴板提醒气泡 / 消息条的开头：后面跟「域名 + …」（不露路径和参数）。 */
-const val CLIPBOARD_LINK_PROMPT = "剪贴板校园链接"
+val CLIPBOARD_LINK_PROMPT: String get() = NetworkStrings.current.clipboardLinkPrompt
 
 /**
  * 气泡 / 消息条里显示的链接摘要：只显示域名，后面跟「…」。

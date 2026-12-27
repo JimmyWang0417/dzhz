@@ -100,6 +100,7 @@ function setup({
   const deviceRequests = []
   const privacyResets = []
   const replies = []
+  const windowIds = []
   const radii = []
   const palette = []
   const toasts = []
@@ -126,7 +127,7 @@ function setup({
       reads++
       return queue.shift() ?? ''
     },
-    receive: (...reply) => (reply[0] === 0 && reply[1] === 50 ? palette : reply[0] === 0 && reply[1] === 51 ? radii : reply[0] === 0 && reply[1] >= 52 && reply[1] <= 55 ? [] : replies).push(reply),
+    receive: (...reply) => (reply[0] === 0 && reply[1] === 57 ? windowIds : reply[0] === 0 && reply[1] === 50 ? palette : reply[0] === 0 && reply[1] === 51 ? radii : reply[0] === 0 && reply[1] >= 52 && reply[1] <= 55 ? [] : replies).push(reply),
     subscribe(callback) {
       if (failSubscribe) throw new Error('subscription failed')
       subscriptions.set(++subscribeCalls, callback)
@@ -276,7 +277,7 @@ function setup({
     getPromptAction: () => ({ showToast: ({ message }) => toasts.push([clock.now, message]) }),
   })
   return {
-    page, clock, replies, radii, palette, toasts, deviceRequests, privacyResets, subscriptions, native,
+    page, clock, replies, windowIds, radii, palette, toasts, deviceRequests, privacyResets, subscriptions, native,
     get subscribeCalls() { return subscribeCalls },
     get reads() { return reads },
     get wakeups() { return wakeups },
@@ -2856,7 +2857,7 @@ if (!baseline) {
 
 test('window corners follow current display and release observers while hidden', { skip: !!baseline }, () => {
   const listeners = new Map()
-  const props = { displayId: 3, windowRect: { width: 900, height: 1800, left: 0, top: 0 } }
+  const props = { id: 42, displayId: 3, windowRect: { width: 900, height: 1800, left: 0, top: 0 } }
   const win = {
     getWindowProperties: () => props,
     on(type, fn) { assert.ok(!listeners.has(type)); listeners.set(type, fn) },
@@ -2869,6 +2870,7 @@ test('window corners follow current display and release observers while hidden',
   }
   const host = setup({ screen })
   host.show()
+  assert.deepEqual(host.windowIds, [[0, 57, '42']])
   const resize = listeners.get('windowRectChange')
   resize()
   props.windowRect.width = 450
@@ -2898,13 +2900,15 @@ test('window corners follow current display and release observers while hidden',
 })
 
 test('old API and missing window use zero without calling display APIs', { skip: !!baseline }, () => {
-  let queries = 0
-  const stage = { getMainWindowSync() { queries++; throw new Error('window gone') } }
   for (const api of [22, 23]) {
+    let queries = 0
+    const stage = { getMainWindowSync() { queries++; throw new Error('window gone') } }
     const host = setup({ screen: { api, stage } })
     host.show()
     assert.deepEqual(host.radii, [[0, 51, '0'], [0, 51, '0']])
-    assert.equal(queries, api === 22 ? 0 : 1)
+    assert.deepEqual(host.windowIds, [[0, 57, '-1']])
+    // Every API needs the privacy window id. API 23+ also checks corner metrics.
+    assert.equal(queries, api === 22 ? 1 : 2)
   }
 })
 

@@ -1,41 +1,45 @@
 package com.xjtu.toolbox.schedule
 
 
+import io.github.dzhz.ui.lists.EntryCard
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.Dot
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.feedback.ProgressLine
+import io.github.dzhz.ui.surface.WallpaperPanel
+import io.github.dzhz.ui.schedule.WeekPreview
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.NumberGrid
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.lists.VerticalSectionDivider
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.surface.SolidCard
 import com.xjtu.toolbox.platform.rememberCopyText
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.ContentCopy
-import com.xjtu.toolbox.ui.components.pageBackgroundColor
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.background.pageBackgroundColor
 import androidx.lifecycle.repeatOnLifecycle
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import androidx.compose.foundation.layout.height
-import androidx.compose.ui.graphics.graphicsLayer
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.delay
 import com.xjtu.toolbox.auth.LocalAuthExpiry
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.util.WEEKDAY_CHARS_ZH
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.todayOnCampus
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Surface
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import com.xjtu.toolbox.ui.components.AppPageScaffold
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.TextButton
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.window.WindowDialog
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.overlay.OverlayListPopup
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
-import top.yukonga.miuix.kmp.basic.DropdownImpl
-import top.yukonga.miuix.kmp.basic.PopupPositionProvider
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.page.AppPageScaffold
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.feedback.overScrollVertical
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.snapshotFlow
@@ -44,17 +48,9 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.material.icons.filled.GridView
 
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Place
@@ -66,38 +62,24 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withLink
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.selection.SelectionContainer
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.SkeletonList
-import com.xjtu.toolbox.ui.components.ErrorState
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.feedback.ErrorState
 import com.xjtu.toolbox.ui.components.GapNote
-import com.xjtu.toolbox.ui.components.LocalFrostedWallpaper
-import com.xjtu.toolbox.ui.components.pageSummaryColor
-import com.xjtu.toolbox.ui.components.LocalReducedEffects
-import com.xjtu.toolbox.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.VerticalDivider
-import top.yukonga.miuix.kmp.basic.DividerDefaults
+import io.github.dzhz.ui.theme.SemanticColors
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import kotlinx.coroutines.launch
@@ -105,16 +87,14 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
-import kotlinx.datetime.toLocalDateTime
-import kotlin.time.Duration.Companion.milliseconds
-import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.nav.AppRoute
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.util.campusTimeHint
-import com.xjtu.toolbox.ui.overlay.ElementAnchor
-import com.xjtu.toolbox.ui.overlay.LocalMorphSourceTracker
-import com.xjtu.toolbox.ui.overlay.MorphSheet
-import com.xjtu.toolbox.ui.overlay.MorphSourceTracker
+import io.github.dzhz.ui.overlay.ElementAnchor
+import io.github.dzhz.ui.overlay.LocalMorphSourceTracker
+import io.github.dzhz.ui.overlay.ElementSheet
+import io.github.dzhz.ui.overlay.MorphSourceTracker
+import io.github.dzhz.ui.background.pageMutedColor
 
 private val scheduleSidePaneWidth = 360.dp
 
@@ -138,7 +118,7 @@ fun ScheduleScreen(
      */
     contentTopPadding: androidx.compose.ui.unit.Dp = 0.dp,
     /** 首页日程 tab 的顶栏折叠行为（顶栏在 MainScreen 里），交给各栏的下拉刷新协调。 */
-    topAppBarScrollBehavior: com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior? = null,
+    topAppBarScrollBehavior: io.github.dzhz.ui.glass.GlassTopBarScrollBehavior? = null,
     /** 课程详情面板里的下钻入口（教材全文 / 课程回放 / 考勤）要能跳到别的功能页。 */
     onNavigate: (AppRoute) -> Unit = {},
     /** 课表壁纸取景页（只有能设壁纸的端传）：参数是全部课程、要画的周次和关闭回调。 */
@@ -147,12 +127,12 @@ fun ScheduleScreen(
     systemCalendarPanel: (@Composable (onIcs: (String) -> Unit, onExport: (() -> Unit)?, onDismiss: () -> Unit) -> Unit)? = null,
 ) {
     // 常驻右栏与否按课表实际拿到的宽度定（见下面 AdaptivePanes），这里只拿窗口的结论当第一帧的初值
-    val windowWide = com.xjtu.toolbox.ui.isWideLayout()
+    val windowWide = io.github.dzhz.ui.adaptive.isWideLayout()
     // 「会话过期」走 :core 既有的那条缝（`:app` 在 AppRoot 顶层注入过一次），本屏不另造一格。
     val authExpiry = LocalAuthExpiry.current
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
     val scope = rememberCoroutineScope()
-    val haptics = com.xjtu.toolbox.ui.rememberHaptics()
+    val haptics = io.github.dzhz.ui.rememberHaptics()
     val vm: ScheduleViewModel = viewModel(key = "schedule") { ScheduleViewModel(host) }
     LaunchedEffect(campusNow.date, vm.startOfTerm, vm.totalWeeks) { vm.refreshClock(campusNow.date) }
     // 系统日历（设置里打开才有）：进页面、跨天时重读；从设置或日历 App 回来时 onResume 也会重读
@@ -203,7 +183,7 @@ fun ScheduleScreen(
     val d = rememberScheduleData(s, campusNow)
 
     // 导出归发起的学期和页面所有。弹出菜单收起不影响导出，离页或切学期取消尚未交接的请求。
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
     val exportScope = key(host, host.login.accountId, vm.selectedTermCode, vm.startOfTerm, pageVisible.value) { rememberCoroutineScope() }
     val onExportIcs = icsExportAction(s, d.courses, exportScope, pageVisible::peek)
     ScheduleDialogs(s, campusNow.date, onExportIcs, systemCalendarPanel)
@@ -228,7 +208,7 @@ fun ScheduleScreen(
     // 今日 / 周 / 学期三格分段条，挂在可折叠大标题顶栏下方
     val headerBottomContent: (@Composable () -> Unit) = {
         // 顶栏横跨整个页面，日程分段条和选周菜单只占课表栏。
-        val detailsWidth = if (s.twoPane) scheduleSidePaneWidth + DividerDefaults.Thickness else 0.dp
+        val detailsWidth = if (s.twoPane) scheduleSidePaneWidth + 0.75.dp else 0.dp
         ScheduleTabStrip(s, d, Modifier.padding(end = detailsWidth))
     }
 
@@ -248,9 +228,9 @@ fun ScheduleScreen(
 
     AppPageScaffold(
     ) { _ ->
-        // 手机上点课弹详情：课格、时间轴卡片、学期列表卡片点下去时登记自己，详情弹层从它长出来（见 MorphSheet）。
+        // 手机上点课弹详情：课格、时间轴卡片、学期列表卡片点下去时登记自己，详情弹层从它长出来（见 ElementSheet）。
         // 宽屏详情在常驻右栏，不弹层，元素也就不用报位置
-        com.xjtu.toolbox.ui.adaptive.AdaptivePanes(
+        io.github.dzhz.ui.adaptive.AdaptivePanes(
             paneWidth = scheduleSidePaneWidth,
             minMainWidth = scheduleMinWeekWidth,
             modifier = Modifier.fillMaxSize(),
@@ -315,7 +295,7 @@ private class ScheduleScreenState(
     val examSheets = DetailSheets<ExamItem>()
     /** 点开的系统日历日程（从日历格 / 时间轴卡片长出来；全天那一行、「接下来」里的从底边滑上来）。 */
     val calendarSheets = DetailSheets<SystemCalendarEvent>()
-    /** 详情在常驻右栏，不弹层。按课表实际宽度算（见 [com.xjtu.toolbox.ui.adaptive.AdaptivePanes]）。 */
+    /** 详情在常驻右栏，不弹层。按课表实际宽度算（见 [io.github.dzhz.ui.adaptive.AdaptivePanes]）。 */
     var twoPane by mutableStateOf(false)
     private val wide get() = twoPane
     /** 手机上点课时元素在这里登记自己（见 MorphSourceTracker）。 */
@@ -472,7 +452,7 @@ private fun ScheduleDialogs(
 
     // 系统日历的日程：从日历格 / 时间轴卡片长出来（见 DetailSheets）
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    val visible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val visible = io.github.dzhz.ui.page.LocalPageVisible.current
     s.calendarSheets.entries.forEach { entry ->
         key(entry) {
             val event = entry.item
@@ -572,7 +552,7 @@ private fun ConflictDialog(vm: ScheduleViewModel, onReviseBatch: () -> Unit) {
         }.joinToString("\n\n")
         // Window* 自带窗口，不依赖外层 Scaffold 宿主
         BackHandler { vm.pendingSave = null }
-        WindowDialog(
+        RoundDialog(
             show = true,
             title = "时间冲突",
             onDismissRequest = { vm.pendingSave = null },
@@ -585,24 +565,24 @@ private fun ConflictDialog(vm: ScheduleViewModel, onReviseBatch: () -> Unit) {
                         .fillMaxWidth()
                         .heightIn(max = 200.dp)
                         .verticalScroll(rememberScrollState()),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.small,
+                    color = DzhzTheme.colors.muted,
                 )
-                TextButton(
+                PillButton(
                     text = if (overlaps.isEmpty()) "都保留" else "保留重叠时段",
                     onClick = { vm.commitCustomCourses(submission, replaceExisting = false) },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
                 if (conflicts.isNotEmpty()) {
-                    TextButton(
+                    PillButton(
                         text = if (overlaps.isEmpty()) "替换原有日程" else "保留重叠时段并替换原日程",
                         onClick = { vm.commitCustomCourses(submission, replaceExisting = true) },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
+                        primary = true, tonal = true,
                     )
                 }
-                TextButton(
+                PillButton(
                     text = if (overlaps.isEmpty()) "取消" else "返回修改",
                     onClick = {
                         vm.pendingSave = null
@@ -620,7 +600,7 @@ private fun IcsPreviewDialog(vm: ScheduleViewModel) {
     vm.icsPreview?.let { preview ->
         val dismiss = { vm.icsPreview = null }
         BackHandler(onBack = dismiss)
-        WindowDialog(
+        RoundDialog(
             show = true,
             title = "导入 ${preview.courses.size} 条日程",
             summary = preview.courses.take(6).joinToString("\n") { "· ${it.courseName}" } +
@@ -628,16 +608,7 @@ private fun IcsPreviewDialog(vm: ScheduleViewModel) {
                 if (preview.skipped > 0) "\n\n另有 ${preview.skipped} 条全天、跨天或已有的跳过" else "",
             onDismissRequest = dismiss,
         ) {
-            Row(Modifier.fillMaxWidth()) {
-                TextButton(text = "取消", onClick = dismiss, modifier = Modifier.weight(1f))
-                Spacer(Modifier.width(20.dp))
-                TextButton(
-                    text = "导入",
-                    onClick = vm::importIcs,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
-            }
+            DialogButtons("导入", vm::importIcs, cancel = "取消", onCancel = dismiss)
         }
     }
 }
@@ -718,7 +689,7 @@ private fun ScheduleHeaderActions(
         if (s.currentContent == "week" && ScheduleCapability.CUSTOM_COURSE_EDIT in host.honored) {
             // 一直可点。学期代码还没拿到时（教务接口失败、首装无缓存）别灰掉——用户
             // 只看到一个按不动的加号，不知道为什么；先按日期推一个学期，实在推不出再说明。
-            CouiToolbarActionButton(
+            GlassToolbarActionButton(
                 onClick = {
                     if (vm.ensureTermForAdd()) {
                         s.showAddCourseDialog = true
@@ -734,7 +705,7 @@ private fun ScheduleHeaderActions(
         // 这里不再放一个意思含糊的按钮。
         Box {
             // 主菜单
-            com.xjtu.toolbox.ui.glass.CouiIconMenu(
+            io.github.dzhz.ui.glass.GlassIconMenu(
                 expanded = s.showExportMenu,
                 onExpandedChange = { s.showExportMenu = it },
                 icon = { Icon(Icons.Default.MoreVert, contentDescription = "更多") },
@@ -850,15 +821,15 @@ private fun exportIcs(
     }
 }
 
-/** 标签行：今日 / 周 / 学期三格分段条，已选中周格时再点弹出选周菜单。 */
+/** 标签行：今日 / 周 / 学期三格分段条，已选中周格时再点弹出选周。 */
 @Composable
 private fun ScheduleTabStrip(s: ScheduleScreenState, d: ScheduleData, modifier: Modifier) {
     val vm = s.vm
-    val haptics = com.xjtu.toolbox.ui.rememberHaptics()
+    val haptics = io.github.dzhz.ui.rememberHaptics()
     val firstTab = s.firstTab
     // 中间一格直接写看的是哪一周；已选中时再点弹出选周，不另占位置
     val weekLabel = if (vm.showAllWeeks) "全学期" else "第${vm.currentWeek}周"
-    BoxWithConstraints(modifier.fillMaxWidth()) {
+    Box(modifier.fillMaxWidth()) {
         AppSegmentedTabs(
             // 今日 / 周 / 学期三格；非本学期去掉今日
             tabs = listOf("今日", if (s.selectedTab == 1) "$weekLabel ▾" else weekLabel, "学期").drop(firstTab),
@@ -877,41 +848,27 @@ private fun ScheduleTabStrip(s: ScheduleScreenState, d: ScheduleData, modifier: 
                 if (tab == 2) vm.ensureTextbooks(requireApi = false)
             },
         )
-        // 和控件同一套几何：外边 16dp + 控件内部 4dp 内边距，再等分；菜单居中挂在那一格下面
-        val segmentCount = 3 - firstTab
-        val trackInset = 16.dp + 4.dp
-        val segmentWidth = (maxWidth - trackInset * 2) / segmentCount
-        Box(
-            Modifier
-                .offset(x = trackInset + segmentWidth * s.weekTabIndex)
-                .width(segmentWidth),
-        ) {
-            com.xjtu.toolbox.ui.components.AppDropdownMenu(
-                expanded = s.showWeekPicker,
-                onDismissRequest = { s.showWeekPicker = false },
-                morph = com.xjtu.toolbox.ui.components.MenuMorph.FromTab,
-            ) {
-                WeekPickerMenu(
-                    totalWeeks = d.pageWeeks,
-                    selectedWeek = vm.currentWeek.takeUnless { vm.showAllWeeks },
-                    thisWeek = vm.realCurrentWeek.takeIf { s.viewingCurrentTerm && it in 1..d.pageWeeks },
-                    hasCourse = { week ->
-                        d.courses.any { it.isInWeek(week) } ||
-                            ExamSchedule.hasExamInWeek(vm.exams, vm.startOfTerm, week)
-                    },
-                    onPickWeek = { week ->
-                        haptics.tick()
-                        vm.showAllWeeks = false
-                        vm.currentWeek = week
-                        s.showWeekPicker = false
-                    },
-                    onOverview = {
-                        haptics.tick()
-                        vm.showAllWeeks = true
-                        s.showWeekPicker = false
-                    },
-                )
-            }
+        RoundDialog(show = s.showWeekPicker, title = "选择周次", onDismissRequest = { s.showWeekPicker = false }) {
+            WeekPicker(
+                totalWeeks = d.pageWeeks,
+                selectedWeek = vm.currentWeek.takeUnless { vm.showAllWeeks },
+                thisWeek = vm.realCurrentWeek.takeIf { s.viewingCurrentTerm && it in 1..d.pageWeeks },
+                hasCourse = { week ->
+                    d.courses.any { it.isInWeek(week) } ||
+                        ExamSchedule.hasExamInWeek(vm.exams, vm.startOfTerm, week)
+                },
+                onPickWeek = { week ->
+                    haptics.tick()
+                    vm.showAllWeeks = false
+                    vm.currentWeek = week
+                    s.showWeekPicker = false
+                },
+                onOverview = {
+                    haptics.tick()
+                    vm.showAllWeeks = true
+                    s.showWeekPicker = false
+                },
+            )
         }
     }
 }
@@ -923,7 +880,7 @@ private fun ScheduleBody(
     d: ScheduleData,
     contentBottomPadding: androidx.compose.ui.unit.Dp,
     contentTopPadding: androidx.compose.ui.unit.Dp,
-    topAppBarScrollBehavior: com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior?,
+    topAppBarScrollBehavior: io.github.dzhz.ui.glass.GlassTopBarScrollBehavior?,
     onNavigate: (AppRoute) -> Unit,
     isWideLayout: Boolean,
 ) {
@@ -940,7 +897,7 @@ private fun ScheduleBody(
         // 宽屏常驻详情栏。选中的课来自周视图 / 今日 / 学期三个入口的**同一份**状态，
         // 没选中时展示「今天的课」，点一下就是选中。
         if (isWideLayout) {
-            VerticalDivider()
+            VerticalSectionDivider()
             ScheduleSidePane(s, d, contentBottomPadding, contentTopPadding, onNavigate)
         }
     }
@@ -953,7 +910,7 @@ private fun ScheduleMainContent(
     d: ScheduleData,
     contentBottomPadding: androidx.compose.ui.unit.Dp,
     contentTopPadding: androidx.compose.ui.unit.Dp,
-    topAppBarScrollBehavior: com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior?,
+    topAppBarScrollBehavior: io.github.dzhz.ui.glass.GlassTopBarScrollBehavior?,
     onNavigate: (AppRoute) -> Unit,
     isWideLayout: Boolean,
 ) {
@@ -978,6 +935,14 @@ private fun ScheduleMainContent(
         SkeletonList(
             Modifier.fillMaxSize().padding(top = listTopPadding).semantics { contentDescription = "正在加载日程" },
         )
+    } else if (vm.loginRequired) {
+        EmptyState(
+            title = vm.errorMessage.orEmpty(),
+            icon = Icons.Filled.CalendarMonth,
+            modifier = Modifier.fillMaxSize().padding(top = listTopPadding, bottom = contentBottomPadding),
+        ) {
+            PillButton("去登录", { onNavigate(AppRoute.Accounts) }, primary = true)
+        }
     } else if (vm.errorMessage != null) {
         ErrorState(
             message = vm.errorMessage!!,
@@ -986,7 +951,8 @@ private fun ScheduleMainContent(
         )
     } else {
         if (showSwitching) {
-            LinearProgressIndicator(
+            ProgressLine(
+                progress = null,
                 modifier = Modifier.fillMaxWidth(),
                 height = 2.dp
             )
@@ -1026,7 +992,7 @@ private fun ScheduleMainContent(
             }
         }
         // 周视图把横向手势留给切周，点击顶栏标签仍可切栏。
-        com.xjtu.toolbox.ui.components.AppTabPager(
+        io.github.dzhz.ui.page.AppTabPager(
             pageCount = 3 - s.firstTab,
             selectedTabIndex = (s.selectedTab - s.firstTab).coerceAtLeast(0),
             onTabSelected = { index ->
@@ -1050,7 +1016,7 @@ private fun ScheduleMainContent(
 
 /** 各栏下拉刷新容器共用的几项：顶栏折叠行为、顶部让出的高度、底部垫高。 */
 private class PageRefresh(
-    val scrollBehavior: com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior?,
+    val scrollBehavior: io.github.dzhz.ui.glass.GlassTopBarScrollBehavior?,
     val topPadding: androidx.compose.ui.unit.Dp,
     val bottomPadding: androidx.compose.ui.unit.Dp,
 )
@@ -1071,8 +1037,8 @@ private fun SchedulePageHeader(
         timeHint?.let {
             Text(
                 it,
-                style = MiuixTheme.textStyles.footnote1,
-                color = pageSummaryColor,
+                style = DzhzTheme.type.note,
+                color = pageMutedColor,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             )
@@ -1082,51 +1048,11 @@ private fun SchedulePageHeader(
         }
         // 刷新失败但有缓存时告知「这可能是旧数据」
         if (showStale) {
-            ScheduleBannerSurface(
-                color = scheduleBannerTint(MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                radius = 16.dp,
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.Outlined.CloudOff,
-                        contentDescription = null,
-                        tint = scheduleBannerInk(MiuixTheme.colorScheme.onSurfaceVariantSummary),
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "网络异常，正在展示缓存数据",
-                        color = scheduleBannerInk(MiuixTheme.colorScheme.onSurfaceVariantSummary),
-                        style = MiuixTheme.textStyles.footnote1,
-                        modifier = Modifier.weight(1f),
-                    )
-                    androidx.compose.foundation.layout.Box(
-                        modifier = Modifier
-                            .height(20.dp)
-                            .clickable { vm.refreshSchedule() }
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                        contentAlignment = androidx.compose.ui.Alignment.Center,
-                    ) {
-                        Text("重试", style = MiuixTheme.textStyles.footnote1, color = scheduleBannerInk(MiuixTheme.colorScheme.primary))
-                    }
-                }
-            }
+            NoticeBar("网络异常，正在展示缓存数据", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), trailing = { PillButton("重试", { vm.refreshSchedule() }, small = true) })
         }
         // 没有独立的「考试」tab，改成横幅，点开是完整考试列表
         examBanner?.let { n ->
-            ExamCountdownBanner(
-                n,
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .clickable(onClick = onOpenExams),
-            )
+            ExamCountdownBanner(n, onOpenExams, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
         unscheduled?.let { pending ->
             UnscheduledBanner(
@@ -1155,10 +1081,10 @@ private fun WeekPage(
     val vm = s.vm
     val friendStore = s.host.friendTimetables
     val overlayFriend = d.overlayFriend
-    AppPullToRefresh(
-        isRefreshing = vm.isRefreshingFromNetwork,
+    DropRefresh(
+        refreshing = vm.isRefreshingFromNetwork,
         // 打开页面先画缓存、后台联网那一轮不弹刷新圈，免得一进来就滑不动（#1055）
-        indicateBackgroundLoad = false,
+        showLoading = false,
         // 考试倒计时横幅在每个 tab 上都常驻，下拉刷新时顺带把它也刷了。
         onRefresh = { vm.refreshSchedule(); vm.refreshExams() },
         scrollBehavior = refresh.scrollBehavior,
@@ -1220,10 +1146,10 @@ private fun TodayPage(
     onNavigate: (AppRoute) -> Unit,
 ) {
     val vm = s.vm
-    AppPullToRefresh(
-        isRefreshing = vm.isRefreshingFromNetwork,
+    DropRefresh(
+        refreshing = vm.isRefreshingFromNetwork,
         // 打开页面先画缓存、后台联网那一轮不弹刷新圈，免得一进来就滑不动（#1055）
-        indicateBackgroundLoad = false,
+        showLoading = false,
         onRefresh = { vm.refreshSchedule(); vm.refreshExams() },
         scrollBehavior = refresh.scrollBehavior,
         topPadding = refresh.topPadding,
@@ -1265,8 +1191,8 @@ private fun SemesterPage(
     refresh: PageRefresh,
 ) {
     val vm = s.vm
-    AppPullToRefresh(
-        isRefreshing = vm.textbooksRefreshing,
+    DropRefresh(
+        refreshing = vm.textbooksRefreshing,
         onRefresh = {
             vm.refreshExams()
             vm.reloadTextbooks()
@@ -1337,9 +1263,9 @@ private fun ScheduleSidePane(
                 if (todayFocus != null) {
                     Text(
                         if (todayFocus.ongoing) "正在上" else "下一节",
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = DzhzTheme.type.note,
                         fontWeight = FontWeight.Bold,
-                        color = schedulePageInk(MiuixTheme.colorScheme.primary),
+                        color = schedulePageInk(DzhzTheme.colors.accent),
                         modifier = Modifier.padding(bottom = 6.dp),
                     )
                 }
@@ -1365,14 +1291,14 @@ private fun ScheduleSidePane(
         } else if (!s.viewingCurrentTerm) {
             Text(
                 "点一门课查看详情",
-                style = MiuixTheme.textStyles.body2,
-                color = pageSummaryColor,
+                style = DzhzTheme.type.small,
+                color = pageMutedColor,
                 modifier = Modifier.padding(16.dp),
             )
         } else {
             Text(
                 "今天的课",
-                style = MiuixTheme.textStyles.subtitle,
+                style = DzhzTheme.type.small.strong,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             )
@@ -1411,7 +1337,7 @@ private fun ExamListSheet(
     BackHandler(enabled = show.value) { show.value = false; onDismiss() }
     val examData = remember(exams) { sortExamsForList(exams) }
     var endedExpanded by rememberSaveable { mutableStateOf(false) }
-    OverlayBottomSheet(
+    RoundSheet(
         show = show.value,
         title = "考试安排",
         onDismissRequest = { show.value = false; onDismiss() },
@@ -1425,20 +1351,20 @@ private fun ExamListSheet(
                     Icon(
                         Icons.Outlined.EventAvailable, contentDescription = null,
                         modifier = Modifier.size(56.dp),
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.5f),
+                        tint = DzhzTheme.colors.muted.copy(alpha = 0.5f),
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(
                         "本学期暂无考试安排",
-                        style = MiuixTheme.textStyles.body1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.body,
+                        color = DzhzTheme.colors.muted,
                     )
                 }
             } else {
-                LazyColumn(
-                    Modifier.fillMaxSize().overScrollVertical().padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                PageList(
+                    modifier = Modifier.padding(horizontal = 16.dp),
                     contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     examListItems(examData, endedExpanded, { endedExpanded = !endedExpanded })
                 }
@@ -1500,7 +1426,7 @@ private fun ScheduleTabContent(
     val examSheets = remember { DetailSheets<ExamItem>() }
     val morphTracker = LocalMorphSourceTracker.current
     // PR T：这是独立于 ScheduleScreen 的私有 Composable，haptics 不能从外层直接闭包过来，本地再取一份。
-    val haptics = com.xjtu.toolbox.ui.rememberHaptics()
+    val haptics = io.github.dzhz.ui.rememberHaptics()
     /** 两个点击入口共用：宽屏交给右栏，窄屏落回本地状态。 */
     fun selectCourse(course: CourseItem, occurrence: Occurrence?) {
         if (onCourseSelected != null) {
@@ -1585,7 +1511,7 @@ private fun ScheduleTabContent(
                         pagerState.scrollToPage(targetPage)
                     }
                 }
-                com.xjtu.toolbox.ui.input.HorizontalArrowKeys { step ->
+                io.github.dzhz.ui.input.HorizontalArrowKeys { step ->
                     (targetPage + step in 0 until pageWeeks).also { if (it) selectWeek(targetPage + step + 1) }
                 }
                 HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
@@ -1671,7 +1597,7 @@ private fun ScheduleTabContent(
     }
 
     // 课程详情弹窗（仅普通课程；自定义课程已在点击时分流到编辑弹窗）
-    // 课格在翻页里：收起时那一页要是已经被回收（翻走了），弹层就滑下去，不往空处缩（见 MorphSheet）。
+    // 课格在翻页里：收起时那一页要是已经被回收（翻走了），弹层就滑下去，不往空处缩（见 ElementSheet）。
     // 一张在收起时又点了另一格：两张各自对着自己的课格，旧的收完再移出
     sheets.entries.forEach { entry ->
         key(entry) {
@@ -1705,7 +1631,7 @@ private fun ScheduleTabContent(
 @Composable
 private fun rememberSlotBadge(attendanceMarks: AttendanceMarks?): (ScheduleSlot, Int) -> SlotMark? {
     val attendanceColors = SemanticColors.current
-    val neutralAttendanceColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val neutralAttendanceColor = DzhzTheme.colors.muted
     fun badgeOf(slot: ScheduleSlot, week: Int): SlotMark? {
         if ((slot as? CourseItem)?.isExam == true) return null
         val idx = attendanceMarks ?: return null
@@ -1734,18 +1660,7 @@ private fun gridHeaderOf(header: (@Composable () -> Unit)?, weekNote: String?): 
             Column {
                 header?.invoke()
                 if (weekNote != null) {
-                    ScheduleBannerSurface(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-                        radius = 8.dp,
-                        color = MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                    ) {
-                        Text(
-                            weekNote,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
+                    NoticeBar(weekNote, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                 }
             }
         }
@@ -1765,7 +1680,7 @@ private fun EmptyScrollNotice(
     bottomPadding: androidx.compose.ui.unit.Dp,
 ) {
     val emptyScroll = rememberScrollState()
-    com.xjtu.toolbox.ui.glass.ReportScrollPosition(emptyScroll)
+    io.github.dzhz.ui.glass.ReportScrollPosition(emptyScroll)
     Column(Modifier.fillMaxSize().verticalScroll(emptyScroll).padding(top = topPadding, bottom = bottomPadding)) {
         gridHeader?.invoke()
         EmptyState(title = title, subtitle = subtitle, modifier = Modifier.fillMaxWidth())
@@ -1864,28 +1779,14 @@ private fun dispatchSlotClick(
 
 /** 叠着好友课表时网格上方那一条：说清怎么读，随手能关。 */
 @Composable
-private fun FriendOverlayBar(name: String, otherTerm: Boolean, onClear: () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-        shape = RoundedCornerShape(8.dp),
-        color = MiuixTheme.colorScheme.secondaryContainer,
-    ) {
-        Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (otherTerm) "$name 的课表不是这学期的"
-                else "叠加 $name：灰底他有课，虚线框都有课",
-                modifier = Modifier.weight(1f).padding(vertical = 6.dp),
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSecondaryContainer,
-            )
-            com.xjtu.toolbox.ui.components.TextLink(text = "关闭", onClick = onClear)
-        }
-    }
-}
+private fun FriendOverlayBar(name: String, otherTerm: Boolean, onClear: () -> Unit) = NoticeBar(
+    if (otherTerm) "$name 的课表不是这学期的" else "叠加 $name：灰底他有课，描边是都有课",
+    Modifier.padding(horizontal = 12.dp, vertical = 2.dp), onClose = onClear,
+)
 
-/** 选周菜单：总览在上，周按六列排；选中的实心，本周浅底，没课的周变淡。 */
+/** 选周：周按六列排，选中的实心，本周浅底，没课的周变淡；下面是全学期总览。 */
 @Composable
-private fun WeekPickerMenu(
+private fun WeekPicker(
     totalWeeks: Int,
     selectedWeek: Int?,
     thisWeek: Int?,
@@ -1893,70 +1794,12 @@ private fun WeekPickerMenu(
     onPickWeek: (Int) -> Unit,
     onOverview: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
-    val overview = selectedWeek == null
-    Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
-        WeekPickerAction(Icons.Default.GridView, "全学期总览", overview, Modifier.fillMaxWidth(), onOverview)
-        Spacer(Modifier.height(8.dp))
-        for (row in (1..totalWeeks).chunked(6)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 4.dp)) {
-                row.forEach { week ->
-                    val selected = week == selectedWeek
-                    val current = week == thisWeek
-                    Box(
-                        Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                when {
-                                    selected -> colors.primary
-                                    current -> colors.primary.copy(alpha = 0.12f)
-                                    else -> androidx.compose.ui.graphics.Color.Transparent
-                                },
-                            )
-                            .clickable { onPickWeek(week) }
-                            .alpha(if (selected || hasCourse(week)) 1f else com.xjtu.toolbox.ui.components.ExpiredStyle.CONTENT_ALPHA),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            "$week",
-                            style = MiuixTheme.textStyles.body2,
-                            fontWeight = if (selected || current) FontWeight.Bold else FontWeight.Medium,
-                            color = when {
-                                selected -> colors.onPrimary
-                                current -> colors.primary
-                                else -> colors.onSurfaceContainer
-                            },
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun WeekPickerAction(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    selected: Boolean,
-    modifier: Modifier,
-    onClick: () -> Unit,
-) {
-    val colors = MiuixTheme.colorScheme
-    val fg = if (selected) colors.onPrimary else colors.primary
-    Row(
-        modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) colors.primary else colors.primary.copy(alpha = 0.12f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Icon(icon, null, Modifier.size(16.dp), tint = fg)
-        Spacer(Modifier.width(4.dp))
-        Text(label, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        NumberGrid(
+            List(totalWeeks) { "${it + 1}" }, { it + 1 == selectedWeek }, { onPickWeek(it + 1) }, columns = 6, single = true,
+            marked = (thisWeek ?: 0) - 1, faded = { !hasCourse(it + 1) },
+        )
+        PillButton("全学期总览", onOverview, Modifier.fillMaxWidth(), primary = selectedWeek == null)
     }
 }
 
@@ -1967,44 +1810,15 @@ private fun WeekPickerAction(
 @Composable
 private fun AutoDndPromptCard(dnd: AutoDndAccess, onDismissed: () -> Unit) {
     var hidden by remember { mutableStateOf(false) }
-    if (hidden) return
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val primary = MiuixTheme.colorScheme.primary
-    val description = buildAnnotatedString {
-        val window = "课前 3 分钟到课后 3 分钟、图书馆签到入座期间自动切换"
-        append(if (dnd.granted) "$window。" else "$window，需要在系统里授权一次。")
-        withLink(
-            LinkAnnotation.Clickable(
-                tag = "auto_dnd",
-                styles = TextLinkStyles(SpanStyle(color = primary, fontWeight = FontWeight.Medium, textDecoration = TextDecoration.Underline)),
-            ) {
-                if (dnd.granted) dnd.setEnabled(true) else dnd.openAccessSettings()
-                hidden = true
-            },
-        ) { append(if (dnd.granted) "开启" else "去授权") }
-    }
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        cornerRadius = 14.dp,
-    ) {
-        Box {
-            Column(Modifier.padding(start = 14.dp, end = 40.dp, top = 10.dp, bottom = 10.dp)) {
-                Text("上课时自动开启勿扰？", style = MiuixTheme.textStyles.body1, color = MiuixTheme.colorScheme.onSurfaceContainer)
-                androidx.compose.foundation.text.BasicText(description, style = MiuixTheme.textStyles.footnote1.copy(color = summary))
-            }
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(4.dp)
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .clickable { dnd.dismissPrompt(); hidden = true; onDismissed() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Default.Close, contentDescription = "不再提示", modifier = Modifier.size(16.dp), tint = summary)
-            }
-        }
-    }
+    val window = "课前 3 分钟到课后 3 分钟、图书馆签到入座期间自动切换"
+    NoticeBar(
+        if (dnd.granted) "$window。" else "$window，需要在系统里授权一次。",
+        Modifier.padding(horizontal = 16.dp, vertical = 6.dp), visible = !hidden, title = "上课时自动开启勿扰？",
+        onClose = { dnd.dismissPrompt(); hidden = true; onDismissed() },
+        trailing = {
+            PillButton(if (dnd.granted) "开启" else "去授权", { if (dnd.granted) dnd.setEnabled(true) else dnd.openAccessSettings(); hidden = true }, small = true, tonal = true)
+        },
+    )
 }
 
 /**
@@ -2043,19 +1857,15 @@ private fun CourseDetailContent(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         course.courseName,
-                        style = MiuixTheme.textStyles.headline2,
+                        style = DzhzTheme.type.body,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
                     var pickColor by remember { mutableStateOf(false) }
                     val color = rememberCourseColors(allCourseNames).colorOf(course.courseName)
-                    Box(
-                        Modifier
-                            .size(26.dp)
-                            .clip(CircleShape)
-                            .background(color)
-                            .then(if (host.rememberCourseNames) Modifier.clickable { pickColor = true } else Modifier)
-                    )
+                    if (host.rememberCourseNames) {
+                        AppIconButton({ pickColor = true }, Modifier.semantics { contentDescription = "课程颜色" }) { Dot(color, size = 26.dp) }
+                    } else Dot(color, size = 26.dp)
                     if (pickColor) CourseColorDialog(course.courseName, color, agenda = isAgenda) { pickColor = false }
                 }
                 // 课名下面一行：学分 · 课程性质（有哪个写哪个）
@@ -2063,8 +1873,8 @@ private fun CourseDetailContent(
                     Spacer(Modifier.height(3.dp))
                     Text(
                         it,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = pageSummaryColor,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
                 }
             }
@@ -2138,11 +1948,7 @@ private fun CourseDetailMetadata(course: CourseItem, occurrence: Occurrence?, is
     // 两行元信息合进一张卡：它们回答的是同一个问题（这门课在哪、什么时候），
     // 裸排在弹窗底色上时和下面的下钻入口分不开。
     // 底色不能用 surfaceVariant：miuix 深色主题里它和弹窗底色同为 #242424，卡片等于隐形。
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 14.dp,
-        colors = CardDefaults.defaultColors(color = courseDetailTileColor()),
-    ) {
+    SolidCard(Modifier.fillMaxWidth(), color = courseDetailTileColor()) {
         Column(
             Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -2151,7 +1957,7 @@ private fun CourseDetailMetadata(course: CourseItem, occurrence: Occurrence?, is
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         if (course.location.isNotEmpty()) Icons.Default.Place else Icons.Default.Person,
-                        null, Modifier.size(17.dp), tint = MiuixTheme.colorScheme.primary,
+                        null, Modifier.size(17.dp), tint = DzhzTheme.colors.muted,
                     )
                     Spacer(Modifier.width(8.dp))
                     SelectionContainer {
@@ -2160,34 +1966,24 @@ private fun CourseDetailMetadata(course: CourseItem, occurrence: Occurrence?, is
                                 course.location.takeIf { it.isNotEmpty() },
                                 course.teacher.takeIf { it.isNotEmpty() },
                             ).joinToString("  ·  "),
-                            style = MiuixTheme.textStyles.body2,
+                            style = DzhzTheme.type.small,
                         )
                     }
                     if (seatCount != null) {
                         Spacer(Modifier.width(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = MiuixTheme.colorScheme.secondaryContainer,
-                        ) {
-                            Text(
-                                "${seatCount}座",
-                                Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = MiuixTheme.colorScheme.onSecondaryContainer,
-                            )
-                        }
+                        Tag("${seatCount}座")
                     }
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Default.CalendarMonth, null, Modifier.size(17.dp),
-                    tint = MiuixTheme.colorScheme.primaryVariant,
+                    tint = DzhzTheme.colors.muted,
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     listOfNotNull(timeText, dateText).joinToString("  ·  "),
-                    style = MiuixTheme.textStyles.body2,
+                    style = DzhzTheme.type.small,
                 )
             }
         }
@@ -2197,25 +1993,22 @@ private fun CourseDetailMetadata(course: CourseItem, occurrence: Occurrence?, is
 /** 长按课格浮起来的那一张：格子里放不下的课名全文、起止时间、地点、老师、周次。 */
 @Composable
 private fun SlotPreview(course: CourseItem, color: Color, occurrence: Occurrence?) {
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Row(Modifier.width(300.dp).height(IntrinsicSize.Min)) {
-        Spacer(Modifier.width(6.dp).fillMaxHeight().background(color))
-        Column(Modifier.weight(1f).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(course.courseName, style = MiuixTheme.textStyles.headline2, fontWeight = FontWeight.Bold)
-            // 自建日程和系统日历按钟点说；课按节次，知道是哪天时再补上那天作息的钟点
-            val isAgenda = course.courseType == "日程" || course.isSystemCalendar
-            val clock = occurrence?.takeIf { !isAgenda }?.let {
-                val (start, end) = course.clockMinutes(XjtuTime.isSummerTime(it.date.monthNumber))
-                " ${minuteOfDayText(start)}-${minuteOfDayText(end)}"
-            }.orEmpty()
-            listOf(
-                courseDetailTime(course, occurrence, isAgenda) + clock,
-                course.location,
-                course.teacher,
-                course.getWeeks().takeIf { it.isNotEmpty() }?.let { TermWeeks.formatRanges(it) + "周" }.orEmpty(),
-            ).filter { it.isNotBlank() }.forEach { Text(it, style = MiuixTheme.textStyles.body2, color = summary) }
-        }
-    }
+    // 自建日程和系统日历按钟点说；课按节次，知道是哪天时再补上那天作息的钟点
+    val isAgenda = course.courseType == "日程" || course.isSystemCalendar
+    val clock = occurrence?.takeIf { !isAgenda }?.let {
+        val (start, end) = course.clockMinutes(XjtuTime.isSummerTime(it.date.monthNumber))
+        " ${minuteOfDayText(start)}-${minuteOfDayText(end)}"
+    }.orEmpty()
+    WeekPreview(
+        course.courseName, color,
+        listOf(
+            courseDetailTime(course, occurrence, isAgenda) + clock,
+            course.location,
+            course.teacher,
+            course.getWeeks().takeIf { it.isNotEmpty() }?.let { TermWeeks.formatRanges(it) + "周" }.orEmpty(),
+        ),
+        tag = if (course.isExam) "考试" else if (course.isSystemCalendar) "日历" else "",
+    )
 }
 
 private fun courseDetailTime(course: CourseItem, occurrence: Occurrence?, isAgenda: Boolean): String {
@@ -2231,7 +2024,7 @@ private fun courseDetailTime(course: CourseItem, occurrence: Occurrence?, isAgen
 
 /**
  * 手机上的课程详情弹层：从点开它的元素（课格 / 时间轴卡片 / 学期列表卡片，[anchor]）长出来，
- * 元素的色块长成弹层顶上的课程色块，收起时缩回元素（见 MorphSheet）。没有 [anchor] 时从底边滑上来。
+ * 元素的色块长成弹层顶上的课程色块，收起时缩回元素（见 ElementSheet）。没有 [anchor] 时从底边滑上来。
  *
  * [show] 变 false 时演完收起才调 [onDismiss]（调用方在那时清掉选中）。
  * 点了下钻入口要跳页时不演收起，直接 [onDismiss]，元素当场放回来。
@@ -2262,7 +2055,7 @@ private fun CourseDetailDialog(
     val glyph = remember(course.courseName, isAgenda) { courseHeaderGlyph(course.courseName, isAgenda) }
     val subtitle = courseDetailSubtitle(course, credits, isAgenda)
     var pickColor by remember { mutableStateOf(false) }
-    MorphSheet(
+    ElementSheet(
         visible = show.value,
         onDismissRequest = { show.value = false },
         onDismissed = onDismiss,
@@ -2303,18 +2096,6 @@ internal fun unscheduledCreditLabel(course: UnscheduledCourse, credits: Map<Stri
     return "${formatCreditValue(parsed)} 学分"
 }
 
-@Composable
-private fun scheduleBannerInk(plain: Color): Color =
-    if (scheduleGlassWallpaper() != null) MiuixTheme.colorScheme.onSurface else schedulePageInk(plain)
-
-/** 采样底和系统壁纸的柔光底由 ScheduleBannerSurface 画，只给没有这两层的情况补底。 */
-@Composable
-internal fun scheduleBannerTint(tint: Color): Color {
-    val wallpaper = scheduleGlassWallpaper() ?: return tint
-    val hasBacking = if (wallpaper.system) !LocalReducedEffects.current else LocalFrostedWallpaper.current != null
-    return if (hasBacking) tint else tint.compositeOver(MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f))
-}
-
 /** 没排时间地点的课（#360），常驻页面顶部：每门课可忽略，或填时间地点存成自定义日程。 */
 @Composable
 private fun UnscheduledBanner(
@@ -2324,38 +2105,33 @@ private fun UnscheduledBanner(
     credits: Map<String, Double> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
-    val accent = scheduleBannerInk(MiuixTheme.colorScheme.primary)
-    val summary = scheduleBannerInk(MiuixTheme.colorScheme.onSurfaceVariantSummary)
-    ScheduleBannerSurface(modifier = modifier, radius = 12.dp, color = scheduleBannerTint(MiuixTheme.colorScheme.primary.copy(alpha = 0.08f))) {
-        Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 4.dp)) {
+    WallpaperPanel(modifier) {
+        Column(Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 6.dp)) {
             Text(
-                "${courses.size} 门课没排时间地点",
-                style = MiuixTheme.textStyles.body2,
-                fontWeight = FontWeight.Bold,
-                color = accent,
+                "${courses.size} 门课没有时间地点",
+                style = DzhzTheme.type.small,
+                fontWeight = FontWeight.Medium,
+                color = DzhzTheme.colors.muted,
             )
             courses.forEach { u ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                        Text(u.name, style = MiuixTheme.textStyles.body2, maxLines = 1)
+                        Text(u.name, style = DzhzTheme.type.body, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         val detail = listOfNotNull(
                             u.teacher.takeIf { it.isNotEmpty() },
                             u.weeksText.takeIf { it.isNotEmpty() },
                             unscheduledCreditLabel(u, credits),
                         ).joinToString(" · ")
                         if (detail.isNotEmpty()) {
-                            Text(detail, style = MiuixTheme.textStyles.footnote1, color = summary, maxLines = 1)
+                            Text(detail, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted, maxLines = 1)
                         }
                     }
-                    // 文字链接而不是按钮：横幅本身已经是一块色底，再叠按钮底太重（#564）
-                    com.xjtu.toolbox.ui.components.TextLink(
+                    io.github.dzhz.ui.controls.TextLink(
                         text = "忽略",
                         onClick = { onDismiss(u) },
-                        color = summary,
+                        color = DzhzTheme.colors.muted,
                     )
-                    if (onFill != null) {
-                        com.xjtu.toolbox.ui.components.TextLink(text = "填时间", onClick = { onFill(u) }, color = accent)
-                    }
+                    if (onFill != null) PillButton("填时间", { onFill(u) }, small = true)
                 }
             }
         }
@@ -2366,88 +2142,12 @@ private fun UnscheduledBanner(
  * 下一场考试的倒计时条。常驻在页面顶部，点开是完整考试列表（ExamListSheet）。
  */
 @Composable
-fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier) {
-    // 三天以内才转成警示色。整学期都红着，红色就不再是信号了。
+fun ExamCountdownBanner(next: ExamCountdown.Next, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val urgent = next.daysLeft <= 3
-    val wallpaper = scheduleGlassWallpaper()
-    val accent = if (urgent) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
-    val semantic = if (urgent) SemanticColors.current.danger else SemanticColors.current.info
-    val ink = if (wallpaper == null) schedulePageInk(accent) else semantic.foreground
-    // 彩色倒计时在同色系壁纸上也要有衬底。玻璃可采样时保留壁纸细节。
-    val sampled = wallpaper != null && !wallpaper.system && LocalFrostedWallpaper.current != null
-    ScheduleBannerSurface(
-        modifier = modifier,
-        radius = 12.dp,
-        color = when {
-            wallpaper == null -> accent.copy(alpha = 0.12f)
-            sampled -> semantic.container.copy(alpha = 0.55f)
-            wallpaper.system && !LocalReducedEffects.current -> accent.copy(alpha = 0.12f)
-            else -> semantic.container.copy(alpha = 0.9f)
-        },
-    ) {
-        Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // 考试就在明天或今天：图标每隔 4 秒轻晃一下，一共三次就停，提醒到了就不再打扰
-            val wiggle = remember { androidx.compose.animation.core.Animatable(0f) }
-            if (next.daysLeft <= 1) {
-                LaunchedEffect(next.exam.courseName) {
-                    repeat(3) {
-                        delay(if (it == 0) 800L else 4_000L)
-                        for (angle in listOf(14f, -12f, 8f, -5f, 0f)) {
-                            wiggle.animateTo(angle, androidx.compose.animation.core.tween(70))
-                        }
-                    }
-                }
-            }
-            Icon(
-                Icons.Default.Schedule, null,
-                Modifier.size(18.dp).graphicsLayer { rotationZ = wiggle.value },
-                tint = ink,
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // 天数变化时翻牌：旧的往上走、新的从下面上来
-                    androidx.compose.animation.AnimatedContent(
-                        targetState = next.label,
-                        transitionSpec = {
-                            androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn() togetherWith
-                                androidx.compose.animation.slideOutVertically { -it } + androidx.compose.animation.fadeOut()
-                        },
-                        label = "examDays",
-                    ) { label ->
-                        Text(label, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold, color = ink, maxLines = 1)
-                    }
-                    Text(
-                        " · ${next.exam.courseName}",
-                        style = MiuixTheme.textStyles.body2,
-                        fontWeight = FontWeight.Bold,
-                        color = ink,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    )
-                }
-                val detail = listOfNotNull(
-                    next.exam.examDate.takeIf { it.isNotBlank() },
-                    next.exam.examTime.takeIf { it.isNotBlank() },
-                    next.exam.location.takeIf { it.isNotBlank() },
-                ).joinToString("  ")
-                if (detail.isNotBlank()) {
-                    Text(
-                        detail,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = when {
-                            wallpaper != null && !wallpaper.system && !sampled -> ink
-                            wallpaper != null -> MiuixTheme.colorScheme.onSurface
-                            else -> schedulePageInk(MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        },
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
+    EntryCard(
+        next.exam.courseName,
+        listOf(next.exam.examDate, next.exam.examTime, next.exam.location).filter { it.isNotBlank() }.joinToString("  "),
+        Icons.Default.Schedule, onClick, modifier,
+        color = if (urgent) DzhzTheme.colors.danger else DzhzTheme.colors.accent, status = next.label, highlight = urgent,
+    )
 }

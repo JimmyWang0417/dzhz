@@ -15,7 +15,7 @@ import com.xjtu.toolbox.widget.BalanceCardStore
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.formatFixed
 import kotlin.time.Clock
-import com.xjtu.toolbox.ui.components.LocalPageVisible
+import io.github.dzhz.ui.page.LocalPageVisible
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.datetime.LocalDate

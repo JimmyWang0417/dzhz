@@ -1,17 +1,22 @@
 package com.xjtu.toolbox.community
 
-import androidx.compose.foundation.background
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.lists.PreferenceItem
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Campaign
@@ -22,18 +27,13 @@ import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.TextLink
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.controls.TextLink
 
 // GitHub 的公开分类接口不返回所属分区，按仓库网页端对照；名字和 slug 会改，按分类 ID 认。
 enum class DiscussionSection(val title: String, internal val categoryIds: List<String> = emptyList()) {
@@ -120,33 +120,17 @@ private fun sectionIcon(section: DiscussionSection?): ImageVector = when (sectio
 
 @Composable
 private fun DiscussionSectionRow(title: String, icon: ImageVector, selected: Boolean, toggle: Boolean, onClick: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    val interaction = if (toggle) {
-        Modifier.toggleable(value = selected, role = Role.Checkbox, onValueChange = { onClick() })
-    } else {
-        Modifier.selectable(selected = selected, role = Role.Tab, onClick = onClick)
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) colors.primary.copy(alpha = 0.14f) else Color.Transparent)
-            .then(interaction)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (selected) colors.primary else colors.onSurfaceVariantSummary,
-            modifier = Modifier.size(20.dp),
-        )
-        Text(
-            text = title,
-            color = colors.onSurface,
-            style = MiuixTheme.textStyles.body2,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        )
-    }
+    val colors = DzhzTheme.colors
+    PreferenceItem(
+        title,
+        // 「全部讨论」是单选一页，下面几个分区能同时勾几个：角色和选没选中照实念
+        Modifier.clip(ContinuousRoundedShape(Corners.Block)).semantics {
+            if (toggle) { role = Role.Checkbox; toggleableState = ToggleableState(selected) } else { role = Role.Tab; this.selected = selected }
+        },
+        icon = {
+            Icon(icon, null, Modifier.size(20.dp), tint = if (selected) colors.accent else colors.muted)
+            Spacer(Modifier.width(12.dp))
+        },
+        onClick = onClick, selected = selected,
+    )
 }

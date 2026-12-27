@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.nav
 
+import com.xjtu.toolbox.navigation.l10n.NavigationStrings
 import com.xjtu.toolbox.auth.LoginType
 
 /** Android 与鸿蒙共用的路由入口策略。演示名单与提示语由调用方传入既有的演示定义。 */
@@ -53,7 +54,7 @@ class MobileRoutePolicy(
 
         recordLanded?.invoke(route)
         val opened = navigate(route)
-        if (offline) notify("无网络连接，展示已缓存数据")
+        if (offline) notify(NavigationStrings.current.routeOfflineCached)
         return opened
     }
 
@@ -81,7 +82,7 @@ class MobileRoutePolicy(
 
     private fun isUnderMaintenance(route: AppRoute, notify: (String) -> Unit): Boolean {
         val label = maintenance[route] ?: return false
-        notify("$label 学校系统维护中，暂不可用")
+        notify(NavigationStrings.current.routeMaintenance(label))
         return true
     }
 
@@ -96,11 +97,11 @@ class MobileRoutePolicy(
         notify: (String) -> Unit,
     ): Boolean {
         if (offline && (type == null || !route.offlineCapable)) {
-            notify("该功能需要联网使用，请检查网络连接")
+            notify(NavigationStrings.current.routeRequiresNetwork)
             return false
         }
         if (!offline && type != null && !route.usableWithoutAccount && !hasCredentials()) {
-            notify("请先登录后使用${type.label}")
+            notify(NavigationStrings.current.routeRequiresLogin(type.label))
             return false
         }
         return true

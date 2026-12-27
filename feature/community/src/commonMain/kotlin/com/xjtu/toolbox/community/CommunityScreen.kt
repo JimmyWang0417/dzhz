@@ -1,48 +1,27 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.controls.PillButton
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
-import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
+import com.xjtu.toolbox.platform.showBriefMessage
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.listSaver
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppPageScaffold
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.TextLinkDefaults
-import com.xjtu.toolbox.ui.components.sharedPage
+import io.github.dzhz.ui.page.AppPageScaffold
+import io.github.dzhz.ui.motion.sharedPage
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import androidx.compose.ui.text.style.TextDecoration
-import com.xjtu.toolbox.ui.sensitive
-import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.markdown.LocalIssueRefs
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import com.xjtu.toolbox.platform.classifyNetworkFailure
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
 * 社区：本仓库的 GitHub Discussions。必须登录 GitHub 才能看，App 里不内置任何 token。
@@ -58,8 +37,6 @@ fun CommunityScreen(
     /** 非空时直接打开这一帖，从帖子返回即退出社区。 */
     discussionNumber: Int? = null,
 ) {
-    // MIUIX 的 OverlayDialog 只在某个 Scaffold 底下才渲染得出来：账号弹窗、删除确认、放弃编辑这些
-    // 都写在各页 Scaffold 的外面，这一层外壳让弹窗铺满全屏，同时沿用全局壁纸的底色规则。
     AppPageScaffold { CommunityContent(session, deviceAuth, onBack, discussionNumber) }
 }
 
@@ -230,27 +207,33 @@ private fun CommunityForum(
         state.composing -> ForumPage.Compose
         else -> ForumPage.Home
     }
+    fun closePost(detail: ForumPage.Detail) {
+        saved.removeState(pageKey(detail))
+        posts.close(detail.discussion.id) { if (session.isCurrent(owner)) onBack() }
+    }
     // 列表 ↔ 帖子做一镜到底：帖子卡长成整个帖子页（键见 PostShared），这一对只淡入淡出——飞的是那张卡，
     // 整页再横滑就乱了。发帖页、帖子里点链接跳另一帖照旧横滑
-    com.xjtu.toolbox.ui.components.SharedAnimatedContent(
+    io.github.dzhz.ui.motion.SharedAnimatedContent(
         targetState = page,
         contentKey = ::pageKey,
         transitionSpec = {
             val sharedPair = (initialState is ForumPage.Home && targetState is ForumPage.Detail) ||
                 (initialState is ForumPage.Detail && targetState is ForumPage.Home)
-            if (sharedPair) com.xjtu.toolbox.ui.components.sharedFade()
+            if (sharedPair) io.github.dzhz.ui.motion.sharedFade()
             else communitySlide(forward = targetState.depth >= initialState.depth)
+        },
+        // 从首页卡片、消息直达的帖子，上一级也是社区列表；发帖途中不让退
+        onBack = when {
+            page is ForumPage.Detail -> { { closePost(page) } }
+            page is ForumPage.Compose && !state.submitting -> { { vm.setComposing(false) } }
+            else -> null
         },
         label = "communityPage",
     ) { shown ->
         saved.SaveableStateProvider(pageKey(shown)) {
         when (shown) {
             is ForumPage.Detail -> {
-                val closeDetail = {
-                    saved.removeState(pageKey(shown))
-                    posts.close(shown.discussion.id) { if (session.isCurrent(owner)) onBack() }
-                }
-                BackHandler(onBack = closeDetail)
+                val closeDetail = { closePost(shown) }
                 val linkScope = androidx.compose.runtime.rememberCoroutineScope()
                 val links = remember(uriHandler, posts, shown.discussion.id, session, owner) {
                     CommunityPostLinks(
@@ -281,7 +264,7 @@ private fun CommunityForum(
                 }
             }
             ForumPage.Compose -> {
-                BackHandler { if (!state.submitting) vm.setComposing(false) }
+                BackHandler(enabled = state.submitting) {}
                 DiscussionComposer(
                     state = state,
                     onEdit = vm::edit,
@@ -312,22 +295,22 @@ private fun CommunityForum(
     }
 
     if (accountDialog) {
-        OverlayDialog(
+        RoundDialog(
             show = true,
             title = "GitHub 账号",
             summary = "@$signedIn",
             onDismissRequest = { accountDialog = false },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(
+                PillButton(
                     text = "在浏览器打开讨论区",
                     onClick = { accountDialog = false; uriHandler.openUri(CommunityRepo.WEB_URL) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(Modifier.fillMaxWidth()) {
-                    TextButton(text = "取消", onClick = { accountDialog = false }, modifier = Modifier.weight(1f))
+                    PillButton(text = "取消", onClick = { accountDialog = false }, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(20.dp))
-                    TextButton(
+                    PillButton(
                         text = "退出登录",
                         onClick = {
                             try {
@@ -338,7 +321,7 @@ private fun CommunityForum(
                             }
                         },
                         modifier = Modifier.weight(1f),
-                        colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors(),
+                        danger = true,
                     )
                 }
             }

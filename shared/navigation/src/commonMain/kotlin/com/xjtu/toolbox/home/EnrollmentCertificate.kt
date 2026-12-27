@@ -1,10 +1,17 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.navigation.l10n.NavigationStrings
 import com.xjtu.toolbox.dzpz.DzpzDocuments
 
-enum class EnrollmentCertificate(val label: String, private val workflowId: Int) {
-    CHINESE("中文", 30),
-    BILINGUAL("中英文", 31);
+enum class EnrollmentCertificate(private val workflowId: Int) {
+    CHINESE(30),
+    BILINGUAL(31);
+
+    val label: String
+        get() = when (this) {
+            CHINESE -> NavigationStrings.current.certChinese
+            BILINGUAL -> NavigationStrings.current.certBilingual
+        }
 
     companion object {
         const val HOME = "${DzpzDocuments.BASE_URL}/"

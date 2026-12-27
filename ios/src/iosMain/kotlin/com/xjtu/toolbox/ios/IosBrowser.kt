@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,14 +22,13 @@ import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.browser.MobileBrowserToolbar
 import com.xjtu.toolbox.campus.iosWebVpn
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.rememberShareLink
-import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.TextLink
+import com.xjtu.toolbox.platform.showFailure
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.controls.TextLink
 
 /** 触摸直接交给网页，不等 Compose 先判断是不是自己的手势，否则滚动、点击都会慢一拍。 */
 internal val iosWebInterop = UIKitInteropProperties(
@@ -51,10 +51,10 @@ internal fun IosBrowserPage(context: IosPageContext, route: AppRoute.Browser) {
 
     fun useLink(action: (String) -> Unit) {
         val link = page.currentPublicLink()
-        if (link != null) action(link) else showBriefMessage("当前网页地址无法转发")
+        if (link != null) action(link) else showFailure("当前网页地址无法转发")
     }
 
-    Column(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().background(DzhzTheme.colors.card)) {
         MobileBrowserToolbar(
             currentUrl = page.url,
             title = page.title,

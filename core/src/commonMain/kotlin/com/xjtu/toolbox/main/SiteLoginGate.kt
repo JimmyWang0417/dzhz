@@ -10,10 +10,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.BackButton
-import com.xjtu.toolbox.ui.components.MorphingLoader
-import com.xjtu.toolbox.ui.components.pageBackgroundColor
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.controls.BackButton
+import io.github.dzhz.ui.feedback.MorphingLoader
+import io.github.dzhz.ui.background.pageBackgroundColor
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
@@ -50,7 +50,7 @@ fun SiteLoginGate(
             Text(title, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface)
             val message = failure
             if (message == null) {
-                com.xjtu.toolbox.ui.components.LoadingState(message = "正在连接${service}…", compact = true)
+                io.github.dzhz.ui.feedback.LoadingState(message = "正在连接${service}…", compact = true)
             } else {
                 Text(message, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, textAlign = TextAlign.Center)
                 if (onRetry != null) {

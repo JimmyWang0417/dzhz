@@ -6,53 +6,55 @@ import unittest
 from check_shell import ROOT, REPORT_ARKTS, REPORT_KOTLIN, VIDEO_KOTLIN, VIDEO_ARKTS, findings, allowances, event_base, history_limit
 
 
+UI_SRC = ROOT / ".deps/dzhz-ui/ui/src"
+OHOS_EFFECTS = UI_SRC / "ohosMain/kotlin/io/github/dzhz/ui/glass/live/GlassEffectSupport.ohos.kt"
+
+
 class ShellChecks(unittest.TestCase):
     def test_shared_glass_lifetime(self):
-        design = ROOT.parent / "shared/designsystem/src"
-        seam = next(design.rglob("CouiGlassBarSeam.kt")).read_text()
-        self.assertIn("val shell = rememberCouiPageBackdrop()", seam)
+        seam = next(UI_SRC.rglob("GlassBarSeam.kt")).read_text()
+        self.assertIn("val shell = rememberGlassPageBackdrop()", seam)
         self.assertIn("remember(shell) { shell.createBarBackdrop() }", seam)
         shell = (ROOT.parent / "core/src/commonMain/kotlin/com/xjtu/toolbox/shell/AppShell.kt").read_text()
-        self.assertIn("if (showNavigation && layout.glassBarPresent) rememberCouiGlassBarBackdrop()", shell)
-        for folder in [design, ROOT / "client/src/ohosMain/kotlin"]:
-            for source in folder.rglob("CouiGlassBarSeam.*.kt"):
-                self.assertNotIn("actual fun rememberCouiGlassBarBackdrop", source.read_text())
+        self.assertIn("if (glassStyle) rememberGlassBarBackdrop() else null", shell)
+        self.assertIn("if (showNavigation && form == ShellForm.GLASS_BAR)", shell)
+        for folder in [UI_SRC, ROOT / "client/src/ohosMain/kotlin"]:
+            for source in folder.rglob("GlassBarSeam.*.kt"):
+                self.assertNotIn("actual fun rememberGlassBarBackdrop", source.read_text())
 
 
     def test_bottom_bar_uses_shared_slot_and_selection_binding(self):
-        design = ROOT.parent / "shared/designsystem/src"
-        common = next(design.rglob("CouiGlassBarSeam.kt")).read_text()
+        common = next(UI_SRC.rglob("GlassBarSeam.kt")).read_text()
         self.assertIn("tabs[index].content(this, selected)", common)
         self.assertIn("onSelection = onTabSelected", common)
-        for folder in [design, ROOT / "client/src/ohosMain/kotlin"]:
-            for source in folder.rglob("CouiGlassBarSeam.*.kt"):
-                self.assertNotIn("actual fun CouiGlassBottomBar", source.read_text())
-        host = (ROOT / "client/src/ohosMain/kotlin/CouiEffectSupport.ohos.kt").read_text()
-        skiko = (design / "skikoMain/kotlin/com/xjtu/toolbox/ui/glass/CouiGlassBarSeam.skiko.kt").read_text()
+        for folder in [UI_SRC, ROOT / "client/src/ohosMain/kotlin"]:
+            for source in folder.rglob("GlassBarSeam.*.kt"):
+                self.assertNotIn("actual fun GlassBottomBar", source.read_text())
+        host = OHOS_EFFECTS.read_text()
+        skiko = (UI_SRC / "skikoMain/kotlin/io/github/dzhz/ui/glass/GlassBarSeam.skiko.kt").read_text()
         for source in (host, skiko):
             for token in ("GlassTab", "selectedIndex", "AccessoryPull", "MobileGlassNavigation("):
                 self.assertNotIn(token, source)
 
     def test_skiko_pages_use_one_renderer_and_only_a_platform_flag(self):
-        design = ROOT.parent / 'shared/designsystem/src'
-        host = (ROOT / 'client/src/ohosMain/kotlin/CouiEffectSupport.ohos.kt').read_text()
-        self.assertEqual(host.strip().splitlines(), [
-            'package com.xjtu.toolbox.ui.glass.coui', '',
-            'actual val couiEffectsSupported: Boolean = true',
+        host = OHOS_EFFECTS.read_text()
+        self.assertEqual([line for line in host.splitlines() if line and not line.startswith('/')], [
+            'package io.github.dzhz.ui.glass.live',
+            'actual val glassEffectsSupported: Boolean = true',
         ])
-        skiko = (design / 'skikoMain/kotlin/com/xjtu/toolbox/ui/glass/CouiGlassBarSeam.skiko.kt').read_text()
-        self.assertIn('actual fun couiGlassBarPlatformSupported(): Boolean = couiEffectsSupported', skiko)
+        skiko = (UI_SRC / 'skikoMain/kotlin/io/github/dzhz/ui/glass/GlassBarSeam.skiko.kt').read_text()
+        self.assertIn('actual fun glassBarPlatformSupported(): Boolean = glassEffectsSupported', skiko)
         for platform, expected in (
-            ('jvmMain', 'actual val couiEffectsSupported: Boolean get() = DesktopGraphics.accelerated'),
-            ('wasmJsMain', 'actual val couiEffectsSupported: Boolean by lazy { hasHardwareWebGl() }'),
+            ('jvmMain', 'actual val glassEffectsSupported: Boolean get() = DesktopGraphics.accelerated'),
+            ('wasmJsMain', 'actual val glassEffectsSupported: Boolean by lazy { hasHardwareWebGl() }'),
         ):
-            flags = next((design / platform).rglob('CouiEffectSupport.*.kt')).read_text()
+            flags = next((UI_SRC / platform).rglob('GlassEffectSupport.*.kt')).read_text()
             self.assertIn(expected, flags)
-        seam_backends = [path for path in design.rglob('*.kt') if 'actual fun couiGlassBarPlatformSupported(' in path.read_text()]
-        self.assertCountEqual([path.relative_to(design).parts[0] for path in seam_backends], ['androidMain', 'skikoMain'])
-        page_backends = [path for path in design.rglob('*.kt') if 'actual fun rememberCouiPageBackdrop(' in path.read_text()]
+        seam_backends = [path for path in UI_SRC.rglob('*.kt') if 'actual fun glassBarPlatformSupported(' in path.read_text()]
+        self.assertCountEqual([path.relative_to(UI_SRC).parts[0] for path in seam_backends], ['androidMain', 'skikoMain'])
+        page_backends = [path for path in UI_SRC.rglob('*.kt') if 'actual fun rememberGlassPageBackdrop(' in path.read_text()]
         self.assertEqual(page_backends, [])
-        self.assertIn('fun rememberCouiPageBackdrop(', (design / 'commonMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageBackdrop.kt').read_text())
+        self.assertIn('fun rememberGlassPageBackdrop(', (UI_SRC / 'commonMain/kotlin/io/github/dzhz/ui/glass/GlassPageBackdrop.kt').read_text())
 
     def test_mobile_reader_keeps_local_books_outside_the_online_session(self):
         ktor_mobile = ROOT.parent / 'data/src/ktorMain/kotlin/com/xjtu/toolbox/mobile'

@@ -41,15 +41,18 @@ object HomeStats {
         lines: List<HomeLine> = emptyList(),
         /** 待处理件数（入口按钮的数字气泡），见 [HomeStat.count]。 */
         count: Int? = null,
-    ) {
-        runCatching {
-            MobileHomeSummaries.push(DataCache(context, accountId), route, value, detail, lines, count)
-        }
-    }
+        /** 作业截止时刻，见 [HomeStat.dueAt]。 */
+        dueAt: Long? = null,
+    ): Boolean = publish(
+        context, route, value?.let { HomeStat(it, detail, lines, count, dueAt = dueAt) }, accountId,
+    )
 
-    internal fun publish(context: Context, route: AppRoute, stat: HomeStat?, accountId: String?) {
-        runCatching { MobileHomeSummaries.publish(DataCache(context, accountId), route, stat) }
-    }
+    internal fun publish(context: Context, route: AppRoute, stat: HomeStat?, accountId: String?): Boolean = runCatching {
+        val cache = DataCache(context, accountId)
+        MobileHomeSummaries.publishChecked(route, stat) { key, summary ->
+            if (summary == null) cache.invalidate(key) else cache.write(key, summary)
+        }
+    }.getOrDefault(false)
 
     /** 上次主动拉取的时刻，供 [HomeStatsRefresher] 判断过期。 */
     fun stamps(
@@ -136,7 +139,16 @@ object HomeStats {
 
     /** 某个功能推送过的摘要（没有或过期返回 null），给功能页顶部的入口卡显示状态。 */
     fun pushed(context: Context, route: AppRoute, account: String? = AccountContext.activeAccountId): HomeStat? =
-        MobileHomeSummaries.read(DataCache(context, account), route.id)
+        readPushed(DataCache(context, account), route.id)
+
+    internal fun readPushed(cache: DataCache, routeKey: String, includeFailureNotices: Boolean = true): HomeStat? =
+        MobileHomeSummaries.read(cache, routeKey, includeFailureNotices)
+
+    /** 离线中断不计失败退避，恢复联网后要绕过旧的成功戳。 */
+    internal fun markLmsUnavailable(context: Context, account: String?, online: Boolean) {
+        if (!online) invalidate(context, AppRoute.Lms(), account)
+        runCatching { MobileHomeSummaries.markLmsUnavailable(DataCache(context, account)) }
+    }
 
     // ── 屁岱主动提醒用的两个游标 ────────────────────────────────────────
     // ── 屁岱主动提醒用的游标 ────────────────────────────────────────────
@@ -237,7 +249,7 @@ object HomeStats {
         AppRoute.DegreeProgress, // 已修 / 要求学分
     ).map { it.id }
 
-    suspend fun collect(context: Context, termCode: String?): Map<String, HomeStat> =
+    suspend fun collect(context: Context, termCode: String?, includeFailureNotices: Boolean = true): Map<String, HomeStat> =
         withContext(Dispatchers.IO) {
             val cache = DataCache(context)
             val shelf = try {
@@ -256,6 +268,7 @@ object HomeStats {
                 agenda = com.xjtu.toolbox.schedule.LocalAgenda.load(context),
                 holidays = runCatching { com.xjtu.toolbox.schedule.HolidayApi.peekCached(cache) }.getOrDefault(emptyMap()),
                 now = com.xjtu.toolbox.util.nowOnCampus(),
+                includeFailureNotices = includeFailureNotices,
             ).toMutableMap()
             // ── 图书馆：用本机真实锚点实时计算待签到 / 暂离倒计时，外部操作仅显示「上次查到 HH:mm」 ──
             runCatching {

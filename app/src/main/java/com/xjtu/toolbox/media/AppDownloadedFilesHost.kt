@@ -195,11 +195,11 @@ fun openReplayFile(context: Context, task: DownloadTask) {
                     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
             } catch (_: Exception) {
-                com.xjtu.toolbox.platform.showBriefMessage("无法启动播放器，请使用系统文件管理器查看")
+                com.xjtu.toolbox.platform.showFailure("无法启动播放器，请使用系统文件管理器查看")
             }
         }
     } catch (e: Exception) {
         Log.e(TAG, "Play video error", e)
-        com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(e, "播放视频"))
+        com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(e, "播放视频"))
     }
 }

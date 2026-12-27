@@ -20,6 +20,7 @@ import com.xjtu.toolbox.desktop.media.openWithSystemProgram
 import com.xjtu.toolbox.desktop.notify.DesktopReminderService
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import java.awt.Dimension
 import java.awt.GraphicsEnvironment
 import java.awt.Toolkit
@@ -32,7 +33,7 @@ import com.xjtu.toolbox.core.net.createToolboxClient
 import com.xjtu.toolbox.network.CampusDirectProxySelector
 import com.xjtu.toolbox.platform.InstanceLock
 import com.xjtu.toolbox.platform.StoreWriteGate
-import com.xjtu.toolbox.ui.glass.coui.DesktopGraphics
+import io.github.dzhz.ui.glass.live.DesktopGraphics
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.sync.withLock
@@ -57,6 +58,7 @@ internal fun runDesktop(args: Array<String>, launch: (AppRoute?, Boolean) -> Uni
     val command = DesktopActivation.parse(args)
     if (command != null && DesktopActivation.submit(command)) exitProcess(0)
     if (command is ActivationCommand.Quit) exitProcess(0) // 没人在跑，也就没什么可退的
+    com.xjtu.toolbox.ui.connectUiStore()
     val deepLink: AppRoute? = (command as? ActivationCommand.Open)?.route
     // 安装器写的开机自启命令带 `--background`：开机时最小化启动，不弹到用户脸上（#1014）
     val startInBackground = args.any { it.equals("--background", ignoreCase = true) }
@@ -270,7 +272,7 @@ internal fun openInBrowser(url: String) {
         runCatching {
             Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(url), null)
         }
-        showBriefMessage("没能打开浏览器，链接已复制，请粘贴到浏览器打开")
+        showFailure("没能打开浏览器，链接已复制，请粘贴到浏览器打开")
     }
 }
 

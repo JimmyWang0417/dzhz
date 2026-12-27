@@ -22,9 +22,8 @@ import com.xjtu.toolbox.browser.ClipboardSchoolLink
 import com.xjtu.toolbox.browser.PendingRecheck
 import com.xjtu.toolbox.browser.clipboardLinkMessage
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.overlay.OpenDrawers
-import com.xjtu.toolbox.ui.overlay.OverlayHostState
-import com.xjtu.toolbox.ui.overlay.rememberOverlayHost
+import io.github.dzhz.ui.overlay.OverlayHostState
+import io.github.dzhz.ui.overlay.rememberOverlayHost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -41,17 +40,13 @@ import kotlinx.coroutines.withContext
  * - **主界面露着**（底栏在、不在小岱页、大半屏小岱没开、也没有半屏抽屉盖着底栏）：小岱球头顶冒泡，
  *   点气泡进内置浏览器；别的气泡正在冒时先让位，等它冒完再冒；
  * - **不在主界面**（压栈子页、小岱页、大半屏小岱开着），或**主界面有半屏抽屉盖着底栏**
- *   （主页设置、通知来源、收纳设置……见 [com.xjtu.toolbox.ui.overlay.OpenDrawers]）：
+ *   （主页设置、通知来源、收纳设置……见 [io.github.dzhz.ui.overlay.OpenSheets]）：
  *   不用悬浮球冒泡，改在底部显示一条可点的消息条（见 [ClipboardLinkBarHost]），点消息条直接进内置浏览器。
- *   消息条画在页面的后面几层（根部覆盖层之外），MIUIX 的 OverlayBottomSheet 在页面的 Scaffold 里、在它下面，
- *   所以抽屉开着也看得到、点得到，抽屉里其它地方照样能点。
+ *   消息条画在窗口的提示层（[io.github.dzhz.ui.overlay.AboveOverlays]），在抽屉上面，看得到、点得到，抽屉里其它地方照样能点。
  *
- * 有两种盖子下面什么都看不见、也点不到的情况，提醒一律先留着（不记「已提醒」），盖子掀开再出：
- * - 主界面开着**自带独立窗口**的抽屉（`WindowBottomSheet`：「新建待办」「添加日程」）：主窗口里的气泡和
- *   消息条都会被那个窗口整个挡住（[OpenDrawers.anyWindowOpen]）；
- * - **根部覆盖层里有交互中的浮层**（同窗口的 `MorphSheet` 课程/考试详情、公告、更新说明，`MorphDialog` 确认框、
- *   两步验证，各类下拉菜单……）：它们画在全部页面内容之后，会把消息条盖住，并且自己吃掉全部触摸
- *   （[OverlayHostState.blocking]）。
+ * 有两种情况提醒一律先留着（不记「已提醒」），等过去了再出：
+ * - 抽屉**另开了一个窗口**（没有覆盖层宿主时才会）：主窗口里的气泡和消息条都会被它整个挡住（[io.github.dzhz.ui.overlay.OpenSheets.anyWindowOpen]）；
+ * - 开着确认框、两步验证、下拉菜单、课程详情这类**要用户当场回应的浮层**：先不打断（[OverlayHostState.coversNotices]）。
  *
  * 通过系统「默认打开」把校园链接交给盒子时（`ACTION_VIEW` 的学校链接，冷启动和 `onNewIntent` 都算）：
  * 剪贴板里往往就是刚点的那条链接，这一趟不提醒它——启动入口带着闸门选定的路由地址置位抑制
@@ -70,7 +65,7 @@ import kotlinx.coroutines.withContext
  *
  * @param bubbleSlotReady 实时读取「主界面此刻露着、不在小岱页、大半屏小岱也没开」（小岱球头顶的气泡位本来就空着）。
  *   传读取函数而不是布尔快照：复核剪贴板要挂起在 IO 上，等它返回时调用方可能还没重组、旧布尔值已经过期，
- *   守卫必须每次现读此刻的状态（审核 #1131 三轮）。半屏抽屉盖没盖着底栏由本函数自己读 [OpenDrawers] 判定，
+ *   守卫必须每次现读此刻的状态（审核 #1131 三轮）。半屏抽屉盖没盖着底栏由本函数自己读 [io.github.dzhz.ui.overlay.OpenSheets] 判定，
  *   调用方不用把它算进这个值——否则抽屉关掉的那一刻计数已归零、重组还没把新值交进来，会拿旧值误判落点。
  * @param focused 实时读取「窗口此刻有焦点」（默认读窗口信息；单测可直接传）。
  *   传读取函数而不是布尔快照：复核、发布都可能挂起在 IO 上，等它返回时窗口可能已经失焦，
@@ -256,7 +251,7 @@ private suspend fun presentClipboardLink(
         if (!active()) return
         if (!awaitUncovered(overlayHost, active)) return
         // 有没有半屏抽屉盖着底栏以此刻的计数为准（不读调用方传进来的旧布尔值）
-        val step = if (!bubbleSlotReady() || OpenDrawers.anyOpen) {
+        val step = if (!bubbleSlotReady() || overlayHost?.sheets?.anyOpen == true) {
             // 主界面有半屏抽屉盖着底栏 / 不在主界面（压栈子页 / 小岱页 / 大半屏小岱）：底部消息条，不等气泡位
             presentInBottomBar(hit, context, window, overlayHost, bubbleSlotReady, recheck, active, onPendingChange)
         } else {
@@ -268,19 +263,19 @@ private suspend fun presentClipboardLink(
 
 /**
  * 等两种「下面什么都看不见」的盖子收起：
- * - 自带独立窗口的抽屉（WindowBottomSheet）：主窗口里的气泡和消息条都会被它整个挡住；
- * - 同窗口根部覆盖层里的交互浮层（MorphSheet / MorphDialog / 菜单）：画在消息条和气泡之上并吃掉全部触摸。
+ * - 另开了窗口的抽屉：主窗口里的气泡和消息条都会被它整个挡住；
+ * - 对话框、菜单、变形弹层：用户正在回答它，先不打断。
  * 等的时候不显示、也不记「已提醒」，宁可晚一拍，也别让提醒没人看见。
  *
  * @return false = 等待期间已经不该显示（开关关了 / 失焦），调用方直接收手。
  */
 private suspend fun awaitUncovered(overlayHost: OverlayHostState?, active: () -> Boolean): Boolean {
-    if (OpenDrawers.anyWindowOpen) {
-        snapshotFlow { !OpenDrawers.anyWindowOpen }.first { it }
+    if (overlayHost?.sheets?.anyWindowOpen == true) {
+        snapshotFlow { !overlayHost.sheets.anyWindowOpen }.first { it }
         if (!active()) return false
     }
-    if (overlayHost != null && overlayHost.blocking) {
-        snapshotFlow { overlayHost.blocking }.first { !it }
+    if (overlayHost != null && overlayHost.coversNotices) {
+        snapshotFlow { overlayHost.coversNotices }.first { !it }
         // 等它收起后宿主会重组；先让出一帧再决定落点，别拿浮层还开着时的旧 bubbleSlotReady
         withFrameNanos { }
         if (!active()) return false
@@ -317,8 +312,8 @@ private suspend fun publishBottomBar(
     // 复核是 IO 挂起调用：等它返回的这段时间里状态可能又变了（抽屉关了 / 浮层或独立窗口抽屉又开了 / 焦点丢了）。
     // 发布之前按此刻的状态再核一次，别把消息条画在刚打开的浮层下面、或记成已提醒却看不见。
     if (!active()) return PresentStep.Finished
-    val stillBottomBar = !OpenDrawers.anyWindowOpen && overlayHost?.blocking != true &&
-        !(bubbleSlotReady() && !OpenDrawers.anyOpen)
+    val stillBottomBar = overlayHost?.sheets?.anyWindowOpen != true && overlayHost?.coversNotices != true &&
+        !(bubbleSlotReady() && overlayHost?.sheets?.anyOpen != true)
     if (!stillBottomBar) return PresentStep.Retry
     // 在同一把锁里认领这次复制：既看抑制（新一次默认打开可能刚置位），也看已提醒记录
     // （别的组件可能刚把同一次复制记为已提醒并清掉抑制）——别抢在默认打开前冒出来，也别重复提醒（审核 #1131 五轮）。
@@ -371,8 +366,8 @@ private fun bubbleWaitState(
     overlayHost: OverlayHostState?,
     focused: () -> Boolean,
 ): Boolean? {
-    val barNow = !bubbleSlotReady() || OpenDrawers.anyOpen
-    val bubbleFree = focused() && !OpenDrawers.anyWindowOpen && overlayHost?.blocking != true &&
+    val barNow = !bubbleSlotReady() || overlayHost?.sheets?.anyOpen == true
+    val bubbleFree = focused() && overlayHost?.sheets?.anyWindowOpen != true && overlayHost?.coversNotices != true &&
         ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
     return when {
         barNow -> true
@@ -391,8 +386,8 @@ private suspend fun publishBubble(
 ): PresentStep {
     // 复核返回后再按此刻的状态确认「气泡位仍然可用」才发布；变了就回到循环顶部重选落点
     if (!active()) return PresentStep.Finished
-    val stillBubble = bubbleSlotReady() && !OpenDrawers.anyOpen && !OpenDrawers.anyWindowOpen &&
-        overlayHost?.blocking != true && ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
+    val stillBubble = bubbleSlotReady() && overlayHost?.sheets?.anyOpen != true && overlayHost?.sheets?.anyWindowOpen != true &&
+        overlayHost?.coversNotices != true && ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
     if (!stillBubble) return PresentStep.Retry
     // 同一把锁里认领这次复制：抑制与已提醒记录都要现核（审核 #1131 五轮）
     return when (ClipboardSchoolLink.claimAlerted(context, hit)) {

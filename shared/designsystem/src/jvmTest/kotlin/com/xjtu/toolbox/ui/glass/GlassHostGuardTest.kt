@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.ui.glass
 
+import io.github.dzhz.ui.glass.GlassBottomBar
+import io.github.dzhz.ui.glass.GlassHostTransform
+import io.github.dzhz.ui.glass.GlassPanel
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.GlassToolbarTextButton
+import io.github.dzhz.ui.glass.ProvideGlassHostTransform
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -24,9 +30,9 @@ class GlassHostGuardTest {
 
     /** 玻璃件：画在边界外的投影由 COUI 浮层渲染器画。 */
     private val glassCall = Regex(
-        """\b(CouiToolbarActionButton|CouiToolbarTextButton|CouiTopAppBarButton|TopAppBarSearchButton|HomeRoundAction|""" +
-            """CouiGlassPanel|CountBadge|CouiGlassBottomBar|GlassBottomBar)\s*\(""" +
-            """|\.(couiFloatingSurface|couiFloatingSurfaces|couiFloatingPair)\s*\(""",
+        """\b(GlassToolbarActionButton|GlassToolbarTextButton|GlassTopAppBarButton|TopAppBarSearchButton|GlassIconMenu|""" +
+            """GlassPanel|CountBadge|GlassBottomBar|GlassBottomBar)\s*\(""" +
+            """|\.(glassFloatingSurface|glassFloatingSurfaces|glassFloatingPair)\s*\(""",
     )
 
     private val forbidden = listOf(
@@ -57,12 +63,7 @@ class GlassHostGuardTest {
     /**
      * 查过、确认不用改或还没改的几处：（文件, 报的外层效果）→ 为什么。条目对不上实际报出来的就算过时，测试照样失败。
      */
-    private val reviewed = mapOf(
-        ("core/src/commonMain/kotlin/com/xjtu/toolbox/shell/AppShell.kt" to "clipToBounds") to
-            "宽屏时整个 Scaffold 的裁切，整页大小，投影本来就在里面",
-        ("feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/ProactiveBubble.kt" to "fadeIn") to
-            "待修：气泡从尖角弹出的淡入、缩放还套在 AnimatedVisibility / AnimatedContent 上，要改成宿主变换并保住尖角支点",
-    )
+    private val reviewed = emptyMap<Pair<String, String>, String>()
 
     @Test
     fun `玻璃件的祖先上不做整体透明度、模糊、裁切`() {
@@ -89,13 +90,13 @@ class GlassHostGuardTest {
         val bad = """
             @Composable fun A() {
                 AnimatedVisibility(visible) {
-                    CouiToolbarActionButton(onClick = {}) { }
+                    GlassToolbarActionButton(onClick = {}) { }
                 }
             }
             @Composable fun B() {
                 Box(Modifier.graphicsLayer { alpha = f }) {
                     Row {
-                        HomeRoundAction(onClick = {}) { }
+                        GlassIconMenu(onClick = {}) { }
                     }
                 }
             }
@@ -105,16 +106,16 @@ class GlassHostGuardTest {
         // 只把进场换成不淡（退场默认还淡）、块里有嵌套花括号、参数写法、缩放
         val subtle = """
             @Composable fun E() {
-                AnimatedVisibility(v, enter = EnterTransition.None) { CouiToolbarActionButton(onClick = {}) { } }
+                AnimatedVisibility(v, enter = EnterTransition.None) { GlassToolbarActionButton(onClick = {}) { } }
             }
             @Composable fun F() {
-                Box(Modifier.graphicsLayer { if (x) { y() }; alpha = k }) { HomeRoundAction(onClick = {}) { } }
+                Box(Modifier.graphicsLayer { if (x) { y() }; alpha = k }) { GlassIconMenu(onClick = {}) { } }
             }
             @Composable fun G() {
                 Box(Modifier.graphicsLayer(alpha = a)) { CountBadge(3) }
             }
             @Composable fun H() {
-                Box(Modifier.scale(s)) { CouiGlassPanel(Modifier) { } }
+                Box(Modifier.scale(s)) { GlassPanel(Modifier) { } }
             }
         """.trimIndent()
         assertTrue(findOffenders(subtle).size == 4, findOffenders(subtle).toString())
@@ -122,8 +123,8 @@ class GlassHostGuardTest {
         // 效果直接写进玻璃件自己的 modifier 实参
         val ownModifier = """
             @Composable fun J() {
-                CouiToolbarActionButton(onClick = {}, modifier = Modifier.alpha(0.5f)) { }
-                HomeRoundAction(Modifier.size(40.dp).graphicsLayer { alpha = a }, onClick = {}) { }
+                GlassToolbarActionButton(onClick = {}, modifier = Modifier.alpha(0.5f)) { }
+                GlassIconMenu(Modifier.size(40.dp).graphicsLayer { alpha = a }, onClick = {}) { }
             }
         """.trimIndent()
         assertTrue(findOffenders(ownModifier).size == 2, findOffenders(ownModifier).toString())
@@ -144,13 +145,13 @@ class GlassHostGuardTest {
             @Composable fun C() {
                 AnimatedContent(editing, transitionSpec = { GlassBarSwap }) { edit ->
                     ProvideGlassHostTransform(scale = { s }, alpha = { a }) {
-                        CouiToolbarActionButton(onClick = {}) { }
+                        GlassToolbarActionButton(onClick = {}) { }
                     }
                 }
             }
             @Composable fun D() {
                 Box(Modifier.graphicsLayer { alpha = f }) { Text("x") }
-                CouiToolbarActionButton(onClick = {}) { }
+                GlassToolbarActionButton(onClick = {}) { }
             }
             private val GlassBarSwap = ContentTransform(
                 targetContentEnter = EnterTransition.None,
@@ -158,11 +159,11 @@ class GlassHostGuardTest {
                 sizeTransform = SizeTransform(clip = false),
             )
             @Composable fun K() {
-                CouiToolbarActionButton(onClick = {}, modifier = Modifier.size(40.dp), content = { Box(Modifier.alpha(a)) { } })
+                GlassToolbarActionButton(onClick = {}, modifier = Modifier.size(40.dp), content = { Box(Modifier.alpha(a)) { } })
             }
             @Composable fun I() {
                 AnimatedVisibility(v, enter = slideInVertically(), exit = slideOutVertically()) {
-                    Box(Modifier.graphicsLayer { clip = false; translationY = t }) { CouiToolbarActionButton(onClick = {}) { } }
+                    Box(Modifier.graphicsLayer { clip = false; translationY = t }) { GlassToolbarActionButton(onClick = {}) { } }
                 }
             }
         """.trimIndent()
@@ -172,11 +173,10 @@ class GlassHostGuardTest {
     /** 各模块 `src/<xxx>Main/` 与 `src/main/` 下的 .kt，跳过构建产物、隐藏目录（含 worktree）和渲染器本体。 */
     private fun productionSources(root: File): List<File> =
         root.walkTopDown()
-            .onEnter { dir -> dir == root || !(dir.name == "build" || dir.name.startsWith(".") || dir.name == "node_modules") }
+            .onEnter { dir -> dir == root || !(dir.name == "build" || dir.name == "thirdparty" || dir.name.startsWith(".") || dir.name == "node_modules") }
             .filter { f ->
                 f.isFile && f.extension == "kt" &&
                     f.relativeTo(root).invariantSeparatorsPath.let { path ->
-                        !path.contains("/ui/glass/coui/") &&
                             path.split('/').let { parts ->
                                 // KMP 模块是 commonMain / androidMain…，:app 这类安卓模块是 src/main
                                 val i = parts.indexOf("src")

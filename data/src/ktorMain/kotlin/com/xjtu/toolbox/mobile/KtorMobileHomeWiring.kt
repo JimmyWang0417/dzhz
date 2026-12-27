@@ -44,15 +44,15 @@ import com.xjtu.toolbox.main.MobileHomeSearch
 import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.lms.withLmsDue
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.platform.decodeImageFull
+import io.github.dzhz.ui.platform.decodeImageFull
 import com.xjtu.toolbox.platform.rememberPhoneDialer
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.plugin.homeServices
 import com.xjtu.toolbox.schedule.KtorScheduleHost
 import com.xjtu.toolbox.settings.SettingsStore
-import com.xjtu.toolbox.ui.VisiblePageEffect
-import com.xjtu.toolbox.ui.components.LocalPageVisible
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
+import io.github.dzhz.ui.page.VisiblePageEffect
+import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 import com.xjtu.toolbox.ui.rememberCampusNow
 import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
 import kotlinx.coroutines.CancellationException
@@ -71,7 +71,7 @@ internal fun KtorMobileProfileContent(
     epoch: Long,
     profileLogin: ProfileLoginState,
     retryStorage: (() -> Unit)?,
-    scrollBehavior: CouiTopBarScrollBehavior,
+    scrollBehavior: GlassTopBarScrollBehavior,
     top: Dp,
     bottom: Dp,
     onNavigate: (AppRoute) -> Unit,
@@ -171,7 +171,6 @@ internal fun KtorMobileHomeContent(
     homeSettings: MutableState<Boolean>,
     top: Dp,
     bottom: Dp,
-    contentTopShift: () -> Dp,
     onOpen: (AppRoute) -> Unit,
     onOpenExternal: (String) -> Unit,
     onOpenWeb: (String) -> Unit,
@@ -248,6 +247,8 @@ internal fun KtorMobileHomeContent(
     }
     MobileHomePage(
         host = rememberMobileHome(
+            appVersion = platform.appVersion,
+            translationSources = listOf(com.xjtu.toolbox.attendance.l10n.AttendanceStrings),
             refresh = homeRefresh.takeIf { homeReady },
             statusLine = status,
             pluginServices = plugins.host.homeServices(),
@@ -273,7 +274,6 @@ internal fun KtorMobileHomeContent(
         ),
         extraBottomPadding = bottom,
         contentTopPadding = top,
-        contentTopShift = contentTopShift,
         settings = homeSettings,
         search = search,
         accountType = accountType,

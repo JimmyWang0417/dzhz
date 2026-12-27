@@ -1,11 +1,15 @@
 package com.xjtu.toolbox.lms
 
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.inbox.InboxCategories
+import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
 import com.xjtu.toolbox.util.AppJson
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.test.assertNotNull
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import java.time.Instant
 
@@ -150,6 +154,39 @@ class LmsDueStoreJvmTest {
             assertEquals(listOf(returned), refreshed)
             assertTrue(LmsDueCollector.publishHomework(batch, account, { }) { true }.isEmpty())
             assertTrue(LmsDueCollector.publishHomework(batch, account, { it() }) { false }.isEmpty())
+        } finally {
+            keyValueStoreRootOverride = priorRoot
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun incompletePublicationRetriesUntilBothStoresAreUpdated() = runTest {
+        val priorRoot = keyValueStoreRootOverride
+        val root = kotlin.io.path.createTempDirectory("lms-home-publish").toFile()
+        try {
+            keyValueStoreRootOverride = root
+            val account = root.name
+            val item = due(deadline = Instant.now().plusSeconds(3600).toString())
+            suspend fun refresh() = assertNotNull(loadLmsHome(
+                { listOf(LmsCourseSummary(id = 1, name = "课程")) }, { emptyList() }, { true },
+            ) {
+                LmsDueCollector.publishHomework(listOf(item), account, { it() }) { true }
+            })
+            // 先打开存储再用目录挡住原子替换，模拟两次写入分别失败。
+            for (name in listOf("lms_due" + AccountContext.suffixFor(account), InboxStore.accountStoreName(account))) {
+                keyValueStore(name)
+                val target = root.resolve("$name.properties")
+                assertTrue(target.mkdir())
+                val stat = refresh()
+                assertTrue(stat.needsRetry)
+                assertEquals("待办未同步", stat.detail)
+                assertTrue(InboxStore.load(account).todos[InboxCategories.LMS].isNullOrEmpty())
+                assertTrue(target.delete())
+            }
+            assertEquals(listOf(item), LmsDueStore.load(account))
+            assertEquals(false, refresh().needsRetry)
+            assertEquals(item.title, InboxStore.load(account).todos.getValue(InboxCategories.LMS).single().title)
         } finally {
             keyValueStoreRootOverride = priorRoot
             root.deleteRecursively()

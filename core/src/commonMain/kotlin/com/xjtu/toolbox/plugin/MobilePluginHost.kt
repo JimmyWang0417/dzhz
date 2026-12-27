@@ -48,7 +48,7 @@ abstract class DocumentPluginHost : MobilePluginHost {
                 } catch (cancel: kotlinx.coroutines.CancellationException) {
                     throw cancel
                 } catch (_: Exception) {
-                    com.xjtu.toolbox.platform.showBriefMessage("读取插件失败")
+                    com.xjtu.toolbox.platform.showFailure("读取插件失败")
                 }
             }
         }

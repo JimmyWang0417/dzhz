@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.notification.MergedNotificationPage
 import com.xjtu.toolbox.notification.NoticeSource
 import com.xjtu.toolbox.notification.Notification
@@ -59,7 +60,7 @@ class CampusNoticeApi(
         if (mode != ApiMode.SERVE) throw NoticeSearchUnsupported()
         if (sources.isEmpty()) return MergedNotificationPage(emptyList(), emptySet(), false)
         val data = client.serveData(
-            "站内搜索",
+            NetworkStrings.current.noticeSiteSearch,
             baseUrl,
             "/api/notification/search",
             listOf(
@@ -79,7 +80,7 @@ class CampusNoticeApi(
         //（页大小由服务端定，客户端不传）
         if (mode == ApiMode.SERVE) {
             return client.serveData(
-                "加载通知",
+                NetworkStrings.current.noticeLoad,
                 baseUrl,
                 "/api/notification/list",
                 listOf(
@@ -94,13 +95,13 @@ class CampusNoticeApi(
             parameter("pages", 1)
         }.bodyAsText()
         val envelope = AppJson.parseToJsonElement(text) as? JsonObject
-            ?: error("campus-api 通知返回不是 JSON 对象")
+            ?: error(NetworkStrings.current.campusApiNotJson(NetworkStrings.current.noticeModuleName))
         if (envelope["code"]?.let { !it.isNull } == true && envelope["code"].safeString() != "0") {
             // need-login 也照实报错：Web 端没有 CAS 会话可重登。
-            error("campus-api 通知失败：${envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }}")
+            error(NetworkStrings.current.campusApiFailed(NetworkStrings.current.noticeModuleName, envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }))
         }
         return envelope["data"] as? JsonObject
-            ?: error("campus-api 通知返回缺少 data：${text.take(120)}")
+            ?: error(NetworkStrings.current.campusApiMissingData(NetworkStrings.current.noticeModuleName, text.take(120)))
     }
 
     private fun parseItems(data: JsonObject): List<Notification> =
@@ -129,4 +130,4 @@ class CampusNoticeApi(
 
 /** 当前服务器没有站内检索端点。 */
 private class NoticeSearchUnsupported :
-    UnsupportedOperationException("当前服务器不支持站内搜索"), com.xjtu.toolbox.error.UserFacingFailure
+    UnsupportedOperationException(NetworkStrings.current.noticeSearchUnsupported), com.xjtu.toolbox.error.UserFacingFailure

@@ -1,9 +1,15 @@
 package com.xjtu.toolbox.library
 
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.input.onWheelZoom
-import com.xjtu.toolbox.ui.input.onSecondaryClick
+import io.github.dzhz.ui.controls.SeatColors
+import androidx.compose.ui.unit.sp
+import io.github.dzhz.ui.controls.FloatingTool
+import io.github.dzhz.ui.controls.FloatingTools
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.page.ownsHorizontalDrag
+import io.github.dzhz.ui.input.onWheelZoom
+import io.github.dzhz.ui.input.onSecondaryClick
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.snapshotFlow
@@ -15,19 +21,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CenterFocusStrong
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.vector.ImageVector
-import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -76,15 +75,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.platform.decodeImage
-import com.xjtu.toolbox.platform.decodeImageSize
+import io.github.dzhz.ui.platform.decodeImage
+import io.github.dzhz.ui.platform.decodeImageSize
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -157,7 +154,7 @@ private fun Modifier.planGestures(
     val latestTap by androidx.compose.runtime.rememberUpdatedState(onTap)
     val latestAllowPan by androidx.compose.runtime.rememberUpdatedState(allowSingleFingerPanAlways)
     val latestRotated by androidx.compose.runtime.rememberUpdatedState(onRotated)
-    return this
+    return this.ownsHorizontalDrag()
         .onWheelZoom { center, factor -> t.zoomAround(t.scale * factor, center) }
         .onSecondaryClick(enabled = onLongPress != null) { latestLongPress?.invoke(it) }
         .planGesturesInput(t, key, { latestAllowPan }, { latestLongPress }, { latestRotated }, { latestTap })
@@ -268,7 +265,7 @@ private class TapTracker(private val t: PlanTransform, private val slop: Float) 
 /** 深色模式下把学校的白底图压暗一些，直接铺在深色页面里太刺眼。 */
 @Composable
 private fun rememberPlanDim(): ColorFilter? {
-    val dark = com.xjtu.toolbox.ui.theme.LocalIsDarkTheme.current
+    val dark = io.github.dzhz.ui.theme.LocalIsDarkTheme.current
     return remember(dark) { if (!dark) null else ColorFilter.colorMatrix(ColorMatrix().apply { setToScale(0.78f, 0.78f, 0.8f, 1f) }) }
 }
 
@@ -310,8 +307,9 @@ private fun SeatPlanView(
     // 手势协程只在换图时重启，里面要读最新的选中和回调
     val currentSelected by androidx.compose.runtime.rememberUpdatedState(selectedSeatId)
     val toggleFavorite by androidx.compose.runtime.rememberUpdatedState(onToggleFavorite)
-    val primary = MiuixTheme.colorScheme.primary
-    val favColor = MiuixTheme.colorScheme.primaryVariant
+    val primary = DzhzTheme.colors.accent
+    // 收藏用自己的颜色，和选中的主色框分得开
+    val favColor = SeatColors.current.favorite
     val density = LocalDensity.current
     val dim = rememberPlanDim()
     // 重绘细看时一屏上百个座位号，缓存要够大
@@ -698,7 +696,7 @@ fun SeatPlanPanel(
                 secondaryAction = { TextLink("看列表", onClick = onShowList) },
             )
             // 有标注的区域只等座位位置（缓存里有就不等）；没有标注的才要学校底图
-            layout == null || (scene == null && images == null) -> com.xjtu.toolbox.ui.components.LoadingState(
+            layout == null || (scene == null && images == null) -> io.github.dzhz.ui.feedback.LoadingState(
                 message = "正在加载平面图…",
                 modifier = Modifier.fillMaxSize(),
             )
@@ -747,12 +745,15 @@ fun SeatPlanPanel(
                         )
                     }
                 }
-                Column(Modifier.align(Alignment.TopEnd).padding(6.dp), horizontalAlignment = Alignment.End) {
-                    PlanCornerButton(Icons.Default.Whatshot, if (heatOn) "关掉热力图" else "热力图：看哪片空、哪里好坐", active = heatOn) {
-                        heatOn = !heatOn
-                    }
-                    PanelCornerButtons(ui, selectedArea, onRefresh, refreshing = loading && layout != null, changes = statusChanges)
-                }
+                // 原图 / 重绘在顶栏 ⋯ 里，复位视野是点左上角缩略图：地图角上只留热力和刷新
+                val upToDate = rememberUpToDate(statusChanges)
+                FloatingTools(
+                    listOfNotNull(
+                        FloatingTool(Icons.Default.Whatshot, "热力图：看哪片空、哪里好坐", on = heatOn, tint = HEAT_GOOD) { heatOn = !heatOn },
+                        onRefresh?.let { FloatingTool(if (upToDate) Icons.Default.Check else Icons.Default.Refresh, "刷新座位状态", busy = loading && layout != null, onClick = it) },
+                    ),
+                    Modifier.align(Alignment.TopEnd).padding(10.dp), vertical = true,
+                )
             }
         }
         // 底部卡在出错、加载时也在：换区域、看预约不该被一张加载失败的图挡住
@@ -793,7 +794,7 @@ private fun PlanMinimap(
     val width = 120.dp
     val height = (width * ratio).coerceIn(64.dp, 150.dp)
     LaunchedEffect(planKey, scene, turns) { mini.bind(planKey to turns, w, h, home, turns, clipToHome = true) }
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = DzhzTheme.colors.accent
     val dim = rememberPlanDim()
     val shape = RoundedCornerShape(10.dp)
     Canvas(
@@ -844,71 +845,19 @@ private fun rememberPlanScene(area: String, layout: SeatLayout?, images: PlanIma
     }
 }
 
-/**
- * 刷新钮：拉状态时图标一直转，回来时转完当前这一圈再停；这次一个座位都没变，就闪一下勾（「已是最新」）。
- */
+/** 刷新回来一个座位都没变时，亮一小会儿勾（「已是最新」）。 */
 @Composable
-private fun RefreshCornerButton(refreshing: Boolean, changes: SeatStatusChanges?, onRefresh: () -> Unit) {
-    val angle = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(refreshing) {
-        if (refreshing) {
-            while (true) {
-                angle.animateTo(angle.value + 360f, androidx.compose.animation.core.tween(800, easing = androidx.compose.animation.core.LinearEasing))
-            }
-        } else {
-            // 转完这一圈落在正位，不卡在半截
-            val target = kotlin.math.ceil(angle.value / 360f) * 360f
-            if (target != angle.value) angle.animateTo(target, androidx.compose.animation.core.tween(((target - angle.value) / 360f * 800).toInt()))
-            angle.snapTo(0f)
+private fun rememberUpToDate(changes: SeatStatusChanges): Boolean {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(changes.settled) {
+        // 又刷新了一次会取消上一次，所以先复位
+        shown = changes.settled > 0 && changes.lastCount == 0
+        if (shown) {
+            kotlinx.coroutines.delay(900)
+            shown = false
         }
     }
-    var showCheck by remember { mutableStateOf(false) }
-    val settled = changes?.settled ?: 0
-    LaunchedEffect(settled) {
-        if (settled > 0 && changes?.lastCount == 0) {
-            showCheck = true
-            try {
-                kotlinx.coroutines.delay(900)
-            } finally {
-                // 900ms 内又刷新了一次（取消了这里）也要复位，勾不能一直挂着
-                showCheck = false
-            }
-        } else showCheck = false
-    }
-    PlanCornerButton(
-        if (showCheck && !refreshing) Icons.Default.Check else Icons.Default.Refresh,
-        if (refreshing) "正在刷新座位状态" else "刷新座位状态",
-        iconModifier = Modifier.graphicsLayer { rotationZ = angle.value },
-        onClick = onRefresh,
-    )
-}
-
-/** 叠在图角上的小圆按钮。 */
-@Composable
-private fun PlanCornerButton(
-    icon: ImageVector,
-    description: String,
-    modifier: Modifier = Modifier,
-    active: Boolean = false,
-    iconModifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    // 浅底圆钮：重绘图是浅色的，压一圈黑太重；学校原图上也看得清
-    androidx.compose.foundation.layout.Box(
-        modifier
-            .padding(4.dp)
-            .size(38.dp)
-            .shadow(3.dp, CircleShape)
-            .clip(CircleShape)
-            .background(if (active) HEAT_GOOD else com.xjtu.toolbox.ui.components.AppCardColor)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            icon, contentDescription = description, modifier = iconModifier.size(20.dp),
-            tint = if (active) Color.White else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-    }
+    return shown
 }
 
 /** 矩形合起来的外接框，四周留 6% 的边，看得出是在楼里哪个位置。 */
@@ -936,7 +885,7 @@ internal fun FloorPlanView(
     onPick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = DzhzTheme.colors.accent
     val density = LocalDensity.current
     val dim = rememberPlanDim()
     val t = remember { PlanTransform() }
@@ -1049,18 +998,4 @@ class SeatStatusChanges {
 
     private inline fun <K, V, R : Any> Map<K, V>.mapNotNullValues(f: (Map.Entry<K, V>) -> R?): Map<K, R> =
         buildMap { for (e in this@mapNotNullValues) f(e)?.let { put(e.key, it) } }
-}
-
-/** 地图右上角热力下面那颗：刷新。 */
-@Composable
-private fun PanelCornerButtons(
-    ui: SeatPlanUiState,
-    selectedArea: String,
-    onRefresh: (() -> Unit)?,
-    /** 正在拉状态：刷新按钮自己转，这就是「在刷新」的唯一提示。 */
-    refreshing: Boolean = false,
-    changes: SeatStatusChanges? = null,
-) {
-    // 原图 / 重绘在顶栏 ⋯ 里，复位视野是点左上角缩略图：地图角上只留热力和刷新
-    if (onRefresh != null) RefreshCornerButton(refreshing, changes, onRefresh)
 }

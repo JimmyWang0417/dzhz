@@ -15,7 +15,7 @@ import com.xjtu.toolbox.html.renderer.HtmlImageLoader
  *
  * @param html HTML 富文本字符串
  * @param modifier 外部修饰符
- * @param style 排版与色彩样式，默认适配 MIUIX 主题与暗色模式
+ * @param style 排版与色彩样式，默认适配应用主题与深色模式
  * @param imageLoader 取图片字节（dev 上是 Coil + 已登录的 OkHttpClient；这里交给调用方，比如思源学堂走 `LmsSource.imageBytes` 带登录态）；
  *   null = 不加载图片，只显示说明文字
  * @param baseUrl 相对地址（`/api/...`、`//host/...`）补全用的站点根，如 `https://lms.xjtu.edu.cn`

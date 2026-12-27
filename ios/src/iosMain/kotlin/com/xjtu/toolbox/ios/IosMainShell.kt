@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.nav.pageStackOf
+import io.github.dzhz.ui.glass.glassBarSupported
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -26,14 +28,12 @@ import com.xjtu.toolbox.auth.AuthExpiryHandler
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.cache.SavedPagesHost
 import com.xjtu.toolbox.campus.iosWebVpn
-import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.main.AgentRoutePage
 import com.xjtu.toolbox.main.AppRouter
 import com.xjtu.toolbox.main.BarTab
 import com.xjtu.toolbox.main.BottomTab
 import com.xjtu.toolbox.main.MainTabState
 import com.xjtu.toolbox.main.MobileMainScreen
-import com.xjtu.toolbox.main.MobileScan
 import com.xjtu.toolbox.main.MobileSearchHost
 import com.xjtu.toolbox.main.MobileTabPages
 import com.xjtu.toolbox.main.MobileWindowLayers
@@ -44,18 +44,16 @@ import com.xjtu.toolbox.main.rememberMainTabs
 import com.xjtu.toolbox.main.rememberTopSubRoute
 import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.ExpandOrigins
+import io.github.dzhz.ui.nav.ExpandOrigins
 import com.xjtu.toolbox.nav.MobileNavHost
 import com.xjtu.toolbox.nav.PageAsTab
 import com.xjtu.toolbox.nav.XjtuDeepLink
 import com.xjtu.toolbox.platform.elapsedRealtimeMs
-import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.shell.ShellProactiveSource
-import com.xjtu.toolbox.ui.glass.glassNavStyle
 import com.xjtu.toolbox.ui.skin.AppSkins
 import kotlinx.coroutines.delay
 import platform.UIKit.endEditing
-import top.yukonga.miuix.kmp.nav.core.navBackStackOf
 
 /** 同一页登录失效后自动重开的冷却：重登后仍失效就停在上一页，不来回弹。 */
 private const val REOPEN_COOLDOWN_MS = 30_000L
@@ -76,7 +74,7 @@ internal fun IosMainShell(
         workspace
     }
     LaunchedEffect(workspace) { ExpandOrigins.clear() }
-    val backStack = remember(workspace) { navBackStackOf(AppRoute.Main) }
+    val backStack = remember(workspace) { pageStackOf(AppRoute.Main) }
     // 出栈前收起键盘：网页里的输入框还占着焦点时，页面没了键盘却留着
     val navigator = remember(backStack) { AppNavigator(backStack) { iosKeyWindow?.endEditing(true) } }
     val tabs = rememberMainTabs({ iosDefaultTab(type) }, { iosBarIds(type) }, demo)
@@ -102,7 +100,7 @@ internal fun IosMainShell(
     CompositionLocalProvider(LocalAuthExpiry provides expiry) {
         ProvideMobileWindow(
             router = router,
-            glassStyle = glassNavStyle(look.navBarStyle, isWide = false),
+            glassStyle = glassBarSupported,
         ) {
             MobileWindowLayers(
                 router = router,
@@ -174,17 +172,15 @@ private fun IosMainTabs(
             accountType = workspace.accountType,
             openWithWebVpn = if (demo) null else ({ url -> context.openWeb(iosWebVpn.toVpnUrl(url)) }),
         ),
-        scan = MobileScan(
-            page = { onBack, onLibrarySeat -> IosScanScreen(context, onBack) { onLibrarySeat(it.focusTarget()) } },
-        ),
         isLoggedIn = true,
         accountCount = accounts.accounts.size + if (workspace.options.added) 1 else 0,
-        glassStyle = glassNavStyle(look.navBarStyle, isWide = false),
+        glassStyle = glassBarSupported,
+        sideOnRight = look.wideNavigationOnRight,
         screenCornerPx = corner,
         isRestoring = false,
         restoreStep = "",
         // iOS 的应用不能自己退出
-        onExit = null,
+        canExit = false,
         sheets = {},
     )
 }
@@ -260,7 +256,7 @@ private fun IosLinkEffect(router: AppRouter) {
         IosLinks.consume(url)
         val link = XjtuDeepLink.parse(url)
         if (link == null) {
-            showBriefMessage("无法识别该链接")
+            showFailure("无法识别该链接")
             return@LaunchedEffect
         }
         // 只预填，不自动发送
@@ -283,7 +279,7 @@ private fun IosAccountEffects(workspace: IosWorkspace) {
         if (workspace.demo == null) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { IosAutoSync.runIfDue(workspace) }
     }
     if (workspace.demo == null) {
-        com.xjtu.toolbox.ui.VisiblePageEffect {
+        io.github.dzhz.ui.page.VisiblePageEffect {
             com.xjtu.toolbox.weather.CampusWeatherStore.refresh()
         }
     }

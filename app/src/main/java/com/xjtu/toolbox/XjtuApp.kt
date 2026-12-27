@@ -95,6 +95,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         super.onCreate()
         if (BuildConfig.DEBUG) com.xjtu.toolbox.debug.StateWriteTracer.install()
         com.xjtu.toolbox.platform.initAndroidPlatform(this)
+        com.xjtu.toolbox.ui.connectUiStore()
         AndroidLocaleBridge.onLanguageChanged = { lang ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val lm = getSystemService(LocaleManager::class.java)

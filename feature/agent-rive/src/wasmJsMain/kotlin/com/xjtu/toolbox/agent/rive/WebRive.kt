@@ -9,7 +9,7 @@ import com.xjtu.toolbox.agent.PidaiRigContract
 import com.xjtu.toolbox.agent.PidaiRigHost
 import com.xjtu.toolbox.agent.bot.cast.Kitten
 import com.xjtu.toolbox.agent.bot.cast.Whale
-import com.xjtu.toolbox.platform.decodeImageFull
+import io.github.dzhz.ui.platform.decodeImageFull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.await
 import org.jetbrains.skia.Bitmap

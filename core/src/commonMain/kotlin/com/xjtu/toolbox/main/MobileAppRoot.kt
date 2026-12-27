@@ -15,10 +15,10 @@ import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.onboarding.FirstRunOnboarding
 import com.xjtu.toolbox.settings.SettingsStore
-import com.xjtu.toolbox.ui.LocalIsWideLayout
-import com.xjtu.toolbox.ui.calculateIsWideLayout
-import com.xjtu.toolbox.ui.components.LocalReducedEffects
-import com.xjtu.toolbox.ui.glass.LocalGlassStyle
+import io.github.dzhz.ui.adaptive.LocalIsWideLayout
+import io.github.dzhz.ui.adaptive.calculateIsWideLayout
+import io.github.dzhz.ui.motion.LocalReducedEffects
+import io.github.dzhz.ui.glass.LocalGlassStyle
 import top.yukonga.miuix.kmp.nav.core.NavBackStack
 import top.yukonga.miuix.kmp.nav.core.navBackStackOf
 import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack

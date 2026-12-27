@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -14,10 +15,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.settings.HomeLayoutRevision
 import com.xjtu.toolbox.settings.SettingsStore
-import com.xjtu.toolbox.ui.components.LocalEnterAnimations
-import com.xjtu.toolbox.ui.components.PageSignal
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
-import com.xjtu.toolbox.ui.VisiblePageEffect
+import io.github.dzhz.ui.page.LocalEnterAnimations
+import io.github.dzhz.ui.page.PageSignal
+import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
+import io.github.dzhz.ui.page.VisiblePageEffect
 import com.xjtu.toolbox.weather.CampusWeatherStore
 
 /**
@@ -39,13 +40,13 @@ import com.xjtu.toolbox.weather.CampusWeatherStore
 fun HomeScreen(
     host: HomeHost,
     modifier: Modifier = Modifier,
-    scrollBehavior: CouiTopBarScrollBehavior? = null,
+    scrollBehavior: GlassTopBarScrollBehavior? = null,
     /** 悬浮底栏的总占位高度：底栏浮在内容之上，页面末尾得自己留出来。 */
     extraBottomPadding: Dp = 0.dp,
     /** 页面顶边到内容的留白（状态栏，玻璃风格下还有壳的顶栏）。 */
     contentTopPadding: Dp = 0.dp,
-    /** 壳把整页上移的量（见 `ShellPageInsets.contentTopShift`）；模糊带按它补回屏幕顶边。 */
-    contentTopShift: () -> Dp = { 0.dp },
+    /** 左右和底边给宽屏的导航让开多少：背景和头图照样铺满，内容和顶栏让。 */
+    sideInsets: PaddingValues = PaddingValues(0.dp),
     /** 顶栏右上角那一排（`:app` 是搜索、通知）。null = 这一端没有顶栏。 */
     topActions: (@Composable () -> Unit)? = null,
     /** 顶栏中段的可展开搜索（`:app` 是 COUI 搜索组件）；null = 没有。 */
@@ -74,7 +75,7 @@ fun HomeScreen(
                 scrollBehavior = scrollBehavior,
                 extraBottomPadding = extraBottomPadding,
                 contentTopPadding = contentTopPadding,
-                contentTopShift = contentTopShift,
+                sideInsets = sideInsets,
                 topActions = topActions,
                 topBarSearch = topBarSearch,
                 searching = searching,
@@ -88,7 +89,7 @@ fun HomeScreen(
                 scrollBehavior = scrollBehavior,
                 extraBottomPadding = extraBottomPadding,
                 contentTopPadding = contentTopPadding,
-                contentTopShift = contentTopShift,
+                sideInsets = sideInsets,
                 topActions = topActions,
                 topBarSearch = topBarSearch,
                 searching = searching,

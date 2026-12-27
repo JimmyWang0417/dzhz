@@ -1,41 +1,32 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.ui.input.cardShowsIndication
-import com.xjtu.toolbox.ui.input.appPressFeedbackType
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.FieldRow
+import io.github.dzhz.ui.controls.IconTile
+import io.github.dzhz.ui.theme.Corners
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.glass.PageScaffold
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Campaign
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.Image
-import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.html.HtmlContent
-import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.adaptive.readableWidth
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 /** 公告主题强调色（暖橙金） */
 val LmsBulletinColor = Color(0xFFD97706)
@@ -56,83 +47,23 @@ internal fun LmsBulletinCard(
     bulletin: LmsBulletin,
     onClick: () -> Unit,
 ) {
-    Card(
+    SolidCard(
         onClick = onClick,
-        pressFeedbackType = appPressFeedbackType(),
-        showIndication = cardShowsIndication(),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 3.dp)
             // 点开时这张卡长成公告详情顶上的信息卡（一镜到底）
-            .lmsShared(bulletinCardKey(bulletin), RoundedCornerShape(CardDefaults.CornerRadius)),
-        colors = CardDefaults.defaultColors(
-            color = com.xjtu.toolbox.ui.components.AppCardColor
-        )
+            .lmsShared(bulletinCardKey(bulletin), RoundedCornerShape(Corners.Card)),
+        color = io.github.dzhz.ui.surface.AppCardColor,
     ) {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = LmsBulletinColor.copy(alpha = 0.12f),
-                modifier = Modifier.size(46.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Campaign,
-                        contentDescription = "公告",
-                        tint = LmsBulletinColor,
-                        modifier = Modifier.size(25.dp)
-                    )
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = bulletin.title.ifBlank { "未命名公告" },
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(2.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "公告",
-                        fontSize = 12.sp,
-                        color = LmsBulletinColor,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    if (bulletin.createdBy.name.isNotBlank()) {
-                        Text(
-                            text = bulletin.createdBy.name,
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (bulletin.createdAt.isNotBlank()) {
-                        Text(
-                            text = formatLmsTime(bulletin.createdAt),
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        )
-                    }
-                    if (bulletin.uploads.isNotEmpty()) {
-                        Text(
-                            text = "📎 ${bulletin.uploads.size} 个附件",
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.primary
-                        )
-                    }
-                }
-            }
-        }
+        ListRow(
+            bulletin.title.ifBlank { "未命名公告" },
+            note = listOfNotNull(
+                "公告", bulletin.createdBy.name.takeIf { it.isNotBlank() }, bulletin.createdAt.takeIf { it.isNotBlank() }?.let { formatLmsTime(it) },
+                "${bulletin.uploads.size} 个附件".takeIf { bulletin.uploads.isNotEmpty() },
+            ).joinToString(" · "),
+            leading = { IconTile(Icons.Default.Campaign, LmsBulletinColor, size = 40.dp) },
+        )
     }
 }
 
@@ -149,12 +80,11 @@ internal fun BulletinDetailPage(
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
 
     PageScaffold(
         title = "公告详情",
-        largeTitle = bulletin.title.ifBlank { "公告详情" },
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
@@ -164,17 +94,14 @@ internal fun BulletinDetailPage(
 
 
         ) {
-            LazyColumn(
-                state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(scrollBehavior),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .readableWidth(),
-                contentPadding = tabContentPadding(PaddingValues(
+            PageList(
+                modifier = Modifier.readableWidth(),
+                contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
                     top = page.top + 12.dp,
                     bottom = 24.dp
-                ))
+                ),
             ) {
                 // 基本信息卡
                 item(key = "info") {
@@ -185,12 +112,9 @@ internal fun BulletinDetailPage(
                 item(key = "body") {
                     Spacer(Modifier.height(8.dp))
                     SectionHeader("公告正文")
-                    Card(
-                        modifier = Modifier
+                    SolidCard(modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)
-                    ) {
+                            .padding(vertical = 4.dp)) {
                         Box(Modifier.padding(16.dp)) {
                             if (bulletin.content.isNotBlank()) {
                                 HtmlContent(
@@ -202,8 +126,8 @@ internal fun BulletinDetailPage(
                             } else {
                                 Text(
                                     text = "（无正文描述）",
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    style = DzhzTheme.type.small,
+                                    color = DzhzTheme.colors.muted
                                 )
                             }
                         }
@@ -216,86 +140,7 @@ internal fun BulletinDetailPage(
                         Spacer(Modifier.height(8.dp))
                         SectionHeader("附件 (${bulletin.uploads.size})")
                     }
-                    items(bulletin.uploads, key = { it.id }) { upload ->
-                        val attachment = rememberLmsAttachment(upload, files.takeIf { source.supportsDownload })
-                        var isDownloading by remember(attachment) { mutableStateOf(false) }
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = fileTypeIcon(upload.type),
-                                    contentDescription = null,
-                                    tint = MiuixTheme.colorScheme.primary,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = upload.name,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = upload.readableSize,
-                                        fontSize = 12.sp,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                    )
-                                }
-                                // 本端落不下文件（serve 形态，见 `LmsSource.supportsDownload`）就不摆下载钮
-                                if (source.supportsDownload) Spacer(Modifier.width(8.dp))
-                                if (source.supportsDownload) Button(
-                                    onClick = {
-                                        if (isDownloading || !attachment.ready) return@Button
-                                        isDownloading = true
-                                        scope.launch {
-                                            try {
-                                                if (attachment.saved) {
-                                                    if (!attachment.open()) showBriefMessage("文件已移除或无法读取")
-                                                    return@launch
-                                                }
-                                                val res = source.saveDownload(
-                                                    LmsDownloadJob(name = upload.name, mimeType = upload.type, folder = "", upload = upload)
-                                                )
-                                                if (res == LmsDownloadResult.Ok) attachment.refresh()
-                                                showBriefMessage(source.downloadToast(res))
-                                            } catch (cancel: kotlinx.coroutines.CancellationException) {
-                                                throw cancel
-                                            } catch (e: Exception) {
-                                                showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(e, if (attachment.saved) "打开" else "下载"))
-                                            } finally {
-                                                isDownloading = false
-                                            }
-                                        }
-                                    },
-                                    enabled = !isDownloading && attachment.ready,
-                                    colors = com.xjtu.toolbox.ui.components.appTonalButtonColors(),
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(if (attachment.saved) Icons.Default.OpenInNew else Icons.Default.Download, null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(when {
-                                            !attachment.ready -> "查询中"
-                                            attachment.saved -> if (isDownloading) "打开中" else "打开"
-                                            isDownloading -> "保存中"
-                                            else -> "下载"
-                                        })
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    item(key = "uploads") { UploadList(bulletin.uploads) { UploadRow(it, source, files = files) } }
                 }
             }
         }
@@ -304,18 +149,14 @@ internal fun BulletinDetailPage(
 
 @Composable
 private fun BulletinInfoCard(course: LmsCourseSummary, bulletin: LmsBulletin) {
-    Card(
-        // 列表里那张公告卡（或那条消息）长成的（一镜到底）；在 LazyColumn 第一项，进页第一帧就在
-        modifier = Modifier.fillMaxWidth()
-            .lmsShared(bulletinCardKey(bulletin), RoundedCornerShape(CardDefaults.CornerRadius)),
-        colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)
-    ) {
+    SolidCard(modifier = Modifier.fillMaxWidth()
+            .lmsShared(bulletinCardKey(bulletin), RoundedCornerShape(Corners.Card))) {
         Column(Modifier.padding(16.dp)) {
             Text(
                 text = bulletin.title.ifBlank { "未命名公告" },
-                style = MiuixTheme.textStyles.title4,
+                style = DzhzTheme.type.title,
                 fontWeight = FontWeight.Bold,
-                color = MiuixTheme.colorScheme.onSurface
+                color = DzhzTheme.colors.ink
             )
             Spacer(Modifier.height(10.dp))
             MetaRow(
@@ -352,23 +193,7 @@ private fun MetaRow(
     label: String,
     value: String
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.size(16.dp)
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = "$label：",
-            fontSize = 13.sp,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-        )
-        Text(
-            text = value,
-            fontSize = 13.sp,
-            color = MiuixTheme.colorScheme.onSurface
-        )
-    }
+    FieldRow(label, value, leading = {
+        Icon(icon, null, Modifier.size(16.dp), tint = DzhzTheme.colors.muted)
+    })
 }

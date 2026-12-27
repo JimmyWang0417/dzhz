@@ -1,6 +1,14 @@
 package com.xjtu.toolbox.community
 
-import com.xjtu.toolbox.ui.input.platformInputProfile
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.Avatar
+import androidx.compose.foundation.layout.offset
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.page.ownsHorizontalDrag
+import io.github.dzhz.ui.input.platformInputProfile
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -9,27 +17,18 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -39,35 +38,24 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.components.LocalShellTabPage
-import com.xjtu.toolbox.ui.glass.LocalTabRoot
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.LocalTabRoot
 import com.xjtu.toolbox.ui.markdown.IssueRefs
 import com.xjtu.toolbox.ui.markdown.issueNumbersIn
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.formatTwoDigits
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 /**
  * 社区各页的外壳：和其他二级页同一套可折叠大标题（玻璃风格下内容铺到顶栏下面做采样源）。
@@ -91,16 +79,14 @@ fun CommunityPage(
     edgeToEdgeBottom: Boolean = false,
     content: @Composable (top: Dp) -> Unit,
 ) {
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val tabRoot = root && LocalTabRoot.current
     // 社区搁在底栏上时，RouteTabPage 会给 LocalTabRoot=true。进到帖子 / 发帖 / 编辑
     // 这些往里走的页面仍然带着它，顶栏就会以为「我就是根」而不画返回键。
     // 所以子页(root=false)把它摘掉，只有社区首页本身保留。
-    CompositionLocalProvider(
-        LocalTabRoot provides (root && LocalTabRoot.current),
-        LocalShellTabPage provides (root && LocalShellTabPage.current),
-    ) {
-        PageScaffold(
+    CompositionLocalProvider(LocalTabRoot provides (root && LocalTabRoot.current)) {
+        // 往里走的页面有上一级，左右滑不换底栏
+        Box(if (root) Modifier else Modifier.ownsHorizontalDrag()) { PageScaffold(
             title = title,
             onBack = onBack,
             actions = actions,
@@ -121,12 +107,12 @@ fun CommunityPage(
             Box(Modifier.fillMaxSize()) {
                 CompositionLocalProvider(
                     LocalCommunityBarScroll provides scrollBehavior,
-                    com.xjtu.toolbox.ui.glass.LocalCouiScrollReporter provides scrollBehavior,
+                    io.github.dzhz.ui.glass.LocalGlassScrollReporter provides scrollBehavior,
                 ) {
                     content(top)
                 }
             }
-        }
+        } }
     }
 }
 
@@ -138,7 +124,7 @@ internal fun navigationBarBottom(): Dp =
 
 /** 这一页顶栏的折叠状态：页内下拉刷新要它，才能先展开大标题、展开完才算下拉。 */
 internal val LocalCommunityBarScroll =
-    androidx.compose.runtime.staticCompositionLocalOf<com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior?> { null }
+    androidx.compose.runtime.staticCompositionLocalOf<io.github.dzhz.ui.glass.GlassTopBarScrollBehavior?> { null }
 
 /**
  * 帖子卡 ↔ 帖子详情的「一镜到底」用的键（见 ui/components/SharedTransitions.kt）：列表帖子卡长成整个帖子页，
@@ -188,8 +174,8 @@ fun <S> AnimatedContentTransitionScope<S>.communitySlide(forward: Boolean): Cont
 /** 顶栏上的图标按钮：和首页右上角同一套 COUI 圆钮材质。 */
 @Composable
 fun CommunityBarAction(icon: ImageVector, description: String, enabled: Boolean = true, onClick: () -> Unit) {
-    CouiToolbarActionButton(onClick = onClick, enabled = enabled) {
-        Icon(icon, contentDescription = description, tint = MiuixTheme.colorScheme.onSurface)
+    GlassToolbarActionButton(onClick = onClick, enabled = enabled) {
+        Icon(icon, contentDescription = description, tint = DzhzTheme.colors.ink)
     }
 }
 
@@ -255,17 +241,9 @@ fun MentionSuggestions(
         androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(matched.size) { i ->
                 val user = matched[i]
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-                        .clickable { onPick(user) }
-                        .padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CommunityAvatar(user.avatar, user.login, 22.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text("@${user.login}", style = MiuixTheme.textStyles.footnote1)
+                PillButton({ onPick(user) }, small = true) {
+                    CommunityAvatar(user.avatar, user.login, 22.dp, Modifier.offset((-8).dp))
+                    Text("@${user.login}", style = DzhzTheme.type.small)
                 }
             }
         }
@@ -277,100 +255,28 @@ data class CommunityUser(val login: String, val avatar: String?)
 
 /** GitHub 头像；没有地址或还没加载出来时显示首字母。 */
 @Composable
-fun CommunityAvatar(url: String?, login: String?, size: Dp, modifier: Modifier = Modifier) {
-    val colors = MiuixTheme.colorScheme
-    Box(
-        modifier.size(size).clip(CircleShape).background(colors.surfaceContainerHigh),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            (login ?: "?").take(1).uppercase(),
-            fontSize = (size.value * 0.42f).sp,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.onSurfaceVariantSummary,
-        )
-        if (url != null) {
-            CommunityImage(url, login, Modifier.fillMaxSize())
+fun CommunityAvatar(url: String?, login: String?, size: Dp, modifier: Modifier = Modifier) = Avatar(
+    login ?: "?", modifier, size,
+    image = url?.let {
+        {
+            CommunityImage(it, login, Modifier.fillMaxSize())
         }
-    }
-}
+    },
+)
 
-/** 小标签：分类、楼主、已解答。 */
+/** 小标签。分类、身份不给颜色；已采纳、已锁定这类状态才给 [color]。 */
 @Composable
-fun CommunityTag(
-    text: String,
-    color: Color = MiuixTheme.colorScheme.primary,
-    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(6.dp),
-) {
-    Text(
-        text,
-        style = MiuixTheme.textStyles.footnote2,
-        fontWeight = FontWeight.Medium,
-        color = color,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
-            .clip(shape)
-            .background(color.copy(alpha = 0.12f))
-            .padding(horizontal = 7.dp, vertical = 2.dp),
-    )
-}
+fun CommunityTag(text: String, color: Color = Color.Unspecified) = Tag(text, color = color)
 
 /** 仓库主人和协作者发的内容带这个标签。 */
 @Composable
-fun AdminTag() = CommunityTag("管理员", Color(0xFFE5484D))
+fun AdminTag() = CommunityTag("管理员")
 
 /** 标题右侧尾随的灰色编号，方便引用。 */
 @Composable
 fun DiscussionNumber(number: Int) {
     Spacer(Modifier.width(6.dp))
-    Text("#$number", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-}
-
-/** 帖子、楼层底部的小动作：点赞、回复、采纳…… */
-@Composable
-fun CommunityAction(
-    icon: ImageVector,
-    text: String,
-    active: Boolean = false,
-    /** 点亮时换用的图标，比如实心的赞。 */
-    activeIcon: ImageVector? = null,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    val colors = MiuixTheme.colorScheme
-    val tint by androidx.compose.animation.animateColorAsState(
-        when {
-            active -> colors.primary
-            enabled -> colors.onSurfaceVariantSummary
-            else -> colors.disabledOnSurface
-        },
-        label = "actionTint",
-    )
-    // 点亮时图标轻轻弹一下
-    val scale = remember { androidx.compose.animation.core.Animatable(1f) }
-    LaunchedEffect(active) {
-        if (active) {
-            scale.animateTo(1.25f, androidx.compose.animation.core.tween(120))
-            scale.animateTo(1f, androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-        }
-    }
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Icon(
-            if (active && activeIcon != null) activeIcon else icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(16.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value },
-        )
-        if (text.isNotEmpty()) Text(text, style = MiuixTheme.textStyles.footnote1, color = tint)
-    }
+    Text("#$number", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
 }
 
 /** 相对时间：刚刚 / N 分钟前 / N 小时前 / 昨天 HH:mm / MM-dd / yyyy-MM-dd。 */

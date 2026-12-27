@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -26,8 +30,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.overlay.MorphSheet
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.overlay.ElementSheet
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.nowOnCampus
@@ -35,16 +40,9 @@ import com.xjtu.toolbox.util.weekdayZh
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Duration.Companion.milliseconds
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /*
- * 课程以外的几种详情弹层：考试、系统日历日程。和课程详情同一套（见 DetailSheets、MorphSheet）——
+ * 课程以外的几种详情弹层：考试、系统日历日程。和课程详情同一套（见 DetailSheets、ElementSheet）——
  * 从点开它的格子 / 卡片长出来，收起时缩回去；不是点元素打开的就从底边滑上来。
  */
 
@@ -63,11 +61,11 @@ internal fun ExamDetailSheet(
     val exam = entry.item
     val name = exam.courseName.ifBlank { "考试" }
     // 和周视图里考试格同一种颜色：格子长成色块，颜色不跳
-    val color = MiuixTheme.colorScheme.error
+    val color = DzhzTheme.colors.danger
     val glyph = remember(name) { courseHeaderGlyph(name, agenda = false) }
     val countdown = examCountdownLabel(exam, nowOnCampus())
     val ended = ExamCountdown.phaseOf(exam, nowOnCampus()) == ExamCountdown.ExamPhase.ENDED
-    MorphSheet(
+    ElementSheet(
         visible = entry.show.value,
         onDismissRequest = { entry.show.value = false },
         onDismissed = onDismiss,
@@ -83,13 +81,13 @@ internal fun ExamDetailSheet(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FactIcon(Icons.Default.EventSeat)
                     Spacer(Modifier.width(8.dp))
-                    Text("座位", style = MiuixTheme.textStyles.body2)
+                    Text("座位", style = DzhzTheme.type.small)
                     Spacer(Modifier.width(8.dp))
                     Text(
                         exam.seatNumber,
-                        style = MiuixTheme.textStyles.title3,
+                        style = DzhzTheme.type.title,
                         fontWeight = FontWeight.Bold,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        color = DzhzTheme.colors.ink,
                     )
                 }
             }
@@ -119,7 +117,7 @@ internal fun SystemCalendarEventSheet(
     val event = entry.item
     val eventTitle = stripDatePrefix(event.title)
     val clipboard = LocalClipboardManager.current
-    MorphSheet(
+    ElementSheet(
         visible = entry.show.value,
         onDismissRequest = { entry.show.value = false },
         onDismissed = onDismiss,
@@ -135,39 +133,39 @@ internal fun SystemCalendarEventSheet(
         if (opener != null) {
             Spacer(Modifier.height(14.dp))
             if (opener is SystemCalendarOpener.Home) {
-                Text("打开后，请按日期和标题手动查找这条日程。", style = MiuixTheme.textStyles.body2)
+                Text("打开后，请按日期和标题手动查找这条日程。", style = DzhzTheme.type.small)
                 Spacer(Modifier.height(8.dp))
             }
-            TextButton(
+            PillButton(
                 text = if (opener is SystemCalendarOpener.Home) "打开系统日历首页" else "在系统日历中打开",
                 onClick = { onDismiss(); onOpen(opener) },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
         Spacer(Modifier.height(10.dp))
         Text(
             "如需删除此系统日程，请在系统日历详情页点击删除；返回后课表会自动刷新",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
         )
         Spacer(Modifier.height(8.dp))
-        TextButton(
+        PillButton(
             text = "复制日程标题",
             onClick = {
                 clipboard.setText(AnnotatedString(eventTitle))
                 showBriefMessage("已复制日程标题")
             },
             modifier = Modifier.fillMaxWidth(),
-            colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
+            tonal = true,
         )
         if (onSave != null) {
             Spacer(Modifier.height(8.dp))
-            TextButton(
+            PillButton(
                 text = "存为自建日程",
                 onClick = onSave,
                 modifier = Modifier.fillMaxWidth(),
-                colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
+                primary = true, tonal = true,
             )
         }
     }
@@ -176,11 +174,7 @@ internal fun SystemCalendarEventSheet(
 /** 详情里那张信息卡（和课程详情的第一张同一种底色、圆角、行距）。 */
 @Composable
 private fun DetailFacts(content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 14.dp,
-        colors = CardDefaults.defaultColors(color = courseDetailTileColor()),
-    ) {
+    SolidCard(Modifier.fillMaxWidth(), color = courseDetailTileColor()) {
         Column(
             Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp),
@@ -191,7 +185,7 @@ private fun DetailFacts(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun FactIcon(icon: ImageVector) {
-    Icon(icon, null, Modifier.size(17.dp), tint = MiuixTheme.colorScheme.primary)
+    Icon(icon, null, Modifier.size(17.dp), tint = DzhzTheme.colors.accent)
 }
 
 /** 信息卡里的一行：同一列图标、同一种字。 */
@@ -200,7 +194,7 @@ private fun FactRow(icon: ImageVector, text: String, selectable: Boolean = false
     Row(verticalAlignment = Alignment.CenterVertically) {
         FactIcon(icon)
         Spacer(Modifier.width(8.dp))
-        val body: @Composable () -> Unit = { Text(text, style = MiuixTheme.textStyles.body2) }
+        val body: @Composable () -> Unit = { Text(text, style = DzhzTheme.type.small) }
         if (selectable) SelectionContainer { body() } else body()
     }
 }

@@ -1,10 +1,17 @@
 package com.xjtu.toolbox.webvpn
 
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.glass.rememberPageGlass
+import io.github.dzhz.ui.glass.rememberReportedScrollState
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.glass.PageScaffold
 
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.glass.tabContentBottomPadding
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -16,20 +23,12 @@ import com.xjtu.toolbox.error.FriendlyError
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.AppSuggestionChip
-import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** Android / 桌面那条路：本端有同步实现（`:data` 的 `WebVpnUtil`，纯字符串运算）⇒包一层 [asAsyncCodec] 交给下面那个实现。 */
 @Composable
@@ -68,7 +67,7 @@ fun WebVpnConverterScreen(
     onOpenApply: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     var inputUrl by remember { mutableStateOf("") }
     var convertedUrl by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -111,33 +110,31 @@ fun WebVpnConverterScreen(
         scrollBehavior = scrollBehavior,
     ) { page ->
         val introCard: @Composable () -> Unit = {
-            Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 14.dp) {
+            SolidCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             Icons.Default.VpnKey,
                             contentDescription = null,
-                            tint = MiuixTheme.colorScheme.primary,
+                            tint = DzhzTheme.colors.accent,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             "什么是 WebVPN",
-                            style = MiuixTheme.textStyles.subtitle,
+                            style = DzhzTheme.type.small.strong,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "WebVPN 用于在非校园网下访问校园内网。使用前需申请权限。",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        style = DzhzTheme.type.small,
+                        color = DzhzTheme.colors.muted
                     )
                     if (onOpenApply != null) {
                         Spacer(Modifier.height(12.dp))
-                        Button(onClick = onOpenApply, modifier = Modifier.fillMaxWidth(), colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary()) {
-                            Text("申请 WebVPN 权限", color = MiuixTheme.colorScheme.onPrimary)
-                        }
+                        PillButton("申请 WebVPN 权限", onClick = onOpenApply, modifier = Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -148,30 +145,30 @@ fun WebVpnConverterScreen(
 
 
                 .overScrollVertical()
-                .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
+                .verticalScroll(io.github.dzhz.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Spacer(Modifier.height(page.top))
             // 宽屏两栏：左边是真正要用的转换卡，右边放说明与申请入口。以前整页限宽 720 居中，
             // 三张卡竖着排，平板横屏两边各空一大块。窄屏转换卡也放到最前面：进来就是为了转网址。
-            com.xjtu.toolbox.ui.adaptive.AdaptiveTwoColumns(
+            io.github.dzhz.ui.adaptive.AdaptiveTwoColumns(
                 verticalSpacing = 12.dp,
                 firstWeight = 1.2f,
                 first = {
             // 转换卡
-            Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 14.dp) {
+            SolidCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             Icons.Default.Cached,
                             contentDescription = null,
-                            tint = MiuixTheme.colorScheme.primary,
+                            tint = DzhzTheme.colors.accent,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             "网址转换",
-                            style = MiuixTheme.textStyles.subtitle,
+                            style = DzhzTheme.type.small.strong,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -184,7 +181,7 @@ fun WebVpnConverterScreen(
                             convertedUrl = ""
                             error = null
                         },
-                        embedded = true,
+                        compact = true,
                     )
                     Spacer(Modifier.height(12.dp))
                     TextField(
@@ -196,47 +193,38 @@ fun WebVpnConverterScreen(
                         },
                         label = if (!isReversed) "校内网址（如 kq.xjtu.edu.cn/）" else "WebVPN 网址",
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+                        singleLine = true, error = error,
                     )
-                    error?.let {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            it,
-                            color = MiuixTheme.colorScheme.error,
-                            style = MiuixTheme.textStyles.footnote1
-                        )
-                    }
                     Spacer(Modifier.height(12.dp))
-                    Button(
+                    PillButton(
+                        text = "转换",
                         onClick = { convert() },
-                        colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
+                        // 出结果以后，主按钮让给「打开」
+                        primary = convertedUrl.isBlank(),
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("转换", color = MiuixTheme.colorScheme.onPrimary) }
+                    )
 
                     if (convertedUrl.isNotBlank()) {
                         Spacer(Modifier.height(12.dp))
-                        Text("转换结果", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text("转换结果", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                         Spacer(Modifier.height(4.dp))
                         SelectionContainer {
                             Text(
                                 convertedUrl,
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.primary
+                                style = DzhzTheme.type.small
                             )
                         }
                         // 仅在「原始→WebVPN」方向显示访问按钮（结果是 webvpn URL，可以直接在浏览器打开）
                         if (!isReversed && convertedUrl.startsWith("http")) {
                             Spacer(Modifier.height(12.dp))
-                            Button(
+                            // 没连上会自动登录再打开，用户不用先去别处登录
+                            PillButton(
+                                "用 WebVPN 打开",
                                 onClick = { onOpenWithWebVpn(convertedUrl) },
-                                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Default.OpenInBrowser, null, modifier = Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onPrimary)
-                                Spacer(Modifier.width(8.dp))
-                                // 没连上会自动登录再打开，用户不用先去别处登录
-                                Text("用 WebVPN 打开", color = MiuixTheme.colorScheme.onPrimary)
-                            }
+                                modifier = Modifier.fillMaxWidth(),
+                                primary = true,
+                                icon = Icons.Default.OpenInBrowser,
+                            )
                         }
                     }
                 }
@@ -262,13 +250,13 @@ fun WebVpnConverterScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SitesCard(onOpen: (WebVpnSite) -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 14.dp) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("常用站点", style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold)
+            Text("常用站点", style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
             listOf("校内" to WebVpnSites.campus, "学术数据库" to WebVpnSites.academic).forEach { (title, sites) ->
-                Text(title, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text(title, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    sites.forEach { site -> AppSuggestionChip(onClick = { onOpen(site) }, label = site.name) }
+                    sites.forEach { site -> PillButton(onClick = { onOpen(site) }, text = site.name, small = true) }
                 }
             }
         }

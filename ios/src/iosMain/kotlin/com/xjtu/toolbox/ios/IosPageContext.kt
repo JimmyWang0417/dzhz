@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,9 +18,8 @@ import com.xjtu.toolbox.auth.SiteLoginGateResult
 import com.xjtu.toolbox.campus.IosCampusSession
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.LoadingState
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
 
 /** 外壳交给每一页的东西。 */
 @Stable
@@ -80,5 +80,5 @@ internal fun IosSiteGate(
 /** 登录前的占位页自己画底色，深色下不会透出别的东西。 */
 @Composable
 internal fun IosPageBox(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.background)) { content() }
+    Box(Modifier.fillMaxSize().background(DzhzTheme.colors.card)) { content() }
 }

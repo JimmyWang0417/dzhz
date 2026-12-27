@@ -11,6 +11,7 @@ import com.xjtu.toolbox.media.DownloadedFilesHost
 import com.xjtu.toolbox.media.ExportedFileHistory
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.util.safeDocumentName
 import kotlin.time.Clock
 import kotlin.uuid.ExperimentalUuidApi
@@ -125,7 +126,7 @@ internal class IosFiles(private val workspace: IosWorkspace) : DownloadedFilesHo
 
     fun shareUri(uri: String) {
         workspace.scope.launch {
-            if (!shareIosFile(iosFilePath(uri))) showBriefMessage("无法打开分享面板")
+            if (!shareIosFile(iosFilePath(uri))) showFailure("无法打开分享面板")
         }
     }
 

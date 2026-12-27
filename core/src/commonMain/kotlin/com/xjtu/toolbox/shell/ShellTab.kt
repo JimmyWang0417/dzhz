@@ -22,6 +22,8 @@ data class ShellTab(
      *（拿到的 `contentTopPadding` 就是状态栏高度），见 ShellBarPage。
      */
     val drawsOwnTopBar: Boolean = false,
+    /** 页面自己分背景和内容（首页：壁纸、头图铺满不动），外壳不替它把整页当内容往后退。 */
+    val drawsOwnBackground: Boolean = false,
     /**
      * 这一页可以在后台提前落地（建节点、跑副作用、首次测量），切过来时第一帧就是现成的。
      * 只给副作用全是本地读写的页开：会联网、会登录的页提前落地等于用户没点开就发请求。

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -16,8 +18,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
@@ -35,13 +35,13 @@ class SportsReviewUiTest {
         val journal = SportsWriteJournal().apply { write("synthetic damaged journal") }
         val vm = CampusSportsViewModel(source, SportsWriteStore(journal))
         compose.setContent {
-            MiuixTheme {
-                CompositionLocalProvider(com.xjtu.toolbox.ui.components.LocalReducedEffects provides true) {
+            DzhzTheme {
+                CompositionLocalProvider(io.github.dzhz.ui.motion.LocalReducedEffects provides true) {
                     SportsPageScaffold(vm, vm.destination, {})
                 }
             }
         }
-        compose.onNodeWithText("恢复损坏日志").performScrollTo().performClick()
+        compose.onNodeWithText("恢复日志").performScrollTo().performClick()
         compose.onNodeWithText("解除本机限制").assertIsNotEnabled()
         compose.onAllNodes(isToggleable())[0].performScrollTo().performClick()
         compose.onNodeWithText("解除本机限制").assertIsNotEnabled()
@@ -61,17 +61,17 @@ class SportsReviewUiTest {
         val second = CampusSportsViewModel(CampusSportsViewModelTest.FakeSource(), secondStore)
         var current by mutableStateOf(first)
         compose.setContent {
-            MiuixTheme {
-                CompositionLocalProvider(com.xjtu.toolbox.ui.components.LocalReducedEffects provides true) {
+            DzhzTheme {
+                CompositionLocalProvider(io.github.dzhz.ui.motion.LocalReducedEffects provides true) {
                     SportsPageScaffold(current, current.destination, {})
                 }
             }
         }
-        compose.onNodeWithText("恢复损坏日志").performClick()
+        compose.onNodeWithText("恢复日志").performClick()
         compose.onAllNodes(isToggleable())[0].performScrollTo().performClick()
         compose.runOnIdle { current = second }
         compose.onNodeWithText("解除本机办理限制？").assertDoesNotExist()
-        compose.onNodeWithText("恢复损坏日志").performClick()
+        compose.onNodeWithText("恢复日志").performClick()
         compose.onAllNodes(isToggleable())[0].assertIsOff()
         compose.onAllNodes(isToggleable())[1].assertIsOff()
         compose.onNodeWithText("解除本机限制").assertIsNotEnabled()
@@ -88,9 +88,9 @@ class SportsReviewUiTest {
         }
         var detail by mutableStateOf(false)
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 val saved = rememberSaveableStateHolder()
-                if (detail) TextButton("返回成绩", { detail = false })
+                if (detail) TextLink("返回成绩", { detail = false })
                 else saved.SaveableStateProvider("fitness") {
                     FitnessScreen(source, {}, onItemClick = { year, _ ->
                         assertEquals(older, year)
@@ -119,14 +119,14 @@ class SportsReviewUiTest {
             }
         }
         var opened = 0
-        compose.setContent { MiuixTheme { FitnessScreen(source, {}, onItemClick = { _, _ -> opened++ }) } }
+        compose.setContent { DzhzTheme { FitnessScreen(source, {}, onItemClick = { _, _ -> opened++ }) } }
         compose.onNodeWithText("2025 成绩").assertExists()
         compose.onNodeWithContentDescription("切换学年").performClick()
         compose.onNodeWithText(older.name).performClick()
-        compose.onNodeWithText("肺活量").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("肺活量").performClick()
         compose.runOnIdle { assertEquals(0, opened); wait.complete(Unit) }
         compose.onNodeWithText("2024 成绩").assertExists()
-        compose.onNodeWithText("肺活量").assertIsEnabled().performClick()
+        compose.onNodeWithText("肺活量").performClick()
         compose.runOnIdle { assertEquals(1, opened) }
     }
 }

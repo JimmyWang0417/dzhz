@@ -163,7 +163,8 @@ android {
     // 开发版独立应用「岱宗盒子 Dev」（#926）：CI 在 dev 分支构建开发版时传 -PdevApp，debug 包换成
     // com.xjtu.toolbox.dev，与正式版 / beta 并存、数据和登录各自独立；应用名和「打开方式」/ 分享列表里的
     // 名字带 Dev（src/devApp/res）。客户端靠 BuildConfig.IS_DEV_APP 固定开发版轨道。
-    // 本地想装一个 Dev 应用试试：./gradlew :app:assembleDebug -PdevApp
+    // 本地想装一个 Dev 应用试试：./gradlew :app:assembleDebug -PdevApp；
+    // 要试手感用 :app:assemblePreview -PdevApp：和正式包一样压缩、不可调试，debug 包里的动画明显卡
     val devApp = providers.gradleProperty("devApp").isPresent
     if (devApp) {
         sourceSets.getByName("debug").res.srcDir("src/devApp/res")
@@ -249,10 +250,15 @@ android {
             matchingFallbacks += listOf("release")
             buildConfigField("boolean", "IS_PREVIEW", "true")
             buildConfigField("boolean", "IS_DEV_APP", "false")
+            if (devApp) {
+                applicationIdSuffix = ".dev"
+                buildConfigField("boolean", "IS_DEV_APP", "true")
+            }
             // CI 上由 -PpreviewSuffix=beta.N 给出；本地直接 assemblePreview 则是 6.0.1-dev.local
             versionNameSuffix = "-${previewSuffix ?: "dev.local"}"
         }
     }
+    if (devApp) sourceSets.getByName("preview").res.srcDir("src/devApp/res")
     // Java / Kotlin 目标 21：miuix 各模块都用 JDK 21 工具链编译，miuix-nav 的 entry<T>() 是 inline 函数，
     // Kotlin 不允许把 21 的字节码内联进更低目标的代码。Android 上由 D8 脱糖，不影响 minSdk。
     compileOptions {
@@ -345,6 +351,8 @@ dependencies {
     implementation(libs.sharedview.kit)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.webkit)
+    // 折痕、铰链的位置，宽屏导航避开它
+    implementation(libs.androidx.window)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)
@@ -389,16 +397,7 @@ dependencies {
     // profile 的来源模块；只是数据依赖，不进 APK
     baselineProfile(project(":baselineprofile"))
     ksp(libs.androidx.room.compiler)
-    // MIUIX：版本钉在 libs.versions.toml（0.9.4，正式版），升级是显式改版本号
-    implementation(libs.miuix.ui)
-    implementation(libs.miuix.preference)
-    // 超椭圆圆角（MIUI/iOS 那种平滑拐角）
-    implementation(libs.miuix.squircle)
-    // 导航运行时（连续栈、跟手侧滑返回、预测式返回）
-    implementation(libs.miuix.nav)
     implementation(libs.kotlinx.serialization.json)
-    // 液态玻璃（Kyant0/AndroidLiquidGlass，Apache-2.0）
-    implementation(libs.kyant.backdrop)
     // Ktor 的 OkHttp 引擎预置现有 OkHttpClient：cookie jar、UA 拦截器、超时、TLS、连接池全部沿用。
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)

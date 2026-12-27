@@ -8,8 +8,8 @@ import com.xjtu.toolbox.calendar.SchoolCalendarImage
 import com.xjtu.toolbox.calendar.SchoolCalendarImages
 import com.xjtu.toolbox.media.DownloadedFile
 import com.xjtu.toolbox.media.ExportedFileHistory
-import com.xjtu.toolbox.platform.decodeImage
-import com.xjtu.toolbox.platform.decodeImageSize
+import io.github.dzhz.ui.platform.decodeImage
+import io.github.dzhz.ui.platform.decodeImageSize
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel

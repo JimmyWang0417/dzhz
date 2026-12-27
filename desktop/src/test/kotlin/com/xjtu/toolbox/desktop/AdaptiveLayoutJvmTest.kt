@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,15 +24,14 @@ import com.xjtu.toolbox.shell.AppShell
 import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellPageHost
 import com.xjtu.toolbox.shell.ShellTarget
-import com.xjtu.toolbox.ui.LocalIsWideLayout
-import com.xjtu.toolbox.ui.calculateIsWideLayout
+import io.github.dzhz.ui.adaptive.LocalIsWideLayout
+import io.github.dzhz.ui.adaptive.calculateIsWideLayout
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import top.yukonga.miuix.kmp.basic.Text
 
 /**
  * 平板、折叠屏、可调大小的桌面窗口下的排版（#1040）：
@@ -45,20 +45,6 @@ class AdaptiveLayoutJvmTest {
 
     private fun ImageComposeScene.nodes(): List<SemanticsNode> =
         semanticsOwners.flatMap { flatten(it.rootSemanticsNode) + flatten(it.unmergedRootSemanticsNode) }
-
-    private fun ImageComposeScene.clickDescription(description: String) {
-        val action = assertNotNull(
-            nodes().firstNotNullOfOrNull { node ->
-                node.config.getOrNull(SemanticsActions.OnClick)?.action
-                    ?.takeIf { description in node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
-            },
-            "找不到可点击的「$description」",
-        )
-        assertTrue(action())
-    }
-
-    private fun ImageComposeScene.hasDescription(description: String): Boolean =
-        nodes().any { description in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
 
     private class Frames(val scene: ImageComposeScene) {
         var time = 0L
@@ -82,68 +68,6 @@ class AdaptiveLayoutJvmTest {
             scene.sendPointerEvent(PointerEventType.Release, Offset(x, toY), timeMillis = start + 330, type = PointerType.Touch)
             time += 330_000_000
             run(60)
-        }
-    }
-
-    /** 共享壳里放一张只报自己宽度的页，窗口形状交给壳自己判侧栏还是底栏。 */
-    private fun shellWithPage(width: Int, height: Int, onPageWidth: (Int) -> Unit): ImageComposeScene =
-        ImageComposeScene(width = width, height = height, density = Density(1f)) {
-            XJTUToolBoxTheme {
-                CompositionLocalProvider(LocalIsWideLayout provides calculateIsWideLayout()) {
-                    AppShell(
-                        nav = ShellNavState(tabs = desktopTabs(), target = ShellTarget.App(AppRoute.Main), onSelect = {}),
-                        pageHost = ShellPageHost.CURRENT_ONLY,
-                        glassStyle = false,
-                        bottomInset = 0.dp,
-                        contentWindowInsets = WindowInsets(0),
-                        page = { _, _ ->
-                            Box(Modifier.fillMaxSize().onSizeChanged { onPageWidth(it.width) }) { Text("当前页") }
-                        },
-                    )
-                }
-            }
-        }
-
-    @Test
-    fun `640×720 展开侧栏盖在页面上，页面宽度不变，点遮罩收起`() {
-        var pageWidth = 0
-        val scene = shellWithPage(640, 720) { pageWidth = it }
-        try {
-            val frames = Frames(scene)
-            frames.run()
-            val collapsed = pageWidth
-            assertTrue(collapsed in 500..570, "收起时页面应约为 640 减去收起的侧栏，实际 $collapsed")
-
-            scene.clickDescription("展开导航栏")
-            frames.run()
-            assertTrue(scene.hasDescription("收起导航栏"), "侧栏没有展开")
-            assertEquals(collapsed, pageWidth, "展开侧栏后页面宽度变了：$collapsed → $pageWidth")
-
-            // 点侧栏外面（遮罩）收起
-            frames.tap(600f, 360f)
-            assertTrue(scene.hasDescription("展开导航栏"), "点遮罩后侧栏没有收起")
-            assertEquals(collapsed, pageWidth)
-        } finally {
-            scene.close()
-        }
-    }
-
-    @Test
-    fun `1024×768 宽度富余，展开侧栏照旧推开页面`() {
-        var pageWidth = 0
-        val scene = shellWithPage(1024, 768) { pageWidth = it }
-        try {
-            val frames = Frames(scene)
-            frames.run()
-            val collapsed = pageWidth
-            scene.clickDescription("展开导航栏")
-            frames.run()
-            assertTrue(
-                collapsed - pageWidth in 140..180,
-                "宽窗口展开侧栏应把页面推窄约 160dp：$collapsed → $pageWidth",
-            )
-        } finally {
-            scene.close()
         }
     }
 

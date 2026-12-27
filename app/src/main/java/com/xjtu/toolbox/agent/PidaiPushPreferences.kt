@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,10 +20,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.report.WeeklyReport
+import io.github.dzhz.ui.controls.Switch
 import com.xjtu.toolbox.settings.SettingsSubPage
-import com.xjtu.toolbox.ui.components.Switch
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun PidaiPushPreferences() {
@@ -41,8 +41,8 @@ fun PidaiPushPreferences() {
             WeeklyReportRow(enabled = ProactiveRules.proactiveLevel != ProactiveLevel.OFF)
             Text(
                 "后台任务使用你的 API Key，每天最多 ${PidaiJobWorker.DAILY_BUDGET} 次，仅使用已同步的数据。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
             StudySettingsEntry(StudyReminderService.running) { close ->
                 SettingsSubPage(title = "小岱督学", onBack = close) {
@@ -67,11 +67,11 @@ private fun WeeklyReportRow(enabled: Boolean) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("每周日晚发周报", style = MiuixTheme.textStyles.body2)
+            Text("每周日晚发周报", style = DzhzTheme.type.small)
             Text(
                 "本周作业、下周 DDL、校园卡消费，外加小岱一句点评；进消息收纳并发通知",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
         }
         Spacer(Modifier.width(12.dp))

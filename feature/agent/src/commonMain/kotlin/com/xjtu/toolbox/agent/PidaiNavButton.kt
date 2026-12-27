@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -55,8 +57,6 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import com.xjtu.toolbox.agent.bot.cast.CastCharacter
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.time.TimeSource
 
 /**
@@ -108,12 +108,12 @@ fun PidaiNavButton(
      * 挖空之后眼洞露出的是真实背景，不再需要靠这个参数告诉 [BloubBotIcon] 底栏是什么颜色；
      * 保留只是为了不改调用方签名（经典栏、浮动栏、玻璃底栏都还在传），内部已不使用。
      */
-    paper: Color = MiuixTheme.colorScheme.surface,
+    paper: Color = DzhzTheme.colors.page,
     /**
      * 身体墨色。"跟随主题"时应当传底栏前景色（`onSurface`），深色底栏才看得见；
      * 用户选了具体颜色则由调用方换成该色。
      */
-    ink: Color = MiuixTheme.colorScheme.onSurface,
+    ink: Color = DzhzTheme.colors.ink,
     /** 用户选的角色；null = 经典小岱。 */
     cast: CastCharacter? = null,
     /** 经典小岱的形状轮廓；null = 云朵。 */
@@ -208,7 +208,7 @@ fun PidaiNavButton(
         animationSpec = tween(400),
         label = "pidaiGlow",
     )
-    val accent = MiuixTheme.colorScheme.primary
+    val accent = DzhzTheme.colors.accent
 
     LaunchedEffect(nudge) { if (nudge > 0) beat = pokes.poke(beat) }
     val currentPokeAt by rememberUpdatedState(onPokeAt)
@@ -467,7 +467,7 @@ fun MobilePidaiNavButton(
     plain: Boolean = PidaiAppearanceHost.plain,
     cast: CastCharacter? = null,
     shape: DoubleArray? = null,
-    ink: Color = MiuixTheme.colorScheme.onSurface,
+    ink: Color = DzhzTheme.colors.ink,
     gaze: () -> Offset? = { null },
     thinking: Boolean = false,
     voicePhase: VoicePhase = VoicePhase.IDLE,

@@ -11,7 +11,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -35,7 +34,7 @@ import com.xjtu.toolbox.schedule.ScheduleDiff
 import com.xjtu.toolbox.schedule.ScheduleHost
 import com.xjtu.toolbox.schedule.TermAgenda
 import com.xjtu.toolbox.schedule.scheduleDiffStore
-import com.xjtu.toolbox.ui.overlay.OpenDrawers
+import io.github.dzhz.ui.overlay.LocalOverlayHost
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.coroutines.flow.first
@@ -91,8 +90,9 @@ class ShellProactiveSource(private val host: ScheduleHost, private val accountId
 fun ShellProactiveLoop(stage: PidaiStage, nav: ShellNavState, source: ProactiveSource, account: Any?) {
     LaunchedEffect(Unit) { ChatterFactsLoader.recordOpen() }
     val onBar = nav.pidaiOnBar()
-    LaunchedEffect(stage, onBar) {
-        snapshotFlow { !onBar || stage.hover || OpenDrawers.anyOpen }.collect { ProactiveBubbleHost.autoSuppressed = it }
+    val sheets = LocalOverlayHost.current?.sheets
+    LaunchedEffect(stage, onBar, sheets) {
+        snapshotFlow { !onBar || stage.hover || sheets?.anyOpen == true }.collect { ProactiveBubbleHost.autoSuppressed = it }
     }
     ProactiveReminderLoop(source, account)
 }
@@ -108,14 +108,14 @@ fun ShellPidaiBarBubble(stage: PidaiStage, nav: ShellNavState, handles: ShellHan
     }
 }
 
-/** 侧栏旁边的气泡，交给 [AppShell] 的 `railOverlay`。 */
+/** 竖向胶囊旁边的气泡，交给 [AppShell] 的 `sideOverlay`。 */
 @Composable
-fun ShellPidaiRailBubble(stage: PidaiStage, nav: ShellNavState, handles: ShellHandles, open: (AppRoute) -> Unit) {
+fun ShellPidaiSideBubble(stage: PidaiStage, nav: ShellNavState, handles: ShellHandles, open: (AppRoute) -> Unit) {
     if (!nav.pidaiOnBar()) return
     var origin by remember { mutableStateOf(Offset.Zero) }
     Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() }) {
-        RailProactiveBubble(anchor = { stage.barAnchor.boundsInWindow }, overlayOrigin = { origin }) { message, maxWidth ->
-            ShellProactiveBubble(handles, message, maxWidth, TransformOrigin(0.5f, 1f), open, openAgent = { stage.hover = true })
+        SideBubble(anchor = { stage.barAnchor.boundsInWindow }, overlayOrigin = { origin }) { message, maxWidth, pivot ->
+            ShellProactiveBubble(handles, message, maxWidth, pivot, open, openAgent = { stage.hover = true })
         }
     }
 }

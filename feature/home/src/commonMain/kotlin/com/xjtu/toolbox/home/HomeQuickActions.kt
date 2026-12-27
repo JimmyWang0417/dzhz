@@ -1,10 +1,18 @@
 package com.xjtu.toolbox.home
 
-import com.xjtu.toolbox.ui.input.appSinkFeedback
-import com.xjtu.toolbox.ui.input.appCombinedClickable
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
+import io.github.dzhz.ui.controls.AppTile
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.CornerClose
+import androidx.compose.foundation.layout.offset
+import io.github.dzhz.ui.controls.TextLink
+import com.xjtu.toolbox.nav.cardSource
+import io.github.dzhz.ui.input.appSinkFeedback
+import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -13,23 +21,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -45,7 +46,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
@@ -55,17 +55,12 @@ import androidx.compose.ui.zIndex
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
-import com.xjtu.toolbox.nav.rememberZoomOrigin
-import com.xjtu.toolbox.ui.components.ExpressiveIcon
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.overlay.ElementAnchor
-import com.xjtu.toolbox.ui.overlay.MorphDialog
-import com.xjtu.toolbox.ui.overlay.morphSource
-import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
-import com.xjtu.toolbox.ui.overlay.rememberMorphSharedText
+import io.github.dzhz.ui.nav.rememberZoomOrigin
+import io.github.dzhz.ui.surface.ExpressiveIcon
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.overlay.ElementAnchor
+import io.github.dzhz.ui.overlay.morphSource
+import io.github.dzhz.ui.overlay.rememberMorphSharedText
 
 /**
  * 首页常用功能：一行 4 个、最多 [MAX_QUICK] 个。可编辑时长按或点「编辑」进入编辑：
@@ -84,10 +79,9 @@ internal fun QuickActionsGrid(
 ) {
     var editing by remember { mutableStateOf(false) }
     // 编辑态下返回只退出编辑，和「完成」一样；切到别的 tab 时不拦
-    com.xjtu.toolbox.platform.BackHandler(enabled = editing && com.xjtu.toolbox.ui.components.LocalPageVisible.current.value) { editing = false }
+    io.github.dzhz.ui.platform.BackHandler(enabled = editing && io.github.dzhz.ui.page.LocalPageVisible.current.value) { editing = false }
     var picking by remember { mutableStateOf(false) }
     // 「添加常用功能」从末尾那个「添加」长出来，「添加」两个字飞成标题
-    val addAnchor = rememberElementAnchor()
     val order = remember { mutableStateListOf<String>() }
     // 普通 Map：滚动时每帧都在更新，写成状态会白白触发失效；拖动时 finger 变化自然会重读它
     val bounds = remember { HashMap<String, Rect>() }
@@ -108,21 +102,14 @@ internal fun QuickActionsGrid(
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (editing) "拖动排序，点 × 移除" else "常用功能",
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = DzhzTheme.type.note,
                     // 经典分类卡是白纸面：这四个字用纯黑，不再取 onSurfaceVariantSummary 的灰；
                     // 深色液体底上仍跟 contentColor / 主题色，避免纯黑没在深底上
                     color = contentColor?.copy(alpha = 0.78f)
-                        ?: if (LocalIsDarkTheme.current) MiuixTheme.colorScheme.onSurface else Color.Black,
+                        ?: if (LocalIsDarkTheme.current) DzhzTheme.colors.ink else Color.Black,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    if (editing) "完成" else "编辑",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = contentColor ?: MiuixTheme.colorScheme.primary,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                        .clickable { if (editing) editing = false else startEditing() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
+                TextLink(if (editing) "完成" else "编辑", { if (editing) editing = false else startEditing() }, color = contentColor ?: DzhzTheme.colors.accent)
             }
             Spacer(Modifier.height(4.dp))
         }
@@ -167,50 +154,30 @@ internal fun QuickActionsGrid(
                             labelColor = contentColor,
                         )
                         if (editing) {
-                            Box(
-                                Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 6.dp).size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                                    .clickable { order.remove(row.key); commit() },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(Icons.Default.Close, contentDescription = "移除${row.title}",
-                                    tint = MiuixTheme.colorScheme.surface, modifier = Modifier.size(13.dp))
-                            }
+                            CornerClose({ order.remove(row.key); commit() }, "移除${row.title}", Modifier.offset((-8).dp, 8.dp))
                         }
                     }
                 }
             }
             if (editable && (editing || shown.isEmpty()) && shown.size < MAX_QUICK) {
                 HomeQuickAction(
-                    Icons.Default.Add, "添加", contentColor ?: MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    Icons.Default.Add, "添加", contentColor ?: DzhzTheme.colors.muted,
                     onClick = { picking = true },
                     iconSize = iconSize,
                     labelColor = contentColor,
-                    morphAnchor = addAnchor,
                 )
             }
         }
     }
 
-    // 一直留在组合里：关掉时演完缩回「添加」（加完以后「添加」不在了就照标准动效退场）
-    MorphDialog(show = picking, title = "添加常用功能", anchor = addAnchor, onDismissRequest = { picking = false }) {
-        val candidates = all.filter { it.key !in keys }
-        Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-            candidates.forEach { row ->
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            if (editing) order.add(row.key)
-                            onChange(keys + row.key)
-                            picking = false
-                        }
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ExpressiveIcon(icon = row.icon, color = row.color, size = 34.dp, iconSize = 18.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Text(row.title, style = MiuixTheme.textStyles.body1)
+    RoundSheet(show = picking, title = "添加常用功能", onDismissRequest = { picking = false }, sideMargin = 12.dp) {
+        LazyColumn(Modifier.fillMaxWidth()) {
+            items(all.filter { it.key !in keys }.chunked(QUICK_COLUMNS)) { line ->
+                Row(Modifier.fillMaxWidth()) {
+                    line.forEach { row ->
+                        AppTile(row.icon, row.title, { if (editing) order.add(row.key); onChange(keys + row.key); picking = false }, Modifier.weight(1f), row.color)
+                    }
+                    repeat(QUICK_COLUMNS - line.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -254,7 +221,7 @@ private fun HomeQuickAction(
     // 图标方块的圆角就是转场起点的圆角
     val origin = rememberZoomOrigin(iconSize * 0.31f) { m ->
         Box(m, contentAlignment = Alignment.Center) {
-            ExpressiveIcon(icon = icon, color = color, size = iconSize, iconSize = iconSize * 0.5f)
+            ExpressiveIcon(icon = icon, color = color, size = iconSize)
         }
     }
     Column(
@@ -270,7 +237,7 @@ private fun HomeQuickAction(
                 onLongClick = onLongClick,
                 onClick = {
                     // 先登记 Compose 起点：KIT 走独立 Activity 时会被 KitOneTake 清掉，回落时正好用它做放大转场。
-                    if (originKey != null) origin.open(originKey, seamless = onSeamlessClick, fallback = onClick) else onClick()
+                    if (originKey != null) origin.open(originKey) { origin.cardSource()?.let { onSeamlessClick?.invoke(it) } ?: onClick() } else onClick()
                 },
             )
             .padding(horizontal = 4.dp, vertical = 6.dp)
@@ -279,11 +246,11 @@ private fun HomeQuickAction(
         Box(
             Modifier.then(if (originKey != null) origin.modifier else Modifier),
         ) {
-            ExpressiveIcon(icon = icon, color = color, size = iconSize, iconSize = iconSize * 0.5f)
+            ExpressiveIcon(icon = icon, color = color, size = iconSize)
         }
         Spacer(Modifier.height(6.dp))
-        Text(label, sharedLabel.modifier, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, maxLines = 1,
-            color = labelColor ?: MiuixTheme.colorScheme.onSurface, onTextLayout = sharedLabel.onTextLayout)
+        Text(label, sharedLabel.modifier, style = DzhzTheme.type.note, fontWeight = FontWeight.Medium, maxLines = 1,
+            color = labelColor ?: DzhzTheme.colors.ink, onTextLayout = sharedLabel.onTextLayout)
     }
 }
 

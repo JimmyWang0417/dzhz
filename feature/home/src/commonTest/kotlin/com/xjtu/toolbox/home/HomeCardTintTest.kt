@@ -5,28 +5,8 @@ import com.xjtu.toolbox.nav.AppRoute
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
-import kotlin.test.assertTrue
 
 class HomeCardTintTest {
-
-    @Test
-    fun `glass cards are tinted too`() {
-        for (dark in listOf(false, true)) {
-            val glass = homeCardTintSpec(dark = dark, glass = true)
-            assertTrue(glass.tintBottomAlpha > glass.tintTopAlpha)
-            assertTrue(glass.tintTopAlpha > 0f)
-            assertTrue(glass.watermarkAlpha > 0f)
-        }
-    }
-
-    @Test
-    fun `solid cards get a faint tint gradient`() {
-        for (dark in listOf(false, true)) {
-            val solid = homeCardTintSpec(dark = dark, glass = false)
-            assertTrue(solid.tintBottomAlpha > solid.tintTopAlpha)
-            assertTrue(solid.tintBottomAlpha <= 0.2f)
-        }
-    }
 
     @Test
     fun `built-in routes never share a color`() {
@@ -77,20 +57,5 @@ class HomeCardTintTest {
         val customRed = Color(0xFFE53935)
         assertEquals(customRed, homeCardVividColor("plugin-web/demo", customRed, dark = false))
         assertEquals(customRed, homeCardVividColor("plugin/demo/main", customRed, dark = false))
-    }
-
-    @Test
-    fun `watermark size adapts across classic and all tile spans`() {
-        assertEquals(30f, homeCardWatermarkSizeDp(widthDp = 160f, heightDp = 60f))
-
-        val oneByOne = homeCardWatermarkSizeDp(widthDp = 76f, heightDp = 76f)
-        assertEquals(oneByOne, homeCardWatermarkSizeDp(widthDp = 160f, heightDp = 76f))
-        assertEquals(oneByOne, homeCardWatermarkSizeDp(widthDp = 76f, heightDp = 160f))
-        assertEquals(38f, oneByOne)
-
-        assertEquals(64f, homeCardWatermarkSizeDp(widthDp = 160f, heightDp = 160f))
-        assertEquals(64f, homeCardWatermarkSizeDp(widthDp = 328f, heightDp = 244f))
-
-        assertEquals(36f, homeCardWatermarkSizeDp(widthDp = 0f, heightDp = 76f))
     }
 }

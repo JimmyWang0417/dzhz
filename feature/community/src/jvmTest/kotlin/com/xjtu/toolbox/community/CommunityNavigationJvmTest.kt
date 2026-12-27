@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,8 +16,8 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
-import com.xjtu.toolbox.ui.components.LocalPageWallpaper
-import com.xjtu.toolbox.ui.components.PageWallpaper
+import io.github.dzhz.ui.background.LocalPageWallpaper
+import io.github.dzhz.ui.background.PageWallpaper
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import java.io.File
 import javax.swing.SwingUtilities
@@ -26,7 +27,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @OptIn(ExperimentalComposeUiApi::class)
 class CommunityNavigationJvmTest {
@@ -51,7 +51,7 @@ class CommunityNavigationJvmTest {
         SwingUtilities.invokeAndWait {
             val scene = ImageComposeScene(390, 780, Density(1f)) {
                 XJTUToolBoxTheme(darkModeOverride = "light") {
-                    Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
+                    Box(Modifier.fillMaxSize().background(DzhzTheme.colors.page)) {
                         DiscussionsScreen(
                             state = DiscussionsUiState(categories = emptyList(), loading = true),
                             onBack = {}, onRefresh = {}, onLoadMore = {}, onCreate = {}, onOpen = {},
@@ -93,7 +93,7 @@ class CommunityNavigationJvmTest {
             var surfaceArgb = 0
             val scene = ImageComposeScene(390, 780, Density(1f)) {
                 XJTUToolBoxTheme(darkModeOverride = "light") {
-                    surfaceArgb = MiuixTheme.colorScheme.surface.toArgb()
+                    surfaceArgb = DzhzTheme.colors.page.toArgb()
                     // 模拟宿主在 Scaffold 后面画的壁纸，不依赖平台图片加载。
                     Box(Modifier.fillMaxSize().background(wallpaperColor)) {
                         CompositionLocalProvider(LocalPageWallpaper provides wallpaper.value) {
@@ -165,7 +165,7 @@ class CommunityNavigationJvmTest {
             )
             val scene = ImageComposeScene(width, 780, Density(1f)) {
                 XJTUToolBoxTheme(darkModeOverride = "light") {
-                    Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
+                    Box(Modifier.fillMaxSize().background(DzhzTheme.colors.page)) {
                         DiscussionsScreen(
                             state = DiscussionsUiState(
                                 categories = categories,
@@ -261,11 +261,11 @@ class CommunityNavigationJvmTest {
                     assertEquals(emptySet(), sections.value)
                 }
 
-                // 「更多」菜单里包含「GitHub 账号」入口
+                // 「更多」菜单里有账号入口
                 click("更多")
                 render()
-                assertTrue(contains("GitHub 账号"))
-                click("GitHub 账号")
+                assertTrue(contains("退出 GitHub 账号"))
+                click("退出 GitHub 账号")
                 render()
                 assertTrue(accountClicked)
             } finally {

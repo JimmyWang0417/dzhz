@@ -7,7 +7,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.xjtu.toolbox.ui.glass.LocalTabBottomPadding
+import io.github.dzhz.ui.glass.LocalTabBottomPadding
 import com.xjtu.toolbox.agent.AndroidAgentHost
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.agent.PidaiAppearancePanel
@@ -18,8 +18,8 @@ import com.xjtu.toolbox.zyxf.ZyxfStandalonePage
 import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
 import com.xjtu.toolbox.zyxf.CouiZyxfSearchHeader
 import com.xjtu.toolbox.zyxf.androidZyxfHost
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 
 /*
  * 底栏那几格的页，在两种宿主里画：挂在底栏上（MainScreen，顶栏由主界面画），
@@ -34,7 +34,7 @@ internal fun AndroidAgentScreen(
     extraBottomPadding: Dp,
     contentTopPadding: Dp,
     /** 宿主 COUI 大标题顶栏的折叠行为，挂到对话列表上。 */
-    scrollBehavior: CouiTopBarScrollBehavior? = null,
+    scrollBehavior: GlassTopBarScrollBehavior? = null,
     header: AgentPageHeader,
     demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
     localPromptInbox: com.xjtu.toolbox.agent.AgentPendingPrompt.LocalInbox? = null,
@@ -70,7 +70,7 @@ internal fun AgentRoutePage(
     localPromptInbox: com.xjtu.toolbox.agent.AgentPendingPrompt.LocalInbox? = null,
 ) {
     val tabBottomPadding = LocalTabBottomPadding.current
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     MobileAgentPage(scrollBehavior, onBack, inHoverPanel) { header, topPadding ->
         AndroidAgentScreen(
             loginState = loginState,
@@ -91,7 +91,7 @@ internal fun ScheduleRoutePage(loginState: AppLoginState, onNavigate: (AppRoute)
     demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
 ) {
     val tabBottomPadding = LocalTabBottomPadding.current
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     CoursesTab(
         loginState = loginState, demo = demo, onNavigate = onNavigate,
         scrollBehavior = scrollBehavior, extraBottomPadding = tabBottomPadding,

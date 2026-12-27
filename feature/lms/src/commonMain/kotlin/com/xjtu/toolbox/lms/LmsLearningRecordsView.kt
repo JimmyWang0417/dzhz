@@ -1,19 +1,22 @@
 package com.xjtu.toolbox.lms
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.lists.ExpandRow
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.feedback.ErrorState
+import androidx.compose.ui.draw.clip
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.components.AppCardColor
 import kotlin.coroutines.cancellation.CancellationException
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun LmsRecentCourses(source: LmsSource, onOpenCourse: (LmsCourseSummary) -> Unit) {
@@ -23,10 +26,13 @@ internal fun LmsRecentCourses(source: LmsSource, onOpenCourse: (LmsCourseSummary
             RecordResult(source::recentCourses) { courses ->
                 if (courses.isEmpty()) RecordLine("还没有访问记录")
                 for (course in courses) {
-                    Text(
+                    ListRow(
                         course.name,
-                        modifier = Modifier.fillMaxWidth().clickable { onOpenCourse(course) }.padding(vertical = 12.dp),
-                        color = MiuixTheme.colorScheme.primary,
+                        Modifier.clip(ContinuousRoundedShape(Corners.Block)),
+                        titleLines = Int.MAX_VALUE,
+                        chevron = true,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        onClick = { onOpenCourse(course) },
                     )
                 }
             }
@@ -82,10 +88,7 @@ private fun videoTime(seconds: Int) = "${seconds / 60}:${(seconds % 60).toString
 
 @Composable
 internal fun LearningRecordCard(content: @Composable () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        colors = CardDefaults.defaultColors(color = AppCardColor),
-    ) {
+    SolidCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { content() }
     }
 }
@@ -94,18 +97,14 @@ internal fun LearningRecordCard(content: @Composable () -> Unit) {
 @Composable
 internal fun <T> RecordSection(title: String, load: suspend () -> T, content: @Composable (T) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    val colors = MiuixTheme.colorScheme
-    Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 12.dp)) {
-        Text(title, Modifier.weight(1f), fontWeight = FontWeight.Medium)
-        Text(if (expanded) "收起" else "查看", color = colors.primary, fontSize = 14.sp)
-    }
-    if (expanded) RecordResult(load, content)
+    // 展开了才取；收起后整段拿掉，再展开会重新取
+    ExpandRow(title, expanded, { expanded = !expanded }, contentPadding = PaddingValues(vertical = 10.dp)) { RecordResult(load, content) }
 }
 
 /** 直接加载并显示一项结果，失败可单独重试。 */
 @Composable
 internal fun <T> RecordResult(load: suspend () -> T, content: @Composable (T) -> Unit) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     var attempt by remember { mutableIntStateOf(0) }
     var result by remember(attempt) { mutableStateOf<Result<T>?>(null) }
     LaunchedEffect(attempt) {
@@ -119,12 +118,8 @@ internal fun <T> RecordResult(load: suspend () -> T, content: @Composable (T) ->
     }
     val value = result
     when {
-        value == null -> RecordLine("正在加载…", colors.onSurfaceVariantSummary)
-        value.isFailure -> Text(
-            "加载失败，点击重试",
-            modifier = Modifier.fillMaxWidth().clickable { attempt++ }.padding(vertical = 12.dp),
-            color = colors.primary,
-        )
+        value == null -> RecordLine("正在加载…", colors.muted)
+        value.isFailure -> ErrorState("加载失败", onRetry = { attempt++ }, compact = true)
         else -> content(value.getOrThrow())
     }
 }
@@ -137,6 +132,6 @@ internal fun RecordTitle(text: String) {
 
 /** 半屏页卡片里的一行文字。 */
 @Composable
-internal fun RecordLine(text: String, color: Color = MiuixTheme.colorScheme.onSurface) {
-    Text(text, Modifier.padding(vertical = 6.dp), color = color, style = MiuixTheme.textStyles.body2)
+internal fun RecordLine(text: String, color: Color = DzhzTheme.colors.ink) {
+    Text(text, Modifier.padding(vertical = 6.dp), color = color, style = DzhzTheme.type.small)
 }

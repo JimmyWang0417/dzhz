@@ -3,9 +3,9 @@ package com.xjtu.toolbox.settings
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.runtime.*
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.SmallTitle
-import com.xjtu.toolbox.ui.components.SwitchPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.lists.SwitchPreference
 
 @Composable
 fun MobileDataPrivacySection(
@@ -16,7 +16,7 @@ fun MobileDataPrivacySection(
 ) {
     var visible by remember { mutableStateOf(runCatching { readExamPlace() }.getOrNull()) }
     SmallTitle("数据与隐私")
-    CouiSettingsCard {
+    SettingsCard {
         cacheAndDiagnostics()
         SwitchPreference(
             title = "桌面小组件显示考场与座位号",

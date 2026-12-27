@@ -13,7 +13,7 @@ import com.xjtu.toolbox.main.MobileHomeSearch
 import com.xjtu.toolbox.main.MobileSearchButton
 import com.xjtu.toolbox.main.MobileSearchField
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.ZoomOrigin
+import io.github.dzhz.ui.nav.ZoomOrigin
 import com.xjtu.toolbox.settings.HomeSettingsSheet
 
 /** 手机首页只有一个装配点。搜索进入详情时保留输入，返回时恢复结果列表。 */
@@ -25,7 +25,6 @@ fun MobileHomePage(
     accountType: AccountType,
     extraBottomPadding: Dp,
     contentTopPadding: Dp,
-    contentTopShift: () -> Dp,
     onRoute: (AppRoute) -> Unit,
     canOpenInbox: () -> Boolean = { true },
     onAskAgent: (String) -> Unit,
@@ -43,7 +42,6 @@ fun MobileHomePage(
         scrollBehavior = null,
         extraBottomPadding = extraBottomPadding,
         contentTopPadding = contentTopPadding,
-        contentTopShift = contentTopShift,
         topBarSearch = searchField,
         searching = search.expanded,
         topActions = {
@@ -54,7 +52,7 @@ fun MobileHomePage(
             }
             HomeTopActions(
                 onInbox = { origin ->
-                    if (canOpenInbox()) origin.openSeamless(AppRoute.Inbox) { onRoute(AppRoute.Inbox) }
+                    if (canOpenInbox()) origin.open(AppRoute.Inbox) { onRoute(AppRoute.Inbox) }
                 },
                 progress = progress, searchButton = searchButton,
                 searching = search.expanded, showInboxBadge = showInboxBadge,

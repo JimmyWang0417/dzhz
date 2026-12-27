@@ -15,6 +15,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.xjtu.toolbox.campus.IosPublicHttp
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.termreport.MusicState
 import com.xjtu.toolbox.termreport.ReportExport
 import com.xjtu.toolbox.termreport.ReportWebContent
@@ -22,7 +23,7 @@ import com.xjtu.toolbox.termreport.ReportWebEvents
 import com.xjtu.toolbox.termreport.ReportWebPage
 import com.xjtu.toolbox.termreport.TermReportEnv
 import com.xjtu.toolbox.termreport.TermReportHost
-import com.xjtu.toolbox.ui.rememberHaptics
+import io.github.dzhz.ui.rememberHaptics
 import kotlin.coroutines.resume
 import kotlinx.cinterop.cValuesOf
 import kotlinx.cinterop.useContents
@@ -185,7 +186,7 @@ private class IosReportPage(paper: Boolean, events: () -> ReportWebEvents, hapti
         } finally {
             eval("window.__setShareMode && window.__setShareMode(false)")
         }
-        if (png == null || !shareIosBytes("term-report.png", png.toByteArray())) showBriefMessage("分享失败，请重试")
+        if (png == null || !shareIosBytes("term-report.png", png.toByteArray())) showFailure("分享失败，请重试")
     }
 
     /** 逐页定格再截；一屏装不下的长页按屏分几张。做法与安卓相同。 */

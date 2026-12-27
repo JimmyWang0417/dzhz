@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.NamePlate
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -12,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -47,22 +51,14 @@ import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.library.parseLibrarySeatQr
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.qrlogin.CasQrLogin
-import com.xjtu.toolbox.ui.components.DrawCheckmark
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import io.github.dzhz.ui.motion.DrawCheckmark
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.glass.GlassPageTopAppBar
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Surface
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private sealed interface ScanState {
     data object Asking : ScanState
@@ -157,7 +153,7 @@ private fun ScanContent(
     }
 
     val scanning = state == ScanState.Scanning
-    Box(Modifier.fillMaxSize().background(if (scanning) Color.Black else MiuixTheme.colorScheme.background)) {
+    Box(Modifier.fillMaxSize().background(if (scanning) Color.Black else DzhzTheme.colors.card)) {
         // 取景画面铺到屏幕底边，顶部被标题栏盖住
         if (scanning) {
             Viewfinder(onResult = ::onDecoded) {
@@ -166,18 +162,18 @@ private fun ScanContent(
         }
         Column(Modifier.fillMaxSize()) {
             // 标题栏自己让开状态栏，这层底色把状态栏那一段补上，取景画面不会透出来
-            Box(Modifier.fillMaxWidth().background(MiuixTheme.colorScheme.background)) {
-                CouiPageTopAppBar(
+            Box(Modifier.fillMaxWidth().background(DzhzTheme.colors.card)) {
+                GlassPageTopAppBar(
                     title = "扫一扫",
-                    color = MiuixTheme.colorScheme.background,
-                    titleColor = MiuixTheme.colorScheme.onSurface,
+                    color = DzhzTheme.colors.card,
+                    titleColor = DzhzTheme.colors.ink,
                     pinned = true,
                     navigationIcon = {
-                        CouiToolbarActionButton(onClick = onBack) {
+                        GlassToolbarActionButton(onClick = onBack) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "返回",
-                                tint = MiuixTheme.colorScheme.onSurface,
+                                tint = DzhzTheme.colors.ink,
                             )
                         }
                     },
@@ -194,13 +190,13 @@ private fun ScanContent(
                     }
                     ScanState.Notifying -> ScanCard { LoadingState("已扫描，正在通知电脑…", compact = true) }
                     is ScanState.Confirm -> ScanCard {
-                        ScanIcon(Icons.Filled.QrCodeScanner, MiuixTheme.colorScheme.primary)
+                        ScanIcon(Icons.Filled.QrCodeScanner, DzhzTheme.colors.accent)
                         ScanTitle("确认登录")
                         ScanDetail("确认后，电脑将以此账号登录西安交通大学统一身份认证（$LOGIN_HOST）。")
                         accountLabel?.let { AccountChip(it) }
                         PrimaryButton("确认登录") { authorize(now) }
                         Spacer(Modifier.height(8.dp))
-                        TextButton(text = "取消", onClick = { state = ScanState.Scanning }, modifier = Modifier.fillMaxWidth())
+                        PillButton(text = "取消", onClick = { state = ScanState.Scanning }, modifier = Modifier.fillMaxWidth())
                     }
                     ScanState.Authorizing -> ScanCard { LoadingState("正在授权登录…", compact = true) }
                     ScanState.Success -> ScanCard {
@@ -213,7 +209,7 @@ private fun ScanContent(
                         ScanDetail("电脑端已完成登录。")
                     }
                     is ScanState.Failed -> ScanCard {
-                        ScanIcon(Icons.Filled.ErrorOutline, MiuixTheme.colorScheme.error)
+                        ScanIcon(Icons.Filled.ErrorOutline, DzhzTheme.colors.danger)
                         ScanTitle(now.title)
                         ScanDetail(now.message)
                         if (now.canRescan) {
@@ -278,7 +274,7 @@ private fun Viewfinder(onResult: (String) -> Unit, onFailure: () -> Unit) {
 @Composable
 private fun ScanCard(content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surface)) {
+        SolidCard(Modifier.fillMaxWidth(), color = DzhzTheme.colors.page) {
             Column(
                 Modifier.fillMaxWidth().padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -298,7 +294,7 @@ private fun ScanTitle(text: String) {
     Text(
         text,
         fontWeight = FontWeight.Bold,
-        color = MiuixTheme.colorScheme.onSurface,
+        color = DzhzTheme.colors.ink,
         modifier = Modifier.padding(top = 16.dp),
     )
 }
@@ -308,7 +304,7 @@ private fun ScanDetail(text: String) {
     Text(
         text,
         textAlign = TextAlign.Center,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        color = DzhzTheme.colors.muted,
         modifier = Modifier.padding(top = 8.dp),
     )
 }
@@ -316,23 +312,13 @@ private fun ScanDetail(text: String) {
 @Composable
 private fun AccountChip(label: String) {
     Spacer(Modifier.height(12.dp))
-    Surface(shape = RoundedCornerShape(10.dp), color = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)) {
-        Text(
-            label,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-            style = MiuixTheme.textStyles.body2,
-            fontWeight = FontWeight.Medium,
-            color = MiuixTheme.colorScheme.primary,
-        )
-    }
+    NamePlate(label)
 }
 
 @Composable
 private fun PrimaryButton(text: String, onClick: () -> Unit) {
     Spacer(Modifier.height(20.dp))
-    Button(onClick = onClick, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
-        Text(text, color = MiuixTheme.colorScheme.onPrimary)
-    }
+    PillButton(text, onClick = onClick, modifier = Modifier.fillMaxWidth(), primary = true)
 }
 
 @Composable

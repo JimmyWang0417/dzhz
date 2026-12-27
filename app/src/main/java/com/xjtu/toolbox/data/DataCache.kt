@@ -46,7 +46,7 @@ class DataCache(
     /** ── [ScheduleCacheStore] 的五个一行转发 ── */
     override fun readJson(key: String, ttlMs: Long): String? = get(key, ttlMs)
 
-    override fun writeJson(key: String, json: String) = put(key, json)
+    override fun writeJson(key: String, json: String) { put(key, json) }
 
     override fun readJsonStale(key: String): String? = getStale(key)
 
@@ -147,8 +147,8 @@ class DataCache(
      * @param key 缓存键
      * @param json JSON 字符串
      */
-    fun put(key: String, json: String) {
-        synchronized(lock) {
+    fun put(key: String, json: String): Boolean {
+        return synchronized(lock) {
             try {
                 cacheDir.mkdirs()
                 val file = File(cacheDir, "${key.sanitize()}.json")
@@ -162,8 +162,10 @@ class DataCache(
                     tmpFile.delete()
                 }
                 Log.d(TAG, "put($key): written ${json.length} bytes")
+                true
             } catch (e: Exception) {
                 Log.w(TAG, "put($key): write error", e)
+                false
             }
         }
     }
@@ -208,13 +210,12 @@ class DataCache(
     /**
      * 使指定缓存失效
      */
-    fun invalidate(key: String) {
-        synchronized(lock) {
-            val file = File(cacheDir, "${key.sanitize()}.json")
-            if (file.exists()) {
-                file.delete()
-                Log.d(TAG, "invalidate($key)")
-            }
+    fun invalidate(key: String): Boolean = synchronized(lock) {
+        val file = File(cacheDir, "${key.sanitize()}.json")
+        if (Files.notExists(file.toPath())) return@synchronized true
+        file.delete().also { deleted ->
+            if (deleted) Log.d(TAG, "invalidate($key)")
+            else Log.w(TAG, "invalidate($key): delete failed")
         }
     }
 

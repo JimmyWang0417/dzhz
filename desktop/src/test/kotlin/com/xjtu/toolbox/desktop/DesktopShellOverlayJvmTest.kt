@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.page.AppPageScaffold
+import io.github.dzhz.ui.glass.GlassWindow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,33 +30,26 @@ import com.xjtu.toolbox.shell.AppShell
 import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellPageHost
 import com.xjtu.toolbox.shell.ShellTarget
-import com.xjtu.toolbox.ui.LocalIsWideLayout
+import io.github.dzhz.ui.adaptive.LocalIsWideLayout
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import org.jetbrains.skia.Image
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import io.github.dzhz.ui.overlay.RoundDialog
 import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** 共享壳是根 Scaffold ⇒ 页里的 miuix `Overlay*` 弹窗画在整窗范围里（含底栏），页框不裁它。 */
+/** 共享壳是根 Scaffold ⇒ 页里的弹窗画在整窗范围里（含底栏），页框不裁它。 */
 @OptIn(ExperimentalComposeUiApi::class)
 class DesktopShellOverlayJvmTest {
 
-    /** 经典底栏（miuix `NavigationBar`）那一条的高度：520×900 的证据图里量到的是 y=836..900。 */
-    private val classicBarHeight = 64f
 
-    /** miuix `DialogDefaults.outsideMargin.height`：弹窗底离宿主底 12dp。 */
-    private val dialogOutsideMargin = 12f
 
     private val dialogTitleLabel = "测试弹窗"
 
     /** 一次渲染量到的东西：语义树那一侧（底栏 / 弹窗标题）+ 像素那一侧（弹窗卡片）。 */
     private class Probe(
-        /** 底栏第一格那一块（`首页`）—— 它的 `top` 就是页框的底。 */
-        val bar: Rect?,
         /** 弹窗标题那一块：miuix 那个 popup 宿主里的文字。 */
         val dialogTitle: Rect?,
         /** 弹窗卡片占了哪几行（像素量出来的）。 */
@@ -110,7 +105,7 @@ class DesktopShellOverlayJvmTest {
                     LocalIsWideLayout provides false,
                 ) {
                     // 钉成浅色：像素探针找的是白卡片；跟系统走的话，Windows 深色模式下卡片是暗的，一行都量不到。
-                    XJTUToolBoxTheme(darkModeOverride = "light") { content() }
+                    XJTUToolBoxTheme(darkModeOverride = "light") { GlassWindow(glass = false) { content() } }
                 }
             }
         }
@@ -125,7 +120,6 @@ class DesktopShellOverlayJvmTest {
                 val semantics = assertNotNull(scene.semanticsOwners.firstOrNull(), "读不到语义树")
                 val nodes = nodesOf(semantics)
                 Probe(
-                    bar = nodes.withText("首页")?.boundsInRoot,
                     dialogTitle = nodes.withText(dialogTitleLabel)?.boundsInRoot,
                     cardRows = image.cardRows(),
                     texts = nodes.flatMap { it.texts() }.distinct(),
@@ -139,8 +133,8 @@ class DesktopShellOverlayJvmTest {
     /** 与功能页相同的嵌套 Scaffold，弹窗始终打开以便对照宿主边界。 */
     @Composable
     private fun pageWithDialog() {
-        Scaffold {
-            OverlayDialog(show = true, title = dialogTitleLabel, onDismissRequest = {}) {}
+        AppPageScaffold {
+            RoundDialog(show = true, title = dialogTitleLabel, onDismissRequest = {}) {}
         }
     }
 
@@ -161,28 +155,16 @@ class DesktopShellOverlayJvmTest {
     }
 
     @Test
-    fun `页里的弹窗挂在壳这个根 Scaffold 上：铺到窗口底、压在底栏上`() {
+    fun `页里的弹窗按整个窗口居中，不是按底栏上面那块`() {
         val probe = probe { shellWithDialog() }
-        println("PROBE[shell] 底栏第一格=${probe.bar} 弹窗标题=${probe.dialogTitle}")
+        println("PROBE[shell] 弹窗标题=${probe.dialogTitle}")
         println("PROBE[shell] 弹窗卡片 rows=${probe.cardRows.first}..${probe.cardRows.last}")
         println("PROBE[shell] 语义树文字=${probe.texts}")
-
-        val bar = assertNotNull(probe.bar, "底栏第一格不在语义树里")
-        assertTrue(
-            bar.top >= 900f - classicBarHeight,
-            "底栏第一格的顶是 ${bar.top} —— 经典底栏应当在最下面那 64px 里（836..900）",
-        )
-        assertTrue(bar.bottom <= 900f + 0.5f, "底栏第一格的底是 ${bar.bottom} —— 越出窗口了")
 
         val title = assertNotNull(probe.dialogTitle, "弹窗标题不在语义树里 —— 提示没弹？")
 
         val card = probe.cardRows
         val cardBottom = card.last + 1f
-        assertTrue(
-            cardBottom > bar.top,
-            "弹窗卡片底是 $cardBottom、页框底是 ${bar.top} —— 卡片没压在底栏那一条上，" +
-                "说明它被页框裁了（那就不是「挂在根 Scaffold 上」）",
-        )
         // 两侧互为对照：语义树里那个标题就落在像素量出来的那张卡里
         assertTrue(
             title.top >= card.first - 1f && title.bottom <= cardBottom + 1f,
@@ -190,12 +172,10 @@ class DesktopShellOverlayJvmTest {
                 "两边量的不是同一个东西？",
         )
 
-        assertEquals(
-            900f - dialogOutsideMargin,
-            cardBottom,
-            4f,
-            "弹窗卡片底应当锚在窗口底（900−12=888），实际是 $cardBottom",
-        )
+        // 对话框比正中略低。按整个窗口算，不是按去掉底栏的那块
+        val height = cardBottom - card.first
+        val center = (900f + 0.12f * (900f - height)) / 2f
+        assertEquals(center, (card.first + cardBottom) / 2f, 8f, "弹窗没有按窗口摆：rows=${card.first}..${card.last}")
     }
 
 }

@@ -1,13 +1,13 @@
 package com.xjtu.toolbox.html.model
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 
 /**
  * HTML 内容排版与视觉样式规范
@@ -33,8 +33,6 @@ data class HtmlStyle(
     val linkColor: Color,
     val codeBackgroundColor: Color,
     val codeTextColor: Color,
-    val quoteBorderColor: Color,
-    val quoteBackgroundColor: Color,
     val dividerColor: Color,
     val bodyStyle: TextStyle,
     val imageCornerRadius: Dp = 8.dp,
@@ -54,25 +52,23 @@ data class HtmlStyle(
          * 明亮模式那一套色 —— 也就是「反色之前的原色」。
          *
          * 入参 [accent] 是链接取色。**它必须是明亮模式下的链接色**：深色模式调用时传固定的
-         * [LightLink]，不能传 `MiuixTheme.colorScheme.primary`（那是深色模式的浅蓝，再反一次会
+         * [LightLink]，不能传 `DzhzTheme.colors.accent`（那是深色模式的浅蓝，再反一次会
          * 变成深蓝、在深底上读不出来）。见 [default]。
          */
         @Composable
         fun light(accent: Color = LightLink): HtmlStyle {
-            val textStyles = MiuixTheme.textStyles
+            val textStyles = DzhzTheme.type
             return HtmlStyle(
                 // 明亮模式的墨色固定在近黑：它就是「反色前的原色」，暗色下由换算得到浅色。
                 textColor = LightInk,
                 linkColor = accent,
                 codeBackgroundColor = LightInk.copy(alpha = 0.08f),
                 codeTextColor = LightInk,
-                quoteBorderColor = accent.copy(alpha = 0.7f),
-                quoteBackgroundColor = LightInk.copy(alpha = 0.04f),
                 dividerColor = LightInk.copy(alpha = 0.12f),
                 // bodyStyle 的 color 也要钉成明亮模式的原色：MIUIX 的 textStyles 已经带当前主题的
                 // 文字色，深色模式下它本身就是浅色，再反一次会翻成深色（渲染时虽被 textColor 覆盖，
                 // 但反色逻辑必须拿「原色」算，否则这里就成了一个会随调用顺序变化的陷阱）。
-                bodyStyle = textStyles.body2.copy(color = LightInk),
+                bodyStyle = textStyles.small.copy(color = LightInk),
                 imageCornerRadius = 8.dp,
                 blockSpacing = 10.dp,
                 paragraphSpacing = 8.dp,
@@ -89,10 +85,10 @@ data class HtmlStyle(
         fun default(): HtmlStyle {
             if (!LocalIsDarkTheme.current) {
                 // 浅色：链接跟随应用主题色（自定义主题色、Monet 都生效）。
-                return light(accent = MiuixTheme.colorScheme.primary)
+                return light(accent = DzhzTheme.colors.accent)
             }
             // 深色：反色前的原色必须取「明亮模式那一套」，而深色模式下拿不到浅色主题的 primary
-            // （MiuixTheme.colorScheme 已经是深色那一套），所以链接固定用明亮模式的蓝。
+            // （DzhzTheme.colors 已经是深色那一套），所以链接固定用明亮模式的蓝。
             // 这条限制只影响「深色模式下的链接色是否跟随自定义主题色」，可读性不受影响。
             return light(accent = LightLink).invertHueRotate180()
         }
@@ -119,8 +115,6 @@ data class HtmlStyle(
         linkColor = cssInvertHueRotate180(linkColor),
         codeBackgroundColor = cssInvertHueRotate180(codeBackgroundColor),
         codeTextColor = cssInvertHueRotate180(codeTextColor),
-        quoteBorderColor = cssInvertHueRotate180(quoteBorderColor),
-        quoteBackgroundColor = cssInvertHueRotate180(quoteBackgroundColor),
         dividerColor = cssInvertHueRotate180(dividerColor),
         bodyStyle = bodyStyle.copy(
             color = cssInvertHueRotate180(

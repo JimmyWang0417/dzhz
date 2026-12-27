@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.util.arr
 import com.xjtu.toolbox.util.safeBoolean
@@ -21,15 +22,15 @@ class CampusAccountsApi(
 
     /** 账号表 ∪ serve 当前会话那一条（见 [ServeAccounts]）。 */
     suspend fun accounts(): ServeAccounts {
-        if (mode != ApiMode.SERVE) serveOnly("账号表", ACCOUNTS_PATH)
-        val data = client.serveData("加载账号表", baseUrl, ACCOUNTS_PATH)
+        if (mode != ApiMode.SERVE) serveOnly("accounts", ACCOUNTS_PATH)
+        val data = client.serveData(NetworkStrings.current.accountsLoad, baseUrl, ACCOUNTS_PATH)
         return data.toServeAccounts()
     }
 
     /** `POST /api/accounts/switch`：只认 id，不收密码。 */
     suspend fun switchAccount(id: String): ServeAccountsWrite {
         requireServeWrites()
-        return write("切换账号", SWITCH_PATH, buildJsonObject { put("id", id) })
+        return write(NetworkStrings.current.accountsSwitch, SWITCH_PATH, buildJsonObject { put("id", id) })
     }
 
     /**
@@ -46,7 +47,7 @@ class CampusAccountsApi(
     ): ServeAccountsWrite {
         requireServeWrites()
         return write(
-            "新增账号",
+            NetworkStrings.current.accountsAdd,
             ADD_PATH,
             buildJsonObject {
                 put("username", username)
@@ -61,7 +62,7 @@ class CampusAccountsApi(
     suspend fun deleteAccount(id: String, confirm: Boolean = true): ServeAccountsWrite {
         requireServeWrites()
         return write(
-            "删除账号",
+            NetworkStrings.current.accountsDelete,
             DELETE_PATH,
             buildJsonObject {
                 put("id", id)
@@ -74,7 +75,7 @@ class CampusAccountsApi(
     suspend fun updatePassword(id: String, newPassword: String): ServeAccountsWrite {
         requireServeWrites()
         return write(
-            "更新密码",
+            NetworkStrings.current.accountsUpdatePassword,
             PASSWORD_PATH,
             buildJsonObject {
                 put("id", id)
@@ -85,7 +86,7 @@ class CampusAccountsApi(
 
     private fun requireServeWrites() {
         if (mode != ApiMode.SERVE) {
-            serveOnly("账号表写操作", "$SWITCH_PATH + $ADD_PATH + $DELETE_PATH + $PASSWORD_PATH")
+            serveOnly("account writes", "$SWITCH_PATH + $ADD_PATH + $DELETE_PATH + $PASSWORD_PATH")
         }
     }
 
@@ -105,7 +106,7 @@ class CampusAccountsApi(
             )
         }
         val data = outcome.data
-            ?: error("$what：服务端返回缺少 data")
+            ?: error(NetworkStrings.current.accountsMissingData(what))
         val snapshotObj = data["snapshot"] as? JsonObject
         return ServeAccountsWrite(
             ok = true,

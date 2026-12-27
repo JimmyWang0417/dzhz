@@ -2,6 +2,8 @@
 
 package com.xjtu.toolbox.harmony
 
+import io.github.dzhz.ui.platform.decodeImage
+import io.github.dzhz.ui.platform.decodeImageSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -182,8 +184,8 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
             if (!isCurrentAccount()) return@withContext null
             val bytes = com.xjtu.toolbox.library.LibraryPlanCache(::appCacheDirectory, ::lastModifiedMillis)
                 .get(name) { null } ?: return@withContext null
-            val size = com.xjtu.toolbox.platform.decodeImageSize(bytes) ?: return@withContext null
-            val bitmap = com.xjtu.toolbox.platform.decodeImage(bytes, size, 1600) ?: return@withContext null
+            val size = decodeImageSize(bytes) ?: return@withContext null
+            val bitmap = decodeImage(bytes, size, 1600) ?: return@withContext null
             if (isCurrentAccount()) DecodedPlanImage(bitmap, size.width) else null
         }
 

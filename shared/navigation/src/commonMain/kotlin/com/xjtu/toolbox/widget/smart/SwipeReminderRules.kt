@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.widget.smart
 
+import com.xjtu.toolbox.navigation.l10n.NavigationStrings
 import com.xjtu.toolbox.attendance.AttendanceStream
 import com.xjtu.toolbox.attendance.AttendanceWaterRecord
 import com.xjtu.toolbox.attendance.WaterType
@@ -161,5 +162,5 @@ object SwipeReminderRules {
 
     /** 通知的标题和正文。 */
     fun text(block: Block): Pair<String, String> =
-        "${block.name}还没查到刷卡记录" to "${minuteOfDayText(block.endMinute)} 下课，下课前可以找老师看看"
+        NavigationStrings.current.swipeReminderTitle(block.name) to NavigationStrings.current.swipeReminderBody(minuteOfDayText(block.endMinute))
 }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.calendar
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.html.dom.HtmlDom
 import com.xjtu.toolbox.platform.keyValueStore
 import io.ktor.http.URLBuilder
@@ -10,9 +11,9 @@ import io.ktor.http.takeFrom
 
 /** 教务处发布的整学年校历原图。 */
 data class SchoolCalendarImage(val year: String?, val url: String) {
-    val label: String get() = if (year != null) "$year 学年校历" else "校历"
+    val label: String get() = if (year != null) NetworkStrings.current.calendarYearLabel(year) else NetworkStrings.current.calendarDefaultLabel
     val fileName: String
-        get() = "西安交通大学校历 ${year ?: "未标注学年"}.${url.substringBefore('?').substringAfterLast('.').lowercase()}"
+        get() = NetworkStrings.current.calendarFileName(year ?: NetworkStrings.current.calendarUnknownYear, url.substringBefore('?').substringAfterLast('.').lowercase())
     val mimeType: String get() = if (url.substringBefore('?').endsWith(".png", ignoreCase = true)) "image/png" else "image/jpeg"
 }
 

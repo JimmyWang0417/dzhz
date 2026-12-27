@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.ui.glass
 
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.ReportScrollOffset
+import io.github.dzhz.ui.glass.ReportScrollPosition
+import io.github.dzhz.ui.glass.rememberReportedLazyGridState
+import io.github.dzhz.ui.glass.rememberReportedLazyListState
+import io.github.dzhz.ui.glass.rememberReportedScrollState
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertFalse
@@ -18,7 +24,7 @@ class ScrollReportGuardTest {
     )
     private val scrollReport = Regex(
         """\b(ReportScrollPosition|ReportScrollOffset|rememberReportedLazyListState|""" +
-            """rememberReportedLazyGridState|rememberReportedScrollState|rememberRetainedLazyListState)\b""",
+            """rememberReportedLazyGridState|rememberReportedScrollState|rememberRetainedLazyListState|PageList|PageColumn)\b""",
     )
 
     /**
@@ -56,7 +62,7 @@ class ScrollReportGuardTest {
         assertTrue(
             offenders.isEmpty(),
             "以下页面使用了 PageScaffold / CommunityPage 且含滚动容器，但未接入真实滚动位置上报；\n" +
-                "请改用 rememberReportedLazyListState / rememberReportedLazyGridState / rememberReportedScrollState，" +
+                "请改用 PageList，或 rememberReportedLazyListState / rememberReportedLazyGridState / rememberReportedScrollState，" +
                 "或调用 ReportScrollPosition：\n" + offenders.joinToString("\n"),
         )
     }
@@ -116,7 +122,7 @@ class ScrollReportGuardTest {
 
     private fun productionSources(root: File): List<File> =
         root.walkTopDown()
-            .onEnter { dir -> dir == root || !(dir.name == "build" || dir.name.startsWith(".") || dir.name == "node_modules") }
+            .onEnter { dir -> dir == root || !(dir.name == "build" || dir.name == "thirdparty" || dir.name.startsWith(".") || dir.name == "node_modules") }
             .filter { f ->
                 f.isFile && f.extension == "kt" &&
                     f.relativeTo(root).invariantSeparatorsPath.let { path ->

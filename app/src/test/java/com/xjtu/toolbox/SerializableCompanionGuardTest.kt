@@ -29,7 +29,7 @@ class SerializableCompanionGuardTest {
     /** 各模块 `src/<xxx>Main/` 下的 .kt（测试源集、构建产物、隐藏目录与 worktree 都跳过）。 */
     private fun productionSources(root: File): List<File> =
         root.walkTopDown()
-            .onEnter { dir -> dir == root || !(dir.name == "build" || dir.name.startsWith(".") || dir.name == "node_modules") }
+            .onEnter { dir -> dir == root || !(dir.name == "build" || dir.name == "thirdparty" || dir.name.startsWith(".") || dir.name == "node_modules") }
             .filter { f ->
                 f.isFile && f.extension == "kt" &&
                     f.relativeTo(root).invariantSeparatorsPath.split('/').let { parts ->

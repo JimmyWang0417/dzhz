@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.plugin
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import kotlinx.io.IOException
 import kotlinx.serialization.json.*
 
@@ -49,10 +50,10 @@ object MarketIndexParser {
 
     fun parse(text: String): MarketIndex {
         val root = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
-            ?: throw IOException("目录不是 JSON，地址可能填错了")
-        val schema = root.int("schema") ?: throw IOException("目录缺少 schema 字段")
-        if (schema > SCHEMA) throw IOException("目录格式比 App 新（schema $schema），先更新 App")
-        val plugins = root["plugins"] as? JsonArray ?: throw IOException("目录缺少 plugins 数组")
+            ?: throw IOException(NetworkStrings.current.marketIndexNotJson)
+        val schema = root.int("schema") ?: throw IOException(NetworkStrings.current.marketIndexMissingSchema)
+        if (schema > SCHEMA) throw IOException(NetworkStrings.current.marketIndexNewerSchema(schema))
+        val plugins = root["plugins"] as? JsonArray ?: throw IOException(NetworkStrings.current.marketIndexMissingPlugins)
         val entries = plugins.mapNotNull { (it as? JsonObject)?.let(::entry) }.distinctBy { it.id }
         return MarketIndex(
             schema = schema,

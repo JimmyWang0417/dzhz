@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.dzpz.DownloadInfo
 import com.xjtu.toolbox.dzpz.FormContext
 import com.xjtu.toolbox.dzpz.LinkageResult
@@ -50,14 +51,13 @@ class CampusTranscriptApi(
 
     override suspend fun loadCreateForm(workflowId: Int): FormContext {
         requireServe()
-        val data = client.serveData("加载成绩单表单", baseUrl, TRANSCRIPT_PATH)
+        val data = client.serveData(NetworkStrings.current.transcriptLoadForm, baseUrl, TRANSCRIPT_PATH)
         // `workflowId` 不是请求参数（本端点只端成绩单，取 DzpzDocuments.TRANSCRIPT.workflowId）
         val served = data["workflowId"].safeIntOrNull()
-            ?: error("加载成绩单表单：服务端返回缺少 workflowId")
+            ?: error(NetworkStrings.current.transcriptMissingWorkflowId)
         if (served != workflowId) {
             throw UnsupportedOperationException(
-                "serve 契约只端成绩单（workflowId=$served）：$TRANSCRIPT_PATH 不收参数，" +
-                    "别的电子凭证（要的那一个是 $workflowId）没有取数端点",
+                "serve contract only supports transcript workflowId=$served on $TRANSCRIPT_PATH (requested $workflowId)",
             )
         }
         return FormContext(
@@ -115,9 +115,9 @@ class CampusTranscriptApi(
             SUBMIT_PATH,
             buildJsonObject { put("type", typeValue) }.toString(),
         )
-        if (!outcome.ok) error("提交成绩单申请：${outcome.message}")
+        if (!outcome.ok) error(NetworkStrings.current.transcriptSubmitFailed(outcome.message))
         val requestId = outcome.data?.get("requestId").safeIntOrNull()
-            ?: error("提交成绩单申请：服务端返回缺少 requestId")
+            ?: error(NetworkStrings.current.transcriptMissingRequestId)
         return SubmitResult(requestId = requestId, sessionKey = "", submitToken = 0L)
     }
 
@@ -130,8 +130,8 @@ class CampusTranscriptApi(
     override suspend fun generatePreviewPdf(workflowId: Int, typeValue: Int, requestId: Int) {
         requireServe()
         val outcome = client.serveAction(baseUrl, PREVIEW_PATH, "{}")
-        if (!outcome.ok) error("生成成绩单：${outcome.message}")
-        val data = outcome.data ?: error("生成成绩单：服务端返回缺少 data")
+        if (!outcome.ok) error(NetworkStrings.current.transcriptGenerateFailed(outcome.message))
+        val data = outcome.data ?: error(NetworkStrings.current.transcriptGenerateMissingData)
         previewInfo = DownloadInfo(
             filename = data["filename"].safeString(),
             filesize = data["filesize"].safeString(),
@@ -155,7 +155,7 @@ class CampusTranscriptApi(
 
     /** Step 6（取下载信息）：交回 `preview` 那一发存下的三格（文件名 / 大小 / 一次性票据路径）。 */
     override suspend fun getDownloadInfo(secondResult: SubmitResult): DownloadInfo =
-        previewInfo ?: error("取下载信息：还没有生成过成绩单（先走提交与生成那两步）")
+        previewInfo ?: error(NetworkStrings.current.transcriptNotGeneratedYet)
 
     /**
      * Step 7：`GET /api/dzpz/transcript/download?ticket=` —— 票据换 PDF（合同第三条例外 `application/pdf`）。
@@ -171,7 +171,7 @@ class CampusTranscriptApi(
         val isPdf = type?.contentType.equals("application", ignoreCase = true) &&
             type?.contentSubtype.equals("pdf", ignoreCase = true)
         if (response.status.value != 200 || !isPdf) {
-            error("下载成绩单：服务端没有回 PDF（HTTP ${response.status.value}），票据可能已经用过或过期了")
+            error(NetworkStrings.current.transcriptDownloadNotPdf(response.status.value))
         }
         return response.bodyAsBytes()
     }
@@ -180,7 +180,7 @@ class CampusTranscriptApi(
     private var previewInfo: DownloadInfo? = null
 
     private fun requireServe() {
-        if (mode != ApiMode.SERVE) serveOnly("成绩单取数", "$TRANSCRIPT_PATH + $SUBMIT_PATH + $PREVIEW_PATH + $DOWNLOAD_PATH")
+        if (mode != ApiMode.SERVE) serveOnly("transcript", "$TRANSCRIPT_PATH + $SUBMIT_PATH + $PREVIEW_PATH + $DOWNLOAD_PATH")
     }
 }
 

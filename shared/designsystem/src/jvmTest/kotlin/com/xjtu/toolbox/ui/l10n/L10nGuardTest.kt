@@ -18,6 +18,8 @@ class L10nGuardTest {
 
     private val guardedModules = listOf(
         "feature/attendance",
+        "shared/navigation",
+        "shared/network",
     )
 
     @Test

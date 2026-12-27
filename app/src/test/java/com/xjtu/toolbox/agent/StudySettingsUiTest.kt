@@ -12,7 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.xjtu.toolbox.testing.ComposeTestApplication
-import com.xjtu.toolbox.ui.overlay.OverlayHost
+import io.github.dzhz.ui.overlay.OverlayHost
 import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
@@ -20,7 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.theme.DzhzTheme
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
@@ -32,7 +32,7 @@ class StudySettingsUiTest {
     private fun setting(value: String) = compose.onNode(hasText("检测方式") and hasText(value))
 
     private fun option(value: String) = compose.onNode(
-        hasText(value) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton),
+        hasText(value, substring = true) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton),
     )
 
     private fun requestExperimentalMode() {
@@ -41,7 +41,7 @@ class StudySettingsUiTest {
         option("低频检测").assertIsSelected()
         option("无障碍检测")
             .assertIsNotSelected()
-            .assert(hasText("实验性") and hasText("高敏感权限，停止督学后需手动撤销"))
+            .assert(hasText("实验性", substring = true) and hasText("高敏感权限，停止督学后需手动撤销", substring = true))
             .performClick()
         compose.onNodeWithText("选择检测方式").assertDoesNotExist()
         compose.onNodeWithText("切换到无障碍检测？").assertExists()
@@ -49,7 +49,7 @@ class StudySettingsUiTest {
     }
 
     @Test fun experimentalChoiceIsConfirmedAndEndsWithSettingsPage() {
-        compose.setContent { MiuixTheme { OverlayHost { PidaiPushPreferences() } } }
+        compose.setContent { DzhzTheme(dark = false) { OverlayHost { PidaiPushPreferences() } } }
         compose.onNodeWithText("未开启").assertExists()
         compose.onNodeWithText("检测方式").assertDoesNotExist()
         compose.onNodeWithText("小岱督学").performClick()
@@ -72,7 +72,7 @@ class StudySettingsUiTest {
     }
 
     @Test fun switchingBackToLowFrequencyDoesNotRequireConfirmation() {
-        compose.setContent { MiuixTheme { OverlayHost { PidaiPushPreferences() } } }
+        compose.setContent { DzhzTheme(dark = false) { OverlayHost { PidaiPushPreferences() } } }
         compose.onNodeWithText("小岱督学").performClick()
         requestExperimentalMode()
         compose.onNodeWithText("同意并切换").performClick()

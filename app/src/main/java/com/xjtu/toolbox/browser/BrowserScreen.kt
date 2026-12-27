@@ -3,42 +3,36 @@
 package com.xjtu.toolbox.browser
 
 
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.feedback.ProgressLine
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.page.AppPageScaffold
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Box
 import com.xjtu.toolbox.network.APP_UA
 import com.xjtu.toolbox.util.redactUrl
 import com.xjtu.toolbox.util.recoverFromRendererGone
 import com.xjtu.toolbox.util.releaseSafely
 import com.xjtu.toolbox.util.WebViewAccountStorage
 import com.xjtu.toolbox.webvpn.WebVpnUtil
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Surface
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,10 +47,7 @@ import android.webkit.*
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
@@ -69,16 +60,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.lms.LmsDownloadStore
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.zyxf.AndroidZyxfSaver
 import com.xjtu.toolbox.zyxf.ZyxfDownloader
 import com.xjtu.toolbox.zyxf.isCmsOneShotDownload
@@ -182,6 +172,18 @@ internal class WrittenCookies {
         values.put(listOf(cookie.name, cookie.domain, cookie.path, cookie.hostOnly), value) != value
 
     fun clear() = values.clear()
+}
+
+/**
+ * 页面跳转后额外同步的主机。开放平台进入学生成长支持系统时，SS 可能已在重定向中
+ * 下发新会话。此时才首次同步 SS，WrittenCookies 还拦不住 App 的旧值（#1346）。
+ * 让网页沿用自己的 SS 会话，统一认证等固定域照常同步。直开 SS 仍在首载前注入。
+ */
+internal fun navigationCookieDomains(initialHost: String?, host: String?, restrictToSchool: Boolean): List<String> {
+    if (restrictToSchool && initialHost?.removeSuffix(".") == "org.xjtu.edu.cn" &&
+        host?.removeSuffix(".") == "ss.xjtu.edu.cn"
+    ) return emptyList()
+    return listOfNotNull(host)
 }
 
 internal fun syncCookiesToWebView(
@@ -460,7 +462,7 @@ fun BrowserScreen(
                     },
                 )
             }
-            com.xjtu.toolbox.platform.showBriefMessage(if (ok != null) "已保存 ${ok.name}" else "下载失败")
+            if (ok != null) com.xjtu.toolbox.platform.showBriefMessage("已保存 ${ok.name}") else com.xjtu.toolbox.platform.showFailure("下载失败")
         }
     }
 
@@ -516,7 +518,7 @@ fun BrowserScreen(
     val syncWarmUpCookies by rememberUpdatedState<() -> Unit>(newValue = {
         // 首载仍在等时由 loadCampusNow 注入，已导航时只补 Cookie，不替换当前网页。
         if (storageReady && (!deferredInitialLoad || initialLoaded)) {
-            val domains = (cookieDomains + listOfNotNull(hostOf(currentUrl))).distinct()
+            val domains = (cookieDomains + navigationCookieDomains(initialHost, hostOf(currentUrl), restrictToSchool)).distinct()
             syncCookiesToWebView(site, domains, restrictToSchool, writtenCookies)
             syncExtraCookies(domains)
         }
@@ -716,16 +718,16 @@ fun BrowserScreen(
         pageScript.value?.invoke(url)?.let { view.evaluateJavascript(it, null) }
     }
 
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             // 微信内置浏览器那样：关闭 · 标题和域名 · 更多。不提供地址栏：要打开网址走全局搜索
-            Surface(color = MiuixTheme.colorScheme.surface) {
+            Box(Modifier.background(DzhzTheme.colors.page), propagateMinConstraints = true) {
                 Column(Modifier.statusBarsPadding()) {
                     Row(
                         Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        CouiToolbarActionButton(onClick = { guarded(onBack) }) {
+                        GlassToolbarActionButton(onClick = { guarded(onBack) }) {
                             Icon(Icons.Default.Close, contentDescription = "关闭")
                         }
                         run {
@@ -736,7 +738,7 @@ fun BrowserScreen(
                             ) {
                                 Text(
                                     pageTitle,
-                                    style = MiuixTheme.textStyles.body1,
+                                    style = DzhzTheme.type.body,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -745,34 +747,27 @@ fun BrowserScreen(
                                     if (currentUrl.startsWith("https://", ignoreCase = true)) {
                                         Icon(
                                             Icons.Default.Lock, contentDescription = null,
-                                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                            tint = DzhzTheme.colors.muted,
                                             modifier = Modifier.size(11.dp),
                                         )
                                         Spacer(Modifier.width(3.dp))
                                     }
                                     Text(
                                         host,
-                                        style = MiuixTheme.textStyles.footnote2,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        style = DzhzTheme.type.note,
+                                        color = DzhzTheme.colors.muted,
                                         maxLines = 1,
                                     )
                                     if (WebVpnUtil.isWebVpnUrl(currentUrl)) {
                                         Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            "WebVPN",
-                                            style = MiuixTheme.textStyles.footnote2,
-                                            color = MiuixTheme.colorScheme.primary,
-                                            modifier = Modifier
-                                                .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 4.dp),
-                                        )
+                                        Tag("WebVPN")
                                     }
                                 }
                             }
                         }
                         // 菜单不采窗口：采样会把 WebView 录进离屏层，网页当场变灰块、闪烁
-                        Box { com.xjtu.toolbox.ui.glass.coui.menu.WithoutCouiMenuBackdrop {
-                            com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                        Box { io.github.dzhz.ui.glass.menu.WithoutGlassMenuBackdrop {
+                            io.github.dzhz.ui.glass.GlassIconMenu(
                                 expanded = menuOpen,
                                 onExpandedChange = { menuOpen = it },
                                 icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "更多") },
@@ -844,12 +839,7 @@ fun BrowserScreen(
                     // 进度条贴着顶栏下沿；不加载时留一条同高的空白，网页不会跟着上下跳
                     Box(Modifier.fillMaxWidth().height(2.dp)) {
                         if (isLoading) {
-                            LinearProgressIndicator(
-                                progress = progress / 100f,
-                                modifier = Modifier.fillMaxWidth(),
-                                height = 2.dp,
-                                colors = ProgressIndicatorDefaults.progressIndicatorColors(backgroundColor = Color.Transparent)
-                            )
+                            ProgressLine(progress / 100f, Modifier.fillMaxWidth(), height = 2.dp, trackColor = Color.Transparent)
                         }
                     }
                 }
@@ -950,8 +940,9 @@ fun BrowserScreen(
                                 if (host == "servicewechat.com" || host?.endsWith(".servicewechat.com") == true) {
                                     com.xjtu.toolbox.platform.showBriefMessage("小程序链接请用外部浏览器打开")
                                 }
-                                syncCookiesToWebView(site, listOfNotNull(host), restrictToSchool, writtenCookies)
-                                if (!syncExtraCookies(listOfNotNull(host))) {
+                                val domains = navigationCookieDomains(initialHost, host, restrictToSchool)
+                                syncCookiesToWebView(site, domains, restrictToSchool, writtenCookies)
+                                if (!syncExtraCookies(domains)) {
                                     view?.stopLoading()
                                     com.xjtu.toolbox.platform.showBriefMessage("账号已切换，请重新打开网页")
                                     onBack()
@@ -1214,7 +1205,7 @@ fun BrowserScreen(
 
                     setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
                         if (url.startsWith("blob:")) {
-                            com.xjtu.toolbox.platform.showBriefMessage("无法保存此链接，请用系统浏览器打开")
+                            com.xjtu.toolbox.platform.showFailure("无法保存此链接，请用系统浏览器打开")
                             return@setDownloadListener
                         }
                         val name = runCatching {
@@ -1257,11 +1248,8 @@ fun BrowserScreen(
             // 「重试」后错误页先不撤（retrying = true，按钮转成加载圈），等新页面真的开始加载（onPageStarted）或再次失败
             // 才由回调收尾——不让 WebView 在重载期间露出自己的空白页 / 原生错误页再被中文错误页盖回去（#1056 审查）。
             loadError?.let { message ->
-                Surface(
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    color = MiuixTheme.colorScheme.surface,
-                ) {
-                    com.xjtu.toolbox.ui.components.ErrorState(
+                Box(Modifier.fillMaxSize().padding(padding).background(DzhzTheme.colors.page), propagateMinConstraints = true) {
+                    io.github.dzhz.ui.feedback.ErrorState(
                         message = message,
                         retrying = retryPending,
                         onRetry = {
@@ -1293,76 +1281,43 @@ fun BrowserScreen(
             }
             // 渲染在 loadError 之上，避免首载失败时遮住单次跨账号存储清理提示
             storageWarning?.let { message ->
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(padding)
-                        .padding(12.dp)
-                        .clickable { storageWarning = null },
-                    shape = RoundedCornerShape(14.dp),
-                    color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
-                ) {
-                    Text(
-                        text = message,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
-                }
+                NoticeBar(message, Modifier.align(Alignment.TopCenter).padding(padding).padding(12.dp), tone = NoticeTone.Warning, onClose = { storageWarning = null })
             }
         }
-        top.yukonga.miuix.kmp.overlay.OverlayDialog(show = confirmLeave != null, title = "确认离开？", summary = policy?.leaveMessage,
+        io.github.dzhz.ui.overlay.RoundDialog(show = confirmLeave != null, title = "确认离开？", summary = policy?.leaveMessage,
             onDismissRequest = { confirmLeave = null }) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                top.yukonga.miuix.kmp.basic.TextButton("留在页面", { confirmLeave = null }, modifier = Modifier.fillMaxWidth())
-                top.yukonga.miuix.kmp.basic.TextButton("仍要离开", { val leave = confirmLeave; confirmLeave = null; leave?.invoke() }, modifier = Modifier.fillMaxWidth(),
-                    colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors())
-            }
+            DialogButtons("离开", { val leave = confirmLeave; confirmLeave = null; leave?.invoke() }, cancel = "留在页面", onCancel = { confirmLeave = null }, danger = true)
         }
         // 有多个外部浏览器可选时由应用内挑（#1123）：系统选择器在域名被本应用接管后查不到浏览器，见 ExternalBrowser.kt。
-        // 必须写在 Scaffold 的内容作用域里：MIUIX 的 Overlay* 靠组合里最近的 Scaffold 宿主渲染，写在它外面
-        // （根层）拿不到宿主，弹层静默不出现——点了「在外部浏览器打开」什么都不发生。
         val picker = externalBrowserPicker
         if (picker != null) {
-            OverlayBottomSheet(
+            RoundSheet(
                 show = true,
                 title = "选择浏览器",
                 onDismissRequest = { externalBrowserPicker = null },
             ) {
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
                     picker.options.forEach { option ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    externalBrowserPicker = null
-                                    if (!runCatching { launchExternalBrowser(context, picker.url, option.component) }.getOrDefault(false)) {
-                                        com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器")
-                                    }
-                                }
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            val icon = option.icon
-                            if (icon != null) {
-                                Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(32.dp))
-                            } else {
-                                Icon(
+                        ListRow(
+                            option.label,
+                            leading = {
+                                val icon = option.icon
+                                if (icon != null) Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(32.dp))
+                                else Icon(
                                     Icons.AutoMirrored.Filled.OpenInNew,
                                     contentDescription = null,
-                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    tint = DzhzTheme.colors.muted,
                                     modifier = Modifier.size(32.dp),
                                 )
-                            }
-                            Spacer(Modifier.width(14.dp))
-                            Text(
-                                option.label,
-                                style = MiuixTheme.textStyles.body1,
-                                color = MiuixTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                            },
+                            titleLines = 1,
+                            onClick = {
+                                externalBrowserPicker = null
+                                if (!runCatching { launchExternalBrowser(context, picker.url, option.component) }.getOrDefault(false)) {
+                                    com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器")
+                                }
+                            },
+                        )
                     }
                 }
             }
@@ -1771,7 +1726,7 @@ internal fun browserLocationOriginAllowed(
 private fun PidaiBrowserReport(web: WebView?, url: () -> String, title: () -> String) {
     var text by remember { mutableStateOf("") }
     var sensitive by remember { mutableStateOf(false) }
-    val visible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val visible = io.github.dzhz.ui.page.LocalPageVisible.current
     // 页面会自己变（单页应用、下拉加载）：显示着的时候隔几秒重读一次
     LaunchedEffect(web) {
         val view = web ?: return@LaunchedEffect

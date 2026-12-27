@@ -15,8 +15,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalWindowInfo
 import com.mikepenz.markdown.model.ImageData
 import com.mikepenz.markdown.model.ImageTransformer
-import com.xjtu.toolbox.platform.BitmapLruCache
-import com.xjtu.toolbox.platform.decodeImageForWidth
+import com.xjtu.toolbox.platform.publicImageLoads
+import io.github.dzhz.ui.platform.BitmapLruCache
+import io.github.dzhz.ui.platform.decodeImageForWidth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -29,6 +30,10 @@ internal interface MarkdownPictures {
     fun supports(url: String): Boolean = true
 
     val inlineImages: ImageTransformer
+
+    /** 列表里的缩略图是不是已经在内存里，能一上来就垫着。 */
+    @Composable
+    fun hasPreview(url: String): Boolean = false
 
     /** [width] 为 null 时请求原图供缩放查看器使用。 */
     @Composable
@@ -47,12 +52,15 @@ internal class ByteMarkdownPictures(
     override fun supports(url: String) = accepts(url)
     override val inlineImages: ImageTransformer get() = this
 
+    @Composable
+    override fun hasPreview(url: String) = remember(url) { cache[url] != null }
+
     internal suspend fun read(url: String, width: Int?): ImageBitmap? {
         if (!supports(url)) return null
         val key = width?.let { "$it:$url" }
         if (key != null) cache[key]?.let { return it }
         return try {
-            val image = cache.publicLoads.read(url, "$width:fit:default", load) {
+            val image = publicImageLoads.read(url, "$width:fit:default", load) {
                 decodeImageForWidth(it, width ?: Int.MAX_VALUE)
             } ?: return null
             currentCoroutineContext().ensureActive()

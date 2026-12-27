@@ -1,26 +1,25 @@
 package com.xjtu.toolbox.legal
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.animation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import com.xjtu.toolbox.ui.components.BuildNotice
-import com.xjtu.toolbox.ui.components.LocalBuildNotices
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.withoutTop
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.glassSource
+import io.github.dzhz.ui.glass.glassTop
+import io.github.dzhz.ui.glass.withoutTop
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.components.BuildNotice
+import com.xjtu.toolbox.ui.components.LocalBuildNotices
 
 // ══════════════════════════════════════════
 //  用户协议弹窗
@@ -30,8 +29,8 @@ import androidx.compose.ui.unit.dp
 fun EulaScreen(onAccept: () -> Unit) {
     val scrollState = rememberScrollState()
     var canAccept by remember { mutableStateOf(false) }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    com.xjtu.toolbox.ui.glass.ReportScrollPosition(scrollState, scrollBehavior)
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
+    io.github.dzhz.ui.glass.ReportScrollPosition(scrollState, scrollBehavior)
 
     // 滚动到底部才可同意。
     //
@@ -77,8 +76,8 @@ fun EulaScreen(onAccept: () -> Unit) {
             BuildNotice(LocalBuildNotices.current.eula, Modifier.padding(bottom = 16.dp))
             Text(
                 "请仔细阅读以下条款。继续使用本应用即表示您同意以下全部内容。",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted
             )
             Spacer(Modifier.height(16.dp))
 
@@ -89,23 +88,21 @@ fun EulaScreen(onAccept: () -> Unit) {
             if (!canAccept) {
                 Text(
                     "↓ 请阅读至底部后同意",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(8.dp))
             }
 
-            Button(
+            PillButton(
+                text = "我已阅读并同意",
                 onClick = onAccept,
                 enabled = canAccept,
-                // 默认的 buttonColors 是中性灰，主操作要用主题色，和登录页一致
-                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
+                primary = true,
                 modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("我已阅读并同意", color = MiuixTheme.colorScheme.onPrimary)
-            }
+            )
 
             Spacer(Modifier.height(32.dp))
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))

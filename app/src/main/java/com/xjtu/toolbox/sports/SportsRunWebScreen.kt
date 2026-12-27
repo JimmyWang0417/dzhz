@@ -16,7 +16,7 @@ import com.xjtu.toolbox.browser.BrowserSitePolicy
 import com.xjtu.toolbox.fitness.SportsRunWeb
 import com.xjtu.toolbox.plugin.PluginManager
 import com.xjtu.toolbox.plugin.PluginWebUi
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.util.WebViewAccountStorage
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 

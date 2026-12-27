@@ -83,10 +83,10 @@ object GameHaptics {
 
 /** 小游戏里用它代替 `rememberHaptics()`：多一道 [GameHaptics] 开关。 */
 @androidx.compose.runtime.Composable
-fun rememberGameHaptics(): com.xjtu.toolbox.ui.HapticsController {
-    val base = com.xjtu.toolbox.ui.rememberHaptics()
+fun rememberGameHaptics(): io.github.dzhz.ui.HapticsController {
+    val base = io.github.dzhz.ui.rememberHaptics()
     return androidx.compose.runtime.remember(base) {
-        object : com.xjtu.toolbox.ui.HapticsController {
+        object : io.github.dzhz.ui.HapticsController {
             override fun tick() { if (GameHaptics.enabled) base.tick() }
             override fun lowTick() { if (GameHaptics.enabled) base.lowTick() }
             override fun success() { if (GameHaptics.enabled) base.success() }

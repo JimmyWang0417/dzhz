@@ -1,10 +1,10 @@
 package com.xjtu.toolbox.faculty
 
 import androidx.compose.foundation.Image
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,19 +16,15 @@ import androidx.compose.ui.layout.ContentScale
 import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 教师照片的兜底画法：主题色底，中间放姓名首字。尺寸、形状由 [modifier] 给。 */
 @Composable
 fun InitialsFacultyPhoto(member: FacultyMember, modifier: Modifier) {
-    val accent = MiuixTheme.colorScheme.primary
+    val accent = DzhzTheme.colors.accent
     val initial = member.name.trim().firstOrNull()?.toString() ?: "师"
     BoxWithConstraints(
         modifier
@@ -77,7 +73,7 @@ fun FacultyPhotoContent(
     Image(
         bitmap = photo,
         contentDescription = null,
-        modifier = modifier.background(MiuixTheme.colorScheme.surfaceContainer),
+        modifier = modifier.background(DzhzTheme.colors.fill),
         contentScale = ContentScale.Crop,
         alignment = Alignment.TopCenter,
     )

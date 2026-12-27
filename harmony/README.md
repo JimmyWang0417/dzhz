@@ -37,6 +37,8 @@ harmony/tools/build.sh test
 harmony/tools/build.sh --skip-tests arm64-v8a
 ```
 
+测试和打包使用 `tools/ui-deps.sh` 固定的 compose-dzhz-ui 鸿蒙版源码。打包时另用 CPF Kotlin/Native 构建 material-color-utilities-ohos，产物放在 `harmony/.deps/team-maven`。模拟器打包前请将 `CPF_KOTLIN_NATIVE_HOME` 指向本机 CPF 工具链。
+
 直接运行 `harmony/tools/build.sh` 会执行测试并只构建手机包。Manjaro 本机已有独立环境时，在仓库根目录使用 `harmony run harmony/tools/build.sh`。请在构建完成后再修改输入文件。
 
 鸿蒙 x86_64 模拟器包使用独立入口 `harmony/tools/package-simulator.sh x86_64`，输出到 `harmony/build/artifacts/x86_64/`。该入口只供本地模拟器验证，不运行完整回归，不进入正式打包工作流；正式手机包仍由默认构建生成 ARM64。
@@ -99,7 +101,7 @@ python3 harmony/tools/smoke.py --extended
 | 检查 | 预期行为 |
 | --- | --- |
 | 首次启动 | `--first-launch` 只检查并截图协议页，随后退出 |
-| 未登录主页 | 我的显示原生学号、密码表单，访客设置没有账号管理入口。未登录且无缓存的日程沿用上游重试状态，不额外开登录入口 |
+| 未登录主页 | 我的显示原生学号、密码表单，访客设置没有账号管理入口。未登录且无缓存的日程显示「查看学校课表需要登录」，点「去登录」进入账号管理 |
 | `--login-page` | 等价于 `--onboarding`。只在首次账号页检查「已保存 0」并打开、取消原生添加账号表单。不会输入凭据或进入校方认证页面 |
 | `--extended` | 检查搜索与系统返回、铃铛进入收纳、学辅搜索和排序控件、日程空态、日历弹层与返回、首页双向滚动、小岱按钮和未发送草稿、前后台恢复、冷启动与热启动深链、各服务认证入口、空闲教室和通知页 |
 

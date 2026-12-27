@@ -1,46 +1,43 @@
 package com.xjtu.toolbox.html.renderer
 
+import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.media.PictureState
+import io.github.dzhz.ui.media.PictureBox
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.aspectRatio
+import io.github.dzhz.ui.overlay.rememberElementAnchor
+import io.github.dzhz.ui.overlay.elementAnchor
+import io.github.dzhz.ui.overlay.ElementAnchor
+import io.github.dzhz.ui.media.PictureViewer
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import com.xjtu.toolbox.platform.BitmapLruCache
-import com.xjtu.toolbox.platform.decodeImageForWidth
-import com.xjtu.toolbox.platform.imageMemoryCacheBudgetBytes
+import io.github.dzhz.ui.platform.BitmapLruCache
+import io.github.dzhz.ui.platform.decodeImageForWidth
+import io.github.dzhz.ui.platform.imageMemoryCacheBudgetBytes
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import com.xjtu.toolbox.ui.components.ZoomableBox
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.media.ZoomableBox
 
 /** 取一张图的字节；取不到返回 null。带不带登录态由调用方决定（dev 上是 Coil 的 `callFactory`）。 */
 typealias HtmlImageLoader = suspend (url: String) -> ByteArray?
@@ -87,9 +84,7 @@ fun HtmlImage(
     if (url.isBlank()) return
     val resolved = resolveHtmlUrl(url, baseUrl)
     var viewing by remember(resolved) { mutableStateOf(false) }
-
-    // 占位底色始终跟随主题（图还没到时别闪一块纯白）
-    val placeholderColor = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.04f)
+    val anchor = rememberElementAnchor()
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
         // 按容器宽度解，最宽 1600px：正文里的图不需要比屏幕更细
@@ -104,34 +99,38 @@ fun HtmlImage(
                 ?: ImageState.Failed
         }
 
-        if (viewing && state is ImageState.Ready) {
-            HtmlImageViewer(resolved, (state as ImageState.Ready).bitmap, alt, imageLoader, onDismiss = { viewing = false })
+        (state as? ImageState.Ready)?.let {
+            HtmlImageViewer(viewing, resolved, it.bitmap, alt, imageLoader, anchor, onDismiss = { viewing = false })
         }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(cornerRadius))
-                .background(placeholderColor)
-                // 只有真拿到位图才让点：加载中和失败状态点开是个空的全屏，等于许一个点了不会动的响应
-                .then(if (state is ImageState.Ready) Modifier.clickable { viewing = true } else Modifier)
-        ) {
-            when (val s = state) {
-                is ImageState.Ready -> Image(
-                    bitmap = s.bitmap,
-                    contentDescription = alt ?: "图片",
-                    contentScale = ContentScale.FillWidth,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                ImageState.Loading -> Box(Modifier.fillMaxWidth().height(120.dp))
-                ImageState.Failed -> Text(
-                    text = "🖼 " + (alt ?: "图片加载失败"),
-                    fontSize = 12.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 10.dp, vertical = 8.dp),
-                )
+        when (val s = state) {
+            ImageState.Failed -> Text(
+                text = "🖼 " + (alt ?: "图片加载失败"),
+                fontSize = TextSizes.Note,
+                color = DzhzTheme.colors.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().clip(ContinuousRoundedShape(cornerRadius))
+                    .background(DzhzTheme.colors.ink.copy(alpha = 0.04f))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            )
+            else -> {
+                val bitmap = (s as? ImageState.Ready)?.bitmap
+                PictureBox(
+                    if (bitmap != null) PictureState.Ready else PictureState.Loading,
+                    // 点开时从这张图长到满屏，关掉缩回来
+                    Modifier.fillMaxWidth().elementAnchor(anchor)
+                        .then(if (bitmap != null) Modifier.aspectRatio(bitmap.width.toFloat() / bitmap.height) else Modifier.height(120.dp)),
+                    corner = cornerRadius,
+                ) {
+                    // 只有真拿到位图才让点：加载中点开是个空的全屏，等于许一个点了不会动的响应
+                    if (bitmap != null) Image(
+                        bitmap = bitmap,
+                        contentDescription = alt ?: "图片",
+                        contentScale = ContentScale.FillWidth,
+                        modifier = Modifier.fillMaxSize().clickable { viewing = true },
+                    )
+                }
             }
         }
     }
@@ -145,29 +144,21 @@ fun HtmlImage(
  * 字节通常还在加载器的缓存里，不会真的再联网。
  */
 @Composable
-private fun HtmlImageViewer(url: String, preview: ImageBitmap, alt: String?, imageLoader: HtmlImageLoader?, onDismiss: () -> Unit) {
+private fun HtmlImageViewer(
+    open: Boolean, url: String, preview: ImageBitmap, alt: String?, imageLoader: HtmlImageLoader?,
+    anchor: ElementAnchor, onDismiss: () -> Unit,
+) {
     val detailWidth = (LocalWindowInfo.current.containerSize.width * 2).coerceIn(1, 3200)
-    val bitmap by produceState(preview, url) {
-        val bytes = imageLoader?.let { load -> runCatching { load(url) }.getOrNull() } ?: return@produceState
-        decodeImageForWidth(bytes, detailWidth)?.let { value = it }
-    }
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            // 换上清楚的那张时不重置缩放：按地址认
-            ZoomableBox(Modifier.fillMaxSize(), key = url, onTap = onDismiss) { zoom ->
-                Image(
-                    bitmap = bitmap,
-                    contentDescription = alt ?: "图片",
-                    contentScale = ContentScale.Fit,
-                    modifier = zoom,
-                )
-            }
-            IconButton(onClick = onDismiss, modifier = Modifier.statusBarsPadding().padding(8.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color.White)
-            }
+    PictureViewer(
+        open, onDismiss, description = alt ?: "图片",
+        anchor = { anchor },
+        ratio = { preview.width.toFloat() / preview.height },
+    ) { _, zoom ->
+        // 看着的时候才去取清楚的那张，关掉就放掉
+        val bitmap by produceState(preview, url) {
+            val bytes = imageLoader?.let { load -> runCatching { load(url) }.getOrNull() } ?: return@produceState
+            decodeImageForWidth(bytes, detailWidth)?.let { value = it }
         }
+        Image(bitmap = bitmap, contentDescription = null, contentScale = ContentScale.Fit, modifier = zoom)
     }
 }

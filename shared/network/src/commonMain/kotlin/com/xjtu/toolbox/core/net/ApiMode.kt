@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.safeString
 import io.ktor.client.HttpClient
@@ -39,21 +40,20 @@ suspend fun HttpClient.serveData(
     }
     val text = response.bodyAsText()
     val envelope = AppJson.parseToJsonElement(text) as? JsonObject
-        ?: error("$what：服务端返回不是 JSON 对象（HTTP ${response.status.value}）")
+        ?: error(NetworkStrings.current.apiModeNotJsonWithAction(what, response.status.value))
     // `code` 是 JSON 数字；`safeString` 走 JsonPrimitive.content，数字读成 "0" 那一串字符
     val code = envelope["code"].safeString().trim().toIntOrNull()
     if (code != 0) {
         val message = envelope["message"].safeString().trim()
-        error("$what：${message.ifBlank { "服务端返回 HTTP ${response.status.value}" }}")
+        error("$what：${message.ifBlank { NetworkStrings.current.apiModeHttpStatus(response.status.value) }}")
     }
     return envelope["data"] as? JsonObject
-        ?: error("$what：服务端返回缺少 data（HTTP ${response.status.value}）")
+        ?: error(NetworkStrings.current.apiModeMissingDataWithAction(what, response.status.value))
 }
 
 /** 「这条取数链只在 serve 契约里」的固定说法。 */
 fun serveOnly(what: String, endpoints: String): Nothing = throw UnsupportedOperationException(
-    "campus-api 形态没有「$what」的端点：它只在 serve 契约里（$endpoints，docs/api-contract.md）" +
-        "—— 这一端要在 serve 模式下才有这条取数链",
+    "Endpoint for $what is only available in serve mode ($endpoints, see docs/api-contract.md)",
 )
 
 
@@ -89,15 +89,15 @@ suspend fun HttpClient.serveWrite(
     }
     val text = response.bodyAsText()
     val envelope = AppJson.parseToJsonElement(text) as? JsonObject
-        ?: error("服务端返回不是 JSON 对象（HTTP ${response.status.value}）")
+        ?: error(NetworkStrings.current.apiModeNotJson(response.status.value))
     val code = envelope["code"].safeString().trim().toIntOrNull()
     if (code != 0) {
         val message = envelope["message"].safeString().trim()
-            .ifBlank { "服务端返回 HTTP ${response.status.value}" }
+            .ifBlank { NetworkStrings.current.apiModeHttpStatus(response.status.value) }
         return ServeActionOutcome(ok = false, message = message, data = null, code = code ?: 0)
     }
     val data = envelope["data"] as? JsonObject
-        ?: error("服务端返回缺少 data（HTTP ${response.status.value}）")
+        ?: error(NetworkStrings.current.apiModeMissingData(response.status.value))
     return ServeActionOutcome(ok = true, message = data["message"].safeString(), data = data)
 }
 

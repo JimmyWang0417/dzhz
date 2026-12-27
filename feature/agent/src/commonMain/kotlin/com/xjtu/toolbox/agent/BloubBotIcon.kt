@@ -28,8 +28,7 @@ import com.xjtu.toolbox.agent.bot.BotFrame
 import com.xjtu.toolbox.agent.bot.NOTIF_BLUE
 import com.xjtu.toolbox.agent.bot.cast.CastCharacter
 import com.xjtu.toolbox.agent.bot.cast.RigCast
-import com.xjtu.toolbox.ui.VisiblePageEffect
-import com.xjtu.toolbox.ui.components.LocalPageVisible
+import io.github.dzhz.ui.page.VisiblePageEffect
 
 /**
  * bloub 机器人的 Compose 渲染器：把 [BotEngine] 采出的帧画到一块小画布上。

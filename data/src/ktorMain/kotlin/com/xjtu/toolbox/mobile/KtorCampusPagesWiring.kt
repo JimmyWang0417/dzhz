@@ -56,7 +56,7 @@ import com.xjtu.toolbox.schedule.KtorScheduleHost
 import com.xjtu.toolbox.social.KtorMatchHost
 import com.xjtu.toolbox.social.scanMatchQrImage
 import com.xjtu.toolbox.ss.KtorSsActivitySite
-import com.xjtu.toolbox.ui.components.LocalPageVisible
+import io.github.dzhz.ui.page.LocalPageVisible
 import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow

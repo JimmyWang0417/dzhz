@@ -3,6 +3,11 @@
 // 头部（头图、问好、大卡）在 HomeHead.kt，更底层的外观与常量在 HomeEditorial.kt。
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.overlay.SmoothRoundedShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
+import io.github.dzhz.ui.board.BOARD_BAR_HEIGHT
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,19 +23,18 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.SeamlessCardSource
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.appCardShadow
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.surface.appCardShadow
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 
 // ── 功能目录、配色与点击 ──
 
 /** 首页用的功能目录全量：图标配色按它在目录里的下标取，过滤会让配色挪位。 */
 @Composable
 internal fun rememberHomeCatalog(host: HomeHost): List<AppService> =
-    remember(host.audience, host.extraServices) { AppServices.homeFor(host.audience) + host.extraServices }
+    remember(host.audience, host.extraServices, com.xjtu.toolbox.l10n.AppLocale.current) {
+        AppServices.homeFor(host.audience) + host.extraServices
+    }
 
 /** 每个入口的配色。随应用主题变化，不能放进 remember。 */
 @Composable
@@ -90,7 +94,7 @@ internal fun collapseProgress(scroll: ScrollState, barPx: Float): () -> Float = 
 
 @Composable
 internal fun rememberCollapseProgress(scroll: ScrollState): () -> Float {
-    val barPx = with(LocalDensity.current) { BAR_HEIGHT.toPx() }
+    val barPx = with(LocalDensity.current) { BOARD_BAR_HEIGHT.toPx() }
     return remember(scroll, barPx) { collapseProgress(scroll, barPx) }
 }
 
@@ -108,10 +112,10 @@ internal fun Modifier.editorialPaper(
         tinted -> Color(0xFFA0B9FB)
         else -> base
     }
-    val border = MiuixTheme.colorScheme.onSurface.copy(alpha = if (dark) 0.09f else 0.065f)
+    val border = DzhzTheme.colors.ink.copy(alpha = if (dark) 0.09f else 0.065f)
     return this
         .then(if (dark) Modifier else Modifier.appCardShadow(shape = RoundedCornerShape(radius)))
-        .squircleClip(radius)
+        .clip(SmoothRoundedShape(radius))
         .background(fill)
-        .squircleBorder(0.6.dp, border, radius)
+        .border(0.6.dp, border, SmoothRoundedShape(radius))
 }

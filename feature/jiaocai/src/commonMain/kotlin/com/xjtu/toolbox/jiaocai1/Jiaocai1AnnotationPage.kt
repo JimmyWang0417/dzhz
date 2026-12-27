@@ -1,13 +1,14 @@
 package com.xjtu.toolbox.jiaocai1
 
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -44,6 +45,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -54,11 +56,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import com.xjtu.toolbox.ui.components.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.fields.TextField
 
 internal enum class TextbookPenTool(val label: String) {
     Ink("手写笔"),
@@ -351,7 +349,7 @@ private fun TextbookAnnotationCanvas(
             }
         }
         error?.let {
-            Text(it, color = MiuixTheme.colorScheme.error, modifier = Modifier.align(Alignment.BottomCenter))
+            Text(it, color = DzhzTheme.colors.danger, modifier = Modifier.align(Alignment.BottomCenter))
         }
     }
 }
@@ -359,15 +357,11 @@ private fun TextbookAnnotationCanvas(
 @Composable
 private fun TextbookNoteEditor(target: NoteEditor, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var note by remember(target) { mutableStateOf(target.existing?.text.orEmpty()) }
-    OverlayDialog(show = true, title = "点位批注", onDismissRequest = onDismiss) {
+    RoundDialog(show = true, title = "点位批注", onDismissRequest = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TextField(note, { note = it.take(JIAOCAI_MAX_NOTE_LENGTH) }, label = "批注内容",
                 maxLines = 5, modifier = Modifier.fillMaxWidth())
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton("取消", onDismiss, modifier = Modifier.weight(1f))
-                TextButton("保存", { onSave(note.trim()) }, modifier = Modifier.weight(1f), enabled = note.isNotBlank(),
-                    colors = ButtonDefaults.textButtonColorsPrimary())
-            }
+            DialogButtons("保存", { onSave(note.trim()) }, cancel = "取消", onCancel = onDismiss, enabled = note.isNotBlank())
         }
     }
 }

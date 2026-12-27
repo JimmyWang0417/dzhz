@@ -1,13 +1,18 @@
 package com.xjtu.toolbox.ios
 
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.input.cardShowsIndication
-import com.xjtu.toolbox.ui.input.appPressFeedbackType
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.media.PictureState
+import io.github.dzhz.ui.media.PictureBox
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.AppFilterChip
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.Image
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
@@ -17,7 +22,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,11 +35,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -49,9 +51,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.rememberCoroutineScope
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -69,31 +71,20 @@ import com.xjtu.toolbox.ss.SsActivityStatus
 import com.xjtu.toolbox.ss.SsApplyMode
 import com.xjtu.toolbox.lms.htmlToPlainText
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.AppTabPager
-import com.xjtu.toolbox.ui.components.DockedPageTabs
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.FullPageState
-import com.xjtu.toolbox.ui.components.PageBottomTabsHost
-import com.xjtu.toolbox.ui.components.SkeletonList
-import com.xjtu.toolbox.ui.components.stableLazyListKeys
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.tabContentPadding
+import io.github.dzhz.ui.feedback.DropRefresh
+import io.github.dzhz.ui.page.AppTabPager
+import io.github.dzhz.ui.page.DockedPageTabs
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.FullPageState
+import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.lists.stableLazyListKeys
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.glassTop
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import com.xjtu.toolbox.util.nowOnCampus
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import com.xjtu.toolbox.ui.components.TextField
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.overlay.RoundSheet
 
 /**
  * 智慧社区活动（#465）：找活动、一键报名 / 取消、现场签到签退、我的报名。附件 / 团体报名跳网页。
@@ -135,7 +126,7 @@ internal fun IosSsActivityScreen(
             }
         }
     }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 网页上办完（或取消）报名回来，重拉详情与「我的报名」
     val openWeb: (String) -> Unit = { url -> vm.markWebPending(); onOpenWeb(url) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { vm.refreshAfterWeb() }
@@ -149,13 +140,13 @@ internal fun IosSsActivityScreen(
             DockedPageTabs(tabs = tabs, selectedTabIndex = tab, onTabSelected = { tab = it }) 
         },
     ) { page ->
-        PageBottomTabsHost(tabs = tabs, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize()) {
                 AppTabPager(pageCount = 2, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize()) { tabIndex ->
-                    val listPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + page.top, bottom = 16.dp))
+                    val listPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + page.top, bottom = 16.dp)
                     if (tabIndex == 0) {
-                        AppPullToRefresh(
-                            isRefreshing = vm.refreshing,
+                        DropRefresh(
+                            refreshing = vm.refreshing,
                             onRefresh = { vm.reload(silent = true) },
                             scrollBehavior = scrollBehavior,
                             topPadding = page.top,
@@ -163,8 +154,8 @@ internal fun IosSsActivityScreen(
                         ) { ActivityList(vm, listPadding, page.top) }
                     } else {
                         // 和「活动」页一样套下拉刷新：它同时把列表滚动接给顶栏，大标题才收得起来
-                        AppPullToRefresh(
-                            isRefreshing = vm.mineRefreshing,
+                        DropRefresh(
+                            refreshing = vm.mineRefreshing,
                             onRefresh = { vm.loadMine(refresh = true) },
                             scrollBehavior = scrollBehavior,
                             topPadding = page.top,
@@ -174,15 +165,15 @@ internal fun IosSsActivityScreen(
                 }
             }
         }
-        // 必须在 Scaffold 内容里：miuix 的 Overlay 只有 Scaffold 提供宿主，放外面不显示
+        // 必须在 Scaffold 内容里：对话框的宿主由页面骨架提供，放外面不显示
         ActivitySheet(vm, locate, openWeb)
     }
 }
 
 @Composable
 private fun ActivityList(vm: IosSsActivityViewModel, padding: PaddingValues, glassTop: androidx.compose.ui.unit.Dp) {
-    val listState = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState()
-    LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = listState, contentPadding = padding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val listState = io.github.dzhz.ui.glass.rememberReportedLazyListState()
+    PageList(state = listState, contentPadding = padding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "search") {
             Column {
                 TextField(
@@ -202,8 +193,8 @@ private fun ActivityList(vm: IosSsActivityViewModel, padding: PaddingValues, gla
                 }
                 if (vm.groupProof) Text(
                     "讲座、报告、分享会这类活动通常能开集体活动证明，活动介绍里多半不写；能否开以主办方为准。",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
@@ -224,7 +215,7 @@ private fun ActivityList(vm: IosSsActivityViewModel, padding: PaddingValues, gla
                     if (a.id == vm.activities.last().id) LaunchedEffect(a.id, vm.endReached, vm.loading || vm.refreshing) { vm.loadMore() }
                 }
                 if (!vm.endReached) item(key = "more") {
-                    Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(size = 24.dp) }
+                    Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { LoadingArc(size = 24.dp) }
                 }
             }
         }
@@ -247,18 +238,12 @@ private fun MineList(vm: IosSsActivityViewModel, padding: PaddingValues, glassTo
             val keys = remember(mine) {
                 mine.stableLazyListKeys { "apply:${it.activityId}:${it.start}:${it.title}" }
             }
-            LazyColumn(
-                Modifier.fillMaxSize().overScrollVertical(),
-                state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(),
-                contentPadding = padding,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            PageList(contentPadding = padding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 itemsIndexed(mine, key = { index, _ -> keys[index] }) { _, m ->
-                    Card(
-                        Modifier.fillMaxWidth(),
-                        pressFeedbackType = if (m.activityId.isNotBlank()) appPressFeedbackType() else top.yukonga.miuix.kmp.utils.PressFeedbackType.None,
-                        showIndication = m.activityId.isNotBlank() && cardShowsIndication(),
+                    SolidCard(
                         onClick = if (m.activityId.isNotBlank()) ({ vm.open(m.activityId) }) else null,
+                        modifier = Modifier.fillMaxWidth(),
+                        padding = PaddingValues(),
                     ) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Cover(m.cover, vm, Modifier.padding(end = 12.dp).size(width = 72.dp, height = 54.dp))
@@ -267,8 +252,8 @@ private fun MineList(vm: IosSsActivityViewModel, padding: PaddingValues, glassTo
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     listOf(m.start, m.activityStatus, m.review).filter { it.isNotBlank() }.joinToString(" · "),
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    style = DzhzTheme.type.note,
+                                    color = DzhzTheme.colors.muted,
                                 )
                             }
                         }
@@ -284,21 +269,15 @@ private fun MineList(vm: IosSsActivityViewModel, padding: PaddingValues, glassTo
 private fun Cover(url: String?, vm: IosSsActivityViewModel, modifier: Modifier) {
     if (url == null) return
     val image by produceState(vm.cachedCover(url), url) { if (value == null) value = vm.cover(url) }
-    val alpha by animateFloatAsState(if (image != null) 1f else 0f, tween(260), label = "cover")
-    Box(modifier.clip(RoundedCornerShape(10.dp)).background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f))) {
-        image?.let {
-            Image(
-                it, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize().graphicsLayer { this.alpha = alpha },
-            )
-        }
+    PictureBox(if (image != null) PictureState.Ready else PictureState.Loading, modifier) {
+        image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize()) }
     }
 }
 
 /** 正文里明写的「集体活动 / 校级活动 / 院级活动」加粗染主题色。 */
 @Composable
 private fun highlightTagWords(text: String): AnnotatedString {
-    val accent = MiuixTheme.colorScheme.primary
+    val accent = DzhzTheme.colors.accent
     return remember(text, accent) {
         val pattern = Regex(EXPLICIT_TAG_WORDS.joinToString("|"))
         buildAnnotatedString {
@@ -314,43 +293,24 @@ private fun highlightTagWords(text: String): AnnotatedString {
 }
 
 @Composable
-private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val bg = if (selected) MiuixTheme.colorScheme.primary.copy(alpha = 0.14f) else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-    val fg = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Text(
-        label, style = MiuixTheme.textStyles.footnote1, color = fg,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(bg).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
-    )
-}
+private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) = AppFilterChip(selected, onClick, label)
 
 @Composable
 private fun statusColor(s: SsActivityStatus) = when (s) {
     SsActivityStatus.ONGOING -> Color(0xFF2E9D5B)
-    SsActivityStatus.UPCOMING -> MiuixTheme.colorScheme.primary
-    SsActivityStatus.ENDED -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+    SsActivityStatus.UPCOMING -> DzhzTheme.colors.accent
+    SsActivityStatus.ENDED -> DzhzTheme.colors.muted
 }
 
 @Composable
-private fun StatusPill(s: SsActivityStatus) {
-    val c = statusColor(s)
-    Text(
-        s.label, style = MiuixTheme.textStyles.footnote2, color = c,
-        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(c.copy(alpha = 0.12f)).padding(horizontal = 6.dp, vertical = 2.dp),
-    )
-}
+private fun StatusPill(s: SsActivityStatus) = Tag(s.label, color = statusColor(s))
 
 @Composable
-private fun Tag(text: String, highlight: Boolean) {
-    val c = if (highlight) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Text(
-        text, style = MiuixTheme.textStyles.footnote2, color = c, maxLines = 1,
-        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(c.copy(alpha = 0.10f)).padding(horizontal = 6.dp, vertical = 2.dp),
-    )
-}
+private fun Tag(text: String, highlight: Boolean) = Tag(text, color = if (highlight) DzhzTheme.colors.accent else Color.Unspecified)
 
 @Composable
 private fun ActivityCard(a: SsActivity, vm: IosSsActivityViewModel, info: IosSsActivityViewModel.CardInfo?, onClick: () -> Unit) {
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+    SolidCard(onClick = onClick, modifier = Modifier.fillMaxWidth(), padding = PaddingValues()) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Cover(a.cover, vm, Modifier.padding(end = 12.dp).size(width = 84.dp, height = 64.dp))
         Column(Modifier.weight(1f)) {
@@ -361,7 +321,7 @@ private fun ActivityCard(a: SsActivity, vm: IosSsActivityViewModel, info: IosSsA
             }
             Spacer(Modifier.height(6.dp))
             val meta = listOf(a.type, a.org).filter { it.isNotBlank() }.joinToString(" · ")
-            if (meta.isNotBlank()) Text(meta, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (meta.isNotBlank()) Text(meta, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // 详情（后台预取）到了用明写的标签；没到之前只能按标题推测
             val explicit = info?.explicitTags.orEmpty()
             val tags = explicit.map { it to true } + listOfNotNull(
@@ -377,7 +337,7 @@ private fun ActivityCard(a: SsActivity, vm: IosSsActivityViewModel, info: IosSsA
                     "${a.participants} 人参与",
                     a.points.takeIf { it.isNotBlank() && it != "0" }?.let { "$it 分" },
                 ).joinToString(" · "),
-                style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note, color = DzhzTheme.colors.muted,
             )
         }
         }
@@ -414,16 +374,16 @@ private fun ActivitySheet(vm: IosSsActivityViewModel, locate: (suspend () -> Pai
             if (blocker == null) signing = true else vm.toast = blocker
         }
     }
-    OverlayBottomSheet(show = vm.detailId != null, title = d?.base?.title ?: "活动详情", onDismissRequest = { vm.close() }) {
+    RoundSheet(vm.detailId?.let { ShownActivity(it, d, vm.detailError) }, { vm.close() }, title = { it.detail?.base?.title ?: "活动详情" }) { shown ->
         Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
             when {
-                vm.detailError != null -> ErrorState(vm.detailError.orEmpty(), onRetry = { vm.detailId?.let(vm::open) }, compact = true)
-                d == null -> LoadingState(message = null, compact = true)
-                else -> DetailBody(d, vm, onOpenWeb, onSign = { startSign(d) })
+                shown.error != null -> ErrorState(shown.error, onRetry = { vm.open(shown.id) }, compact = true)
+                shown.detail == null -> LoadingState(message = null, compact = true)
+                else -> DetailBody(shown.detail, vm, onOpenWeb, onSign = { startSign(shown.detail) })
             }
         }
     }
-    OverlayDialog(show = signing, title = "现场签到 / 签退", summary = "输入现场给出的 6 位验证码", onDismissRequest = { signing = false }) {
+    RoundDialog(show = signing, title = "现场签到 / 签退", summary = "输入现场给出的 6 位验证码", onDismissRequest = { signing = false }) {
         TextField(
             value = code,
             onValueChange = { code = it.filter(Char::isLetterOrDigit).take(6) },
@@ -433,17 +393,7 @@ private fun ActivitySheet(vm: IosSsActivityViewModel, locate: (suspend () -> Pai
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )
         Spacer(Modifier.height(16.dp))
-        Row(Modifier.fillMaxWidth()) {
-            TextButton(text = "取消", onClick = { signing = false }, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(20.dp))
-            TextButton(
-                text = "提交",
-                enabled = code.length == 6,
-                onClick = { signing = false; vm.signIn(code) },
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-            )
-        }
+        DialogButtons("提交", { signing = false; vm.signIn(code) }, cancel = "取消", onCancel = { signing = false }, enabled = code.length == 6)
     }
 }
 
@@ -478,8 +428,8 @@ private fun ColumnScope.DetailBody(d: SsActivityDetail, vm: IosSsActivityViewMod
         }
         facts.forEach { (k, v) ->
             Row(Modifier.padding(vertical = 3.dp)) {
-                Text(k, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.width(64.dp))
-                Text(v, style = MiuixTheme.textStyles.footnote1)
+                Text(k, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted, modifier = Modifier.width(64.dp))
+                Text(v, style = DzhzTheme.type.note)
             }
         }
         val body = remember(d.contentHtml, d.notice) {
@@ -488,7 +438,7 @@ private fun ColumnScope.DetailBody(d: SsActivityDetail, vm: IosSsActivityViewMod
         }
         if (body.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
-            Text(highlightTagWords(body), style = MiuixTheme.textStyles.body2)
+            Text(highlightTagWords(body), style = DzhzTheme.type.small)
         }
     }
     Spacer(Modifier.height(14.dp))
@@ -497,21 +447,18 @@ private fun ColumnScope.DetailBody(d: SsActivityDetail, vm: IosSsActivityViewMod
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
             d.applied && d.onsiteSignIn && a.status != SsActivityStatus.ENDED ->
-                Button(onClick = onSign, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
-                    Text(if (d.locationRequired) "现场签到 / 签退（需定位）" else "现场签到 / 签退", color = MiuixTheme.colorScheme.onPrimary)
-                }
+                PillButton(if (d.locationRequired) "现场签到 / 签退（需定位）" else "现场签到 / 签退", onClick = onSign, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), primary = true)
             d.needApply && !d.applied && d.applyMode != SsApplyMode.ONE_CLICK ->
-                Button(onClick = { onOpenWeb(web) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
-                    Text(if (d.applyMode == SsApplyMode.GROUP) "去网页团体报名" else "去网页上传附件报名", color = MiuixTheme.colorScheme.onPrimary)
-                }
+                PillButton(if (d.applyMode == SsApplyMode.GROUP) "去网页团体报名" else "去网页上传附件报名", onClick = { onOpenWeb(web) }, modifier = Modifier.fillMaxWidth(), primary = true)
             d.needApply && !d.applied ->
-                Button(onClick = { vm.apply() }, enabled = blocker == null && !vm.busy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
-                    Text(if (vm.busy) "提交中…" else blocker ?: "一键报名", color = MiuixTheme.colorScheme.onPrimary)
-                }
+                PillButton(if (vm.busy) "提交中…" else blocker ?: "一键报名", onClick = { vm.apply() }, enabled = blocker == null && !vm.busy, modifier = Modifier.fillMaxWidth(), primary = true)
         }
         if (d.canCancel) {
-            TextButton(text = "取消报名", onClick = { vm.cancel() }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth())
+            PillButton(text = "取消报名", onClick = { vm.cancel() }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth())
         }
-        TextButton(text = "在网页中打开", onClick = { onOpenWeb(web) }, modifier = Modifier.fillMaxWidth())
+        PillButton(text = "在网页中打开", onClick = { onOpenWeb(web) }, modifier = Modifier.fillMaxWidth())
     }
 }
+
+/** 详情面板正显示的内容。 */
+private class ShownActivity(val id: String, val detail: SsActivityDetail?, val error: String?)

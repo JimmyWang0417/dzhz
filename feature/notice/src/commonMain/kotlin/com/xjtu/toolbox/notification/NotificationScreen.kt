@@ -1,54 +1,54 @@
 package com.xjtu.toolbox.notification
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.feedback.ProgressLine
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.feedback.LoadingArc
+import androidx.compose.foundation.layout.Box
+import com.xjtu.toolbox.platform.showUndo
+import io.github.dzhz.ui.glass.GlassIconMenu
+import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
+import io.github.dzhz.ui.glass.PageScaffold
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.input.onSecondaryClick
-import com.xjtu.toolbox.ui.input.cardShowsIndication
-import com.xjtu.toolbox.ui.input.appPressFeedbackType
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.input.onSecondaryClick
 import io.github.xjtudzhz.pinyin.matchesSearch
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
-import com.xjtu.toolbox.ui.glass.*
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Surface
-import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.components.AppSnackbarHost
-import com.xjtu.toolbox.ui.components.showReplacing
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.SnackbarDuration
-import top.yukonga.miuix.kmp.basic.SnackbarHostState
-import top.yukonga.miuix.kmp.basic.SnackbarResult
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.motion.enterOnce
+import io.github.dzhz.ui.adaptive.fullLineItem
 
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import com.xjtu.toolbox.platform.BackHandler
-import androidx.compose.material.icons.outlined.WarningAmber
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
-import kotlinx.coroutines.launch
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import androidx.compose.runtime.saveable.rememberSaveable
+import io.github.dzhz.ui.adaptive.AdaptivePanes
+import io.github.dzhz.ui.adaptive.TwoPane
+import io.github.dzhz.ui.surface.LayerColors
 
 @Composable
 fun NotificationScreen(
@@ -58,6 +58,38 @@ fun NotificationScreen(
     /** 接入小岱的端在长按菜单里提供「问小岱」。 */
     onAskAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)? = null,
     preferences: com.xjtu.toolbox.platform.KeyValueStore? = null,
+    /** 能把原文画在页面里的端给它：宽屏时列表靠左，点开的原文放右边。参数是网址和「关掉」。 */
+    article: (@Composable (link: String, close: () -> Unit) -> Unit)? = null,
+) {
+    // 右边开着哪一篇。窗口变窄时只剩列表，再拉宽还在
+    var reading by rememberSaveable { mutableStateOf<String?>(null) }
+    AdaptivePanes(paneWidth = NoticeListWidth, minMainWidth = 420.dp, modifier = Modifier.fillMaxSize()) { wide ->
+        val split = wide && article != null
+        TwoPane(
+            twoPane = split,
+            listWidth = NoticeListWidth,
+            list = { NoticeListPage(source, onBack, onNavigate, onAskAgent, preferences, reading.takeIf { split }, if (split) ({ reading = it }) else null) },
+            detail = {
+                val link = reading
+                if (link == null || article == null) Box(Modifier.fillMaxSize(), Alignment.Center) { EmptyState("选一条通知", "点左边任意一条查看原文") }
+                else key(link) { article(link) { reading = null } }
+            },
+        )
+    }
+}
+
+private val NoticeListWidth = 400.dp
+
+/** @param onRead 分栏时点一条在右边打开；null 是没分栏，照常打开一页 */
+@Composable
+private fun NoticeListPage(
+    source: NoticeSource,
+    onBack: () -> Unit,
+    onNavigate: (AppRoute) -> Unit,
+    onAskAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)?,
+    preferences: com.xjtu.toolbox.platform.KeyValueStore?,
+    reading: String?,
+    onRead: ((String) -> Unit)?,
 ) {
     // 与 :app 同一个 ViewModel（只是取数换成了端口）；两端都用 androidx.lifecycle 的
     // `viewModel { }`（:core 里是 JetBrains 版，同 API、同版本）。演示传自己的偏好，键要分开，否则桌面端会复用普通模式那份。
@@ -68,9 +100,7 @@ fun NotificationScreen(
     var showRuleSheet by remember { mutableStateOf(false) }
     var showBlockWordSheet by remember { mutableStateOf(false) }
     var blockWordNotice by remember { mutableStateOf<Notification?>(null) }
-    val snackbar = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
     BackHandler(enabled = pageVisible.value && (showSourceSheet || showRuleSheet || showBlockWordSheet)) {
         when {
             showBlockWordSheet -> showBlockWordSheet = false
@@ -131,11 +161,10 @@ fun NotificationScreen(
         if (shouldLoadMore) vm.loadMore()
     }
 
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 当前来源写在大标题下面，右上角一颗按钮换来源：不再在正文里放一条来源横幅
     val sources = vm.selectedSources
     PageScaffold(
-        snackbarHost = { AppSnackbarHost(snackbar) },
         title = "通知公告",
         onBack = onBack,
         scrollBehavior = scrollBehavior,
@@ -149,7 +178,7 @@ fun NotificationScreen(
         actions = {
             // 日常筛选交给列表顶上的来源条和搜索；来源管理与通知规则收进「更多」（#544）
             var menuOpen by remember { mutableStateOf(false) }
-            com.xjtu.toolbox.ui.glass.CouiIconMenu(
+            io.github.dzhz.ui.glass.GlassIconMenu(
                 expanded = menuOpen,
                 onExpandedChange = { menuOpen = it },
                 icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "更多") },
@@ -176,7 +205,7 @@ fun NotificationScreen(
             onSave = vm::saveRules,
         )
         blockWordNotice?.let { notice ->
-            NoticeBlockWordHost(vm, notice, showBlockWordSheet, snackbar, scope) { showBlockWordSheet = false }
+            NoticeBlockWordHost(vm, notice, showBlockWordSheet) { showBlockWordSheet = false }
         }
         // 内容铺到顶栏下面。宽屏不再限宽 720：下面的卡片分列铺开，来源入口跟着占满。
         Column(Modifier.fillMaxSize()) {
@@ -194,7 +223,7 @@ fun NotificationScreen(
             // ═══ 内容区 ═══
             when {
                 vm.isLoading && notifications.isEmpty() ->
-                    com.xjtu.toolbox.ui.components.SkeletonList(Modifier.fillMaxSize(), rows = 7, rowHeight = 84.dp)
+                    io.github.dzhz.ui.motion.SkeletonList(Modifier.fillMaxSize(), rows = 7, rowHeight = 84.dp)
 
                 vm.errorMessage != null && notifications.isEmpty() ->
                     ErrorState(
@@ -221,6 +250,8 @@ fun NotificationScreen(
                     },
                     onAskAgent = onAskAgent,
                     onNavigate = onNavigate,
+                    reading = reading,
+                    onRead = onRead,
                 )
             }
         }
@@ -233,8 +264,6 @@ private fun NoticeBlockWordHost(
     vm: NotificationViewModel,
     notice: Notification,
     show: Boolean,
-    snackbar: SnackbarHostState,
-    scope: kotlinx.coroutines.CoroutineScope,
     onDismiss: () -> Unit,
 ) {
     NoticeBlockWordSheet(
@@ -245,18 +274,8 @@ private fun NoticeBlockWordHost(
         onConfirm = { words ->
             onDismiss()
             val addition = vm.blockWords(notice.source, words)
-            scope.launch {
-                if (addition == null) {
-                    showBriefMessage("这些词已在屏蔽列表中")
-                } else {
-                    val result = snackbar.showReplacing(
-                        "已为${notice.source.displayName}添加 ${addition.added.size} 个屏蔽词",
-                        actionLabel = "撤销",
-                        duration = SnackbarDuration.Short,
-                    )
-                    if (result == SnackbarResult.ActionPerformed) vm.undoBlockedWords(addition)
-                }
-            }
+            if (addition == null) showBriefMessage("这些词已在屏蔽列表中")
+            else showUndo("已为${notice.source.displayName}添加 ${addition.added.size} 个屏蔽词") { vm.undoBlockedWords(addition) }
         },
     )
 }
@@ -267,7 +286,7 @@ private fun NoticeBlockWordHost(
 // 输入框换了位置就会丢焦点，打字打到一半键盘收起来。
 @Composable
 private fun NoticeSearchBar(vm: NotificationViewModel, modifier: Modifier) {
-    com.xjtu.toolbox.ui.components.AppSearchBar(
+    io.github.dzhz.ui.fields.SearchField(
         query = vm.searchQuery,
         onQueryChange = { vm.searchQuery = it },
         label = "搜索已选来源的通知",
@@ -277,32 +296,11 @@ private fun NoticeSearchBar(vm: NotificationViewModel, modifier: Modifier) {
 
 /** 通知源静默跳过提示：让用户知道"不是没通知，是某些源被静默"。 */
 @Composable
-private fun SkippedNoticeBanner(msg: String, modifier: Modifier) {
-    Surface(
-        color = MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                Icons.Outlined.WarningAmber,
-                contentDescription = "通知源不可达",
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                msg,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                style = MiuixTheme.textStyles.footnote1,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
+private fun SkippedNoticeBanner(msg: String, modifier: Modifier) = NoticeBar(
+    msg,
+    modifier.semantics(mergeDescendants = true) { contentDescription = "通知源不可达，$msg" },
+    tone = NoticeTone.Warning,
+)
 
 /** 有通知时的下拉刷新 + 卡片网格 + 顶部加载进度条。 */
 @Composable
@@ -312,19 +310,21 @@ private fun NoticeListBody(
     hiddenByRules: Int,
     bannerText: String?,
     listState: androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState,
-    scrollBehavior: CouiTopBarScrollBehavior,
+    scrollBehavior: GlassTopBarScrollBehavior,
     topPadding: androidx.compose.ui.unit.Dp,
     onManageSources: () -> Unit,
     onEditRules: () -> Unit,
     onBlockWords: (Notification) -> Unit,
     onAskAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)?,
     onNavigate: (AppRoute) -> Unit,
+    reading: String?,
+    onRead: ((String) -> Unit)?,
 ) {
     val searching = vm.searching
     var isPullRefreshing by remember { mutableStateOf(false) }
     LaunchedEffect(vm.isLoading) { if (!vm.isLoading) isPullRefreshing = false }
-    AppPullToRefresh(
-        isRefreshing = isPullRefreshing,
+    DropRefresh(
+        refreshing = isPullRefreshing,
         onRefresh = {
             isPullRefreshing = true
             vm.refresh()
@@ -336,12 +336,10 @@ private fun NoticeListBody(
     ) {
         Box(Modifier.fillMaxSize()) {
             // 宽屏分两三列排卡片（见 AdaptiveCardGrid），窄屏和原来的单列一样
-            com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid(
-                modifier = Modifier.fillMaxSize().overScrollVertical(),
+            io.github.dzhz.ui.adaptive.AdaptiveCardGrid(
+                modifier = Modifier.fillMaxSize(),
                 state = listState,
-                contentPadding = com.xjtu.toolbox.ui.glass.tabContentPadding(
-                    PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 8.dp)
-                ),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 8.dp),
                 spacing = 8.dp,
             ) {
                 noticeHeaderItems(vm, shown, hiddenByRules, bannerText, onManageSources, onEditRules)
@@ -349,7 +347,7 @@ private fun NoticeListBody(
                     fullLineItem(key = "no_match") {
                         if (searching && vm.searchLoading) {
                             Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(size = 24.dp)
+                                LoadingArc(size = 24.dp)
                             }
                         } else {
                             EmptyState(
@@ -373,9 +371,10 @@ private fun NoticeListBody(
                 ) { index ->
                     val notification = shown[index]
                     // ROM 支持时从这张卡一镜到底打开原文
-                    val origin = com.xjtu.toolbox.nav.rememberSeamlessOrigin(16.dp)
+                    val origin = io.github.dzhz.ui.nav.rememberZoomOrigin(16.dp)
+                    val seamless = com.xjtu.toolbox.nav.rememberSeamlessOpen()
                     // 第一屏错峰淡入，之后的直接就位
-                    Box(Modifier.enterOnce(index).then(origin.modifier)) {
+                    Box(Modifier.enterOnce().then(origin.modifier)) {
                         NotificationCard(
                             notification = notification,
                             showSource = vm.selectedSources.size > 1 && vm.focusedSource == null,
@@ -385,15 +384,16 @@ private fun NoticeListBody(
                             },
                             onClick = {
                                 val route = AppRoute.Browser(notification.link)
-                                origin.open(route) { onNavigate(route) }
-                            }
+                                if (onRead != null) onRead(notification.link) else seamless(origin, route) { onNavigate(route) }
+                            },
+                            open = notification.link == reading,
                         )
                     }
                 }
 
                 if (!searching && !vm.tagAutoLoad && vm.hasMorePages && !vm.isLoadingMore) {
                     fullLineItem(key = "keep_looking") {
-                        com.xjtu.toolbox.ui.components.TextLink(
+                        io.github.dzhz.ui.controls.TextLink(
                             text = if (vm.loadMoreFailed) "没加载出来，点击重试" else "继续往前找",
                             onClick = if (vm.loadMoreFailed) vm::retryLoadMore else vm::keepLookingForTag,
                         )
@@ -405,7 +405,7 @@ private fun NoticeListBody(
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            CircularProgressIndicator(size = 24.dp)
+                            LoadingArc(size = 24.dp)
                         }
                     }
                 }
@@ -417,7 +417,7 @@ private fun NoticeListBody(
                 enter = fadeIn(), exit = fadeOut(),
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = topPadding, start = 16.dp, end = 16.dp),
             ) {
-                LinearProgressIndicator(Modifier.fillMaxWidth(), height = 2.dp)
+                ProgressLine(null, Modifier.fillMaxWidth(), height = 2.dp)
             }
         }
     }
@@ -437,7 +437,7 @@ private fun androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScop
     // 来源条：「全部」+ 已选的每个来源，点一下只看那一个；最后一颗「＋ 来源」直接管理选哪些（#544）
     fullLineItem(key = "sources") {
         // "" = 全部来源；MANAGE_SOURCES = 管理入口，点它不改选中
-        com.xjtu.toolbox.ui.components.AppChipTabRow(
+        io.github.dzhz.ui.controls.AppChipTabRow(
             options = listOf<Any>("") + vm.selectedSources.sortedBy { it.ordinal } + MANAGE_SOURCES,
             selected = vm.focusedSource ?: "",
             onSelect = { picked ->
@@ -462,7 +462,7 @@ private fun androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScop
     if (!searching && (tagOptions.size > 1 || vm.selectedTag != null)) {
         fullLineItem(key = "tags") {
             // "" 代表「全部」
-            com.xjtu.toolbox.ui.components.AppChipTabRow(
+            io.github.dzhz.ui.controls.AppChipTabRow(
                 options = (listOf("") + listOfNotNull(vm.selectedTag) + tagOptions).distinct(),
                 selected = vm.selectedTag.orEmpty(),
                 onSelect = { vm.selectTag(it.ifEmpty { null }) },
@@ -486,12 +486,12 @@ private fun androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScop
                         "站内搜到 ${shown.size} 条 · 按时间排列".takeIf { searchCount },
                         "规则隐藏了 $hiddenByRules 条".takeIf { hiddenByRules > 0 },
                     ).joinToString(" · "),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     modifier = Modifier.weight(1f),
                 )
                 if (hiddenByRules > 0) {
-                    com.xjtu.toolbox.ui.components.TextLink(text = "改规则", onClick = onEditRules)
+                    io.github.dzhz.ui.controls.TextLink(text = "改规则", onClick = onEditRules)
                 }
             }
         }
@@ -532,6 +532,8 @@ private fun NotificationCard(
     onAskAgent: (() -> Unit)? = null,
     onBlockWords: () -> Unit,
     onClick: () -> Unit,
+    /** 原文正开在右边。 */
+    open: Boolean = false,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Box {
@@ -540,28 +542,15 @@ private fun NotificationCard(
             showSource = showSource,
             onLongPress = { menuOpen = true },
             onClick = onClick,
+            open = open,
         )
-        com.xjtu.toolbox.ui.components.AppDropdownMenu(
+        io.github.dzhz.ui.overlay.AppDropdownMenu(
             expanded = menuOpen,
             onDismissRequest = { menuOpen = false },
-            morph = com.xjtu.toolbox.ui.components.MenuMorph.FromRow,
+            morph = io.github.dzhz.ui.overlay.MenuMorph.FromRow,
         ) {
-            if (onAskAgent != null) {
-                com.xjtu.toolbox.ui.components.AppDropdownMenuItem(
-                    text = { Text("问小岱") },
-                    onClick = {
-                        menuOpen = false
-                        onAskAgent()
-                    },
-                )
-            }
-            com.xjtu.toolbox.ui.components.AppDropdownMenuItem(
-                text = { Text("屏蔽词…") },
-                onClick = {
-                    menuOpen = false
-                    onBlockWords()
-                },
-            )
+            if (onAskAgent != null) option("问小岱") { onAskAgent() }
+            option("屏蔽词…", onClick = onBlockWords)
         }
     }
 }
@@ -572,17 +561,15 @@ private fun NotificationCardBody(
     showSource: Boolean,
     onLongPress: (() -> Unit)?,
     onClick: () -> Unit,
+    open: Boolean,
 ) {
-    top.yukonga.miuix.kmp.basic.Card(
+    SolidCard(
         modifier = Modifier
             .fillMaxWidth()
             .onSecondaryClick(enabled = onLongPress != null) { onLongPress?.invoke() },
         onClick = onClick,
         onLongPress = onLongPress,
-        pressFeedbackType = appPressFeedbackType(),
-        showIndication = cardShowsIndication(),
-        colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant
-        )
+        color = if (open) LayerColors.tint() else LayerColors.card,
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -590,10 +577,10 @@ private fun NotificationCardBody(
         ) {
             Text(
                 text = notification.title,
-                style = MiuixTheme.textStyles.body1,
+                style = DzhzTheme.type.body,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                color = MiuixTheme.colorScheme.onSurface
+                color = DzhzTheme.colors.ink
             )
 
             Row(
@@ -609,26 +596,15 @@ private fun NotificationCardBody(
                 ) {
                     // 合并模式下显示来源标签
                     if (showSource) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
-                        ) {
-                            Text(
-                                notification.source.displayName,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                style = MiuixTheme.textStyles.footnote1,
-                                fontWeight = FontWeight.Bold,
-                                color = MiuixTheme.colorScheme.primary
-                            )
-                        }
+                        Tag(notification.source.displayName)
                     }
                     // 标签只是说明，不能点：写成和右边来源、日期同一种小字。
                     // 以前套的是可点的 AppSuggestionChip，还把高度硬压到 24dp，比组件自己要的矮，字被上下切掉。
                     notification.tags.forEach { tag ->
                         Text(
                             tag,
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted,
                             maxLines = 1,
                         )
                     }
@@ -640,8 +616,8 @@ private fun NotificationCardBody(
                 ) {
                     Text(
                         text = if (notification.dated) formatRelativeDate(notification.date) else notification.dateText,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted
                     )
                 }
             }

@@ -76,5 +76,6 @@ fun CampusWeather.rainDuring(date: LocalDate, startMinute: Int, endMinute: Int, 
     val midnight = LocalDateTime(date, LocalTime(0, 0)).toInstant(CampusTimeZone).epochSeconds
     val start = midnight + startMinute * 60L
     val end = midnight + endMinute * 60L
-    return hourly.any { it.time < end && it.time + 3600 > start && it.isRain }
+    // Open-Meteo 的雨雪代码说的是前一小时：15 点有雨，指 14 点到 15 点
+    return hourly.any { it.time - 3600 < end && it.time > start && it.isRain }
 }

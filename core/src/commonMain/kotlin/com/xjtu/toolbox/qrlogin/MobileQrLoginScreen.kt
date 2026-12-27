@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.qrlogin
 
-import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.motion.enterOnce
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,16 +31,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.FullScreenOverlay
+import io.github.dzhz.ui.overlay.FullScreenOverlay
 import com.xjtu.toolbox.library.LibrarySeatQr
 import com.xjtu.toolbox.library.LibraryFocus
 import com.xjtu.toolbox.library.focusTarget
-import com.xjtu.toolbox.ui.components.LocalPageVisible
+import io.github.dzhz.ui.page.LocalPageVisible
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import com.xjtu.toolbox.library.parseLibrarySeatQr
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import io.github.dzhz.ui.glass.GlassPageTopAppBar
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
@@ -200,13 +200,13 @@ private fun QrLoginContent(
             Box(Modifier.fillMaxWidth().background(MiuixTheme.colorScheme.background)) {
                 // 取景画面是相机流，录不进 COUI 的页面采样层：顶栏照原版钉死小标题的版式，
                 // 按钮材质采的是这层不透明顶栏底色（没有页面采样源时也不会崩）。
-                CouiPageTopAppBar(
+                GlassPageTopAppBar(
                     title = "扫一扫",
                     color = MiuixTheme.colorScheme.background,
                     titleColor = MiuixTheme.colorScheme.onSurface,
                     pinned = true,
                     navigationIcon = {
-                        CouiToolbarActionButton(onClick = exit) {
+                        GlassToolbarActionButton(onClick = exit) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "返回",
@@ -226,7 +226,7 @@ private fun QrLoginContent(
                     is UiState.Scanning -> Unit   // 已在底层铺好
 
                     is UiState.Notifying -> CenterCard {
-                        com.xjtu.toolbox.ui.components.LoadingState(message = "已扫到，正在通知电脑…", compact = true)
+                        io.github.dzhz.ui.feedback.LoadingState(message = "已扫到，正在通知电脑…", compact = true)
                     }
 
                     is UiState.Confirm -> CenterCard {
@@ -279,7 +279,7 @@ private fun QrLoginContent(
                     }
 
                     is UiState.Authorizing -> CenterCard {
-                        com.xjtu.toolbox.ui.components.LoadingState(message = "正在授权登录…", compact = true)
+                        io.github.dzhz.ui.feedback.LoadingState(message = "正在授权登录…", compact = true)
                     }
 
                     is UiState.Success -> CenterCard {
@@ -290,19 +290,19 @@ private fun QrLoginContent(
                             onBack()
                         }
                         // 对勾沿路径画出、外圈弹一下；文字随后依次上浮
-                        com.xjtu.toolbox.ui.components.DrawCheckmark(size = 72.dp)
+                        io.github.dzhz.ui.motion.DrawCheckmark(size = 72.dp)
                         Spacer(Modifier.height(16.dp))
                         Text(
                             "登录成功",
                             fontWeight = FontWeight.Bold,
                             color = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier.enterOnce(2),
+                            modifier = Modifier.enterOnce(),
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
                             "电脑端已完成登录。",
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.enterOnce(3),
+                            modifier = Modifier.enterOnce(),
                         )
                         Spacer(Modifier.height(20.dp))
                         Button(
@@ -338,7 +338,7 @@ private fun QrLoginContent(
                                 Text("重新扫描", color = MiuixTheme.colorScheme.onPrimary)
                             }
                             Spacer(Modifier.height(8.dp))
-                            com.xjtu.toolbox.ui.components.TextLink(text = "返回", onClick = onBack)
+                            io.github.dzhz.ui.controls.TextLink(text = "返回", onClick = onBack)
                         } else {
                             Button(
                                 onClick = onBack,
@@ -365,7 +365,7 @@ private fun QrLoginContent(
                             Text("重新授权", color = MiuixTheme.colorScheme.onPrimary)
                         }
                         Spacer(Modifier.height(8.dp))
-                        com.xjtu.toolbox.ui.components.TextLink(text = "返回", onClick = onBack)
+                        io.github.dzhz.ui.controls.TextLink(text = "返回", onClick = onBack)
                     }
 
                     is UiState.NeedPermission -> { }

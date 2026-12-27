@@ -2,12 +2,23 @@
 plugins {
     id("toolbox.kmp.library")
     id("toolbox.kmp.compose")
+    id("toolbox.kmp.l10n")
+}
+
+toolboxL10n {
+    packageName.set("com.xjtu.toolbox.navigation.l10n")
+    objectName.set("NavigationStrings")
 }
 
 kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":shared:model"))
+            api(libs.dzhz.ui)
+        }
+        jvmTest.dependencies {
+            // 返回手势：离屏场景里真走一遍导航
+            implementation(compose.desktop.currentOs)
         }
     }
 }

@@ -3,6 +3,12 @@ package com.xjtu.toolbox.home
 import com.xjtu.toolbox.coupon.CouponPageSummary
 import com.xjtu.toolbox.coupon.CouponSummary
 import com.xjtu.toolbox.game.GameStore
+import com.xjtu.toolbox.lms.unavailableLmsHome
+import com.xjtu.toolbox.lms.withLmsDue
+import com.xjtu.toolbox.util.AppJson
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
 import com.xjtu.toolbox.card.CampusCardSnapshot
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfRecord
 import com.xjtu.toolbox.notification.NoticeCard
@@ -24,7 +30,9 @@ object MobileHomeSummaries {
     // v4：空结果退避由 6 小时收到 1 小时，同时作废旧戳立即重拉一轮。
     // （升版号是让设备上已有的退避戳失效的唯一手段——戳存在 DataCache 里，重装不清。）
     private const val STAMP_PREFIX = "home_stat_at4_"
-    fun stampKey(routeId: String) = STAMP_PREFIX + routeId + if (routeId == AppRoute.Lms().id) "_start_time" else ""
+    // 旧戳可能把活动请求失败当作成功，不能继续沿用 24 小时。
+    const val LMS_UNAVAILABLE = "home_lms_unavailable"
+    fun stampKey(routeId: String) = STAMP_PREFIX + routeId + if (routeId == AppRoute.Lms().id) "_complete_v1" else ""
 
     /** 跟随本机的游戏记录，访客也能从首页回到刚玩过的游戏。 */
     fun recentGames(): HomeStat? = recentGames(GameStore.recentRoutes(), GameStore::summary)
@@ -75,8 +83,23 @@ object MobileHomeSummaries {
         else -> PUSHED_TTL_MS
     }
 
-    fun read(cache: ScheduleCacheStore, routeKey: String): HomeStat? =
+    internal fun readStored(cache: ScheduleCacheStore, routeKey: String): HomeStat? =
         cache.readAs(summaryKey(routeKey), displayTtl(routeKey))
+
+    fun read(cache: ScheduleCacheStore, routeKey: String, includeFailureNotices: Boolean = true): HomeStat? {
+        val stat = readStored(cache, routeKey)
+        if (routeKey != AppRoute.Lms().id) return stat
+        if (includeFailureNotices && cache.readJson(LMS_UNAVAILABLE, PUSHED_TTL_MS) != null) {
+            val lastUpdate = cache.ageMsOfJson(summaryKey(routeKey))?.let {
+                Instant.fromEpochMilliseconds(Clock.System.now().toEpochMilliseconds() - it)
+            }
+            return unavailableLmsHome(stat, lastUpdate)
+        }
+        return stat?.withLmsDue()
+    }
+
+    /** 不回写旧摘要，避免失败提示延长旧数据的展示期。 */
+    fun markLmsUnavailable(cache: ScheduleCacheStore) = cache.writeJson(LMS_UNAVAILABLE, "1")
 
     /** Read the last complete home result without introducing a platform-specific store. */
     fun readSnapshot(cache: ScheduleCacheStore): Map<String, HomeStat> =
@@ -86,8 +109,28 @@ object MobileHomeSummaries {
     fun writeSnapshot(cache: ScheduleCacheStore, stats: Map<String, HomeStat>) =
         cache.writeAs(SNAPSHOT_KEY, stats)
 
-    fun publish(cache: ScheduleCacheStore, route: AppRoute, stat: HomeStat?) =
-        push(cache, route, stat?.value, stat?.detail, stat?.lines.orEmpty(), stat?.count)
+    /** 先替换或清除旧摘要，确认成功后才允许撤下失败提示。 */
+    fun publishChecked(route: AppRoute, stat: HomeStat?, write: (String, HomeStat?) -> Boolean): Boolean =
+        write(summaryKey(route.id), stat?.takeIf { it.value.isNotBlank() }) &&
+            (route.id != AppRoute.Lms().id || write(LMS_UNAVAILABLE, null))
+
+    internal fun publishChecked(cache: ScheduleCacheStore, route: AppRoute, stat: HomeStat?): Boolean =
+        publishChecked(route, stat) { key, value ->
+            val json = value?.let { AppJson.encodeToString(it) }
+            if (json == null) cache.dropJson(key) else cache.writeJson(key, json)
+            // ScheduleCacheStore 不返回写入结果，思源必须确认写入才可以推进成功戳。
+            route.id != AppRoute.Lms().id || cache.readJsonStale(key) == json
+        }
+
+    fun publish(cache: ScheduleCacheStore, route: AppRoute, stat: HomeStat?) {
+        try {
+            publishChecked(cache, route, stat)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            // 详情页推送只是预览缓存，不能阻断详情页本身。
+        }
+    }
 
     fun push(
         cache: ScheduleCacheStore,
@@ -96,14 +139,11 @@ object MobileHomeSummaries {
         detail: String? = null,
         lines: List<HomeLine> = emptyList(),
         count: Int? = null,
-    ) {
-        val key = summaryKey(route.id)
-        if (value.isNullOrBlank()) cache.dropJson(key)
-        else cache.writeAs(key, HomeStat(value, detail, lines, count))
-    }
+        dueAt: Long? = null,
+    ) = publish(cache, route, value?.let { HomeStat(it, detail, lines, count, dueAt = dueAt) })
 
-    fun collect(cache: ScheduleCacheStore): Map<String, HomeStat> = buildMap {
-        PUSHED_KEYS.forEach { key -> read(cache, key)?.let { put(key, it) } }
+    fun collect(cache: ScheduleCacheStore, includeFailureNotices: Boolean = true): Map<String, HomeStat> = buildMap {
+        PUSHED_KEYS.forEach { key -> read(cache, key, includeFailureNotices)?.let { put(key, it) } }
     }
 
     fun coupons(cache: ScheduleCacheStore) = CouponPageSummary(
@@ -134,8 +174,9 @@ object MobileHomeSummaries {
         now: LocalDateTime,
         publicStats: Map<String, HomeStat> = emptyMap(),
         games: HomeStat? = recentGames(),
+        includeFailureNotices: Boolean = true,
     ): Map<String, HomeStat> = buildMap {
-        putAll(collect(cache))
+        putAll(collect(cache, includeFailureNotices))
         // 本地预览只补缺。实时摘要可能在预读完成后、刷新回调前已由功能页推送。
         publicStats.forEach { (key, value) ->
             if (key !in HomeRefreshState.previewKeys || key !in this) put(key, value)

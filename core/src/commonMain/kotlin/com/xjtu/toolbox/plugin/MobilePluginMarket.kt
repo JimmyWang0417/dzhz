@@ -38,20 +38,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppDropdownMenu
-import com.xjtu.toolbox.ui.components.AppDropdownOption
-import com.xjtu.toolbox.ui.components.AppFilterChip
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.AppSearchBar
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.MenuMorph
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.glass.ReportScrollPosition
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.tabContentPadding
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.overlay.AppDropdownMenu
+import io.github.dzhz.ui.controls.AppFilterChip
+import io.github.dzhz.ui.feedback.DropRefresh
+import io.github.dzhz.ui.fields.SearchField
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.overlay.MenuMorph
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.motion.enterOnce
+import io.github.dzhz.ui.glass.ReportScrollPosition
+import io.github.dzhz.ui.glass.glassTop
+import io.github.dzhz.ui.glass.tabContentPadding
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -60,8 +59,8 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.ExpandOrigins
-import com.xjtu.toolbox.nav.rememberZoomOrigin
+import io.github.dzhz.ui.nav.ExpandOrigins
+import io.github.dzhz.ui.nav.rememberZoomOrigin
 
 /** web 插件徽章色。 */
 private val WebBadgeColor = Color(0xFF3B82F6)
@@ -96,7 +95,7 @@ fun MarketTab(
     onOpenEntry: (MarketEntry) -> Unit,
     modifier: Modifier,
     glassTop: androidx.compose.ui.unit.Dp,
-    scrollBehavior: com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior?,
+    scrollBehavior: io.github.dzhz.ui.glass.GlassTopBarScrollBehavior?,
 ) {
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
@@ -152,8 +151,8 @@ fun MarketTab(
     ReportScrollPosition(listState, scrollBehavior)
     // 搜索筛选区固定是第一项，目录到位后提示条、精选都插在它下面，不会把人停着的首项顶出视口（#740）
 
-    AppPullToRefresh(
-        isRefreshing = refreshing,
+    DropRefresh(
+        refreshing = refreshing,
         onRefresh = {
             refreshing = true
             if (demo) refreshing = false else load(force = true)
@@ -169,7 +168,7 @@ fun MarketTab(
         ) {
             item(key = "filters") {
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
-                    AppSearchBar(
+                    SearchField(
                         query = query,
                         onQueryChange = { query = it },
                         label = "搜索插件",
@@ -191,7 +190,7 @@ fun MarketTab(
                                 morph = MenuMorph.FromTab,
                             ) {
                                 MarketSort.entries.forEach { option ->
-                                    AppDropdownOption(option.label, option == sort) {
+                                    option(option.label, option == sort) {
                                         sort = option
                                         openMenu = null
                                     }
@@ -212,7 +211,7 @@ fun MarketTab(
                                 morph = MenuMorph.FromTab,
                             ) {
                                 listOf("dex" to "dex 插件", "web" to "web 插件", "web-ui" to "网页界面扩展").forEach { (value, label) ->
-                                    AppDropdownOption(label, value in types) {
+                                    check(label, value in types) {
                                         types = if (value in types) types - value else types + value
                                     }
                                 }
@@ -232,7 +231,7 @@ fun MarketTab(
                                 morph = MenuMorph.FromTab,
                             ) {
                                 allTags.forEach { tag ->
-                                    AppDropdownOption(tag, tag in tags) {
+                                    check(tag, tag in tags) {
                                         tags = if (tag in tags) tags - tag else tags + tag
                                     }
                                 }
@@ -326,7 +325,7 @@ fun MarketTab(
                         onClick = { onOpenEntry(entry) },
                         modifier = Modifier
                             .animateItem()
-                            .enterOnce(index)
+                            .enterOnce()
                             .padding(horizontal = 16.dp, vertical = 5.dp),
                     )
                 }
@@ -359,7 +358,7 @@ fun PressCard(
         showIndication = true,
         onClick = {
             // 上一张卡还在飞就不登记：两次转场抢同一份状态会互相顶掉，这次退回普通平移
-            if (zoomTo != null && !ExpandOrigins.busy) origin.open(zoomTo, fallback = onClick) else onClick()
+            if (zoomTo != null && !ExpandOrigins.busy) origin.open(zoomTo, open = onClick) else onClick()
         },
     ) { content() }
 }

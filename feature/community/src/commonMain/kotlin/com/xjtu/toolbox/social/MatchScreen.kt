@@ -2,20 +2,41 @@
 
 package com.xjtu.toolbox.social
 
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.controls.SoftIcons
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.fields.SendKey
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.LegendItem
+import io.github.dzhz.ui.lists.Legend
+import io.github.dzhz.ui.media.RingPart
+import io.github.dzhz.ui.media.RingChart
+import io.github.dzhz.ui.media.CodePlate
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.glass.rememberReportedLazyListState
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.glass.PageScaffold
 
 
-import com.xjtu.toolbox.ui.glass.tabContentPadding
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.CodeMatrix
 import com.xjtu.toolbox.platform.qrCodeModules
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,13 +51,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,15 +66,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
@@ -68,28 +83,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.CodeMatrixView
-import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.schedule.XjtuTime
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.RoundSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import androidx.compose.material.icons.Icons
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
-import com.xjtu.toolbox.ui.components.Switch
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import com.xjtu.toolbox.ui.components.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
-import com.xjtu.toolbox.ui.glass.toPaddingValues
+import io.github.dzhz.ui.fields.TextField
 
 /**
  * 匹配交友。
@@ -115,7 +116,7 @@ fun MatchScreen(
     gapNote: String? = null,
 ) {
     val clipboard = LocalClipboardManager.current
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
     // 名字默认空着，不拿档案里的真名：码常被截图发到群里、表白墙，真名加课表等于把人定位到教室
     var nickname by remember { mutableStateOf("") }
@@ -209,12 +210,12 @@ fun MatchScreen(
         ) { page ->
             Box(Modifier.fillMaxSize()) {
                 if (loading) {
-                    com.xjtu.toolbox.ui.components.LoadingState(message = null, modifier = Modifier.fillMaxSize())
+                    io.github.dzhz.ui.feedback.LoadingState(message = null, modifier = Modifier.fillMaxSize())
                 } else {
                     val listPadding = PaddingValues(
                         start = 16.dp, end = 16.dp,
                         top = page.top + 8.dp,
-                        bottom = page.remaining.calculateBottomPadding() + 24.dp,
+                        bottom = 24.dp,
                     )
                     val resultItem: @Composable () -> Unit = {
                         result?.let { r ->
@@ -233,8 +234,8 @@ fun MatchScreen(
                     }
                     // 宽屏两栏：左边交换码（我的码、对方的码），右边是匹配结果。以前整页限宽 720 居中，
                     // 结果卡要往下滚过两张码才看得到，平板横屏左右各空一大块。
-                    val wide = com.xjtu.toolbox.ui.isWideLayout()
-                    val listState = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(scrollBehavior)
+                    val wide = io.github.dzhz.ui.adaptive.isWideLayout()
+                    val listState = io.github.dzhz.ui.glass.rememberReportedLazyListState(scrollBehavior)
                     // 窄屏结果排在两张码下面：算出来就滚过去，不然点完「算一算」屏幕上什么都没变
                     LaunchedEffect(result) {
                         if (!wide && result != null) {
@@ -247,24 +248,15 @@ fun MatchScreen(
 
 
                     ) {
-                    LazyColumn(
-                        Modifier
-                            .then(if (wide) Modifier.width(440.dp) else Modifier.weight(1f))
-                            .fillMaxHeight()
-                            .overScrollVertical(),
+                    PageList(
+                        modifier = Modifier.then(if (wide) Modifier.width(440.dp) else Modifier.weight(1f)).fillMaxHeight(),
                         state = listState,
-                        contentPadding = tabContentPadding(listPadding),
+                        contentPadding = listPadding,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         loadError?.let { msg ->
                             item {
-                                SectionCard("读不到本地数据") {
-                                    Text(
-                                        "课表数据读取失败，请到日程页刷新后重试。",
-                                        style = MiuixTheme.textStyles.footnote1,
-                                        color = MiuixTheme.colorScheme.error,
-                                    )
-                                }
+                                NoticeBar("课表数据读取失败，请到日程页刷新后重试。", tone = NoticeTone.Warning)
                             }
                         }
                         // 一条缓存都没有时，码里只剩一个名字，出了也没用。
@@ -274,8 +266,8 @@ fun MatchScreen(
                                 SectionCard("还没有可分享的数据") {
                                     Text(
                                         "匹配只看本机存下的课表和校园卡流水，现在一样都还没有。",
-                                        style = MiuixTheme.textStyles.footnote1,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        style = DzhzTheme.type.note,
+                                        color = DzhzTheme.colors.muted,
                                     )
                                 }
                             }
@@ -308,9 +300,9 @@ fun MatchScreen(
                         item { FriendListCard(host.friendTimetables, termNames = local.termNames) }
                     }
                     if (wide) {
-                        LazyColumn(
-                            Modifier.weight(1f).fillMaxHeight().overScrollVertical(),
-                            contentPadding = tabContentPadding(listPadding),
+                        PageList(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            contentPadding = listPadding,
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             if (result != null) {
@@ -320,8 +312,8 @@ fun MatchScreen(
                                     SectionCard("等对方的码") {
                                         Text(
                                             "扫码或粘贴后点「算一算」",
-                                            style = MiuixTheme.textStyles.footnote1,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                            style = DzhzTheme.type.note,
+                                            color = DzhzTheme.colors.muted,
                                         )
                                     }
                                 }
@@ -416,34 +408,19 @@ private fun MyCodeCard(
     SectionCard("我的码") {
         when (val s = state) {
             is QrState.Loading -> Box(Modifier.fillMaxWidth(), Alignment.Center) {
-                Box(Modifier.size(232.dp), Alignment.Center) {
-                    LinearProgressIndicator(Modifier.width(80.dp))
-                }
+                Box(Modifier.size(232.dp), Alignment.Center) { LoadingState(message = null, compact = true) }
             }
 
             is QrState.Ready -> {
                 Box(Modifier.fillMaxWidth(), Alignment.Center) {
-                    Box(
-                        Modifier
-                            .size(232.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            // 二维码得是深色印在浅色上才扫得出，这一块不跟随深色主题。
-                            .background(Color.White)
-                            .padding(10.dp),
-                    ) {
-                        CodeMatrixView(
-                            matrix = s.matrix,
-                            quietZoneModules = 1,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
+                    CodePlate(s.matrix, Modifier.size(252.dp)) { CodeMatrixView(matrix = s.matrix, quietZoneModules = 1, modifier = Modifier.size(212.dp)) }
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
                     if (code.length <= MatchProfile.CODE_COMFORTABLE) "让对方用「扫一扫」扫这张"
                     else "开的项多，码有点密，扫的时候凑近点",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center,
                 )
@@ -451,51 +428,25 @@ private fun MyCodeCard(
 
             is QrState.Failed -> Text(
                 s.reason,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.error,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.danger,
             )
         }
 
         Spacer(Modifier.height(14.dp))
-        // 选分享哪些是这一页真正要做的决定：整行可点，淡淡铺一层主色，比角落里一个「改」好找，又不抢二维码的风头。
-        val primary = MiuixTheme.colorScheme.primary
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(primary.copy(alpha = 0.08f))
-                .clickable(onClick = onEditShare)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (sharedCount == 0) "一项都没分享" else "分享了 $sharedCount 项",
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Medium,
-                    // 一项没开时码里只有个名字，对方算不出任何东西，得让人看出不对劲。
-                    color = if (sharedCount == 0) MiuixTheme.colorScheme.error
-                    else MiuixTheme.colorScheme.onSurface,
-                )
-                Text(
-                    // 维度越多码越长。与其等用户粘到一半发现聊天框塞不下，不如把长度摆在这，
-                    // 顺带把上限写出来——改维度时能直接看见离上限还有多远。
-                    "码长 ${code.length} / 上限 ${MatchProfile.CODE_MAX_SCANNABLE} 字",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = if (code.length > MatchProfile.CODE_COMFORTABLE) MiuixTheme.colorScheme.error
-                    else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-            Text("挑选 ›", style = MiuixTheme.textStyles.body2, color = primary)
-        }
+        // 一项没开时码里只有个名字，对方算不出任何东西；太长了扫不出来，也在这里说
+        ListRow(
+            if (sharedCount == 0) "还没有选择要分享的内容" else "分享 $sharedCount 项",
+            note = if (code.length > MatchProfile.CODE_COMFORTABLE) "内容较多，二维码偏密，可减少几项" else "",
+            chevron = true, contentPadding = PaddingValues(0.dp), onClick = onEditShare,
+        )
         Spacer(Modifier.height(8.dp))
         // 这一端出不了码时复制出来是空串（wasmJs）⇒ 那一颗就禁用，别让人复制一段空文本再去问为什么。
-        TextButton(
+        PillButton(
             text = "复制文字",
             onClick = onCopy,
             enabled = code.isNotEmpty(),
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.textButtonColorsPrimary(),
         )
     }
 }
@@ -515,19 +466,19 @@ private fun TheirCodeCard(
         if (onScan != null || onPickImage != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (onScan != null) {
-                    TextButton(
+                    PillButton(
                         text = "扫一扫",
                         onClick = onScan,
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 }
                 if (onPickImage != null) {
-                    TextButton(
+                    PillButton(
                         text = "从相册选图",
                         onClick = onPickImage,
                         modifier = Modifier.weight(1f),
-                        colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
+                        primary = true, tonal = true,
                     )
                 }
             }
@@ -538,40 +489,27 @@ private fun TheirCodeCard(
             // 但也不能让人以为"这功能只能粘文字"是这个页面本来的样子。
             Text(
                 "当前版本不支持扫码，请粘贴对方的文字码。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
             Spacer(Modifier.height(14.dp))
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                HorizontalDivider(Modifier.weight(1f), color = MiuixTheme.colorScheme.dividerLine)
+                SectionDivider(0.dp, 0.dp, Modifier.weight(1f))
                 Text(
                     "  也可以粘一段文字  ",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                 )
-                HorizontalDivider(Modifier.weight(1f), color = MiuixTheme.colorScheme.dividerLine)
+                SectionDivider(0.dp, 0.dp, Modifier.weight(1f))
             }
             Spacer(Modifier.height(10.dp))
         }
-        TextField(
-            value = code,
-            onValueChange = onCode,
-            label = "把对方发来的那段粘进来",
-            modifier = Modifier.fillMaxWidth(),
-        )
-        error?.let {
-            Spacer(Modifier.height(6.dp))
-            Text(it, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextField(value = code, onValueChange = onCode, label = "粘贴对方的文字码", modifier = Modifier.weight(1f), singleLine = true)
+            SendKey(onCompute, enabled = code.isNotBlank(), label = "开始匹配")
         }
-        Spacer(Modifier.height(8.dp))
-        TextButton(
-            text = "算一算",
-            onClick = onCompute,
-            modifier = Modifier.fillMaxWidth(),
-            enabled = code.isNotBlank(),
-            colors = ButtonDefaults.textButtonColorsPrimary(),
-        )
+        error?.let { Text(it, Modifier.padding(top = 6.dp), style = DzhzTheme.type.note, color = DzhzTheme.colors.danger) }
     }
 }
 
@@ -606,33 +544,35 @@ private fun ShareSettingsDialog(
     val noDining = "还没读到消费记录，去校园卡页看一眼"
     val noIdentity = "学籍信息还没同步，联网后稍等再来"
 
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
     BackHandler(enabled = pageVisible.value, onBack = onDismiss)
-    OverlayDialog(
+    RoundSheet(
+        halfFirst = false,
         show = true,
         title = "分享哪些",
         summary = "本机计算，不上传；关掉的项不进码",
-        onDismissRequest = onDismiss,
+        onDismissRequest = onDismiss, sideMargin = 0.dp,
     ) {
         Column {
             Column(
                 Modifier
-                    .heightIn(max = 400.dp)
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()).tabContentBottomPadding()
             ) {
                 TextField(
                     value = nickname,
                     onValueChange = onNickname,
                     label = "昵称（对方会看到，不填就不显示名字）",
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     singleLine = true,
                 )
 
-                GroupLabel("课")
+                SmallTitle("课")
+                SettingsCard {
                 // 拿哪个学期来比：默认本学期；想和老同学对一对以前的课表，可以换成历史学期。
                 // 只列本地有课表缓存的学期（在日程页翻到过的才有）。
                 if (local.availableTerms.size > 1) {
-                    com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                    io.github.dzhz.ui.overlay.AppDropdownPreference(
                         title = "学期",
                         summary = termLabel,
                         items = local.availableTerms.map {
@@ -686,7 +626,9 @@ private fun ShareSettingsDialog(
                     dims.textbooks, local.textbooks.isNotEmpty(),
                 ) { onDims(dims.copy(textbooks = it)) }
 
-                GroupLabel("吃")
+                }
+                SmallTitle("吃")
+                SettingsCard {
                 DimRow(
                     "常在几点吃饭",
                     if (local.diningHourCounts.isEmpty()) noDining
@@ -703,71 +645,41 @@ private fun ShareSettingsDialog(
                     onDims(dims.copy(dietTags = it))
                 }
                 if (dims.dietTags) {
-                    Spacer(Modifier.height(8.dp))
                     TextField(
                         value = dietInput,
                         onValueChange = onDietInput,
                         label = "辣、面食、咖啡、不吃香菜…",
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         singleLine = true,
                     )
                 }
 
-                GroupLabel("人")
+                }
+                SmallTitle("人")
+                SettingsCard {
                 DimRow(
                     "年级 专业 校区 生源地",
                     if (local.identity == null) noIdentity
                     else "不带学号，只有年级、专业、书院、校区和生源地省份",
                     dims.identity, local.identity != null,
                 ) { onDims(dims.copy(identity = it)) }
+                }
             }
             Spacer(Modifier.height(16.dp))
-            TextButton(
-                text = "好了",
+            PillButton(
+                text = "完成",
                 onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                primary = true,
             )
         }
     }
 }
 
 @Composable
-private fun GroupLabel(text: String) {
-    Spacer(Modifier.height(14.dp))
-    Text(
-        text,
-        style = MiuixTheme.textStyles.footnote2,
-        fontWeight = FontWeight.Bold,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-    )
-}
-
-@Composable
-private fun DimRow(
-    title: String,
-    summary: String,
-    checked: Boolean,
-    enabled: Boolean,
-    onChange: (Boolean) -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MiuixTheme.textStyles.body2)
-            Text(
-                summary,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        // 没数据的项禁用而不是藏起来：让人知道这一项存在，以及为什么现在用不了。
-        Switch(checked = checked && enabled, enabled = enabled, onCheckedChange = onChange)
-    }
-}
+private fun DimRow(title: String, summary: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) =
+    // 没数据的项禁用而不是藏起来：让人知道这一项存在，以及为什么现在用不了。
+    SwitchPreference(title, checked && enabled, onChange, summary = summary, enabled = enabled)
 
 // ── 结果 ─────────────────────────────────────────────────
 
@@ -780,14 +692,10 @@ private fun ResultCard(
     onSaveFriend: () -> Unit,
     onCopy: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 16.dp,
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             if (result.empty) {
-                Text("和 $theirName", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
+                Text("和 $theirName", style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 Text(
                     if (result.commonDims == 0) {
@@ -795,17 +703,17 @@ private fun ResultCard(
                     } else {
                         "课程、老师、考试和时间表都没有重合。"
                     },
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.small,
+                    color = DzhzTheme.colors.muted,
                 )
                 // 同级、同专业、老乡这类身份信息不打分，但也是实打实的交集，没分数时照样列出来
                 result.notes.forEach { note ->
                     Spacer(Modifier.height(6.dp))
-                    Text(note, style = MiuixTheme.textStyles.body2)
+                    Text(note, style = DzhzTheme.type.small)
                 }
                 result.blocker?.let {
                     Spacer(Modifier.height(6.dp))
-                    Text(it, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text(it, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                 }
                 Spacer(Modifier.height(12.dp))
                 FriendTimetableAction(hasTimetable, onSaveFriend)
@@ -817,31 +725,19 @@ private fun ResultCard(
             } else {
                 // 双方都没分享课表时没有分数可给。硬画一个 0 分的圆环等于说"你俩不合"，
                 // 而实际情况只是没得比——下面的交集照常展示。
-                Text("和 $theirName 的交集", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
+                Text("和 $theirName 的交集", style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "双方都没分享课表，无法打分",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                 )
             }
 
             // 校区不同先摆最上面：共同空闲再高也约不上，这时百分比是误导。
             result.blocker?.let { b ->
                 Spacer(Modifier.height(12.dp))
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MiuixTheme.colorScheme.errorContainer)
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        "⚠️  $b",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onErrorContainer,
-                    )
-                }
+                NoticeBar(b, tone = NoticeTone.Danger)
             }
 
             if (result.notes.isNotEmpty()) {
@@ -853,12 +749,12 @@ private fun ResultCard(
 
             if (result.discoveries.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
-                Text("翻到的交集", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold)
+                Text("翻到的交集", style = DzhzTheme.type.small, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(2.dp))
                 Text(
                     "不计入分数",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                 )
                 Spacer(Modifier.height(6.dp))
                 result.discoveries.forEachIndexed { i, d -> DiscoveryRow(d, i) }
@@ -866,7 +762,7 @@ private fun ResultCard(
 
             result.overlapGrid?.let { grid ->
                 Spacer(Modifier.height(16.dp))
-                Text("什么时候能凑一块", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold)
+                Text("什么时候能凑一块", style = DzhzTheme.type.small, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 OverlapGrid(grid)
                 Spacer(Modifier.height(8.dp))
@@ -875,8 +771,8 @@ private fun ResultCard(
                 if (result.freeBlocks.isEmpty()) {
                     Text(
                         "工作日没有连续两节的共同空闲",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
                 } else {
                     result.freeBlocks.take(3).forEach { FreeBlockRow(it) }
@@ -885,7 +781,7 @@ private fun ResultCard(
 
             if (result.facets.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
-                Text("分数是怎么来的", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold)
+                Text("分数是怎么来的", style = DzhzTheme.type.small, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
                 result.facets.forEachIndexed { index, f -> FacetBar(f, index) }
                 Spacer(Modifier.height(6.dp))
@@ -893,18 +789,18 @@ private fun ResultCard(
                     // 说清这个数是怎么来的。只对双方都开的项算，
                     // 否则"对方注重隐私"会被读成"你俩不合"。
                     "共同空闲权重最高，只算工作日",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                 )
             }
 
             Spacer(Modifier.height(12.dp))
             FriendTimetableAction(hasTimetable, onSaveFriend)
-            TextButton(
+            PillButton(
                 text = "复制结果",
                 onClick = onCopy,
                 modifier = Modifier.fillMaxWidth(),
-                colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
+                primary = true, tonal = true,
             )
         }
     }
@@ -914,18 +810,18 @@ private fun ResultCard(
 @Composable
 private fun FriendTimetableAction(hasTimetable: Boolean, onSave: () -> Unit) {
     if (hasTimetable) {
-        TextButton(
+        PillButton(
             text = "存为好友课表",
             onClick = onSave,
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.textButtonColorsPrimary(),
+            primary = true, tonal = true,
         )
         Spacer(Modifier.height(8.dp))
     } else {
         Text(
             "对方打开「完整课表」后，可存为好友课表",
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
         )
         Spacer(Modifier.height(8.dp))
     }
@@ -934,9 +830,9 @@ private fun FriendTimetableAction(hasTimetable: Boolean, onSave: () -> Unit) {
 @Composable
 private fun SaveFriendDialog(initialName: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf(initialName) }
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
     BackHandler(enabled = pageVisible.value, onBack = onDismiss)
-    OverlayDialog(
+    RoundDialog(
         show = true,
         title = "存为好友课表",
         summary = "仅存本机，同名覆盖",
@@ -951,12 +847,12 @@ private fun SaveFriendDialog(initialName: String, onSave: (String) -> Unit, onDi
                 singleLine = true,
             )
             Spacer(Modifier.height(16.dp))
-            TextButton(
+            PillButton(
                 text = "存下",
                 onClick = { onSave(name.trim()) },
                 enabled = name.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
     }
@@ -970,43 +866,19 @@ private fun FriendListCard(store: FriendTimetables, termNames: Map<String, Strin
     SectionCard("好友课表") {
         Text(
             "在日程「更多 › 好友课表」中叠加查看",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
         )
         Spacer(Modifier.height(6.dp))
-        var pendingDeleteId by remember { mutableStateOf<String?>(null) }
+        var deleting by remember { mutableStateOf<FriendTimetable?>(null) }
         friends.forEach { f ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(f.name, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-                    Text(
-                        "${termNames[f.term] ?: f.term.ifBlank { "学期未知" }} · ${f.courses.size} 节课",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-                if (pendingDeleteId == f.id) {
-                    com.xjtu.toolbox.ui.components.TextLink(
-                        text = "取消",
-                        onClick = { pendingDeleteId = null },
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    com.xjtu.toolbox.ui.components.TextLink(
-                        text = "确认删除",
-                        onClick = {
-                            store.delete(f.id)
-                            pendingDeleteId = null
-                        },
-                        color = MiuixTheme.colorScheme.error,
-                    )
-                } else {
-                    com.xjtu.toolbox.ui.components.TextLink(
-                        text = "删除",
-                        onClick = { pendingDeleteId = f.id },
-                        color = MiuixTheme.colorScheme.error,
-                    )
-                }
-            }
+            ListRow(
+                f.name, note = "${termNames[f.term] ?: f.term.ifBlank { "学期未知" }} · ${f.courses.size} 节课", contentPadding = PaddingValues(vertical = 8.dp),
+                trailing = { AppIconButton({ deleting = f }, danger = true) { Icon(SoftIcons.Trash.outline, "删除 ${f.name} 的课表", Modifier.size(20.dp)) } },
+            )
+        }
+        RoundDialog(deleting, { deleting = null }, title = { "删除 ${it.name} 的课表？" }, summary = { "删除后无法恢复。" }) { f ->
+            DialogButtons("删除", { store.delete(f.id); deleting = null }, cancel = "取消", onCancel = { deleting = null }, danger = true)
         }
     }
 }
@@ -1016,7 +888,7 @@ private fun FriendListCard(store: FriendTimetables, termNames: Map<String, Strin
 private fun DiscoveryRow(d: MatchProfile.Discovery, index: Int) {
     val entrance = rememberStaggeredEntrance(d.title, index, durationMillis = 360)
     Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).graphicsLayer { alpha = entrance.value }) {
-        Text("${d.emoji}  ${d.title}", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+        Text("${d.emoji}  ${d.title}", style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
         if (d.items.isNotEmpty()) {
             Spacer(Modifier.height(4.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1030,63 +902,17 @@ private fun DiscoveryRow(d: MatchProfile.Discovery, index: Int) {
 /** 大圆环。数字从 0 扫到分数，是这个页面唯一一处"发生了什么"的动效。 */
 @Composable
 private fun ScoreRing(score: Int, verdict: String, theirName: String) {
-    val sweep by animateFloatAsState(
-        targetValue = score / 100f,
-        animationSpec = tween(durationMillis = 700, easing = LinearOutSlowInEasing),
-        label = "matchSweep",
-    )
-    val shown by animateFloatAsState(
-        targetValue = score.toFloat(),
-        animationSpec = tween(durationMillis = 700, easing = LinearOutSlowInEasing),
-        label = "matchNumber",
-    )
-    val track = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-    val ink = MiuixTheme.colorScheme.primary
-
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(148.dp), Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val stroke = 14.dp.toPx()
-                val inset = stroke / 2
-                val arcSize = Size(size.width - stroke, size.height - stroke)
-                drawArc(
-                    color = track,
-                    startAngle = -90f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round),
-                )
-                drawArc(
-                    color = ink,
-                    startAngle = -90f,
-                    sweepAngle = 360f * sweep,
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round),
-                )
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    "${shown.toInt()}",
-                    style = MiuixTheme.textStyles.headline1,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    "分",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-        }
+        RingChart(
+            listOf(RingPart(score.toFloat(), DzhzTheme.colors.accent)), description = "匹配 $score 分", total = 100f,
+            title = "分", format = { "${it.toInt()}" }, size = 148.dp,
+        )
         Spacer(Modifier.height(8.dp))
-        Text(verdict, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
+        Text(verdict, style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
         Text(
             "和 $theirName",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
         )
     }
 }
@@ -1106,8 +932,8 @@ private class GridColors(val both: Color, val one: Color, val same: Color, val n
 
 @Composable
 private fun gridColors(): GridColors {
-    val primary = MiuixTheme.colorScheme.primary
-    return GridColors(primary, primary.copy(alpha = 0.22f), SAME_BUILDING_COLOR, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+    val primary = DzhzTheme.colors.accent
+    return GridColors(primary, primary.copy(alpha = 0.22f), SAME_BUILDING_COLOR, DzhzTheme.colors.ink.copy(alpha = 0.06f))
 }
 
 private fun cellMeaning(cell: Char) = when (cell) {
@@ -1148,8 +974,8 @@ private class GridGeometry(width: Float, density: Density) {
 @Composable
 private fun OverlapGrid(grid: String) {
     val colors = gridColors()
-    val labelStyle = MiuixTheme.textStyles.footnote2.copy(color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-    val ring = MiuixTheme.colorScheme.onSurface
+    val labelStyle = DzhzTheme.type.note.copy(color = DzhzTheme.colors.muted)
+    val ring = DzhzTheme.colors.ink
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     var picked by remember(grid) { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -1207,8 +1033,8 @@ private fun OverlapGrid(grid: String) {
                     "${XjtuTime.getTimeRangeStr(section + 1, section + 1)} · " +
                     cellMeaning(grid[day * MatchProfile.SECTIONS + section])
             } ?: "点一格看是哪天哪节",
-            style = MiuixTheme.textStyles.footnote1,
-            color = if (picked != null) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = if (picked != null) DzhzTheme.colors.ink else DzhzTheme.colors.muted,
         )
     }
 }
@@ -1216,25 +1042,11 @@ private fun OverlapGrid(grid: String) {
 @Composable
 private fun GridLegend(hasEncounters: Boolean) {
     val colors = gridColors()
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        LegendDot(colors.both, "都空")
-        LegendDot(colors.one, "一个人空")
-        if (hasEncounters) LegendDot(colors.same, "同一栋楼")
-        LegendDot(colors.none, "都有课")
-    }
-}
-
-@Composable
-private fun LegendDot(color: Color, label: String) {
-    Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
-        Spacer(Modifier.width(4.dp))
-        Text(
-            label,
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-    }
+    Legend(
+        listOfNotNull(
+            LegendItem("都空", colors.both), LegendItem("一个人空", colors.one), LegendItem("同一栋楼", colors.same).takeIf { hasEncounters }, LegendItem("都有课", colors.none),
+        ),
+    )
 }
 
 @Composable
@@ -1243,29 +1055,17 @@ private fun FreeBlockRow(block: MatchProfile.FreeBlock) {
         Modifier.fillMaxWidth().padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.14f))
-                .padding(horizontal = 8.dp, vertical = 4.dp)
-        ) {
-            Text(
-                MatchProfile.DAY_NAMES[block.day],
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.primary,
-            )
-        }
+        Tag(MatchProfile.DAY_NAMES[block.day])
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 "${block.from}-${block.to} 节，连着 ${block.length} 节都空",
-                style = MiuixTheme.textStyles.footnote1,
+                style = DzhzTheme.type.note,
             )
             Text(
                 XjtuTime.getTimeRangeStr(block.from, block.to),
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
         }
     }
@@ -1288,14 +1088,14 @@ private fun rememberStaggeredEntrance(key: Any, index: Int, durationMillis: Int 
 @Composable
 private fun FacetBar(facet: MatchProfile.Facet, index: Int) {
     val entrance = rememberStaggeredEntrance(facet.label to facet.score, index)
-    val bar = MiuixTheme.colorScheme.primary
-    val track = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    val bar = DzhzTheme.colors.accent
+    val track = DzhzTheme.colors.ink.copy(alpha = 0.08f)
 
     Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).graphicsLayer { alpha = entrance.value }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${facet.emoji}  ${facet.label}", style = MiuixTheme.textStyles.body2)
+            Text("${facet.emoji}  ${facet.label}", style = DzhzTheme.type.small)
             Spacer(Modifier.weight(1f))
-            Text("${facet.score}%", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold)
+            Text("${facet.score}%", style = DzhzTheme.type.small, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(4.dp))
         Canvas(Modifier.fillMaxWidth().height(6.dp)) {
@@ -1307,42 +1107,22 @@ private fun FacetBar(facet: MatchProfile.Facet, index: Int) {
         Spacer(Modifier.height(4.dp))
         Text(
             facet.detail,
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
         )
     }
 }
 
 @Composable
 private fun TagChip(label: String, accent: Boolean = false) {
-    Box(
-        Modifier
-            .padding(vertical = 3.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(
-                if (accent) MiuixTheme.colorScheme.primaryContainer
-                else MiuixTheme.colorScheme.secondaryContainer
-            )
-            .padding(horizontal = 10.dp, vertical = 5.dp)
-    ) {
-        Text(
-            label,
-            style = MiuixTheme.textStyles.footnote1,
-            color = if (accent) MiuixTheme.colorScheme.onPrimaryContainer
-            else MiuixTheme.colorScheme.onSecondaryContainer,
-        )
-    }
+    Tag(label)
 }
 
 @Composable
 private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 16.dp,
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
-            Text(title, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
+            Text(title, style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             content()
         }

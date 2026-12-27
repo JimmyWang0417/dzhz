@@ -1,14 +1,15 @@
 package com.xjtu.toolbox.game.go
 
-import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.text.font.FontWeight
 import com.xjtu.toolbox.game.ui.Contender
 import com.xjtu.toolbox.game.ui.GameAction
 import com.xjtu.toolbox.game.ui.GameActionRow
@@ -21,7 +22,6 @@ import com.xjtu.toolbox.game.ui.rememberDropProgress
 import com.xjtu.toolbox.game.ui.rememberLeaveGuard
 import com.xjtu.toolbox.game.ui.woodBoard
 import com.xjtu.toolbox.game.ui.woodColors
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -45,7 +45,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -68,20 +67,14 @@ import com.xjtu.toolbox.game.net.OnlineLobby
 import com.xjtu.toolbox.game.net.OnlineLobbyState
 import com.xjtu.toolbox.game.net.rememberOnlineLobbyState
 import com.xjtu.toolbox.game.net.OnlineMove
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.isWideLayout
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.adaptive.isWideLayout
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberReportedScrollState
 import kotlin.math.roundToInt
-import com.xjtu.toolbox.ui.glass.toPaddingValues
+import io.github.dzhz.ui.glass.toPaddingValues
 
 /**
  * 围棋（同屏双人）。
@@ -185,8 +178,8 @@ fun GoScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
 @Composable
 private fun GoVersus(state: GoGameState) {
     VersusBar(
-        left = Contender("黑 · 西交", "执黑先行", StonePaints.GoBlack, accent = MiuixTheme.colorScheme.onSurface),
-        right = Contender("白 · 上交", "贴 3.75 子", StonePaints.GoWhite, accent = MiuixTheme.colorScheme.onSurfaceVariantSummary),
+        left = Contender("黑 · 西交", "执黑先行", StonePaints.GoBlack, accent = DzhzTheme.colors.ink),
+        right = Contender("白 · 上交", "贴 3.75 子", StonePaints.GoWhite, accent = DzhzTheme.colors.muted),
         activeLeft = if (state.phase == GoPhase.PLAYING) state.turn == Stone.BLACK else null,
         modifier = Modifier.padding(top = 4.dp),
     )
@@ -206,7 +199,7 @@ private fun GoHintLine(state: GoGameState) {
         GoPhase.SCORING -> (if (stuck != null) "双方都已无处可下 · " else "") + "数子：点棋子标记死子，再点一次取消"
         GoPhase.FINISHED -> "对局结束"
     }
-    GameHint(text, color = if (reason != null) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    GameHint(text, color = if (reason != null) DzhzTheme.colors.danger else DzhzTheme.colors.muted)
 }
 
 @Composable
@@ -236,31 +229,16 @@ private fun GoSizePicker(state: GoGameState) {
         Text(
             "棋盘",
             fontSize = 14.sp,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            color = DzhzTheme.colors.muted,
             modifier = Modifier.padding(end = 12.dp),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(9, 13, 19).forEach { size ->
-                val selected = state.boardSize == size
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (selected) MiuixTheme.colorScheme.primary
-                            else MiuixTheme.colorScheme.surfaceContainer
-                        )
-                        .clickable { if (!selected) state.newGame(size) }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    Text(
-                        "$size 路",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-        }
+        AppSegmentedTabs(
+            tabs = GO_SIZES.map { "$it 路" },
+            selectedTabIndex = GO_SIZES.indexOf(state.boardSize).coerceAtLeast(0),
+            onTabSelected = { state.newGame(GO_SIZES[it]) },
+            modifier = Modifier.weight(1f),
+            compact = true,
+        )
     }
 }
 
@@ -281,7 +259,7 @@ private fun recordResult(winner: Stone) {
 private fun GoResultDialog(state: GoGameState, onDismiss: () -> Unit) {
     val r = state.result
     val winnerName = if (state.winner == Stone.BLACK) "黑棋（西交）" else "白棋（上交）"
-    OverlayDialog(
+    RoundDialog(
         show = true,
         onDismissRequest = onDismiss,
         title = "$winnerName 获胜",
@@ -294,14 +272,10 @@ private fun GoResultDialog(state: GoGameState, onDismiss: () -> Unit) {
                 } else {
                     "对方中途认输"
                 },
-                style = MiuixTheme.textStyles.body1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.body,
+                color = DzhzTheme.colors.muted,
             )
-            Button(
-                onClick = { state.newGame(); onDismiss() },
-                colors = ButtonDefaults.buttonColorsPrimary(),
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("再来一局", color = MiuixTheme.colorScheme.onPrimary) }
+            DialogButtons("再来一局", { state.newGame(); onDismiss() }, cancel = "查看棋盘", onCancel = onDismiss)
         }
     }
     // 认输场景没有经过数子阶段（confirmScore 里已经记过一次），没有 ScoreResult 就是这种情况，
@@ -416,8 +390,8 @@ private fun GoBoardView(
     }
 }
 
-/** 联机能选的路数。二维码之后的 hello 里带着它，加入方按房主的来。 */
-private val ONLINE_GO_SIZES = listOf(9, 13, 19)
+/** 能选的路数。联机时二维码之后的 hello 里带着它，加入方按房主的来。 */
+private val GO_SIZES = listOf(9, 13, 19)
 
 /**
  * 联机对局的全部状态。放在整页（[GoScreen]）里记住而不是联机区块里：
@@ -553,16 +527,16 @@ private fun GoOnlineSection(
             ruleParam = "${match.hostSize}",
             onSessionReady = { s, isHost, hostFirst, rule ->
                 // 加入方的 rule 来自房主的 hello；认不出就退回 9 路（两边都会按 hello 里的值建盘）
-                val size = rule?.toIntOrNull()?.takeIf { it in ONLINE_GO_SIZES } ?: match.hostSize.takeIf { isHost } ?: 9
+                val size = rule?.toIntOrNull()?.takeIf { it in GO_SIZES } ?: match.hostSize.takeIf { isHost } ?: 9
                 match.begin(s, iAmFirst = isHost == hostFirst, size = size)
             },
             onCancel = {},
             hostOptions = {
                 LobbyOptionRow("棋盘") {
-                    com.xjtu.toolbox.ui.components.AppSegmentedTabs(
-                        tabs = ONLINE_GO_SIZES.map { "$it 路" },
-                        selectedTabIndex = ONLINE_GO_SIZES.indexOf(match.hostSize).coerceAtLeast(0),
-                        onTabSelected = { match.hostSize = ONLINE_GO_SIZES[it] },
+                    io.github.dzhz.ui.controls.AppSegmentedTabs(
+                        tabs = GO_SIZES.map { "$it 路" },
+                        selectedTabIndex = GO_SIZES.indexOf(match.hostSize).coerceAtLeast(0),
+                        onTabSelected = { match.hostSize = GO_SIZES[it] },
                         compact = true,
                     )
                 }
@@ -624,39 +598,33 @@ private fun GoOnlineSection(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         VersusBar(
-            left = Contender(if (meBlack) "我 · 黑" else "我 · 白", "本机", if (meBlack) StonePaints.GoBlack else StonePaints.GoWhite, accent = MiuixTheme.colorScheme.primary),
-            right = Contender(if (meBlack) "对手 · 白" else "对手 · 黑", "联机", if (meBlack) StonePaints.GoWhite else StonePaints.GoBlack, accent = MiuixTheme.colorScheme.onSurfaceVariantSummary),
+            left = Contender(if (meBlack) "我 · 黑" else "我 · 白", "本机", if (meBlack) StonePaints.GoBlack else StonePaints.GoWhite, accent = DzhzTheme.colors.accent),
+            right = Contender(if (meBlack) "对手 · 白" else "对手 · 黑", "联机", if (meBlack) StonePaints.GoWhite else StonePaints.GoBlack, accent = DzhzTheme.colors.muted),
             activeLeft = if (finished) null else turn == myColor,
             modifier = Modifier.padding(top = 4.dp),
         )
         GameHint(
             statusText,
-            color = if (disconnectedReason != null) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            color = if (disconnectedReason != null) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
         )
-        if (match.pendingDrawFromPeer) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("对方提议按现有盘面数子", style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
-                TextButton(text = "拒绝", colors = appTonalTextButtonColors(), onClick = {
+        NoticeBar(
+            "对方提议按现有盘面数子",
+            Modifier.padding(bottom = 8.dp),
+            visible = match.pendingDrawFromPeer,
+            tone = NoticeTone.Info,
+            trailing = {
+                PillButton("拒绝", {
                     match.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(false) }
-                })
-                Spacer(Modifier.width(8.dp))
-                TextButton(text = "同意", colors = ButtonDefaults.textButtonColorsPrimary(), onClick = {
+                }, tonal = true, small = true)
+                PillButton("同意", {
                     match.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(true) }
                     match.result = GoScoring.score(board, emptySet())
                     match.recordIfFinished()
-                })
-            }
-        }
+                }, primary = true, small = true)
+            },
+        )
         GoBoardView(
             board = board,
             version = match.moveCount,

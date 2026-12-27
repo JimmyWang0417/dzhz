@@ -1,45 +1,47 @@
 package com.xjtu.toolbox.jiaocai
 
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.ButtonPhase
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.media.BookCover
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.page.ownsHorizontalDrag
+import io.github.dzhz.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.jiaocai1.Jiaocai1Source
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppSearchBar
-import com.xjtu.toolbox.ui.components.AppSuggestionChip
-import com.xjtu.toolbox.ui.components.rememberRetainedLazyStaggeredGridState
-import com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
-import com.xjtu.toolbox.ui.adaptive.readableWidth
+import io.github.dzhz.ui.fields.SearchField
+import io.github.dzhz.ui.lists.rememberRetainedLazyStaggeredGridState
+import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
+import io.github.dzhz.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import top.yukonga.miuix.kmp.basic.*
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 /**
  * 「查教材」栏内容，不带 Scaffold / TopAppBar：检索框 + 教材中心检索结果，
@@ -83,9 +85,9 @@ internal fun JiaocaiSearchContent(
         modifier
             .fillMaxSize()
             // 有壁纸时透明（同 #852 的「局部底色挡壁纸」）
-            .background(com.xjtu.toolbox.ui.components.pageBackgroundColor)
+            .background(io.github.dzhz.ui.background.pageBackgroundColor)
     ) {
-        AppSearchBar(
+        SearchField(
             query = keyword,
             onQueryChange = { vm.keyword = it },
             label = "书名、作者或课程",
@@ -98,17 +100,18 @@ internal fun JiaocaiSearchContent(
         )
 
         if (!hasSearched && !isLoading) {
-            Column(Modifier.readableWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-                Text("搜索建议", style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold)
+            Column(Modifier.readableWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Text("搜索建议", style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth().ownsHorizontalDrag().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf("高等数学", "大学物理", "程序设计").forEach { suggestion ->
-                        AppSuggestionChip(
-                            label = suggestion,
-                            onClick = { vm.searchWith(suggestion) }
+                        PillButton(
+                            text = suggestion,
+                            onClick = { vm.searchWith(suggestion) },
+                            small = true,
                         )
                     }
                 }
@@ -125,7 +128,7 @@ internal fun JiaocaiSearchContent(
                 modifier = Modifier.weight(1f),
             ) { (isLoading, errorMsg, books) ->
                 when {
-                    isLoading -> com.xjtu.toolbox.ui.components.LoadingState(message = null)
+                    isLoading -> io.github.dzhz.ui.feedback.LoadingState(message = null)
                     errorMsg != null -> ErrorState(errorMsg, onRetry = { vm.search() })
                     hasSearched && books.isEmpty() ->
                         EmptyState("教材目录里没搜到", "试试「全文库」", Icons.Default.MenuBook)
@@ -145,8 +148,7 @@ internal fun JiaocaiSearchContent(
                             fullLineItem {
                                 Text(
                                     "${books.size} 本",
-                                    style = MiuixTheme.textStyles.subtitle,
-                                    fontWeight = FontWeight.Bold,
+                                    style = DzhzTheme.type.note, color = DzhzTheme.colors.muted,
                                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
                                 )
                             }
@@ -174,26 +176,17 @@ internal fun JiaocaiSearchContent(
 
 @Composable
 private fun BookCard(book: JiaocaiBook, onClick: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick),
-        cornerRadius = 20.dp,
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant)
+    SolidCard(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
-            Box(
-                Modifier.width(52.dp).height(68.dp).background(
-                    Brush.verticalGradient(listOf(Color(0xFF5168CC), Color(0xFF344B9E))),
-                    RoundedCornerShape(12.dp)
-                ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Default.MenuBook, null, Modifier.size(25.dp), tint = Color.White)
-            }
+            BookCover(book.title, Modifier.width(56.dp).height(76.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     book.title,
-                    style = MiuixTheme.textStyles.body2,
+                    style = DzhzTheme.type.body,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -202,8 +195,8 @@ private fun BookCard(book: JiaocaiBook, onClick: () -> Unit) {
                     Spacer(Modifier.height(2.dp))
                     Text(
                         book.author,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -212,27 +205,15 @@ private fun BookCard(book: JiaocaiBook, onClick: () -> Unit) {
                     Spacer(Modifier.height(4.dp))
                     Text(
                         book.summary,
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (book.hasFullText) {
                     Spacer(Modifier.height(6.dp))
-                    Box(
-                        Modifier.background(
-                            MiuixTheme.colorScheme.primary.copy(alpha = 0.15f),
-                            RoundedCornerShape(8.dp)
-                        ).padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            "本地全文",
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
+                    Tag("本地全文")
                 }
             }
         }
@@ -258,7 +239,8 @@ private fun JiaocaiBookSheet(
         resolving = false
     }
 
-    OverlayBottomSheet(
+    RoundSheet(
+        halfFirst = false,
         show = true,
         title = book.title,
         onDismissRequest = onDismiss,
@@ -274,8 +256,8 @@ private fun JiaocaiBookSheet(
             if (book.author.isNotBlank()) {
                 Text(
                     book.author,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    style = DzhzTheme.type.small,
+                    color = DzhzTheme.colors.muted
                 )
                 Spacer(Modifier.height(12.dp))
             }
@@ -286,18 +268,18 @@ private fun JiaocaiBookSheet(
                     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                         Text(
                             key,
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.small,
+                            color = DzhzTheme.colors.muted,
                             modifier = Modifier.width(88.dp)
                         )
-                        Text(value, style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
+                        Text(value, style = DzhzTheme.type.small, modifier = Modifier.weight(1f))
                     }
                 }
             } else if (book.summary.isNotBlank()) {
                 Text(
                     book.summary,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    style = DzhzTheme.type.small,
+                    color = DzhzTheme.colors.muted
                 )
             }
 
@@ -307,16 +289,10 @@ private fun JiaocaiBookSheet(
             if (book.hasFullText && reader != null) {
                 Spacer(Modifier.height(16.dp))
                 val ready = ssno
-                TextButton(
-                    text = when {
-                        ready != null -> "阅读全文"
-                        resolving -> "正在获取全文地址…"
-                        else -> "该书暂无法在线阅读"
-                    },
-                    onClick = { if (ready != null) reader(ready) },
-                    enabled = ready != null,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.textButtonColorsPrimary()
+                if (ready == null && !resolving) NoticeBar("这本书暂时不能在线阅读")
+                else PillButton(
+                    "阅读全文", { ready?.let(reader) }, Modifier.fillMaxWidth(), primary = true,
+                    phase = if (ready == null) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "正在获取全文地址",
                 )
             }
         }
@@ -344,17 +320,17 @@ private fun MyTextbooksSection(
 ) {
     val list = textbooks ?: return
     if (list.isEmpty()) {
-        Card(Modifier.readableWidth().padding(16.dp).fillMaxWidth()) {
+        SolidCard(Modifier.readableWidth().padding(vertical = 6.dp).fillMaxWidth()) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("本学期教材", style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold)
-                Text("暂无配书信息，可以按书名或课程搜索。", style = MiuixTheme.textStyles.body2)
+                Text("本学期教材", style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
+                Text("暂无配书信息，可以按书名或课程搜索。", style = DzhzTheme.type.small)
             }
         }
         return
     }
 
-    Column(Modifier.readableWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-        Text("本学期我的教材", style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold)
+    Column(Modifier.readableWidth().padding(vertical = 6.dp)) {
+        Text("本学期我的教材", Modifier.padding(start = 4.dp), style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             list.forEach { item ->
@@ -366,15 +342,11 @@ private fun MyTextbooksSection(
 
 @Composable
 private fun MyTextbookRow(item: JiaocaiTermTextbook) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 16.dp,
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant)
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Text(
                 item.courseName,
-                style = MiuixTheme.textStyles.body2,
+                style = DzhzTheme.type.small,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -384,8 +356,8 @@ private fun MyTextbookRow(item: JiaocaiTermTextbook) {
                 listOf(item.textbookName, item.author, item.publisher)
                     .filter { it.isNotBlank() }
                     .joinToString(" · "),
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )

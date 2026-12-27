@@ -12,10 +12,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.SmallTitle
-import com.xjtu.toolbox.ui.overlay.MorphSheet
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.overlay.ElementSheet
 import kotlinx.coroutines.launch
 
 /** 宿主注册系统文件选择器，只有用户点击「导入」才启动。取消或读取失败时不回传正文。 */
@@ -23,7 +23,7 @@ fun interface IcsPicker {
     suspend fun launch()
 }
 
-/** 嵌入外层 [MorphSheet]（如 [ScheduleCalendarSheet]）内的系统日历偏好与导入导出内容，避免嵌套弹层。 */
+/** 嵌入外层 [ElementSheet]（如 [ScheduleCalendarSheet]）内的系统日历偏好与导入导出内容，避免嵌套弹层。 */
 @Composable
 fun SystemCalendarPanelContent(
     onIcs: (String) -> Unit,
@@ -41,7 +41,7 @@ fun SystemCalendarPanelContent(
     Column(Modifier.fillMaxWidth()) {
         preferences()
         SmallTitle(if (onExport != null) "导入导出" else "导入")
-        CouiSettingsCard {
+        SettingsCard {
             onExport?.let { export ->
                 ArrowPreference(
                     title = "导出日历 (ICS)",
@@ -90,7 +90,7 @@ fun SystemCalendarPanel(
     var visible by remember { mutableStateOf(true) }
     var picked by remember { mutableStateOf<String?>(null) }
     var pendingExport by remember { mutableStateOf(false) }
-    MorphSheet(
+    ElementSheet(
         visible = visible,
         onDismissRequest = { visible = false },
         onDismissed = {

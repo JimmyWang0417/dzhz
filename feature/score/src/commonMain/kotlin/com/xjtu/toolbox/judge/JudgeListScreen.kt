@@ -1,14 +1,23 @@
 package com.xjtu.toolbox.judge
 
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.ButtonPhase
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.surface.SolidCard
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.datetime.daysUntil
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.FullPageState
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.feedback.DropRefresh
+import io.github.dzhz.ui.feedback.FullPageState
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -17,30 +26,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
-import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.AppTabPager
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.SkeletonList
-import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.Surface
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.adaptive.readableWidth
+import io.github.dzhz.ui.page.AppTabPager
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 /** 评教列表的共享壳：两个 Tab（未评/已评）+ 课程卡。 */
 @Composable
@@ -63,13 +57,13 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
             }
         }
     }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     PageScaffold(
         title = title,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         bottomContent = {
-            com.xjtu.toolbox.ui.components.DockedPageTabs(
+            io.github.dzhz.ui.page.DockedPageTabs(
                 tabs = listOf("未评 (${vm.unfinished.size})", "已评 (${vm.finished.size})"),
                 selectedTabIndex = selectedTab,
                 onTabSelected = { selectedTab = it },
@@ -77,38 +71,24 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
         },
     ) { page ->
         // 未评 / 已评
-        com.xjtu.toolbox.ui.components.PageBottomTabsHost(
-            tabs = listOf("未评 (${vm.unfinished.size})", "已评 (${vm.finished.size})"),
-            selectedTabIndex = selectedTab,
-            onTabSelected = { selectedTab = it },
-            modifier = Modifier.fillMaxSize(),
-        ) {
+        Box(Modifier.fillMaxSize()) {
         // 课程卡分两三列铺开（AdaptiveCardGrid），标签和「一键好评」这种控件限宽居中
         Column(
             Modifier
                 .fillMaxSize()
         ) {
             BackHandler(enabled = confirming) { confirming = false }
-            OverlayDialog(
+            RoundDialog(
                 show = confirming,
                 title = "确认一键好评",
                 summary = "将为 ${vm.unfinished.size} 门课程全部提交好评${vm.confirmText}",
                 onDismissRequest = { confirming = false }
             ) {
-                Row(Modifier.fillMaxWidth()) {
-                    TextButton(text = "取消", onClick = { confirming = false }, modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(20.dp))
-                    TextButton(
-                        text = "确定",
-                        onClick = { confirming = false; vm.autoJudgeAll() },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary()
-                    )
-                }
+                DialogButtons("确定", { confirming = false; vm.autoJudgeAll() }, cancel = "取消", onCancel = { confirming = false })
             }
 
-            AppPullToRefresh(
-                isRefreshing = vm.isRefreshing,
+            DropRefresh(
+                refreshing = vm.isRefreshing,
                 onRefresh = { vm.load(silent = true) },
                 scrollBehavior = scrollBehavior,
                 // 下拉指示器从玻璃顶栏（含标签行）下面出来
@@ -134,10 +114,10 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
                                 )
                             }
                         } else {
-                            com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid(
-                                modifier = Modifier.fillMaxSize().overScrollVertical(),
+                            io.github.dzhz.ui.adaptive.AdaptiveCardGrid(
+                                modifier = Modifier.fillMaxSize(),
                                 spacing = 10.dp,
-                                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + page.top, bottom = 12.dp))
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + page.top, bottom = 12.dp)
                             ) {
                                 // 一键好评是「未评」列表的第一项，跟着列表滚
                                 // 一键好评是「未评」列表的第一项，跟着列表滚。
@@ -166,56 +146,35 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
 @Composable
 private fun <Q> AutoJudgeBlock(vm: JudgeViewModel<Q>, onClick: () -> Unit) {
     Column(Modifier.readableWidth().fillMaxWidth().padding(bottom = 2.dp)) {
-        Button(
+        PillButton(
+            "一键全部好评",
             onClick = { if (!vm.isAutoJudging) onClick() },
-            modifier = Modifier.fillMaxWidth(0.84f).height(44.dp).align(Alignment.CenterHorizontally),
-            enabled = !vm.isAutoJudging,
-            colors = ButtonDefaults.buttonColorsPrimary(),
-        ) {
-            Icon(Icons.Default.ThumbUp, contentDescription = null, tint = MiuixTheme.colorScheme.onPrimary)
-            Spacer(Modifier.width(8.dp))
-            Text(if (vm.isAutoJudging) "评教中…" else "一键全部好评", color = MiuixTheme.colorScheme.onPrimary)
-        }
+            modifier = Modifier.fillMaxWidth(),
+            primary = true,
+            phase = if (vm.isAutoJudging) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "评教中",
+            progress = if (vm.isAutoJudging && vm.total > 0) ({ vm.progress.toFloat() / vm.total }) else null,
+            icon = Icons.Default.ThumbUp,
+        )
         if (!vm.isAutoJudging && vm.autoJudgeMessage.isEmpty()) return@Column
         Spacer(Modifier.height(8.dp))
-        if (vm.isAutoJudging && vm.total > 0) {
-            LinearProgressIndicator(progress = vm.progress.toFloat() / vm.total, modifier = Modifier.fillMaxWidth())
-        }
         if (vm.autoJudgeMessage.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    vm.autoJudgeMessage,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.weight(1f)
-                )
-                if (!vm.isAutoJudging) {
-                    IconButton(onClick = { vm.autoJudgeMessage = "" }, modifier = Modifier.size(44.dp)) {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = "关闭",
-                            modifier = Modifier.size(14.dp),
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        )
-                    }
-                }
-            }
+            NoticeBar(vm.autoJudgeMessage, Modifier.padding(top = 4.dp), onClose = if (vm.isAutoJudging) null else ({ vm.autoJudgeMessage = "" }))
         }
     }
 }
 
 @Composable
 private fun QuestionnaireCard(card: JudgeCard, finished: Boolean, undoing: Boolean, onUndo: (() -> Unit)?) {
-    Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 12.dp) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().padding(16.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top
         ) {
             Column(Modifier.weight(1f)) {
-                Text(card.course, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(card.course, style = DzhzTheme.type.body, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(4.dp))
-                Text("教师: ${card.teacher}", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text(card.teacher, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                 card.deadline?.let { deadline ->
                     val days = com.xjtu.toolbox.util.todayOnCampus().daysUntil(deadline)
                     // 没评且一周内截止的标红提醒
@@ -227,50 +186,15 @@ private fun QuestionnaireCard(card: JudgeCard, finished: Boolean, undoing: Boole
                                 days == 0 -> "今天截止"
                                 else -> "已截止"
                             },
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = if (urgent) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = if (urgent) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
                         fontWeight = if (urgent) FontWeight.Medium else FontWeight.Normal,
                     )
                 }
-                Spacer(Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (card.tag.isNotBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = MiuixTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier.height(24.dp)
-                        ) {
-                            Text(
-                                card.tag,
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(
-                        if (finished) "✓ 已评" else "待评",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = if (finished) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.primaryVariant,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
+                if (card.tag.isNotBlank()) Tag(card.tag, Modifier.padding(top = 4.dp))
             }
             if (finished && onUndo != null) {
-                Button(
-                    onClick = onUndo,
-                    enabled = !undoing,
-                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.secondaryContainer)
-                ) {
-                    Text(
-                        if (undoing) "撤回中…" else "撤回评教",
-                        color = MiuixTheme.colorScheme.onSecondaryContainer,
-                        style = MiuixTheme.textStyles.footnote1,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
+                PillButton("撤回评教", onUndo, tonal = true, small = true, phase = if (undoing) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "撤回中…")
             }
         }
     }

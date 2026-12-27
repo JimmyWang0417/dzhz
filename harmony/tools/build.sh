@@ -62,6 +62,9 @@ setup_tools() {
     test -x "$CPF_KOTLIN_NATIVE_HOME/bin/konanc"
 }
 
+source harmony/tools/ui-deps.sh
+prepare_ui
+
 if "$tests"; then
     start_log test
     run_phase 'Campus, host bridge and calendar regression tests' harmony/tools/test.sh
@@ -72,6 +75,7 @@ if [[ $target == test ]]; then exit 0; fi
 start_log "$abi"
 run_phase 'Pinned MIUIX sources' harmony/tools/sources.sh
 run_phase 'HarmonyOS SDK and CPF Kotlin/Native' setup_tools
+prepare_colors
 run_phase "Kotlin/Native, resources, ArkTS, Hvigor and HAP verification ($abi)" harmony/tools/package.sh "$abi"
 phase='Package checksum'
 out="harmony/build/artifacts/$abi"

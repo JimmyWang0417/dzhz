@@ -10,7 +10,7 @@ import java.io.File
  *
  * - 大段文本与静态数据请放成独立文件（见 `docs/bundled-content.md`），确需留在 Kotlin 里的必须在 [reviewedLargeStrings] 写明原因。
  * - `sk-` 密钥形态守卫独立在 `SecretLiteralGuardTest`。
- * - 放在 `:app` 的理由同 [PlainTextButtonGuardTest]：只改单个 feature 的 PR 也会跑这里的单测。
+ * - 放在 `:app` 是因为：只改单个 feature 的 PR 也会跑这里的单测。
  */
 class HardcodedDataGuardTest {
 
@@ -34,22 +34,6 @@ class HardcodedDataGuardTest {
             "由拆分 PR #1222 迁出为 termreport/project-story-snapshot.json，合入后可移除此白名单项",
         "desktop/src/main/kotlin/com/xjtu/toolbox/desktop/web/MergeGamePage.kt" to
             "由拆分 PR #1222 迁出为 desktop/merge-bridge.js，合入后可移除此白名单项",
-        "shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/coui/CouiEdge.kt" to
-            "commonMain 同步编译的 AGSL/SkSL 着色器（MPL 2.0 COUI-Kit），无法走 suspend 资源读取",
-        "shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/coui/CouiFloatingShader.kt" to
-            "commonMain 同步编译的 AGSL/SkSL 着色器（MPL 2.0 COUI-Kit）",
-        "shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/coui/CouiCausticShader.kt" to
-            "commonMain 同步编译的 AGSL/SkSL 着色器（MPL 2.0 COUI-Kit）",
-        "shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/coui/CouiGradientBlur.kt" to
-            "commonMain 同步编译的 AGSL/SkSL 着色器模板（含 kernelRadius 编译期常量）",
-        "shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/coui/CouiSpotlight.kt" to
-            "commonMain 同步编译的 AGSL/SkSL 着色器（MPL 2.0 COUI-Kit）",
-        "shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/coui/CouiContour.kt" to
-            "commonMain 同步编译的 AGSL/SkSL 着色器（MPL 2.0 COUI-Kit）",
-        "shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/effect/PrivacyVeil.kt" to
-            "commonMain 同步编译的 AGSL/SkSL 着色器（Apache-2.0 Mochi）",
-        "shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/WallpaperGlass.kt" to
-            "commonMain 同步编译的液态壁纸玻璃着色器",
         "web/src/wasmJsMain/kotlin/com/xjtu/toolbox/web/WebQrCamera.kt" to
             "@JsFun 强制要求编译期常量字符串字面量",
         "web/src/wasmJsMain/kotlin/com/xjtu/toolbox/web/WebArchiveIo.kt" to

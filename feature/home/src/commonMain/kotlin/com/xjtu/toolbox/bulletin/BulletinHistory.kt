@@ -1,8 +1,12 @@
 package com.xjtu.toolbox.bulletin
 
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.EmptyState
+import androidx.compose.foundation.layout.padding
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.EmptyState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,14 +22,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.platform.BackHandler
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.LocalPageVisible
-import com.xjtu.toolbox.ui.components.SmallTitle
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
+import io.github.dzhz.ui.platform.BackHandler
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberReportedScrollState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -93,7 +96,7 @@ class BulletinHistorySource(
 
 @Composable
 internal fun BulletinHistoryScreen(source: BulletinHistorySource, onBack: () -> Unit, onRoute: (AppRoute) -> Unit) {
-    val scroll = rememberCouiTopAppBarScrollBehavior()
+    val scroll = rememberGlassTopAppBarScrollBehavior()
     val store = remember { BulletinStore() }
     val dismissed = remember { store.dismissedIds + store.ackedIds }
     var rows by remember(source) { mutableStateOf(emptyList<Bulletin>()) }
@@ -139,19 +142,11 @@ internal fun BulletinHistoryScreen(source: BulletinHistorySource, onBack: () -> 
             Spacer(Modifier.height(page.top))
             when {
                 notices.isEmpty() && loading -> LoadingState("正在更新通知…")
-                notices.isEmpty() && failed -> ErrorState("通知没更新成功，检查网络后重试", onRetry = { attempt++ })
+                notices.isEmpty() && failed -> ErrorState("通知更新失败，请检查网络后重试", onRetry = { attempt++ })
                 notices.isEmpty() -> EmptyState("暂无可回看的通知")
-                loading -> SmallTitle("正在更新通知…")
-                failed -> CouiSettingsCard {
-                    ArrowPreference(
-                        title = "更新失败，点击重试",
-                        summary = "当前显示本地缓存",
-                        onClick = { attempt++ },
-                    )
-                }
-                else -> SmallTitle("本机收到的站内公告，含历史版本和已关闭的通知")
+                failed -> NoticeBar("更新失败，显示的是上次的内容", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), tone = NoticeTone.Warning, trailing = { PillButton("重试", { attempt++ }, small = true) })
             }
-            if (notices.isNotEmpty()) CouiSettingsCard {
+            if (notices.isNotEmpty()) SettingsCard {
                 notices.forEach { notice ->
                     ArrowPreference(
                         title = notice.title,

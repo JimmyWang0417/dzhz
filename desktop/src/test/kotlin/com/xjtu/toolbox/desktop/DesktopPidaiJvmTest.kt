@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,14 +40,14 @@ import com.xjtu.toolbox.shell.ShellPageHost
 import com.xjtu.toolbox.shell.ShellPidaiAccessory
 import com.xjtu.toolbox.shell.ShellPidaiBarBubble
 import com.xjtu.toolbox.shell.ShellPidaiHost
-import com.xjtu.toolbox.shell.ShellPidaiRailBubble
+import com.xjtu.toolbox.shell.ShellPidaiSideBubble
 import com.xjtu.toolbox.shell.ShellProactiveLoop
 import com.xjtu.toolbox.shell.ShellTarget
 import com.xjtu.toolbox.shell.rememberShellPidaiStage
-import com.xjtu.toolbox.ui.LocalIsWideLayout
-import com.xjtu.toolbox.ui.calculateIsWideLayout
-import com.xjtu.toolbox.ui.glass.GlassWindow
-import com.xjtu.toolbox.ui.glass.coui.DesktopGraphics
+import io.github.dzhz.ui.adaptive.LocalIsWideLayout
+import io.github.dzhz.ui.adaptive.calculateIsWideLayout
+import io.github.dzhz.ui.glass.GlassWindow
+import io.github.dzhz.ui.glass.live.DesktopGraphics
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -54,8 +55,7 @@ import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import io.github.dzhz.ui.overlay.RoundDialog
 import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.test.Test
@@ -100,7 +100,7 @@ class DesktopPidaiJvmTest {
                             barAccessory = { ShellPidaiAccessory(stage, nav, it, demo = false) {} },
                             barAnchor = stage.dockAnchor,
                             barBubble = { ShellPidaiBarBubble(stage, nav, it) { route -> opened = route } },
-                            railOverlay = { ShellPidaiRailBubble(stage, nav, it) { route -> opened = route } },
+                            sideOverlay = { ShellPidaiSideBubble(stage, nav, it) { route -> opened = route } },
                             page = { _, _ ->
                                 Text("当前页")
                                 if (hide) PidaiHideOrb()
@@ -108,7 +108,7 @@ class DesktopPidaiJvmTest {
                         )
                         ShellPidaiHost(stage, nav, demo = false, open = {}) {
                             chat()
-                            OverlayDialog(show = dialog, title = "重命名对话", onDismissRequest = {}) { Text("弹窗里的字") }
+                            RoundDialog(show = dialog, title = "重命名对话", onDismissRequest = {}) { Text("弹窗里的字") }
                         }
                     }
                 } }
@@ -195,7 +195,7 @@ class DesktopPidaiJvmTest {
         shot("bar")
         click(bar(stage).center)
         run(1200)
-        assertTrue(stage.hover && shows("收起小岱"), "点了没打开输入框")
+        assertTrue(stage.hover && shows("关闭"), "点了没打开输入框")
         shot("panel")
         dialog = true
         run(600)
@@ -228,9 +228,9 @@ class DesktopPidaiJvmTest {
     }
 
     @Test
-    fun `宽窗口放在侧栏最底下，子页只扒右边`() = inWindow(1100, 800) {
+    fun `宽窗口从竖向胶囊旁探出来，子页只扒右边`() = inWindow(1100, 800) {
         val rail = bar(stage)
-        assertTrue(rail.center.x < 90f && rail.center.y > 400f, "没放在侧栏底下：$rail")
+        assertTrue(rail.center.x < 130f && rail.center.y > 400f, "没从胶囊旁边探出来：$rail")
         shot("rail")
         target = ShellTarget.App(AppRoute.Library)
         run(1500)
@@ -272,7 +272,7 @@ class DesktopPidaiJvmTest {
         shot("glass-bar")
         click(home.center)
         run(1200)
-        assertTrue(stage.hover && shows("收起小岱"), "点了没打开输入框")
+        assertTrue(stage.hover && shows("关闭"), "点了没打开输入框")
         shot("glass-panel")
     }
 

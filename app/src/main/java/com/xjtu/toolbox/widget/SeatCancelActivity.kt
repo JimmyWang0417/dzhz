@@ -1,18 +1,13 @@
 package com.xjtu.toolbox.widget
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.restoreIfNeeded
 import com.xjtu.toolbox.dev.DemoOptions
@@ -20,9 +15,7 @@ import com.xjtu.toolbox.library.LibrarySeatFact
 import com.xjtu.toolbox.library.LibrarySeatStore
 import com.xjtu.toolbox.main.AppWindowActivity
 import com.xjtu.toolbox.notification.LibraryActionReceiver
-import com.xjtu.toolbox.ui.components.appDangerTextButtonColors
-import com.xjtu.toolbox.ui.overlay.MorphDialog
-import top.yukonga.miuix.kmp.basic.TextButton
+import io.github.dzhz.ui.overlay.RoundDialog
 
 /**
  * 智能卡片「取消预约」的确认框：透明窗口盖在桌面上，不进 App。
@@ -60,32 +53,29 @@ class SeatCancelActivity : AppWindowActivity() {
         readSeat()
         setWindowContent {
             var show by remember { mutableStateOf(true) }
-            MorphDialog(
+            RoundDialog(
                 show = show,
                 title = "确认取消预约",
                 summary = seatCancelSummary(seat),
                 onDismissRequest = { show = false },
-                onDismissFinished = { finish() },
+                onClosed = { finish() },
             ) {
-                Row(Modifier.fillMaxWidth()) {
-                    TextButton(text = "取消", onClick = { show = false }, modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(20.dp))
-                    TextButton(
-                        text = "取消预约",
-                        onClick = {
-                            // 退场动画期间再点不重复提交
-                            if (show) {
-                                show = false
-                                sendBroadcast(
-                                    Intent(intent).setClass(this@SeatCancelActivity, LibraryActionReceiver::class.java).setFlags(0)
-                                        .putExtra(LibraryActionReceiver.KEY_SEAT, seat?.takeIf { it.active }?.seat),
-                                )
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        colors = appDangerTextButtonColors(),
-                    )
-                }
+                DialogButtons(
+                    "取消预约",
+                    {
+                        // 退场动画期间再点不重复提交
+                        if (show) {
+                            show = false
+                            sendBroadcast(
+                                Intent(intent).setClass(this@SeatCancelActivity, LibraryActionReceiver::class.java).setFlags(0)
+                                    .putExtra(LibraryActionReceiver.KEY_SEAT, seat?.takeIf { it.active }?.seat),
+                            )
+                        }
+                    },
+                    cancel = "取消",
+                    onCancel = { show = false },
+                    danger = true,
+                )
             }
         }
     }

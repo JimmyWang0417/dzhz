@@ -3,7 +3,7 @@ package com.xjtu.toolbox.card
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 
 @Composable
 internal fun campusCardPalette(): List<Color> {

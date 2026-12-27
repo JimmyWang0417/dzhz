@@ -65,7 +65,7 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.appRouteOf
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -73,14 +73,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import com.xjtu.toolbox.ui.overlay.MorphDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.feedback.ProgressLine
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.theme.DzhzTheme
 
 import kotlin.time.Clock
 
@@ -746,19 +744,19 @@ fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () -> Unit, on
         active == null -> "正在准备…"
         else -> "正在读取${active.label}…"
     }
-    MorphDialog(
+    RoundDialog(
         show = true,
         title = "正在整理这学期的记录",
         onDismissRequest = onCancel,
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("$status  $finished/${steps.size}", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            if (skipping || finished == steps.size) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            else LinearProgressIndicator(progress = finished.toFloat() / steps.size.coerceAtLeast(1), modifier = Modifier.fillMaxWidth())
+            if (skipping || finished == steps.size) ProgressLine(progress = null, modifier = Modifier.fillMaxWidth())
+            else ProgressLine(progress = finished.toFloat() / steps.size.coerceAtLeast(1), modifier = Modifier.fillMaxWidth())
             Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             steps.forEach { s ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    val colors = MiuixTheme.colorScheme
+                    val colors = DzhzTheme.colors
                     Icon(
                         when (s.state) {
                             FillState.DONE -> Icons.Default.Check
@@ -774,23 +772,23 @@ fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () -> Unit, on
                             else -> "已跳过"
                         },
                         tint = when (s.state) {
-                            FillState.DONE, FillState.RUNNING -> colors.primary
-                            FillState.FAILED -> colors.error
-                            else -> colors.onSurfaceVariantSummary
+                            FillState.DONE, FillState.RUNNING -> colors.accent
+                            FillState.FAILED -> colors.danger
+                            else -> colors.muted
                         },
                         modifier = Modifier.size(20.dp),
                     )
                     Column(Modifier.weight(1f)) {
                         Text(s.label, fontSize = 15.sp)
-                        if (s.note.isNotBlank()) Text(s.note, color = colors.onSurfaceVariantSummary, fontSize = 12.sp)
+                        if (s.note.isNotBlank()) Text(s.note, color = colors.muted, fontSize = 12.sp)
                     }
                 }
             }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextButton("取消", onCancel, modifier = Modifier.weight(1f))
-                TextButton("跳过补齐", onSkip, enabled = !skipping && finished < steps.size, modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary())
+                PillButton("取消", onCancel, modifier = Modifier.weight(1f))
+                PillButton("跳过补齐", onSkip, enabled = !skipping && finished < steps.size, modifier = Modifier.weight(1f),
+                    primary = true)
             }
         }
     }
@@ -798,11 +796,9 @@ fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () -> Unit, on
 
 @Composable
 private fun ReportProgress(modifier: Modifier = Modifier) {
-    LinearProgressIndicator(
-        modifier = modifier.fillMaxWidth(), height = 2.dp,
-        colors = ProgressIndicatorDefaults.progressIndicatorColors(
-            foregroundColor = Color(0xFFC7D2FE), backgroundColor = Color.White.copy(alpha = 0.12f),
-        ),
+    ProgressLine(
+        progress = null, modifier = modifier.fillMaxWidth(), height = 2.dp,
+        color = Color(0xFFC7D2FE), trackColor = Color.White.copy(alpha = 0.12f),
     )
 }
 

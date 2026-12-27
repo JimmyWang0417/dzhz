@@ -8,7 +8,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.agent.*
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
+import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 import kotlinx.coroutines.launch
 
 @Composable
@@ -58,7 +58,7 @@ fun MobileAgentScreen(
     onNavigate: (AppRoute) -> Unit,
     extraBottomPadding: Dp,
     contentTopPadding: Dp,
-    scrollBehavior: CouiTopBarScrollBehavior?,
+    scrollBehavior: GlassTopBarScrollBehavior?,
     imagePicker: AgentImagePicker,
     voiceInput: AgentVoiceInput?,
     contentModifier: Modifier = Modifier,

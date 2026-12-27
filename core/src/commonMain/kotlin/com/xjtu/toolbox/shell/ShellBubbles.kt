@@ -28,7 +28,7 @@ import com.xjtu.toolbox.agent.ProactiveRules
 import com.xjtu.toolbox.inbox.InboxFocus
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.glass.LocalCouiGlassBarBackdrop
+import io.github.dzhz.ui.glass.LocalGlassBarBackdrop
 import kotlin.math.roundToInt
 
 /** 小岱的主动气泡，连同点开、划掉之后要做的事。底栏版和侧栏版共用，各自只管定位。 */
@@ -46,7 +46,7 @@ fun ShellProactiveBubble(
         maxWidth = maxWidth,
         pivot = pivot,
         // COUI 面板采的是页面内容那层
-        pageBackdrop = if (handles.glassBarPresent) LocalCouiGlassBarBackdrop.current?.asPageBackdrop() else null,
+        pageBackdrop = if (handles.glassBarPresent) LocalGlassBarBackdrop.current?.asPageBackdrop() else null,
         onOpen = {
             ProactiveRules.markUseful(msg.id)
             ProactiveBubbleHost.clear()
@@ -116,36 +116,32 @@ fun BarBubbleSlot(anchorX: Float?, content: @Composable (pivot: TransformOrigin)
     }
 }
 
-/**
- * 宽屏侧栏屁岱旁的气泡。侧栏内部会裁掉溢出内容，所以做成并列的覆盖层；
- * 锚点用函数传入只在这里读，免得侧栏动画时整个 MainScreen 每帧重组。
- */
+/** 竖向胶囊旁边的气泡，往屏幕里面长。锚点用函数传入只在这里读，免得胶囊进出时整个主界面每帧重组。 */
 @Composable
-fun RailProactiveBubble(
+fun SideBubble(
     anchor: () -> Rect?,
     overlayOrigin: () -> Offset,
-    bubbleView: @Composable (ProactiveMessage, Dp) -> Unit,
+    bubbleView: @Composable (ProactiveMessage, Dp, TransformOrigin) -> Unit,
 ) {
-    val bubbleMsg = ProactiveBubbleHost.message ?: return
+    val message = ProactiveBubbleHost.message ?: return
     val rect = anchor() ?: return
     val density = LocalDensity.current
-    val windowWidthPx = LocalWindowInfo.current.containerSize.width
-    val bubbleMax = with(density) { (windowWidthPx - rect.right).toDp() - 24.dp }.coerceIn(180.dp, 360.dp)
-    val gapPx = with(density) { 8.dp.roundToPx() }
+    val window = LocalWindowInfo.current.containerSize.width
+    val onRight = rect.center.x > window / 2f
+    val room = with(density) { (if (onRight) rect.left else window - rect.right).toDp() - 24.dp }.coerceIn(180.dp, 360.dp)
+    val gap = with(density) { 8.dp.roundToPx() }
     Box(
         Modifier.layout { measurable, constraints ->
             val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
             layout(constraints.maxWidth, constraints.maxHeight) {
                 val origin = overlayOrigin()
-                val x = ((rect.right - origin.x).toInt() + gapPx)
-                    .coerceAtMost((constraints.maxWidth - placeable.width).coerceAtLeast(0))
+                val x = if (onRight) (rect.left - origin.x).toInt() - gap - placeable.width else (rect.right - origin.x).toInt() + gap
                 val y = (rect.center.y - origin.y - placeable.height / 2f).toInt()
-                    .coerceIn(0, (constraints.maxHeight - placeable.height).coerceAtLeast(0))
-                placeable.place(x, y)
+                placeable.place(
+                    x.coerceIn(0, (constraints.maxWidth - placeable.width).coerceAtLeast(0)),
+                    y.coerceIn(0, (constraints.maxHeight - placeable.height).coerceAtLeast(0)),
+                )
             }
         },
-    ) {
-        bubbleView(bubbleMsg, bubbleMax)
-    }
+    ) { bubbleView(message, room, TransformOrigin(if (onRight) 1f else 0f, 0.5f)) }
 }
-

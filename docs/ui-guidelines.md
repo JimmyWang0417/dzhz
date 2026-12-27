@@ -38,7 +38,7 @@
 
 ## 视觉刻度
 
-代码里的命名刻度在 `shared/designsystem/.../ui/theme/AppScale.kt`。
+代码里的命名刻度是组件库的 `Corners`、`TextSizes`（`io.github.dzhz.ui.theme`）。
 
 ### 圆角（五档）
 
@@ -87,7 +87,7 @@
 | `feature/settings/.../SettingsScreen.kt` | 设置行、底部浮层 |
 | `feature/campus/.../card/CampusCardScreen.kt` | 顶栏菜单（`actions`）、多列表页 |
 
-- 页面一律用 `PageScaffold`（`shared/designsystem/.../ui/glass/PageScaffold.kt`），不直接用 MIUIX 的 `Scaffold`、`TopAppBar`。大标题要随滚动折叠就传 `scrollBehavior`，不传则钉住。
+- 页面一律用 `PageScaffold`（组件库的 `io.github.dzhz.ui.glass.PageScaffold`），不直接用 MIUIX 的 `Scaffold`、`TopAppBar`。大标题要随滚动折叠就传 `scrollBehavior`，不传则钉住。
 - 浮层（`OverlayDialog`、`OverlayBottomSheet`、`OverlayDropdownPreference` 等）写在 `PageScaffold` 的内容作用域里，写在外面可能弹不出来；只想限制在当前页面范围内时传 `renderInRootScaffold = false`。
 - 短确认用 `OverlayDialog`；操作单、改名、编辑表单用 `OverlayBottomSheet`。
 - 设置行用 `SwitchPreference`、`ArrowPreference`、`OverlayDropdownPreference`。主滚动容器加 `overScrollVertical()`，用 `ui/components` 里那个，到边会轻震；MIUIX 的同名函数不震，`OverscrollGuardTest` 会拦。MIUIX 有对应组件时不用 Material 组件。
@@ -110,10 +110,10 @@
 
 ### 选择与批量操作
 
-- 开关一律用 `SwitchPreference`（设置行）或 `SkinnedControls` 的 `Switch`，两者都是 COUI 开关、可以按住拖。要等结果回来才算生效的传 `loading = true`，期间不能再点。
+- 开关一律用 `SwitchPreference`（设置行）或 组件库的 `Switch`，两者都可以按住拖。要等结果回来才算生效的传 `loading = true`，期间不能再点。
 - 滚轮（时间、节次）用 `AppWheelPicker`，不自己拿列表拼。
 - 列表进入多选后，页面用 `AppSelectionBarHost` 包住：操作条由它画在底部，写法见函数说明。
-- 浮在内容上的按钮出现、消失用 `Modifier.couiScaleVisibility`；`AppSelectionBarHost` 的操作条已经带了。
+- 浮在内容上的按钮出现、消失用 `Modifier.glassScaleVisibility`；`AppSelectionBarHost` 的操作条已经带了。
 
 ## 动效
 
@@ -131,7 +131,7 @@
 
 ## 没有内容时
 
-一块地方没有内容可看，只有四种原因，对应 `shared/designsystem/.../ui/components/StateComponents.kt` 里的四个组件。页面不自己拼图标和文字，主题的图、颜色、字号都在这几个组件里接。
+一块地方没有内容可看，只有四种原因，对应组件库 `io.github.dzhz.ui.feedback` 里的四个组件。页面不自己拼图标和文字，主题的图、颜色、字号都在这几个组件里接。
 
 | 情况 | 用什么 | 说明 |
 | --- | --- | --- |
@@ -150,7 +150,7 @@
 
 ## 触屏与键鼠
 
-手感分两档，由主题按平台放进 `LocalInputProfile`：安卓 `Touch`，桌面和 Web `Pointer`。差别都在 `:shared:designsystem` 的组件里，页面不判断平台。指针档只是多出键鼠操作，触屏手势照样能用。
+手感分两档，由主题按平台放进 `LocalInputProfile`：安卓 `Touch`，桌面和 Web `Pointer`。差别都在组件库的组件里，页面不判断平台。指针档只是多出键鼠操作，触屏手势照样能用。
 
 | 手势 | 键鼠操作 | 页面用什么 |
 | --- | --- | --- |
@@ -162,15 +162,15 @@
 | 长按拖动排序 | 按住直接拖 | `detectReorderDragGestures` |
 | 下滑关闭浮层 | Esc、点浮层外 | `MorphSheet` 等现有浮层 |
 
-- 不直接用 `combinedClickable`、`PressFeedbackType.Sink`、`SinkFeedback()`，换成 `appCombinedClickable`、`appPressFeedbackType()`（配 `showIndication = cardShowsIndication()`）、`appSinkFeedback()`。指针档靠底色变化做反馈，圆角元素要先 `clip`。
+- 不直接用 `combinedClickable`、`PressFeedbackType.Sink`、`SinkFeedback()`，换成 `appCombinedClickable`、`appSinkFeedback()`。指针档靠底色变化做反馈，圆角元素要先 `clip`。
 - 快捷键由组件层用 `AppShortcut` 登记，页面不自己加：按键从焦点处往上冒泡，文本框先用，不会被抢走。
 - 转场时长写触屏的值，再过一遍 `LocalInputProfile.current.motionMs(...)`，指针档取一半。
 - 桌面字体由主题带上（`AppFontFamily`，只用系统自带的）；自己写 `TextStyle(...)` 时传 `fontFamily = AppFontFamily`。
 
-## COUI 玻璃件
+## 玻璃件
 
-顶栏、底栏、分段条、分类胶囊、菜单、浮层这些玻璃件，安卓、桌面、网页用同一份 COUI 实现（`shared/designsystem` 的 `commonMain/.../ui/glass/coui/`），由 COUI 浮层渲染器画。
-设备跑不动着色器时（安卓 14 及以下、桌面软件渲染、浏览器没有硬件加速，见 `couiEffectsSupported`）自动退成简化版，页面不用判断。
+顶栏、底栏、分段条、分类胶囊、菜单、浮层这些玻璃件，安卓、桌面、网页用同一份实现（组件库的 `io.github.dzhz.ui.glass`），由它的浮层渲染器画。
+设备跑不动着色器时（安卓 14 及以下、桌面软件渲染、浏览器没有硬件加速，见 `glassBarSupported`）自动退成简化版，页面不用判断。
 
 桌面、网页的入口要在主题里面包一层 `GlassWindow`：菜单、抽屉画在它的覆盖层里，菜单的毛玻璃也从它取背景。它们的投影画在自身边界外 20–30dp，内部是几层分开合成的（投影、按外扩矩形裁出的 `Src` 材质贴片、焦散），背景从页面采样层取。
 

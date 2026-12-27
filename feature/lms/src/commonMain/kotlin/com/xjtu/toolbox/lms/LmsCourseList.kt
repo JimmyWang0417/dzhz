@@ -1,22 +1,26 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.input.cardShowsIndication
-import com.xjtu.toolbox.ui.input.appPressFeedbackType
-import com.xjtu.toolbox.ui.components.sharedText
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.glass.rememberPageGlass
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.motion.sharedText
+import io.github.dzhz.ui.glass.PageScaffold
 
 
 import com.xjtu.toolbox.platform.Log
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import com.xjtu.toolbox.schedule.CourseColors
@@ -24,27 +28,20 @@ import com.xjtu.toolbox.schedule.defaultCourseColor
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppChipTabRow
-import com.xjtu.toolbox.ui.components.AppInsetColor
-import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.components.rememberRetainedLazyStaggeredGridState
-import com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.controls.AppChipTabRow
+import io.github.dzhz.ui.motion.enterOnce
+import io.github.dzhz.ui.lists.rememberRetainedLazyStaggeredGridState
+import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
+import io.github.dzhz.ui.adaptive.fullLineItem
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
-import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
@@ -83,7 +80,7 @@ internal fun CourseListPage(
     LaunchedEffect(selectedSemester) { cache.selectedSemester = selectedSemester }
 
     val listState = rememberRetainedLazyStaggeredGridState("lms_courses")
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     val glass = rememberPageGlass()
 
@@ -177,11 +174,11 @@ internal fun CourseListPage(
                     ) {
                         if (showFirstUseHint) {
                             fullLineItem(key = "lms_hint") {
-                                com.xjtu.toolbox.ui.components.DismissibleTipBanner(
+                                NoticeBar(
                                     visible = true,
                                     title = "思源学堂提示",
                                     text = "可看课程、作业、课件和回放。课件会存入下载管理，活动结束后将关闭下载。",
-                                    onDismiss = onDismissFirstUseHint,
+                                    onClose = onDismissFirstUseHint,
                                 )
                             }
                         }
@@ -205,16 +202,16 @@ internal fun CourseListPage(
                                     pending = filtered.flatMap { c -> pendingByCourse[c.id].orEmpty().map { c to it } }
                                         .sortedBy { it.second.deadlineInstant()?.toEpochMilliseconds() ?: Long.MAX_VALUE },
                                     onOpenCourse = onCourseSelected,
-                                    modifier = Modifier.enterOnce(0),
+                                    modifier = Modifier.enterOnce(),
                                 )
                             }
                         }
                         fullLineItem(key = "courses_header") {
                             Text(
                                 "${semester.ifEmpty { "全部学期" }} · ${filtered.size} 门课",
-                                style = MiuixTheme.textStyles.footnote1,
+                                style = DzhzTheme.type.note,
                                 fontWeight = FontWeight.Medium,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                color = DzhzTheme.colors.muted,
                                 modifier = Modifier.padding(start = 8.dp, top = 4.dp),
                             )
                         }
@@ -226,7 +223,7 @@ internal fun CourseListPage(
                                 // 扫完作业重排时滑到新位置，不原地跳；入场先后按屏幕位置（见 enterOnce）
                                 modifier = Modifier
                                     .animateItem(fadeInSpec = null, fadeOutSpec = null)
-                                    .enterOnce(1 + index),
+                                    .enterOnce(),
                             ) { onCourseSelected(course) }
                         }
                     }
@@ -248,41 +245,37 @@ private fun DueOverviewCard(
     onOpenCourse: (LmsCourseSummary) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val summary = DzhzTheme.colors.muted
     val urgent = pending.any { it.second.deadlineInstant()?.isWithinDay() == true }
-    val accent = if (urgent) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        cornerRadius = 20.dp,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
-    ) {
+    val accent = if (urgent) DzhzTheme.colors.danger else DzhzTheme.colors.accent
+    SolidCard(modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 when {
                     pending.isEmpty() && state != HomeworkState.READY -> Text(
                         if (state == HomeworkState.PARTIAL) "部分作业未能查到" else "正在查询待交作业…",
-                        style = MiuixTheme.textStyles.body2, color = summary,
+                        style = DzhzTheme.type.small, color = summary,
                     )
                     pending.isEmpty() -> {
-                        Icon(Icons.Default.CheckCircle, null, tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.CheckCircle, null, tint = DzhzTheme.colors.accent, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("本学期的作业都交了", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium)
+                        Text("本学期的作业都交了", style = DzhzTheme.type.body, fontWeight = FontWeight.Medium)
                     }
                     else -> {
-                        Text("${pending.size}", style = MiuixTheme.textStyles.title2, fontWeight = FontWeight.Bold, color = accent)
+                        Text("${pending.size}", style = DzhzTheme.type.large, fontWeight = FontWeight.Bold, color = accent)
                         Spacer(Modifier.width(6.dp))
                         val label = when (state) {
                             HomeworkState.READY -> "项作业待交"
                             HomeworkState.PARTIAL -> "项作业待交 · 部分未查到"
                             else -> "项作业待交 · 更新中…"
                         }
-                        Text(label, style = MiuixTheme.textStyles.body2, color = summary)
+                        Text(label, style = DzhzTheme.type.small, color = summary)
                     }
                 }
             }
             pending.take(3).forEach { (course, activity) -> DueRow(course, activity, onOpenCourse) }
             if (pending.size > 3) {
-                Text("还有 ${pending.size - 3} 项，见下面各门课", style = MiuixTheme.textStyles.footnote2, color = summary)
+                Text("还有 ${pending.size - 3} 项，见下面各门课", style = DzhzTheme.type.note, color = summary)
             }
         }
     }
@@ -292,28 +285,11 @@ private fun DueOverviewCard(
 private fun DueRow(course: LmsCourseSummary, activity: LmsActivity, onOpenCourse: (LmsCourseSummary) -> Unit) {
     val due = activity.deadlineInstant()
     val soon = due?.isWithinDay() == true
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AppInsetColor)
-            .clickable { onOpenCourse(course) }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(lmsAccent(course)))
-        Column(Modifier.padding(start = 10.dp, end = 8.dp).weight(1f)) {
-            Text(activity.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(course.name, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        due?.let {
-            Text(
-                dueLabel(it),
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = if (soon) FontWeight.Bold else FontWeight.Normal,
-                color = if (soon) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
-    }
+    ListRow(
+        activity.title, note = course.name, marker = lmsAccent(course), titleLines = 1, noteLines = 1, contentPadding = PaddingValues(vertical = 6.dp),
+        trailing = due?.let { { Text(dueLabel(it), style = DzhzTheme.type.note, color = if (soon) DzhzTheme.colors.danger else DzhzTheme.colors.muted) } },
+        onClick = { onOpenCourse(course) },
+    )
 }
 
 /**
@@ -329,26 +305,23 @@ private fun LmsCourseTile(
     onClick: () -> Unit,
 ) {
     val accent = lmsAccent(course)
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Card(
+    val summary = DzhzTheme.colors.muted
+    SolidCard(
         modifier = modifier.fillMaxWidth(),
         onClick = onClick,
-        pressFeedbackType = appPressFeedbackType(),
-        showIndication = cardShowsIndication(),
-        cornerRadius = com.xjtu.toolbox.ui.theme.AppCorner.Card,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
+        color = AppCardColor,
+        padding = PaddingValues(),
     ) {
         CourseBand(
             course,
-            height = 64.dp,
-            shape = RoundedCornerShape(topStart = com.xjtu.toolbox.ui.theme.AppCorner.Card, topEnd = com.xjtu.toolbox.ui.theme.AppCorner.Card),
+            shape = RoundedCornerShape(topStart = Corners.Card, topEnd = Corners.Card),
             modifier = Modifier.fillMaxWidth().height(64.dp),
             glyphSize = 26.dp,
         )
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
             Text(
                 course.name,
-                style = MiuixTheme.textStyles.body1,
+                style = DzhzTheme.type.body,
                 fontWeight = FontWeight.Medium,
                 minLines = 2,
                 maxLines = 2,
@@ -359,7 +332,7 @@ private fun LmsCourseTile(
             Spacer(Modifier.height(4.dp))
             Text(
                 course.instructorNames,
-                style = MiuixTheme.textStyles.footnote1,
+                style = DzhzTheme.type.note,
                 color = summary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -367,30 +340,15 @@ private fun LmsCourseTile(
             Spacer(Modifier.height(10.dp))
             if (pending.isNotEmpty()) {
                 val due = pending.first().deadlineInstant()
-                val tint = if (due?.isWithinDay() == true) MiuixTheme.colorScheme.error else accent
-                Row(
-                    Modifier.clip(RoundedCornerShape(com.xjtu.toolbox.ui.theme.AppCorner.Chip)).background(tint.copy(alpha = 0.12f))
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Assignment, null, tint = tint, modifier = Modifier.size(13.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        "${pending.size} 项待交" + (due?.let { " · ${dueLabel(it)}" } ?: ""),
-                        style = MiuixTheme.textStyles.footnote2,
-                        fontWeight = FontWeight.Medium,
-                        color = tint,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                val text = "${pending.size} 项待交" + (due?.let { "，${dueLabel(it)}截止" } ?: "")
+                if (due?.isWithinDay() == true) Tag(text, color = DzhzTheme.colors.danger) else Tag(text)
             } else {
                 Text(
                     listOfNotNull(
                         course.credit.takeIf { it.isNotEmpty() }?.let { "$it 学分" },
                         course.semesterLabel.takeIf { showSemester },
                     ).joinToString(" · "),
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = DzhzTheme.type.note,
                     color = summary,
                     maxLines = 1,
                     modifier = Modifier.padding(vertical = 3.dp),

@@ -1,6 +1,12 @@
 // :shared:network —— Ktor 客户端：serve 模式下各域 *Source 的 HTTP 实现（`core.net`）与黄页接口，三端可用。
 plugins {
     id("toolbox.kmp.library")
+    id("toolbox.kmp.l10n")
+}
+
+toolboxL10n {
+    packageName.set("com.xjtu.toolbox.network.l10n")
+    objectName.set("NetworkStrings")
 }
 
 kotlin {

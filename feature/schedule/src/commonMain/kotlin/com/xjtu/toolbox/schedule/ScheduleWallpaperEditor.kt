@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.media.ScreenPreview
+import androidx.compose.ui.unit.DpSize
+import io.github.dzhz.ui.controls.AppIconButton
 import com.xjtu.toolbox.platform.AlbumHandoff
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -10,7 +16,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -19,7 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fingerprint
@@ -32,7 +36,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
@@ -43,6 +46,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import com.xjtu.toolbox.schedule.ScheduleWallpaper.drawSchedule
 import com.xjtu.toolbox.platform.showBriefMessage
+import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.CancellationException
 import kotlin.time.Clock
 import androidx.compose.ui.graphics.toArgb
@@ -51,18 +55,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.luminance
-import com.xjtu.toolbox.ui.components.ImmersiveDialog
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
+import io.github.dzhz.ui.overlay.ImmersiveDialog
+import io.github.dzhz.ui.controls.AppSegmentedTabs
 import com.xjtu.toolbox.util.weekdayXingqiZh
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 课表壁纸取景：按本机屏幕比例实时预览，上下拖动摆位置、双指缩放，叠一层锁屏时钟与指纹区的示意好避开。
@@ -83,7 +81,7 @@ fun ScheduleWallpaperEditor(
     val exportMeasurer = rememberTextMeasurer(cacheSize = 0)
     val colors = remember(courses, CourseColors.revision) { courseColorMap(termCourseColorNames(courses)) }
     val scope = rememberCoroutineScope()
-    val accent = MiuixTheme.colorScheme.primary.toArgb()
+    val accent = DzhzTheme.colors.accent.toArgb()
     var theme by rememberSaveable { mutableStateOf(WallpaperTheme.LIGHT) }
     var weekdaysOnly by rememberSaveable { mutableStateOf(courses.none { it.isInWeek(week) && it.dayOfWeek >= 6 }) }
     var daytimeOnly by rememberSaveable { mutableStateOf(false) }
@@ -138,44 +136,38 @@ fun ScheduleWallpaperEditor(
         }
     }
 
-    ImmersiveDialog(onDismissRequest = onDismiss, lightSystemBars = MiuixTheme.colorScheme.surface.luminance() > 0.5f) {
+    ImmersiveDialog(onDismissRequest = onDismiss, lightSystemBars = DzhzTheme.colors.page.luminance() > 0.5f) {
         Column(
             Modifier
                 .fillMaxSize()
-                .background(MiuixTheme.colorScheme.surface)
+                .background(DzhzTheme.colors.page)
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "关闭") }
-                Text("课表壁纸", style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.Medium)
+                AppIconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "关闭") }
+                Text("课表壁纸", style = DzhzTheme.type.title, fontWeight = FontWeight.Medium)
             }
 
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                val ratio = screenW.toFloat() / screenH
-                val frame = if (maxWidth / maxHeight > ratio) Modifier.fillMaxSize().aspectRatio(ratio, matchHeightConstraintsFirst = true)
-                else Modifier.fillMaxWidth(0.9f).aspectRatio(ratio)
-                Box(
-                    frame
-                        .clip(RoundedCornerShape(24.dp))
-                        .border(1.dp, MiuixTheme.colorScheme.outline, RoundedCornerShape(24.dp))
-                        .pointerInput(Unit) {
+            Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                ScreenPreview(Modifier.fillMaxWidth(0.9f), DpSize(screenW.dp, screenH.dp), shrink = false) {
+                    Box(
+                        Modifier.fillMaxSize().pointerInput(Unit) {
                             detectTransformGestures { _, pan, zoom, _ ->
                                 top = (top + pan.y / size.height).coerceIn(0f, 0.9f)
                                 scale = (scale * zoom).coerceIn(0.7f, 1.3f)
                             }
                         },
-                ) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        drawSchedule(courses, week, options, accent, colors, measurer)
+                    ) {
+                        Canvas(Modifier.fillMaxSize()) { drawSchedule(courses, week, options, accent, colors, measurer) }
+                        LockScreenHints(dark = theme != WallpaperTheme.LIGHT)
                     }
-                    LockScreenHints(dark = theme != WallpaperTheme.LIGHT)
                 }
             }
             Text(
                 "拖动调位置，双指缩放；时钟和指纹仅作示意",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 16.dp),
             )
 
@@ -192,22 +184,22 @@ fun ScheduleWallpaperEditor(
             }
 
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextButton(
+                PillButton(
                     text = "存相册",
                     enabled = !busy,
                     onClick = { export { if (saveImage(it, imageName())) "已保存到相册" else null } },
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(
+                PillButton(
                     text = "设为桌面",
                     enabled = !busy,
                     onClick = { applyTo(false) },
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(
+                PillButton(
                     text = "设为锁屏",
                     enabled = !busy,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                     onClick = { applyTo(true) },
                     modifier = Modifier.weight(1f),
                 )
@@ -219,7 +211,7 @@ fun ScheduleWallpaperEditor(
 @Composable
 private fun OptionRow(label: String, content: @Composable () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MiuixTheme.textStyles.body2, modifier = Modifier.width(48.dp))
+        Text(label, style = DzhzTheme.type.small, modifier = Modifier.width(48.dp))
         Box(Modifier.weight(1f)) { content() }
     }
 }

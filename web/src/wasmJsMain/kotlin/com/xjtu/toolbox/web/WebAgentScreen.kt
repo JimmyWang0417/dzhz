@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.web
 
+import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.agent.AgentConfig
 import com.xjtu.toolbox.agent.AgentHost
 import com.xjtu.toolbox.agent.AgentMemory
@@ -34,15 +37,11 @@ import com.xjtu.toolbox.agent.PokeWhisper
 import com.xjtu.toolbox.agent.agentToolLabel
 import com.xjtu.toolbox.agent.agentWelcomePlainHero
 import com.xjtu.toolbox.shell.ShellPidaiSettings
-import com.xjtu.toolbox.ui.glass.LocalContainerTopInset
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.glass.LocalContainerTopInset
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 对话的会话和宿主：整页和小岱踩出来的卡片用同一份，卡片收起时正在生成的回答不断。 */
 internal class WebAgent(val session: WebAgentSession, val host: WebAgentHost)
@@ -78,10 +77,11 @@ internal fun WebAgentScreen(
         if (panel != null && host.configError != null) LaunchedEffect(panel) { panel.expand(false) }
         WebUnavailableScreen(title = "小岱", why = host.configError ?: "正在加载…") {
             if (host.configError != null) {
-                Button(
+                PillButton(
+                    text = "重试",
                     onClick = { reloadNonce++ },
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) { Text("重试", color = MiuixTheme.colorScheme.onPrimary) }
+                    primary = true,
+                )
             }
         }
         return
@@ -101,8 +101,8 @@ internal fun WebAgentScreen(
             navIcon?.invoke()
             Text(
                 title,
-                color = MiuixTheme.colorScheme.onSurface,
-                fontSize = 18.sp,
+                color = DzhzTheme.colors.ink,
+                fontSize = TextSizes.Title,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f).padding(start = 8.dp),
             )
@@ -215,25 +215,25 @@ internal class WebAgentHost(
 /** API Key 那一行（`ConfigPanel` 的 `apiKeySection`）：只读徽标 + 一句指路。 */
 @Composable
 private fun WebAgentKeySection(host: WebAgentHost) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val configured = host.config?.keyConfigured == true
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("API Key", style = MiuixTheme.textStyles.body1)
+        Text("API Key", style = DzhzTheme.type.body)
         Text(
             if (configured) "已配置" else "未配置，请在服务端设置",
-            style = MiuixTheme.textStyles.footnote1,
-            color = if (configured) cs.primary else cs.error,
+            style = DzhzTheme.type.note,
+            color = if (configured) cs.accent else cs.danger,
         )
         Text(
             "API Key 保存在服务端，浏览器不保存。请在服务端修改。",
-            style = MiuixTheme.textStyles.footnote2,
-            color = cs.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = cs.muted,
         )
         host.configError?.let {
             Text(
                 "上一次配置没存上：$it",
-                style = MiuixTheme.textStyles.footnote1,
-                color = cs.error,
+                style = DzhzTheme.type.note,
+                color = cs.danger,
             )
         }
     }
@@ -242,7 +242,7 @@ private fun WebAgentKeySection(host: WebAgentHost) {
 /** 「记住的偏好」那一块（`ConfigPanel` 的 `memorySection`） */
 @Composable
 private fun WebAgentMemorySection(session: WebAgentSession) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
@@ -254,26 +254,23 @@ private fun WebAgentMemorySection(session: WebAgentSession) {
     val memories = items ?: return
     if (memories.isEmpty()) return
 
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(16.dp),
-        insideMargin = PaddingValues(16.dp),
-    ) {
+    SolidCard(Modifier.fillMaxWidth().padding(16.dp), padding = PaddingValues(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("记住的偏好", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
+            Text("记住的偏好", style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
             Text(
                 "存在 serve 主机上，最多 ${AgentMemory.MAX_ITEMS} 条，新对话起生效。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = cs.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = cs.muted,
             )
             memories.forEach { (key, value) ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(key, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-                        Text(value, style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
+                        Text(key, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
+                        Text(value, style = DzhzTheme.type.note, color = cs.muted)
                     }
-                    com.xjtu.toolbox.ui.components.TextLink(
+                    io.github.dzhz.ui.controls.TextLink(
                         text = "删除",
-                        color = cs.error,
+                        color = cs.danger,
                         onClick = {
                             scope.launch {
                                 session.forgetMemory(key)
@@ -284,9 +281,9 @@ private fun WebAgentMemorySection(session: WebAgentSession) {
                     )
                 }
             }
-            com.xjtu.toolbox.ui.components.TextLink(
+            io.github.dzhz.ui.controls.TextLink(
                 text = "全部清空",
-                color = cs.error,
+                color = cs.danger,
                 onClick = {
                     scope.launch {
                         session.clearMemory()
@@ -297,7 +294,7 @@ private fun WebAgentMemorySection(session: WebAgentSession) {
                 modifier = Modifier.fillMaxWidth(),
             )
             note?.let {
-                Text(it, style = MiuixTheme.textStyles.footnote1, color = cs.error)
+                Text(it, style = DzhzTheme.type.note, color = cs.danger)
             }
         }
     }

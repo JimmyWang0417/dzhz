@@ -9,7 +9,7 @@ import com.xjtu.toolbox.ui.components.LocalSystemWallpaperAvailable
 import com.xjtu.toolbox.ui.components.LocalLegacyWallpaperTouch
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.settings.SettingsStore
-import com.xjtu.toolbox.ui.components.PageWallpaper
+import io.github.dzhz.ui.background.PageWallpaper
 import com.xjtu.toolbox.ui.skin.AppSkins
 
 @Composable
@@ -17,7 +17,7 @@ fun rememberSharedPageWallpaper(): PageWallpaper? {
     val settings = remember { SettingsStore() }
     val systemAvailable = LocalSystemWallpaperAvailable.current
     val layout = remember { HomeLayoutStore() }
-    val skin = AppSkins.current?.wallpaper
+    val skin = AppSkins.current?.look?.wallpaper
     val own = remember(HomeLayoutRevision.current, CardLayoutRevision.current, systemAvailable) {
         if (!settings.shareHomeWallpaper) return@remember null
         when (settings.homeBackground) {

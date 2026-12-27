@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -15,17 +18,14 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.notification.NoticeWatchState
 import com.xjtu.toolbox.notification.NotificationSource
 import com.xjtu.toolbox.notification.SourceCategory
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.components.AppFilterChip
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.SmallTitle
-import com.xjtu.toolbox.ui.components.SwitchPreference
-import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.controls.AppFilterChip
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.fields.TextField
 
 @Composable
 fun NoticeWatchPreferenceContent(
@@ -55,7 +55,7 @@ fun NoticeWatchPreferenceContent(
         if (!granted) showBriefMessage("未授予通知权限，不会弹出系统通知")
     }
     SmallTitle("教务通知")
-    CouiSettingsCard {
+    SettingsCard {
         SwitchPreference(
             title = "新通知提醒",
             checked = noticeWatchEnabled,
@@ -109,7 +109,7 @@ private fun NoticeSourceSheet(
         onDismiss()
     }
     BackHandler(enabled = show) { close() }
-    OverlayBottomSheet(
+    RoundSheet(
         show = show,
         title = "推送来源",
         onDismissRequest = ::close,
@@ -122,8 +122,8 @@ private fun NoticeSourceSheet(
         ) {
             Text(
                 (if (selected.isEmpty()) "还没选来源" else "已选 ${selected.size} 个") + " · 选得越多越费电",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted,
             )
             SourceCategory.entries.forEach { category ->
                 val sources = NotificationSource.byCategory(category)
@@ -134,14 +134,14 @@ private fun NoticeSourceSheet(
                 ) {
                     Text(
                         category.displayName,
-                        style = MiuixTheme.textStyles.subtitle,
+                        style = DzhzTheme.type.body,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
                         if (all) "清空" else "全选",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.primary,
+                        style = DzhzTheme.type.small,
+                        color = DzhzTheme.colors.accent,
                         modifier = Modifier.clickable { selected = if (all) selected - sources.toSet() else selected + sources },
                     )
                 }
@@ -162,14 +162,14 @@ private fun NoticeSourceSheet(
 
             Text(
                 "只推含关键词的",
-                style = MiuixTheme.textStyles.subtitle,
+                style = DzhzTheme.type.body,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 20.dp, bottom = 4.dp)
             )
             Text(
                 "逗号分隔，留空则全推。",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(bottom = 8.dp)
             )
             TextField(

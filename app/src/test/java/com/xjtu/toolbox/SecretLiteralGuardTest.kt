@@ -8,7 +8,7 @@ import java.io.File
 /**
  * 防止疑似 `sk-` 密钥字面量（含测试占位假键）出现在全仓 Kotlin 文件里（见 issue #1177）。
  *
- * 放在 `:app` 的理由同 [PlainTextButtonGuardTest]：只改单个 feature 的 PR 也会跑这里的单测。
+ * 放在 `:app` 是因为：只改单个 feature 的 PR 也会跑这里的单测。
  */
 class SecretLiteralGuardTest {
 

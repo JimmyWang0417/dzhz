@@ -28,9 +28,9 @@ class WeatherAgentTools(private val refresh: Boolean) : AgentTools {
             appendLine("更新时间：${Instant.fromEpochSeconds(weather.fetchedAt).toLocalDateTime(CampusTimeZone)}")
             appendLine("当前天气（${weather.current.campusTime}）：${weather.current.label ?: "天气未知"}")
             weather.hasSnowCover?.let { appendLine(if (it) "地面有积雪" else "地面无积雪") }
-            appendLine("逐小时预报（每行对应随后一小时）：")
+            appendLine("逐小时预报（气温和云、雾为该时刻，雨雪为该时刻之前的一小时）：")
             for (hour in weather.hourly) {
-                if (hour.time + 3600 > now.epochSeconds) {
+                if (hour.time > now.epochSeconds) {
                     appendLine("${hour.campusTime} ${hour.label ?: "天气未知"}")
                 }
             }

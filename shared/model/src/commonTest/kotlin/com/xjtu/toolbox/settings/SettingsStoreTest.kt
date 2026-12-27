@@ -9,19 +9,6 @@ import kotlin.test.assertTrue
 /** 设置偏好的键名与默认值。 */
 class SettingsStoreTest {
     @Test
-    fun `经典模式保留简化光效的偏好但不启用`() {
-        val settings = SettingsStore(freshStore())
-        assertFalse(settings.effectiveReducedEffects)
-        settings.reducedEffects = true
-        assertTrue(settings.effectiveReducedEffects)
-        settings.navBarStyle = SettingsStore.NAV_STYLE_CLASSIC
-        assertFalse(settings.effectiveReducedEffects)
-        assertTrue(settings.reducedEffects)
-        settings.navBarStyle = SettingsStore.NAV_STYLE_FLOATING
-        assertTrue(settings.effectiveReducedEffects)
-    }
-
-    @Test
     fun `头卡外观跨实例保留且无效偏好回退`() {
         val raw = freshStore()
         val settings = SettingsStore(raw)
@@ -143,7 +130,6 @@ class SettingsStoreTest {
 
         assertEquals("system", settings.darkMode, "深色模式默认跟随系统")
         assertTrue(!settings.dynamicColor, "取色默认关")
-        assertEquals("floating", settings.navBarStyle, "界面风格默认玻璃")
         assertEquals("schedule", SettingsStore.normalizeDefaultTab(settings.defaultTab), "默认启动 Tab 是日程（规范化之后）")
         assertEquals("auto", settings.networkMode, "连接模式默认自动检测")
         assertTrue(settings.showQuickActions, "常用功能默认显示")
@@ -153,14 +139,22 @@ class SettingsStoreTest {
 
         // 写一遍：字面键名一个字符都不能漂（Android 那份是同一个 SharedPreferences 文件）
         settings.darkMode = "dark"
-        settings.navBarStyle = "classic"
         settings.scheduleAttendanceBadge = false
         settings.scheduleSource = "attendance"
 
         assertEquals("dark", raw.getString("dark_mode"))
-        assertEquals("classic", raw.getString("nav_bar_style"))
         assertEquals("false", raw.getBoolean("schedule_attendance_badge", true).toString())
         assertEquals("attendance", raw.getString("schedule_source"))
+    }
+
+    @Test
+    fun `以前选经典的人自动打开一次简化光效，自己关掉后不再动`() {
+        val raw = freshStore()
+        assertFalse(SettingsStore(raw).reducedEffects)
+        raw.putString("nav_bar_style", "classic")
+        assertTrue(SettingsStore(raw).reducedEffects)
+        SettingsStore(raw).reducedEffects = false
+        assertFalse(SettingsStore(raw).reducedEffects)
     }
 
     @Test

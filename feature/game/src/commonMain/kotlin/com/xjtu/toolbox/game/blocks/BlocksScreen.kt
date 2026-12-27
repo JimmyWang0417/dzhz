@@ -1,17 +1,21 @@
 package com.xjtu.toolbox.game.blocks
 
-import com.xjtu.toolbox.platform.BackHandler
-import com.xjtu.toolbox.platform.KeepScreenOn
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.controls.IconTile
+import io.github.dzhz.ui.controls.AppIconButton
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.platform.BackHandler
+import io.github.dzhz.ui.platform.KeepScreenOn
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,7 +32,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -74,9 +77,6 @@ import com.xjtu.toolbox.game.GameSound
 import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.LocalGameRecord
 import com.xjtu.toolbox.game.ui.ClearBestScoreButton
-import com.xjtu.toolbox.game.ui.BestScoreReset
-import com.xjtu.toolbox.game.ui.rememberBestScoreReset
-import com.xjtu.toolbox.ui.components.AppSnackbarHost
 import com.xjtu.toolbox.game.Sfx
 import com.xjtu.toolbox.game.board.Leaderboard
 import com.xjtu.toolbox.game.board.LeaderboardAskDialog
@@ -87,13 +87,9 @@ import com.xjtu.toolbox.game.ui.GameMenu
 import com.xjtu.toolbox.game.ui.PauseMenu
 import com.xjtu.toolbox.game.ui.RestartConfirmMenu
 import com.xjtu.toolbox.game.ui.leaveIcon
-import com.xjtu.toolbox.ui.rememberHaptics
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 
 /** 最高分按玩法分开记：`best_blocks_marathon` 这样。 */
 fun blocksRecordId(mode: BlocksMode) = "${GameIds.BLOCKS}_${mode.id}"
@@ -115,12 +111,11 @@ fun BlocksScreen(onBack: () -> Unit) {
     val palette = blocksPalette()
     var mode by remember { mutableStateOf<BlocksMode?>(null) }
     var bests by remember { mutableStateOf(BlocksMode.entries.associateWith { GameStore.bestScore(blocksRecordId(it)) }) }
-    val bestScoreReset = rememberBestScoreReset()
 
     Box(Modifier.fillMaxSize().background(palette.background)) {
         val current = mode
         if (current == null) {
-            ModePicker(bests, palette, bestScoreReset, onPick = { mode = it }, onBack = onBack) {
+            ModePicker(bests, palette, onPick = { mode = it }, onBack = onBack) {
                 bests = BlocksMode.entries.associateWith { GameStore.bestScore(blocksRecordId(it)) }
             }
         } else {
@@ -135,29 +130,19 @@ fun BlocksScreen(onBack: () -> Unit) {
                 onExit = onBack,
             )
         }
-        AppSnackbarHost(bestScoreReset.snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
 }
 
 /** 顶栏上的图标按钮：没有底色，只有图标，点按时轻微下沉。 */
 @Composable
-private fun BarIcon(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .clickable(remember { MutableInteractionSource() }, SinkFeedback(), onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(24.dp))
-    }
+private fun BarIcon(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) = AppIconButton(onClick) {
+    Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(24.dp))
 }
 
 @Composable
 private fun ModePicker(
     bests: Map<BlocksMode, Int>,
     palette: BlocksPalette,
-    bestScoreReset: BestScoreReset,
     onPick: (BlocksMode) -> Unit,
     onBack: () -> Unit,
     onRecordChanged: () -> Unit,
@@ -173,7 +158,7 @@ private fun ModePicker(
             Box(Modifier.offset(x = (-10).dp)) {
                 BarIcon(Icons.AutoMirrored.Filled.ArrowBack, "返回", palette.ink, onBack)
             }
-            ClearBestScoreButton(LocalGameRecord.BLOCKS, bestScoreReset, onScoreChanged = onRecordChanged)
+            ClearBestScoreButton(LocalGameRecord.BLOCKS, onScoreChanged = onRecordChanged)
         }
         Spacer(Modifier.height(20.dp))
         Text("方块", fontSize = 40.sp, fontWeight = FontWeight.Bold, color = palette.ink)
@@ -182,32 +167,21 @@ private fun ModePicker(
         Column(Modifier.widthIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             BlocksMode.entries.forEach { m ->
                 val accent = accentOf(m, 1)
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(palette.panel)
-                        .clickable(remember { MutableInteractionSource() }, SinkFeedback()) { onPick(m) }
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Canvas(
-                        Modifier
-                            .size(68.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(accent.copy(alpha = if (palette.dark) 0.16f else 0.10f)),
-                    ) { drawModeArt(m, palette) }
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(m.title, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = palette.ink)
-                        Spacer(Modifier.height(2.dp))
-                        Text(m.summary, fontSize = 13.sp, color = palette.dim)
-                    }
-                    val best = bests.getValue(m)
-                    if (best > 0) {
-                        Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(end = 6.dp)) {
-                            Text("最高", fontSize = 11.sp, color = palette.dim)
-                            Text(best.toString(), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = accent)
+                SolidCard(Modifier.fillMaxWidth(), onClick = { onPick(m) }, color = palette.panel, padding = PaddingValues(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconTile(accent, size = 68.dp) { Canvas(Modifier.fillMaxSize()) { drawModeArt(m, palette) } }
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(m.title, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = palette.ink)
+                            Spacer(Modifier.height(2.dp))
+                            Text(m.summary, fontSize = 13.sp, color = palette.dim)
+                        }
+                        val best = bests.getValue(m)
+                        if (best > 0) {
+                            Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(end = 6.dp)) {
+                                Text("最高", fontSize = 11.sp, color = palette.dim)
+                                Text(best.toString(), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = accent)
+                            }
                         }
                     }
                 }
@@ -392,7 +366,12 @@ private fun BlocksPlay(mode: BlocksMode, best: Int, palette: BlocksPalette, onRe
     }
 
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    // 菜单、弹窗开着时焦点归它们，关掉以后要回来，不然键盘不管用
+    LaunchedEffect(paused, over) {
+        if (paused || over) return@LaunchedEffect
+        withFrameNanos { }
+        focus.requestFocus()
+    }
 
     Box(
         Modifier
@@ -531,18 +510,18 @@ private fun BlocksPlay(mode: BlocksMode, best: Int, palette: BlocksPalette, onRe
                     "退出" to onExit,
                     if (Leaderboard.enabled) "排行榜" to { Leaderboard.openRanking(blocksRecordId(mode)) } else null,
                 ),
-                accent = accent, panel = palette.panel, ink = palette.ink,
+                onBack = onExit,
             )
             confirmRestart -> RestartConfirmMenu(
                 onConfirm = { asker.leave(score) { restart() } }, onCancel = { confirmRestart = false },
-                accent = accent, panel = palette.panel, ink = palette.ink,
             )
             paused -> PauseMenu(
                 subtitle = "本局 $score 分",
                 onResume = { paused = false },
                 onRestart = { asker.leave(score) { restart() } },
                 onExit = { asker.leave(score, onExit) },
-                accent = accent, panel = palette.panel, ink = palette.ink,
+                // 系统返回：暂停时再按就退出
+                onBack = { asker.leave(score, onExit) },
             )
         }
     }

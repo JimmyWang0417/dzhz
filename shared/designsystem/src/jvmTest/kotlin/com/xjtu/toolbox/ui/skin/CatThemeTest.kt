@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ui.skin
 
+import io.github.dzhz.ui.skin.SkinArt
+import io.github.dzhz.ui.skin.SkinLayer
 import java.io.File
 import kotlin.math.abs
 import kotlin.test.Test
@@ -26,8 +28,9 @@ class CatThemeTest {
     /** 从包里读回来的和 Kotlin 画的一笔不差。 */
     @Test
     fun packReadsBackTheSame() {
-        val read = readTheme(json)
-        val drawn = CatSkin
+        val readBox = readTheme(json)
+        val read = readBox.look
+        val drawn = CatSkin.look
         assertEquals(drawn.id to drawn.name, read.id to read.name)
         assertEquals(drawn.light.accent to drawn.light.background, read.light.accent to read.light.background)
         assertEquals(drawn.dark.accent to drawn.dark.background, read.dark.accent to read.dark.background)
@@ -40,9 +43,10 @@ class CatThemeTest {
         same("头图图案", heroDrawn.pattern?.art, hero.pattern?.art)
         same("头图图案（深色）", heroDrawn.patternDark?.art, hero.patternDark?.art)
         val wall = assertNotNull(read.wallpaper)
-        assertEquals(drawn.wallpaper!!.sky to drawn.wallpaper.skyDark, wall.sky to wall.skyDark)
-        same("背景图案", drawn.wallpaper.pattern?.art, wall.pattern?.art)
-        layers("背景", drawn.wallpaper.layers, wall.layers)
+        val wallDrawn = assertNotNull(drawn.wallpaper)
+        assertEquals(wallDrawn.sky to wallDrawn.skyDark, wall.sky to wall.skyDark)
+        same("背景图案", wallDrawn.pattern?.art, wall.pattern?.art)
+        layers("背景", wallDrawn.layers, wall.layers)
         assertEquals(drawn.scenes.keys, read.scenes.keys)
         for ((key, scene) in drawn.scenes) {
             val got = read.scenes.getValue(key)
@@ -52,18 +56,19 @@ class CatThemeTest {
             layers(key, scene.layers, got.layers)
         }
         assertEquals(drawn.icons.keys, read.icons.keys)
-        assertEquals(drawn.tiles!!.light to drawn.tiles.dark, read.tiles!!.light to read.tiles.dark)
+        assertEquals(drawn.tiles?.run { light to dark }, read.tiles?.run { light to dark })
         assertEquals(drawn.card.outlineWidth to drawn.card.chipRadius, read.card.outlineWidth to read.card.chipRadius)
         same("加载", drawn.loader?.still, read.loader?.still)
         same("加载里滚的球", drawn.loader?.spin, read.loader?.spin)
-        assertEquals(listOf(drawn.loader!!.center.x, drawn.loader.center.y, drawn.loader.spinWidth, drawn.loader.travel), read.loader!!.run { listOf(center.x, center.y, spinWidth, travel) })
+        assertEquals(drawn.loader?.run { listOf(center.x, center.y, spinWidth, travel) }, read.loader?.run { listOf(center.x, center.y, spinWidth, travel) })
         for ((name, pair) in mapOf(
             "空" to (drawn.empty to read.empty), "出错" to (drawn.error to read.error), "没开放" to (drawn.closed to read.closed),
             "耳朵" to (drawn.perch to read.perch), "进度条" to (drawn.progressTip to read.progressTip),
             "开关开" to (drawn.switchThumb?.on to read.switchThumb?.on), "开关关" to (drawn.switchThumb?.off to read.switchThumb?.off),
         )) same(name, pair.first, pair.second)
-        assertEquals(drawn.pidai, read.pidai)
-        assertEquals(drawn.copy.run { listOf(loading, freeDay, greeting, chatter) }, read.copy.run { listOf(loading, freeDay, greeting, chatter) })
+        assertEquals(drawn.loadingText, read.loadingText)
+        assertEquals(CatSkin.pidai, readBox.pidai)
+        assertEquals(CatSkin.copy.run { listOf(freeDay, greeting, chatter) }, readBox.copy.run { listOf(freeDay, greeting, chatter) })
     }
 
     @Test

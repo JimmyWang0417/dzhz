@@ -6,7 +6,7 @@ import android.graphics.Bitmap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.core.content.FileProvider
-import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -27,7 +27,7 @@ suspend fun shareImage(context: Context, image: ImageBitmap, fileName: String, c
         }
     }.getOrNull()
     if (file == null) {
-        showBriefMessage("图片没存下来，再试一次")
+        showFailure("图片没存下来，再试一次")
         return
     }
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)

@@ -2,8 +2,21 @@
 
 package com.xjtu.toolbox.agent
 
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.controls.AppSlider
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.controls.AppIconButton
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,22 +32,17 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import com.xjtu.toolbox.ui.sensitive
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.platform.sensitive
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.launch
-import com.xjtu.toolbox.ui.components.Switch
-import top.yukonga.miuix.kmp.basic.*
-import com.xjtu.toolbox.ui.components.TextField
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.preference.OverlaySpinnerPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 @Composable
 internal fun ConfigPanel(
@@ -106,7 +114,7 @@ internal fun ConfigPanel(
 
     // 防抖保存 + 离开时补存：刚改完名字 / 粘完 API Key 就按返回，没写的那次在离开组合时补上。
     // 补存不能靠「挂着的 job 还 isActive 吗」判断（作用域先于 onDispose 被取消），见 [rememberDebouncedSave]。
-    val saver = com.xjtu.toolbox.ui.components.rememberDebouncedSave(500L) { writeConfig() }
+    val saver = io.github.dzhz.ui.fields.rememberDebouncedSave(500L) { writeConfig() }
 
     /** 立即保存（下拉、开关、键盘「完成」）。 */
     fun saveNow() = saver.now()
@@ -144,15 +152,13 @@ internal fun ConfigPanel(
 
     LazyColumn(
         modifier = modifier.overScrollVertical(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + listTopPadding, bottom = 12.dp + listBottomPadding),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(top = 4.dp + listTopPadding, bottom = 12.dp + listBottomPadding),
     ) {
-        // 服务商 + 助手名字/API Key/模型 + 思考参数：都是"怎么接到哪个模型、这个模型
-        // 怎么想问题"这一件事，原来拆成三张卡片，合并成一张放最前面，改起来不用来回滚动。
         item {
-            Card(colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    com.xjtu.toolbox.ui.components.AppDropdownPreference(
+            SmallTitle("模型")
+            SettingsCard {
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    io.github.dzhz.ui.overlay.AppDropdownPreference(
                         title = "服务商",
                         summary = AgentConfig.providerLabel(provider),
                         items = providerItems,
@@ -176,7 +182,7 @@ internal fun ConfigPanel(
                         },
                         label = "助手名字（默认 小岱，新对话生效）",
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fieldInCard(),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { saveNow() })
                     )
@@ -185,14 +191,14 @@ internal fun ConfigPanel(
                             value = persona,
                             onValueChange = { persona = it.take(4000); scheduleSave() },
                             label = "角色提示词（新对话生效）",
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fieldInCard(),
                             maxLines = 6,
                         )
                     }
                     // API Key 那一行：默认 = 下面这个可输入的框（Android / 桌面逐字不变）。
                     // 浏览器那一端拿不到 key（它存在运行 serve 的那台机器上）⇒ 宿主交一格
                     // 「只读徽标 + 一句指路」把整行换掉。
-                    if (apiKeySection != null) apiKeySection() else TextField(
+                    if (apiKeySection != null) Box(Modifier.fieldInCard()) { apiKeySection() } else TextField(
                         value = apiKey,
                         onValueChange = {
                             if (apiKey != it) invalidateModels()
@@ -201,7 +207,7 @@ internal fun ConfigPanel(
                         },
                         label = "API Key *",
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth().sensitive(),
+                        modifier = Modifier.fieldInCard().sensitive(),
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Password,
@@ -212,20 +218,15 @@ internal fun ConfigPanel(
                     // 贴在 Key 框下面的一行小字，填了 Key 就收起：整宽按钮夹在两个输入框中间像第三个表单项
                     if (provider == AgentConfig.PROVIDER_DEEPSEEK && apiKey.isBlank() && apiKeySection == null) {
                         Row(
-                            Modifier.padding(start = 12.dp, top = 2.dp),
+                            Modifier.padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 "还没有 Key？",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                style = DzhzTheme.type.note,
+                                color = DzhzTheme.colors.muted,
                             )
-                            Text(
-                                "去 DeepSeek 开放平台创建",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.primary,
-                                modifier = Modifier.clickable { uriHandler.openUri(AgentConfig.DEEPSEEK_KEYS_URL) },
-                            )
+                            TextLink("去 DeepSeek 开放平台创建", { uriHandler.openUri(AgentConfig.DEEPSEEK_KEYS_URL) })
                         }
                     }
                     TextField(
@@ -236,22 +237,17 @@ internal fun ConfigPanel(
                         },
                         label = "模型（留空使用默认）",
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fieldInCard(),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { saveNow() }),
                         // 输入框右端的「拉取模型列表」：拉到以后下面出现选择器
                         trailingIcon = {
                             if (fetchingModels) {
-                                top.yukonga.miuix.kmp.basic.CircularProgressIndicator(
-                                    size = 20.dp,
-                                    modifier = Modifier.padding(end = 12.dp),
-                                )
+                                LoadingArc(Modifier.padding(end = 12.dp), size = 20.dp)
                             } else {
                                 // 看框里此刻的 Key：刚粘进来还没存盘也能拉
                                 val canFetch = apiKey.isNotBlank() || config.keyConfigured
-                                IconButton(
-                                    enabled = canFetch,
-                                    onClick = {
+                                AppIconButton(onClick = {
                                         fetchError = null
                                         fetchingModels = true
                                         val request = ++modelRequest
@@ -273,21 +269,20 @@ internal fun ConfigPanel(
                                                 if (request == modelRequest) fetchingModels = false
                                             }
                                         }
-                                    },
-                                ) {
+                                    }, enabled = canFetch) {
                                     Icon(
                                         Icons.Default.Refresh,
                                         contentDescription = "拉取模型列表",
-                                        tint = if (canFetch) MiuixTheme.colorScheme.primary
-                                        else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        tint = if (canFetch) DzhzTheme.colors.accent
+                                        else DzhzTheme.colors.muted,
                                     )
                                 }
                             }
                         },
                     )
                     fetchError?.let {
-                        Text(it, style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text(it, Modifier.padding(horizontal = 16.dp), style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.danger)
                     }
                     if (availableModels.isNotEmpty()) {
                         // 选中项必须和输入框一致：以前框里空着（用默认）或填了列表外的模型时，
@@ -298,7 +293,7 @@ internal fun ConfigPanel(
                         val extra = trimmed.takeIf { it.isNotEmpty() && it !in availableModels }
                         val options: List<String> = listOf("") + listOfNotNull(extra) + availableModels
                         val selIdx = options.indexOf(trimmed).coerceAtLeast(0)
-                        com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                        io.github.dzhz.ui.overlay.AppDropdownPreference(
                             title = "选择模型",
                             summary = trimmed.ifBlank { "默认（$defaultModel）" },
                             items = options.map { it.ifBlank { "默认（$defaultModel）" } },
@@ -317,7 +312,7 @@ internal fun ConfigPanel(
                         val defaultFormat = AgentConfig(provider = provider).effectiveApiFormat
                         fun formatLabel(f: String) = AgentConfig.apiFormatLabel(f)
                         val formatIdx = formats.indexOf(effectiveFormat).coerceAtLeast(0)
-                        com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                        io.github.dzhz.ui.overlay.AppDropdownPreference(
                             title = "接口格式",
                             summary = formatLabel(effectiveFormat),
                             items = formats.map { formatLabel(it) },
@@ -339,92 +334,50 @@ internal fun ConfigPanel(
                             },
                             label = "Base URL（含 /v1）",
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fieldInCard(),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { saveNow() })
                         )
 
                         Text(
-                            "填写 OpenAI 兼容中转地址；Claude 可通过 OpenRouter 等兼容服务接入。",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            "填写 OpenAI 兼容中转地址；Claude 可通过 OpenRouter 等兼容服务接入。", Modifier.padding(horizontal = 16.dp),
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted
                         )
-                        if (!relayWarningDismissed) {
-                            Text(
-                                "建议使用官方 API；第三方中转能看到你的对话，风险自负。",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.error
-                            )
-                            Text(
-                                "不再提示",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.primary,
-                                modifier = Modifier.clickable {
-                                    relayWarningDismissed = true
-                                    uiPrefs.putBoolean("relay_warning_dismissed", true)
-                                }
-                            )
-                        }
+                        NoticeBar(
+                            "建议使用官方 API；第三方中转能看到对话内容。", Modifier.fieldInCard(),
+                            visible = !relayWarningDismissed, tone = NoticeTone.Warning, trailing = {
+                            TextLink("不再提示", {
+                                relayWarningDismissed = true
+                                uiPrefs.putBoolean("relay_warning_dismissed", true)
+                            })
+                        })
                     }
-                    if (provider == AgentConfig.PROVIDER_DEEPSEEK) {
-                        Text("思考", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("思考模式", style = MiuixTheme.textStyles.body1)
-                                Text(
-                                    "提升复杂查询和多步工具调用的准确性",
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                )
-                            }
-                            Switch(
-                                checked = thinkingEnabled,
-                                onCheckedChange = {
-                                    thinkingEnabled = it
-                                    saveNow()
-                                }
-                            )
-                        }
+                }
+            }
+        }
+        if (provider == AgentConfig.PROVIDER_DEEPSEEK) item {
+            SmallTitle("思考")
+            SettingsCard {
+                Column {
+                    run {
+                        SwitchPreference(
+                            title = "思考模式", checked = thinkingEnabled,
+                            summary = "提升复杂查询和多步工具调用的准确性",
+                            onCheckedChange = { thinkingEnabled = it; saveNow() },
+                        )
                         if (thinkingEnabled) {
                             val efforts = AgentConfig.REASONING_EFFORTS
-                            com.xjtu.toolbox.ui.components.AppDropdownPreference(
-                                title = "思考强度",
-                                summary = when (reasoningEffort) {
-                                    AgentConfig.REASONING_AUTO -> "自动（由服务端按模型默认档）"
-                                    else -> AgentConfig.reasoningEffortLabel(reasoningEffort)
-                                },
-                                // 选项文案从 efforts 现推，别再手写一份平行列表——
-                                // 两边靠下标对齐，档位一多就会错位成"选高得到最大"。
-                                items = efforts.map { AgentConfig.reasoningEffortLabel(it) },
-                                selectedIndex = efforts.indexOf(reasoningEffort).coerceAtLeast(0),
-                                onSelectedIndexChange = {
-                                    reasoningEffort = efforts[it]
-                                    saveNow()
-                                }
+                            AppSlider(
+                                // 档位名从 efforts 现推，不另写一份，免得两边错位
+                                efforts.map { AgentConfig.reasoningEffortLabel(it) }, efforts.indexOf(reasoningEffort).coerceAtLeast(0),
+                                { reasoningEffort = efforts[it]; saveNow() }, Modifier.fieldInCard(), title = "思考强度",
                             )
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("显示思考过程", style = MiuixTheme.textStyles.body1)
-                                    Text(
-                                        "在回答上方以折叠栏展示",
-                                        style = MiuixTheme.textStyles.footnote1,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                    )
-                                }
-                                Switch(
-                                    checked = showReasoning,
-                                    onCheckedChange = {
-                                        showReasoning = it
-                                        saveNow()
-                                    }
-                                )
-                            }
+                            SwitchPreference(
+                                title = "显示思考过程", checked = showReasoning,
+                                summary = "在回答上方以折叠栏展示",
+                                onCheckedChange = { showReasoning = it; saveNow() },
+                            )
                         }
                     }
                 }
@@ -441,9 +394,10 @@ internal fun ConfigPanel(
             val voiceOn = supportsVoice && voiceInputEnabled && !localVoice
             // 聊天不走 DeepSeek 时要单独一把 Key。框一直在：哪怕两样都关了，也得让人能把填过的 Key 清掉
             val ownKey = provider != AgentConfig.PROVIDER_DEEPSEEK
-            Card(colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)) {
-                Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    com.xjtu.toolbox.ui.components.AppDropdownPreference(
+            SmallTitle("联网与识别")
+            SettingsCard {
+                Column(Modifier.padding(bottom = 12.dp)) {
+                    io.github.dzhz.ui.overlay.AppDropdownPreference(
                         title = "联网搜索",
                         summary = AgentConfig.searchEngineLabel(searchEngine),
                         items = searchEngineItems,
@@ -454,7 +408,7 @@ internal fun ConfigPanel(
                         }
                     )
                     if (host.supportsOfflineOcr) {
-                        com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                        io.github.dzhz.ui.overlay.AppDropdownPreference(
                             title = "扫描件识别方式",
                             summary = if (localOcr) "本机离线识别，无需密钥" else "将扫描页或老式 doc/ppt 发送给 DeepSeek，需要 API Key",
                             items = listOf("本机离线识别", "DeepSeek 云端识别"),
@@ -463,14 +417,14 @@ internal fun ConfigPanel(
                         )
                     }
                     if (supportsVoice) {
-                        com.xjtu.toolbox.ui.components.SwitchPreference(
+                        io.github.dzhz.ui.lists.SwitchPreference(
                             title = "语音输入",
                             summary = if (localVoice) "录音只在本机识别，结果先填入草稿" else "按住小岱或点麦克风说话，由 DeepSeek 识别成文字",
                             checked = voiceInputEnabled,
                             onCheckedChange = { voiceInputEnabled = it; saveNow() },
                         )
                         if (host.supportsOfflineSpeech && voiceInputEnabled) {
-                            com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                            io.github.dzhz.ui.overlay.AppDropdownPreference(
                                 title = "语音识别方式",
                                 summary = if (localVoice) "本机离线识别，无需密钥" else "将录音发送给 DeepSeek，需要 API Key",
                                 items = listOf("本机离线识别", "DeepSeek 云端识别"),
@@ -535,8 +489,8 @@ internal fun ConfigPanel(
                                     else -> append("${uses}和聊天共用 DeepSeek Key。")
                                 }
                             },
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted
                         )
                     }
                 }
@@ -544,23 +498,22 @@ internal fun ConfigPanel(
         }
         if (host.supportsMcp) {
             item {
-                Card(colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("MCP 远程工具", style = MiuixTheme.textStyles.title3)
-                        Text("支持 Streamable HTTP（可带 Bearer 令牌），每次调用前需你确认。",style = MiuixTheme.textStyles.footnote1)
-                        com.xjtu.toolbox.ui.components.SwitchPreference(
-                            title = "启用 MCP", checked = mcpEnabled,
+                SmallTitle("MCP 远程工具")
+                SettingsCard {
+                    Column(Modifier.padding(bottom = 12.dp)) {
+                        io.github.dzhz.ui.lists.SwitchPreference(
+                            title = "启用 MCP", checked = mcpEnabled, summary = "支持 Streamable HTTP，每次调用前需要确认",
                             onCheckedChange = { mcpEnabled = it; saveNow() },
                         )
                         TextField(value = mcpEndpoint, onValueChange = { mcpEndpoint = it; mcpStatus = null; scheduleSave() },
-                            label = "服务地址（https://…/mcp）", singleLine = true, modifier = Modifier.fillMaxWidth())
+                            label = "服务地址（https://…/mcp）", singleLine = true, modifier = Modifier.fieldInCard())
                         TextField(value = mcpToken, onValueChange = { mcpToken = it; mcpStatus = null; scheduleSave() },
                             label = "Bearer 令牌（可选）", visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true, modifier = Modifier.fillMaxWidth())
-                        TextButton(
+                            singleLine = true, modifier = Modifier.fieldInCard())
+                        PillButton(
                             text = if (mcpTesting) "连接中…" else "测试连接",
                             enabled = !mcpTesting && mcpEndpoint.isNotBlank(),
-                            colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                             onClick = {
                             val snapshot = config.copy(mcpEnabled = true, mcpEndpoint = mcpEndpoint.trim(), mcpToken = mcpToken.trim())
                             mcpTesting = true
@@ -572,7 +525,7 @@ internal fun ConfigPanel(
                                 finally { mcpTesting = false }
                             }
                         })
-                        mcpStatus?.let { Text(it, style = MiuixTheme.textStyles.footnote1) }
+                        mcpStatus?.let { Text(it, Modifier.padding(horizontal = 16.dp), style = DzhzTheme.type.note) }
                     }
                 }
             }
@@ -585,7 +538,7 @@ internal fun ConfigPanel(
         // 内置那一份读的是**本端**的 [AgentMemory]；浏览器上模型用的记忆在 serve ⇒ 那一块由宿主整块交进来
         //（见 [memorySection]）。
         item {
-            if (memorySection != null) memorySection() else AgentMemorySection(host)
+            if (memorySection != null) Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { memorySection() } else AgentMemorySection(host)
         }
         // 所有配置已改为即时保存，无需底部按钮
     }
@@ -597,34 +550,23 @@ private fun AgentMemorySection(host: AgentHost) {
     val memory = remember(host) { host.memory() }
     var memories by remember { mutableStateOf(memory.all()) }
     if (memories.isNotEmpty()) {
-        Card(colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)) {
+        SmallTitle("记住的偏好")
+        SettingsCard {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("记住的偏好", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
                 Text(
                     "仅存本机，最多 ${AgentMemory.MAX_ITEMS} 条，新对话起生效。",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted
                 )
                 memories.forEach { (k, v) ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(k, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-                            Text(
-                                v,
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
-                        }
-                        IconButton(
-                            modifier = Modifier.size(32.dp), onClick = {
-                                memory.forget(k)
-                                memories = memory.all()
-                            },
-                        ) {
-                            Icon(Icons.Outlined.DeleteOutline, "删除偏好：$k", modifier = Modifier.size(18.dp),
-                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        }
-                    }
+                    ListRow(
+                        k, note = v, titleLines = Int.MAX_VALUE, noteLines = Int.MAX_VALUE, contentPadding = PaddingValues(vertical = 4.dp),
+                        trailing = {
+                            AppIconButton({ memory.forget(k); memories = memory.all() }, danger = true) {
+                                Icon(Icons.Outlined.DeleteOutline, "删除偏好：$k", modifier = Modifier.size(18.dp))
+                            }
+                        },
+                    )
                 }
                 var confirmingClear by remember { mutableStateOf(false) }
                 if (confirmingClear) {
@@ -635,29 +577,29 @@ private fun AgentMemorySection(host: AgentHost) {
                     ) {
                         Text(
                             "清空全部记忆？",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.error,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.danger,
                             modifier = Modifier.weight(1f),
                         )
-                        com.xjtu.toolbox.ui.components.TextLink(
+                        io.github.dzhz.ui.controls.TextLink(
                             text = "取消",
                             onClick = { confirmingClear = false },
                         )
-                        com.xjtu.toolbox.ui.components.TextLink(
+                        io.github.dzhz.ui.controls.TextLink(
                             text = "确认清空",
                             onClick = {
                                 memory.clear()
                                 memories = memory.all()
                                 confirmingClear = false
                             },
-                            color = MiuixTheme.colorScheme.error,
+                            color = DzhzTheme.colors.danger,
                         )
                     }
                 } else {
-                    com.xjtu.toolbox.ui.components.TextLink(
+                    io.github.dzhz.ui.controls.TextLink(
                         text = "全部清空",
                         onClick = { confirmingClear = true },
-                        color = MiuixTheme.colorScheme.error,
+                        color = DzhzTheme.colors.danger,
                     )
                 }
             }
@@ -670,3 +612,5 @@ internal fun AgentHost.captureConfigOwner(): () -> Boolean {
     val current = captureSession()
     return { owner == accountId && current() }
 }
+/** 设置卡里的输入框：和上下的设置行左右对齐。 */
+private fun Modifier.fieldInCard() = fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)

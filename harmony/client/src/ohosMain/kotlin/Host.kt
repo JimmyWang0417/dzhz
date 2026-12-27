@@ -7,8 +7,8 @@
 package com.xjtu.toolbox.harmony
 
 import androidx.compose.runtime.CompositionLocalProvider
-import com.xjtu.toolbox.platform.LocalSkikoWindow
-import com.xjtu.toolbox.platform.SkikoWindow
+import io.github.dzhz.ui.platform.LocalSkikoWindow
+import io.github.dzhz.ui.platform.SkikoWindow
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
@@ -34,6 +34,7 @@ import platform.posix.memcpy
 object Host {
     lateinit var directory: String
     lateinit var databaseDirectory: String
+    val windowId = androidx.compose.runtime.mutableIntStateOf(-1)
     val windowCornerRadiusPx = androidx.compose.runtime.mutableFloatStateOf(0f)
     val ringerSilent = androidx.compose.runtime.mutableStateOf(false)
     val displayRefreshRate = androidx.compose.runtime.mutableFloatStateOf(0f)
@@ -184,6 +185,7 @@ object Host {
                 53 -> displayRefreshRate.floatValue = value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0f } ?: 0f
                 54 -> displayShortSideDp.intValue = value.toIntOrNull()?.takeIf { it > 0 } ?: 0
                 55 -> onNetworkChanged?.invoke()
+                57 -> windowId.intValue = value.toIntOrNull() ?: -1
                 56 -> com.xjtu.toolbox.l10n.updateSystemLanguage(value)
             }
             return
@@ -320,14 +322,11 @@ private var nextScreenOwner = 0L
 
 private class PhoneWindow(private val owner: RootBack) : SkikoWindow {
     override val useShortEdge = true
-    override val displayShortSideDp: Int?
+    override val screenShortEdgeDp: Int?
         get() = Host.displayShortSideDp.intValue.takeIf { it > 0 }
-    override val refreshRateHz: Float?
-        get() = Host.displayRefreshRate.floatValue.takeIf { it.isFinite() && it > 0f }
-    override val isRingerSilent: Boolean
-        get() = Host.ringerSilent.value
+    private var lightRequests = 0
 
-    override fun haptic(feel: com.xjtu.toolbox.ui.HapticFeel) {
+    override fun haptic(feel: io.github.dzhz.ui.HapticFeel) {
         if (currentBack === owner) Host.post("deviceHaptic", feel.name)
     }
 
@@ -335,14 +334,12 @@ private class PhoneWindow(private val owner: RootBack) : SkikoWindow {
         if (currentBack === owner) Host.post("deviceBars", if (darkTheme) "dark" else "light")
     }
 
-    override fun setLightStatusBarIcons(light: Boolean?) {
-        if (currentBack !== owner) return
-        val value = when (light) {
-            true -> "light"
-            false -> "dark"
-            null -> ""
+    override fun acquireLightStatusBarIcons(): () -> Unit {
+        if (currentBack !== owner) return {}
+        if (++lightRequests == 1) Host.post("deviceLightStatusBar", "light")
+        return {
+            if (currentBack === owner && --lightRequests == 0) Host.post("deviceLightStatusBar", "")
         }
-        Host.post("deviceLightStatusBar", value)
     }
 
     override fun acquireScreenOn(): () -> Unit {
@@ -380,22 +377,32 @@ fun mainController(env: napi_env, directory: CPointer<ByteVar>?, database: CPoin
         val window = LocalWindowInfo.current
         val density = LocalDensity.current
         val phoneWindow = remember(window, density) { PhoneWindowInfo(window, density) }
-        CompositionLocalProvider(
-            com.xjtu.toolbox.ui.components.LocalBuildNotices provides remember {
-                com.xjtu.toolbox.settings.BuildNotices(isDevApp = com.xjtu.toolbox.home.homeChannel(PHONE_VERSION) == "Dev")
-            },
-            LocalWindowInfo provides phoneWindow,
-            com.xjtu.toolbox.platform.LocalWindowCornerRadiusPx provides Host.windowCornerRadiusPx.floatValue,
-            top.yukonga.miuix.kmp.utils.LocalSystemCornerRadiusPx provides Host.windowCornerRadiusPx.floatValue,
-            LocalSkikoWindow provides remember(rootBack) { PhoneWindow(rootBack) },
+        io.github.dzhz.ui.platform.ProvideOhosWindow(
+            windowId = Host.windowId.intValue,
+            refreshRate = Host.displayRefreshRate.floatValue,
+            displayShortSideDp = Host.displayShortSideDp.intValue.toFloat(),
+            touchExploration = false,
+            environment = io.github.dzhz.ui.platform.OhosWindowEnvironment(
+                seed = Host.brandColor.value, hostPrivacyRequested = false,
+            ),
         ) {
-            com.xjtu.toolbox.main.MobileApplication(
-                systemPaletteSeed = { Host.brandColor.value },
-                bindBack = remember(rootBack) { { action -> rootBack.action = action } },
-                session = { settings, refreshAppearance ->
-                    com.xjtu.toolbox.mobile.ktorMobileSession(HarmonyMobilePlatform, settings, refreshAppearance)
+            CompositionLocalProvider(
+                com.xjtu.toolbox.ui.components.LocalBuildNotices provides remember {
+                    com.xjtu.toolbox.settings.BuildNotices(isDevApp = com.xjtu.toolbox.home.homeChannel(PHONE_VERSION) == "Dev")
                 },
-            )
+                LocalWindowInfo provides phoneWindow,
+                io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx provides Host.windowCornerRadiusPx.floatValue,
+                top.yukonga.miuix.kmp.utils.LocalSystemCornerRadiusPx provides Host.windowCornerRadiusPx.floatValue,
+                LocalSkikoWindow provides remember(rootBack) { PhoneWindow(rootBack) },
+            ) {
+                com.xjtu.toolbox.main.MobileApplication(
+                    systemPaletteSeed = { Host.brandColor.value },
+                    bindBack = remember(rootBack) { { action -> rootBack.action = action } },
+                    session = { settings, refreshAppearance ->
+                        com.xjtu.toolbox.mobile.ktorMobileSession(HarmonyMobilePlatform, settings, refreshAppearance)
+                    },
+                )
+            }
         }
     }
 }

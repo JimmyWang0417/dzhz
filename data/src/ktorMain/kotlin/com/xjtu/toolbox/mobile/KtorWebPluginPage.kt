@@ -21,7 +21,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.plugin.PluginWebStatusPage
 import com.xjtu.toolbox.plugin.webTarget
 import com.xjtu.toolbox.plugin.webVpnEnabled
-import com.xjtu.toolbox.ui.components.LocalPageVisible
+import io.github.dzhz.ui.page.LocalPageVisible
 import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
 import com.xjtu.toolbox.webvpn.WebVpnUrl
 import kotlinx.coroutines.CancellationException

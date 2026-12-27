@@ -1,24 +1,19 @@
 package com.xjtu.toolbox.archive.remote
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.AppDropdownPreference
+import io.github.dzhz.ui.lists.PreferenceItem
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.sync.SyncProfileRef
-import com.xjtu.toolbox.ui.components.Switch
-import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
-import com.xjtu.toolbox.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun AutoSyncActionBlock(
@@ -31,94 +26,37 @@ internal fun AutoSyncActionBlock(
     onCopyProfileFrom: (DeviceFormFactor) -> Unit,
 ) {
     val otherSlots = remember(formFactor) { DeviceFormFactor.entries.filter { it != formFactor } }
-    val availableHint = remember(otherSlots, remoteProfiles) {
-        otherSlots.mapNotNull { slot ->
-            remoteProfiles[slot.slotId]?.let { ref ->
-                if (ref.updatedAt > 0L) "${formFactorLabel(slot)}（${formatBackupTime(ref.updatedAt)}）"
-                else formFactorLabel(slot)
-            }
-        }.joinToString(" · ")
+    fun slotLabel(slot: DeviceFormFactor): String {
+        val at = remoteProfiles[slot.slotId]?.updatedAt ?: return formFactorLabel(slot)
+        return if (at > 0L) "${formFactorLabel(slot)}（${formatBackupTime(at)}）" else formFactorLabel(slot)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TextButton(
-            text = "撤销上次自动同步",
-            onClick = onUndoLastSync,
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !isBusy && canUndo,
-            colors = appTonalTextButtonColors(),
+    var asking by remember { mutableStateOf<DeviceFormFactor?>(null) }
+    Column {
+        PreferenceItem("撤销上次自动同步", enabled = !isBusy && canUndo, onClick = onUndoLastSync)
+        AppDropdownPreference(
+            "从其他形态复制布局", otherSlots.map { slotLabel(it) }, -1, { asking = otherSlots[it] }, summary = "用另一种设备上的布局替换这里的", enabled = canOperate,
         )
-        Text(
-            text = "从其他形态复制布局",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-        if (availableHint.isNotEmpty()) {
-            Text(
-                text = "远端已有：$availableHint",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            otherSlots.forEach { slot ->
-                TextButton(
-                    text = formFactorLabel(slot),
-                    onClick = { onCopyProfileFrom(slot) },
-                    modifier = Modifier.weight(1f),
-                    enabled = canOperate,
-                    colors = appTonalTextButtonColors(),
-                )
-            }
-        }
     }
-}
-
-@Composable
-internal fun AutoSyncSwitchRow(
-    title: String,
-    checked: Boolean,
-    enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
-            .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            text = title,
-            style = MiuixTheme.textStyles.footnote1,
-            color = if (enabled) MiuixTheme.colorScheme.onSurface
-            else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.55f),
-            modifier = Modifier.weight(1f),
-        )
-        Switch(
-            checked = checked,
-            onCheckedChange = if (enabled) onCheckedChange else null,
-            enabled = enabled,
-        )
+    RoundDialog(asking, { asking = null }, title = { "复制${formFactorLabel(it)}的布局？" }, summary = { "这里现有的布局会被替换。" }) { slot ->
+        DialogButtons("复制", { asking = null; onCopyProfileFrom(slot) }, cancel = "取消", onCancel = { asking = null })
     }
 }
 
 @Composable
 internal fun AutoSyncStatusBanner(state: AutoSyncState) {
-    val colors = SemanticColors.current
     when {
-        state.pausedAuth -> NoticeBanner(
+        state.pausedAuth -> NoticeBar(
             state.lastStatus.ifBlank { "鉴权失败，已暂停自动同步；请更新密码或重新测试连接" },
-            colors.danger,
+            tone = NoticeTone.Danger,
         )
-        state.pendingConfirmReason.isNotBlank() -> NoticeBanner(state.pendingConfirmReason, colors.warning)
+        state.pendingConfirmReason.isNotBlank() -> NoticeBar(state.pendingConfirmReason, tone = NoticeTone.Warning)
         state.lastAtMs > 0L || state.lastStatus.isNotBlank() -> {
             val detail = listOfNotNull(
                 state.lastAtMs.takeIf { it > 0L }?.let(::formatBackupTime),
                 state.lastRev.takeIf { it > 0L }?.let { "rev $it" },
                 state.lastStatus.takeIf { it.isNotBlank() },
             ).joinToString(" · ")
-            if (detail.isNotEmpty()) NoticeBanner(detail, colors.info)
+            if (detail.isNotEmpty()) NoticeBar(detail, tone = NoticeTone.Info)
         }
     }
 }

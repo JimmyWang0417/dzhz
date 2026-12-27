@@ -23,10 +23,10 @@ import com.xjtu.toolbox.browser.BrowserPreferences
 import com.xjtu.toolbox.browser.MobileBrowserError
 import com.xjtu.toolbox.browser.MobileBrowserToolbar
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.rememberShareLink
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.webvpn.WebVpnCodec
 import kotlinx.coroutines.flow.first
 

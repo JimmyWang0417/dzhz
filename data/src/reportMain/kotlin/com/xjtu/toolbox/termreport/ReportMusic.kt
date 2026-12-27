@@ -3,7 +3,7 @@ package com.xjtu.toolbox.termreport
 import androidx.compose.runtime.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.xjtu.toolbox.ui.components.LocalPageVisible
+import io.github.dzhz.ui.page.LocalPageVisible
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.navigation.l10n.NavigationStrings
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.appRouteOf
@@ -94,14 +95,14 @@ object BottomBarTabs {
 
     /** 底栏格上的字：用首页目录的名字，学辅沿用底栏一直以来的短名。 */
     fun label(route: AppRoute): String = when (route) {
-        AppRoute.Zyxf -> "学辅"
+        AppRoute.Zyxf -> NavigationStrings.current.tabZyxf
         else -> AppServices.all.firstOrNull { it.route == route }?.title ?: route.id
     }
 
     /** 格子 id 对应的字（设置里列默认启动页用）。 */
     fun labelOf(tabId: String): String = when (tabId) {
-        SettingsStore.TAB_HOME -> "首页"
-        SettingsStore.TAB_PROFILE -> "我的"
+        SettingsStore.TAB_HOME -> NavigationStrings.current.tabHome
+        SettingsStore.TAB_PROFILE -> NavigationStrings.current.tabProfile
         SettingsStore.TAB_COURSES -> label(AppRoute.Schedule)
         SettingsStore.TAB_PIDAI -> label(AppRoute.Agent)
         SettingsStore.TAB_TOOLS -> label(AppRoute.Zyxf)

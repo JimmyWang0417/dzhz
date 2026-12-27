@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.agent
 
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -12,9 +13,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
  * 卡片收到最小时只露出输入栏，这时不画对话和顶栏。
  */
 @Stable
-class AgentPanelState {
-    /** 只露着输入栏。由卡片写。 */
-    var collapsed by mutableStateOf(true)
+class AgentPanelState(isBar: () -> Boolean = { true }) {
+    /** 只露着输入栏。直接看卡片此刻的高矮，不另存一份：存了要靠界面重画才更新，漏一次对话就整块不画。 */
+    val collapsed by derivedStateOf(isBar)
 
     /** 输入栏一共多高（像素，含上方的附件和提示条）：卡片收到最小时就是这么高。由对话页写。 */
     var composerHeight by mutableIntStateOf(0)

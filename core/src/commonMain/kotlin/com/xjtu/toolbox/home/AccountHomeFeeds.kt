@@ -49,7 +49,7 @@ class AccountHomeFeeds(
     internal val refreshState = HomeRefreshState(
         account, publishIfCurrent, learningCache = cache, cachedAttendance = cachedAttendance,
         cachedLibrary = cachedLibrary, cachedTermReport = cachedTermReport,
-    ) { MobileHomeSummaries.read(cache, it) != null }
+    ) { MobileHomeSummaries.readStored(cache, it) != null }
 
     internal fun entries(type: AccountType) = listOfNotNull(
         campusCard?.let { load -> feed(HomeFeedSpec.CAMPUS_CARD) { Result(load()) } },
@@ -115,15 +115,17 @@ class AccountHomeFeeds(
         val route = spec.route
         withContext(Dispatchers.Default) {
             if (!canQuery()) return@withContext null
-            val before = MobileHomeSummaries.read(cache, route.id)
+            val before = MobileHomeSummaries.readStored(cache, route.id)
             val result = query() ?: return@withContext null
             currentCoroutineContext().ensureActive()
             if (!canQuery()) return@withContext null
             var summary: HomeStat? = null
             publishIfCurrent {
-                if (before == MobileHomeSummaries.read(cache, route.id)) {
+                if (before == MobileHomeSummaries.readStored(cache, route.id)) {
                     val stat = result.publish()
-                    MobileHomeSummaries.publish(cache, route, stat)
+                    if (spec == HomeFeedSpec.LMS) {
+                        check(MobileHomeSummaries.publishChecked(cache, route, stat)) { "思源首页摘要保存失败" }
+                    } else MobileHomeSummaries.publish(cache, route, stat)
                     summary = stat
                 }
             }

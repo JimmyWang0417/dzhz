@@ -139,7 +139,7 @@ import com.xjtu.toolbox.main.sendToPidai
 import com.xjtu.toolbox.media.DownloadManagerScreen
 import com.xjtu.toolbox.media.VideoPlayRequest
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.ExpandOrigins
+import io.github.dzhz.ui.nav.ExpandOrigins
 import com.xjtu.toolbox.nav.XjtuDeepLink
 import com.xjtu.toolbox.notification.KtorNoticeSource
 import com.xjtu.toolbox.officialservices.KtorDirectory
@@ -181,8 +181,8 @@ import com.xjtu.toolbox.sports.publishFitness
 import com.xjtu.toolbox.termreport.ReportMusic
 import com.xjtu.toolbox.termreport.SharedReportViewer
 import com.xjtu.toolbox.termreport.TermReportPage
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.LocalPageVisible
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.page.LocalPageVisible
 import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
@@ -1186,7 +1186,7 @@ private fun bindKtorAccount(
                             schedule = schedule, campusCard = campusCard, homePreview = homePreview,
                             publicStats = publicStats, homeRefresh = homeRefresh, plugins = plugins,
                             announcements = announcements, notices = notices, homeSettings = homeSettings,
-                            top = top, bottom = bottom, contentTopShift = insets.contentTopShift,
+                            top = top, bottom = bottom,
                             onOpen = ::open, onOpenExternal = ::external, onOpenWeb = ::web,
                         )
                     },
@@ -1241,31 +1241,35 @@ private fun bindKtorAccount(
                             }
                         },
                         schedule = {
-                            val owner = key(schedule) { rememberMobilePageOwner() }
-                            CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
-                                MobileSchedulePage(
-                                    host = schedule, scrollBehavior = scrollBehavior, onNavigate = ::open,
-                                    contentTopPadding = top, contentBottomPadding = bottom,
-                                    header = scheduleHeader,
-                                    onAuthExpiredBack = ::back, standaloneBack = if (tab == null) ::back else null,
-                                    wallpaperEditor = { courses, week, dismiss ->
-                                        val current = remember(schedule) { schedule.captureSession() }
-                                        ScheduleWallpaperEditor(
-                                            courses, week, dismiss,
-                                            LocalWindowInfo.current.containerSize,
-                                            saveImage = { image, name -> platform.savePngToAlbum(image, name, current) },
-                                            saveAndViewImage = { image, name -> platform.saveAndViewPng(image, name, current) },
-                                        )
-                                    },
-                                    systemCalendarPanel = { load, export, dismiss ->
-                                        SystemCalendarPanelContent(
-                                            load, dismiss,
-                                            rememberPicker = { platform.calendar.icsPicker(it) },
-                                            onExport = export,
-                                            preferences = { SystemCalendarReadPreferences(platform.calendar.readHost) },
-                                        )
-                                    },
-                                )
+                            // Restoring a guest can replace the host without changing the account ID.
+                            // Restart bindings and header effects with their ViewModelStore.
+                            key(schedule) {
+                                val owner = rememberMobilePageOwner()
+                                CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                                    MobileSchedulePage(
+                                        host = schedule, scrollBehavior = scrollBehavior, onNavigate = ::open,
+                                        contentTopPadding = top, contentBottomPadding = bottom,
+                                        header = scheduleHeader,
+                                        onAuthExpiredBack = ::back, standaloneBack = if (tab == null) ::back else null,
+                                        wallpaperEditor = { courses, week, dismiss ->
+                                            val current = remember(schedule) { schedule.captureSession() }
+                                            ScheduleWallpaperEditor(
+                                                courses, week, dismiss,
+                                                LocalWindowInfo.current.containerSize,
+                                                saveImage = { image, name -> platform.savePngToAlbum(image, name, current) },
+                                                saveAndViewImage = { image, name -> platform.saveAndViewPng(image, name, current) },
+                                            )
+                                        },
+                                        systemCalendarPanel = { load, export, dismiss ->
+                                            SystemCalendarPanelContent(
+                                                load, dismiss,
+                                                rememberPicker = { platform.calendar.icsPicker(it) },
+                                                onExport = export,
+                                                preferences = { SystemCalendarReadPreferences(platform.calendar.readHost) },
+                                            )
+                                        },
+                                    )
+                                }
                             }
                         },
                         scan = {

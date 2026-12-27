@@ -1,21 +1,23 @@
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.IconTile
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -29,32 +31,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.TravelExplore
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.RowDivider
+import io.github.dzhz.ui.feedback.EmptyState
 import com.xjtu.toolbox.ui.theme.serviceColor
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 顶栏和搜索展开状态由宿主管理。两端共用同一份目录、快捷词、匹配和结果列表。 */
 @Composable
@@ -131,15 +123,7 @@ private fun SearchEmptyHints(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 chips.forEach { chip ->
-                    Text(
-                        chip,
-                        style = MiuixTheme.textStyles.body2,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(AppCardColor)
-                            .clickable { onChip(chip) }
-                            .padding(horizontal = 16.dp, vertical = 9.dp),
-                    )
+                    PillButton(chip, { onChip(chip) }, small = true)
                 }
             }
         }
@@ -148,7 +132,6 @@ private fun SearchEmptyHints(
             SectionLabel("问小岱")
             ResultGroup {
                 SearchResultRow(SearchIcon.Agent, "今天还有哪些课？", "", onClick = { onAskAgent("今天我还有哪些课？") })
-                RowDivider(startInset = ROW_TEXT_INSET)
                 SearchResultRow(SearchIcon.Agent, "帮我查空教室", "", onClick = { onAskAgent("帮我查空教室") })
             }
         } else if (chips.isEmpty()) {
@@ -180,7 +163,6 @@ private fun SearchResultList(
                 ResultGroup {
                     SearchResultRow(SearchIcon.Link, "直接访问", url, onClick = { onOpenUrl(url) })
                     if (onOpenWithWebVpn != null) {
-                        RowDivider(startInset = ROW_TEXT_INSET)
                         SearchResultRow(SearchIcon.Link, "通过 WebVPN 访问", "校外访问校内网站", onClick = { onOpenWithWebVpn(url) })
                     }
                 }
@@ -191,8 +173,7 @@ private fun SearchResultList(
             item(key = "screens") {
                 SectionLabel("功能")
                 ResultGroup {
-                    screens.forEachIndexed { i, entry ->
-                        if (i > 0) RowDivider(startInset = ROW_TEXT_INSET)
+                    screens.forEach { entry ->
                         SearchResultRow(SearchIcon.Route(entry.route), entry.title, entry.subtitle, onClick = { onNavigate(entry.route) })
                     }
                 }
@@ -205,7 +186,6 @@ private fun SearchResultList(
                 ResultGroup {
                     prompts.forEach { entry ->
                         SearchResultRow(SearchIcon.Agent, entry.prompt, "", onClick = { onAskAgent(entry.prompt) })
-                        RowDivider(startInset = ROW_TEXT_INSET)
                     }
                     SearchResultRow(SearchIcon.Agent, query, "用这句话提问", onClick = { onAskAgent(query) })
                 }
@@ -223,32 +203,22 @@ private sealed interface SearchIcon {
     data object Link : SearchIcon
 }
 
-/** 行内文字起点：16 边距 + 34 图标 + 12 间距。 */
-private val ROW_TEXT_INSET = 62.dp
 private val SEARCH_GROUP_GAP = 20.dp
 
 @Composable
 private fun SectionLabel(text: String) {
     Text(
         text,
-        style = MiuixTheme.textStyles.footnote1,
+        style = DzhzTheme.type.note,
         fontWeight = FontWeight.SemiBold,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        color = DzhzTheme.colors.muted,
         modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
     )
 }
 
 /** 一组结果收进一张卡，行间细线。 */
 @Composable
-private fun ResultGroup(content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(AppCardColor),
-        content = content,
-    )
-}
+private fun ResultGroup(content: @Composable ColumnScope.() -> Unit) = SolidCard(Modifier.fillMaxWidth(), content = content)
 
 @Composable
 private fun SearchResultRow(
@@ -257,47 +227,21 @@ private fun SearchResultRow(
     subtitle: String,
     onClick: () -> Unit,
 ) {
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = DzhzTheme.colors.accent
     val (vector, tint) = when (icon) {
         is SearchIcon.Route -> HomeIcons.of(icon.route) to serviceColor(icon.route.id)
         SearchIcon.Agent -> Icons.Default.TravelExplore to primary
         SearchIcon.Link -> Icons.Default.Language to primary
     }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .semantics(mergeDescendants = true) {
-                contentDescription = if (icon == SearchIcon.Agent) "问小岱：$title" else title
-            }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(tint.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(vector, contentDescription = null, modifier = Modifier.size(19.dp), tint = tint)
-        }
-        Spacer(Modifier.size(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (subtitle.isNotBlank()) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    subtitle,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Icon(
-            Icons.Outlined.ChevronRight,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f),
-        )
-    }
+    ListRow(
+        title,
+        Modifier.semantics(mergeDescendants = true) {
+            contentDescription = if (icon == SearchIcon.Agent) "问小岱：$title" else title
+        },
+        note = subtitle,
+        noteLines = 1,
+        leading = { IconTile(vector, tint, size = 34.dp) },
+        chevron = true,
+        onClick = onClick,
+    )
 }

@@ -6,10 +6,10 @@ import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.SmallTitle
-import com.xjtu.toolbox.ui.components.SwitchPreference
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.lists.SwitchPreference
 
 data class BulletinQuietPreference(
     val checked: Boolean,
@@ -39,7 +39,7 @@ fun DynamicSchedulePreferenceContent(
 ) {
     val enabled = controls.enabled
     SmallTitle("动态通知")
-    CouiSettingsCard {
+    SettingsCard {
         SwitchPreference(
             title = "动态课程与日程通知",
             summary = if (available) "在通知栏显示当前或下节日程倒计时" else "当前系统无法隐藏锁屏课程详情，暂无法启用",
@@ -73,7 +73,7 @@ fun DynamicSchedulePreferenceContent(
     }
     if (bulletinQuiet != null) {
         SmallTitle("应用内静默")
-        CouiSettingsCard {
+        SettingsCard {
             SwitchPreference(
                 title = "上课与在馆时静默",
                 summary = if (bulletinQuiet.available) {

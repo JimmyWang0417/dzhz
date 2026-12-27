@@ -1,13 +1,11 @@
 package com.xjtu.toolbox.ios
 
-import androidx.compose.foundation.layout.Arrangement
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.lists.SettingsIcon
+import io.github.dzhz.ui.lists.PreferenceItem
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.runtime.Composable
@@ -16,31 +14,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.AccountManagerScreen
 import com.xjtu.toolbox.account.AccountProfileContent
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.account.ProfileMenuGroup
-import com.xjtu.toolbox.account.profilePressOverlay
 import com.xjtu.toolbox.demo.accounts
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
+import com.xjtu.toolbox.platform.showFailure
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.main.PageFrame
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 
@@ -67,54 +55,33 @@ internal fun IosProfileScreen(context: IosPageContext, frame: PageFrame) {
     ) {
         // 单独一张，不和日常入口挤在一组里
         ProfileMenuGroup {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = CouiPreferenceSpec.rowMinHeight)
-                    .profilePressOverlay { confirming = true },
-                contentAlignment = Alignment.Center,
-            ) {
-                val tint = MiuixTheme.colorScheme.error
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.AutoMirrored.Filled.Logout, null, Modifier.size(CouiPreferenceSpec.iconSize), tint = tint)
-                    Spacer(Modifier.width(CouiPreferenceSpec.iconSpacing))
-                    Text(
-                        if (demo != null) "退出演示账号" else "退出当前账号",
-                        fontSize = CouiPreferenceSpec.titleSize,
-                        fontWeight = FontWeight.Medium,
-                        color = tint,
-                    )
-                }
-            }
+            PreferenceItem(if (demo != null) "退出演示账号" else "退出当前账号", icon = { SettingsIcon(Icons.AutoMirrored.Filled.Logout, DzhzTheme.colors.danger) }, danger = true, onClick = { confirming = true })
         }
     } }
 
     if (confirming) {
-        OverlayDialog(
+        RoundDialog(
             show = true,
             title = if (demo != null) "退出演示账号？" else "退出当前账号？",
             summary = if (demo != null) "演示账号会保留，之后可在「账号管理」中切回。"
                 else "账号仍保存在本机，可在「账号管理」中切回或删除。",
             onDismissRequest = { confirming = false },
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(text = "取消", onClick = { confirming = false }, modifier = Modifier.weight(1f))
-                TextButton(
-                    text = "退出",
-                    onClick = {
-                        confirming = false
-                        if (demo != null) leaveDemo(workspace) else logout(workspace)
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
-            }
+            DialogButtons(
+                "退出",
+                {
+                    confirming = false
+                    if (demo != null) leaveDemo(workspace) else logout(workspace)
+                },
+                cancel = "取消",
+                onCancel = { confirming = false },
+            )
         }
     }
 }
 
 private fun leaveDemo(workspace: IosWorkspace) {
-    if (!workspace.options.leave()) showBriefMessage("保存失败，请重试")
+    if (!workspace.options.leave()) showFailure("保存失败，请重试")
 }
 
 private fun logout(workspace: IosWorkspace) {
@@ -124,7 +91,7 @@ private fun logout(workspace: IosWorkspace) {
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (failure: Exception) {
-            showBriefMessage(FriendlyError.of(failure, "退出"))
+            showFailure(FriendlyError.of(failure, "退出"))
         }
     }
 }

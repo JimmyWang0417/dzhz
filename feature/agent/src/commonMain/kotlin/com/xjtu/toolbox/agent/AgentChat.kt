@@ -2,23 +2,42 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.surface.BubbleTail
+import io.github.dzhz.ui.surface.AppInsetColor
+import io.github.dzhz.ui.lists.ExpandBody
+import io.github.dzhz.ui.lists.ExpandArrow
+import io.github.dzhz.ui.feedback.TypingDots
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.feedback.Bubble
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.ClosableChip
+import io.github.dzhz.ui.controls.AppIconButton
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.feedback.LoadingArc
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.layout.BoxWithConstraints
-import com.xjtu.toolbox.ui.effect.BlurRevealText
-import com.xjtu.toolbox.ui.effect.StreamingText
-import com.xjtu.toolbox.ui.input.appCombinedClickable
+import io.github.dzhz.ui.effect.BlurRevealText
+import io.github.dzhz.ui.effect.StreamingText
 import com.xjtu.toolbox.util.collapseWhitespace
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop
-import com.xjtu.toolbox.ui.components.pageBackgroundColor
-import com.xjtu.toolbox.ui.components.reportBottomDock
-import com.xjtu.toolbox.ui.glass.LocalGlassStyle
-import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.animation.scaleIn
+import io.github.dzhz.ui.background.LocalWallpaperBackdrop
+import io.github.dzhz.ui.background.pageBackgroundColor
+import io.github.dzhz.ui.page.reportBottomDock
+import io.github.dzhz.ui.glass.LocalGlassStyle
+import io.github.dzhz.ui.glass.rememberGlassPageBackdrop
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -29,30 +48,21 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
@@ -76,13 +86,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.markdown.MarkdownText
-import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.adaptive.readableWidth
+import io.github.dzhz.ui.markdown.MarkdownText
+import io.github.dzhz.ui.feedback.overScrollVertical
+import io.github.dzhz.ui.lists.rememberFollowLatest
 
 @Composable
 internal fun ChatPanel(
@@ -98,7 +106,7 @@ internal fun ChatPanel(
     /** 「这一端的屁岱比手机朴素在哪」那段话（见 [AgentHost.gapNote]）：给文案就画在对话最上面，默认不画。 */
     gapNote: String? = null,
     padding: PaddingValues,
-    scrollBehavior: com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior?,
+    scrollBehavior: io.github.dzhz.ui.glass.GlassTopBarScrollBehavior?,
     onNavigate: (AppRoute) -> Unit,
     onOpenConfig: () -> Unit,
     onPushPreferences: () -> Unit = onOpenConfig,
@@ -110,8 +118,24 @@ internal fun ChatPanel(
     hero: @Composable (title: String, facts: WelcomeFacts, now: kotlinx.datetime.LocalDateTime) -> Unit =
         { title, f, n -> agentWelcomePlainHero(title, f, n) },
     pokeWhisper: @Composable (Modifier) -> Unit = {},
+    /** 在小岱的主页上，对话还在后面留着（见 [AgentScreen]）。 */
+    atHome: Boolean = false,
+    /** 从主页进了一段对话。 */
+    onLeaveHome: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    // 只在「有没有内容」变化时重组：整页跟着每个新到的字重跑的话，键盘弹出这种动画就没有时间画了
+    val hasMessages by remember(vm) { derivedStateOf { vm.messages.isNotEmpty() } }
+    val home = atHome || !hasMessages
+    val loading = vm.isLoading && !home
+    val exhausted = vm.contextExhausted && !home
+
+    /** 从主页发出去的是新的一段，后面留着的那段先收好。 */
+    fun leaveHome() {
+        if (!home) return
+        if (hasMessages) vm.newSession()
+        onLeaveHome()
+    }
     val sessionId = vm.currentSessionId
     val owned = vm.inputDraft
     val draft = owned ?: remember(vm, host, host.accountId, sessionId) { AgentInputDraft() }
@@ -129,7 +153,7 @@ internal fun ChatPanel(
         }
     }
     val sharedMaterials = remember(host, host.accountId) { host.sharedMaterials() }
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current.value
+    val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current.value
     var showSharedMaterials by remember(sharedMaterials) { mutableStateOf(false) }
     LaunchedEffect(sharedMaterials, AgentShareInbox.generation, pageVisible) {
         if (pageVisible && sharedMaterials != null && accountCurrent() && AgentShareInbox.pendingOpen) {
@@ -201,7 +225,7 @@ internal fun ChatPanel(
     val composerHint = remember { COMPOSER_HINTS.random() }
     val pageTitle = com.xjtu.toolbox.ui.components.PidaiPageContext.title()
     val suggestion: String? = when {
-        vm.messages.isNotEmpty() || vm.currentSessionId == AgentPushFocus.SESSION_ID -> null
+        !home || !atHome && vm.currentSessionId == AgentPushFocus.SESSION_ID -> null
         pageTitle != null -> pageAsk(com.xjtu.toolbox.ui.components.PidaiPageContext.current()?.hint)
         else -> composerHint
     }
@@ -213,7 +237,7 @@ internal fun ChatPanel(
         val images = vm.draftImages + attachments
         val bySuggestion = typed.isEmpty() && images.isEmpty() && suggestion != null
         val text = if (bySuggestion) suggestion!! else typed
-        if ((text.isBlank() && images.isEmpty() && keptImages == 0) || vm.contextExhausted) return
+        if ((text.isBlank() && images.isEmpty() && keptImages == 0) || exhausted) return
         // 问这页：没带着页面内容的话，现在把这一页带上
         if (bySuggestion && pageTitle != null && vm.draftContext == null) {
             com.xjtu.toolbox.ui.components.PidaiPageContext.describe()?.let { (title, snapshot) ->
@@ -250,6 +274,7 @@ internal fun ChatPanel(
             vm.replaceLastUserAndSend(text, config)
         } else {
             val context = vm.draftContext
+            leaveHome()
             vm.draftContext = null
             vm.sendMessage(
                 text,
@@ -270,9 +295,10 @@ internal fun ChatPanel(
      * 都照常；这条消息也会像用户自己打的那样出现在对话里，不会凭空多出一段回复。
      */
     fun askFromWidget(text: String) {
-        if (!currentDraft() || text.isBlank() || vm.isLoading || vm.contextExhausted) return
+        if (!currentDraft() || text.isBlank() || loading || exhausted) return
         if (!config.isConfigured) { onOpenConfig(); return }
         keyboard?.hide()
+        leaveHome()
         vm.sendMessage(text, config)
     }
 
@@ -313,9 +339,10 @@ internal fun ChatPanel(
     // 与 GlassTopBar 全应用玻璃顶栏同一模式。系统壁纸的采样源本身只有一层 0.80 半透明底，
     // composer 输出会跟着 80% 不透——这是全应用玻璃件在系统壁纸下的既有观感，不是本页特例。
     // 没有壁纸时垫的仍是页面底色（surface），采样不透底，跟以前一样。
-    val couiChatBackdrop = if (glass) rememberCouiPageBackdrop(LocalWallpaperBackdrop.current) else null
-    var composerHeightPx by remember { mutableIntStateOf(0) }
-    val composerHeight = with(LocalDensity.current) { composerHeightPx.toDp() }
+    val couiChatBackdrop = if (glass) rememberGlassPageBackdrop(LocalWallpaperBackdrop.current) else null
+    val composerHeight = remember { mutableIntStateOf(0) }
+    val stick = remember { arrayOf({}) }
+    val density = LocalDensity.current.density
 
     Box(
         modifier
@@ -338,133 +365,45 @@ internal fun ChatPanel(
             Box(Modifier.fillMaxSize().clipToBounds()) {
             // 切会话（含首屏「接着聊」）：旧会话淡出、新会话略微上浮淡入
             AnimatedContent(
-                targetState = vm.currentSessionId,
+                targetState = ChatView(vm.currentSessionId.takeIf { !home }, home),
                 transitionSpec = {
                     (fadeIn(tween(280, delayMillis = 90)) +
                         slideInVertically(tween(360, easing = FastOutSlowInEasing)) { it / 16 })
                         .togetherWith(fadeOut(tween(150)))
                 },
                 label = "agentSession",
-            ) { sessionId ->
-                // 退场那一屏停在自己的消息上，不跟着画新会话的内容
-                val live = sessionId == vm.currentSessionId
-                val frozen = remember { arrayOf<List<ChatMessage>>(emptyList()) }
-                val messages: List<ChatMessage> = if (live) vm.messages.toList().also { frozen[0] = it } else frozen[0]
-                val loading = live && vm.isLoading
-                val listState = rememberLazyListState()
-                val rowCache = remember(sessionId, config.showReasoning) { AgentRowCache(config.showReasoning) }
-                val chatRows = rowCache.group(messages, loading)
-                LaunchedEffect(chatRows.size, loading) {
-                    if (live && chatRows.isNotEmpty() && AgentPushFocus.highlight == null) listState.scrollToItem(chatRows.lastIndex)
-                }
-                // #194：滚到被定位的推送，闪完清掉标记
-                val flashAt = AgentPushFocus.highlight.takeIf { live }
-                val flashIndex by rememberUpdatedState(
-                    if (flashAt == null) -1 else chatRows.indexOfFirst { it is AgentRow.Assistant && it.msg.timestamp == flashAt }
+            ) { shown ->
+                if (shown.home) ChatHome(
+                    vm, host, hero, gapNote, configured = config.isConfigured, listTopPadding, composerHeight, scrollBehavior, live = home,
+                    onOpenRecent = { if (home && currentDraft()) { vm.switchSession(it); onLeaveHome() } },
+                    onAsk = ::askFromWidget,
+                    onFill = { example ->
+                        if (home && currentDraft()) {
+                            if (host.visibleChatTransport != null && (input.isNotBlank() || draft.editing != null)) {
+                                showBriefMessage("请先处理输入框里的草稿")
+                            } else input = example
+                        }
+                    },
+                    onOpenConfig = onOpenConfig,
                 )
-                LaunchedEffect(flashAt) {
-                    if (flashAt == null) return@LaunchedEffect
-                    try {
-                        val idx = withTimeoutOrNull(3000) {
-                            snapshotFlow { flashIndex }.first { it >= 0 }
-                        } ?: return@LaunchedEffect
-                        listState.animateScrollToItem(idx)
-                        delay(1800)
-                    } finally {
-                        AgentPushFocus.highlight = null
-                    }
-                }
-                val lastUser = messages.lastOrNull { it.role == "user" }
-                // 对话会自动滚到底、换会话（都不经过嵌套滚动）：顶栏的按钮轮廓和折叠按列表实际位置来。
-                // 只有当前会话报：换会话时退场那一屏还在组合里，它晚一步离场会把顶栏摆回「在顶部」
-                if (live) com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .overScrollVertical()
-                        .then(if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier),
-                    // 页边距照 Material 紧凑窗口 16dp；助手正文再内收 2dp，总约 18dp（原来 24 + 8 = 32dp，一行少四五个字）
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp + listTopPadding, bottom = 16.dp + composerHeight),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-            // 这一端的屁岱缺什么，放在对话最前面
-            if (gapNote != null) {
-                item(key = "host-gap", contentType = "host-gap") { com.xjtu.toolbox.ui.components.GapNote(gapNote) }
-            }
-            if (messages.isEmpty()) {
-                item(key = "welcome", contentType = "welcome") {
-                    AgentWelcome(
-                        host = host,
-                        hero = hero,
-                        greetingName = host.greetingName,
-                        configured = config.isConfigured,
-                        recent = vm.sessions.firstOrNull { it.id != AgentPushFocus.SESSION_ID },
-                        onOpenRecent = vm::switchSession,
-                        onAsk = ::askFromWidget,
-                        onFill = { example ->
-                            if (live && currentDraft()) {
-                                if (host.visibleChatTransport != null && (input.isNotBlank() || draft.editing != null)) {
-                                    showBriefMessage("请先处理输入框里的草稿")
-                                } else input = example
-                            }
-                        },
-                        onOpenConfig = onOpenConfig,
-                    )
-                }
-            }
-            items(
-                chatRows,
-                key = { it.key },
-                contentType = {
-                    when (it) {
-                        is AgentRow.User -> "user"
-                        is AgentRow.Assistant -> "assistant"
-                    }
-                },
-            ) { row ->
-                when (row) {
-                    is AgentRow.User -> MessageBubble(
-                        msg = row.msg,
-                        host = host,
-                        showReasoning = config.showReasoning,
-                        onNavigate = onNavigate,
-                        canEdit = live && !loading && vm.draftImages.isEmpty() && attachments.isEmpty() &&
-                            vm.draftContext == null && row.msg === lastUser,
-                        onEdit = {
-                            if (currentDraft() && row.msg === vm.messages.lastOrNull { it.role == "user" }) {
-                                draft.invalidateCallbacks()
-                                input = row.msg.content
-                                draft.editing = row.msg
-                            }
-                        },
-                    )
-                    is AgentRow.Assistant -> PushFlash(
-                        active = flashAt != null && row.msg.timestamp == flashAt,
-                        card = sessionId == AgentPushFocus.SESSION_ID,
-                    ) {
-                        MessageBubble(
-                            msg = row.msg,
-                            host = host,
-                            showReasoning = config.showReasoning,
-                            onNavigate = onNavigate,
-                            toolEvents = row.tools,
-                            streaming = loading && row === chatRows.last() && row.msg.content.isBlank() &&
-                                messages.lastOrNull()?.role?.let(::isToolRole) != true,
-                            generating = loading && row === chatRows.last(),
-                            onAskFromWidget = ::askFromWidget,
-                            onWidgetTool = { name, args -> widgetTools.await().execute(name, args) },
-                            onPushPreferences = onPushPreferences.takeIf { sessionId == AgentPushFocus.SESSION_ID },
-                        )
-                    }
-                }
-            }
-                }
+                else ChatMessages(
+                    vm, shown.id, config, host, gapNote, listTopPadding, composerHeight, scrollBehavior, onNavigate,
+                    live = !home && shown.id == vm.currentSessionId, stick = stick,
+                    canEdit = attachments.isEmpty() && vm.draftContext == null,
+                    onEdit = { message ->
+                        if (currentDraft() && message === vm.messages.lastOrNull { it.role == "user" }) {
+                            draft.invalidateCallbacks()
+                            input = message.content
+                            draft.editing = message
+                        }
+                    },
+                    onAsk = ::askFromWidget, onTool = { name, args -> widgetTools.await().execute(name, args) }, onPushPreferences = onPushPreferences,
+                )
             }
             // 聊天中戳底栏屁岱：首屏已经不在了，就在输入框正上方冒一句小话，几秒后自己收起。
             // 不走底栏气泡（会压住输入框），也不打断对话。
-            if (vm.messages.isNotEmpty()) {
-                pokeWhisper(Modifier.align(Alignment.BottomCenter).padding(bottom = composerHeight + 10.dp))
+            if (!home) {
+                pokeWhisper(Modifier.align(Alignment.BottomCenter).padding(remember { AboveComposer(composerHeight, bottom = 10.dp) { density } }))
             }
             }
         }
@@ -480,7 +419,9 @@ internal fun ChatPanel(
                 // 卡片收到最小时高度就按这一块来，所以它自己不能反过来被卡片压矮
                 .then(if (panel != null) Modifier.wrapContentHeight(Alignment.Bottom, unbounded = true) else Modifier)
                 .onSizeChanged {
-                    composerHeightPx = it.height
+                    composerHeight.intValue = it.height
+                    // 键盘推着输入栏往上走时，停在底下的对话跟着让
+                    stick[0]()
                     panel?.composerHeight = it.height
                 }
                 .then(
@@ -488,52 +429,22 @@ internal fun ChatPanel(
                         // 卡片里：消息滚到输入栏后面就渐隐，不在它下面露出半行字
                         panel?.collapsed == false -> Modifier.background(
                             androidx.compose.ui.graphics.Brush.verticalGradient(
-                                0f to MiuixTheme.colorScheme.surface.copy(alpha = 0f), 0.5f to MiuixTheme.colorScheme.surface,
+                                0f to DzhzTheme.colors.page.copy(alpha = 0f), 0.5f to DzhzTheme.colors.page,
                             ),
                         )
                         glass || panel != null -> Modifier
-                        else -> Modifier.background(MiuixTheme.colorScheme.surface)
+                        else -> Modifier.background(DzhzTheme.colors.page)
                     },
                 )
         ) {
         // 未配置模型时的提示条。放在输入栏正上方而不是弹窗或整页表单，
         // 是因为它要解释「为什么现在发不出去」，紧挨着发送动作才说得通。
-        if (!config.isConfigured && vm.messages.isNotEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MiuixTheme.colorScheme.primary.copy(alpha = 0.08f),
-                modifier = Modifier
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { onOpenConfig() },
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "先填一下模型",
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            // 文案槽位（默认就是原来那句）：Key 不在本机的端（浏览器）在自己的 host 里换掉。
-                            host.configHint,
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
-                    Icon(
-                        Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
+        if (!config.isConfigured && !home) {
+            NoticeBar(
+                // 文案槽位（默认就是原来那句）：Key 不在本机的端（浏览器）在自己的 host 里换掉。
+                host.configHint,
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                tone = NoticeTone.Info, title = "尚未配置模型", onClick = { onOpenConfig() })
         }
 
         // 「问小岱」带进来的页面内容：输入栏上方一颗标签，发送时随消息带给模型；叉掉就只发输入框里的话
@@ -574,7 +485,7 @@ internal fun ChatPanel(
         // 识别走 DeepSeek，没有 Key 就不给麦克风
         val voice = voiceInput?.takeIf { AgentCapability.VOICE_INPUT in host.honored && host.voiceAvailable(config) }
         // 推送记录只收小岱推来的消息，不在这里对话：换成一行说明和开新对话的入口
-        if (vm.currentSessionId == AgentPushFocus.SESSION_ID) {
+        if (!atHome && vm.currentSessionId == AgentPushFocus.SESSION_ID) {
             PushLogFooter(bottomReserve = bottomReserve, onNewChat = { vm.newSession() })
         } else AgentComposer(
             host = host,
@@ -584,8 +495,8 @@ internal fun ChatPanel(
             onInputChange = { if (currentDraft()) input = it },
             onSend = { send() },
             onStop = { if (currentDraft()) vm.stop() },
-            isLoading = vm.isLoading,
-            contextExhausted = vm.contextExhausted,
+            isLoading = loading,
+            contextExhausted = exhausted,
             bottomReserve = bottomReserve,
             attachments = vm.draftImages + attachments,
             keptImages = keptImages,
@@ -630,6 +541,169 @@ internal fun ChatPanel(
         }
     }
 }
+/** 此刻画的是哪一屏：小岱的主页，还是哪一段对话。 */
+private data class ChatView(val id: String?, val home: Boolean)
+
+/** 给输入栏让位。高度在布局时读：键盘推着输入栏走，只重排列表，不重组。 */
+private class AboveComposer(
+    private val composer: IntState, private val side: Dp = 0.dp, private val top: Dp = 0.dp, private val bottom: Dp = 0.dp, private val density: () -> Float,
+) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = side
+    override fun calculateRightPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = side
+    override fun calculateTopPadding() = top
+    override fun calculateBottomPadding() = bottom + (composer.intValue / density()).dp
+}
+
+/** 小岱的主页：问候、接着聊、能做什么。 */
+@Composable
+private fun ChatHome(
+    vm: AgentChatSession,
+    host: AgentHost,
+    hero: @Composable (title: String, facts: WelcomeFacts, now: kotlinx.datetime.LocalDateTime) -> Unit,
+    gapNote: String?,
+    configured: Boolean,
+    listTopPadding: Dp,
+    composerHeight: IntState,
+    scrollBehavior: io.github.dzhz.ui.glass.GlassTopBarScrollBehavior?,
+    live: Boolean,
+    onOpenRecent: (String) -> Unit,
+    onAsk: (String) -> Unit,
+    onFill: (String) -> Unit,
+    onOpenConfig: () -> Unit,
+) {
+    val list = rememberLazyListState()
+    if (live) io.github.dzhz.ui.glass.ReportScrollPosition(list, scrollBehavior)
+    ChatList(list, listTopPadding, composerHeight, scrollBehavior) {
+        // 这一端的屁岱缺什么，放在最前面
+        if (gapNote != null) item(key = "host-gap", contentType = "host-gap") { com.xjtu.toolbox.ui.components.GapNote(gapNote) }
+        item(key = "welcome", contentType = "welcome") {
+            AgentWelcome(
+                host = host,
+                hero = hero,
+                greetingName = host.greetingName,
+                configured = configured,
+                recent = vm.sessions.firstOrNull { it.id != AgentPushFocus.SESSION_ID },
+                onOpenRecent = onOpenRecent,
+                onAsk = onAsk,
+                onFill = onFill,
+                onOpenConfig = onOpenConfig,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChatList(
+    list: androidx.compose.foundation.lazy.LazyListState,
+    listTopPadding: Dp,
+    composerHeight: IntState,
+    scrollBehavior: io.github.dzhz.ui.glass.GlassTopBarScrollBehavior?,
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+) {
+    val density = LocalDensity.current.density
+    LazyColumn(
+        state = list,
+        modifier = Modifier
+            .fillMaxSize()
+            .overScrollVertical()
+            .then(if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier),
+        // 页边距照 Material 紧凑窗口 16dp；助手正文再内收 2dp，总约 18dp（原来 24 + 8 = 32dp，一行少四五个字）
+        contentPadding = remember(listTopPadding, density) { AboveComposer(composerHeight, side = 16.dp, top = 16.dp + listTopPadding, bottom = 16.dp) { density } },
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        content = content,
+    )
+}
+
+/** 一段对话的消息。流式回复每来一批字只重组这里，输入栏和顶栏不跟着。 */
+@Composable
+private fun ChatMessages(
+    vm: AgentChatSession,
+    sessionId: String?,
+    config: AgentConfig,
+    host: AgentHost,
+    gapNote: String?,
+    listTopPadding: Dp,
+    composerHeight: IntState,
+    scrollBehavior: io.github.dzhz.ui.glass.GlassTopBarScrollBehavior?,
+    onNavigate: (AppRoute) -> Unit,
+    /** 退场那一屏是 false：停在自己的消息上，不跟着画新会话的内容。 */
+    live: Boolean,
+    stick: Array<() -> Unit>,
+    canEdit: Boolean,
+    onEdit: (ChatMessage) -> Unit,
+    onAsk: (String) -> Unit,
+    onTool: suspend (String, String) -> String,
+    onPushPreferences: () -> Unit,
+) {
+    val frozen = remember { arrayOf<List<ChatMessage>>(emptyList()) }
+    val messages: List<ChatMessage> = if (live) vm.messages.toList().also { frozen[0] = it } else frozen[0]
+    val loading = live && vm.isLoading
+    val listState = rememberLazyListState()
+    val rowCache = remember(sessionId, config.showReasoning) { AgentRowCache(config.showReasoning) }
+    val chatRows = rowCache.group(messages, loading)
+    // 打开就在最新的那句；停在底下时跟着新出来的字走，往上翻就不动
+    val follow = rememberFollowLatest(listState)
+    if (live) SideEffect { stick[0] = follow::stick }
+    // 刚发出去的一句总要看得到
+    val lastUser = messages.lastOrNull { it.role == "user" }
+    LaunchedEffect(lastUser?.timestamp) { if (live && loading) { follow.following = true; follow.stick() } }
+    // #194：滚到被定位的推送，闪完清掉标记
+    val flashAt = AgentPushFocus.highlight.takeIf { live }
+    if (flashAt != null) follow.following = false
+    val flashIndex by rememberUpdatedState(
+        if (flashAt == null) -1 else chatRows.indexOfFirst { it is AgentRow.Assistant && it.msg.timestamp == flashAt }
+    )
+    LaunchedEffect(flashAt) {
+        if (flashAt == null) return@LaunchedEffect
+        try {
+            val idx = withTimeoutOrNull(3000) {
+                snapshotFlow { flashIndex }.first { it >= 0 }
+            } ?: return@LaunchedEffect
+            listState.animateScrollToItem(idx + if (gapNote != null) 1 else 0)
+            delay(1800)
+        } finally {
+            AgentPushFocus.highlight = null
+        }
+    }
+    // 对话会自动到底、换会话（都不经过嵌套滚动）：顶栏的按钮轮廓和折叠按列表实际位置来。
+    // 只有当前会话报：换会话时退场那一屏还在组合里，它晚一步离场会把顶栏摆回「在顶部」
+    if (live) io.github.dzhz.ui.glass.ReportScrollPosition(listState, scrollBehavior)
+    ChatList(listState, listTopPadding, composerHeight, scrollBehavior) {
+        if (gapNote != null) item(key = "host-gap", contentType = "host-gap") { com.xjtu.toolbox.ui.components.GapNote(gapNote) }
+        items(chatRows, key = { it.key }, contentType = { if (it is AgentRow.User) "user" else "assistant" }) { row ->
+            when (row) {
+                is AgentRow.User -> MessageBubble(
+                    msg = row.msg,
+                    host = host,
+                    showReasoning = config.showReasoning,
+                    onNavigate = onNavigate,
+                    canEdit = canEdit && live && !loading && vm.draftImages.isEmpty() && row.msg === lastUser,
+                    onEdit = { onEdit(row.msg) },
+                )
+                is AgentRow.Assistant -> PushFlash(
+                    active = flashAt != null && row.msg.timestamp == flashAt,
+                    card = sessionId == AgentPushFocus.SESSION_ID,
+                ) {
+                    MessageBubble(
+                        msg = row.msg,
+                        host = host,
+                        showReasoning = config.showReasoning,
+                        onNavigate = onNavigate,
+                        toolEvents = row.tools,
+                        streaming = loading && row === chatRows.last() && row.msg.content.isBlank() &&
+                            messages.lastOrNull()?.role?.let(::isToolRole) != true,
+                        generating = loading && row === chatRows.last(),
+                        onAskFromWidget = onAsk,
+                        onWidgetTool = onTool,
+                        onPushPreferences = onPushPreferences.takeIf { sessionId == AgentPushFocus.SESSION_ID },
+                    )
+                }
+            }
+        }
+    }
+    if (live) follow.Stick(chatRows.size + if (gapNote != null) 1 else 0)
+}
+
 /** 输入栏上方的一颗胶囊（附带的上下文、改上一条）：实底浮在聊天内容上，右边叉掉。 */
 @Composable
 private fun ContextChip(
@@ -637,51 +711,15 @@ private fun ContextChip(
     closeDescription: String,
     onClose: () -> Unit,
     icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Default.AttachFile,
-    /** 放在收着的输入栏里：让开卡片的上沿和圆角，底色按卡片的来，不投影。 */
+    /** 放在收着的输入栏里：让开卡片的上沿和圆角，不投影。 */
     bare: Boolean = false,
 ) {
-    val primary = MiuixTheme.colorScheme.primary
-    // 实底：半透明会被下面的气泡透花
-    val chip = androidx.compose.ui.graphics.lerp(if (bare) MiuixTheme.colorScheme.surfaceContainer else MiuixTheme.colorScheme.surface, primary, 0.16f)
-    Row(
-        Modifier.padding(start = 16.dp, end = 16.dp, top = if (bare) 12.dp else 0.dp, bottom = if (bare) 2.dp else 8.dp)
-            .shadow(if (bare) 0.dp else 6.dp, RoundedCornerShape(50), ambientColor = primary.copy(alpha = 0.25f), spotColor = primary.copy(alpha = 0.25f))
-            .clip(RoundedCornerShape(50))
-            .background(chip)
-            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, contentDescription = null, tint = primary, modifier = Modifier.size(15.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(text, style = MiuixTheme.textStyles.footnote1, color = primary, fontWeight = FontWeight.Medium, maxLines = 1)
-        Spacer(Modifier.width(4.dp))
-        Box(
-            Modifier.size(26.dp).clip(CircleShape).clickable(onClick = onClose),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Default.Close, contentDescription = closeDescription, tint = primary, modifier = Modifier.size(15.dp))
-        }
-    }
-}
-
-/** 三个依次明灭的小圆点（共享的呼吸节奏，逐个错开相位），替代静态"思考中…"。 */
-@Composable
-private fun ThinkingDots() {
-    val phase = com.xjtu.toolbox.ui.components.rememberLoopPhase()
-    val dotColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        repeat(3) { i ->
-            Box(
-                Modifier
-                    .size(7.dp)
-                    .graphicsLayer { alpha = com.xjtu.toolbox.ui.components.breath(phase.value, low = 0.25f, offset = i * 0.15f) }
-                    .background(dotColor, RoundedCornerShape(50))
-            )
-        }
-    }
+    // 叉的读屏文字说清楚叉掉的是什么
+    ClosableChip(
+        text, onClose,
+        Modifier.padding(start = 16.dp, end = 16.dp, top = if (bare) 12.dp else 0.dp, bottom = if (bare) 2.dp else 8.dp),
+        icon = icon, floating = !bare, closeLabel = closeDescription,
+    )
 }
 
 /**
@@ -698,22 +736,18 @@ private fun PushFlash(active: Boolean, card: Boolean = false, content: @Composab
             alpha.animateTo(0f, androidx.compose.animation.core.tween(440))
         }
     }
-    val color = MiuixTheme.colorScheme.primary
-    val cardModifier = if (card) {
-        Modifier
-            .padding(vertical = 6.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(com.xjtu.toolbox.ui.components.AppCardColor)
-            .padding(vertical = 6.dp)
-    } else Modifier
-    Box(
-        Modifier.fillMaxWidth().then(cardModifier).drawBehind {
-            if (alpha.value > 0f) drawRoundRect(
-                color.copy(alpha = alpha.value),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()),
-            )
-        }
-    ) { content() }
+    val color = DzhzTheme.colors.accent
+    val flashing: @Composable () -> Unit = {
+        Box(
+            Modifier.fillMaxWidth().drawBehind {
+                if (alpha.value > 0f) drawRoundRect(
+                    color.copy(alpha = alpha.value),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()),
+                )
+            }
+        ) { content() }
+    }
+    if (card) SolidCard(Modifier.padding(vertical = 6.dp).fillMaxWidth(), padding = PaddingValues(vertical = 6.dp)) { flashing() } else flashing()
 }
 
 /** 思考、工具调用共用的过程小卡：收起时一行摘要，点开看全部。 */
@@ -732,49 +766,35 @@ private fun AgentTraceCard(
     trailing: @Composable () -> Unit = {},
     details: @Composable () -> Unit = {},
 ) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = com.xjtu.toolbox.ui.components.AppInsetColor,
-        modifier = modifier
-            .widthIn(max = 340.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .then(if (expandable) Modifier.clickable(onClick = onToggle) else Modifier),
+    SolidCard(
+        modifier.widthIn(max = 340.dp).fillMaxWidth(), onClick = onToggle.takeIf { expandable },
+        color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
     ) {
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                leading()
-                Text(label, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Bold, color = accent)
-                if (!expanded && live && summary.isNotBlank()) {
-                    StreamingText(
-                        summary,
-                        Modifier.weight(1f),
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        style = MiuixTheme.textStyles.footnote1,
-                    )
-                } else if (!expanded && summary.isNotBlank()) {
-                    Text(
-                        summary,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                } else Spacer(Modifier.weight(1f))
-                trailing()
-                if (expandable) {
-                    Icon(
-                        if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = if (expanded) "收起$label" else "展开$label",
-                        modifier = Modifier.size(16.dp),
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-            }
-            AnimatedVisibility(visible = expanded && expandable) {
-                Column(Modifier.padding(top = 6.dp)) { details() }
-            }
+        Row(Modifier.fillMaxWidth().heightIn(min = 22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            leading()
+            Text(label, style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, color = accent)
+            if (!expanded && live && summary.isNotBlank()) {
+                StreamingText(
+                    summary,
+                    Modifier.weight(1f),
+                    color = DzhzTheme.colors.muted,
+                    style = DzhzTheme.type.note,
+                )
+            } else if (!expanded && summary.isNotBlank()) {
+                Text(
+                    summary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            } else Spacer(Modifier.weight(1f))
+            trailing()
+            if (expandable) ExpandArrow(expanded, Modifier.semantics { contentDescription = if (expanded) "收起$label" else "展开$label" })
+        }
+        ExpandBody(expanded && expandable) {
+            Column(Modifier.padding(top = 6.dp)) { details() }
         }
     }
 }
@@ -790,26 +810,26 @@ private fun ReasoningBar(
     AgentTraceCard(
         label = "思考",
         summary = text.take(240).collapseWhitespace(),
-        accent = MiuixTheme.colorScheme.primary,
+        accent = DzhzTheme.colors.accent,
         expandable = text.isNotBlank(),
         expanded = expanded,
         onToggle = { expanded = !expanded },
         trailing = {
-            Box(Modifier.width(31.dp).height(10.dp), contentAlignment = Alignment.Center) {
-                if (streaming) ThinkingDots()
+            Box(Modifier.width(31.dp).height(14.dp), contentAlignment = Alignment.Center) {
+                if (streaming) TypingDots()
             }
         },
         details = {
             Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
                 // 流式 Markdown 的未闭合列表、代码块会反复重排；生成时用稳定文本，结束后再排版。
-                if (streaming) Text(text, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                if (streaming) Text(text, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
                 else MarkdownText(
                     text = text,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = DzhzTheme.colors.muted,
                     images = images,
                     onLink = { url -> onNavigate(AppRoute.Browser(url)) },
                     // 和流式阶段的纯文本同一字号，结束时不跳
-                    bodyStyle = MiuixTheme.textStyles.body2,
+                    bodyStyle = DzhzTheme.type.small,
                 )
             }
         },
@@ -838,8 +858,8 @@ private fun ToolCallNote(events: List<ChatMessage>, modifier: Modifier = Modifie
         hasError -> labels.joinToString(" · ").ifBlank { "调用失败" }
         else -> labels.joinToString(" · ")
     }
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val tint = if (hasError) MiuixTheme.colorScheme.error else muted
+    val muted = DzhzTheme.colors.muted
+    val tint = if (hasError) DzhzTheme.colors.danger else muted
     AgentTraceCard(
         label = if (running) "调用中" else "工具",
         summary = summary,
@@ -851,7 +871,7 @@ private fun ToolCallNote(events: List<ChatMessage>, modifier: Modifier = Modifie
         live = running,
         leading = {
             if (running) {
-                CircularProgressIndicator(size = 11.dp, strokeWidth = 1.5.dp)
+                LoadingArc(size = 11.dp, strokeWidth = 1.5.dp)
             } else {
                 Icon(Icons.Outlined.Build, contentDescription = null, modifier = Modifier.size(13.dp), tint = tint)
             }
@@ -866,8 +886,8 @@ private fun ToolCallNote(events: List<ChatMessage>, modifier: Modifier = Modifie
                             i in recovered -> "${toolLabel(event)} · 参数有误，已自动重试"
                             else -> "${toolLabel(event)} · $err"
                         },
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = if (err != null && i !in recovered) MiuixTheme.colorScheme.error else muted,
+                        style = DzhzTheme.type.note,
+                        color = if (err != null && i !in recovered) DzhzTheme.colors.danger else muted,
                     )
                 }
             }
@@ -877,8 +897,8 @@ private fun ToolCallNote(events: List<ChatMessage>, modifier: Modifier = Modifie
 /** 用户自己的一句。刚说出来的那句把字写出来：一行放得下就一个个飞进来，放不下的由糊变清；写完换回普通文字，能选字。 */
 @Composable
 private fun UserText(msg: ChatMessage, modifier: Modifier) {
-    val style = MiuixTheme.textStyles.body1
-    val ink = MiuixTheme.colorScheme.onPrimary
+    val style = DzhzTheme.type.body
+    val ink = DzhzTheme.colors.onAccent
     var spoken by remember(msg.timestamp) { mutableStateOf(VoiceTranscript.take(msg.content)) }
     if (!spoken) {
         Text(msg.content, modifier = modifier, style = style, color = ink)
@@ -927,17 +947,7 @@ private fun MessageBubble(
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
                 // 这条消息还悄悄带了 App 给的上下文：标出来源，用户才知道小岱看到的不只是这一句
                 msg.contextLabel?.let { label ->
-                    Row(
-                        Modifier.padding(bottom = 4.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.10f))
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Default.AttachFile, contentDescription = null, tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(12.dp))
-                        Spacer(Modifier.width(3.dp))
-                        Text("附带：$label", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.primary)
-                    }
+                    Tag("附带：$label")
                 }
                 if (msg.images.isNotEmpty()) {
                     Row(
@@ -949,24 +959,13 @@ private fun MessageBubble(
                 }
                 // 只发图不打字时不画空气泡——一个空的蓝色圆角块看着像渲染坏了。
                 if (msg.content.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp, 6.dp, 20.dp, 20.dp),
-                        color = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .widthIn(max = 300.dp)
-                            .clip(RoundedCornerShape(20.dp, 6.dp, 20.dp, 20.dp))
-                            .then(
-                                if (canEdit) Modifier.appCombinedClickable(
-                                    onClick = {},
-                                    onLongClick = onEdit,
-                                ) else Modifier
-                            ),
+                    Bubble(
+                        Modifier.widthIn(max = 300.dp), tail = BubbleTail.TopEnd, color = DzhzTheme.colors.accent,
+                        padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        // 能改的那条长按是编辑，其余的长按选字：气泡自己不接手势，让给里面
+                        onLongClick = onEdit.takeIf { canEdit },
                     ) {
-                        val body = @Composable {
-                            UserText(msg, Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
-                        }
-                        // 能改的那条长按是编辑，其余的长按选字
-                        if (canEdit) body() else SelectionContainer { body() }
+                        if (canEdit) UserText(msg, Modifier) else SelectionContainer { UserText(msg, Modifier) }
                     }
                 }
             }
@@ -979,65 +978,49 @@ private fun MessageBubble(
                 val showThinking = showReasoning && msg.reasoningContent.isNotBlank() || streaming && msg.content.isBlank()
                 // 思考、工具、正文收进一个满宽的白底气泡（不像用户那条限宽），卡片和跳转按钮放在气泡外
                 if (showThinking || toolEvents.isNotEmpty() || msg.content.isNotBlank() || onPushPreferences != null) {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp, 20.dp, 20.dp, 20.dp))
-                            // 统一使用 AppCardColor，与页面其余卡片保持同一层级
-                            .background(com.xjtu.toolbox.ui.components.AppCardColor)
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                    ) {
-                        if (showThinking) {
-                            ReasoningBar(
-                                text = if (showReasoning) msg.reasoningContent else "",
-                                streaming = streaming,
-                                onNavigate = onNavigate,
-                                images = host.images,
-                            )
-                            if (msg.content.isNotBlank() && toolEvents.isEmpty()) Spacer(Modifier.height(10.dp))
-                        }
-                        if (toolEvents.isNotEmpty()) {
-                            ToolCallNote(
-                                toolEvents,
-                                Modifier.padding(
-                                    top = if (showThinking) 6.dp else 0.dp,
-                                    bottom = if (msg.content.isNotBlank()) 10.dp else 0.dp,
-                                ),
-                            )
-                        }
-                        if (msg.content.isNotBlank()) {
-                            // 长按选字，选多少复制多少（#1144）；整条复制走下面的按钮
-                            SelectionContainer {
-                                MarkdownText(
-                                    text = msg.content,
-                                    color = MiuixTheme.colorScheme.onSurface,
-                                    modifier = Modifier.fillMaxWidth(),
+                    Bubble(Modifier.fillMaxWidth(), tail = BubbleTail.TopStart, padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
+                        Column(Modifier.fillMaxWidth()) {
+                            if (showThinking) {
+                                ReasoningBar(
+                                    text = if (showReasoning) msg.reasoningContent else "",
+                                    streaming = streaming,
+                                    onNavigate = onNavigate,
                                     images = host.images,
-                                    onLink = { url ->
-                                        onNavigate(AppRoute.Browser(url))
-                                    },
-                                    reveal = generating,
+                                )
+                                if (msg.content.isNotBlank() && toolEvents.isEmpty()) Spacer(Modifier.height(10.dp))
+                            }
+                            if (toolEvents.isNotEmpty()) {
+                                ToolCallNote(
+                                    toolEvents,
+                                    Modifier.padding(
+                                        top = if (showThinking) 6.dp else 0.dp,
+                                        bottom = if (msg.content.isNotBlank()) 10.dp else 0.dp,
+                                    ),
                                 )
                             }
-                            if (!generating) {
-                                Icon(
-                                    Icons.Default.ContentCopy,
-                                    contentDescription = "复制整条回复",
-                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    modifier = Modifier
-                                        .align(Alignment.End)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable(role = androidx.compose.ui.semantics.Role.Button) { copyText(msg.content) }
-                                        .padding(8.dp)
-                                        .size(16.dp),
-                                )
+                            if (msg.content.isNotBlank()) {
+                                // 长按选字，选多少复制多少（#1144）；整条复制走下面的按钮
+                                SelectionContainer {
+                                    MarkdownText(
+                                        text = msg.content,
+                                        color = DzhzTheme.colors.ink,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        images = host.images,
+                                        onLink = { url ->
+                                            onNavigate(AppRoute.Browser(url))
+                                        },
+                                        reveal = generating,
+                                    )
+                                }
+                                if (!generating) {
+                                    AppIconButton({ copyText(msg.content) }, Modifier.align(Alignment.End)) {
+                                        Icon(Icons.Default.ContentCopy, contentDescription = "复制整条回复", modifier = Modifier.size(16.dp))
+                                    }
+                                }
                             }
-                        }
-                        onPushPreferences?.let { open ->
-                            Text("减少此类推送…", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.primary,
-                                modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(6.dp))
-                                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = open)
-                                    .padding(horizontal = 4.dp, vertical = 6.dp))
+                            onPushPreferences?.let { open ->
+                                TextLink("减少此类推送…", open, Modifier.padding(top = 4.dp))
+                            }
                         }
                     }
                 }
@@ -1061,31 +1044,9 @@ private fun MessageBubble(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        // 跳转按钮：主题色淡底 + 箭头，一看就是「点了去那一页」，和普通标签区分开
+                        // 跳转按钮：主题色淡底，一看就是能点的，和普通标签区分开
                         msg.navSuggestions.forEach { (label, route) ->
-                            val accent = MiuixTheme.colorScheme.primary
-                            Row(
-                                Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(accent.copy(alpha = 0.10f))
-                                    .clickable { appRouteOf(route)?.let(onNavigate) }
-                                    .padding(start = 12.dp, end = 9.dp, top = 6.dp, bottom = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    label,
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    fontWeight = FontWeight.Medium,
-                                    color = accent,
-                                )
-                                Spacer(Modifier.width(3.dp))
-                                Icon(
-                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                            }
+                            PillButton(label, { appRouteOf(route)?.let(onNavigate) }, small = true, tonal = true)
                         }
                     }
                 }

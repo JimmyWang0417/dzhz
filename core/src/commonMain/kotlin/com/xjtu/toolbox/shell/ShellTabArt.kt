@@ -12,13 +12,9 @@ interface ShellTabArt {
     /** [tab] 这一格要不要自绘。false = 走壳默认的图标 + 文字（也不豁免染色）。 */
     fun handles(tab: ShellTab): Boolean
 
-    /** 画底栏里的 [tab]（经典底栏 / 玻璃胶囊 / 悬浮胶囊三处共用）。 */
+    /** 画底栏里的 [tab]（两种底栏和竖向胶囊共用）。 */
     @Composable
     fun barTab(current: ShellTab?, tab: ShellTab, selected: Boolean, variant: ShellTabVariant)
-
-    /** 画侧栏（宽屏）里的 [tab]。 */
-    @Composable
-    fun railTab(current: ShellTab?, tab: ShellTab, expanded: Boolean, variant: ShellTabVariant)
 
     companion object {
 
@@ -28,15 +24,12 @@ interface ShellTabArt {
 
             @Composable
             override fun barTab(current: ShellTab?, tab: ShellTab, selected: Boolean, variant: ShellTabVariant) = Unit
-
-            @Composable
-            override fun railTab(current: ShellTab?, tab: ShellTab, expanded: Boolean, variant: ShellTabVariant) = Unit
         }
     }
 }
 
-/** 底栏 / 侧栏上的附件（Android 是小岱）在哪种栏上：三种底栏都是站在栏的上沿，侧栏是放在最底下。 */
-enum class ShellBarAccessoryForm { CLASSIC, GLASS, FLOATING, RAIL }
+/** 附件（小岱）在哪种栏上：两种底栏是站在栏的上沿，侧栏是从胶囊后面探出来。 */
+enum class ShellBarAccessoryForm { GLASS, SIDE }
 
 /** 自绘那一格要跟着底栏变的几样。 */
 class ShellTabVariant(

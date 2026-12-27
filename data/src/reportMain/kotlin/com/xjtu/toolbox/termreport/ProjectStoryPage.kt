@@ -27,12 +27,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.SmallTitle
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
 import kotlinx.datetime.LocalDate
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.theme.DzhzTheme
 import kotlin.math.ln
 
 private const val REPO_URL = "https://github.com/xjtu-dzhz/dzhz"
@@ -59,7 +59,7 @@ fun ProjectStoryBody(
             "${born.year} 年 ${born.md()}",
             fontSize = 26.sp,
             fontWeight = FontWeight.Bold,
-            color = MiuixTheme.colorScheme.primary,
+            color = DzhzTheme.colors.accent,
         )
         Para(buildString {
             // 2026-02-18 是农历正月初二
@@ -125,12 +125,12 @@ fun ProjectStoryBody(
 
     SmallTitle("写在最后")
     StoryCard {
-        Text("泰山不让土壤，故能成其大", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface)
-        Text("—— 李斯《谏逐客书》", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        Text("泰山不让土壤，故能成其大", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = DzhzTheme.colors.ink)
+        Text("—— 李斯《谏逐客书》", fontSize = 13.sp, color = DzhzTheme.colors.muted)
         Para("岱宗，就是泰山。一行代码、一个 issue、群里的一句「又崩了」，都是这座山上的一捧土。")
         Para("岱宗盒子以 GPL-3.0 开源，免费，由同学做给同学。会写代码的来提 PR，不会写的说一句话也算。")
     }
-    CouiSettingsCard {
+    SettingsCard {
         ArrowPreference(
             title = "去 GitHub 点亮一颗星",
             summary = "xjtu-dzhz/dzhz",
@@ -141,7 +141,7 @@ fun ProjectStoryBody(
 
 @Composable
 private fun StoryCard(content: @Composable ColumnScope.() -> Unit) {
-    CouiSettingsCard {
+    SettingsCard {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -152,14 +152,14 @@ private fun StoryCard(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun Para(text: String) =
-    Text(text, fontSize = 15.sp, lineHeight = 22.sp, color = MiuixTheme.colorScheme.onSurface)
+    Text(text, fontSize = 15.sp, lineHeight = 22.sp, color = DzhzTheme.colors.ink)
 
 @Composable
 private fun Note(text: String) = Text(
     text,
     fontSize = 13.sp,
     lineHeight = 18.sp,
-    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    color = DzhzTheme.colors.muted,
     modifier = Modifier.padding(horizontal = 32.dp, vertical = 6.dp),
 )
 
@@ -168,7 +168,7 @@ private fun Note(text: String) = Text(
 @Composable
 private fun NameWall(people: List<ProjectStory.Person>, multi: Set<String>) {
     val max = ln(people.maxOf { it.n } + 1.0)
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = DzhzTheme.colors.accent
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         people.forEach { person ->
             Row(
@@ -182,7 +182,7 @@ private fun NameWall(people: List<ProjectStory.Person>, multi: Set<String>) {
                     person.name,
                     fontSize = (12 + 5 * ln(person.n + 1.0) / max).sp,
                     fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    color = DzhzTheme.colors.ink,
                 )
                 if (person.name.lowercase() in multi) {
                     Box(Modifier.padding(start = 4.dp).size(5.dp).clip(CircleShape).background(primary))
@@ -195,7 +195,7 @@ private fun NameWall(people: List<ProjectStory.Person>, multi: Set<String>) {
 /** Star 累计曲线：横轴从 [from] 到 [until]，台阶式往上走。 */
 @Composable
 private fun StarCurve(dates: List<LocalDate>, from: LocalDate, until: LocalDate) {
-    val color = MiuixTheme.colorScheme.primary
+    val color = DzhzTheme.colors.accent
     Canvas(Modifier.fillMaxWidth().height(110.dp)) {
         val span = (until.toEpochDays() - from.toEpochDays()).coerceAtLeast(1).toFloat()
         val top = 8.dp.toPx()

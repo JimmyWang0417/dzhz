@@ -22,8 +22,8 @@ import com.xjtu.toolbox.agent.PidaiRigDriver
 import com.xjtu.toolbox.agent.PidaiRigInputs
 import com.xjtu.toolbox.agent.PidaiRigRenderer
 import com.xjtu.toolbox.agent.PidaiRigSink
-import com.xjtu.toolbox.ui.components.LocalPageSettling
-import com.xjtu.toolbox.ui.components.LocalPageVisible
+import io.github.dzhz.ui.page.LocalPageSettling
+import io.github.dzhz.ui.page.LocalPageVisible
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first

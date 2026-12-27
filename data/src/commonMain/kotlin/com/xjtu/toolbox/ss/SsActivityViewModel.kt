@@ -2,8 +2,8 @@ package com.xjtu.toolbox.ss
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.runtime.mutableStateMapOf
-import com.xjtu.toolbox.platform.decodeImage
-import com.xjtu.toolbox.platform.decodeImageSize
+import io.github.dzhz.ui.platform.decodeImage
+import io.github.dzhz.ui.platform.decodeImageSize
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import androidx.compose.runtime.getValue

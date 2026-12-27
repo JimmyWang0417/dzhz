@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.arr
 import com.xjtu.toolbox.util.encodeUrlComponent
@@ -99,7 +100,7 @@ class CampusVenueApi(
             AreaSlot(
                 areaDetailId = row["areaDetailId"].safeString().trim().toLongOrNull() ?: 0L,
                 // 空白时给「预订」：无细分场地的那一行否则是个没字的格子
-                areaName = row["name"].safeString().trim().ifBlank { "预订" },
+                areaName = row["name"].safeString().trim().ifBlank { NetworkStrings.current.venueDefaultAreaName },
                 stockId = row["stockId"].safeString().trim().toLongOrNull() ?: 0L,
                 timeSlot = row["timeSlot"].safeString(),
                 price = row["price"].safeDouble(),
@@ -188,7 +189,7 @@ class CampusVenueApi(
             AreaSlot(
                 areaDetailId = row["areaDetailId"].safeString().trim().toLongOrNull() ?: 0L,
                 // 空白时给「预订」（同上）
-                areaName = row["areaName"].safeString().trim().ifBlank { "预订" },
+                areaName = row["areaName"].safeString().trim().ifBlank { NetworkStrings.current.venueDefaultAreaName },
                 stockId = row["stockId"].safeString().trim().toLongOrNull() ?: 0L,
                 timeSlot = row["timeSlot"].safeString(),
                 price = row["price"].safeDouble(),
@@ -280,7 +281,7 @@ class CampusVenueApi(
         if (mode != ApiMode.SERVE) return readOnly()
         val selections = runCatching {
             AppJson.decodeFromString<List<BookingSelection>>(pendingOrder.rawParamJson)
-        }.getOrElse { error("serve 模式的下单必须先过 prepareOrder（选中项带不过来）") }
+        }.getOrElse { error("serve mode booking must call prepareOrder first") }
         val body = buildJsonObject {
             put("serviceId", serviceId)
             putJsonArray("selections") {
@@ -326,23 +327,23 @@ class CampusVenueApi(
     override suspend fun toggleFavorite(venueId: Int): Boolean = VenueFavorites.toggle(venueId)
 
     /** campus-api 那条路没有这个能力（写方法被调到就是有人画了不该画的按钮）—— 得吭声。 */
-    private fun readOnly(): Nothing = throw RuntimeException("本端只读：campus-api 不提供场馆预订/取消")
+    private fun readOnly(): Nothing = throw RuntimeException(NetworkStrings.current.venueReadonly)
 
     /** 拆 `{code,data}` 信封；`code!=0` 按体测/校历那套报法显式失败（含 `appCode:need-login`）。 */
     private suspend fun getData(path: String, vararg query: Pair<String, String>): JsonObject {
         // serve 契约的信封见 ApiMode / serveData：code == HTTP 状态码、失败文案在 message
-        if (mode == ApiMode.SERVE) return client.serveData("场馆", baseUrl, path, query.toList())
+        if (mode == ApiMode.SERVE) return client.serveData(NetworkStrings.current.venueModuleName, baseUrl, path, query.toList())
         val text = client.get("$baseUrl$path") {
             query.forEach { (k, v) -> parameter(k, v) }
         }.bodyAsText()
         val envelope = AppJson.parseToJsonElement(text) as? JsonObject
-            ?: error("campus-api 场馆返回不是 JSON 对象")
+            ?: error(NetworkStrings.current.campusApiNotJson(NetworkStrings.current.venueModuleName))
         if (envelope["code"]?.let { !it.isNull } == true && envelope["code"].safeString() != "0") {
             // need-login 也照实报错：Web 端没有 CAS 会话可重登，抛 SessionExpiredFailure 只会让屏白白退页。
-            error("campus-api 场馆失败：${envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }}")
+            error(NetworkStrings.current.campusApiFailed(NetworkStrings.current.venueModuleName, envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }))
         }
         return envelope["data"] as? JsonObject
-            ?: error("campus-api 场馆返回缺少 data：${text.take(120)}")
+            ?: error(NetworkStrings.current.campusApiMissingData(NetworkStrings.current.venueModuleName, text.take(120)))
     }
 
     private companion object {

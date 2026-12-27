@@ -32,14 +32,15 @@ import com.xjtu.toolbox.community.ConfirmDialog
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
 import com.xjtu.toolbox.settings.visitAppCache
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.SmallTitle
-import com.xjtu.toolbox.ui.components.SwitchPreference
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.lists.SwitchPreference
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatByteSize
 import com.xjtu.toolbox.widget.ScheduleCards
@@ -63,7 +64,7 @@ internal fun IosDataPrivacySection(workspace: IosWorkspace?, onRestored: () -> U
     SideEffect { IosSync.refreshAppearance = onRestored }
 
     SmallTitle("数据存档")
-    CouiSettingsCard {
+    SettingsCard {
         ExportRow(scope, "导出数据存档", "ZIP 文件，不含登录密码", Icons.Default.Upload, SettingsColors.Teal, "dzhz-archive") {
             IosArchive.export()
         }
@@ -73,7 +74,7 @@ internal fun IosDataPrivacySection(workspace: IosWorkspace?, onRestored: () -> U
     }
 
     SmallTitle("单项导入与导出")
-    CouiSettingsCard {
+    SettingsCard {
         ExportRow(scope, "导出外观与偏好", "含场馆收藏，不含图片", Icons.Default.Palette, SettingsColors.Purple, "dzhz-preferences") {
             IosArchive.exportPreferences()
         }
@@ -94,7 +95,7 @@ internal fun IosDataPrivacySection(workspace: IosWorkspace?, onRestored: () -> U
     }
 
     SmallTitle("本机")
-    CouiSettingsCard {
+    SettingsCard {
         if (workspace != null) ExamPlaceRow()
         CacheRow(scope)
     }
@@ -114,7 +115,7 @@ private class RowTask(private val scope: CoroutineScope) {
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (e: Exception) {
-                showBriefMessage(FriendlyError.of(e, action))
+                showFailure(FriendlyError.of(e, action))
             } finally {
                 busy = false
             }
@@ -143,7 +144,7 @@ private fun ExportRow(
                 val zip = withContext(Dispatchers.IO) { prepare() }
                 when {
                     zip == null -> showBriefMessage("没有可导出的内容")
-                    !shareIosBytes("$fileName-${dateStamp()}.zip", zip) -> showBriefMessage("无法打开分享面板")
+                    !shareIosBytes("$fileName-${dateStamp()}.zip", zip) -> showFailure("无法打开分享面板")
                 }
             }
         },
@@ -198,7 +199,7 @@ private fun ArchiveImportRow(workspace: IosWorkspace?, scope: CoroutineScope, on
                     val result = withContext(Dispatchers.IO) { archive.apply(plan) }
                     // 没有完全撤回时本机也可能变了，成败都让界面重读
                     onChanged()
-                    showBriefMessage(
+                    showFailure(
                         when (result) {
                             is ImportResult.Ok -> ArchiveImportPrompt.resultMessage(result)
                             is ImportResult.Failed -> "导入失败：${result.reason}"

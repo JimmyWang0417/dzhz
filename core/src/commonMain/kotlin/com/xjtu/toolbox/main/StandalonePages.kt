@@ -21,22 +21,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.backdrops.LayerBackdrop
+import io.github.dzhz.ui.glass.PageGlass
 import com.xjtu.toolbox.agent.LocalAgentPanel
-import com.xjtu.toolbox.ui.components.AppPageScaffold
-import com.xjtu.toolbox.ui.components.BackButton
-import com.xjtu.toolbox.ui.components.pageBackgroundColor
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
-import com.xjtu.toolbox.ui.glass.LocalTabBottomPadding
-import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
-import com.xjtu.toolbox.ui.glass.glassBarColor
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
-import com.xjtu.toolbox.ui.glass.withoutTop
+import io.github.dzhz.ui.page.AppPageScaffold
+import io.github.dzhz.ui.controls.BackButton
+import io.github.dzhz.ui.background.pageBackgroundColor
+import io.github.dzhz.ui.glass.GlassPageTopAppBar
+import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
+import io.github.dzhz.ui.glass.LocalOnGlassBar
+import io.github.dzhz.ui.glass.LocalTabBottomPadding
+import io.github.dzhz.ui.glass.glassBarColor
+import io.github.dzhz.ui.glass.glassSource
+import io.github.dzhz.ui.glass.glassTop
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberPageGlass
+import io.github.dzhz.ui.glass.withoutTop
 
 /*
  * 底栏那几格的页，在两种宿主里画：挂在底栏上（MobileMainScreen，顶栏由主界面画），
@@ -51,7 +50,7 @@ typealias SchedulePageHeader = ScheduleHeader
 data class PageFrame(
     val topPadding: Dp,
     val bottomPadding: Dp,
-    val scrollBehavior: CouiTopBarScrollBehavior,
+    val scrollBehavior: GlassTopBarScrollBehavior,
 )
 
 /** 移出底栏的小岱：自带小标题顶栏，屏送上来的导航钮排在返回键后面；半屏面板模式省略重复返回箭头。 */
@@ -63,19 +62,19 @@ fun AgentRoutePage(
 ) {
     val tabBottomPadding = LocalTabBottomPadding.current
     val header = remember { AgentPageHeader() }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val panel = LocalAgentPanel.current
     Box(Modifier.fillMaxSize()) {
         StandalonePage(
             // 小岱卡片自己让开了系统栏；只剩输入栏时不要顶栏
             insets = if (panel != null) WindowInsets(0) else null,
             topBar = { glass ->
-                if (panel?.collapsed != true) CouiPageTopAppBar(
+                if (panel?.collapsed != true) GlassPageTopAppBar(
                     title = header.title,
                     pinned = header.title.isBlank(),
                     color = glassBarColor(glass),
                     scrollBehavior = scrollBehavior,
-                    pageBackdrop = couiPageBackdropFor(glass),
+                    pageBackdrop = glass?.source,
                     navigationIcon = {
                         val customNav = header.navIcon
                         if (!inHoverPanel || customNav != null) {
@@ -101,15 +100,15 @@ fun AgentRoutePage(
 fun ScheduleRoutePage(onBack: () -> Unit, content: @Composable (PageFrame, SchedulePageHeader) -> Unit) {
     val tabBottomPadding = LocalTabBottomPadding.current
     val header = remember { SchedulePageHeader() }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     StandalonePage(
         topBar = { glass ->
-            CouiPageTopAppBar(
+            GlassPageTopAppBar(
                 title = "日程",
                 largeTitle = "日程",
                 color = glassBarColor(glass),
                 scrollBehavior = scrollBehavior,
-                pageBackdrop = couiPageBackdropFor(glass),
+                pageBackdrop = glass?.source,
                 navigationIcon = { BackButton(onBack) },
                 actions = { header.actions?.invoke(this) },
                 bottomContent = {
@@ -127,15 +126,15 @@ fun ScheduleRoutePage(onBack: () -> Unit, content: @Composable (PageFrame, Sched
 @Composable
 fun ZyxfRoutePage(onBack: () -> Unit, content: @Composable (PageFrame) -> Unit) {
     val tabBottomPadding = LocalTabBottomPadding.current
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     StandalonePage(
         topBar = { glass ->
-            CouiPageTopAppBar(
+            GlassPageTopAppBar(
                 title = ZYXF_TITLE,
                 largeTitle = ZYXF_TITLE,
                 color = glassBarColor(glass),
                 scrollBehavior = scrollBehavior,
-                pageBackdrop = couiPageBackdropFor(glass),
+                pageBackdrop = glass?.source,
                 navigationIcon = { BackButton(onBack) },
             )
         },
@@ -150,7 +149,7 @@ fun ZyxfRoutePage(onBack: () -> Unit, content: @Composable (PageFrame) -> Unit) 
  */
 @Composable
 private fun StandalonePage(
-    topBar: @Composable (glass: LayerBackdrop?) -> Unit,
+    topBar: @Composable (glass: PageGlass?) -> Unit,
     /** 非空 = 画在别的容器里：系统栏按它让，底色也由容器给。 */
     insets: WindowInsets? = null,
     content: @Composable (topPadding: Dp) -> Unit,

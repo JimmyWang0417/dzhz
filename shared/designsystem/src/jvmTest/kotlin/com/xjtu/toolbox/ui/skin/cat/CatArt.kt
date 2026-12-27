@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ui.skin
 
+import io.github.dzhz.ui.skin.SkinShape
+import io.github.dzhz.ui.skin.placed
 import androidx.compose.ui.graphics.Color
 
 // 「小猫」主题里所有的猫都从这里来：头、几种坐卧走的姿势、爪子。和小岱的橘猫（tools/pidai-rive/make_cat.py）是同一只。

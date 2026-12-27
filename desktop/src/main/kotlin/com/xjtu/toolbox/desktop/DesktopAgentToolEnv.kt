@@ -99,7 +99,7 @@ internal object DesktopDocBackend : AgentDocBackend {
 }
 
 /** `app_setting` 在桌面上认的设置项：只有这一端真会照着办的那几项（与设置页同一份存储）。 */
-internal val DESKTOP_SETTING_KEYS = listOf("dark_mode", "dynamic_color", "nav_bar_style", "show_quick_actions", "default_tab", "network_mode")
+internal val DESKTOP_SETTING_KEYS = listOf("dark_mode", "dynamic_color", "show_quick_actions", "default_tab", "network_mode")
 
 /** 读 / 改桌面设置（`app_setting`）。改完调 [onChanged]（外壳重读外观）与 [onNetworkModeChanged]（重新判校内外）。 */
 internal class DesktopAppSettings(
@@ -113,7 +113,6 @@ internal class DesktopAppSettings(
         append("当前应用设置：\n")
         append("• dark_mode（深色模式）：${store.darkMode}　可选 system/light/dark\n")
         append("• dynamic_color（跟随系统取色）：${store.dynamicColor}　可选 true/false\n")
-        append("• nav_bar_style（界面风格）：${store.navBarStyle}　可选 floating（玻璃，默认）/classic（经典，不透明、更省电）\n")
         append("• show_quick_actions（首页常用功能）：${store.showQuickActions}　可选 true/false\n")
         append("• default_tab（启动页）：${store.defaultTab}　可选当前底栏上的格子 ${tabIds().joinToString("/")}（底栏组成在 设置 → 外观 → 底栏 里改）\n")
         append("• network_mode（连接模式）：${store.networkMode}　可选 auto/direct/vpn")
@@ -131,15 +130,6 @@ internal class DesktopAppSettings(
                 val b = com.xjtu.toolbox.agent.agentParseBoolSetting(value) ?: return ToolReply.badValue("dynamic_color", "true/false")
                 store.dynamicColor = b
                 "已${if (b) "开启" else "关闭"}跟随系统取色（已即时生效）。"
-            }
-            "nav_bar_style" -> {
-                val v = when (value.trim().lowercase()) {
-                    "floating", "悬浮", "悬浮胶囊", "玻璃", "液态玻璃" -> com.xjtu.toolbox.settings.SettingsStore.NAV_STYLE_FLOATING
-                    "classic", "经典", "经典底栏", "不透明" -> com.xjtu.toolbox.settings.SettingsStore.NAV_STYLE_CLASSIC
-                    else -> return ToolReply.badValue("nav_bar_style", "floating/classic")
-                }
-                store.navBarStyle = v
-                "已将界面风格设为 $v（已即时生效）。"
             }
             "show_quick_actions" -> {
                 val b = com.xjtu.toolbox.agent.agentParseBoolSetting(value) ?: return ToolReply.badValue("show_quick_actions", "true/false")
