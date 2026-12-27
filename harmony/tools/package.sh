@@ -90,6 +90,9 @@ PY
 cp tests/build/profiles/shortcuts_config.json "$entry/src/main/resources/base/profile/"
 mkdir -p "$entry/libs/$abi" "$entry/src/main/cpp/include/$abi"
 cp "$native/libkn.so" "$entry/libs/$abi/"
+if [[ $abi == x86_64 && -n ${DZHZ_SIMULATOR_RIVE_SO:-} ]]; then
+    cp -- "$DZHZ_SIMULATOR_RIVE_SO" "$entry/libs/$abi/libohos_rive.so"
+fi
 if [[ -f "$native/libkn_api.h" ]]; then cp "$native/libkn_api.h" "$entry/src/main/cpp/include/$abi/"; fi
 resources="$entry/src/main/resources/rawfile/composeResources/xjtutoolbox.shared.designsystem.generated.resources"
 mkdir -p "$resources/drawable"

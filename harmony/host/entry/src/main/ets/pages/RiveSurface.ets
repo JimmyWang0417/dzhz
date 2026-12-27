@@ -3,6 +3,7 @@ import { registerComposeInteropBuilder } from '@cpf-kmp-cmp/compose/src/main/ets
 import {
   Alignment,
   Artboard,
+  FallbackAssetLoader,
   File,
   Fit,
   initializeRive,
@@ -210,7 +211,15 @@ class RiveLane {
       const raw = await hostContext.resourceManager.getRawFileContent(assetPath)
       if (this.disposed || this.generation !== gen || this.surfaceId !== surfaceId) return
       const buffer = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer
-      file = new File(buffer, RendererType.Rive, null)
+      // @ohos/rive 1.0.4 initializes its native render factory in the loader constructor.
+      // Local files need that factory too. Never fetch hosted assets.
+      const loader = new FallbackAssetLoader(hostContext, false)
+      try {
+        file = new File(buffer, RendererType.Rive, loader)
+      } finally {
+        // File retains its own reference on success.
+        loader.release()
+      }
       artboard = file.firstArtboard
       stateMachine = artboard.firstStateMachine
       viewModel = viewModelName.length > 0

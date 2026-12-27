@@ -41,6 +41,8 @@ harmony/tools/build.sh --skip-tests arm64-v8a
 
 鸿蒙 x86_64 模拟器包使用独立入口 `harmony/tools/package-simulator.sh x86_64`，输出到 `harmony/build/artifacts/x86_64/`。该入口只供本地模拟器验证，不运行完整回归，不进入正式打包工作流；正式手机包仍由默认构建生成 ARM64。
 
+要验证小岱骨骼动画，设置 `DZHZ_SIMULATOR_RIVE_SO` 为自行编译的鸿蒙 x86_64 `libohos_rive.so` 绝对路径。锁定的 `@ohos/rive@1.0.4` HAR 只带 ARM64 库。[社区源码](https://gitcode.com/openharmony-tpc/openharmony_tpc_samples/tree/master/ohos_rive) 的 `library/src/main/cpp/CMakeLists.txt` 会将 OHOS 工具链的 `x86_64` 映射到 `x64`。使用配套的 rive-runtime 子模块，确认静态库和最终动态库都以 OHOS 为目标。未提供动态库时，模拟器上的静态占位图不能证明动画可用。
+
 首次构建优先使用[华为官方下载](https://developer.huawei.com/consumer/cn/download/)的 `commandline-tools-linux-x64-26.0.1.450.zip`。可将 ZIP 放在 `~/Downloads` 或设置 `HARMONY_TOOLS_ZIP`。找不到本地安装包时，[sdk.sh](tools/sdk.sh) 下载固定版本的社区镜像，验证分卷哈希，再核对从官方 ZIP 计算的目录、文件、链接和可执行位摘要。请遵守工具及镜像的许可。已配置 DevEco 命令行环境时可以直接使用它。安装位置、依赖版本、许可证和校验信息见[依赖清单](DEPENDENCIES.md)。
 
 | 内容 | 路径 |

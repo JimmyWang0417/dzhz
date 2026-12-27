@@ -87,9 +87,20 @@ function harness(options = {}) {
     drawFit() { calls.push('drawFit') }
   }
 
-  class FakeFile extends FakeNativeObject {
-    constructor(buffer) {
+  class FakeLoader extends FakeNativeObject {
+    constructor(context, loadCDNAssets) {
       super()
+      assert.ok(context.resourceManager)
+      assert.equal(loadCDNAssets, false)
+    }
+  }
+
+  class FakeFile extends FakeNativeObject {
+    constructor(buffer, type, loader) {
+      super()
+      assert.equal(type, 0)
+      assert.ok(loader instanceof FakeLoader && !loader.released)
+      if (options.importThrows) throw new Error('malformed file')
       this.buffer = buffer
       calls.push(`file:${buffer.byteLength}`)
     }
@@ -140,6 +151,7 @@ function harness(options = {}) {
     Fit: { CONTAIN: 0 },
     Alignment: { CENTER: 0 },
     File: FakeFile,
+    FallbackAssetLoader: FakeLoader,
     XComponentController: class {},
     wrapBuilder: fn => ({ builder: fn }),
     riveSurface: () => {},
@@ -213,6 +225,18 @@ test('RiveSurfaces initializes lazily, emits schema on signal 80, dispatches inp
   const del = h.calls.indexOf('renderer:delete')
   const releaseFile = h.calls.indexOf('release:FakeFile')
   assert.ok(mark >= 0 && mark < destroy && destroy < del && del < releaseFile, h.calls.join(', '))
+})
+
+test('local Rive imports release the loader constructor reference even on failure', async () => {
+  for (const importThrows of [false, true]) {
+    const h = harness({ importThrows })
+    const surfaces = new h.mod.RiveSurfaces()
+    surfaces.attach(-8, 'surf-8', 'rive/sample.riv', 'SampleModel', h.uiContext)
+    await flush()
+    assert.equal(h.events[0].event, importThrows ? 81 : 80)
+    assert.equal(h.calls.filter(call => call === 'release:FakeLoader').length, 1)
+    surfaces.destroy()
+  }
 })
 
 test('RiveSurfaces rejects traversal or invalid asset paths and reports signal 81', async () => {
