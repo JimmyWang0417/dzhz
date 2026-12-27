@@ -108,6 +108,26 @@ class CookieSerializationTest {
     }
 
     @Test
+    fun `开放平台跳到 SS 后不再追加 SS 域以免覆盖网页刚换到的会话`() {
+        val org = "org.xjtu.edu.cn"
+        val ss = "ss.xjtu.edu.cn"
+        // 中间经过统一认证时仍按首跳判断，落地后的再次导航和补新也不能补写旧值。
+        assertEquals(listOf("login.xjtu.edu.cn"), navigationCookieDomains(org, "login.xjtu.edu.cn", true))
+        assertTrue(navigationCookieDomains(org, ss, true).isEmpty())
+        assertTrue(navigationCookieDomains("$org.", "$ss.", true).isEmpty())
+    }
+
+    @Test
+    fun `直开 SS、其他服务和受控页面保留原来的同步范围`() {
+        val org = "org.xjtu.edu.cn"
+        val ss = "ss.xjtu.edu.cn"
+        assertEquals(listOf(ss), navigationCookieDomains(ss, ss, true))
+        assertEquals(listOf(ss), navigationCookieDomains("jwxt.xjtu.edu.cn", ss, true))
+        assertEquals(listOf("jwxt.xjtu.edu.cn"), navigationCookieDomains(org, "jwxt.xjtu.edu.cn", true))
+        assertEquals(listOf(ss), navigationCookieDomains(org, ss, restrictToSchool = false))
+    }
+
+    @Test
     fun `只有统一认证换票那一步才等补新`() {
         listOf(
             "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fjwxt.xjtu.edu.cn%2F",

@@ -174,6 +174,18 @@ internal class WrittenCookies {
     fun clear() = values.clear()
 }
 
+/**
+ * 页面跳转后额外同步的主机。开放平台进入学生成长支持系统时，SS 可能已在重定向中
+ * 下发新会话。此时才首次同步 SS，WrittenCookies 还拦不住 App 的旧值（#1346）。
+ * 让网页沿用自己的 SS 会话，统一认证等固定域照常同步。直开 SS 仍在首载前注入。
+ */
+internal fun navigationCookieDomains(initialHost: String?, host: String?, restrictToSchool: Boolean): List<String> {
+    if (restrictToSchool && initialHost?.removeSuffix(".") == "org.xjtu.edu.cn" &&
+        host?.removeSuffix(".") == "ss.xjtu.edu.cn"
+    ) return emptyList()
+    return listOfNotNull(host)
+}
+
 internal fun syncCookiesToWebView(
     client: OkHttpClient?,
     extraDomains: List<String> = emptyList(),
@@ -506,7 +518,7 @@ fun BrowserScreen(
     val syncWarmUpCookies by rememberUpdatedState<() -> Unit>(newValue = {
         // 首载仍在等时由 loadCampusNow 注入，已导航时只补 Cookie，不替换当前网页。
         if (storageReady && (!deferredInitialLoad || initialLoaded)) {
-            val domains = (cookieDomains + listOfNotNull(hostOf(currentUrl))).distinct()
+            val domains = (cookieDomains + navigationCookieDomains(initialHost, hostOf(currentUrl), restrictToSchool)).distinct()
             syncCookiesToWebView(site, domains, restrictToSchool, writtenCookies)
             syncExtraCookies(domains)
         }
@@ -928,8 +940,9 @@ fun BrowserScreen(
                                 if (host == "servicewechat.com" || host?.endsWith(".servicewechat.com") == true) {
                                     com.xjtu.toolbox.platform.showBriefMessage("小程序链接请用外部浏览器打开")
                                 }
-                                syncCookiesToWebView(site, listOfNotNull(host), restrictToSchool, writtenCookies)
-                                if (!syncExtraCookies(listOfNotNull(host))) {
+                                val domains = navigationCookieDomains(initialHost, host, restrictToSchool)
+                                syncCookiesToWebView(site, domains, restrictToSchool, writtenCookies)
+                                if (!syncExtraCookies(domains)) {
                                     view?.stopLoading()
                                     com.xjtu.toolbox.platform.showBriefMessage("账号已切换，请重新打开网页")
                                     onBack()
