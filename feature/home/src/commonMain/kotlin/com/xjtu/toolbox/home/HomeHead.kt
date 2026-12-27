@@ -222,7 +222,7 @@ private fun rememberHeadline(host: HomeHost): Headline {
     val now = com.xjtu.toolbox.ui.rememberCampusNow()
     val notices = host.bulletins.takeIf { HomeCard.BULLETIN_BAR in honored }.orEmpty()
     val tip = if (HomeCard.TIPS in honored) {
-        remember(com.xjtu.toolbox.tips.TipsStore.revision, host.openableRouteIds) {
+        remember(com.xjtu.toolbox.tips.TipsStore.revision, host.openableRouteIds, com.xjtu.toolbox.l10n.AppLocale.current) {
             com.xjtu.toolbox.tips.TipsStore.today(openableRouteIds = host.openableRouteIds)
         }
     } else null

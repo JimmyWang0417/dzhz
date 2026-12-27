@@ -52,16 +52,18 @@ internal object LauncherShortcuts {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val iconsCurrent = prefs.getInt(ICON_STYLE, 0) == ICON_STYLE_VERSION
         val wanted = selected(context).mapNotNull { id -> candidates().firstOrNull { it.route.id == id } }
-        if (iconsCurrent && manager.dynamicShortcuts.sortedBy { it.rank }.map { it.id } == wanted.map { shortcutId(it.route) }) return true
-        val updated = manager.setDynamicShortcuts(wanted.mapIndexed { rank, service -> info(context, service).setRank(rank).build() })
-        if (!iconsCurrent) {
-            // 已经放到桌面的也换成新图标
-            val pinned = manager.pinnedShortcuts.mapNotNull { shortcut ->
-                candidates().firstOrNull { shortcutId(it.route) == shortcut.id }?.let { info(context, it).build() }
-            }
-            if (pinned.isNotEmpty()) manager.updateShortcuts(pinned)
-            if (updated) prefs.edit().putInt(ICON_STYLE, ICON_STYLE_VERSION).apply()
+        val wantedPairs = wanted.map { shortcutId(it.route) to it.title }
+        val dynamicCurrent = manager.dynamicShortcuts.sortedBy { it.rank }.map { it.id to it.shortLabel?.toString() } == wantedPairs
+        val pinnedToUpdate = manager.pinnedShortcuts.mapNotNull { shortcut ->
+            val service = candidates().firstOrNull { shortcutId(it.route) == shortcut.id } ?: return@mapNotNull null
+            if (!iconsCurrent || shortcut.shortLabel?.toString() != service.title) info(context, service).build() else null
         }
+        if (iconsCurrent && dynamicCurrent && pinnedToUpdate.isEmpty()) return true
+        val updated = if (!iconsCurrent || !dynamicCurrent) {
+            manager.setDynamicShortcuts(wanted.mapIndexed { rank, service -> info(context, service).setRank(rank).build() })
+        } else true
+        if (pinnedToUpdate.isNotEmpty()) manager.updateShortcuts(pinnedToUpdate)
+        if (!iconsCurrent && updated) prefs.edit().putInt(ICON_STYLE, ICON_STYLE_VERSION).apply()
         return updated
     }
 

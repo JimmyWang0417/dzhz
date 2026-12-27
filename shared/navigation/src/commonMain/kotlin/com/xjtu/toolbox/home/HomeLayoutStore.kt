@@ -4,6 +4,7 @@ import io.github.dzhz.ui.board.BoardTile
 import io.github.dzhz.ui.board.BoardGroup
 import io.github.dzhz.ui.board.BoardLayout
 import io.github.dzhz.ui.board.BoardCodec
+import com.xjtu.toolbox.navigation.l10n.NavigationStrings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -66,7 +67,7 @@ object HomeLayoutDefaults {
                 .filter { openableRouteIds == null || it.id in openableRouteIds }
                 .map { DefaultSlot(it.id, 1, 1) },
         )
-        groups += BoardGroup(id = QUICK_GROUP, title = "常用功能", tiles = quick)
+        groups += BoardGroup(id = QUICK_GROUP, title = NavigationStrings.current.homeGroupQuick, tiles = quick)
 
         AppServices.homeFor(accountType)
             .filter { openableRouteIds == null || it.route.id in openableRouteIds }
@@ -93,7 +94,7 @@ object HomeLayoutDefaults {
             items = extra.map { DefaultSlot(it.route.id, 2, 1) },
         )
         if (pluginTiles.isNotEmpty()) {
-            groups += BoardGroup(id = PLUGIN_GROUP, title = "插件", tiles = pluginTiles)
+            groups += BoardGroup(id = PLUGIN_GROUP, title = NavigationStrings.current.homeGroupPlugins, tiles = pluginTiles)
         }
 
         return BoardLayout(groups)
@@ -204,7 +205,7 @@ class HomeLayoutStore(
         store.putBoolean(KEY_PLUGIN_GROUP_ONCE, true)
         val groupId = HomeLayoutDefaults.PLUGIN_GROUP
         var next = if (layout.group(groupId) == null) {
-            layout.addGroup(BoardGroup(id = groupId, title = "插件"))
+            layout.addGroup(BoardGroup(id = groupId, title = NavigationStrings.current.homeGroupPlugins))
         } else {
             layout
         }

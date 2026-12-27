@@ -67,7 +67,7 @@ fun HomeCardGroupScreen(
     val layoutStore = remember { HomeLayoutStore() }
     val revision = HomeLayoutRevision.current
     val load = { layoutStore.load(host.audience, host.quickRoutes, host.extraServices, host.openableRouteIds) }
-    val stored = remember(revision, host.audience, host.quickRoutes, host.extraServices, host.openableRouteIds) { load() }
+    val stored = remember(revision, host.audience, host.quickRoutes, host.extraServices, host.openableRouteIds, com.xjtu.toolbox.l10n.AppLocale.current) { load() }
     val shownRoutes = remember(catalog, host.openableRouteIds) {
         val openable = host.openableRouteIds
         catalog.mapTo(HashSet()) { it.route.id }.apply { if (openable != null) retainAll(openable) }

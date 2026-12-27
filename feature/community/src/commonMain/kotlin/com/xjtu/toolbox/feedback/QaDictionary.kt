@@ -99,13 +99,17 @@ internal fun String.trimQueryEdges() = trim {
     }
 }
 
-// 与全局搜索共用内置服务目录。按全名索引，不能把同一服务的所有关联词互相替换。
+// 与全局搜索共用内置服务目录。按中文规范名索引，避免英文界面下与中文 lexicon.serviceKeywords 失配，同时支持英文服务名反查。
 private val serviceNames by lazy {
+    val zhServices = AppServices.allFor(com.xjtu.toolbox.l10n.ResolvedLanguage.ZH_CN)
+    val enByRouteId = AppServices.allFor(com.xjtu.toolbox.l10n.ResolvedLanguage.EN).associateBy { it.route.id }
     buildMap<String, MutableSet<String>> {
-        for (service in AppServices.all) {
+        for (service in zhServices) {
             val title = service.title.foldWidth()
+            val enService = enByRouteId[service.route.id]
             val names = service.aliases + service.features.map { it.substringBefore('：') } +
-                lexicon.serviceKeywords[service.title].orEmpty() + title
+                lexicon.serviceKeywords[service.title].orEmpty() + title +
+                listOfNotNull(enService?.title)
             for (name in names) getOrPut(name.trim().foldWidth()) { mutableSetOf() }.add(title)
         }
     }

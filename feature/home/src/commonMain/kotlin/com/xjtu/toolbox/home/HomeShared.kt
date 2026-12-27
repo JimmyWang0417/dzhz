@@ -32,7 +32,9 @@ import io.github.dzhz.ui.theme.LocalIsDarkTheme
 /** 首页用的功能目录全量：图标配色按它在目录里的下标取，过滤会让配色挪位。 */
 @Composable
 internal fun rememberHomeCatalog(host: HomeHost): List<AppService> =
-    remember(host.audience, host.extraServices) { AppServices.homeFor(host.audience) + host.extraServices }
+    remember(host.audience, host.extraServices, com.xjtu.toolbox.l10n.AppLocale.current) {
+        AppServices.homeFor(host.audience) + host.extraServices
+    }
 
 /** 每个入口的配色。随应用主题变化，不能放进 remember。 */
 @Composable

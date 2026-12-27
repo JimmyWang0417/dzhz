@@ -48,8 +48,10 @@ import io.github.dzhz.ui.glass.rememberReportedScrollState
  */
 @Composable
 fun HomeTipPanel(onRoute: (AppRoute) -> Unit, bottomGap: Dp, openableRouteIds: Set<String>? = null) {
-    // 记住的键要带上「这一端能打开哪些页面」：同一份组合里形态变了（Web 首页切模式）要重新筛
-    val tip = remember(TipsStore.revision, openableRouteIds) { TipsStore.today(openableRouteIds = openableRouteIds) } ?: return
+    // 记住的键要带上「这一端能打开哪些页面」与当前语言：切形态或切语言时重新计算
+    val tip = remember(TipsStore.revision, openableRouteIds, com.xjtu.toolbox.l10n.AppLocale.current) {
+        TipsStore.today(openableRouteIds = openableRouteIds)
+    } ?: return
     Column {
         SolidCard(Modifier.fillMaxWidth()) { TipRows(tip, onRoute) }
         Spacer(Modifier.height(bottomGap))

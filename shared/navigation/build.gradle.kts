@@ -2,6 +2,12 @@
 plugins {
     id("toolbox.kmp.library")
     id("toolbox.kmp.compose")
+    id("toolbox.kmp.l10n")
+}
+
+toolboxL10n {
+    packageName.set("com.xjtu.toolbox.navigation.l10n")
+    objectName.set("NavigationStrings")
 }
 
 kotlin {

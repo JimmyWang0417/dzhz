@@ -8,8 +8,8 @@ import com.xjtu.toolbox.tips.Tips
  * `app_guide` 的「功能与入口」：功能清单从 [AppServices]（首页宫格与全局搜索共用的那份目录）现生成，
  * 新功能只要进了目录小岱就知道；这里只补目录里没有的外壳结构。
  */
-val APP_GUIDE: String by lazy {
-    buildString {
+val APP_GUIDE: String
+    get() = buildString {
         append("App 功能与入口：\n")
         append("- 底栏：默认首页、日程、学辅、我的；可在「我的 → 设置 → 外观 → 底栏」自定义中间几格，首页的一级功能都能放上去。小岱不占格子，固定在底栏右边的圆球上（平板侧栏在最底下）。\n")
         append("- 小岱球：点一下打开小岱（首页进小岱页，其他页弹出大半屏，往下拖、点上方或按返回收起）；按住直接说话，松手转成文字自动发给小岱，说话时往上滑松手取消。语音用小岱设置里的 DeepSeek Key，没填会提示。\n")
@@ -25,7 +25,6 @@ val APP_GUIDE: String by lazy {
         append("- 我的：账号管理（切换或添加账号）、下载管理（课件和回放），右上角是扫一扫。在读证明、学籍证明、学信网材料在首页「证明材料」里，学业进度、成绩单也在首页。我的 → 设置：外观（主题、首页内容、底栏）、通用（连接模式、课表来源等）、通知与提醒（Android）、小岱、关于（更新日志、清除缓存、崩溃上报、导出/导入数据存档）。校园账号凭据保存在本机；对话和工具结果会发给用户配置的模型服务，MCP 调用会把确认的参数发给对应服务。\n")
         appendServiceDirectory()
     }
-}
 
 internal fun StringBuilder.appendServiceDirectory() {
     append("功能目录（名称：说明）：\n")
