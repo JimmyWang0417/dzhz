@@ -14,6 +14,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class KtorNetworkModeTest {
@@ -29,12 +30,13 @@ class KtorNetworkModeTest {
         store.upsert(b, setActive = false)
         store.upsert(a, setActive = true)
         var mode = SettingsStore.NETWORK_AUTO
+        var allSites = false
         var probes = 0
         var started = CompletableDeferred<Unit>()
         var release = CompletableDeferred<Unit>()
         val accounts = KtorAccounts(
             store, clearBrowser = {}, clearMemory = {}, deleteData = {}, networkMode = { mode },
-            allSitesViaWebVpn = { false }, clientFactory = {
+            allSitesViaWebVpn = { allSites }, clientFactory = {
                 CasClient.create(engine = MockEngine { request ->
                     assertEquals(HttpMethod.Get, request.method)
                     assertEquals("https://ywtb.xjtu.edu.cn/portal-api/v2/service/networkCheck", request.url.toString())
@@ -64,19 +66,40 @@ class KtorNetworkModeTest {
             pending { accounts.onNetworkChanged(epoch) { true } }
             assertEquals(true, owner.cachedOnCampusForPlugin())
             assertEquals(epoch, accounts.state.value.epoch)
+            // Losing the network while a check is in flight invalidates it without issuing another GET.
+            assertEquals(2, probes)
+            pending { accounts.onNetworkChanged(epoch) { false } }
+            assertNull(owner.cachedOnCampusForPlugin())
+            assertEquals(3, probes)
+
+            // Reconnect off campus, then switch back without replacing the account session.
+            pending {}
+            assertEquals(false, owner.cachedOnCampusForPlugin())
+            accounts.onNetworkChanged(epoch) { true }
+            assertEquals(true, owner.cachedOnCampusForPlugin())
+            assertSame(owner, accounts.sessionFor(epoch, a.accountId))
+
+            pending { allSites = true }
+            assertNull(owner.cachedOnCampusForPlugin())
+            val beforeMismatch = probes
+            assertEquals(6, beforeMismatch)
+            accounts.onNetworkChanged(epoch) { true }
+            assertEquals(beforeMismatch, probes)
+            allSites = false
+
             pending { mode = SettingsStore.NETWORK_DIRECT }
             assertNull(owner.cachedOnCampusForPlugin())
             accounts.onNetworkChanged(epoch) { true }
             mode = SettingsStore.NETWORK_VPN
             accounts.onNetworkChanged(epoch) { true }
-            assertEquals(3, probes)
+            assertEquals(beforeMismatch + 1, probes)
             mode = SettingsStore.NETWORK_AUTO
             pending { accounts.switchTo(b.accountId) }
             val next = accounts.state.value.epoch
             assertTrue(accounts.ownsSession(next, b.accountId))
             accounts.onNetworkChanged(epoch) { true }
             assertNull(accounts.sessionFor(next, b.accountId)?.cachedOnCampusForPlugin())
-            assertEquals(4, probes)
+            assertEquals(beforeMismatch + 2, probes)
         } finally {
             accounts.logout()
             AccountContext.activeAccountId = originalId
