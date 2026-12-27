@@ -151,7 +151,12 @@ private class AppSettingsHost(
         )
     }
 
-    override val projectStoryPage: @Composable () -> Unit = { com.xjtu.toolbox.termreport.ProjectStoryBody(openUri) }
+    override val projectStoryPage: @Composable () -> Unit = {
+        com.xjtu.toolbox.termreport.ProjectStoryBody(
+            openUrl = openUri,
+            installed = remember(context) { com.xjtu.toolbox.termreport.installDate(context) },
+        ) { com.xjtu.toolbox.termreport.loadProjectStory() }
+    }
 
     override val developerOptionsEnabled: Boolean get() = com.xjtu.toolbox.dev.DemoOptions.enabled
 
@@ -172,7 +177,6 @@ private class AppSettingsHost(
 
     override val noticeSection: @Composable () -> Unit = { NoticeAndReminderSection(context, scope) }
     override val launcherShortcutPreference: @Composable () -> Unit = { com.xjtu.toolbox.shortcuts.LauncherShortcutPreference() }
-    override val transitionPreference: @Composable () -> Unit = { com.xjtu.toolbox.sharedview.SeamlessPreference() }
 
     override val dataPrivacySection: @Composable () -> Unit = { DataPrivacySection(context, scope) }
 

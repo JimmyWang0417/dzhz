@@ -14,7 +14,7 @@ fun rememberAppOnlineLobby(): OnlineLobby {
     val context = LocalContext.current
     return remember(context) {
         val ble = AndroidBleGatt(context)
-        MobileOnlineLobby(ble, AndroidQrCamera) { result ->
+        MobileOnlineLobby(ble, AndroidQrCamera, permission = { result ->
             val latest = rememberUpdatedState(result)
             val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
                 latest.value(ble.permitted())
@@ -23,6 +23,6 @@ fun rememberAppOnlineLobby(): OnlineLobby {
                 if (ble.permitted()) latest.value(true)
                 else launcher.launch(OnlinePermissions.BLE_PERMISSIONS)
             }
-        }
+        })
     }
 }
