@@ -7,7 +7,11 @@ pluginManagement {
 dependencyResolutionManagement {
     repositories {
         maven("https://maven.eazytec-cloud.com/nexus/repository/maven-public/")
-        maven { url = uri(".deps/team-maven"); content { includeGroup("io.github.xjtu-dzhz") } }
+        // ui-deps.sh builds these artifacts locally for both OHOS ABIs.
+        exclusiveContent {
+            forRepository { maven { url = uri(".deps/team-maven") } }
+            filter { includeGroup("io.github.xjtu-dzhz") }
+        }
         mavenCentral()
     }
 }
