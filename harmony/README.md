@@ -8,7 +8,7 @@
 
 ## 从 GitHub Actions 取包
 
-仓库的 **Actions → HarmonyOS Packaging → Run workflow** 只构建 ARM64 手机 HAP。GitHub 托管的 Ubuntu runner 从对应提交检出源码，自行获取并校验 DevEco 命令行工具、CPF 和 MIUIX，不依赖开发机。打开成功的运行记录，下载名称含 `arm64-v8a` 的 unsigned artifact。解压后的 `source.txt` 记录源提交、运行链接、尝试次数、架构和签名状态。下载有效期为 14 天。
+仓库的 **Actions → HarmonyOS Packaging** 分别生成 ARM64 手机未签名 HAP 和华为应用市场用的未签名 App Pack。GitHub 托管的 Ubuntu runner 从对应提交检出源码，自行获取并校验 DevEco 命令行工具、CPF 和 MIUIX，不依赖开发机。打开成功的运行记录，下载名称含 `arm64-v8a` 的 unsigned artifact。解压后的 `source.txt` 记录源提交、运行链接、尝试次数、架构和签名状态。下载有效期为 14 天。
 
 也可在仓库根目录使用已登录的 GitHub CLI、Python 3、Bash、GNU coreutils 和 cmp，替换下例中的运行编号与仓库名。无需安装鸿蒙 SDK。脚本对照 Actions 返回的提交、运行编号以及包内原生库标识，检查所选架构的 SHA-256，验证成功后写入 `harmony/build/actions/<运行编号>/`。
 
@@ -20,7 +20,7 @@ harmony/tools/download.sh "$RUN_ID" JimmyWang0417/dzhz
 
 下载脚本只取 ARM64 手机包。每次下载会校验所选的全部产物，并拒绝覆盖已存在的运行目录。
 
-这些产物用于开发测试。上架需要单独准备 Release App Pack、发布签名和 AppGallery Connect 配置，当前工作流不会读取这些凭据或提交上架。
+独立打包和 PR 构建均不读取上架凭据。上游 `xjtu-dzhz/dzhz` 的 `main` 发布稳定版时，通过 [Build & Release](../.github/workflows/build.yml) 将未签名 HAP 附到同一版本的 GitHub Release，并单独签名 App Pack。上架前请阅读[发布与验证说明](RELEASE.md)。
 
 ## 图标与授权
 
@@ -53,7 +53,7 @@ harmony/tools/build.sh --skip-tests arm64-v8a
 | JVM HTML 报告 | `harmony/tests/build/reports/tests/jvmTest/index.html` |
 | 构建摘要 | `harmony/build/logs/` |
 
-默认 ARM64 产物为 **未签名 Release-Lite**。ARM64 包还需要与 `com.xjtu.toolbox.harmony` 和设备匹配的合法签名，未签名包不能作为正式版直接分发。签名材料不进入仓库、普通 PR 和工作流。
+默认 ARM64 产物为 **未签名 Release-Lite**。侧载前须自行使用与 `com.xjtu.toolbox.hm` 和设备匹配的签名。旧测试包使用不同的包名，不能直接覆盖安装。
 
 ```bash
 abi=arm64-v8a
@@ -130,5 +130,5 @@ python3 harmony/tools/smoke.py --extended
 ### 工具链与分支
 
 - `feat/harmonyos` 是 CPF 版本适配期间的开发分支。按[项目规范](../CONTRIBUTING.md)先面向 `dev` 集成，再随项目进入 `main`。[独立 Gradle 工程](client/build.gradle.kts) 使用 CPF 工具链，不改根工程的 Kotlin、Compose、Ktor 或 AGP 版本。底栏已移入共享源码，无需从 Android 应用目录复制。空教室、学辅与[思源解析](../shared/data/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsParsers.kt)使用原始共享 Kotlin 源码，构建脚本不再替换业务判断或截取函数。
-- [HarmonyOS Packaging 工作流](../.github/workflows/harmonyos.yml)接收功能分支推送、面向 `dev` 的相关 PR 和手动触发。[统一构建](../.github/workflows/build.yml)通过 `workflow_call` 调用同一工作流。主流程透传同次 APK 的完整版本名（含 dev 或 beta 序号）和版本号。独立运行从 [Android 应用配置](../app/build.gradle.kts) 读取基础版本。客户端、包清单和下载校验使用同一份版本记录。推送、PR、统一构建及手动触发均只打 ARM64。产物仍为未签名调试包，不会自动签名或发布鸿蒙正式版。
+- [HarmonyOS Packaging 工作流](../.github/workflows/harmonyos.yml)接收功能分支推送、面向 `dev` 的相关 PR 和手动触发。[统一构建](../.github/workflows/build.yml)通过 `workflow_call` 透传同次稳定版 APK 的版本名和版本号。独立运行从 [Android 应用配置](../app/build.gradle.kts) 读取基础版本。客户端、包清单和下载校验使用同一份版本记录。
 - [测试工程](tests/build.gradle.kts)编译生产解析代码，日历测试运行实际 ArkTS 逻辑并替换系统接口。模拟测试不能代替真机授权、同步、撤权和多账号验证。主工程回归另由 [PR Gate](../.github/workflows/pr-gate.yml) 负责。

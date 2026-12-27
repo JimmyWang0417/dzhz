@@ -33,7 +33,7 @@ on:
       HAPSTORE_API_KEY:
         required: false
   push:
-    branches: [feat/harmonyos, 'feat/harmonyos/**']
+    branches: [feat/harmonyos, 'feat/harmonyos/**', ci/harmony-appgallery]
   pull_request:
     branches: [dev]
     paths:
@@ -163,6 +163,14 @@ jobs:
             "$OHOS_SDK_HOME/toolchains/lib/app_packing_tool.jar" \
             "$out/dzhz-unsigned.app"
           (cd "$out" && sha256sum dzhz-unsigned.app > SHA256SUMS.sha256)
+      - name: Verify the release tooling without credentials
+        run: |
+          set -euo pipefail
+          source harmony/tools/sdk.sh
+          jar="$OHOS_SDK_HOME/toolchains/lib/hap-sign-tool.jar"
+          /usr/bin/python3 -B harmony/tools/sign_appgallery.py --check-tool "$jar"
+          javac -cp "$jar" -d "$RUNNER_TEMP" harmony/tools/ReleaseSigner.java
+          /usr/bin/python3 -c 'from cryptography.hazmat.primitives.asymmetric import padding'
       - name: Report runner memory and disk usage
         if: always()
         run: |
