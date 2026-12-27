@@ -158,7 +158,7 @@ def verify(path, abi, native=None, metadata=None):
         if hap.testzip() is not None or len(hap.namelist()) != len(set(hap.namelist())):
             raise ValueError("corrupt or duplicate HAP entries")
         info = json.loads(hap.read("module.json"))
-        if info["app"]["bundleName"] != "com.xjtu.toolbox.harmony" or info["module"]["mainElement"] != "EntryAbility":
+        if info["app"]["bundleName"] != "com.xjtu.toolbox.hm" or info["module"]["mainElement"] != "EntryAbility":
             raise ValueError("wrong application")
         values = {}
         if metadata is not None:
