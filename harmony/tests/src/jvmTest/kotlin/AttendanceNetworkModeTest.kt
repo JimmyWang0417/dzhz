@@ -200,6 +200,7 @@ class AttendanceNetworkModeTest {
                 assertEquals(before, requests)
                 assertEquals(0, gateways)
                 viaVpn = true
+                assertEquals(6, probes)
                 val afterSwitch = probes
                 attendance()
                 assertEquals(afterSwitch, probes)

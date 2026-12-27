@@ -145,17 +145,17 @@ test('NetworkWatcher suppresses initial netAvailable, coalesces bursts, unregist
   }
   const { NetworkWatcher } = runInNewContext(read('NetworkWatcher') + '\n({ NetworkWatcher })', {
     canIUse: () => true,
-    connection: { createNetConnection: () => conn },
+    connection: { createNetConnection: () => conn, getDefaultNetSync: () => ({ netId: 42 }) },
     setTimeout(fn) { const id = nextTimer++; timers.set(id, fn); return id },
     clearTimeout(id) { timers.delete(id) },
   })
   const watcher = new NetworkWatcher()
   watcher.start(() => published++)
-  listeners.get('netAvailable')()
+  listeners.get('netAvailable')({ netId: 42 })
   assert.equal(timers.size, 0)
   listeners.get('netLost')()
   listeners.get('netCapabilitiesChange')()
-  listeners.get('netAvailable')()
+  listeners.get('netAvailable')({ netId: 43 })
   assert.equal(timers.size, 1)
   const [, cb] = [...timers.entries()][0]
   timers.clear()
@@ -170,4 +170,67 @@ test('NetworkWatcher suppresses initial netAvailable, coalesces bursts, unregist
     setTimeout, clearTimeout,
   })
   new noCap.NetworkWatcher().start(() => { throw new Error('unexpected') })
+})
+
+test('NetworkWatcher rechecks reconnects, default route changes and foreground resume without requesting a network', () => {
+  const connections = []
+  const specs = []
+  let released = 0
+  const timers = new Map()
+  const publish = () => { published++ }
+  let published = 0
+  let next = 0
+  function flush() {
+    assert.equal(timers.size, 1)
+    const [id, run] = timers.entries().next().value
+    timers.delete(id)
+    run()
+  }
+  const { NetworkWatcher } = runInNewContext(read('NetworkWatcher') + '\n({ NetworkWatcher })', {
+    canIUse: () => true,
+    connection: {
+      getDefaultNetSync: () => ({ netId: 0 }),
+      createNetConnection(...args) {
+        specs.push(args)
+        const events = new Map()
+        connections.push(events)
+        return {
+          on(name, cb) { events.set(name, cb) },
+          register(cb) { cb(undefined) },
+          unregister() { released++ },
+        }
+      },
+    },
+    setTimeout(fn, ms) { assert.equal(ms, 300); timers.set(++next, fn); return next },
+    clearTimeout(id) { timers.delete(id) },
+  })
+  const watcher = new NetworkWatcher()
+  watcher.start(publish)
+  watcher.start(publish)
+  assert.deepEqual(specs, [[]])
+  const [first] = connections
+  first.get('netAvailable')({ netId: 42 })
+  flush()
+  first.get('netConnectionPropertiesChange')({ netHandle: { netId: 42 } })
+  flush()
+  first.get('netCapabilitiesChange')()
+  first.get('netAvailable')({ netId: 44 })
+  first.get('netConnectionPropertiesChange')()
+  flush()
+  first.get('netLost')()
+  first.get('netUnavailable')()
+  flush()
+  first.get('netBlockStatusChange')()
+  const staleTimer = timers.values().next().value
+  watcher.stop()
+  assert.equal(timers.size, 0)
+  watcher.start(publish)
+  flush() // Default route may have changed while stopped, without any new callback.
+  staleTimer()
+  first.get('netLost')()
+  assert.deepEqual(specs, [[], []])
+  assert.equal(timers.size, 0)
+  assert.equal(published, 5)
+  watcher.stop()
+  assert.equal(released, 2)
 })
