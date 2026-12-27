@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       track:
-        description: "在 dev 分支发布哪一档轨道：beta（测试版，传 R2+GitHub）或 dev（开发版，仅 GitHub）；main 忽略此项"
+        description: "在 dev 分支发布哪一档轨道：beta（测试版，传 R2+GitHub）或 dev（开发版，GitHub 托管 APK，R2 仅传清单）；main 忽略此项"
         type: choice
         options:
           - beta
@@ -54,7 +54,7 @@ jobs:
       PUBLISH_PREVIEW: ${{ github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' && github.event.inputs.track == 'beta' && (github.event.inputs.publish_preview == true || github.event.inputs.publish_preview == 'true') }}
       # 发 beta 时勾选 release_preview，用正式变体（assembleRelease）出 beta 包。
       PREVIEW_RELEASE_BUILD: ${{ github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' && github.event.inputs.track == 'beta' && (github.event.inputs.release_preview == true || github.event.inputs.release_preview == 'true') }}
-      # dev 分支每次推送默认发布开发版（编 debug、只发 GitHub Pre-release，不传 R2）；
+      # dev 分支每次推送默认发布开发版（编 debug、APK 发 GitHub Pre-release，R2 只传清单）；
       # 带 [skip dev] 或 [skip preview] 时跳过发布。
       PUBLISH_DEV: ${{ github.ref == 'refs/heads/dev' && ((github.event_name == 'workflow_dispatch' && github.event.inputs.track == 'dev' && (github.event.inputs.publish_preview == true || github.event.inputs.publish_preview == 'true')) || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[skip dev]') && !contains(github.event.head_commit.message, '[skip preview]'))) }}
 
@@ -392,7 +392,7 @@ jobs:
             done
 
       # ── dev 专属步骤：每次提交编译开发版独立应用「岱宗盒子 Dev」（Debug 变体，包名 com.xjtu.toolbox.dev，#926），
-      #    只发 GitHub Pre-release，不传 Cloudflare R2 ──
+      #    APK 发 GitHub Pre-release，Cloudflare R2 只传 dev.json ──
       - name: Decide dev publication
         if: github.ref == 'refs/heads/dev' && !(github.event_name == 'workflow_dispatch' && github.event.inputs.track == 'beta')
         run: |
@@ -506,22 +506,45 @@ jobs:
             开发版 ${{ steps.dev_build.outputs.version }}（提交 ${{ github.sha }}）
 
             本包是开发版独立应用「岱宗盒子 Dev」（包名 `com.xjtu.toolbox.dev`），与正式版 / 测试版并存，数据和登录各自独立。
-            由 `dev` 分支每次提交自动构建，采用 **Debug** 变体（未做 R8 混淆与压缩，体积较大且可能略卡顿），仅托管在 GitHub Releases，不上传 Cloudflare R2。
+            由 `dev` 分支每次提交自动构建，采用 **Debug** 变体（未做 R8 混淆与压缩，体积较大且可能略卡顿），APK 仅托管在 GitHub Releases，更新清单发布到 Cloudflare R2。
 
             <!-- versionCode: ${{ steps.version.outputs.version_code }} -->
           files: xjtu-toolbox-dev-${{ steps.dev_build.outputs.version }}.apk
 
-      - name: Prune old dev releases
+      # GitHub 确认本次资产和摘要后才更新清单。失败时保留旧包，避免旧清单指向已删除的文件。
+      - name: Publish Dev manifest to Cloudflare R2
+        id: dev_manifest
         if: env.PUBLISH_DEV == 'true'
+        timeout-minutes: 5
+        env:
+          TAG: ${{ steps.dev_build.outputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          if [ -n "${R2_ACCOUNT_ID:-}" ] && [ -n "${R2_ACCESS_KEY_ID:-}" ] && [ -n "${R2_SECRET_ACCESS_KEY:-}" ] && [ -n "${R2_BUCKET:-}" ]; then
+            python3 -m pip install --quiet --disable-pip-version-check --timeout 30 --retries 3 boto3
+          else
+            echo "::warning::未配置 R2，跳过 Dev 清单和旧包清理"
+            exit 0
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            | python3 .github/scripts/r2_publish.py dev --tag "$TAG"
+
+      - name: Prune old dev releases
+        if: env.PUBLISH_DEV == 'true' && steps.dev_manifest.outputs.prune_tags != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PRUNE_TAGS: ${{ steps.dev_manifest.outputs.prune_tags }}
         run: |
-          # dev 构建频繁，只保留最近 3 个 vX.Y.Z-dev.N，避免刷爆 releases 列表（per_page=30）。
-          gh release list --limit 100 --json tagName,isPrerelease,createdAt \
-            --jq '[.[] | select(.isPrerelease) | select(.tagName | test("-dev\\.[0-9]+$"))] | sort_by(.createdAt) | reverse | .[3:] | .[].tagName' \
-          | while read -r t; do
-              echo "delete $t"; gh release delete "$t" --yes --cleanup-tag || true
-            done
+          # 清单回读校验通过后才会输出待清理的 Dev tag，已排除清单指向的版本。
+          read -r -a tags <<< "$PRUNE_TAGS"
+          for t in "${tags[@]}"; do
+            echo "delete $t"; gh release delete "$t" --yes --cleanup-tag || true
+          done
 
       # R2 是客户端默认渠道，没传上去用户就收不到这一版
       - name: Fail if R2 publish failed
