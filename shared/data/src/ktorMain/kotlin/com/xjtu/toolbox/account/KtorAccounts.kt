@@ -161,6 +161,17 @@ internal class KtorAccounts(
         networkMode = { mode },
     )
 
+    /** 系统换网不属于偏好变更。只探测已提交的会话，不持有账号事务锁或触发登录。 */
+    suspend fun onNetworkChanged(epoch: Long, online: () -> Boolean?) {
+        val owner = committed.value ?: return
+        fun current() = ownsSession(epoch, owner.account.accountId) && committed.value === owner &&
+            networkMode() == SettingsStore.NETWORK_AUTO &&
+            owner.usesNetworkMode(SettingsStore.NETWORK_AUTO, allSitesViaWebVpn())
+        withContext(Dispatchers.IO) {
+            if (current()) owner.refreshNetworkRoute(online, ::current)
+        }
+    }
+
     /** 在账号切换所用的同一把锁内重新绑定已提交账号。 */
     suspend fun applyNetworkMode() = change {
         val previous = liveSession() ?: return@change

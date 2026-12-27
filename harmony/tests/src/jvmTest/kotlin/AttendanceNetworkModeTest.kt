@@ -38,6 +38,7 @@ class AttendanceNetworkModeTest {
         var verdict: String? = null,
     ) {
         var offline = false
+        var probeTimeout = false
         var probes = 0
         var gateways = 0
         var tokens = 0
@@ -55,6 +56,7 @@ class AttendanceNetworkModeTest {
             CasClient.create(engine = MockEngine { request ->
                 if (request.url == Url(CampusNetworkCheck.URL)) {
                     probes++
+                    if (probeTimeout) throw java.net.SocketTimeoutException("synthetic timeout")
                     assertNull(request.headers[AttendanceLogin.TOKEN_HEADER])
                     respond(checkNotNull(verdict))
                 } else {
@@ -160,6 +162,55 @@ class AttendanceNetworkModeTest {
                     assertTrue(session.isSiteReady(type))
                     assertEquals(viaVpn, session.browserUsesGateway(type))
                 }
+            } finally { session.close() }
+        }
+    }
+
+    @Test fun switchRechecksOnlyTheRouteAndLeavesBusinessCallsToTheCaller() = runTest {
+        val direct = """{"code":0,"data":true}"""
+        val gateway = """{"code":0,"data":false}"""
+        with(Fixture(SettingsStore.NETWORK_AUTO, false, direct)) {
+            try {
+                attendance()
+                val first = session.sites[LoginType.ATTENDANCE]
+                val before = requests
+                suspend fun notify(online: Boolean = true, current: Boolean = true) {
+                    session.refreshNetworkRoute({ online }, { current })
+                }
+                notify(false)
+                notify(current = false)
+                assertEquals(1, probes)
+                probeTimeout = true
+                notify()
+                probeTimeout = false
+                assertSame(first, session.sites[LoginType.ATTENDANCE])
+                verdict = """{"code":-1}"""
+                notify()
+                verdict = direct
+                notify()
+                assertSame(first, session.sites[LoginType.ATTENDANCE])
+                verdict = gateway
+                var checks = 0
+                session.refreshNetworkRoute({ true }, { ++checks == 1 })
+                assertSame(first, session.sites[LoginType.ATTENDANCE])
+                notify()
+                assertFalse(session.isSiteReady(LoginType.ATTENDANCE))
+                assertEquals(before, requests)
+                assertEquals(0, gateways)
+                viaVpn = true
+                val afterSwitch = probes
+                attendance()
+                assertEquals(afterSwitch, probes)
+                assertTrue(session.browserUsesGateway(LoginType.ATTENDANCE))
+                val beforeReturn = requests
+                verdict = direct
+                notify()
+                assertEquals(beforeReturn, requests)
+                assertFalse(session.isSiteReady(LoginType.ATTENDANCE))
+                viaVpn = false
+                attendance()
+                assertFalse(session.browserUsesGateway(LoginType.ATTENDANCE))
+                assertEquals(3, attendanceReads)
             } finally { session.close() }
         }
     }

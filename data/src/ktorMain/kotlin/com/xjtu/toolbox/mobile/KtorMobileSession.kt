@@ -756,10 +756,16 @@ private fun bindKtorAccount(
             if (id != null) platform.notifications.syncPidaiDeferredSchedule(id, agent::isCurrentAccount)
         }
         DisposableEffect(accounts, scope, platform) {
+            var probe: kotlinx.coroutines.Job? = null
             val unregister = platform.setNetworkChangeListener {
-                scope.platformAction(platform) { accounts.applyNetworkMode() }
+                probe?.cancel()
+                val epoch = accounts.committedEpoch.value ?: return@setNetworkChangeListener
+                probe = scope.platformAction(platform) { accounts.onNetworkChanged(epoch, platform::isOnline) }
             }
-            onDispose(unregister)
+            onDispose {
+                unregister()
+                probe?.cancel()
+            }
         }
         BindKtorAcademicQueries(
             platform = platform,

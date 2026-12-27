@@ -152,7 +152,8 @@ internal class CampusSession(
     internal var pluginWebVpnClient: CasClient? = null
     private var webSsoMark: Pair<YwtbLogin, Long>? = null
 
-    private data class CampusVerdict(val onCampus: Boolean, val checkedAt: Long)
+    private data class CampusVerdict(val onCampus: Boolean, val checkedAt: Long, val afterSwitch: Boolean = false)
+    private val networkSignal = MutableStateFlow(Any())
     private val lastVerdict = MutableStateFlow<CampusVerdict?>(null)
 
     fun applyIdentityType(type: AccountType) {
@@ -1358,7 +1359,14 @@ internal class CampusSession(
         )
     } catch (failure: IOException) {
         currentCoroutineContext().ensureActive()
-        if (shouldDropSiteOnFailure(type, failure)) invalidateSite(type, site)
+        if (shouldDropSiteOnFailure(type, failure)) {
+            lock.withLock {
+                if (sites[type] === site) {
+                    lastVerdict.value = null
+                    removeSite(type)
+                }
+            }
+        }
         throw failure
     }
 
@@ -1369,11 +1377,54 @@ internal class CampusSession(
             CampusNetworkCheck.forcedOnCampus(networkMode()) == null
 
     private suspend fun onCampusLocked(mode: String): Boolean? =
-        CampusNetworkCheck.forcedOnCampus(mode) ?: probeOnCampus {
+        CampusNetworkCheck.forcedOnCampus(mode) ?: lastVerdict.value?.takeIf {
+            it.afterSwitch && campusVerdictFresh(it.checkedAt, Clock.System.now().toEpochMilliseconds())
+        }?.onCampus ?: probeOnCampus {
             (sites[LoginType.YWTB] as? YwtbLogin)?.idToken
         }
 
+    /** A network notification must never replay a business request or authenticate a site. */
+    internal suspend fun refreshNetworkRoute(online: () -> Boolean?, current: () -> Boolean) = inSession {
+        if (networkMode() != SettingsStore.NETWORK_AUTO || !current()) return@inSession
+        val signal = Any()
+        networkSignal.value = signal
+        lastVerdict.value = null
+        if (online() == false) return@inSession
+        val onCampus = readCampusVerdict {
+            lock.withLock { (sites[LoginType.YWTB] as? YwtbLogin)?.idToken }
+        } ?: return@inSession
+        lock.withLock {
+            currentCoroutineContext().ensureActive()
+            if (!lifetime.isActive || networkSignal.value !== signal || !current() ||
+                networkMode() != SettingsStore.NETWORK_AUTO || online() == false) return@withLock
+            lastVerdict.value = CampusVerdict(onCampus, Clock.System.now().toEpochMilliseconds(), afterSwitch = true)
+            val viaVpn = !onCampus
+            // Fixed gateway clients and ordinary direct-only sites retain their own bindings.
+            if (gatewayCodec != null) {
+                val stale = sites.keys.filter { type ->
+                    type != LoginType.LIBRARY && type != LoginType.VENUE &&
+                        followsCampusNetwork(type.followsNetworkByDefault, allSitesViaWebVpn) &&
+                        (type in gatewaySites.value) != viaVpn
+                }
+                stale.forEach(::removeSite)
+            }
+            activeTextbookMode = SettingsStore.NETWORK_AUTO
+            automaticTextbookVpn = viaVpn
+            classroomSessions[!viaVpn]?.login = null
+            publishReadySites()
+        }
+    }
+
     private suspend fun probeOnCampus(currentToken: suspend () -> String?): Boolean? {
+        val signal = networkSignal.value
+        val previous = lastVerdict.value
+        val result = readCampusVerdict(currentToken)
+        if (signal !== networkSignal.value) return null
+        lastVerdict.compareAndSet(previous, result?.let { CampusVerdict(it, Clock.System.now().toEpochMilliseconds()) })
+        return result
+    }
+
+    private suspend fun readCampusVerdict(currentToken: suspend () -> String?): Boolean? {
         val result = try {
             withTimeoutOrNull(CampusNetworkCheck.TIMEOUT_MS) {
                 val token = currentToken()
@@ -1389,7 +1440,6 @@ internal class CampusSession(
             null
         }
         lifetime.ensureActive()
-        lastVerdict.value = result?.let { CampusVerdict(it, Clock.System.now().toEpochMilliseconds()) }
         return result
     }
 

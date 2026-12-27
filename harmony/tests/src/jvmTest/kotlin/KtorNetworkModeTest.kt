@@ -4,6 +4,12 @@ import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.CasClient
 import com.xjtu.toolbox.settings.SettingsStore
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpMethod
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlin.test.assertNull
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -11,6 +17,74 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class KtorNetworkModeTest {
+    @Test
+    fun oldProbeCannotOverrideNewerSignalPreferencesOrAccount() = runBlocking {
+        val originalId = AccountContext.activeAccountId
+        val originalType = AccountContext.activeAccountType
+        val originalEpoch = AccountContext.switchEpoch
+        val vault = SyntheticAccountVault()
+        val store = AccountStore { vault }
+        val a = Account("route-a", "synthetic")
+        val b = Account("route-b", "synthetic")
+        store.upsert(b, setActive = false)
+        store.upsert(a, setActive = true)
+        var mode = SettingsStore.NETWORK_AUTO
+        var probes = 0
+        var started = CompletableDeferred<Unit>()
+        var release = CompletableDeferred<Unit>()
+        val accounts = KtorAccounts(
+            store, clearBrowser = {}, clearMemory = {}, deleteData = {}, networkMode = { mode },
+            allSitesViaWebVpn = { false }, clientFactory = {
+                CasClient.create(engine = MockEngine { request ->
+                    assertEquals(HttpMethod.Get, request.method)
+                    assertEquals("https://ywtb.xjtu.edu.cn/portal-api/v2/service/networkCheck", request.url.toString())
+                    probes++
+                    if (started.complete(Unit)) {
+                        release.await()
+                        respond("""{"code":0,"data":false}""")
+                    } else respond("""{"code":0,"data":true}""")
+                })
+            },
+        )
+        try {
+            accounts.restore()
+            val epoch = accounts.state.value.epoch
+            val owner = checkNotNull(accounts.sessionFor(epoch, a.accountId))
+            suspend fun pending(action: suspend () -> Unit) {
+                started = CompletableDeferred()
+                release = CompletableDeferred()
+                val job = launch { accounts.onNetworkChanged(epoch) { true } }
+                try {
+                    withTimeout(5000) { started.await(); action() }
+                } finally {
+                    release.complete(Unit)
+                    job.join()
+                }
+            }
+            pending { accounts.onNetworkChanged(epoch) { true } }
+            assertEquals(true, owner.cachedOnCampusForPlugin())
+            assertEquals(epoch, accounts.state.value.epoch)
+            pending { mode = SettingsStore.NETWORK_DIRECT }
+            assertNull(owner.cachedOnCampusForPlugin())
+            accounts.onNetworkChanged(epoch) { true }
+            mode = SettingsStore.NETWORK_VPN
+            accounts.onNetworkChanged(epoch) { true }
+            assertEquals(3, probes)
+            mode = SettingsStore.NETWORK_AUTO
+            pending { accounts.switchTo(b.accountId) }
+            val next = accounts.state.value.epoch
+            assertTrue(accounts.ownsSession(next, b.accountId))
+            accounts.onNetworkChanged(epoch) { true }
+            assertNull(accounts.sessionFor(next, b.accountId)?.cachedOnCampusForPlugin())
+            assertEquals(4, probes)
+        } finally {
+            accounts.logout()
+            AccountContext.activeAccountId = originalId
+            AccountContext.activeAccountType = originalType
+            AccountContext.switchEpoch = originalEpoch
+        }
+    }
+
     @Test
     fun changingModeRebindsTheAccountAndRejectsOldSources() = runBlocking {
         val originalId = AccountContext.activeAccountId
