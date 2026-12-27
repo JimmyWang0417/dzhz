@@ -82,10 +82,8 @@ internal class FormCalendar(private val reply: JsonObject? = null) {
         if (reply["token"]?.jsonPrimitive?.content != key) return emptyList()
         val events = PhoneCalendar.decodeEvents(reply["rows"]?.jsonPrimitive?.content)
         if (events.isEmpty()) return events
-        val files = PrivateScheduleStorage(owner) { true }
-        files.reloadExternal()
-        val saved = runBlocking { files.customCourses.getByTerm(owner, code) }
-        return events.withoutSaved(saved, term.startDate)
+        // The reply binding already reloaded this account and term after CalendarKit returned.
+        return events.withoutSavedCourses(term.all, term.startDate)
     }
 
     fun attach(data: JsonObject): JsonObject {

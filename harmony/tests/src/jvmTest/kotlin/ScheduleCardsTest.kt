@@ -1,6 +1,10 @@
 package com.xjtu.toolbox.widget
 
 import com.xjtu.toolbox.schedule.CourseItem
+import com.xjtu.toolbox.schedule.CustomCourse
+import com.xjtu.toolbox.schedule.SystemCalendarEvent
+import com.xjtu.toolbox.schedule.withoutSaved
+import com.xjtu.toolbox.schedule.withoutSavedCourses
 import com.xjtu.toolbox.schedule.ExamItem
 import kotlinx.datetime.*
 import kotlin.test.*
@@ -11,9 +15,29 @@ class ScheduleCardsTest {
     private val c = CourseItem(courseName = "A", weekBits = "11", dayOfWeek = 1, startSection = 1, endSection = 2)
     private val term = ScheduleCards.TermSchedule(now, { 42 }, listOf(c), monday, emptyMap(), totalWeeks = 2)
 
+    @Test fun calendarDedupUsesOnlyTheCurrentTermsCustomCourses() {
+        val zone = TimeZone.of("Asia/Shanghai")
+        val saved = CustomCourse(accountId = "A", termCode = "fall", courseName = "预约", location = "",
+            weekBits = "10", dayOfWeek = 1, startSection = 1, endSection = 2, startMinuteOfDay = 540)
+        val event = SystemCalendarEvent(title = saved.courseName,
+            begin = LocalDateTime(monday, LocalTime(9, 0)).toInstant(zone),
+            end = LocalDateTime(monday, LocalTime(10, 0)).toInstant(zone), allDay = false)
+        val other = listOf(event.copy(allDay = true), event.copy(title = "其他"),
+            event.copy(begin = LocalDateTime(monday, LocalTime(9, 1)).toInstant(zone)))
+        val events = listOf(event) + other
+        val school = c.copy(courseName = saved.courseName, startMinuteOfDay = 540)
+        val first = term.copy(all = listOf(school, saved.toCourseItem()))
+        assertEquals(other, events.withoutSaved(listOf(saved), monday))
+        assertEquals(other, events.withoutSavedCourses(first.all, first.startDate))
+        // A new binding can have a different account, a removed entry or a different term start.
+        assertEquals(events, events.withoutSavedCourses(listOf(school), monday))
+        assertEquals(events, events.withoutSavedCourses(first.all, LocalDate(2026, 12, 21)))
+        assertEquals(events, events.withoutSavedCourses(first.all, null))
+    }
+
     @Test fun calendarOverlayFollowsTheSelectedDayWithoutChangingTheTwoDayWindow() {
         val zone = TimeZone.of("Asia/Shanghai")
-        val event = com.xjtu.toolbox.schedule.SystemCalendarEvent(
+        val event = SystemCalendarEvent(
             title = "预约", begin = LocalDateTime(2026, 12, 29, 9, 0).toInstant(zone),
             end = LocalDateTime(2026, 12, 29, 10, 0).toInstant(zone), allDay = false,
         )

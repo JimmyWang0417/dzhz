@@ -90,7 +90,7 @@ test('two matching cards share only this synchronous snapshot and calendar query
       reads.push(command)
       if (command.startsWith('calendar:')) {
         const {token} = JSON.parse(command.slice(9))
-        return JSON.stringify({hint: token === String(revision) ? 'merged' : 'fresh'})
+        return JSON.stringify({hint: token === String(revision) ? 'merged' : 'fresh', nextChangeMs: 420000})
       }
       return JSON.stringify({hint: 'base', calendarWindow: 'w', calendarToken: String(revision), nextChangeMs: 5000})
     } },
@@ -111,11 +111,13 @@ test('two matching cards share only this synchronous snapshot and calendar query
   pending[0].resolve('[{}]')
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(updates, [['1','base'], ['2','base'], ['2','merged']])
+  assert.deepEqual(alarms, ['1','2','2'])
   await refresh()
   revision++
   pending[1].resolve('[{}]')
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(updates.slice(-2), [['1','fresh'], ['2','fresh']])
+  assert.deepEqual(alarms.slice(3), ['1','2','1','2'])
   assert.equal(reads.length, 4)
   await refresh()
   await refresh()

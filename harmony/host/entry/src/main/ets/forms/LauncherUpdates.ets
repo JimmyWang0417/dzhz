@@ -26,8 +26,10 @@ async function applyCalendar(context: common.Context, ids: string[], name: strin
     if (!alive() || rows === '[]') return
     const reply: CalendarReply = { name, token, rows }
     // Re-read after CalendarKit: account, term, selection and time may have changed.
-    const data = launcherData(context.filesDir, 'calendar:' + JSON.stringify(reply), undefined, ids[0], undefined, context)
-    await publish(ids.filter(current), data)
+    const active = ids.filter(current)
+    const data = launcherData(context.filesDir, 'calendar:' + JSON.stringify(reply), undefined, active[0], undefined,
+      context, active)
+    await publish(active.filter(current), data)
   } finally {
     for (const id of ids) if (current(id)) inFlight.delete(id)
   }
