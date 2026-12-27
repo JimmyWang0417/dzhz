@@ -38,7 +38,6 @@ import com.xjtu.toolbox.emptyroom.SeatReminderRequest
 import com.xjtu.toolbox.feedback.AppFeedbackSource
 import com.xjtu.toolbox.feedback.FeedbackDeviceInfo
 import com.xjtu.toolbox.feedback.FeedbackSource
-import com.xjtu.toolbox.game.MergeDisplay
 import com.xjtu.toolbox.game.OhosGameAudio
 import com.xjtu.toolbox.game.merge.MergeGameSession
 import com.xjtu.toolbox.game.onMergeRendererLost as mergeRendererLost
@@ -352,13 +351,8 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
             }
         }
         override suspend fun hopLandmarks(): List<ImageBitmap> = com.xjtu.toolbox.harmony.hopLandmarks()
-        override fun createSurface(session: MergeGameSession, onLost: () -> Unit): KtorGameSurfaceHandle {
-            val surface = GameSurface(session, onLost)
-            return object : KtorGameSurfaceHandle {
-                override fun display(bounds: Rect, state: MergeDisplay) = surface.display(bounds, state)
-                override fun close() = surface.close()
-            }
-        }
+        override fun createSurface(session: MergeGameSession, onLost: () -> Unit): KtorGameSurfaceHandle =
+            GameSurface(session, onLost)
         override fun onMergeRendererLost(onBack: () -> Unit) = mergeRendererLost(onBack)
     }
 

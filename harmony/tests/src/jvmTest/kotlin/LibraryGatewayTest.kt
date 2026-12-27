@@ -103,6 +103,34 @@ class LibraryGatewayTest {
     // toVpnUrl 对网关原址不做包装。用非默认端口生成同一主机的编码，再还原为默认 HTTPS 路径。
     private val vpn = CampusWebVpnCodec(::webVpnAesCfb128)
     private val wrappedGateway = vpn.toVpnUrl("https://$host:8443/").replace("/https-8443/", "/https/")
+    private val authorization = "${CampusOAuth.URL}?state=fixture%2F1+2"
+    private val httpAuthorization = authorization.replaceFirst("https:", "http:")
+
+    @Test fun libraryUpgradesOnlyAuthorizationRedirectsAndNeverPostsToThem() {
+        val policy = LibraryOrigins(vpn)
+        val seat = Url("${LibraryPages.BASE_URL}/seat/")
+        val wireSeat = assertNotNull(policy.wire(seat))
+        fun redirect(target: String) =
+            policy.redirectHeaders(seat, wireSeat, headersOf(HttpHeaders.Location, target))[HttpHeaders.Location]
+        for (url in listOf(authorization, CampusOAuth.SW_URL)) {
+            val http = url.replaceFirst("https:", "http:")
+            assertEquals(url, redirect(http))
+            assertEquals(url, redirect(vpn.toVpnUrl(http)))
+            assertFalse(policy.canPost(Url(url)))
+            assertNull(policy.wire(Url(http)))
+            assertNull(policy.wire(Url(vpn.toVpnUrl(http))))
+        }
+        for (url in listOf(
+            httpAuthorization.replace(CampusOAuth.HOST, "other.xjtu.edu.cn"),
+            httpAuthorization.replace(CampusOAuth.HOST, "${CampusOAuth.HOST}:8080"),
+            httpAuthorization.replace(CampusOAuth.AUTHORIZE, "${CampusOAuth.AUTHORIZE}/extra"),
+            httpAuthorization + "#fragment",
+            authorization.replace(CampusOAuth.AUTHORIZE, "${CampusOAuth.ROOT}oauth/token"),
+        )) {
+            assertFailsWith<CasOriginRejected> { redirect(url) }
+            assertFailsWith<CasOriginRejected> { redirect(vpn.toVpnUrl(url)) }
+        }
+    }
 
     @Test fun wrappedGatewayLoginIsOnlyAValidCasLoginRedirect() {
         val policy = LibraryOrigins(vpn)
@@ -140,8 +168,12 @@ class LibraryGatewayTest {
         var hasTicket = false
         var casLogins = 0
         var detectCalls = 0
+        var authorizations = 0
+        val seatCallback = "${LibraryPages.BASE_URL}/seat/?code=fixture"
         val engine = io.ktor.client.engine.mock.MockEngine { request ->
             val raw = request.url.toString()
+            assertTrue(request.url.isHttps)
+            assertEquals(host, request.url.host)
             val logical = if (request.url.host == host && !com.xjtu.toolbox.webvpn.WebVpnUrl.isGatewayRoot(request.url.encodedPath)) {
                 vpn.fromVpnUrl(raw) ?: raw
             } else raw
@@ -193,6 +225,20 @@ class LibraryGatewayTest {
                 logical == "${LibraryPages.BASE_URL}/seat/" -> {
                     assertTrue(hasTicket, "Library seat must not be requested before WebVPN ticket is acquired")
                     assertTrue(request.headers[HttpHeaders.Cookie].orEmpty().contains("wengine_vpn_ticketwebvpn_xjtu_edu_cn=tok"))
+                    respond(
+                        "",
+                        io.ktor.http.HttpStatusCode.Found,
+                        headersOf(HttpHeaders.Location, Url(vpn.toVpnUrl(httpAuthorization)).encodedPathAndQuery),
+                    )
+                }
+                logical == authorization -> {
+                    assertEquals(vpn.toVpnUrl(authorization), raw)
+                    assertEquals(io.ktor.http.HttpMethod.Get, request.method)
+                    authorizations++
+                    respond("", io.ktor.http.HttpStatusCode.Found, headersOf(HttpHeaders.Location, vpn.toVpnUrl(seatCallback)))
+                }
+                logical == seatCallback -> {
+                    assertEquals(io.ktor.http.HttpMethod.Get, request.method)
                     respond("<div class=\"btn-group\">座位</div>")
                 }
                 logical == "${LibraryPages.BASE_URL}/my/" -> {
@@ -216,6 +262,7 @@ class LibraryGatewayTest {
             assertEquals(200, response.code)
             assertEquals(1, casLogins)
             assertEquals(1, detectCalls)
+            assertEquals(1, authorizations)
             val parsed = LibraryPages.parseMyPage(response.text, response.url)
             val booked = assertIs<LibraryPages.MyPage.Booked>(parsed)
             assertEquals("${LibraryPages.BASE_URL}/my/?cancel=1&ri=12345", booked.info.actionUrls["取消预约"])

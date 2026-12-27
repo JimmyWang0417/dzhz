@@ -16,6 +16,7 @@ internal abstract class IsolatedOrigins(private val vpn: WebVpnCodec?) {
     val throughVpn: Boolean get() = vpn != null
 
     protected open fun acceptsGatewayPath(path: String): Boolean = false
+    protected open fun upgradeRedirect(url: Url): Url = url
 
     fun logical(url: Url): Url? = logical(url, redirectSource = null)
 
@@ -32,7 +33,8 @@ internal abstract class IsolatedOrigins(private val vpn: WebVpnCodec?) {
                 plain.isCasOrigin() && plain.host == WebVpnUrl.INSTITUTION &&
                 WebVpnUrl.isLoginPath(plain.encodedPath) && plain.fragment.isEmpty()
             ) return plain
-            return plain.takeIf(::accepts)
+            val target = if (redirectSource == null) plain else upgradeRedirect(plain)
+            return target.takeIf(::accepts)
         }
         return url.takeIf(::accepts)
     }
@@ -91,7 +93,8 @@ internal abstract class IsolatedOrigins(private val vpn: WebVpnCodec?) {
         // Ktor 解析带新票据的根相对路径时可能得到空路径，因此直接基于已校验域名拼接。
         val resolved = if (path == "/") casUrlOrNull("${base.protocol.name}://${base.host}$raw") else base.casResolve(raw)
         if (resolved == null) return null
-        return if (resolved.protocol == URLProtocol.HTTP) wire(resolved)?.let(::logical) else logical(resolved, source)
+        val target = upgradeRedirect(resolved)
+        return if (target.protocol == URLProtocol.HTTP) wire(target)?.let(::logical) else logical(target, source)
     }
 
     protected fun replaceLocation(headers: Headers, target: String): Headers = Headers.build {

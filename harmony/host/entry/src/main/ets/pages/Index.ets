@@ -317,6 +317,12 @@ struct Index {
     return response
   }
 
+  private gameFirstPaint(command: Command): void {
+    if (command.op !== 'gameSurface' || this.gameArea?.token !== command.id || this.gamePainted) return
+    this.gamePainted = true
+    native.receive(command.id, 9, '')
+  }
+
   private failGame(token: number): void {
     if (this.gameArea?.token !== token) return
     this.closeWeb(false, true)
@@ -1878,9 +1884,7 @@ struct Index {
         Column() {
           Web({ src: command.value, controller: this.web, incognitoMode: true })
             .layoutWeight(1).width('100%')
-            .onFirstContentfulPaint(() => {
-              if (command.op === 'gameSurface' && this.gameArea?.token === command.id) this.gamePainted = true
-            })
+            .onFirstContentfulPaint(() => this.gameFirstPaint(command))
             .javaScriptAccess(true).domStorageAccess(command.op !== 'gameSurface').fileAccess(false)
             .javaScriptOnDocumentStart(command.op === 'web' && this.browser?.locationOrigin !== undefined && this.browser?.bgLocationBridge === true ? [{ script: SPORTS_BG_GEO_SCRIPT, scriptRules: [this.browser.locationOrigin + '/*'] }] : [])
             .blockNetwork(false)

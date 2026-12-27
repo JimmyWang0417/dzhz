@@ -1,8 +1,12 @@
 package com.xjtu.toolbox.harmony
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import com.xjtu.toolbox.game.MergeDisplay
 import com.xjtu.toolbox.game.merge.MergeGameSession
+import com.xjtu.toolbox.mobile.KtorGameSurfaceHandle
 import com.xjtu.toolbox.platform.decodeImageFull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -16,11 +20,13 @@ internal suspend fun hopLandmarks() = withContext(Dispatchers.Default) {
 }
 
 /** A bridge signal ID identifies this local surface. No page can supply a URL or script. */
-internal class GameSurface(private val session: MergeGameSession, private val lost: () -> Unit) {
+internal class GameSurface(private val session: MergeGameSession, private val lost: () -> Unit) : KtorGameSurfaceHandle {
+    override var ready by mutableStateOf(false)
+        private set
     private val token = Host.newSignalId()
     private var last: String? = null
 
-    fun display(bounds: Rect, state: MergeDisplay) {
+    override fun display(bounds: Rect, state: MergeDisplay) {
         if (bounds.isEmpty) return
         val value = buildJsonObject {
             put("token", token)
@@ -39,7 +45,7 @@ internal class GameSurface(private val session: MergeGameSession, private val lo
         Host.post("gameSurface", value)
     }
 
-    fun close() {
+    override fun close() {
         if (owner === this) {
             owner = null
             Host.post("gameClose", token.toString())
@@ -52,6 +58,10 @@ internal class GameSurface(private val session: MergeGameSession, private val lo
 
         fun receive(id: Int, event: Int, value: String) {
             val surface = owner?.takeIf { it.token == id } ?: return
+            if (event == 9) {
+                surface.ready = true
+                return
+            }
             if (event == 6) {
                 owner = null
                 surface.lost()
