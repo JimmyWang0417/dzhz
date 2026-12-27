@@ -52,6 +52,8 @@ data class AgentConfig(
     val offlineVoice: Boolean = false,
     /** 是否优先使用本机离线扫描件 OCR。 */
     val offlineOcr: Boolean = false,
+    /** 消息开头带不带用户此刻的座位和今天的课（#1225）。 */
+    val tellNow: Boolean = true,
 ) {
     val effectiveName: String get() = sanitizeAgentTitle(assistantName, DEFAULT_ASSISTANT_NAME)
 

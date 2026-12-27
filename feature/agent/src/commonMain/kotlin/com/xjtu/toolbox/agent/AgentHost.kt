@@ -19,6 +19,12 @@ interface AgentHost {
     /** 当前学期的教学周（0 = 不在教学周内）；这一端没有课表缓存时 null。 */
     fun termWeek(): Int? = null
 
+    /** 这一端说得出用户此刻的座位和今天的课；说不出的端，设置里不画那个开关。 */
+    val knowsNow: Boolean get() = false
+
+    /** 随消息发给模型的「此刻」内容，见 [AgentNowFacts.of]。只读本机缓存，不联网。 */
+    suspend fun nowFacts(now: LocalDateTime): String? = null
+
     fun captureSession(): () -> Boolean = { true }
     /** 「谁去跑阻塞 IO」由端上说：`:core` 的 commonMain 没有 `Dispatchers.IO`（wasm 目标更没有）。 */
     val io: CoroutineDispatcher get() = Dispatchers.Default

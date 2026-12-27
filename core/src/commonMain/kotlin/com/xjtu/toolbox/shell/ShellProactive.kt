@@ -16,6 +16,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.agent.AgentNowFacts
 import com.xjtu.toolbox.agent.ChatterFacts
 import com.xjtu.toolbox.agent.ChatterFactsLoader
 import com.xjtu.toolbox.agent.PidaiAppearancePanel
@@ -77,6 +78,8 @@ class ShellProactiveSource(private val host: ScheduleHost, private val accountId
             minutesToClass = next?.startAt?.let { (it.toInstant(CampusTimeZone) - now.toInstant(CampusTimeZone)).inWholeMinutes },
             examCountdown = ExamCountdown.next(exams),
             scheduleChange = ScheduleDiff.pending(scheduleDiffStore()),
+            inClass = AgentNowFacts.classNow(now, agenda) != null,
+            examToday = ExamCountdown.anyOn(exams, now.date),
         )
     }
 

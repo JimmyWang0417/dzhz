@@ -5,6 +5,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 class AgentSessionLifecycleTest {
     @BeforeTest fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
@@ -121,6 +123,21 @@ class AgentSessionLifecycleTest {
         assertEquals(annex, AgentAnnex.recover("$annex\n\n这是什么", "这是什么"))
         assertNull(AgentAnnex.recover("[12-25 09:00]\n这是什么", "这是什么"))
         assertNull(AgentAnnex.recover("另一条", "这是什么"))
+    }
+
+    /** 所在页面和对话标题没变就不再带：下一条要能从历史里认出上次带的是哪个。 */
+    @Test fun pageAndTitleAreFoundInWhatWasSent() {
+        fun user(text: String) = buildJsonObject { put("role", "user"); put("content", text) }
+        val history = listOf(
+            user("[现在：2026-12-07 08:10 周一 · 对话标题：选课]\n${AgentAnnex.where("成绩查询")}\n\n这页怎么看"),
+            user("[当前页面] 是什么意思"),
+        )
+        assertEquals("成绩查询", AgentAnnex.lastPageIn(history))
+        assertEquals("选课", AgentRetitle.lastIn(history))
+        assertEquals("学业进度", AgentAnnex.lastPageIn(history + user(AgentAnnex.page("学业进度", "已修 120 学分") + "\n\n还差几门")))
+        assertEquals("退课", AgentRetitle.lastIn(history + user("[对话标题：退课]\n好")))
+        assertNull(AgentAnnex.lastPageIn(listOf(user("你好"))))
+        assertNull(AgentRetitle.lastIn(listOf(user("[现在：2026-12-07 08:10 周一]\n对话标题：不是标签"))))
     }
 
     @Test fun leavingARunningChatKeepsWhatWasAlreadySaid() {

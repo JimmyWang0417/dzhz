@@ -142,7 +142,7 @@ fun agentToolDefinitions(
     }
     if (AgentCapability.SCHEDULE_EVENT_WRITE in honored) {
         arr.add(agentTool("add_schedule_event",
-            "往本学期日程里添加一段有起止时间的安排。只有截止时间的待办没有直接写入的工具，只能用 propose_plan 列卡片由用户加入。" +
+            "往本学期日程里添加一段有起止时间的安排。" +
                 "与课程或已有日程冲突时不添加并返回冲突；force=true 时强制添加。",
             agentParams(
                 "title" to agentStrProp("标题。"),

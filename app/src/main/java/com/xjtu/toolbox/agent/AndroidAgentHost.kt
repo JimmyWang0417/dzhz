@@ -56,6 +56,17 @@ internal class AndroidAgentHost(
         )
     }.getOrNull()
 
+    override val knowsNow get() = true
+
+    override suspend fun nowFacts(now: LocalDateTime): String? =
+        if (demo != null) AgentNowFacts.ofDemo(now, demo)
+        else AgentNowFacts.of(
+            now,
+            com.xjtu.toolbox.schedule.LocalAgenda.load(context, rememberCourseNames = false),
+            com.xjtu.toolbox.library.LibrarySeatStore.load(context),
+            com.xjtu.toolbox.emptyroom.StudySeatStore.current(now = now),
+        )
+
     override val honored: Set<AgentCapability> = if (demo == null) AgentCapability.entries.toSet() else setOf(AgentCapability.IMAGE_INPUT, AgentCapability.OPEN_PAGE, AgentCapability.PAGE_CONTEXT)
 
     /** 阻塞 IO 走 `Dispatchers.IO`（`:core` 的默认值是 `Dispatchers.Default`）。 */

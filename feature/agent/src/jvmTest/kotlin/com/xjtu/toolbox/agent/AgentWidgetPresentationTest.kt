@@ -26,10 +26,18 @@ class AgentWidgetPresentationTest {
         val resultId = AgentWidgetPresentation.toolDefinition()["function"]!!.jsonObject["parameters"]!!.jsonObject["properties"]!!.jsonObject["result_id"]!!.jsonObject
         assertNull(resultId["enum"])
     }
-    @Test fun presentationSchemaIncludesAllSupportedViews() {
-        val views = AgentWidgetPresentation.schema()["properties"]!!.jsonObject["view"]!!.jsonObject["enum"].toString()
-        listOf("slots", "status", "both", "balance", "summary", "transactions", "plan", "booking", "places", "route")
-            .forEach { assertTrue("\"$it\"" in views) }
+    /** 工具定义里只有通用的两项，某类卡片独有的字段跟着那份查询结果走。 */
+    @Test fun optionsOfOneKindTravelWithItsResultOnly() {
+        val shared = AgentWidgetPresentation.toolDefinition()["function"]!!.jsonObject["parameters"]!!.jsonObject["properties"]!!
+            .jsonObject["display"]!!.jsonObject["properties"]!!.jsonObject.keys
+        assertEquals(setOf("rows", "limit"), shared)
+        val card = AgentWidgetPresentation.optionsLine(listOf(CardWidget(CardInfo(balance = 8.49))))
+        assertTrue("view=all|balance|summary|transactions" in card && "direction=" in card, card)
+        assertFalse("score_min" in card || "annotations" in card, card)
+        val live = AgentWidgetPresentation.optionsLine(listOf(LiveRoomWidget(rooms = listOf(LiveRoom("A", status = 2)))))
+        assertFalse("sections" in live || "view=" in live || "slots" in live || "free_desc" in live, live)
+        assertTrue("seats_desc" in live && "seats/status" in live, live)
+        assertEquals("", AgentWidgetPresentation.optionsLine(emptyList()))
     }
     private fun display(widget: AgentWidget, json: String): AgentWidget =
         AgentWidgetPresentation.apply(listOf(widget), AppJson.parseToJsonElement(json).jsonObject).single()

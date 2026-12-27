@@ -8,6 +8,7 @@ import com.xjtu.toolbox.agent.AgentFileSessions
 import com.xjtu.toolbox.agent.AgentHost
 import com.xjtu.toolbox.agent.AgentImageLoader
 import com.xjtu.toolbox.agent.AgentMemory
+import com.xjtu.toolbox.agent.AgentNowFacts
 import com.xjtu.toolbox.agent.AgentSessionPersistence
 import com.xjtu.toolbox.agent.AgentTools
 import com.xjtu.toolbox.agent.AgentTransport
@@ -33,12 +34,14 @@ import com.xjtu.toolbox.campusmap.CampusMapAgentTools
 import com.xjtu.toolbox.degree.DegreeAgentTools
 import com.xjtu.toolbox.demo.DemoBusSource
 import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.emptyroom.StudySeatStore
 import com.xjtu.toolbox.platform.SecureStoreUnavailable
 import io.github.dzhz.ui.platform.decodeImage
 import io.github.dzhz.ui.platform.decodeImageSize
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.schedule.TermAgenda
 import com.xjtu.toolbox.venue.VenueAgentTools
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -70,6 +73,17 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
 
     override fun termWeek(): Int? =
         if (workspace.demo != null) null else runCatching { ScheduleCache.currentWeek(workspace.cache) }.getOrNull()
+
+    override val knowsNow: Boolean get() = true
+
+    override suspend fun nowFacts(now: LocalDateTime): String? {
+        workspace.demo?.let { return AgentNowFacts.ofDemo(now, it) }
+        val schedule = workspace.schedule
+        val agenda = TermAgenda.load(
+            workspace.cache, schedule.customCourses, accountId, schedule.holidays.peekCached(workspace.cache), rememberCourseNames = false,
+        )
+        return AgentNowFacts.of(now, agenda, IosLibraryStatus(accountId).fact, StudySeatStore.current(accountId, now))
+    }
 
     override fun personaPrompt(): String = if (workspace.demo == null) PidaiAppearanceHost.persona() else ""
 

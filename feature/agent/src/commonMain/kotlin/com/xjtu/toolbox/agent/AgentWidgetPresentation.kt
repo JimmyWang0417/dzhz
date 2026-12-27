@@ -25,82 +25,126 @@ internal object AgentWidgetPresentation {
         put("items", buildJsonObject { put("type", type) })
     }
 
-    fun schema(kind: String? = null): JsonObject {
-        val props = linkedMapOf(
-            "rows" to arrayProp("要显示的条目，填原始结果中从 1 开始的编号，按所给顺序显示。空数组不显示任何条目。", "integer"),
-            "limit" to agentIntProp("最多展示 1–30 条，默认 12。"),
-            "fields" to arrayProp("显示的可选字段；不填显示全部。各类型字段见对应选项。"),
-        )
-        fun forKind(k: String, block: () -> Unit) { if (kind == null || kind == k) block() }
-        forKind("grades") {
-            props["summary"] = agentEnumProp("GPA 口径：all=本次查询全部课程，selected=筛选后的课程（含被 limit 折叠的），none=隐藏汇总。fields: credit,gpa。", "all", "selected", "none")
-            props["score_min"] = agentPropOf("number", "数值成绩下限，等级制成绩不匹配。")
-            props["score_max"] = agentPropOf("number", "数值成绩上限。")
-        }
-        if (kind == null || kind in setOf("grades", "schedule", "exams", "attendance")) {
-            props["courses"] = arrayProp("课程名或课程号关键词，匹配任意一项。")
-        }
-        if (kind == null || kind in setOf("exams", "attendance", "card", "notices")) {
-            props["date_from"] = agentStrProp("起始日期 yyyy-MM-dd，包含当天。")
-            props["date_to"] = agentStrProp("结束日期 yyyy-MM-dd，包含当天。")
-        }
-        forKind("schedule") {
-            props["weekdays"] = arrayProp("星期 1–7。fields: time,location,teacher。", "integer")
-        }
-        forKind("exams") { props["include_past"] = agentBoolProp("是否显示已结束考试，默认 true。fields: time,location,seat。") }
-        forKind("rooms") {
-            props["view"] = agentEnumProp("slots=课表空闲条；status=此刻状态；both=两者。补查节次使用 get_empty_rooms。", "auto", "slots", "status", "both")
-            props["sections"] = arrayProp("要求全部空闲并在空闲条中突出显示的节次 1–11。", "integer")
-            props["min_free_sections"] = agentIntProp("至少连续空闲的节次数 1–11。")
-            props["statuses"] = arrayProp("实时状态筛选：free/in_use/in_class/unknown；没有实时数据时不支持。fields: seats,slots,status。")
-        }
-        forKind("attendance") { props["statuses"] = arrayProp("normal/late/absence/leave/unknown，或对应中文；只看异常可传 late,absence。fields: date,location,status。") }
-        forKind("card") {
-            props["view"] = agentEnumProp("余额、收支汇总、流水或全部；汇总和流水要求查询时给了 days。fields: balance,summary,transactions。", "all", "balance", "summary", "transactions")
-            props["direction"] = agentEnumProp("流水方向。", "all", "expense", "income")
-        }
-        forKind("files") { props["kind"] = agentEnumProp("只显示文件、目录或全部。fields: path,size。", "all", "files", "folders") }
-        forKind("library") {
-            props["view"] = agentEnumProp("平面图、区域空座汇总或本人预约。fields: booking,summary,plan。", "plan", "summary", "booking")
-            props["seat_ids"] = arrayProp("在真实平面图中突出显示这些 seatId；其余座位与占用状态仍保留。")
-        }
-        forKind("map") {
-            props["view"] = agentEnumProp("地点标记或按顺序连线。fields: here,caption。", "places", "route")
-            props["place_names"] = arrayProp("仅从本次地图结果中选择地点名，按此顺序。")
-        }
-        forKind("notices") {
-            props["sources"] = arrayProp("按真实来源名筛选。fields: source,date,why。标题与原文链接始终保留。")
-            props["caption"] = agentStrProp("仅通知卡片：卡片上方的总括，最多 120 字，可留空。")
-            props["annotations"] = buildJsonObject {
-                put("type", "array"); put("description", "逐条的推荐理由与重要程度。标题、来源、日期、链接固定取自查询结果。")
-                put("items", buildJsonObject {
-                    put("type", "object")
-                    put("properties", buildJsonObject {
-                        put("row", agentIntProp("本快照原始编号，从 1 开始。"))
-                        put("why", agentStrProp("为什么值得看，最多 80 字。"))
-                        put("level", agentIntProp("3 必须处理、2 值得一看、1 顺便知道。"))
+    /** 每类卡片能单独藏掉的字段；不填 fields 就全显示。 */
+    private val fieldsOf = mapOf(
+        "grades" to listOf("credit", "gpa"),
+        "notices" to listOf("source", "date", "why"),
+        "schedule" to listOf("time", "location", "teacher"),
+        "exams" to listOf("time", "location", "seat"),
+        "rooms" to listOf("seats", "slots", "status"),
+        "attendance" to listOf("date", "location", "status"),
+        "card" to listOf("balance", "summary", "transactions"),
+        "files" to listOf("path", "size"),
+        "attachments" to listOf("size"),
+        "bus" to listOf("route", "plate"),
+        "library" to listOf("booking", "summary", "plan"),
+        "map" to listOf("here", "caption"),
+    )
+
+    /** 各类卡片都认的两项，写在工具定义里；其余的跟着查询结果走，见 [optionsLine]。 */
+    private val common = linkedMapOf(
+        "rows" to arrayProp("要显示的条目编号，按所给顺序显示。缺省：全部。", "integer"),
+        "limit" to agentIntProp("最多展示 1–30 条，默认 12。"),
+    )
+
+    /** 某一类卡片认的全部 display 字段。描述会原样进查询结果，只写从名字看不出来的。 */
+    fun schema(kind: String): JsonObject {
+        val props = LinkedHashMap<String, JsonObject>(common)
+        when (kind) {
+            "grades" -> {
+                props["summary"] = agentEnumProp("GPA 按本次全部课程、选中课程算，或不显示", "all", "selected", "none")
+                props["score_min"] = agentPropOf("number", "")
+                props["score_max"] = agentPropOf("number", "")
+            }
+            "schedule" -> props["weekdays"] = arrayProp("1–7", "integer")
+            "exams" -> props["include_past"] = agentBoolProp("默认 true")
+            "rooms" -> {
+                props["view"] = agentEnumProp("课表空闲、此刻状态或两者", "auto", "slots", "status", "both")
+                props["sections"] = arrayProp("这些节次都要空闲，并突出显示", "integer")
+                props["min_free_sections"] = agentIntProp("")
+                props["statuses"] = arrayProp("free/in_use/in_class/unknown")
+            }
+            "attendance" -> props["statuses"] = arrayProp("normal/late/absence/leave/unknown")
+            "card" -> {
+                props["view"] = agentEnumProp("汇总和流水要求查询时给了 days", "all", "balance", "summary", "transactions")
+                props["direction"] = agentEnumProp("", "all", "expense", "income")
+            }
+            "files" -> props["kind"] = agentEnumProp("", "all", "files", "folders")
+            "library" -> {
+                props["view"] = agentEnumProp("平面图、各区域空座或本人预约", "plan", "summary", "booking")
+                props["seat_ids"] = arrayProp("在平面图上突出显示")
+            }
+            "map" -> {
+                props["view"] = agentEnumProp("标出地点或按顺序连线", "places", "route")
+                props["place_names"] = arrayProp("")
+            }
+            "notices" -> {
+                props["sources"] = arrayProp("")
+                props["caption"] = agentStrProp("卡片上方一句总括，最多 120 字")
+                props["annotations"] = buildJsonObject {
+                    put("type", "array")
+                    put("description", "{row,why,level}：why 是值得看的理由，最多 80 字；level 3 必须处理、2 值得一看、1 顺便知道")
+                    put("items", buildJsonObject {
+                        put("type", "object")
+                        put("properties", buildJsonObject {
+                            put("row", agentIntProp(""))
+                            put("why", agentStrProp(""))
+                            put("level", agentIntProp(""))
+                        })
+                        put("required", buildJsonArray { add("row") }); put("additionalProperties", false)
                     })
-                    put("required", buildJsonArray { add("row") }); put("additionalProperties", false)
-                })
+                }
             }
         }
-        if (kind == null) props["view"] = agentEnumProp("按结果类型选择展示视图。",
-            "auto", "slots", "status", "both", "all", "balance", "summary", "transactions", "plan", "booking", "places", "route")
-        if (kind == null) props["statuses"] = arrayProp("教室：free/in_use/in_class/unknown；考勤：normal/late/absence/leave/unknown。")
+        if (kind in setOf("grades", "schedule", "exams", "attendance")) props["courses"] = arrayProp("关键词，匹配任意一项")
+        if (kind in setOf("exams", "attendance", "card", "notices")) {
+            props["date_from"] = agentStrProp("yyyy-MM-dd，含当天")
+            props["date_to"] = agentStrProp("")
+        }
         val sorts = when (kind) {
             "grades" -> arrayOf("original", "score_asc", "score_desc", "credit_desc")
             "rooms" -> arrayOf("original", "seats_desc", "free_desc", "people_asc", "name")
             "card" -> arrayOf("original", "date_asc", "date_desc", "amount_desc")
             "files" -> arrayOf("original", "name", "folders_first")
             "attachments" -> arrayOf("original", "name")
-            "bus" -> arrayOf("original")
             "schedule", "exams", "attendance" -> arrayOf("original", "date_asc", "date_desc")
             "notices" -> arrayOf("original", "date_asc", "date_desc", "priority_desc")
-            "library", "map" -> arrayOf("original")
-            else -> arrayOf("original", "score_asc", "score_desc", "credit_desc", "date_asc", "date_desc", "seats_desc", "free_desc", "people_asc", "amount_desc", "name", "folders_first", "priority_desc")
+            else -> arrayOf("original")
         }
-        props["sort"] = agentEnumProp("按所选真实数据排序。", *sorts)
+        props["sort"] = agentEnumProp("", *sorts)
+        props["fields"] = arrayProp(fieldsOf.getValue(kind).joinToString("/"))
         return buildJsonObject { put("type", "object"); put("properties", JsonObject(props)); put("additionalProperties", false) }
+    }
+
+    private val knownOptions: Set<String> by lazy { fieldsOf.keys.flatMapTo(mutableSetOf()) { schema(it)["properties"]!!.jsonObject.keys } }
+
+    /** 只有实时状态、没有课表的教室卡用不上的字段和取值。 */
+    private val slotOnly = setOf("view", "sections", "min_free_sections", "slots", "free_desc")
+
+    private fun kindOf(widget: AgentWidget): String? = when (widget) {
+        is PlanWidget, is PostWidget, is ActivityConfirmWidget -> null   // 直接出卡，没有筛选项
+        is NoticeWidget -> "notices"
+        is GradeWidget -> "grades"; is ScheduleWidget -> "schedule"; is ExamWidget -> "exams"
+        is RoomWidget, is LiveRoomWidget -> "rooms"; is AttendanceWidget -> "attendance"
+        is CardWidget -> "card"; is ZyxfWidget -> "files"; is LibraryWidget -> "library"; is CampusMapWidget -> "map"
+        is BusWidget -> "bus"; is LmsFileWidget -> "attachments"
+    }
+
+    /**
+     * 跟在查询结果后面的一行：这份结果的卡片还认哪些 display 字段。
+     * 十来类卡片的字段全摊在工具定义里，每次请求都带着一大堆无关的；放在这里，模型只看到用得上的。
+     */
+    fun optionsLine(widgets: List<AgentWidget>): String {
+        val widget = widgets.firstOrNull { kindOf(it) != null } ?: return ""
+        val hidden = common.keys + if (widget is LiveRoomWidget) slotOnly else emptySet()
+        val options = schema(kindOf(widget)!!)["properties"]!!.jsonObject.filterKeys { it !in hidden }.mapNotNull { (name, prop) ->
+            val values = (prop.jsonObject["enum"] as? JsonArray)?.map { it.jsonPrimitive.content }?.filter { it !in hidden }
+            if (name == "sort" && values == listOf("original")) return@mapNotNull null
+            val note = prop.jsonObject["description"]!!.jsonPrimitive.content.split('/').filter { it !in hidden }.joinToString("/")
+            val array = prop.jsonObject["type"]!!.jsonPrimitive.content == "array"
+            name + (if (array) "[]" else "") + (values?.joinToString("|", "=") ?: "") + if (note.isEmpty()) "" else "（$note）"
+        }
+        return "\ndisplay_options: " + options.joinToString("; ")
     }
 
     fun supportsResult(tool: String): Boolean = tool in kinds || agentNavSuggestions(listOf(tool)).isNotEmpty()
@@ -114,11 +158,15 @@ internal object AgentWidgetPresentation {
         return JsonObject(definition + ("function" to JsonObject(fn + ("parameters" to parameters))))
     }
 
-    /** 整段会话固定不变（#748）：result_id 是普通字符串，display 用通用 schema，执行时再按结果类型校验。 */
+    /** 整段会话固定不变（#748）：result_id 是普通字符串，display 只列通用的两项，执行时再按结果类型校验。 */
     fun toolDefinition() = agentTool(TOOL,
-        "把本轮某次查询的结果展示成卡片和页面入口（没有数据卡片的结果只显示入口）。display 可筛选、排序已有数据，各字段只对对应类型的结果有效；对同一结果再次调用会替换旧卡片。${AgentRunner.DISPLAY_ENDS_TURN}",
+        "把本轮某次查询的结果展示成卡片和页面入口（没有数据卡片的结果只显示入口）；对同一结果再次调用会替换旧卡片。${AgentRunner.DISPLAY_ENDS_TURN}",
         agentParams("result_id" to agentStrProp("查询完成后返回的 result_id。"),
-            "display" to schema(), required = listOf("result_id")))
+            "display" to buildJsonObject {
+                put("type", "object")
+                put("description", "筛选、排序已有数据。除下面两项外，还可以用该结果 display_options 里列的字段。")
+                put("properties", JsonObject(common))
+            }, required = listOf("result_id")))
 
     /** 按结果的卡片类型规范化 display（将 2.0、"2" 等转成原生整数/布尔），保证校验与 [apply] 看到同一份值。 */
     fun normalize(tool: String, display: JsonObject?): JsonObject? {
@@ -190,17 +238,9 @@ internal object AgentWidgetPresentation {
 
     fun apply(widgets: List<AgentWidget>, options: JsonObject?): List<AgentWidget> {
         if (options == null) return widgets
-        val known = schema()["properties"]!!.jsonObject.keys
-        require(options.keys.all { it in known }) { "不支持的展示选项：${(options.keys - known).joinToString()}" }
+        require(options.keys.all { it in knownOptions }) { "不支持的展示选项：${(options.keys - knownOptions).joinToString()}" }
         return widgets.map { w ->
-            val kind = when (w) {
-                is PlanWidget, is PostWidget, is ActivityConfirmWidget -> return@map w   // 直接出卡，没有筛选项
-                is NoticeWidget -> "notices"
-                is GradeWidget -> "grades"; is ScheduleWidget -> "schedule"; is ExamWidget -> "exams"
-                is RoomWidget, is LiveRoomWidget -> "rooms"; is AttendanceWidget -> "attendance"
-                is CardWidget -> "card"; is ZyxfWidget -> "files"; is LibraryWidget -> "library"; is CampusMapWidget -> "map"
-                is BusWidget -> "bus"; is LmsFileWidget -> "attachments"
-            }
+            val kind = kindOf(w) ?: return@map w
             val supported = schema(kind)["properties"]!!.jsonObject.keys
             val o = Options(JsonObject(options.filterKeys { it in supported }))
             o.validate(kind)
@@ -359,20 +399,7 @@ internal object AgentWidgetPresentation {
             val properties = schema(kind)["properties"]!!.jsonObject
             val sorts = properties["sort"]!!.jsonObject["enum"]!!.jsonArray.map { it.jsonPrimitive.content }
             require(sort in sorts) { "该卡片排序可选 ${sorts.joinToString()}" }
-            val allowedFields = when (kind) {
-                "grades" -> setOf("credit", "gpa")
-                "notices" -> setOf("source", "date", "why")
-                "schedule" -> setOf("time", "location", "teacher")
-                "exams" -> setOf("time", "location", "seat")
-                "rooms" -> setOf("seats", "slots", "status")
-                "attendance" -> setOf("date", "location", "status")
-                "card" -> setOf("balance", "summary", "transactions")
-                "files" -> setOf("path", "size")
-                "attachments" -> setOf("size")
-                "bus" -> setOf("route", "plate")
-                "library" -> setOf("booking", "summary", "plan")
-                else -> setOf("here", "caption")
-            }
+            val allowedFields = fieldsOf.getValue(kind)
             strings("fields")?.let { require(it.all { field -> field in allowedFields }) { "该卡片字段可选 ${allowedFields.joinToString()}" } }
             if ("date_from" in json || "date_to" in json) date("")
             strings("statuses")?.let { statuses ->

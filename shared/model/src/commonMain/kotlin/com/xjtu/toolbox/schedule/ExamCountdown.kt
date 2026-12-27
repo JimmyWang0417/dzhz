@@ -107,6 +107,9 @@ object ExamCountdown {
         }
     }
 
+    /** [date] 那天有没有考试，考完的也算。 */
+    fun anyOn(exams: List<ExamItem>, date: LocalDate): Boolean = exams.any { parseDate(it.examDate) == date }
+
     /**
      * 最近的一场还没考完的考试。全都考完了返回 null。
      *

@@ -11,8 +11,7 @@ import kotlin.time.Instant
 class WeatherAgentTools(private val refresh: Boolean) : AgentTools {
     override val toolDefinitions = JsonArray(listOf(agentTool(
         "get_campus_weather",
-        "查西安交大附近此刻和未来约 48 小时的逐小时天气（北京时间）。用户问带伞、" +
-            "下雨、下雪、气温或户外出行天气时优先使用这个工具。数据缺失或超出覆盖时间时请说明。",
+        "西安交大附近此刻和未来约 48 小时的逐小时天气：气温、雨雪、云雾、有无积雪。北京时间。",
     ))).toString()
 
     override fun rateLimitKeyOf(toolName: String): String? = null

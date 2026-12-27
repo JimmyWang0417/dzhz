@@ -79,6 +79,10 @@ class ProactiveSignals(
     val scheduleChange: String? = null,
     val attendanceAlert: String? = null,
     val couponAlert: String? = null,
+    /** 此刻正在上课。 */
+    val inClass: Boolean = false,
+    /** 今天有考试，考完了也算。 */
+    val examToday: Boolean = false,
 )
 
 /** 小岱从哪知道该说什么，各端给一份。 */
@@ -294,6 +298,8 @@ object ProactiveRules {
         val alert = pickAlert(now, signals, cooldown)
         if (alert != null) return alert
         if (!chatterAllowed(level)) return null
+        // 正在上课、今天有考试时不闲聊；这个时段的第一句留到下课再说
+        if (signals.inClass || signals.examToday) return null
         // 新时段的第一次打开必说一句：不等全局冷却，只要别紧跟着上一个气泡
         if (isNewSlot(now)) {
             if (now - lastAnyAt() < SLOT_GAP_MS) return null
