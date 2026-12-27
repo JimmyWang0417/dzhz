@@ -70,10 +70,10 @@ import com.xjtu.toolbox.onboarding.FirstRunOnboarding
 import com.xjtu.toolbox.pay.PaymentCodeDialog
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import com.xjtu.toolbox.shell.forRoute
-import com.xjtu.toolbox.ui.LocalIsWideLayout
-import com.xjtu.toolbox.ui.calculateIsWideLayout
-import com.xjtu.toolbox.ui.components.ThemedLoader
-import com.xjtu.toolbox.ui.glass.LocalGlassStyle
+import io.github.dzhz.ui.adaptive.LocalIsWideLayout
+import io.github.dzhz.ui.adaptive.calculateIsWideLayout
+import io.github.dzhz.ui.feedback.ThemedLoader
+import io.github.dzhz.ui.glass.LocalGlassStyle
 import com.xjtu.toolbox.nav.AwaitSite
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -161,7 +161,7 @@ private fun AppSessionContent(
     LaunchedEffect(loginState.accountId) {
         // 插件页可能显示上一账号的校园数据：切号先关掉，避免串号
         com.xjtu.toolbox.plugin.PluginOverlay.close()
-        com.xjtu.toolbox.nav.ExpandOrigins.clear()
+        io.github.dzhz.ui.nav.ExpandOrigins.clear()
         if (demo == null) {
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.cancel(context)
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestForegroundRefresh(context)
@@ -174,7 +174,7 @@ private fun AppSessionContent(
     }
 
     val restore = rememberSessionRestore(loginState, demo, onReady)
-    val mainWindow = remember(router, navigator) { AppWindow(AppWindow.MAIN, router, com.xjtu.toolbox.nav.ExpandOrigins.mainScope) { navigator.current } }
+    val mainWindow = remember(router, navigator) { AppWindow(AppWindow.MAIN, router, io.github.dzhz.ui.nav.ExpandOrigins.mainScope) { navigator.current } }
     RegisterAppWindow(mainWindow)
     // 栈顶子页（栈底主界面为 null）：子页上放悬浮小岱球，小岱也据此知道没登记快照的页叫什么
     val topRoute by remember(backStack) {
@@ -233,7 +233,7 @@ private fun AppSessionContent(
     }
     CompositionLocalProvider(
         LocalAppLoginState provides loginState,
-        com.xjtu.toolbox.platform.LocalWindowCornerRadiusPx provides com.xjtu.toolbox.nav.rememberScreenCornerPx(),
+        io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx provides com.xjtu.toolbox.nav.rememberScreenCornerPx(),
         com.xjtu.toolbox.nav.LocalSeamlessOpener provides seamlessOpen,
         com.xjtu.toolbox.nav.LocalOpenAgentSettings provides {
             // 小岱卡未配置提示的跳转（#728）：先挂上「进设置页」的请求，再走小岱；子页上会弹大半屏
@@ -827,33 +827,4 @@ internal fun NetworkChangeWatcher(loginState: AppLoginState, window: String) {
             runCatching { cm?.unregisterNetworkCallback(callback) }
         }
     }
-}
-
-/** 主界面底栏离屏幕底边的高度：[MainScreen] 每次排版写入，[BriefMessageHost] 读。底栏藏起来时是 0。 */
-internal object BriefMessageDock {
-    var clearance by androidx.compose.runtime.mutableStateOf(0.dp)
-}
-
-/**
- * [com.xjtu.toolbox.platform.showBriefMessage] 在安卓上的落点：一颗居中的小胶囊（[com.xjtu.toolbox.ui.components.AppToastHost]）。
- * 主界面和一镜到底的独立页各挂一个，哪个窗口在前台且有焦点就由哪个接；失焦、App 在后台时 sink 撤掉，
- * 这期间新发的提示走系统 Toast。已经在显示的这条不改交系统 Toast：回桌面的手势一开始就失焦、过一会儿才暂停，
- * 分不清是被盖住还是离开了，交过去就会在桌面上再弹一遍；App 里的对话框、底部弹窗都画在同一个窗口里，也盖不住它。
- * [dockVisible]：主界面露着底栏时贴在底栏上方，否则离导航条 96dp。
- */
-@Composable
-internal fun BriefMessageHost(dockVisible: Boolean) {
-    val state = remember { com.xjtu.toolbox.ui.components.AppToastState() }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val started by lifecycle.currentStateFlow.collectAsState()
-    val focused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
-    val live = focused && started.isAtLeast(Lifecycle.State.STARTED)
-    androidx.compose.runtime.DisposableEffect(live, state) {
-        val sink: (String) -> Unit = { message -> scope.launch { state.show(message) } }
-        if (live) com.xjtu.toolbox.platform.BriefMessages.sink = sink
-        onDispose { if (com.xjtu.toolbox.platform.BriefMessages.sink === sink) com.xjtu.toolbox.platform.BriefMessages.sink = null }
-    }
-    val dock = BriefMessageDock.clearance.takeIf { dockVisible && it > 0.dp }
-    com.xjtu.toolbox.ui.components.AppToastHost(state, Modifier.imePadding(), bottomPadding = dock)
 }

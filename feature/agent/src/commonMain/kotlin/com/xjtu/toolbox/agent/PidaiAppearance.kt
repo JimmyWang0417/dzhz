@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,7 +18,6 @@ import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.util.singletonState
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 经典屁岱（云朵）的角色 id；其余角色见 [com.xjtu.toolbox.agent.bot.cast.CAST]。 */
 const val CLASSIC_ID = "classic"
@@ -156,6 +156,6 @@ data class PidaiNavStyle(
 fun pidaiNavAppearance(): PidaiNavStyle {
     val color = botColorById(PidaiAppearanceHost.colorId)?.argb
         ?.let { Color(it) }
-        ?: MiuixTheme.colorScheme.onSurface
+        ?: DzhzTheme.colors.ink
     return PidaiNavStyle(PidaiAppearanceHost.cast, color, botShapeById(PidaiAppearanceHost.shapeId)?.radii)
 }

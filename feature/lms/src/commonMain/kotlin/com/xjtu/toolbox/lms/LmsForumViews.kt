@@ -1,20 +1,26 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.input.cardShowsIndication
-import com.xjtu.toolbox.ui.input.appPressFeedbackType
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.surface.AppInsetColor
+import io.github.dzhz.ui.controls.Avatar
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.glass.ReportScrollPosition
+import io.github.dzhz.ui.glass.rememberPageGlass
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.glass.PageScaffold
 
-import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.platform.Log
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Comment
 import androidx.compose.material.icons.filled.AttachFile
@@ -24,22 +30,16 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.html.HtmlContent
-import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.components.rememberRetainedLazyListState
-import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.adaptive.readableWidth
+import io.github.dzhz.ui.lists.rememberRetainedLazyListState
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val TAG = "LmsForumViews"
 
@@ -57,60 +57,17 @@ private fun rememberLmsPlainText(source: LmsSource, html: String): String {
 // ════════════════════════════════════════
 
 @Composable
-private fun ForumRoleTag(role: String) {
-    val (bgColor, textColor) = when (role) {
-        "教师" -> MiuixTheme.colorScheme.primaryContainer to MiuixTheme.colorScheme.onPrimaryContainer
-        "助教" -> Color(0xFFE8F5E9) to Color(0xFF2E7D32)
-        else -> MiuixTheme.colorScheme.surfaceVariant to MiuixTheme.colorScheme.onSurfaceVariantSummary
-    }
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(bgColor)
-            .padding(horizontal = 6.dp, vertical = 2.dp)
-    ) {
-        Text(role, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = textColor)
-    }
-}
-
-@Composable
 private fun ForumStatusBadge(text: String, color: Color) {
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(color.copy(alpha = 0.12f))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
-    ) {
-        Text(text, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = color)
-    }
-}
-
-@Composable
-private fun ForumUserAvatar(name: String, modifier: Modifier = Modifier) {
-    val initial = name.trim().takeLast(1).ifEmpty { "匿" }
-    Box(
-        modifier = modifier
-            .size(32.dp)
-            .clip(CircleShape)
-            .background(MiuixTheme.colorScheme.primaryContainer),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            initial,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = MiuixTheme.colorScheme.onPrimaryContainer
-        )
-    }
+    Tag(text, color = color)
 }
 
 @Composable
 private fun CountLabel(icon: ImageVector, text: String, active: Boolean = false) {
-    val tint = if (active) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val tint = if (active) DzhzTheme.colors.accent else DzhzTheme.colors.muted
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(4.dp))
-        Text(text, style = MiuixTheme.textStyles.footnote1, color = tint)
+        Text(text, style = DzhzTheme.type.note, color = tint)
     }
 }
 
@@ -124,24 +81,22 @@ internal fun LmsForumTopicCard(
     source: LmsSource,
     onClick: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
-    Card(
+    val colors = DzhzTheme.colors
+    SolidCard(
         onClick = onClick,
-        pressFeedbackType = appPressFeedbackType(),
-        showIndication = cardShowsIndication(),
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        cornerRadius = 16.dp,
+        padding = PaddingValues(),
     ) {
         Column(Modifier.padding(16.dp)) {
             // 作者信息行
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ForumUserAvatar(topic.createdBy.name)
+                Avatar(topic.createdBy.name.ifBlank { "匿名" }, size = 32.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             topic.createdBy.name.ifEmpty { "匿名用户" },
-                            fontSize = 14.sp,
+                            fontSize = TextSizes.Small,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -149,13 +104,13 @@ internal fun LmsForumTopicCard(
                         val role = topic.createdBy.roleLabel
                         if (role != null) {
                             Spacer(Modifier.width(6.dp))
-                            ForumRoleTag(role)
+                            Tag(role)
                         }
                     }
                     Text(
                         formatLmsTime(topic.createdAt),
-                        fontSize = 12.sp,
-                        color = colors.onSurfaceVariantSummary
+                        fontSize = TextSizes.Note,
+                        color = colors.muted
                     )
                 }
                 if (topic.isTopped) {
@@ -172,7 +127,7 @@ internal fun LmsForumTopicCard(
             // 标题
             Text(
                 topic.title,
-                style = MiuixTheme.textStyles.title4,
+                style = DzhzTheme.type.body,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -184,8 +139,8 @@ internal fun LmsForumTopicCard(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     plain,
-                    style = MiuixTheme.textStyles.body2,
-                    color = colors.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.small,
+                    color = colors.muted,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -199,13 +154,13 @@ internal fun LmsForumTopicCard(
                         Icons.Default.AttachFile,
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
-                        tint = colors.primary
+                        tint = colors.accent
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
                         "${topic.uploads.size} 个附件",
-                        fontSize = 12.sp,
-                        color = colors.primary
+                        fontSize = TextSizes.Note,
+                        color = colors.accent
                     )
                 }
             }
@@ -226,7 +181,7 @@ internal fun LmsForumTopicCard(
                 CountLabel(Icons.Outlined.Visibility, "${topic.userVisitsNumber}")
                 if (topic.unreadReplyCount > 0) {
                     Spacer(Modifier.weight(1f))
-                    ForumStatusBadge("${topic.unreadReplyCount} 条未读", colors.primary)
+                    ForumStatusBadge("${topic.unreadReplyCount} 条未读", colors.accent)
                 }
             }
         }
@@ -242,21 +197,18 @@ internal fun LmsForumReplyCard(
     reply: LmsForumReply,
     source: LmsSource,
 ) {
-    val colors = MiuixTheme.colorScheme
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        cornerRadius = 14.dp,
-    ) {
+    val colors = DzhzTheme.colors
+    SolidCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Column(Modifier.padding(14.dp)) {
             // 作者行
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ForumUserAvatar(reply.createdBy.name, modifier = Modifier.size(28.dp))
+                Avatar(reply.createdBy.name.ifBlank { "匿名" }, size = 28.dp)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             reply.createdBy.name.ifEmpty { "用户" },
-                            fontSize = 13.sp,
+                            fontSize = TextSizes.Note,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -264,13 +216,13 @@ internal fun LmsForumReplyCard(
                         val role = reply.createdBy.roleLabel
                         if (role != null) {
                             Spacer(Modifier.width(6.dp))
-                            ForumRoleTag(role)
+                            Tag(role)
                         }
                     }
                     Text(
                         formatLmsTime(reply.createdAt),
-                        fontSize = 11.sp,
-                        color = colors.onSurfaceVariantSummary
+                        fontSize = TextSizes.Note,
+                        color = colors.muted
                     )
                 }
                 if (reply.likeCount > 0) {
@@ -297,27 +249,22 @@ internal fun LmsForumReplyCard(
             // 楼中楼子评论
             if (reply.comments.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.surfaceVariant.copy(alpha = 0.5f))
-                        .padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    reply.comments.forEach { comment ->
-                        Row(verticalAlignment = Alignment.Top) {
-                            Text(
-                                "${comment.createdBy.name}: ",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = colors.primary
-                            )
-                            Text(
-                                rememberLmsPlainText(source, comment.content),
-                                fontSize = 12.sp,
-                                color = colors.onSurface
-                            )
+                SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        reply.comments.forEach { comment ->
+                            Row(verticalAlignment = Alignment.Top) {
+                                Text(
+                                    "${comment.createdBy.name}: ",
+                                    fontSize = TextSizes.Note,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.accent
+                                )
+                                Text(
+                                    rememberLmsPlainText(source, comment.content),
+                                    fontSize = TextSizes.Note,
+                                    color = colors.ink
+                                )
+                            }
                         }
                     }
                 }
@@ -366,7 +313,7 @@ internal fun LmsForumTopicDetailPage(
         if (cache.topicReplies[topic.id] == null) loadReplies()
     }
 
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val glass = rememberPageGlass()
 
     PageScaffold(
@@ -380,37 +327,37 @@ internal fun LmsForumTopicDetailPage(
 
 
         ) {
-            com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
-            LazyColumn(
+            io.github.dzhz.ui.glass.ReportScrollPosition(listState, scrollBehavior)
+            PageList(
+                modifier = Modifier.readableWidth(),
                 state = listState,
-                modifier = Modifier.fillMaxSize().readableWidth(),
-                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 24.dp))
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 24.dp),
             ) {
                 // 主帖卡片
                 item(key = "topic_main") {
-                    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), cornerRadius = 16.dp) {
+                    SolidCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         Column(Modifier.padding(16.dp)) {
                             // 作者信息行
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                ForumUserAvatar(topic.createdBy.name, modifier = Modifier.size(36.dp))
+                                Avatar(topic.createdBy.name.ifBlank { "匿名" }, size = 36.dp)
                                 Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             topic.createdBy.name.ifEmpty { "匿名用户" },
-                                            fontSize = 15.sp,
+                                            fontSize = TextSizes.Small,
                                             fontWeight = FontWeight.SemiBold
                                         )
                                         val role = topic.createdBy.roleLabel
                                         if (role != null) {
                                             Spacer(Modifier.width(6.dp))
-                                            ForumRoleTag(role)
+                                            Tag(role)
                                         }
                                     }
                                     Text(
                                         "${formatLmsTime(topic.createdAt)} · ${topic.userVisitsNumber} 次浏览",
-                                        fontSize = 12.sp,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                        fontSize = TextSizes.Note,
+                                        color = DzhzTheme.colors.muted
                                     )
                                 }
                                 if (topic.isTopped) {
@@ -427,8 +374,8 @@ internal fun LmsForumTopicDetailPage(
                             // 标题
                             Text(
                                 topic.title,
-                                style = MiuixTheme.textStyles.title2,
-                                fontWeight = FontWeight.Bold
+                                style = DzhzTheme.type.title,
+                                fontWeight = FontWeight.SemiBold
                             )
 
                             Spacer(Modifier.height(12.dp))
@@ -449,9 +396,7 @@ internal fun LmsForumTopicDetailPage(
                 // 附件列表（图片可弹窗放大预览，文件可下载）
                 if (topic.uploads.isNotEmpty()) {
                     item(key = "uploads_header") { SectionHeader("附件 (${topic.uploads.size})") }
-                    items(topic.uploads, key = { "topic_upload_${it.id}" }) { upload ->
-                        UploadCard(upload, source, files = files)
-                    }
+                    item(key = "uploads") { UploadList(topic.uploads) { UploadRow(it, source, files = files) } }
                 }
 
                 // 楼层回复部分

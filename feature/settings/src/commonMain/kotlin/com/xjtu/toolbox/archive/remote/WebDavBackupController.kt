@@ -16,6 +16,7 @@ import com.xjtu.toolbox.archive.sync.SyncProfileRef
 import com.xjtu.toolbox.core.net.webdav.UrlTransportPolicy
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -542,6 +543,6 @@ private suspend fun applyPlanAndNotify(
             onUpdated()
             showBriefMessage(ArchiveImportPrompt.resultMessage(result))
         }
-        is ImportResult.Failed -> showBriefMessage("恢复未完成：${result.reason}")
+        is ImportResult.Failed -> showFailure("恢复未完成：${result.reason}")
     }
 }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.browser
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.decodeUrlComponentOrNull
 import com.xjtu.toolbox.util.encodeUrlComponent
@@ -315,8 +316,8 @@ sealed interface SchoolLinkInput {
     data class Invalid(val message: String) : SchoolLinkInput
 }
 
-private const val INVALID_URL_MESSAGE = "这不是一个有效的网址，请检查后重试"
-private const val NOT_SCHOOL_MESSAGE = "只支持 xjtu.edu.cn 的校园链接（含子域名）"
+private val INVALID_URL_MESSAGE: String get() = NetworkStrings.current.schoolLinksInvalidUrl
+private val NOT_SCHOOL_MESSAGE: String get() = NetworkStrings.current.schoolLinksNotSchool
 
 /**
  * 解析「校园链接」页输入框里的内容：粘贴的完整网址，或省了 `https://` 的主机名（如 `jwxt.xjtu.edu.cn/`）。
@@ -324,7 +325,7 @@ private const val NOT_SCHOOL_MESSAGE = "只支持 xjtu.edu.cn 的校园链接（
  */
 fun parseSchoolLinkInput(raw: String): SchoolLinkInput {
     val text = raw.trim()
-    if (text.isEmpty()) return SchoolLinkInput.Invalid("请先粘贴或输入校园链接")
+    if (text.isEmpty()) return SchoolLinkInput.Invalid(NetworkStrings.current.schoolLinksEmptyInput)
     if (text.any { it.isWhitespace() }) return SchoolLinkInput.Invalid(INVALID_URL_MESSAGE)
     val candidate = when {
         text.startsWith("http://", ignoreCase = true) || text.startsWith("https://", ignoreCase = true) -> text
@@ -403,37 +404,33 @@ data class SchoolLinksCopy(
 )
 
 /** 卡片里常显的功能说明。 */
-const val SCHOOL_LINKS_EFFECT =
-    "点 xjtu.edu.cn 及子域名的校园链接时，直接用岱宗盒子打开，带着统一认证登录态，不用再输密码。" +
-        "没开启时仍走原来的浏览器。"
+val SCHOOL_LINKS_EFFECT: String get() = NetworkStrings.current.schoolLinksEffect
 
 /** 「开关打不开，或列表里找不到岱宗盒子？」折叠项的标题与说明。 */
-const val SCHOOL_LINKS_TROUBLESHOOT_TITLE = "开关打不开，或列表里找不到岱宗盒子？"
-const val SCHOOL_LINKS_TROUBLESHOOT_BODY =
-    "按 Android 原生规则，其他应用选过学校域名不会让开关打不开：选中岱宗盒子时，系统会自动把域名改交给岱宗盒子。" +
-        "如果确实找不到开关或选项是灰的，可能是厂商系统只提供总开关、入口在「默认应用」里，或设备被工作资料、家长控制等管理员策略锁定。"
+val SCHOOL_LINKS_TROUBLESHOOT_TITLE: String get() = NetworkStrings.current.schoolLinksTroubleshootTitle
+val SCHOOL_LINKS_TROUBLESHOOT_BODY: String get() = NetworkStrings.current.schoolLinksTroubleshootBody
 
 /** 按授权摘要生成页面状态卡文案。 */
 fun schoolLinksCopy(summary: SchoolLinksSummary): SchoolLinksCopy = when (summary.status) {
     SchoolLinksStatus.ACTIVE -> SchoolLinksCopy(
-        title = "已设为默认打开",
-        detail = "现在点 xjtu.edu.cn 的校园链接，系统会交给岱宗盒子打开。",
-        actionLabel = "查看系统设置",
+        title = NetworkStrings.current.schoolLinksStatusActiveTitle,
+        detail = NetworkStrings.current.schoolLinksStatusActiveDetail,
+        actionLabel = NetworkStrings.current.schoolLinksStatusActiveAction,
     )
     SchoolLinksStatus.PARTIAL -> SchoolLinksCopy(
-        title = "已部分开启（${summary.approvedHosts}/${summary.totalHosts}）",
-        detail = "部分校园链接已经交给岱宗盒子，还有一部分没生效。",
-        actionLabel = "去系统设置开启全部",
+        title = NetworkStrings.current.schoolLinksStatusPartialTitle(summary.approvedHosts, summary.totalHosts),
+        detail = NetworkStrings.current.schoolLinksStatusPartialDetail,
+        actionLabel = NetworkStrings.current.schoolLinksStatusPartialAction,
     )
     SchoolLinksStatus.INACTIVE -> SchoolLinksCopy(
-        title = "还没开启",
-        detail = "系统目前不会把校园链接交给岱宗盒子。",
-        actionLabel = "去系统设置开启",
+        title = NetworkStrings.current.schoolLinksStatusInactiveTitle,
+        detail = NetworkStrings.current.schoolLinksStatusInactiveDetail,
+        actionLabel = NetworkStrings.current.schoolLinksStatusInactiveAction,
     )
     SchoolLinksStatus.UNKNOWN -> SchoolLinksCopy(
-        title = "读不到系统授权状态",
-        detail = "可以到系统设置的「打开支持的链接」里查看，或直接在下面粘贴校园链接打开。",
-        actionLabel = "去系统设置查看",
+        title = NetworkStrings.current.schoolLinksStatusUnknownTitle,
+        detail = NetworkStrings.current.schoolLinksStatusUnknownDetail,
+        actionLabel = NetworkStrings.current.schoolLinksStatusUnknownAction,
     )
 }
 
@@ -476,23 +473,23 @@ fun browserLoadErrorMessage(isMainFrame: Boolean, errorCode: Int): String? {
     if (!isMainFrame) return null
     return when (errorCode) {
         // 连接超时 / 服务器响应超时（ERROR_TIMEOUT）
-        -8 -> "网页打不开：连接超时，请检查网络后重试。"
+        -8 -> NetworkStrings.current.schoolLinksErrTimeout
         // 找不到服务器 / 连不上服务器
-        -2 -> "网页打不开：找不到服务器，请检查网址或网络连接后重试。"
-        -6 -> "网页打不开：连不上服务器，请检查网络后重试。"
+        -2 -> NetworkStrings.current.schoolLinksErrHostLookup
+        -6 -> NetworkStrings.current.schoolLinksErrConnect
         // 安全连接失败
-        -11, -4, -5 -> "网页打不开：安全连接（HTTPS）失败。"
+        -11, -4, -5 -> NetworkStrings.current.schoolLinksErrHttps
         // 重定向循环
-        -9 -> "网页打不开：页面重定向次数过多。"
+        -9 -> NetworkStrings.current.schoolLinksErrRedirectLoop
         // 地址不合法 / 不支持的协议
-        -10, -12 -> "网页打不开：不支持或无效的链接。"
+        -10, -12 -> NetworkStrings.current.schoolLinksErrUnsupportedUrl
         // 被系统或管理员拦截、疑似危险网站
-        -16 -> "网页打不开：已被系统或管理员拦截。"
+        -16 -> NetworkStrings.current.schoolLinksErrBlocked
         // 请求过于频繁
-        -15 -> "网页打不开：请求过于频繁，请稍后重试。"
+        -15 -> NetworkStrings.current.schoolLinksErrTooManyRequests
         // 本地文件不存在（content:// 图片等）
-        -13, -14 -> "网页打不开：找不到要打开的内容。"
+        -13, -14 -> NetworkStrings.current.schoolLinksErrNotFound
         // 其余错误码（含旧页面被过滤后走到这里的真失败）统一按通用失败提示
-        else -> "网页打不开，请检查网络后重试。"
+        else -> NetworkStrings.current.schoolLinksErrGeneric
     }
 }

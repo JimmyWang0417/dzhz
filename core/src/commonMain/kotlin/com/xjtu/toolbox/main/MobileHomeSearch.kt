@@ -1,101 +1,74 @@
 package com.xjtu.toolbox.main
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.controls.Text
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.ServiceSearchContent
+import com.xjtu.toolbox.inbox.InboxBell
+import com.xjtu.toolbox.inbox.InboxUnreadBadge
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.TextLinkDefaults
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import io.github.dzhz.ui.nav.ZoomOrigin
+import io.github.dzhz.ui.nav.rememberZoomOrigin
+import io.github.dzhz.ui.glass.LocalGlassHostTransform
+import io.github.dzhz.ui.glass.ProvideGlassHostTransform
+import io.github.dzhz.ui.glass.live.GlassToolbarStyle
+import io.github.dzhz.ui.glass.live.GlassTopAppBarButtonDefaults
+import io.github.dzhz.ui.glass.live.GlassTopAppBarSearchState
+import io.github.dzhz.ui.glass.live.LocalGlassContentColor
+import io.github.dzhz.ui.glass.live.TopAppBarSearch
+import io.github.dzhz.ui.glass.live.TopAppBarSearchButton
+import io.github.dzhz.ui.glass.live.rememberGlassTopAppBarSearchState
+import io.github.dzhz.ui.overlay.anchorCompanion
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
+import kotlin.math.roundToInt
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.runtime.*
+import androidx.compose.ui.unit.sp
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import com.xjtu.toolbox.ui.glass.MobileSearchInput
-import com.xjtu.toolbox.ui.glass.coui.CouiToolbarStyle
-import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarButtonDefaults
-import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarSearchState
-import com.xjtu.toolbox.ui.glass.coui.LocalCouiContentColor
-import com.xjtu.toolbox.ui.glass.coui.TopAppBarSearch
-import com.xjtu.toolbox.ui.glass.coui.rememberCouiTopAppBarSearchState
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 首页搜索：顶栏是 COUI 搜索组件这一层，下面是搜索结果内容层，两者分开。 */
-class MobileHomeSearch internal constructor(
-    expandedState: androidx.compose.runtime.MutableState<Boolean>,
-    queryState: androidx.compose.runtime.MutableState<String>,
-    val keyboard: androidx.compose.ui.platform.SoftwareKeyboardController?,
-) {
-    var expanded by expandedState
-    var query by queryState
-}
-
-@Composable
-fun rememberMobileHomeSearch(): MobileHomeSearch {
-    val expandedState = rememberSaveable { mutableStateOf(false) }
-    val queryState = rememberSaveable { mutableStateOf("") }
-    return MobileHomeSearch(
-        expandedState,
-        queryState,
-        LocalSoftwareKeyboardController.current,
-    )
-}
-
-
-/** Hosts without the platform COUI shader use the same input, focus and IME handling. */
-@Composable
-fun MobileSearchField(search: MobileHomeSearch) {
-    if (!search.expanded) return
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        BoxWithConstraints(
-            Modifier.weight(1f).height(40.dp).background(MiuixTheme.colorScheme.surfaceContainer, CircleShape),
-        ) {
-            MobileSearchInput(
-                query = search.query, onQueryChange = { search.query = it }, onSearch = { search.keyboard?.hide() },
-                placeholder = "搜索功能", fullWidth = constraints.maxWidth.toFloat(),
-            )
-        }
-        TextLink(
-            text = "取消",
-            onClick = {
-                search.query = ""
-                search.expanded = false
-                search.keyboard?.hide()
-            },
-            contentPadding = TextLinkDefaults.TouchPadding,
-        )
-    }
-}
-
-@Composable
-fun MobileSearchButton(search: MobileHomeSearch) {
-    CouiToolbarActionButton({ search.expanded = true }) {
-        Icon(Icons.Default.Search, "搜索", modifier = Modifier.size(24.dp))
-    }
-}
 
 /** 首页搜索：顶栏是 COUI 搜索组件这一层，下面是搜索结果内容层，两者分开。 */
 internal class HomeSearch(
     expandedState: MutableState<Boolean>,
     queryState: MutableState<String>,
     cancelledState: MutableState<Boolean>,
-    val state: CouiTopAppBarSearchState,
-    val style: CouiToolbarStyle,
+    val state: GlassTopAppBarSearchState,
+    val style: GlassToolbarStyle,
     val keyboard: SoftwareKeyboardController?,
 ) {
     var expanded by expandedState
@@ -126,8 +99,8 @@ internal fun rememberHomeSearch(): HomeSearch {
         expandedState,
         queryState,
         cancelledState,
-        rememberCouiTopAppBarSearchState(expandedState.value),
-        CouiTopAppBarButtonDefaults.style(dark = LocalIsDarkTheme.current, search = true),
+        rememberGlassTopAppBarSearchState(expandedState.value),
+        GlassTopAppBarButtonDefaults.style(dark = LocalIsDarkTheme.current, search = true),
         LocalSoftwareKeyboardController.current,
     )
 }
@@ -178,8 +151,8 @@ internal fun HomeSearchResults(top: Dp, search: HomeSearch, router: AppRouter, h
 
 @Composable
 internal fun MainHomeSearchBar(
-    state: CouiTopAppBarSearchState,
-    style: CouiToolbarStyle,
+    state: GlassTopAppBarSearchState,
+    style: GlassToolbarStyle,
     query: String,
     setQuery: (String) -> Unit,
     expanded: Boolean,
@@ -199,11 +172,65 @@ internal fun MainHomeSearchBar(
         action = {
             Text(
                 "取消",
-                color = LocalCouiContentColor.current,
-                fontSize = 15.sp,
+                color = LocalGlassContentColor.current,
+                fontSize = TextSizes.Small,
                 fontWeight = FontWeight.Medium,
             )
         },
         onActionClick = onClose,
     ) { }
+}
+
+
+class MobileHomeSearch internal constructor(
+    expandedState: androidx.compose.runtime.MutableState<Boolean>,
+    queryState: androidx.compose.runtime.MutableState<String>,
+    val keyboard: androidx.compose.ui.platform.SoftwareKeyboardController?,
+) {
+    var expanded by expandedState
+    var query by queryState
+}
+
+@Composable
+fun rememberMobileHomeSearch(): MobileHomeSearch {
+    val expandedState = rememberSaveable { mutableStateOf(false) }
+    val queryState = rememberSaveable { mutableStateOf("") }
+    return MobileHomeSearch(
+        expandedState,
+        queryState,
+        LocalSoftwareKeyboardController.current,
+    )
+}
+
+
+/** Hosts without the platform COUI shader use the same input, focus and IME handling. */
+@Composable
+fun MobileSearchField(search: MobileHomeSearch) {
+    if (!search.expanded) return
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        BoxWithConstraints(
+            Modifier.weight(1f).height(40.dp).background(MiuixTheme.colorScheme.surfaceContainer, CircleShape),
+        ) {
+            MobileSearchInput(
+                query = search.query, onQueryChange = { search.query = it }, onSearch = { search.keyboard?.hide() },
+                placeholder = "搜索功能", fullWidth = constraints.maxWidth.toFloat(),
+            )
+        }
+        TextLink(
+            text = "取消",
+            onClick = {
+                search.query = ""
+                search.expanded = false
+                search.keyboard?.hide()
+            },
+            contentPadding = TextLinkDefaults.TouchPadding,
+        )
+    }
+}
+
+@Composable
+fun MobileSearchButton(search: MobileHomeSearch) {
+    GlassToolbarActionButton({ search.expanded = true }) {
+        Icon(Icons.Default.Search, "搜索", modifier = Modifier.size(24.dp))
+    }
 }

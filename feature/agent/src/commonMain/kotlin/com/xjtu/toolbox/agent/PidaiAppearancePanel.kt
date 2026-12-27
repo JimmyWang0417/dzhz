@@ -1,39 +1,34 @@
 package com.xjtu.toolbox.agent
 
-import androidx.compose.foundation.background
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.AppInsetColor
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.lists.PreferenceItem
+import io.github.dzhz.ui.controls.SwatchRow
+import io.github.dzhz.ui.controls.PictureChoices
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.agent.bot.BOT_COLORS
+import com.xjtu.toolbox.agent.bot.BOT_COLOR_AUTO
 import com.xjtu.toolbox.agent.bot.BOT_SHAPES
 import com.xjtu.toolbox.agent.bot.botColorById
 import com.xjtu.toolbox.agent.bot.botShapeById
@@ -42,14 +37,6 @@ import com.xjtu.toolbox.agent.bot.cast.CastCharacter
 import com.xjtu.toolbox.agent.bot.cast.RIG_CAST
 import com.xjtu.toolbox.agent.bot.cast.RigCast
 import com.xjtu.toolbox.agent.bot.cast.castById
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import com.xjtu.toolbox.ui.components.Switch
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleSurface
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 
 /**
  * 小岱形象选择：角色，以及经典小岱的颜色。
@@ -65,6 +52,7 @@ fun PidaiAppearancePanel(
     modifier: Modifier = Modifier,
     /** 这一端拼不拼得进角色提示词；拼不进就不给改。 */
     persona: Boolean = true,
+    registeredOnly: Boolean = false,
     /** 同一张卡片底下接着放的端上设置（安卓：主动提醒）。 */
     footer: @Composable () -> Unit = {},
 ) {
@@ -76,126 +64,72 @@ fun PidaiAppearancePanel(
     // 选中的墨色：跟随主题时用底栏前景色，深浅色都有对比度
     val ink = pidaiInk(colorId)
 
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("小岱形象", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
-
-            // 朴素图标：不砍功能，角色选择照样保留在存档里，只是暂时不画。颜色选择不受影响。
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("朴素图标", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-                    Text(
-                        "不播动画、没有装饰，只显示一个静态图标",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Switch(checked = plain, onCheckedChange = { PidaiAppearanceHost.setPlain(it) })
-            }
-
+    Column(modifier) {
+        SmallTitle("小岱形象")
+        SettingsCard { Column {
+            // 朴素图标：角色选择照样保留在存档里，只是暂时不画。颜色选择不受影响。
+            SwitchPreference("朴素图标", plain, { PidaiAppearanceHost.setPlain(it) }, summary = "只显示一个静态图标")
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 if (plain) "角色（朴素图标开启时不生效）" else "角色",
-                style = MiuixTheme.textStyles.body2,
+                style = DzhzTheme.type.small,
                 fontWeight = FontWeight.Medium,
-                color = if (plain) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.onSurface,
+                color = if (plain) DzhzTheme.colors.muted else DzhzTheme.colors.ink,
             )
             // 3 列网格：经典小岱打头，后面是全部角色。缩略图直接画角色采出的一帧
-            val choices = listOf<Pair<String, CastCharacter?>>(CLASSIC_ID to null) + (CAST + RIG_CAST).map { it.id to it }
-            choices.chunked(3).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { (id, cast) ->
-                        CharacterTile(
-                            label = cast?.label ?: "经典小岱",
-                            selected = id == characterId,
-                            ink = ink,
-                            cast = cast,
-                            shape = shape,
-                            enabled = !plain,
-                            onClick = { PidaiAppearanceHost.set(character = id) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    // 补齐空位，保持每格等宽
-                    repeat(3 - row.size) {
-                        Box(Modifier.weight(1f))
-                    }
-                }
-            }
+            val rigs = if (registeredOnly) RIG_CAST.filter { it.id in PidaiRigHost.renderers } else RIG_CAST
+            val choices = listOf<Pair<String, CastCharacter?>>(CLASSIC_ID to null) + (CAST + rigs).map { it.id to it }
+            PictureChoices(
+                choices.map { it.second?.label ?: "经典小岱" }, choices.indexOfFirst { it.first == characterId },
+                { PidaiAppearanceHost.set(character = choices[it].first) }, columns = 3, enabled = { !plain },
+            ) { CharacterPicture(ink, choices[it].second, shape) }
 
             (castById(characterId) as? RigCast)?.takeIf { it.credit.isNotEmpty() }?.let {
-                Text(it.credit, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text(it.credit, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
             }
 
             if (persona) PersonaRow(characterId)
 
-            // 形状只对经典小岱生效。4 列：8 种形状刚好两行，缩略图能看出眼睛有没有被轮廓啃掉
+            // 形状只对经典小岱生效。4 列：8 种形状刚好两行
             if (characterId == CLASSIC_ID && !plain) {
                 Text(
                     "形状",
-                    style = MiuixTheme.textStyles.body2,
+                    style = DzhzTheme.type.small,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(top = 4.dp),
                 )
-                BOT_SHAPES.chunked(4).forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { def ->
-                            CharacterTile(
-                                label = def.label,
-                                selected = def.id == PidaiAppearanceHost.shapeId,
-                                ink = ink,
-                                cast = null,
-                                shape = def.radii,
-                                kind = "形状",
-                                onClick = { PidaiAppearanceHost.set(shape = def.id) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        repeat(4 - row.size) { Box(Modifier.weight(1f)) }
-                    }
-                }
+                PictureChoices(
+                    BOT_SHAPES.map { it.label }, BOT_SHAPES.indexOfFirst { it.id == PidaiAppearanceHost.shapeId },
+                    { PidaiAppearanceHost.set(shape = BOT_SHAPES[it].id) }, columns = 4,
+                ) { CharacterPicture(ink, null, BOT_SHAPES[it].radii) }
             }
 
             // 颜色只对经典小岱生效：新角色自带配色
             if (characterId == CLASSIC_ID || plain) {
             Text(
                 "颜色",
-                style = MiuixTheme.textStyles.body2,
+                style = DzhzTheme.type.small,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(top = 4.dp),
             )
-            BOT_COLORS.chunked(6).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { def ->
-                        ColorDot(
-                            label = def.label,
-                            selected = def.id == colorId,
-                            // 跟随主题没有固定色值，用底栏前景色示意
-                            swatch = def.argb?.let { Color(it) } ?: MiuixTheme.colorScheme.onSurface,
-                            auto = def.argb == null,
-                            onClick = { PidaiAppearanceHost.set(color = def.id) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    repeat(6 - row.size) {
-                        Box(Modifier.weight(1f))
-                    }
-                }
-            }
+            val swatches = remember { BOT_COLORS.mapNotNull { def -> def.argb?.let { Color(it) to def } } }
+            SwatchRow(
+                swatches.map { it.first }, botColorById(colorId)?.argb?.let { Color(it) },
+                { color -> PidaiAppearanceHost.set(color = swatches.first { it.first == color }.second.id) },
+                // 跟随主题没有固定色值，就是「自动」那一颗
+                onAuto = { PidaiAppearanceHost.set(color = BOT_COLOR_AUTO) },
+                label = { swatches[it].second.label },
+            )
             }
 
+            }
             footer()
-        }
+        } }
     }
 }
 
 /** 缩略图定格的时刻：与 bloub 的 `POSES.idle` 一致，是最有代表性的静息脸。 */
 private const val PREVIEW_AT = 1.0
-
-private val TILE_RADIUS = 14.dp
 
 /**
  * 角色提示词（#423）：当前角色的说话口吻，拼进小岱的系统提示，新对话生效。
@@ -207,46 +141,22 @@ private fun PersonaRow(characterId: String) {
     val current = remember(characterId, revision) { PidaiAppearanceHost.persona(characterId) }
     var editing by remember { mutableStateOf(false) }
     // 做成一块浅底卡片 + 右侧「编辑」：只是一行字的话看不出能点
-    Row(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.05f))
-            .clickable { editing = true }
-            .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("角色提示词", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-            Text(
-                current.ifBlank { "未设置：小岱按默认语气说话" },
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 2,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            top.yukonga.miuix.kmp.basic.Icon(
-                androidx.compose.material.icons.Icons.Outlined.Edit,
-                contentDescription = null,
-                tint = MiuixTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(4.dp))
-            Text("编辑", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.primary)
-        }
+    SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block) {
+        PreferenceItem(
+            "角色提示词", summary = current.ifBlank { "未设置：小岱按默认语气说话" },
+            value = "编辑", showChevron = true, onClick = { editing = true },
+        )
     }
     if (!editing) return
     var draft by remember(characterId) { mutableStateOf(current) }
-    top.yukonga.miuix.kmp.window.WindowDialog(
+    io.github.dzhz.ui.overlay.RoundDialog(
         show = true,
         title = "角色提示词",
         summary = "调整回复语气，新对话生效",
         onDismissRequest = { editing = false },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            com.xjtu.toolbox.ui.components.TextField(
+            io.github.dzhz.ui.fields.TextField(
                 value = draft,
                 onValueChange = { if (it.length <= 500) draft = it },
                 label = "留空则按默认语气",
@@ -254,151 +164,36 @@ private fun PersonaRow(characterId: String) {
                 maxLines = 8,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                top.yukonga.miuix.kmp.basic.TextButton(
-                    text = "恢复默认",
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        PidaiAppearanceHost.resetPersona(characterId)
-                        revision++
-                        editing = false
-                    },
-                )
-                top.yukonga.miuix.kmp.basic.TextButton(
-                    text = "保存",
-                    colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColorsPrimary(),
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        PidaiAppearanceHost.setPersona(characterId, draft)
-                        revision++
-                        editing = false
-                    },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CharacterTile(
-    label: String,
-    selected: Boolean,
-    ink: Color,
-    cast: CastCharacter?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    shape: DoubleArray? = null,
-    kind: String = "角色",
-    enabled: Boolean = true,
-) {
-    val paper = MiuixTheme.colorScheme.surfaceVariant
-    val borderColor = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.outline
-    Column(
-        modifier = modifier
-            .alpha(if (enabled) 1f else 0.45f)
-            .squircleSurface(color = paper, cornerRadius = TILE_RADIUS)
-            .squircleBorder(
-                width = { if (selected) 2.dp else 1.dp },
-                color = { borderColor },
-                cornerRadius = TILE_RADIUS,
+            DialogButtons(
+                "保存",
+                {
+                    PidaiAppearanceHost.setPersona(characterId, draft)
+                    revision++
+                    editing = false
+                },
+                cancel = "恢复默认",
+                onCancel = {
+                    PidaiAppearanceHost.resetPersona(characterId)
+                    revision++
+                    editing = false
+                },
             )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
-                enabled = enabled,
-            ) { onClick() }
-            .semantics {
-                contentDescription = "$kind：$label"
-                this.selected = selected
-            }
-            .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        BloubBotIcon(
-            beat = PidaiBeat.REST,
-            ink = ink,
-            paper = paper,
-            cast = cast,
-            shape = shape,
-            frozenAt = PREVIEW_AT,
-            modifier = Modifier.size(46.dp),
-        )
-        Text(
-            label,
-            style = MiuixTheme.textStyles.footnote2,
-            maxLines = 1,
-            textAlign = TextAlign.Center,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) MiuixTheme.colorScheme.primary
-            else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
+        }
     }
 }
 
 @Composable
-private fun ColorDot(
-    label: String,
-    selected: Boolean,
-    swatch: Color,
-    auto: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .height(46.dp)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
-            ) { onClick() }
-            .semantics {
-                contentDescription = "颜色：$label"
-                this.selected = selected
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        val ringColor =
-            if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.outline
-        Box(
-            Modifier
-                .size(32.dp)
-                .squircleBorder(
-                    width = { if (selected) 2.dp else 1.dp },
-                    color = { ringColor },
-                    cornerRadius = 16.dp,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (auto) {
-                // 跟随主题：左半 = 前景色、右半 = 背景色，一眼看出「随明暗自动」
-                Row(Modifier.size(22.dp).clip(CircleShape)) {
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .background(MiuixTheme.colorScheme.onSurface)
-                    )
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .background(MiuixTheme.colorScheme.surface)
-                    )
-                }
-            } else {
-                Box(
-                    Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(swatch)
-                )
-            }
-        }
-    }
-}
+private fun CharacterPicture(ink: Color, cast: CastCharacter?, shape: DoubleArray?) = BloubBotIcon(
+    beat = PidaiBeat.REST,
+    ink = ink,
+    paper = AppCardColor,
+    cast = cast,
+    shape = shape,
+    frozenAt = PREVIEW_AT,
+    modifier = Modifier.size(46.dp),
+)
 
 /** 形象墨色：跟随主题时取底栏前景色，否则取所选色。 */
 @Composable
 private fun pidaiInk(colorId: String): Color =
-    botColorById(colorId)?.argb?.let { Color(it) } ?: MiuixTheme.colorScheme.onSurface
+    botColorById(colorId)?.argb?.let { Color(it) } ?: DzhzTheme.colors.ink

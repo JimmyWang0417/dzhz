@@ -20,7 +20,7 @@ import com.xjtu.toolbox.settings.HomeLayoutRevision
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.components.LocalLegacyWallpaperTouch
 import com.xjtu.toolbox.ui.components.LocalSystemWallpaperAvailable
-import com.xjtu.toolbox.ui.components.LocalSystemWallpaperShowing
+import io.github.dzhz.ui.background.LocalSystemWallpaperShowing
 
 @Composable
 internal fun SystemWallpaperWindow(content: @Composable () -> Unit) {

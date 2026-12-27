@@ -1,9 +1,9 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.nav.pageStackOf
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.nav.AppRoute
-import top.yukonga.miuix.kmp.nav.core.navBackStackOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -24,7 +24,7 @@ class AppRouterTest {
     }
 
     private val host = Host()
-    private val stack = navBackStackOf(AppRoute.Main)
+    private val stack = pageStackOf(AppRoute.Main)
     private var pops = 0
     private val tabs = MainTabState(BottomTab.HOME.name).apply {
         bar = BarTab.barOf(listOf("HOME", "COURSES", AppRoute.Library.id, "PROFILE"))

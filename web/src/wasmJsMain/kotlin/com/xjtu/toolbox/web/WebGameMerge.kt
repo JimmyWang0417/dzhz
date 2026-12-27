@@ -2,6 +2,9 @@
 
 package com.xjtu.toolbox.web
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.glass.GlassPageTopAppBar
+import io.github.dzhz.ui.page.AppPageScaffold
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -19,12 +22,9 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import com.xjtu.toolbox.game.GameIds
 import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.merge.clearMergeGameBestScore
-import com.xjtu.toolbox.ui.components.BackButton
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.controls.BackButton
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import kotlinx.browser.localStorage
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 「合成西交大」在浏览器这一端的载体：浏览器本身就是那个 JS 引擎。 */
 @Composable
@@ -43,12 +43,13 @@ internal fun WebGameMergeScreen(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(
+    AppPageScaffold(
         topBar = {
-            SmallTopAppBar(
+            GlassPageTopAppBar(
                 title = "合成西交大",
-                // 与 Android 那一屏同一句话、同一个位置（那一屏也是 SmallTopAppBar + BackButton）。
-                color = MiuixTheme.colorScheme.surface,
+                // 与 Android 那一屏同一句话、同一个位置。
+                color = DzhzTheme.colors.page,
+                pinned = true,
                 navigationIcon = { BackButton(onBack) },
             )
         },

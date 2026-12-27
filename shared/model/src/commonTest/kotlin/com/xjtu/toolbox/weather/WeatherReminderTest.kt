@@ -13,7 +13,8 @@ import kotlin.time.Instant
 class WeatherReminderTest {
     private val day = LocalDate(2026, 12, 26)
     private val now = Instant.parse("2026-12-26T01:00:00Z")
-    private val rain = WeatherReading(now.epochSeconds + 3600, 61, 2.0)
+    /** 11 点的读数，指 10 点到 11 点有雨。 */
+    private val rain = WeatherReading(now.epochSeconds + 2 * 3600, 61, 2.0)
     private val weather = CampusWeather(now.epochSeconds, rain, hourly = listOf(rain))
 
     @Test

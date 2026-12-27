@@ -15,7 +15,7 @@ import com.xjtu.toolbox.game.gomoku.GomokuScreen
 import com.xjtu.toolbox.game.hop.HopScreen
 import com.xjtu.toolbox.game.xiangqi.XiangqiScreen
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.platform.decodeImageFull
+import io.github.dzhz.ui.platform.decodeImageFull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import platform.Foundation.NSBundle

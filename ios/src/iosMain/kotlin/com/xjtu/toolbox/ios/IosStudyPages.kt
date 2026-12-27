@@ -40,9 +40,9 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.MobileTextbookEntry
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.toPaddingValues
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.toPaddingValues
 import com.xjtu.toolbox.zyxf.ZyxfApi
 import com.xjtu.toolbox.zyxf.ZyxfBrowseHost
 import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
@@ -62,9 +62,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import com.xjtu.toolbox.main.PageFrame
 import com.xjtu.toolbox.main.StudyTab
 import com.xjtu.toolbox.main.ZyxfRoutePage
-import com.xjtu.toolbox.ui.glass.coui.SearchBar
-import com.xjtu.toolbox.ui.glass.coui.rememberCouiSearchBarState
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.glass.live.SearchBar
+import io.github.dzhz.ui.glass.live.rememberGlassSearchBarState
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.zyxf.ZyxfTopBarSortChips
 
 /** 演示账号没有数据的页，给一句说明和返回。 */
@@ -225,7 +225,7 @@ internal fun rememberIosStudyTab(context: IosPageContext): StudyTab {
         page = { frame -> Box(Modifier.fillMaxSize().padding(top = frame.topPadding)) { EmptyState(DEMO_UNAVAILABLE) } },
     )
     val vm = rememberZyxfModel(context.workspace, "zyxf-tab")
-    val searchState = rememberCouiSearchBarState(expanded = true)
+    val searchState = rememberGlassSearchBarState(expanded = true)
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     // 在这一层读：顶栏是子组合，这样排序不会拿到旧的选中态

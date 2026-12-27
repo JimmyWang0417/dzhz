@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.degree.DegreeCurrentCourse
 import com.xjtu.toolbox.degree.DegreeGrade
 import com.xjtu.toolbox.degree.DegreePlanPage
@@ -24,7 +25,7 @@ class CampusDegreeApi(
 
     override suspend fun fetch(): DegreeRaw {
         requireServe()
-        return client.serveData("加载学业进度", baseUrl, PROGRESS_PATH).toDegreeRaw()
+        return client.serveData(NetworkStrings.current.degreeLoadProgress, baseUrl, PROGRESS_PATH).toDegreeRaw()
     }
 
     override suspend fun recalculate(): Boolean {
@@ -37,7 +38,7 @@ class CampusDegreeApi(
     override suspend fun searchPlans(keyword: String, grade: String): DegreePlanPage {
         requireServe()
         val data = client.serveData(
-            "搜索培养方案",
+            NetworkStrings.current.degreeSearchPlans,
             baseUrl,
             PLANS_PATH,
             listOf("keyword" to keyword.trim(), "grade" to grade.trim()),
@@ -58,7 +59,7 @@ class CampusDegreeApi(
     override suspend fun fetchPlan(plan: DegreePlanSummary): DegreeRaw {
         requireServe()
         return client.serveData(
-            "加载培养方案",
+            NetworkStrings.current.degreeLoadPlan,
             baseUrl,
             PLAN_PATH,
             listOf("code" to plan.code, "name" to plan.name, "college" to plan.college, "grade" to plan.grade),
@@ -66,7 +67,7 @@ class CampusDegreeApi(
     }
 
     private fun requireServe() {
-        if (mode != ApiMode.SERVE) serveOnly("学业进度", "GET /api/degree/progress 等")
+        if (mode != ApiMode.SERVE) serveOnly("degree progress", "GET /api/degree/progress ...")
     }
 
     private companion object {

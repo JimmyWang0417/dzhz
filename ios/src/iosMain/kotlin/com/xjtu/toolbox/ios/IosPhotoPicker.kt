@@ -5,7 +5,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import com.xjtu.toolbox.agent.AgentImagePicker
 import com.xjtu.toolbox.agent.AgentVision
-import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import kotlinx.cinterop.useContents
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -122,10 +122,10 @@ internal fun rememberIosAgentImagePicker(host: IosAgentHost): AgentImagePicker {
                     throw cancel
                 } catch (_: Exception) {
                     // 手机空间不够，图片目录建不出来
-                    showBriefMessage("图片未能添加")
+                    showFailure("图片未能添加")
                     return@launch
                 }
-                if (saved.size < picked.size) showBriefMessage("${picked.size - saved.size} 张图片未能添加")
+                if (saved.size < picked.size) showFailure("${picked.size - saved.size} 张图片未能添加")
                 if (saved.isNotEmpty()) onPicked(saved)
             }
         }

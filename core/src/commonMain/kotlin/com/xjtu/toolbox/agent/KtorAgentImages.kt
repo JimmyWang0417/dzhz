@@ -1,8 +1,8 @@
 package com.xjtu.toolbox.agent
 
 import androidx.compose.ui.graphics.ImageBitmap
-import com.xjtu.toolbox.platform.decodeImage
-import com.xjtu.toolbox.platform.decodeImageSize
+import io.github.dzhz.ui.platform.decodeImage
+import io.github.dzhz.ui.platform.decodeImageSize
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow

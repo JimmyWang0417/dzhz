@@ -1,8 +1,8 @@
 package com.xjtu.toolbox.jiaocai
 
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.PageScaffold
 
-import com.xjtu.toolbox.ui.adaptive.readableWidth
+import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,11 +27,10 @@ import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfStore
 import com.xjtu.toolbox.jiaocai1.Jiaocai1Source
 import com.xjtu.toolbox.jiaocai1.Jiaocai1UsageNotice
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ViewModel
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.AppTabPager
-import com.xjtu.toolbox.ui.glass.*
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.page.AppTabPager
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 /**
  * 教材合并入口：应用里原本有三个各管一摊的「教材」页
@@ -144,28 +143,21 @@ fun TextbookScreen(
         }
     }
 
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     PageScaffold(
         title = "教材",
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         bottomContent = {
-            com.xjtu.toolbox.ui.components.DockedPageTabs(
+            if (tabs.size > 1) io.github.dzhz.ui.page.DockedPageTabs(
                 tabs = tabs,
                 selectedTabIndex = selectedTab,
                 onTabSelected = selectTab,
-                visible = tabs.size > 1,
             )
         },
     ) { page ->
         // 只有一栏（没有全文库）时不挂分栏
-        com.xjtu.toolbox.ui.components.PageBottomTabsHost(
-            tabs = tabs,
-            selectedTabIndex = selectedTab,
-            onTabSelected = selectTab,
-            visible = tabs.size > 1,
-            modifier = Modifier.fillMaxSize(),
-        ) {
+        Box(Modifier.fillMaxSize()) {
         // 宽屏不再整页限宽 720：三栏里的书目卡片分列铺开
         Column(
             Modifier

@@ -12,6 +12,8 @@ roots = [
     Path('../data/src/reportMain'),
     Path('../core/src/commonMain'),
     Path('client/src'),
+    deps / 'dzhz-ui/ui/src/commonMain',
+    deps / 'dzhz-ui/markdown/src/commonMain',
     Path('../shared/designsystem/src'),
     Path('../shared/navigation/src'),
 ]

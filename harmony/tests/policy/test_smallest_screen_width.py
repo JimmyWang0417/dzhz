@@ -8,7 +8,7 @@ class SmallestScreenWidthChecks(unittest.TestCase):
         host = (harmony / 'client/src/ohosMain/kotlin/Host.kt').read_text()
         self.assertIn('LocalSkikoWindow provides remember(rootBack) { PhoneWindow(rootBack) }', host)
         self.assertIn('override val useShortEdge = true', host)
-        source = (harmony.parent / 'shared/designsystem/src/skikoMain/kotlin/com/xjtu/toolbox/platform/SkikoWindow.kt').read_text()
+        source = (harmony / '.deps/dzhz-ui/ui/src/skikoMain/kotlin/io/github/dzhz/ui/platform/SkikoWindow.kt').read_text()
         self.assertIn('if (useShortEdge) minOf(width, height) else width', source)
         self.assertIn('actual fun smallestScreenWidthDp(): Int', source)
         self.assertIn('val size = LocalWindowInfo.current.containerSize', source)

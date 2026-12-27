@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -7,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -17,16 +21,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.schedule.ExamCountdown.ExamPhase
 import com.xjtu.toolbox.ui.components.ExpiredStyle
-import com.xjtu.toolbox.ui.components.hasUserWallpaper
-import com.xjtu.toolbox.ui.theme.SemanticColors
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.nowOnCampus
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Surface
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.datetime.LocalDateTime
+import io.github.dzhz.ui.surface.WallpaperCard
+import androidx.compose.foundation.layout.ColumnScope
 
 /** 这场考试离现在多久：「今天 08:30」「明天」「还有 3 天」「12 天后」「已结束」「日期待定」。卡片角标和详情色块共用。 */
 internal fun examCountdownLabel(exam: ExamItem, now: LocalDateTime): String {
@@ -59,66 +58,34 @@ internal fun ExamCard(
      * 由外面那张卡统一包住，一组考试看起来是一整块，而不是一串碎卡片。
      */
     inGroup: Boolean = false,
-    onSchedulePage: Boolean = false,
+    /** 直接排在日程页上，不在弹窗里。 */
+    onPage: Boolean = false,
 ) {
     val phase = ExamCountdown.phaseOf(exam, now)
-    val scheme = MiuixTheme.colorScheme
+    val scheme = DzhzTheme.colors
     val ended = phase == ExamPhase.ENDED
 
-    val cardColor = when (phase) {
-        ExamPhase.TODAY -> scheme.error.copy(alpha = 0.16f)
-        ExamPhase.SOON -> scheme.error.copy(alpha = 0.08f)
-        ExamPhase.LATER, ExamPhase.ENDED, ExamPhase.UNDATED -> scheme.surfaceVariant
-    }
     val accent = when (phase) {
-        ExamPhase.TODAY, ExamPhase.SOON -> scheme.error
-        ExamPhase.LATER -> scheme.primary
-        ExamPhase.ENDED -> scheme.onSurfaceVariantSummary
-        ExamPhase.UNDATED -> scheme.onSurfaceVariantSummary
+        ExamPhase.TODAY, ExamPhase.SOON -> scheme.danger
+        ExamPhase.LATER -> scheme.accent
+        ExamPhase.ENDED -> scheme.muted
+        ExamPhase.UNDATED -> scheme.muted
     }
     val label = examCountdownLabel(exam, now)
-    // 只有学期栏里的临近考试用透明底。弹窗、折叠组和普通实底考试卡都不采样页面壁纸。
-    val onWallpaper = onSchedulePage && !inGroup && (phase == ExamPhase.TODAY || phase == ExamPhase.SOON) &&
-        hasUserWallpaper
-    val style = if (onWallpaper) todayCardStyle(cardColor, scheme.onSurfaceVariantSummary, radius = 14.dp) else null
-    val secondary = style?.subtitle ?: scheme.onSurfaceVariantSummary
-    // 倒计时和座位号保留警示底色，避免红字直接落在同色系壁纸上。
-    val warning = if (onWallpaper) SemanticColors.current.danger else null
-    val badgeInk = warning?.foreground ?: accent
-
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .alpha(if (ended) ExpiredStyle.CONTENT_ALPHA else 1f)
-            .then(style?.backing ?: Modifier),
-        cornerRadius = if (inGroup) 0.dp else 14.dp,
-        colors = CardDefaults.defaultColors(
-            color = if (inGroup) Color.Transparent else style?.color ?: cardColor,
-        ),
-    ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+    val shape = modifier.fillMaxWidth().alpha(if (ended) ExpiredStyle.CONTENT_ALPHA else 1f)
+    val body: @Composable ColumnScope.() -> Unit = {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         exam.courseName.ifEmpty { "未知课程" },
-                        style = MiuixTheme.textStyles.body1,
+                        style = DzhzTheme.type.body,
                         fontWeight = FontWeight.Bold,
-                        color = scheme.onSurface,
+                        color = scheme.ink,
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = warning?.container ?: accent.copy(alpha = 0.14f),
-                    ) {
-                        Text(
-                            label,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            style = MiuixTheme.textStyles.footnote1,
-                            fontWeight = FontWeight.Bold,
-                            color = badgeInk,
-                        )
-                    }
+                    Tag(label, color = accent)
                 }
                 val detail = listOfNotNull(
                     exam.examDate.takeIf { it.isNotBlank() },
@@ -128,37 +95,30 @@ internal fun ExamCard(
                     Spacer(Modifier.height(3.dp))
                     Text(
                         detail,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = secondary,
+                        style = DzhzTheme.type.note,
+                        color = scheme.muted,
                     )
                 }
                 if (exam.location.isNotBlank()) {
                     Spacer(Modifier.height(5.dp))
-                    Text("考场 · ${exam.location}", style = MiuixTheme.textStyles.footnote1,
-                        color = scheme.onSurface, softWrap = true)
+                    Text("考场 · ${exam.location}", style = DzhzTheme.type.note,
+                        color = scheme.ink, softWrap = true)
                 }
             }
             // 已结束的场次不用再找座位了，隐藏角标。
             if (!ended && exam.seatNumber.isNotBlank()) {
                 Spacer(Modifier.width(10.dp))
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = warning?.container ?: accent.copy(alpha = 0.16f),
-                ) {
-                    Column(
-                        Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text("座位", style = MiuixTheme.textStyles.footnote2, color = warning?.foreground ?: secondary)
-                        Text(
-                            exam.seatNumber,
-                            style = MiuixTheme.textStyles.body2,
-                            fontWeight = FontWeight.Bold,
-                            color = badgeInk,
-                        )
-                    }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("座位", style = DzhzTheme.type.note, color = scheme.muted)
+                    Text(exam.seatNumber, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
+    }
+    when {
+        inGroup -> Column(shape, content = body)
+        // 学期栏里今天、这几天的考试直接排在页面上，垫着壁纸时透出来；弹窗里的不行，那儿采不到壁纸
+        onPage && (phase == ExamPhase.TODAY || phase == ExamPhase.SOON) -> WallpaperCard(shape, content = body)
+        else -> SolidCard(shape, content = body)
     }
 }

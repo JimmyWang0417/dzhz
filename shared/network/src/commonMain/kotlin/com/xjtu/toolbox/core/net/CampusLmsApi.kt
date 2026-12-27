@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.lms.LmsActivity
 import com.xjtu.toolbox.lms.LmsActivityType
 import com.xjtu.toolbox.lms.LmsBulletin
@@ -57,7 +58,7 @@ class CampusLmsApi(
 
     override suspend fun myCourses(): List<LmsCourseSummary> {
         requireServe()
-        val data = client.serveData("加载学堂课程", baseUrl, coursesPath)
+        val data = client.serveData(NetworkStrings.current.lmsLoadCourses, baseUrl, coursesPath)
         val courses = data.arr("courses") ?: return emptyList()
         // ⚠️ `instructors` 不在响应里 ⇒ 解出来是空表。
         return AppJson.decodeFromJsonElement<List<LmsCourseSummary>>(courses)
@@ -66,7 +67,7 @@ class CampusLmsApi(
     override suspend fun courseActivities(courseId: Int): List<LmsActivity> {
         requireServe()
         val data = client.serveData(
-            "加载课程活动",
+            NetworkStrings.current.lmsLoadActivities,
             baseUrl,
             activitiesPath,
             listOf(COURSE_ID_PARAM to courseId.toString()),
@@ -82,12 +83,12 @@ class CampusLmsApi(
 
     override suspend fun notifications(offset: Int): List<LmsNotification> {
         requireServe()
-        val data = client.serveData("加载学堂消息", baseUrl, notificationsPath, listOf("offset" to offset.toString()))
+        val data = client.serveData(NetworkStrings.current.lmsLoadNotifications, baseUrl, notificationsPath, listOf("offset" to offset.toString()))
         return AppJson.decodeFromJsonElement(data.arr("notifications") ?: return emptyList())
     }
 
     override suspend fun bulletinDetail(id: Int, courseId: Int): LmsBulletin? {
-        val data = client.serveData("加载公告详情", baseUrl, "$bulletinsPath/detail",
+        val data = client.serveData(NetworkStrings.current.lmsLoadBulletinDetail, baseUrl, "$bulletinsPath/detail",
             listOf("id" to id.toString(), COURSE_ID_PARAM to courseId.toString()))
         return AppJson.decodeFromJsonElement<List<LmsBulletin>>(data.arr("bulletins") ?: return null).singleOrNull()
     }
@@ -98,15 +99,15 @@ class CampusLmsApi(
 
     private suspend fun bulletins(kind: String, page: Int): List<LmsBulletin> {
         requireServe()
-        val data = client.serveData("加载公告", baseUrl, bulletinsPath, listOf("kind" to kind, "page" to page.toString()))
+        val data = client.serveData(NetworkStrings.current.lmsLoadBulletins, baseUrl, bulletinsPath, listOf("kind" to kind, "page" to page.toString()))
         return AppJson.decodeFromJsonElement(data.arr("bulletins") ?: return emptyList())
     }
 
     override suspend fun unreadNotificationCount(): Int =
-        client.serveData("加载未读数", baseUrl, unreadPath)["notifications"].safeInt()
+        client.serveData(NetworkStrings.current.lmsLoadUnread, baseUrl, unreadPath)["notifications"].safeInt()
 
     override suspend fun unreadBulletinIds(org: Boolean): Set<Int> =
-        client.serveData("加载未读数", baseUrl, unreadPath).arr(if (org) "orgBulletins" else "courseBulletins")
+        client.serveData(NetworkStrings.current.lmsLoadUnread, baseUrl, unreadPath).arr(if (org) "orgBulletins" else "courseBulletins")
             .orEmpty().mapTo(HashSet()) { it.safeInt() }
 
     override suspend fun markBulletinRead(bulletin: LmsBulletin): Boolean =
@@ -122,7 +123,7 @@ class CampusLmsApi(
     override suspend fun courseOutline(courseId: Int): LmsCourseOutline {
         requireServe()
         val data = try {
-            client.serveData("加载课程栏目", baseUrl, outlinePath, listOf(COURSE_ID_PARAM to courseId.toString()))
+            client.serveData(NetworkStrings.current.lmsLoadOutline, baseUrl, outlinePath, listOf(COURSE_ID_PARAM to courseId.toString()))
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -142,18 +143,16 @@ class CampusLmsApi(
     override suspend fun activityDetail(activityId: Int, brief: LmsActivity?): LmsActivity {
         // 测试（type=exam）的详情在 /api/exams/{id}，不是活动详情：和 `:shared:data` 的 LmsApi 一样只用列表那条并指路网页
         if (brief?.type == LmsActivityType.EXAM) {
-            return brief.copy(description = "测试需要在思源学堂网页端作答，这里只显示时间安排。")
+            return brief.copy(description = NetworkStrings.current.lmsQuizWebOnly)
         }
         requireServe()
         // `?courseId=` 必需且只能取自列表那条 brief：猜错会把别的活动的 `deadline` 画到这一页。
         val courseId = brief?.courseId?.takeIf { it > 0 }
             ?: throw UnsupportedOperationException(
-                "serve 契约的详情端点要 courseId（GET $activityPath?$COURSE_ID_PARAM=&$ACTIVITY_ID_PARAM=）：" +
-                    "它按 courseId 把列表里那条 `deadline` 并进来（docs/api-contract.md）——" +
-                    "这一枪没有 brief，本端拿不到课程号，不猜一个",
+                "serve activity detail endpoint requires courseId (GET $activityPath?$COURSE_ID_PARAM=&$ACTIVITY_ID_PARAM=), unavailable without brief",
             )
         val data = client.serveData(
-            "加载学堂活动详情",
+            NetworkStrings.current.lmsLoadActivityDetail,
             baseUrl,
             activityPath,
             listOf(
@@ -166,23 +165,19 @@ class CampusLmsApi(
 
     /** 见类 KDoc：契约没有「单问已提交次数」的端点（那个值就在详情里）。 */
     override suspend fun userSubmitCount(activityId: Int): Int = throw UnsupportedOperationException(
-        "serve 契约没有「已提交次数」这个端点：它就在详情的 `homework.userSubmitCount` 里" +
-            "（docs/api-contract.md）—— 列表上那个「已提交」标签按详情里的数画，本端不单开一枪",
+        "serve contract exposes submit count via homework.userSubmitCount in detail rather than a standalone endpoint",
     )
 
     override suspend fun htmlToPlainText(html: String): String = serveHtmlToPlainText(html)
 
     /** 见类 KDoc：附件的三个地址都不投影 ⇒ 那一枪没有可打的地方（屏上也不画入口）。 */
     override suspend fun uploadBytes(upload: LmsUpload): ByteArray? = throw UnsupportedOperationException(
-        "serve 契约不端附件的字节：三个地址（downloadUrl / previewUrl / attachmentUrl）都不投影" +
-            "（要站点会话，浏览器直接打开只会拿到登录页，docs/api-contract.md）——" +
-            "屏按 LmsSource.supportsDownload = false 不画预览入口",
+        "serve contract does not proxy attachment bytes (LmsSource.supportsDownload = false)",
     )
 
     /** 见类 KDoc：落盘是宿主的活（`saveDownload` = 取字节 + 写下载位置），serve 这一层两样都没有。 */
     override suspend fun saveDownload(job: LmsDownloadJob): LmsDownloadResult = throw UnsupportedOperationException(
-        "serve 契约不端「下载到本端」：附件的地址与字节都没有端点，落盘位置更是宿主的活" +
-            "（docs/api-contract.md）—— 屏按 LmsSource.supportsDownload = false 不画下载入口",
+        "serve contract does not support local attachment download (LmsSource.supportsDownload = false)",
     )
 
     /** 见类 KDoc：那是宿主的下载队列（Android 的下载管理）。 */
@@ -192,13 +187,12 @@ class CampusLmsApi(
         activityId: Int,
         videos: List<LmsReplayVideo>,
     ): Int = throw UnsupportedOperationException(
-        "serve 契约不端回放的下载队列：那是宿主的能力（Android 的 media.DownloadManager），" +
-            "本端的 `supportsVideoQueue = false` 已经把那一档挡在对话框外（docs/api-contract.md）",
+        "serve contract does not support replay download queue (supportsVideoQueue = false)",
     )
 
     /** 见类 KDoc：没有落盘位置，就没有「下载到哪儿」这句话可显示。 */
     override fun publicPathLabel(): String = throw UnsupportedOperationException(
-        "serve 契约没有落盘位置可报：本端不下载（LmsSource.supportsDownload = false，" +
+        "serve contract has no local file path (LmsSource.supportsDownload = false," +
             "docs/api-contract.md）",
     )
     // ── 作业截止与思源课程配对 ────────────────────
@@ -211,7 +205,7 @@ class CampusLmsApi(
      */
     suspend fun dueHomeworks(): List<LmsDue> {
         requireServe()
-        val data = client.serveData("加载作业截止", baseUrl, duePath)
+        val data = client.serveData(NetworkStrings.current.lmsLoadDue, baseUrl, duePath)
         return data.arr("items").orEmpty().mapNotNull { element ->
             val row = element as? JsonObject ?: return@mapNotNull null
             LmsDue(
@@ -244,7 +238,7 @@ class CampusLmsApi(
     ): LmsCourseSummary? {
         requireServe()
         val data = client.serveData(
-            "配思源课程",
+            NetworkStrings.current.lmsMatchCourses,
             baseUrl,
             courseMatchPath,
             listOf(
@@ -261,7 +255,7 @@ class CampusLmsApi(
 
     private fun requireServe() {
         if (mode != ApiMode.SERVE) {
-            serveOnly("思源学堂取数", "$coursesPath + $activitiesPath + $activityPath + $duePath + $courseMatchPath")
+            serveOnly("lms", "$coursesPath + $activitiesPath + $activityPath + $duePath + $courseMatchPath")
         }
     }
 

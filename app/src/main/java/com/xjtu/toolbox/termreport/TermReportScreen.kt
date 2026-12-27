@@ -84,7 +84,7 @@ import com.xjtu.toolbox.card.shareImage
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.appRouteOf
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -99,7 +99,7 @@ import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import com.xjtu.toolbox.ui.overlay.MorphDialog
+import io.github.dzhz.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 正在看的那份总结。[termCode] 非空表示支持随时按最新缓存刷新重算（包括往期补分）。 */
@@ -764,7 +764,7 @@ internal fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () ->
         active == null -> "正在准备…"
         else -> "正在读取${active.label}…"
     }
-    MorphDialog(
+    RoundDialog(
         show = true,
         title = "正在整理这学期的记录",
         onDismissRequest = onCancel,
@@ -920,7 +920,7 @@ private fun ReportViewer(
                         addJavascriptInterface(object {
                             @android.webkit.JavascriptInterface
                             fun tick() {
-                                post { if (com.xjtu.toolbox.ui.hapticsAllowed(context)) performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM) }
+                                post { if (io.github.dzhz.ui.hapticsAllowed(context)) performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM) }
                             }
                         }, "DzHaptic")
                         webView = this

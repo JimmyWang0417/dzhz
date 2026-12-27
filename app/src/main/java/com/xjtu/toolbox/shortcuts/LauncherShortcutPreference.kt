@@ -1,8 +1,8 @@
 package com.xjtu.toolbox.shortcuts
 
 import androidx.compose.foundation.layout.*
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.SwitchPreference
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SwitchPreference
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons

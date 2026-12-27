@@ -50,6 +50,26 @@ class MainTabState(initialId: String) {
     /** 底栏从左到右的格子，跟着设置变（MainScreen 收集）。 */
     var bar by mutableStateOf(BottomTab.entries.map { BarTab.of(it) })
 
+    /** 上游主界面平级切换后直接返回首页，内容跳转只保留一步来源。 */
+    fun select(id: String) {
+        history.clear()
+        returning = false
+        changeSelection(id)
+    }
+
+    fun jumpTo(id: String) {
+        if (id == selectedId) return
+        history.clear()
+        if (id == BottomTab.HOME.name) jumpHome() else selectedId = id
+    }
+
+    fun back(): Boolean {
+        if (back(bar.mapTo(HashSet()) { it.id })) return true
+        if (selectedId == BottomTab.HOME.name) return false
+        jumpHome()
+        return true
+    }
+
     fun select(tab: BottomTab) {
         selectedId = tab.name
     }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.fitness.FITNESS_ITEM_DEFS
 import com.xjtu.toolbox.fitness.FitnessItem
 import com.xjtu.toolbox.fitness.FitnessScore
@@ -52,7 +53,8 @@ class CampusFitnessApi(
             // 与 :app 的 `fetchData` 同一句话：优先用上游 info，没有就给一句通用的。
             val info = data["info"].safeString()
             throw RuntimeException(
-                info.takeIf { it.isNotBlank() && it != "查询成功" } ?: "该学年暂无体测数据"
+                info.takeIf { it.isNotBlank() && it != "查询成功" } // l10n-ignore
+                    ?: NetworkStrings.current.fitnessNoDataForYear
             )
         }
         val score = data["score"] as? JsonObject
@@ -71,8 +73,8 @@ class CampusFitnessApi(
             val item = byKey[key]
             FitnessItem(
                 name = fitnessItemName(key, sex),
-                value = formatFitnessScore(item?.get("value").safeString()).ifBlank { "未测" },
-                grade = item?.get("grade").safeString().ifBlank { "缺项" },
+                value = formatFitnessScore(item?.get("value").safeString()).ifBlank { NetworkStrings.current.fitnessUntested },
+                grade = item?.get("grade").safeString().ifBlank { NetworkStrings.current.fitnessMissingItem },
                 tone = item?.get("gradeClass").safeString().orEmpty(),
             )
         }
@@ -81,7 +83,7 @@ class CampusFitnessApi(
             studentNumber = "",
             studentName = "",
             totalScore = formatFitnessScore(score?.get("total").safeString()).ifBlank { "--" },
-            totalGrade = score?.get("totalGrade").safeString().ifBlank { "未测" },
+            totalGrade = score?.get("totalGrade").safeString().ifBlank { NetworkStrings.current.fitnessUntested },
             reportType = score?.get("reportType").safeString().orEmpty(),
             reportStatus = score?.get("reportStatus").safeString().orEmpty(),
             sex = sex,
@@ -92,13 +94,13 @@ class CampusFitnessApi(
 
     /** serve 模式 */
     private suspend fun serveScore(yearNum: String): FitnessScore {
-        val data = client.serveData("查询体测成绩", baseUrl, "/api/fitness/score", listOf("year" to yearNum))
+        val data = client.serveData(NetworkStrings.current.fitnessQueryScore, baseUrl, "/api/fitness/score", listOf("year" to yearNum))
         val items = data.arr("items").orEmpty().mapNotNull { element ->
             val item = element as? JsonObject ?: return@mapNotNull null
             FitnessItem(
                 name = item["name"].safeString(),
-                value = formatFitnessScore(item["value"].safeString()).ifBlank { "未测" },
-                grade = item["grade"].safeString().ifBlank { "缺项" },
+                value = formatFitnessScore(item["value"].safeString()).ifBlank { NetworkStrings.current.fitnessUntested },
+                grade = item["grade"].safeString().ifBlank { NetworkStrings.current.fitnessMissingItem },
                 tone = item["tone"].safeString(),
             )
         }
@@ -106,7 +108,7 @@ class CampusFitnessApi(
             studentNumber = data["studentNumber"].safeString(),
             studentName = data["studentName"].safeString(),
             totalScore = formatFitnessScore(data["totalScore"].safeString()).ifBlank { "--" },
-            totalGrade = data["totalGrade"].safeString().ifBlank { "未测" },
+            totalGrade = data["totalGrade"].safeString().ifBlank { NetworkStrings.current.fitnessUntested },
             reportType = data["reportType"].safeString(),
             reportStatus = data["reportStatus"].safeString(),
             sex = data["sex"].safeString(),
@@ -118,18 +120,18 @@ class CampusFitnessApi(
     /** 拆 `{code,data}` 信封；`data` 缺失（含 `code!=0`）按校历/黄页那套报法显式失败。 */
     private suspend fun getData(path: String, vararg query: Pair<String, String>): JsonObject {
         // serve 契约的信封见 ApiMode / serveData：code == HTTP 状态码、失败文案在 message
-        if (mode == ApiMode.SERVE) return client.serveData("加载体测", baseUrl, path, query.toList())
+        if (mode == ApiMode.SERVE) return client.serveData(NetworkStrings.current.fitnessLoad, baseUrl, path, query.toList())
         val text = client.get("$baseUrl$path") {
             query.forEach { (k, v) -> parameter(k, v) }
         }.bodyAsText()
         val envelope = AppJson.parseToJsonElement(text) as? JsonObject
-            ?: error("campus-api 体测返回不是 JSON 对象")
+            ?: error(NetworkStrings.current.campusApiNotJson(NetworkStrings.current.fitnessModuleName))
         if (envelope["code"]?.let { !it.isNull } == true && envelope["code"].safeString() != "0") {
             // need-login 也在这一支里：Web 端没有 CAS 会话可重登，所以照实报错，
             // 不抛 SessionExpiredFailure（那会让屏幕白白退页，见 auth/AuthExpiry.kt）。
-            error("campus-api 体测失败：${envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }}")
+            error(NetworkStrings.current.campusApiFailed(NetworkStrings.current.fitnessModuleName, envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }))
         }
         return envelope["data"] as? JsonObject
-            ?: error("campus-api 体测返回缺少 data：${text.take(120)}")
+            ?: error(NetworkStrings.current.campusApiMissingData(NetworkStrings.current.fitnessModuleName, text.take(120)))
     }
 }

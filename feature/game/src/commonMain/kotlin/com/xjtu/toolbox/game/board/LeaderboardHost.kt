@@ -1,11 +1,22 @@
 package com.xjtu.toolbox.game.board
 
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.EmptyState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.lists.PodiumPlace
+import io.github.dzhz.ui.lists.Podium
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.RankRow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import io.github.dzhz.ui.controls.AppCheckbox
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.EmptyState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,14 +24,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.Composable
@@ -34,44 +40,26 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Checkbox
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import com.xjtu.toolbox.ui.components.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
-import com.xjtu.toolbox.ui.overlay.ElementAnchor
-import com.xjtu.toolbox.ui.overlay.MorphDialog
-import com.xjtu.toolbox.ui.overlay.morphSource
-import com.xjtu.toolbox.ui.overlay.rememberMorphSharedText
-import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.overlay.RoundDialog
 
 /**
  * 榜单浮层的宿主：只画玩家主动打开的榜单。
  *
  * 和 MFA 弹窗（Android 的 MfaDialogHost、桌面的 DesktopMfaDialog）一样挂在导航外层，挂一次覆盖所有页面——
- * Overlay* 只能渲染在页面自己的 Scaffold 里，而榜单是在游戏里被点开的。弹窗用 [MorphDialog]：
+ * Overlay* 只能渲染在页面自己的 Scaffold 里，而榜单是在游戏里被点开的。弹窗用 [RoundDialog]：
  * 画在主窗口根部的同窗口覆盖层里（压得住所有页面）；没有覆盖层宿主的窗口（桌面）退回自带 Window 的 WindowDialog。
  *
  * 「上榜询问」不在这里：它属于发起那一局的那个页面，见 [LeaderboardAskDialog]。
  */
 @Composable
 fun LeaderboardHost() {
-    // 改名框从榜单里那个「改名」长出来、取消时缩回去（改成功后榜单重拉、「改名」暂时不在，就原地淡出）
-    val renameAnchor = rememberElementAnchor()
-    (Leaderboard.sheet as? Leaderboard.Sheet.Ranking)?.let { RankingDialog(it, renameAnchor) }
+    (Leaderboard.sheet as? Leaderboard.Sheet.Ranking)?.let { RankingSheet(it) }
     // 改名框盖在榜单之上：改完 finishRename() 会把榜单的 stamp +1，让它重新拉一次。
     // 关掉时不立刻移出组合，留着演完收起动画，演完才清
     val renaming = Leaderboard.renaming
@@ -82,7 +70,6 @@ fun LeaderboardHost() {
             RenameDialog(
                 r,
                 show = renaming == r,
-                anchor = renameAnchor,
                 onDismissFinished = { if (Leaderboard.renaming == null) lastRenaming = null },
             )
         }
@@ -117,7 +104,7 @@ fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
         onDone()
     }
 
-    MorphDialog(
+    RoundDialog(
         show = true,
         // 不能传 null：返回键 / 点空白都要有人接，否则弹窗（或退回时的透明窗口）会一直盖着页面。
         // 上传中不关（结果回来会走 onDone）
@@ -128,24 +115,21 @@ fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp)) {
                     Text(
                         "上榜了",
-                        fontSize = MiuixTheme.textStyles.title4.fontSize,
+                        fontSize = DzhzTheme.type.title.fontSize,
                         fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.Center,
-                        color = MiuixTheme.colorScheme.onBackground,
+                        color = DzhzTheme.colors.ink,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
                         "${boardTitle(pending.game)} 全服榜 · ${pending.score} 分",
-                        fontSize = MiuixTheme.textStyles.body1.fontSize,
+                        fontSize = DzhzTheme.type.body.fontSize,
                         textAlign = TextAlign.Center,
-                        color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                        color = DzhzTheme.colors.ink,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                IconButton(
-                    onClick = { if (!busy) decline() },
-                    modifier = Modifier.align(Alignment.TopEnd),
-                ) {
+                AppIconButton(onClick = { if (!busy) decline() }, modifier = Modifier.align(Alignment.TopEnd)) {
                     Icon(Icons.Default.Close, contentDescription = "关闭", modifier = Modifier.size(20.dp))
                 }
             }
@@ -158,28 +142,22 @@ fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(remember { MutableInteractionSource() }, SinkFeedback()) { silent = !silent }
-                    .padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(state = if (silent) ToggleableState.On else ToggleableState.Off, onClick = null)
-                Spacer(Modifier.width(10.dp))
-                Text("后续上榜不再提示", style = MiuixTheme.textStyles.body1)
-            }
+            AppCheckbox(silent, { silent = it }, "后续上榜不再提示", Modifier.fillMaxWidth())
             Text(
                 "上榜只上传名字和分数，不含账号、学号。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
             err?.let {
-                Text(it, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error)
+                Text(it, style = DzhzTheme.type.note, color = DzhzTheme.colors.danger)
             }
             val cleaned = Leaderboard.sanitizeName(name)
-            Button(
+            PillButton(
+                text = when {
+                        busy -> "上传中…"
+                        cleaned == null -> "匿名上榜"
+                        else -> "用「$cleaned」上榜"
+                    },
                 onClick = {
                     busy = true
                     err = null
@@ -199,20 +177,11 @@ fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
                         }
                     }
                 },
-                colors = ButtonDefaults.buttonColorsPrimary(),
+                primary = true,
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    when {
-                        busy -> "上传中…"
-                        cleaned == null -> "匿名上榜"
-                        else -> "用「$cleaned」上榜"
-                    },
-                    color = MiuixTheme.colorScheme.onPrimary,
-                )
-            }
-            TextButton(
+            )
+            PillButton(
                 text = "这次不上榜",
                 onClick = { if (!busy) decline() },
                 enabled = !busy,
@@ -222,9 +191,9 @@ fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
     }
 }
 
-/** 榜单本体。只画名次、名字、分数三列，前三名给个奖牌。 */
+/** 榜单本体。只画名次、名字、分数三列，前三名站台子。 */
 @Composable
-private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: ElementAnchor) {
+private fun RankingSheet(sheet: Leaderboard.Sheet.Ranking) {
     val title = boardTitle(sheet.game)
     var reload by remember { mutableStateOf(0) }
     var loading by remember { mutableStateOf(true) }
@@ -242,13 +211,13 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: Elemen
         loading = false
     }
 
-    MorphDialog(
-        show = true,
+    RoundSheet(
+        show = true, halfFirst = false, sideMargin = 8.dp,
         onDismissRequest = { Leaderboard.dismiss() },
         title = "$title 全服榜",
         summary = snapshot?.let { if (it.total > 0) "共 ${it.total} 人上榜" else null },
     ) {
-        val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+        val muted = DzhzTheme.colors.muted
         when {
             loading -> LoadingState(message = null, compact = true)
 
@@ -260,14 +229,11 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: Elemen
                 if (board == null || board.rows.isEmpty()) {
                     EmptyState("这个榜还是空的", "打一局就是第一名", compact = true)
                 } else {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .heightIn(max = 380.dp)
-                            .verticalScroll(rememberScrollState()),
-                    ) {
-                        board.rows.forEach { row -> BoardRowView(row, isMe = row.rank == mine?.rank, muted) }
+                    // 前三名站台子，够三个人才摆
+                    val podium = board.rows.takeIf { it.size >= 3 }?.take(3).orEmpty()
+                    LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                        if (podium.isNotEmpty()) item { Podium(podium.map { PodiumPlace(it.name, "${it.score}") }, Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
+                        items(board.rows.drop(podium.size)) { row -> BoardRowView(row, isMe = row.rank == mine?.rank) }
                     }
                 }
                 // 自己那一行固定在底部：名次（百名开外也看得见）+ 改名入口。
@@ -275,33 +241,18 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: Elemen
                 if (mine != null) {
                     Spacer(Modifier.height(6.dp))
                     Row(
-                        Modifier.fillMaxWidth().padding(start = 8.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             "你的名次",
-                            style = MiuixTheme.textStyles.footnote2,
+                            style = DzhzTheme.type.note,
                             color = muted,
                             modifier = Modifier.weight(1f),
                         )
-                        // 「改名」两个字一路飞成改名框的标题
-                        val renameLabel = rememberMorphSharedText(renameAnchor)
-                        Text(
-                            "改名",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .morphSource(renameAnchor, cornerRadius = 8.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(remember { MutableInteractionSource() }, SinkFeedback()) {
-                                    Leaderboard.startRename(sheet.game, mine.name, mine.score)
-                                }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                                .then(renameLabel.modifier),
-                            onTextLayout = renameLabel.onTextLayout,
-                        )
+                        TextLink("改名", { Leaderboard.startRename(sheet.game, mine.name, mine.score) })
                     }
-                    BoardRowView(mine, isMe = true, muted)
+                    BoardRowView(mine, isMe = true)
                 }
             }
         }
@@ -318,7 +269,6 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: Elemen
 private fun RenameDialog(
     state: Leaderboard.Renaming,
     show: Boolean,
-    anchor: ElementAnchor,
     onDismissFinished: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -326,11 +276,10 @@ private fun RenameDialog(
     var busy by remember(state) { mutableStateOf(false) }
     var err by remember(state) { mutableStateOf<String?>(null) }
 
-    MorphDialog(
+    RoundDialog(
         show = show,
-        anchor = anchor,
         onDismissRequest = { if (!busy) Leaderboard.cancelRename() },
-        onDismissFinished = onDismissFinished,
+        onClosed = onDismissFinished,
         title = "改名",
         summary = "${boardTitle(state.game)} 全服榜",
     ) {
@@ -346,15 +295,21 @@ private fun RenameDialog(
             )
             Text(
                 "改的是榜上那一行，分数保留。名字不能和别人重复。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
             err?.let {
-                Text(it, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error)
+                Text(it, style = DzhzTheme.type.note, color = DzhzTheme.colors.danger)
             }
             val cleaned = Leaderboard.sanitizeName(name)
             val unchanged = cleaned == state.current
-            Button(
+            PillButton(
+                text = when {
+                        busy -> "提交中…"
+                        unchanged -> "名字没变"
+                        cleaned == null -> "改为匿名"
+                        else -> "改为「$cleaned」"
+                    },
                 onClick = {
                     busy = true
                     err = null
@@ -372,21 +327,11 @@ private fun RenameDialog(
                         }
                     }
                 },
-                colors = ButtonDefaults.buttonColorsPrimary(),
+                primary = true,
                 enabled = !busy && !unchanged,
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    when {
-                        busy -> "提交中…"
-                        unchanged -> "名字没变"
-                        cleaned == null -> "改为匿名"
-                        else -> "改为「$cleaned」"
-                    },
-                    color = MiuixTheme.colorScheme.onPrimary,
-                )
-            }
-            TextButton(
+            )
+            PillButton(
                 text = "取消",
                 onClick = { Leaderboard.cancelRename() },
                 enabled = !busy,
@@ -397,44 +342,9 @@ private fun RenameDialog(
 }
 
 @Composable
-private fun BoardRowView(row: BoardRow, isMe: Boolean, muted: Color) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (isMe) MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
-                else Color.Transparent
-            )
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            when (row.rank) {
-                1 -> "🥇"
-                2 -> "🥈"
-                3 -> "🥉"
-                else -> "${row.rank}"
-            },
-            style = MiuixTheme.textStyles.footnote1,
-            color = if (row.rank <= 3) muted else muted.copy(alpha = 0.8f),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.width(30.dp),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            row.name,
-            style = MiuixTheme.textStyles.body2,
-            fontWeight = if (isMe) FontWeight.Bold else FontWeight.Normal,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            "${row.score}",
-            style = MiuixTheme.textStyles.body2,
-            fontWeight = FontWeight.Bold,
-        )
-    }
-}
+private fun BoardRowView(row: BoardRow, isMe: Boolean) = RankRow(
+    row.rank, row.name, "${row.score}",
+    // 读屏一句念完，不拆成名次、名字、分数三段
+    Modifier.clearAndSetSemantics { contentDescription = "第 ${row.rank} 名，${row.name}，${row.score} 分" },
+    mine = isMe,
+)

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.widget.smart
 
+import com.xjtu.toolbox.navigation.l10n.NavigationStrings
 import com.xjtu.toolbox.emptyroom.StudySeat
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.library.LibrarySeatFact
@@ -93,7 +94,7 @@ fun SmartFacts.withCachedStatus(
         balanceClock = positiveClock(card?.cacheTime, clock),
         todaySpend = positiveMoney(card?.todaySpend, money),
         library = seat?.takeIf { it.active },
-        notice = if (hasNotices) "教务 · 新通知" else null,
+        notice = if (hasNotices) NavigationStrings.current.smartFactsNewNotice else null,
     )
 }
 

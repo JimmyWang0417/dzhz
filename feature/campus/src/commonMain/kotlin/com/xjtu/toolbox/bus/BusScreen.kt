@@ -1,23 +1,22 @@
 package com.xjtu.toolbox.bus
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
+import io.github.dzhz.ui.controls.AppChipTabRow
+import io.github.dzhz.ui.lists.ExpandRow
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.StationLine
+import io.github.dzhz.ui.lists.Station
+import io.github.dzhz.ui.lists.ExpandBody
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.glass.PageScaffold
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,53 +29,37 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.error.FriendlyError
-import com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.AppSearchBar
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.RollingNumberText
-import com.xjtu.toolbox.ui.components.SkeletonList
-import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.components.pressHighlight
-import com.xjtu.toolbox.ui.glass.*
+import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
+import io.github.dzhz.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.feedback.DropRefresh
+import io.github.dzhz.ui.fields.SearchField
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.motion.RollingNumberText
+import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.motion.enterOnce
 import com.xjtu.toolbox.util.CampusTimeZone
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toLocalDateTime
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Surface
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
 
 /** 宽度够、又是横着的（手机横屏、平板）：筛选放左栏，时刻表占右边。 */
 private val TWO_PANE_MIN_WIDTH = 600.dp
@@ -88,7 +71,7 @@ private val CARD_SHAPE = RoundedCornerShape(18.dp)
 fun BusScreen(source: BusSource, onBack: () -> Unit) {
     val vm: BusViewModel = viewModel { BusViewModel(source, pages = com.xjtu.toolbox.cache.savedPages(source)) }
     val listState = rememberLazyStaggeredGridState()
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
     var showDeparted by rememberSaveable { mutableStateOf(false) }
     val today = vm.dates.first()
@@ -141,24 +124,24 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) { BusFilters(vm, today, shown.size, narrowSearch = true) }
                 }
-                AppPullToRefresh(
-                    isRefreshing = vm.isLoading && vm.runs != null,
+                DropRefresh(
+                    refreshing = vm.isLoading && vm.runs != null,
                     // 先显示着上次的时不自己转圈，顶栏那行字说明在更新
-                    indicateBackgroundLoad = vm.savedAt == null,
+                    showLoading = vm.savedAt == null,
                     onRefresh = vm::load,
                     scrollBehavior = scrollBehavior,
                     topPadding = page.top,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 ) {
                     AdaptiveCardGrid(
-                        modifier = Modifier.fillMaxSize().overScrollVertical(),
+                        modifier = Modifier.fillMaxSize(),
                         state = listState,
                         contentPadding = PaddingValues(start = if (twoPane) 8.dp else 16.dp, end = 16.dp, top = 8.dp + page.top, bottom = 16.dp),
                         spacing = 10.dp,
                     ) {
                         if (!twoPane) {
                             fullLineItem(key = "filters") {
-                                Column(Modifier.enterOnce(0), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Column(Modifier.enterOnce(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     BusFilters(vm, today, shown.size, narrowSearch = false)
                                 }
                             }
@@ -185,13 +168,13 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
                                 // key 带上日期和分类：换了就是新的一组，错峰重新入场
                                 items(groups.size, key = { "${vm.date}_${vm.category}_${groups[it].first}" }) { index ->
                                     val (period, runs) = groups[index]
-                                    Box(Modifier.enterOnce(index + 1)) {
+                                    Box(Modifier.enterOnce()) {
                                         RunGroup(period, runs, nextKey, expanded, toggle)
                                     }
                                 }
                                 if (departed.isNotEmpty()) {
                                     fullLineItem(key = "departed_${vm.date}") {
-                                        Box(Modifier.enterOnce(groups.size + 1)) {
+                                        Box(Modifier.enterOnce()) {
                                             DepartedGroup(departed, showDeparted, { showDeparted = !showDeparted }, expanded, toggle)
                                         }
                                     }
@@ -210,14 +193,14 @@ private fun runKey(run: BusRun) = "${run.time}_${run.lineName}_${run.plate}"
 
 @Composable
 private fun BusFilters(vm: BusViewModel, today: LocalDate, count: Int, narrowSearch: Boolean) {
-    val cs = MiuixTheme.colorScheme
-    AppSearchBar(
+    val cs = DzhzTheme.colors
+    SearchField(
         query = vm.query,
         onQueryChange = { vm.query = it },
         label = if (narrowSearch) "搜线路或站点" else "搜线路或站点，如：创新港到思源",
         modifier = Modifier.fillMaxWidth(),
     )
-    Surface(color = AppCardColor, shape = CARD_SHAPE, modifier = Modifier.fillMaxWidth()) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
             AppSegmentedTabs(
                 tabs = vm.dates.map { dayLabel(it, today) },
@@ -225,57 +208,25 @@ private fun BusFilters(vm: BusViewModel, today: LocalDate, count: Int, narrowSea
                 onTabSelected = { vm.selectDate(vm.dates[it]) },
                 embedded = true,
             )
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    if (vm.categories.size > 1) {
-                        TextTab("全部", vm.category == null) { vm.category = null }
-                        vm.categories.forEach { c -> TextTab(c.removeSuffix("班车"), vm.category == c) { vm.category = c } }
-                    }
-                }
-                RollingNumberText(
-                    value = count.toDouble(),
-                    format = { "${it.toInt()} 班" },
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = cs.onSurfaceVariantSummary,
-                    durationMillis = 300,
-                )
-            }
-            Row(
-                Modifier.padding(horizontal = 12.dp).padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                    .background(cs.primary.copy(alpha = 0.08f)).padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Outlined.Info, null, tint = cs.primary, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(BusRules.BOARDING_TIP, style = MiuixTheme.textStyles.footnote1, color = cs.onSurface)
-            }
+            if (vm.categories.size > 1) AppChipTabRow(
+                listOf("") + vm.categories, vm.category.orEmpty(), { vm.category = it.ifEmpty { null } }, label = { it.removeSuffix("班车").ifEmpty { "全部" } },
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            NoticeBar(BusRules.BOARDING_TIP, Modifier.padding(horizontal = 12.dp).padding(top = 6.dp), tone = NoticeTone.Info)
         }
     }
-}
-
-@Composable
-private fun TextTab(label: String, active: Boolean, onClick: () -> Unit) {
-    val cs = MiuixTheme.colorScheme
-    val color by animateColorAsState(if (active) cs.primary else cs.onSurfaceVariantSummary, tween(180), label = "busTab")
-    Text(
-        label,
-        style = MiuixTheme.textStyles.body2,
-        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-        color = color,
-        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(vertical = 4.dp, horizontal = 2.dp),
-    )
 }
 
 /** 一个时段一张卡，标题在卡片里，一行一班。 */
 @Composable
 private fun RunGroup(period: String, runs: List<BusRun>, nextKey: String?, expanded: String?, onToggle: (String) -> Unit) {
-    val cs = MiuixTheme.colorScheme
-    Surface(color = AppCardColor, shape = CARD_SHAPE, modifier = Modifier.fillMaxWidth()) {
+    val cs = DzhzTheme.colors
+    SolidCard(Modifier.fillMaxWidth()) {
         // 不套 animateContentSize：行内展开自己会长高，外层再追一层动画，下面的卡就会慢半拍才挪
         Column {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(period, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Bold, color = cs.onSurfaceVariantSummary, modifier = Modifier.weight(1f))
-                Text("${runs.size} 班", style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
+                Text(period, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.muted, modifier = Modifier.weight(1f))
+                Text("${runs.size} 班", style = DzhzTheme.type.note, color = cs.muted)
             }
             Rows(runs, nextKey, expanded, departed = false, onToggle)
         }
@@ -284,9 +235,8 @@ private fun RunGroup(period: String, runs: List<BusRun>, nextKey: String?, expan
 
 @Composable
 private fun Rows(runs: List<BusRun>, nextKey: String?, expanded: String?, departed: Boolean, onToggle: (String) -> Unit) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     runs.forEachIndexed { i, run ->
-        if (i > 0) Box(Modifier.padding(start = 76.dp).fillMaxWidth().height(0.5.dp).background(cs.onSurface.copy(alpha = 0.08f)))
         val key = runKey(run)
         RunRow(run, isNext = key == nextKey, departed = departed, isExpanded = expanded == key) { onToggle(key) }
     }
@@ -295,62 +245,33 @@ private fun Rows(runs: List<BusRun>, nextKey: String?, expanded: String?, depart
 /** 今天已发车的收在一张卡里，默认折叠。 */
 @Composable
 private fun DepartedGroup(runs: List<BusRun>, open: Boolean, onToggleOpen: () -> Unit, expanded: String?, onToggle: (String) -> Unit) {
-    val cs = MiuixTheme.colorScheme
-    val source = remember { MutableInteractionSource() }
-    Surface(color = AppCardColor, shape = CARD_SHAPE, modifier = Modifier.fillMaxWidth()) {
-        Column {
-            Row(
-                Modifier.fillMaxWidth().pressHighlight(source).clickable(source, null, onClick = onToggleOpen).padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("今天已发车 ${runs.size} 班", style = MiuixTheme.textStyles.body2, color = cs.onSurfaceVariantSummary, modifier = Modifier.weight(1f))
-                Chevron(open)
-            }
-            AnimatedVisibility(open, enter = BusExpand, exit = BusCollapse) {
-                Column { Rows(runs, null, expanded, departed = true, onToggle) }
-            }
-        }
+    SolidCard(Modifier.fillMaxWidth()) {
+        ExpandRow("今天已发车 ${runs.size} 班", open, onToggleOpen) { Column { Rows(runs, null, expanded, departed = true, onToggle) } }
     }
-}
-
-/** 展开收起只有这一层尺寸动画，和箭头同一条曲线。 */
-private val BusExpand = expandVertically(tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing)) + fadeIn(tween(220))
-private val BusCollapse = shrinkVertically(tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing)) + fadeOut(tween(160))
-
-@Composable
-private fun Chevron(open: Boolean) {
-    val rotation by animateFloatAsState(if (open) 180f else 0f, tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "busChevron")
-    Icon(
-        Icons.Default.ExpandMore,
-        if (open) "收起" else "展开",
-        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = rotation },
-    )
 }
 
 @Composable
 private fun RunRow(run: BusRun, isNext: Boolean, departed: Boolean, isExpanded: Boolean, onClick: () -> Unit) {
-    val cs = MiuixTheme.colorScheme
-    val faded = if (departed) cs.onSurfaceVariantSummary else cs.onSurface
-    val source = remember { MutableInteractionSource() }
-    Column(Modifier.fillMaxWidth().pressHighlight(source).clickable(source, null, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp)) {
+    val cs = DzhzTheme.colors
+    val faded = if (departed) cs.muted else cs.ink
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.width(60.dp)) {
-                Text(run.time, style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.Bold, color = if (isNext) cs.primary else faded)
-                if (isNext) Text("下一班", style = MiuixTheme.textStyles.footnote1, color = cs.primary)
+                Text(run.time, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold, color = if (isNext) cs.accent else faded)
+                if (isNext) Text("下一班", style = DzhzTheme.type.note, color = cs.accent)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(BusRules.shortLineName(run.lineName), style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = faded, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(BusRules.shortLineName(run.lineName), style = DzhzTheme.type.body, fontWeight = FontWeight.Medium, color = faded, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (BusRules.isDirect(run)) {
                         Spacer(Modifier.width(6.dp))
-                        Text("直达", style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
+                        Text("直达", style = DzhzTheme.type.note, color = cs.muted)
                     }
                 }
                 Text(
                     "${run.from} → ${run.to}",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = cs.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = cs.muted,
                     maxLines = if (isExpanded) 3 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -358,13 +279,13 @@ private fun RunRow(run: BusRun, isNext: Boolean, departed: Boolean, isExpanded: 
             Spacer(Modifier.width(10.dp))
             SeatBadge(run, departed)
         }
-        AnimatedVisibility(isExpanded, enter = BusExpand, exit = BusCollapse) {
+        ExpandBody(isExpanded) {
             Column(Modifier.padding(start = 60.dp, top = 12.dp)) {
-                run.stops.forEachIndexed { i, stop -> StopLine(stop, first = i == 0, last = i == run.stops.lastIndex) }
+                StationLine(run.stops.map { Station(it.name, it.time.orEmpty(), it.remark) })
                 Text(
                     listOfNotNull(run.plate.takeIf { it.isNotEmpty() }, "共 ${run.seats} 座").joinToString(" · "),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = cs.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = cs.muted,
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }
@@ -375,55 +296,31 @@ private fun RunRow(run: BusRun, isNext: Boolean, departed: Boolean, isExpanded: 
 /** 右侧只放一个数字：这页最该看的就是还剩几个座。 */
 @Composable
 private fun SeatBadge(run: BusRun, departed: Boolean) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val color = when {
-        departed -> cs.onSurfaceVariantSummary
-        run.isFull || run.isTight -> cs.error
-        else -> cs.onSurface
+        departed -> cs.muted
+        run.isFull || run.isTight -> cs.danger
+        else -> cs.ink
     }
     Column(horizontalAlignment = Alignment.End) {
         when {
-            departed -> Text("已发车", style = MiuixTheme.textStyles.footnote1, color = color)
+            departed -> Text("已发车", style = DzhzTheme.type.note, color = color)
             // 上次存的班次，座位数还没查到：不显示旧的
             run.seats == 0 -> {
-                Text("—", style = MiuixTheme.textStyles.title4, color = cs.onSurfaceVariantSummary)
-                Text("余座", style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
+                Text("—", style = DzhzTheme.type.body, color = cs.muted)
+                Text("余座", style = DzhzTheme.type.note, color = cs.muted)
             }
-            run.isFull -> Text("已满", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, color = color)
+            run.isFull -> Text("已满", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold, color = color)
             else -> {
                 RollingNumberText(
                     value = run.seatsLeft.toDouble(),
                     format = { it.toInt().toString() },
-                    style = MiuixTheme.textStyles.title4,
-                    fontWeight = FontWeight.Bold,
+                    style = DzhzTheme.type.body,
+                    fontWeight = FontWeight.SemiBold,
                     color = color,
                 )
-                Text(if (run.isTight) "快满了" else "余座", style = MiuixTheme.textStyles.footnote1, color = if (run.isTight) cs.error else cs.onSurfaceVariantSummary)
+                Text(if (run.isTight) "快满了" else "余座", style = DzhzTheme.type.note, color = if (run.isTight) cs.danger else cs.muted)
             }
-        }
-    }
-}
-
-/** 途经站：一条竖线串起来。 */
-@Composable
-private fun StopLine(stop: BusStop, first: Boolean, last: Boolean) {
-    val cs = MiuixTheme.colorScheme
-    val line = cs.onSurface.copy(alpha = 0.15f)
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-        Box(Modifier.width(14.dp).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.width(1.dp).height(6.dp).background(if (first) Color.Transparent else line))
-                Box(Modifier.size(7.dp).clip(CircleShape).background(if (first || last) cs.primary else cs.onSurfaceVariantSummary))
-                Box(Modifier.width(1.dp).weight(1f).background(if (last) Color.Transparent else line))
-            }
-        }
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f).padding(bottom = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stop.name, style = MiuixTheme.textStyles.body2, color = cs.onSurface, modifier = Modifier.weight(1f))
-                stop.time?.let { Text(it, style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary) }
-            }
-            if (stop.remark.isNotEmpty()) Text(stop.remark, style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
         }
     }
 }

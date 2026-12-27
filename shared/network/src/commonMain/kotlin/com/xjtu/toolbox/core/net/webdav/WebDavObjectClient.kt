@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net.webdav
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.core.net.webdav.WebDavClientSupport.applyAuth
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
@@ -46,16 +47,16 @@ internal data class WebDavObjectPath(
 )
 
 internal fun parseWebDavObjectPath(relativePath: String): Result<WebDavObjectPath> {
-    if (relativePath.isEmpty()) return WebDavClientSupport.badArg("远端对象路径不能为空")
+    if (relativePath.isEmpty()) return WebDavClientSupport.badArg(NetworkStrings.current.webdavObjectClientPathCannotBeEmpty)
     if (relativePath.any { it.isISOControl() || it == '\\' || it == '?' || it == '#' }) {
-        return WebDavClientSupport.badArg("远端对象路径包含非法字符")
+        return WebDavClientSupport.badArg(NetworkStrings.current.webdavObjectClientPathContainsInvalidChars)
     }
-    if (relativePath.startsWith('/')) return WebDavClientSupport.badArg("远端对象路径不能以 / 开头")
+    if (relativePath.startsWith('/')) return WebDavClientSupport.badArg(NetworkStrings.current.webdavObjectClientPathCannotStartWithSlash)
     val segments = relativePath.split('/')
     segments.forEach { seg ->
         when {
-            seg.isBlank() -> return WebDavClientSupport.badArg("远端对象路径不能包含空路径段")
-            seg == "." || seg == ".." -> return WebDavClientSupport.badArg("远端对象路径不能包含 . 或 ..")
+            seg.isBlank() -> return WebDavClientSupport.badArg(NetworkStrings.current.webdavObjectClientPathCannotContainEmptySegment)
+            seg == "." || seg == ".." -> return WebDavClientSupport.badArg(NetworkStrings.current.webdavObjectClientPathCannotContainDotDot)
         }
     }
     return Result.success(WebDavObjectPath(segments.dropLast(1), segments.last()))
@@ -69,7 +70,7 @@ internal fun buildWebDavObjectUrl(t: WebDavTarget, path: WebDavObjectPath): Stri
 
 private fun validateHeaderValue(name: String, value: String?): Result<String?> {
     if (value == null) return Result.success(null)
-    if (value.any { it.isISOControl() }) return WebDavClientSupport.badArg("$name 包含非法字符")
+    if (value.any { it.isISOControl() }) return WebDavClientSupport.badArg(NetworkStrings.current.webdavObjectClientHeaderContainsInvalidChars(name))
     return Result.success(value.trim().takeIf { it.isNotEmpty() })
 }
 
@@ -79,7 +80,7 @@ suspend fun WebDavClient.getObject(
     relativePath: String,
     maxBytes: Long = WebDavClient.DEFAULT_MAX_DOWNLOAD_BYTES,
 ): Result<WebDavObjectResult> {
-    if (maxBytes <= 0L) return WebDavClientSupport.badArg("下载上限必须大于 0")
+    if (maxBytes <= 0L) return WebDavClientSupport.badArg(NetworkStrings.current.webdavObjectClientDownloadLimitMustBePositive)
     val path = parseWebDavObjectPath(relativePath).getOrElse { return Result.failure(it) }
     return withClient(config) { client, t ->
         val url = buildWebDavObjectUrl(t, path)
@@ -89,10 +90,10 @@ suspend fun WebDavClient.getObject(
             applyAuth(t)
         }.execute { resp ->
             WebDavClientSupport.guardStatus(resp.status)
-            if (resp.status == HttpStatusCode.NotFound) throw WebDavNotFoundException("远端对象不存在（HTTP 404）")
-            if (!resp.status.isSuccess()) error("下载远端对象失败（HTTP ${resp.status.value}）")
+            if (resp.status == HttpStatusCode.NotFound) throw WebDavNotFoundException(NetworkStrings.current.webdavObjectClientRemoteObjectNotFound)
+            if (!resp.status.isSuccess()) error(NetworkStrings.current.webdavObjectClientDownloadRemoteObjectFailed(resp.status.value))
             val declared = resp.headers[HttpHeaders.ContentLength]?.toLongOrNull()
-            if (declared != null && declared > maxBytes) error("远端对象超过大小上限")
+            if (declared != null && declared > maxBytes) error(NetworkStrings.current.webdavObjectClientRemoteObjectExceedsLimit)
             val bytes = WebDavClientSupport.readBounded(resp.bodyAsChannel(), maxBytes)
             WebDavObjectResult(
                 bytes = bytes,
@@ -119,7 +120,7 @@ suspend fun WebDavClient.headObject(
             when {
                 resp.status == HttpStatusCode.NotFound -> RemoteBackupMeta(exists = false, fileName = path.fileName)
                 resp.status.isSuccess() -> WebDavClientSupport.readMeta(path.fileName, resp.headers)
-                else -> error("获取远端对象信息失败（HTTP ${resp.status.value}）")
+                else -> error(NetworkStrings.current.webdavObjectClientGetRemoteObjectInfoFailed(resp.status.value))
             }
         }
     }
@@ -135,8 +136,8 @@ suspend fun WebDavClient.putObject(
     ifNoneMatch: String? = null,
     maxBytes: Long = WebDavClient.DEFAULT_MAX_DOWNLOAD_BYTES,
 ): Result<RemoteBackupMeta> {
-    if (maxBytes <= 0L) return WebDavClientSupport.badArg("上传上限必须大于 0")
-    if (bytes.size.toLong() > maxBytes) return WebDavClientSupport.badArg("远端对象超过大小上限")
+    if (maxBytes <= 0L) return WebDavClientSupport.badArg(NetworkStrings.current.webdavObjectClientUploadLimitMustBePositive)
+    if (bytes.size.toLong() > maxBytes) return WebDavClientSupport.badArg(NetworkStrings.current.webdavObjectClientRemoteObjectExceedsLimit)
     val path = parseWebDavObjectPath(relativePath).getOrElse { return Result.failure(it) }
     val cleanIfMatch = validateHeaderValue(HttpHeaders.IfMatch, ifMatch).getOrElse { return Result.failure(it) }
     val cleanIfNoneMatch = validateHeaderValue(HttpHeaders.IfNoneMatch, ifNoneMatch).getOrElse { return Result.failure(it) }
@@ -154,9 +155,9 @@ suspend fun WebDavClient.putObject(
         }.execute { resp ->
             WebDavClientSupport.guardStatus(resp.status)
             if (resp.status == HttpStatusCode.PreconditionFailed) {
-                throw WebDavPreconditionFailedException("远端对象版本已变更（HTTP 412）")
+                throw WebDavPreconditionFailedException(NetworkStrings.current.webdavObjectClientRemoteObjectVersionChanged)
             }
-            if (!resp.status.isSuccess()) error("上传远端对象失败（HTTP ${resp.status.value}）")
+            if (!resp.status.isSuccess()) error(NetworkStrings.current.webdavObjectClientUploadRemoteObjectFailed(resp.status.value))
             WebDavClientSupport.readMeta(path.fileName, resp.headers, bytes.size.toLong())
         }
     }
@@ -178,7 +179,7 @@ suspend fun WebDavClient.deleteObject(
             when {
                 resp.status.isSuccess() -> true
                 resp.status == HttpStatusCode.NotFound -> false
-                else -> error("删除远端对象失败（HTTP ${resp.status.value}）")
+                else -> error(NetworkStrings.current.webdavObjectClientDeleteRemoteObjectFailed(resp.status.value))
             }
         }
     }

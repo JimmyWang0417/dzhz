@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.settings
 
-import com.xjtu.toolbox.ui.theme.AppFontFamily
+import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.AppSliderHeight
+import io.github.dzhz.ui.theme.AppFontFamily
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -32,11 +35,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
-import top.yukonga.miuix.kmp.basic.SliderDefaults
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 主页设置抽屉里拖背景滑条（模糊程度、背景不透明度）时，让出视线看主页背景（#433）。
@@ -44,9 +44,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 拖动时手上这根滑条照原样画，抽屉其余部分（底色、拖动条、标题、其它行）和背后的遮罩一起
  * 淡到完全看不见，滑条上方另有一枚数值小字；松手后渐变复原。
  *
- * 滑条**不换组件、不挪位置**：手势还在原来那根 `SliderPreference` 上，换掉拖动就断了。所以全在
+ * 滑条**不换组件、不挪位置**：手势还在原来那根 `AppSlider` 上，换掉拖动就断了。所以全在
  * 绘制阶段做，挂在整个抽屉面板上（[peekSheetModifier]），标题和拖动条也在其中：
- * - miuix 的遮罩只能开关，淡出期间关掉它，换成自己画的一层按 [fade] 调透明度；
+ * - 面板的遮罩只能开关，淡出期间关掉它，换成自己画的一层按 [fade] 调透明度；
  * - 面板内容整体按 1 - [fade] 画淡，滑条那块胶囊另按原样画回去。
  *
  * 拖动中首页要跟着变才看得见效果，按 [LIVE_INTERVAL_MS] 节流通知首页重读。
@@ -110,7 +110,7 @@ internal class HomeSliderPeek {
 
 internal val LocalHomeSliderPeek = compositionLocalOf<HomeSliderPeek?> { null }
 
-/** 淡出期间 miuix 自带的遮罩要关掉（由 [peekSheetModifier] 自己画的那层接替）。 */
+/** 淡出期间 面板自带的遮罩要关掉（由 [peekSheetModifier] 自己画的那层接替）。 */
 @Composable
 internal fun HomeSliderPeek.ownDimActive(): Boolean = remember(this) { derivedStateOf { fade > 0f } }.value
 
@@ -126,9 +126,9 @@ internal fun Modifier.peekSheetModifier(peek: HomeSliderPeek): Modifier {
             peek.fade = value
         }
     }
-    val dim = MiuixTheme.colorScheme.windowDimming
-    val labelBg = MiuixTheme.colorScheme.surface.copy(alpha = 0.86f)
-    val labelStyle = TextStyle(fontFamily = AppFontFamily, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurface)
+    val dim = DzhzTheme.colors.scrim
+    val labelBg = DzhzTheme.colors.page.copy(alpha = 0.86f)
+    val labelStyle = TextStyle(fontFamily = AppFontFamily, fontSize = TextSizes.Note, color = DzhzTheme.colors.ink)
     val measurer = rememberTextMeasurer()
     return onGloballyPositioned { peek.sheet = it }.drawWithContent {
         val f = peek.fade
@@ -136,16 +136,17 @@ internal fun Modifier.peekSheetModifier(peek: HomeSliderPeek): Modifier {
             drawContent()
             return@drawWithContent
         }
-        // 接替 miuix 的遮罩：f 刚离开 0 时与它同深，随后淡到 0
+        // 接替面板的遮罩：f 刚离开 0 时与它同深，随后淡到 0
         val far = 100_000f
         drawRect(dim.copy(alpha = dim.alpha * (1f - f)), topLeft = Offset(-far, -far), size = Size(far * 2, far * 2))
-        val rect = peek.sliderRect(SliderDefaults.MinHeight.toPx())
+        val rect = peek.sliderRect(AppSliderHeight.toPx())
         val path = rect?.let { r ->
             Path().apply { addRoundRect(RoundRect(r, CornerRadius(r.height / 2f, r.height / 2f))) }
         }
         if (f < 1f) {
             drawIntoCanvas { canvas ->
-                canvas.saveLayer(Rect(Offset.Zero, size), Paint().apply { alpha = 1f - f })
+                // 面板在这一层里是平移下去的，画到自己的框外面：范围给足，实际只有屏幕那么大
+                canvas.saveLayer(Rect(-far, -far, far, far), Paint().apply { alpha = 1f - f })
                 if (path != null) clipPath(path, ClipOp.Difference) { this@drawWithContent.drawContent() } else drawContent()
                 canvas.restore()
             }

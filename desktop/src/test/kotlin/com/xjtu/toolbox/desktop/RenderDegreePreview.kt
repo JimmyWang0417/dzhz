@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,7 +24,6 @@ import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.system.exitProcess
 import kotlinx.serialization.json.jsonObject
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 学业进度页离线预览。课程和成绩都是编的。 */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -100,7 +100,7 @@ fun main(args: Array<String>) {
         SwingUtilities.invokeAndWait {
             scene = ImageComposeScene(width, height, Density(1f)) {
                 XJTUToolBoxTheme(darkModeOverride = if (dark) "dark" else "light") {
-                    Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) { DegreeScreen(source, onBack = {}) }
+                    Box(Modifier.fillMaxSize().background(DzhzTheme.colors.page)) { DegreeScreen(source, onBack = {}) }
                 }
             }
             scene.render(0)

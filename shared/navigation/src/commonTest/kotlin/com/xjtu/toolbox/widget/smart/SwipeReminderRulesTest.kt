@@ -8,11 +8,21 @@ import com.xjtu.toolbox.schedule.TermAgenda
 import com.xjtu.toolbox.widget.WidgetCourse
 import com.xjtu.toolbox.widget.smart.SwipeReminderRules.Verdict
 import kotlinx.datetime.LocalDate
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class SwipeReminderRulesTest {
+    @BeforeTest
+    fun setUpLocale() { AppLocale.overrideForTest(ResolvedLanguage.ZH_CN) }
+
+    @AfterTest
+    fun tearDownLocale() { AppLocale.overrideForTest(null) }
+
     /** 周四。 */
     private val day = LocalDate(2026, 12, 24)
     private val termStart = LocalDate(2026, 9, 14)

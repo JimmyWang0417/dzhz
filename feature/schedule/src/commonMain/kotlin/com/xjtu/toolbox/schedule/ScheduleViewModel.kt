@@ -96,7 +96,11 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     var isSwitching by mutableStateOf(false); private set
     /** 缓存已显示，后台刷新中。 */
     var isRefreshingFromNetwork by mutableStateOf(false); private set
-    var errorMessage by mutableStateOf<String?>(null); private set
+    private var problem by mutableStateOf<ScheduleLoadProblem?>(null)
+    val loginRequired get() = problem?.loginRequired == true
+    var errorMessage: String?
+        get() = problem?.message
+        private set(value) { problem = value?.let { ScheduleLoadProblem(it) } }
     /** 网络失败、正显示缓存。 */
     var showingStaleData by mutableStateOf(false); private set
 
@@ -739,6 +743,11 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         if (!current()) throw StaleSessionOperation()
     }
 
+    private fun showOfflineSchedule(hasCachedCourses: Boolean) {
+        showingStaleData = hasCachedCourses
+        problem = offlineScheduleProblem(hasCachedCourses, accountId, host.login.hasCredentials)
+    }
+
     /** 初始加载：有缓存先上屏，课表接口一到就停转圈；考试 / 学期列表后台补。 */
     fun loadInitialData() {
         loadJob?.cancel()
@@ -773,8 +782,8 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                             isRefreshingFromNetwork = source != null
                         }
                         if (source == null) {
-                            if (!hasCachedCourses) throw RuntimeException("所选学期暂无缓存课表，请联网后重试")
-                            showingStaleData = true
+                            ensureSameAccount()
+                            showOfflineSchedule(hasCachedCourses)
                             return@guarded
                         }
                         try {
@@ -1284,8 +1293,8 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         val hasCachedCourses = paintCache(term)
         if (source == null) {
             withContext(Dispatchers.Main.immediate) {
-                showingStaleData = hasCachedCourses
-                if (!hasCachedCourses) errorMessage = "所选学期暂无缓存课表，请联网后重试"
+                checkSessionGuard()
+                showOfflineSchedule(hasCachedCourses)
             }
             return
         }

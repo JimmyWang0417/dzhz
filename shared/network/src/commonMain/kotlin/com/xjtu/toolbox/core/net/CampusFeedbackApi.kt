@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.feedback.FeedbackPublicQa
 import com.xjtu.toolbox.feedback.FeedbackReply
 import com.xjtu.toolbox.feedback.FeedbackSource
@@ -33,7 +34,7 @@ class CampusFeedbackApi(
         return buildMap {
             asked.chunked(MAX_TICKETS).forEach { batch ->
                 val data = client.serveData(
-                    "加载反馈回复",
+                    NetworkStrings.current.feedbackLoadReplies,
                     baseUrl,
                     REPLIES_PATH,
                     listOf(TICKETS_PARAM to batch.joinToString(",")),
@@ -51,7 +52,7 @@ class CampusFeedbackApi(
 
     override suspend fun publicQa(): List<FeedbackPublicQa> {
         requireServe()
-        val data = client.serveData("加载公开问答", baseUrl, PUBLIC_QA_PATH)
+        val data = client.serveData(NetworkStrings.current.feedbackLoadPublicQa, baseUrl, PUBLIC_QA_PATH)
         return data.arr("items").orEmpty().mapNotNull { element ->
             val row = element as? JsonObject ?: return@mapNotNull null
             val question = row["question"].safeString()
@@ -84,11 +85,11 @@ class CampusFeedbackApi(
         val outcome = client.serveAction(baseUrl, SUBMIT_PATH, body)
         // 400（形状不对）与 502（凭据没配全 / 上游故障）都是「这一枪没成」⇒ 抛出去，
         // 由屏上那条降级文案接（与两端同一档）；成功就是 200 + `data.ticket`。
-        if (!outcome.ok) error("提交反馈：${outcome.message}")
+        if (!outcome.ok) error(NetworkStrings.current.feedbackSubmitFailed(outcome.message))
     }
 
     private fun requireServe() {
-        if (mode != ApiMode.SERVE) serveOnly("反馈取数", "$REPLIES_PATH + $PUBLIC_QA_PATH + $SUBMIT_PATH")
+        if (mode != ApiMode.SERVE) serveOnly("feedback", "$REPLIES_PATH + $PUBLIC_QA_PATH + $SUBMIT_PATH")
     }
 }
 

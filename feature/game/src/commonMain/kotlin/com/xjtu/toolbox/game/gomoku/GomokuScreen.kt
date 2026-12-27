@@ -1,8 +1,11 @@
 package com.xjtu.toolbox.game.gomoku
 
-import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
+import io.github.dzhz.ui.overlay.AppDropdownMenu
+import io.github.dzhz.ui.controls.AppFilterChip
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.verticalScroll
 import com.xjtu.toolbox.game.ui.Contender
 import com.xjtu.toolbox.game.ui.GameAction
@@ -20,7 +23,6 @@ import com.xjtu.toolbox.game.ui.woodBoard
 import com.xjtu.toolbox.game.ui.woodColors
 import kotlin.math.abs
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,10 +37,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -50,13 +49,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.game.GameIds
 import com.xjtu.toolbox.game.GameResult
 import com.xjtu.toolbox.game.GameSound
@@ -72,24 +68,16 @@ import com.xjtu.toolbox.game.net.OnlineLobby
 import com.xjtu.toolbox.game.net.OnlineLobbyState
 import com.xjtu.toolbox.game.net.rememberOnlineLobbyState
 import com.xjtu.toolbox.game.net.OnlineMove
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.isWideLayout
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.adaptive.isWideLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.glass.toPaddingValues
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberReportedScrollState
+import io.github.dzhz.ui.glass.toPaddingValues
 
 /**
  * 五子棋：西交 vs 上交。棋盘、棋子、对阵栏的画法和围棋/象棋共用 `game/ui/BoardGameKit.kt`。
@@ -294,36 +282,20 @@ fun GomokuScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
                 val (text, color) = when (ui.outcome) {
                     GomokuOutcome.XJTU_WIN -> GomokuTexts.XJTU_WIN to XjtuColor
                     GomokuOutcome.SJTU_WIN -> (taunt ?: "上交获胜") to SjtuColor
-                    GomokuOutcome.DRAW -> GomokuTexts.DRAW_TEXT to MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    GomokuOutcome.ONGOING -> "先连成五子者胜" to MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    GomokuOutcome.DRAW -> GomokuTexts.DRAW_TEXT to DzhzTheme.colors.muted
+                    GomokuOutcome.ONGOING -> "先连成五子者胜" to DzhzTheme.colors.muted
                 }
                 GameHint(text, color = color)
             }
             val settings: @Composable () -> Unit = {
                 if (mode == GomokuMode.AI) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) {
-                            AppSegmentedTabs(
-                                tabs = GomokuDifficulty.entries.map { it.label },
-                                selectedTabIndex = GomokuDifficulty.entries.indexOf(difficulty),
-                                onTabSelected = { difficulty = GomokuDifficulty.entries[it] },
-                                embedded = true,
-                            )
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                        var choosing by remember { mutableStateOf(false) }
+                        Box {
+                            AppFilterChip(choosing, { choosing = true }, "难度：${difficulty.label}", opensMenu = true)
+                            AppDropdownMenu(choosing, { choosing = false }) { GomokuDifficulty.entries.forEach { one -> option(one.label, selected = one == difficulty) { difficulty = one } } }
                         }
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MiuixTheme.colorScheme.surfaceContainer)
-                                .clickable { playerIsXjtu = !playerIsXjtu }
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                        ) {
-                            Text(
-                                if (playerIsXjtu) "我执西交 ⇄" else "我执上交 ⇄",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (playerIsXjtu) XjtuColor else SjtuColor,
-                            )
-                        }
+                        AppFilterChip(false, { playerIsXjtu = !playerIsXjtu }, if (playerIsXjtu) "执西交，先手" else "执上交，后手")
                     }
                 }
             }
@@ -331,7 +303,7 @@ fun GomokuScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
                 GameActionRow(
                     listOf(
                         GameAction("悔棋", enabled = !ui.thinking && ui.board.moveCount() > 0, onClick = ::undo),
-                        GameAction("重开", primary = true, onClick = ::resetGame),
+                        GameAction("重开", primary = ui.outcome != GomokuOutcome.ONGOING, onClick = ::resetGame),
                     ),
                 )
             }
@@ -643,31 +615,25 @@ private fun GomokuOnlineSection(
             toMove == myStone -> "轮到你落子"
             else -> "等待对方落子…"
         }
-        GameHint(hint, color = if (disconnectedReason != null) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        if (online.pendingDrawFromPeer && online.outcome == GomokuOutcome.ONGOING) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("对方提议和棋", style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
-                TextButton(text = "拒绝", colors = appTonalTextButtonColors(), onClick = {
+        GameHint(hint, color = if (disconnectedReason != null) DzhzTheme.colors.danger else DzhzTheme.colors.muted)
+        NoticeBar(
+            "对方提议和棋",
+            Modifier.padding(bottom = 8.dp),
+            visible = online.pendingDrawFromPeer && online.outcome == GomokuOutcome.ONGOING,
+            tone = NoticeTone.Info,
+            trailing = {
+                PillButton("拒绝", {
                     online.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(false) }
-                })
-                Spacer(Modifier.width(8.dp))
-                TextButton(text = "同意", colors = ButtonDefaults.textButtonColorsPrimary(), onClick = {
+                }, tonal = true, small = true)
+                PillButton("同意", {
                     online.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(true) }
                     online.outcome = GomokuOutcome.DRAW
                     online.recordIfFinished(GomokuOutcome.DRAW)
-                })
-            }
-        }
+                }, primary = true, small = true)
+            },
+        )
         GomokuBoardView(uiState, Modifier.fillMaxWidth(), onCellTap = ::onCellTap)
         Spacer(Modifier.height(16.dp))
         if (!finished) {

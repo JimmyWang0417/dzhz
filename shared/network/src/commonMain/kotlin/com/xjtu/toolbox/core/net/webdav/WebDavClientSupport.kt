@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net.webdav
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.util.LogRedact
 import io.ktor.client.HttpClient
@@ -58,8 +59,8 @@ internal data class WebDavTarget(
 
 internal object WebDavClientSupport {
     private const val CHUNK_BYTES: Long = 16L * 1024
-    private const val REDIRECT_MSG = "服务端返回重定向，已拦截以防凭据泄露"
-    private const val NET_FAIL_MSG = "WebDAV 网络请求失败"
+    private val REDIRECT_MSG: String get() = NetworkStrings.current.webdavSupportRedirectBlocked
+    private val NET_FAIL_MSG: String get() = NetworkStrings.current.webdavSupportNetworkRequestFailed
     val PROPFIND = HttpMethod.parse("PROPFIND")
     val MKCOL = HttpMethod.parse("MKCOL")
     private val AUTH_HDR_RE = Regex("""(?i)authorization\s*[:=]\s*[^\r\n,;]+""")
@@ -67,11 +68,11 @@ internal object WebDavClientSupport {
 
     fun validateConfig(c: WebDavConfig): Result<WebDavTarget> {
         val base = WebDavUrlPolicy.validateServerUrl(c.serverUrl).getOrElse { return Result.failure(it) }
-        if (base.policy == UrlTransportPolicy.INSECURE_PUBLIC_HTTP) return badArg("非局域网地址必须使用 HTTPS")
+        if (base.policy == UrlTransportPolicy.INSECURE_PUBLIC_HTTP) return badArg(NetworkStrings.current.webdavSupportInsecurePublicHttpForbidden)
         val dir = WebDavUrlPolicy.normalizeRemoteDir(c.remoteDir).getOrElse { return Result.failure(it) }
         val file = WebDavUrlPolicy.normalizeFileName(c.fileName).getOrElse { return Result.failure(it) }
-        if (c.username.any { it == ':' || it.isISOControl() }) return badArg("用户名包含非法字符")
-        if (c.password.any { it.isISOControl() }) return badArg("密码包含非法字符")
+        if (c.username.any { it == ':' || it.isISOControl() }) return badArg(NetworkStrings.current.webdavSupportUsernameContainsInvalidChars)
+        if (c.password.any { it.isISOControl() }) return badArg(NetworkStrings.current.webdavSupportPasswordContainsInvalidChars)
         return Result.success(WebDavTarget(base, dir, file, c.username, c.password))
     }
 
@@ -89,9 +90,9 @@ internal object WebDavClientSupport {
             resp.status
         }
         when {
-            status == HttpStatusCode.NotFound -> error("WebDAV 主目录不存在（HTTP 404），请检查服务器地址")
+            status == HttpStatusCode.NotFound -> error(NetworkStrings.current.webdavClientRootDirMissing)
             isProbeOk(status) -> Unit
-            else -> error("WebDAV 主目录连接失败（HTTP ${status.value}）")
+            else -> error(NetworkStrings.current.webdavSupportRootDirConnectionFailed(status.value))
         }
     }
 
@@ -123,7 +124,7 @@ internal object WebDavClientSupport {
             status == HttpStatusCode.NotFound ||
                 status == HttpStatusCode.MethodNotAllowed ||
                 status == HttpStatusCode.NotImplemented -> false
-            else -> error("检查远端目录失败（HTTP ${status.value}）")
+            else -> error(NetworkStrings.current.webdavSupportCheckRemoteDirFailed(status.value))
         }
     }
 
@@ -136,8 +137,8 @@ internal object WebDavClientSupport {
             guardStatus(resp.status)
             when {
                 resp.status.isSuccess() || resp.status == HttpStatusCode.MethodNotAllowed -> Unit
-                resp.status == HttpStatusCode.Conflict -> error("创建远端目录失败：上级目录不存在（HTTP 409）")
-                else -> error("创建远端目录失败（HTTP ${resp.status.value}）")
+                resp.status == HttpStatusCode.Conflict -> error(NetworkStrings.current.webdavSupportCreateRemoteDirFailedParentMissing)
+                else -> error(NetworkStrings.current.webdavSupportCreateRemoteDirFailed(resp.status.value))
             }
         }
     }
@@ -153,7 +154,7 @@ internal object WebDavClientSupport {
                 else -> rem + 1L
             }
             if (out.transferFrom(channel.readRemaining(limit)) == 0L) break
-            if (out.size > maxBytes) error("远端备份超过大小上限")
+            if (out.size > maxBytes) error(NetworkStrings.current.webdavClientRemoteBackupExceedsLimit)
         }
         return out.readByteArray()
     }
@@ -173,13 +174,13 @@ internal object WebDavClientSupport {
 
     fun guardStatus(status: HttpStatusCode) {
         if (status.value in 300..399) error(REDIRECT_MSG)
-        if (status.value == 401 || status.value == 403) error("WebDAV 鉴权失败（HTTP ${status.value}）")
+        if (status.value == 401 || status.value == 403) error(NetworkStrings.current.webdavSupportAuthFailed(status.value))
     }
 
     fun errorMessage(failure: Throwable, t: WebDavTarget): String = when (failure) {
-        is HttpRequestTimeoutException -> "WebDAV 请求超时"
-        is ConnectTimeoutException -> "WebDAV 连接超时"
-        is SocketTimeoutException -> "WebDAV 读写超时"
+        is HttpRequestTimeoutException -> NetworkStrings.current.webdavSupportRequestTimeout
+        is ConnectTimeoutException -> NetworkStrings.current.webdavSupportConnectTimeout
+        is SocketTimeoutException -> NetworkStrings.current.webdavSupportSocketTimeout
         else -> sanitize(failure.message, t)
     }
 

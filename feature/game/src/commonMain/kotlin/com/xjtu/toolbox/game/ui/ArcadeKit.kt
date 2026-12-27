@@ -1,33 +1,32 @@
 package com.xjtu.toolbox.game.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import top.yukonga.miuix.kmp.utils.SinkFeedback
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.focusable
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.AppFilterChip
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Vibration
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Pause
@@ -38,53 +37,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.platform.BackHandler
-import com.xjtu.toolbox.ui.glass.LocalTabRoot
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.platform.BackHandler
+import io.github.dzhz.ui.glass.LocalTabRoot
 
 /**
  * 分数类小游戏共用的零件：2048 的分数卡，以及三个游戏共用的暂停 / 结算面板。
  */
-
-/** 一格数字卡；[highlight] 的用主色渐变，当本局分数用。 */
-@Composable
-fun ScoreCard(label: String, value: String, modifier: Modifier = Modifier, highlight: Boolean = false) {
-    val primary = MiuixTheme.colorScheme.primary
-    val surface = MiuixTheme.colorScheme.surfaceContainer
-    Column(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                if (highlight) Brush.linearGradient(listOf(primary, primary.copy(alpha = 0.78f)))
-                else Brush.linearGradient(listOf(surface, surface))
-            )
-            .padding(vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            label,
-            style = MiuixTheme.textStyles.footnote2,
-            color = if (highlight) Color.White.copy(alpha = 0.85f) else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-        Text(
-            value,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (highlight) Color.White else MiuixTheme.colorScheme.onSurface,
-            maxLines = 1,
-        )
-    }
-}
 
 /**
  * 盖在游戏上的暂停 / 结算面板：配色跟着游戏走——[panel] 是面板底色，[ink] 是字色，
@@ -95,64 +57,46 @@ fun GameMenu(
     title: String,
     subtitle: String,
     actions: List<Pair<String, () -> Unit>>,
-    accent: Color,
-    panel: Color,
-    ink: Color,
-    scrim: Color = Color.Black.copy(alpha = 0.45f),
+    /** 菜单开着时按系统返回键。点外面不关：游戏里手容易碰到。 */
+    onBack: () -> Unit,
     big: String? = null,
     /** 按钮下面的一行小控件（暂停菜单的音效 / 震动开关）。 */
     footer: (@Composable () -> Unit)? = null,
+    /** 键盘上按 Esc 或 P：暂停菜单里是继续，和玩的时候按它暂停是一对。不给就按系统返回算。 */
+    onPauseKey: (() -> Unit)? = null,
+) = RoundDialog(
+    show = true,
+    onDismissRequest = {},
+    title = title,
+    summary = subtitle.takeIf { big == null },
+    allowDismiss = false,
 ) {
-    val visible = remember { MutableTransitionState(false) }.apply { targetState = true }
-    AnimatedVisibility(visibleState = visible, enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.9f), exit = fadeOut()) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(scrim)
-                // 吃掉点击，别漏到下面的游戏里
-                .clickable(remember { MutableInteractionSource() }, indication = null) {},
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                Modifier
-                    .padding(28.dp)
-                    .widthIn(max = 340.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(panel)
-                    .padding(horizontal = 22.dp, vertical = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = ink.copy(alpha = 0.7f))
-                if (big != null) {
-                    Text(big, fontSize = 48.sp, fontWeight = FontWeight.Bold, color = ink)
-                } else {
-                    Spacer(Modifier.height(4.dp))
-                }
-                Text(subtitle, fontSize = 14.sp, color = ink.copy(alpha = 0.55f))
-                Spacer(Modifier.height(22.dp))
-                actions.forEachIndexed { i, (label, onClick) ->
-                    if (i > 0) Spacer(Modifier.height(8.dp))
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (i == 0) accent else ink.copy(alpha = 0.06f))
-                            .clickable(remember { MutableInteractionSource() }, SinkFeedback(), onClick = onClick),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        // 填充色由游戏传（方块的关卡色有黄、浅青、薄荷绿）：浅底配白字对比度不到 2:1（#947），按亮度换深字
-                        val onAccent = if (accent.luminance() > 0.5f) Color(0xFF1B1B1F) else Color.White
-                        Text(label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (i == 0) onAccent else ink)
-                    }
-                }
-                if (footer != null) {
-                    Spacer(Modifier.height(14.dp))
-                    footer()
-                }
-            }
+    BackHandler { onBack() }
+    val focus = remember { FocusRequester() }
+    if (onPauseKey != null) LaunchedEffect(Unit) {
+        withFrameNanos { }
+        focus.requestFocus()
+    }
+    val keys = if (onPauseKey == null) Modifier else Modifier
+        .onPreviewKeyEvent { e ->
+            val hit = e.key == Key.Escape || e.key == Key.P
+            if (hit && e.type == KeyEventType.KeyDown) onPauseKey()
+            hit
         }
+        .focusRequester(focus)
+        .focusable()
+    Column(Modifier.fillMaxWidth().then(keys), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+        if (big != null) {
+            Text(big, fontSize = 48.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                subtitle,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+        }
+        actions.forEachIndexed { i, (label, onClick) -> PillButton(label, onClick, Modifier.fillMaxWidth(), primary = i == 0) }
+        if (footer != null) Box(Modifier.padding(top = 6.dp)) { footer() }
     }
 }
 
@@ -164,12 +108,12 @@ fun leaveIcon(inProgress: Boolean): ImageVector =
 @Composable
 fun LeaveButton(inProgress: Boolean, onClick: () -> Unit) {
     if (LocalTabRoot.current) return
-    CouiToolbarActionButton(onClick = onClick) {
+    GlassToolbarActionButton(onClick = onClick) {
         Icon(leaveIcon(inProgress), contentDescription = if (inProgress) "暂停" else "返回")
     }
 }
 
-/** 暂停菜单：继续 / 重新开始 / 退出。配色默认跟 Miuix 主题，街机类游戏传自己的。 */
+/** 暂停菜单：继续 / 重新开始 / 退出。配色默认跟应用主题，街机类游戏传自己的。 */
 @Composable
 fun PauseMenu(
     subtitle: String,
@@ -177,66 +121,51 @@ fun PauseMenu(
     onRestart: (() -> Unit)?,
     onExit: () -> Unit,
     big: String? = null,
-    accent: Color = MiuixTheme.colorScheme.primary,
-    panel: Color = MiuixTheme.colorScheme.surface,
-    ink: Color = MiuixTheme.colorScheme.onSurface,
+    onBack: () -> Unit = onResume,
 ) = GameMenu(
     title = "暂停",
     subtitle = subtitle,
     actions = listOfNotNull("继续" to onResume, onRestart?.let { "重新开始" to it }, "退出" to onExit),
-    accent = accent, panel = panel, ink = ink, big = big,
+    onBack = onBack,
+    big = big,
     // 玩的时候就能开关音效和震动（#945、#946），不用退回大厅
-    footer = { GameFeelToggles(ink) },
+    footer = { GameFeelToggles() },
+    onPauseKey = onResume,
 )
 
 /** 暂停菜单底部的音效 / 震动开关：两颗小胶囊，开着是实心字、关着是淡的。 */
 @Composable
-private fun GameFeelToggles(ink: Color) {
+private fun GameFeelToggles() {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         val sound = com.xjtu.toolbox.game.GameSound.enabled
         FeelChip(
             icon = if (sound) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
             label = if (sound) "音效开" else "音效关",
-            on = sound, ink = ink,
+            on = sound,
         ) { com.xjtu.toolbox.game.GameSound.enabled = !sound }
         val buzz = com.xjtu.toolbox.game.GameHaptics.enabled
         FeelChip(
             icon = Icons.Filled.Vibration,
             label = if (buzz) "震动开" else "震动关",
-            on = buzz, ink = ink,
+            on = buzz,
         ) { com.xjtu.toolbox.game.GameHaptics.enabled = !buzz }
     }
 }
 
 @Composable
-private fun FeelChip(icon: ImageVector, label: String, on: Boolean, ink: Color, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(ink.copy(alpha = if (on) 0.1f else 0.04f))
-            .clickable(remember { MutableInteractionSource() }, SinkFeedback(), onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, contentDescription = null, tint = ink.copy(alpha = if (on) 0.85f else 0.4f), modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = ink.copy(alpha = if (on) 0.85f else 0.45f))
-    }
-}
+private fun FeelChip(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) =
+    AppFilterChip(on, onClick, label, leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) }, multi = true)
 
 /** 重开前的二次确认：当前这一局不保留，最高分由调用方先交给 GameStore。 */
 @Composable
 fun RestartConfirmMenu(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
-    accent: Color = MiuixTheme.colorScheme.primary,
-    panel: Color = MiuixTheme.colorScheme.surface,
-    ink: Color = MiuixTheme.colorScheme.onSurface,
 ) = GameMenu(
     title = "重新开始这一局？",
     subtitle = "当前分数不会保留",
     actions = listOf("重新开始" to onConfirm, "取消" to onCancel),
-    accent = accent, panel = panel, ink = ink,
+    onBack = onCancel,
 )
 
 /**

@@ -1,8 +1,19 @@
 package com.xjtu.toolbox.inbox
 
-import com.xjtu.toolbox.ui.input.appCombinedClickable
-import androidx.compose.foundation.background
-import androidx.compose.ui.draw.alpha
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.MessageRow
+import io.github.dzhz.ui.controls.SoftIcons
+import io.github.dzhz.ui.controls.SoftIcon
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.surface.SolidCard
+import com.xjtu.toolbox.platform.showUndo
+import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,46 +26,28 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import com.xjtu.toolbox.ui.overlay.PreviewMenu
-import com.xjtu.toolbox.ui.overlay.previewMenuAnchor
-import com.xjtu.toolbox.ui.overlay.rememberPreviewMenu
+import io.github.dzhz.ui.overlay.PreviewMenu
+import io.github.dzhz.ui.overlay.previewMenuAnchor
+import io.github.dzhz.ui.overlay.rememberPreviewMenu
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Assignment
-import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Checklist
-import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.EditCalendar
-import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.RateReview
-import androidx.compose.material.icons.filled.Restaurant
-import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,68 +58,40 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.glass.tabContentPadding
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
-import com.xjtu.toolbox.auth.LoginType
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import com.xjtu.toolbox.schedule.colorOf
 import com.xjtu.toolbox.schedule.rememberCourseColors
-import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.components.SwipeActionRow
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.SwitchPreference
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import com.xjtu.toolbox.ui.components.SelectionTile
-import com.xjtu.toolbox.ui.components.AppTabPager
-import com.xjtu.toolbox.ui.components.CountBadge
+import io.github.dzhz.ui.lists.SwipeActionRow
+import io.github.dzhz.ui.feedback.DropRefresh
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.page.AppTabPager
+import io.github.dzhz.ui.controls.CountBadge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
-import com.xjtu.toolbox.platform.BackHandler
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.withoutTop
+import io.github.dzhz.ui.platform.BackHandler
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.glass.PageScaffold
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.SnackbarDuration
-import com.xjtu.toolbox.ui.components.AppSnackbarHost
-import com.xjtu.toolbox.ui.components.showReplacing
-import top.yukonga.miuix.kmp.basic.SnackbarHostState
-import top.yukonga.miuix.kmp.basic.SnackbarResult
-import com.xjtu.toolbox.ui.components.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import com.xjtu.toolbox.ui.overlay.ElementAnchor
-import com.xjtu.toolbox.ui.overlay.MorphDialog
-import com.xjtu.toolbox.ui.overlay.morphSource
-import com.xjtu.toolbox.ui.overlay.rememberMorphSharedText
-import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.overlay.ElementAnchor
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.morphSource
+import io.github.dzhz.ui.overlay.rememberElementAnchor
 import kotlin.time.Clock
-import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.todayOnCampus
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import com.xjtu.toolbox.ui.markdown.markdownSummary
 
@@ -145,7 +110,7 @@ fun InboxScreen(
     termStart: LocalDate? = null,
 ) {
     val scope = rememberCoroutineScope()
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
     val data = InboxStore.snapshot()
     val now = com.xjtu.toolbox.util.campusEpochMsOf(com.xjtu.toolbox.ui.rememberCampusNow())
@@ -213,16 +178,7 @@ fun InboxScreen(
         if (tab == 0 && todoIds.isNotEmpty()) InboxStore.markTodosSeen(todoIds)
     }
 
-    val snackbar = remember { SnackbarHostState() }
     val swipe = data.swipe
-
-    /** 滑掉一条之后给个「撤销」，几秒内点了就还原；连着滑时新提示顶掉旧的。 */
-    fun offerUndo(message: String, undo: () -> Unit) {
-        scope.launch {
-            val result = snackbar.showReplacing(message, actionLabel = "撤销", duration = SnackbarDuration.Short)
-            if (result == SnackbarResult.ActionPerformed) undo()
-        }
-    }
 
     fun swipeTodo(item: InboxItem, action: InboxSwipeAction) {
         val selfId = SelfTodoRules.todoIdOf(item.id)
@@ -230,16 +186,16 @@ fun InboxScreen(
         when {
             action == InboxSwipeAction.IGNORE && selfId == null -> {
                 InboxStore.ignoreTodo(item.id)
-                offerUndo("已忽略") { InboxStore.unignoreTodo(item.id) }
+                showUndo("已忽略") { InboxStore.unignoreTodo(item.id) }
             }
             snapshot == null -> Unit
             action == InboxSwipeAction.COMPLETE -> {
                 SelfTodoStore.complete(snapshot.id)
-                offerUndo("已完成") { SelfTodoStore.restore(snapshot) }
+                showUndo("已完成") { SelfTodoStore.restore(snapshot) }
             }
             action == InboxSwipeAction.DELETE -> {
                 val importance = SelfTodoStore.delete(snapshot.id)
-                offerUndo("已删除") { SelfTodoStore.restore(snapshot, importance) }
+                showUndo("已删除") { SelfTodoStore.restore(snapshot, importance) }
             }
         }
     }
@@ -248,7 +204,7 @@ fun InboxScreen(
         when (action) {
             InboxSwipeAction.CLEAR -> {
                 val readBefore = InboxStore.clearMessages(ids)
-                offerUndo("已清除") { InboxStore.unclearMessages(ids, readBefore) }
+                showUndo("已清除") { InboxStore.unclearMessages(ids, readBefore) }
             }
             InboxSwipeAction.READ -> InboxStore.markRead(ids)
             else -> Unit
@@ -258,7 +214,7 @@ fun InboxScreen(
     /** 关掉这一类，等同于收纳设置里关开关，那里也能再打开。 */
     fun muteCategory(category: String) {
         InboxStore.setEnabled(category, false)
-        offerUndo("不再接收「${InboxCategories.label(category)}」") { InboxStore.setEnabled(category, true) }
+        showUndo("不再接收「${InboxCategories.label(category)}」") { InboxStore.setEnabled(category, true) }
     }
 
     fun refresh() = scope.launch {
@@ -298,7 +254,7 @@ fun InboxScreen(
         }
     }
 
-    val settling = com.xjtu.toolbox.ui.components.LocalPageSettling.current
+    val settling = io.github.dzhz.ui.page.LocalPageSettling.current
     androidx.compose.runtime.LaunchedEffect(focus) {
         if (focus == null) return@LaunchedEffect
         androidx.compose.runtime.snapshotFlow { settling.value }.first { !it }
@@ -335,29 +291,28 @@ fun InboxScreen(
         scrollBehavior = scrollBehavior,
         // 删除 / 忽略 / 清除之后都会给一个「撤销」，没有宿主这个提示就弹不出来，
         // 用户也就点不到撤销。底部让位骨架会加，这里只管把宿主交上去。
-        snackbarHost = { AppSnackbarHost(snackbar) },
         actions = {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (tab == 0) {
-                    CouiToolbarActionButton(onClick = { showAdd = true }) {
+                    GlassToolbarActionButton(onClick = { showAdd = true }) {
                         Icon(Icons.Default.Add, contentDescription = "新建待办")
                     }
                 }
                 if (tab == 1 && unread > 0) {
-                    CouiToolbarActionButton(onClick = { InboxStore.markAllRead() }) {
+                    GlassToolbarActionButton(onClick = { InboxStore.markAllRead() }) {
                         Icon(Icons.Default.DoneAll, contentDescription = "全部已读")
                     }
                 }
-                CouiToolbarActionButton(onClick = { showSettings = true }) {
+                GlassToolbarActionButton(onClick = { showSettings = true }) {
                     Icon(Icons.Default.Tune, contentDescription = "收纳设置")
                 }
             }
         },
         bottomContent = {
-            com.xjtu.toolbox.ui.components.DockedPageTabs(
+            io.github.dzhz.ui.page.DockedPageTabs(
                 tabs = listOf(
                     if (todos.isEmpty()) "待办" else "待办 ${todos.size}",
                     if (unread == 0) "消息" else "消息 $unread",
@@ -368,17 +323,9 @@ fun InboxScreen(
         },
     ) { page ->
         // 待办 / 消息
-        com.xjtu.toolbox.ui.components.PageBottomTabsHost(
-            tabs = listOf(
-                if (todos.isEmpty()) "待办" else "待办 ${todos.size}",
-                if (unread == 0) "消息" else "消息 $unread",
-            ),
-            selectedTabIndex = tab,
-            onTabSelected = { tab = it },
-            modifier = Modifier.fillMaxSize(),
-        ) {
-        AppPullToRefresh(
-            isRefreshing = refreshing,
+        Box(Modifier.fillMaxSize()) {
+        DropRefresh(
+            refreshing = refreshing,
             onRefresh = { refresh() },
             scrollBehavior = scrollBehavior,
             topPadding = page.top,
@@ -388,22 +335,13 @@ fun InboxScreen(
             AppTabPager(pageCount = 2, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize(), swipeEnabled = false) { tabIndex ->
                 // 顶栏按钮轮廓按列表实际位置来（滚动事件里混着回弹的距离，不能当位置用）
                 val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-                com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState)
+                io.github.dzhz.ui.glass.ReportScrollPosition(listState)
                 // 报错条、「置顶」组都插在最前面
-                com.xjtu.toolbox.ui.components.KeepTopOnInsert(listState, (error != null) to (tabIndex == 1 && pinnedGroups.isNotEmpty()))
-                LazyColumn(
-                    Modifier.fillMaxSize().overScrollVertical(),
-                    state = listState,
-                    contentPadding = tabContentPadding(PaddingValues(top = page.top, bottom = 24.dp)),
-                ) {
+                io.github.dzhz.ui.lists.KeepTopOnInsert(listState, (error != null) to (tabIndex == 1 && pinnedGroups.isNotEmpty()))
+                PageList(state = listState, contentPadding = PaddingValues(top = page.top, bottom = 24.dp)) {
                     error?.let { msg ->
                         item(key = "error") {
-                            Text(
-                                msg,
-                                color = MiuixTheme.colorScheme.error,
-                                style = MiuixTheme.textStyles.footnote1,
-                                modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp),
-                            )
+                            NoticeBar(msg, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), tone = NoticeTone.Danger)
                         }
                     }
                     if (tabIndex == 0) {
@@ -411,7 +349,7 @@ fun InboxScreen(
                             item(key = "empty") {
                                 Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                     EmptyState(title = "暂无待办", icon = Icons.Outlined.TaskAlt)
-                                    com.xjtu.toolbox.ui.components.TextLink(text = "记一笔", onClick = { showAdd = true })
+                                    io.github.dzhz.ui.controls.TextLink(text = "记一笔", onClick = { showAdd = true })
                                 }
                             }
                         }
@@ -436,12 +374,12 @@ fun InboxScreen(
                                                     add(RowAction("标为完成", Icons.Outlined.TaskAlt) {
                                                         val snapshot = SelfTodoStore.find(selfId)
                                                         SelfTodoStore.complete(selfId)
-                                                        if (snapshot != null) offerUndo("已完成") { SelfTodoStore.restore(snapshot) }
+                                                        if (snapshot != null) showUndo("已完成") { SelfTodoStore.restore(snapshot) }
                                                     })
                                                     add(RowAction("删除", Icons.Outlined.Delete, danger = true) {
                                                         val snapshot = SelfTodoStore.find(selfId)
                                                         val importance = SelfTodoStore.delete(selfId)
-                                                        if (snapshot != null) offerUndo("已删除") { SelfTodoStore.restore(snapshot, importance) }
+                                                        if (snapshot != null) showUndo("已删除") { SelfTodoStore.restore(snapshot, importance) }
                                                     })
                                                 } else add(RowAction("忽略这条待办", Icons.Outlined.VisibilityOff) { InboxStore.ignoreTodo(it.id) })
                                             },
@@ -603,13 +541,13 @@ private fun RowMarksDialog(
     onDismissFinished: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    MorphDialog(
+    RoundDialog(
         show = show,
         title = m.item.title,
         summary = m.item.source,
         anchor = anchor,
         onDismissRequest = onDismiss,
-        onDismissFinished = onDismissFinished,
+        onClosed = onDismissFinished,
     ) {
         Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
             m.todoId?.let { todoId ->
@@ -623,11 +561,11 @@ private fun RowMarksDialog(
             ImportanceRow(level = InboxRules.importanceOf(InboxStore.snapshot(), m.item.id)) {
                 InboxStore.setImportance(m.item.id, it)
             }
-            TextButton(
+            PillButton(
                 text = "完成",
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
     }
@@ -637,16 +575,13 @@ private fun RowMarksDialog(
 private fun LazyListScope.section(title: String, entries: List<Entry>) {
     item(key = "h:$title") { SmallTitle(title) }
     item(key = "c:$title") {
-        Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 6.dp)) {
+        SolidCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 6.dp), padding = PaddingValues(8.dp)) {
             entries.forEachIndexed { i, e ->
                 key(e.key) {
                     SwipeActionRow(
                         swipeLeft = swipeSpecOf(e.swipeLeft) { e.onSwipe(e.swipeLeft) },
                         swipeRight = swipeSpecOf(e.swipeRight) { e.onSwipe(e.swipeRight) },
-                    ) { InboxRow(e, first = i == 0, last = i == entries.lastIndex) }
-                    if (i != entries.lastIndex) {
-                        com.xjtu.toolbox.ui.components.RowDivider(startInset = 64.dp)
-                    }
+                    ) { InboxRow(e, joinAbove = entries.getOrNull(i - 1)?.unread == true, joinBelow = entries.getOrNull(i + 1)?.unread == true) }
                 }
             }
         }
@@ -677,22 +612,22 @@ private fun localDateOf(epoch: Long): LocalDate =
     campusDateTimeOf(epoch).date
 
 /** 每类一个图标，颜色见 [InboxCategories.argb]，扫一眼就知道是哪儿来的。 */
-private fun categoryIcon(category: String): ImageVector = when (category) {
-    InboxCategories.SELF -> Icons.Default.Checklist
-    InboxCategories.SCHOOL_TODO -> Icons.AutoMirrored.Filled.Assignment
-    InboxCategories.BOOKING -> Icons.Default.DirectionsBus
-    InboxCategories.LIBRARY -> Icons.Default.EventSeat
-    InboxCategories.LMS -> Icons.AutoMirrored.Filled.MenuBook
-    InboxCategories.COUPON -> Icons.Default.Restaurant
-    InboxCategories.JUDGE -> Icons.Default.RateReview
-    InboxCategories.GRADE -> Icons.Default.EmojiEvents
-    InboxCategories.SCHEDULE -> Icons.Default.EditCalendar
-    InboxCategories.ATTENDANCE -> Icons.Default.Warning
-    InboxCategories.NOTICE -> Icons.Outlined.Newspaper
-    InboxCategories.BULLETIN -> Icons.Default.Campaign
-    InboxCategories.CAMPUS_CARD -> Icons.Default.CreditCard
-    InboxCategories.PIDAI -> Icons.Default.AutoAwesome
-    else -> Icons.Default.School
+private fun categoryIcon(category: String): SoftIcon = when (category) {
+    InboxCategories.SELF -> SoftIcons.Check
+    InboxCategories.SCHOOL_TODO -> SoftIcons.Receipt
+    InboxCategories.BOOKING -> SoftIcons.Bus
+    InboxCategories.LIBRARY -> SoftIcons.Seat
+    InboxCategories.LMS -> SoftIcons.Folder
+    InboxCategories.COUPON -> SoftIcons.Ticket
+    InboxCategories.JUDGE -> SoftIcons.Thumb
+    InboxCategories.GRADE -> SoftIcons.Trophy
+    InboxCategories.SCHEDULE -> SoftIcons.Calendar
+    InboxCategories.ATTENDANCE -> SoftIcons.Error
+    InboxCategories.NOTICE -> SoftIcons.Mail
+    InboxCategories.BULLETIN -> SoftIcons.Bell
+    InboxCategories.CAMPUS_CARD -> SoftIcons.Card
+    InboxCategories.PIDAI -> SoftIcons.Spark
+    else -> SoftIcons.Info
 }
 
 /** 首页顶栏的铃铛：角标 = 未读消息组 + 没看过的待办。角标叠在按钮外面，不会被按钮的圆形裁掉。 */
@@ -715,11 +650,11 @@ fun InboxBell(
     val count = remember(data, now.date, now.hour, now.minute) { InboxRules.badge(data, Clock.System.now().toEpochMilliseconds()) }
     Box {
         if (clickable) {
-            IconButton(onClick = onClick) {
+            AppIconButton(onClick = onClick) {
                 Icon(
                     Icons.Default.Notifications,
                     contentDescription = if (count > 0) "消息，$count 条未处理" else "消息",
-                    tint = MiuixTheme.colorScheme.onSurface,
+                    tint = DzhzTheme.colors.ink,
                     modifier = Modifier.size(iconSize),
                 )
             }
@@ -728,7 +663,7 @@ fun InboxBell(
                 Icon(
                     Icons.Default.Notifications,
                     contentDescription = if (count > 0) "消息，$count 条未处理" else "消息",
-                    tint = MiuixTheme.colorScheme.onSurface,
+                    tint = DzhzTheme.colors.ink,
                     modifier = Modifier.size(iconSize),
                 )
             }
@@ -804,22 +739,18 @@ private fun timeLabel(epoch: Long): String {
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun InboxRow(e: Entry, first: Boolean, last: Boolean) {
+private fun InboxRow(e: Entry, joinAbove: Boolean, joinBelow: Boolean) {
     val item = e.item
-    val unread = e.unread
-    val count = e.count
-    val icon = categoryIcon(item.category)
-    val tint = e.accent ?: Color(InboxCategories.argb(item.category))
     val urgent = !e.dimmed && item.expiresAt > 0 && item.expiresAt - Clock.System.now().toEpochMilliseconds() < DAY_MS
-    // 这一行交出自己的样子：点开的详情 / 长按的操作弹窗从这一行长出来、收起时缩回来。
-    // 行本身没有底色和圆角，底是所在卡片的；贴着卡片上 / 下沿的那一行被卡片裁出了圆角，轮廓照卡片的给
+    val container = DzhzTheme.colors.card
+
+    // 这一行交出自己的样子：点开的详情 / 长按的操作弹窗从这一行长出来、收起时缩回来
     val anchor = rememberElementAnchor()
     val preview = rememberPreviewMenu()
     e.menu?.let { menu ->
-        val danger = MiuixTheme.colorScheme.error
-        PreviewMenu(preview, containerColor = CardDefaults.defaultColors().color, header = menu.header) {
+        PreviewMenu(preview, containerColor = container, header = menu.header) {
             menu.actions.forEach { action ->
-                option(action.label, icon = action.icon, iconTint = danger.takeIf { action.danger }) {
+                option(action.label, icon = action.icon, danger = action.danger) {
                     // 菜单里点开的弹窗也从这一行长出来
                     InboxRowTap.anchor = anchor
                     action.run()
@@ -827,122 +758,50 @@ private fun InboxRow(e: Entry, first: Boolean, last: Boolean) {
             }
         }
     }
-    Row(
-        Modifier
-            .previewMenuAnchor(preview)
-            .morphSource(
-                anchor,
-                containerColor = CardDefaults.defaultColors().color,
-                topCornerRadius = if (first) CardDefaults.CornerRadius else 0.dp,
-                bottomCornerRadius = if (last) CardDefaults.CornerRadius else 0.dp,
-            )
-            .fillMaxWidth()
-            .appCombinedClickable(
-                onClick = { InboxRowTap.anchor = anchor; e.onClick() },
-                onLongClick = if (e.menu == null) null else preview::open,
-            )
-            .alpha(if (e.dimmed) 0.5f else 1f)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Box {
-            Box(
-                Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(tint.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-            }
-            if (unread) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = 3.dp, y = (-3).dp)
-                        .size(11.dp)
-                        .background(MiuixTheme.colorScheme.surface, CircleShape)
-                        .padding(2.dp)
-                        .background(MiuixTheme.colorScheme.error, CircleShape),
-                )
-            }
-            if (e.done) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .offset(x = 4.dp, y = 4.dp)
-                        .size(16.dp)
-                        .background(MiuixTheme.colorScheme.surface, CircleShape)
-                        .padding(2.dp)
-                        .background(Color(0xFF22C55E), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Default.Check, contentDescription = "已完成", tint = Color.White, modifier = Modifier.size(9.dp))
-                }
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    item.source + if (count > 1) " · $count 条" else "",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    e.timeText ?: timeLabel(item),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = if (urgent) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    fontWeight = if (urgent) FontWeight.Medium else FontWeight.Normal,
-                    modifier = Modifier.padding(start = 8.dp),
-                )
-            }
-            // 公告正文是 Markdown，列表里只放纯文本摘要
-            val body = remember(item.body, item.category) {
-                if (item.category == InboxCategories.BULLETIN) markdownSummary(item.body) else item.body
-            }
-            // 学校不少消息的标题就是系统名，和上面的来源重复，这时直接拿正文当标题
-            val titleIsSource = item.title == item.source && body.isNotBlank()
-            // 标题是和弹窗标题共享的那一行：点开 / 长按时一路飞成弹窗标题（整行变淡时照变淡的样子起步）。
-            // 拿正文顶替标题的那种两边不是同一句话，不飞
-            val sharedTitle = rememberMorphSharedText(anchor, alpha = if (e.dimmed) 0.5f else 1f)
-            Row(verticalAlignment = Alignment.Top) {
-                // 重要程度只画角标：顺序仍按截止时间，标签不插队
-                if (e.importance != InboxRules.IMPORTANCE_NONE) {
-                    Box(Modifier.padding(top = 5.dp)) { ImportanceBadge(e.importance) }
-                    Spacer(Modifier.width(6.dp))
-                }
-                Text(
-                    if (titleIsSource) body else item.title,
-                    style = MiuixTheme.textStyles.body1,
-                    fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(top = 2.dp).then(if (titleIsSource) Modifier else sharedTitle.modifier),
-                    onTextLayout = if (titleIsSource) ({}) else sharedTitle.onTextLayout,
-                )
-            }
-            if (body.isNotBlank() && !titleIsSource) {
-                Text(
-                    body,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-        }
+
+    // 公告正文是 Markdown，列表里只放纯文本摘要
+    val body = remember(item.body, item.category) {
+        (if (item.category == InboxCategories.BULLETIN) markdownSummary(item.body) else item.body).replace('\n', ' ').trim()
     }
+    // 学校不少消息的标题就是系统名，和来源重复，这时直接拿正文当标题
+    val titleIsSource = item.title == item.source && body.isNotBlank()
+    MessageRow(
+        title = if (titleIsSource) body else item.title,
+        source = item.source,
+        time = e.timeText ?: timeLabel(item),
+        icon = categoryIcon(item.category),
+        color = e.accent ?: Color(InboxCategories.argb(item.category)),
+        onClick = { InboxRowTap.anchor = anchor; e.onClick() },
+        modifier = Modifier
+            .previewMenuAnchor(preview)
+            .morphSource(anchor, cornerRadius = MessageRowCorner, containerColor = container, smoothCorners = true),
+        // 重要程度只写在说明最前面：顺序仍按截止时间，不插队
+        note = listOfNotNull(
+            InboxRules.importanceLabel(e.importance),
+            item.source,
+            "${e.count} 条".takeIf { e.count > 1 },
+            body.takeIf { it.isNotBlank() && !titleIsSource },
+        ).joinToString(" · "),
+        unread = e.unread,
+        joinAbove = joinAbove,
+        joinBelow = joinBelow,
+        done = e.done,
+        urgent = urgent,
+        // 拿正文顶替标题的那种，和弹窗标题不是同一句话，不飞
+        anchor = anchor.takeUnless { titleIsSource },
+        onLongClick = if (e.menu == null) null else preview::open,
+    )
 }
+
+/** [MessageRow] 自己那层底的圆角，长成弹窗时从它起步。 */
+private val MessageRowCorner = 21.dp
 
 @Composable
 private fun InboxSettingsSheet(show: Boolean, data: InboxData, onDismiss: () -> Unit) {
     BackHandler(enabled = show) { onDismiss() }
-    OverlayBottomSheet(
+    RoundSheet(
         show = show,
         title = "收纳设置",
-        backgroundColor = MiuixTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
     ) {
         val school = InboxStore.schoolCategories(data).map { InboxCategory(it, InboxCategories.schoolLabel(it)) }
@@ -955,15 +814,15 @@ private fun InboxSettingsSheet(show: Boolean, data: InboxData, onDismiss: () -> 
             if (school.isNotEmpty()) SettingsGroup("学校消息", school, data)
             Text(
                 "关掉的类别不进列表、不计数，小岱也不再提。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(start = 4.dp, top = 12.dp),
             )
             SwipeSettingsGroup(data.swipe)
             Text(
                 "滑过一小段松手就执行，几秒内可以撤销；长按条目也能做同样的操作。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 12.dp),
             )
             Spacer(Modifier.height(navBottom))
@@ -976,16 +835,16 @@ private fun InboxSettingsSheet(show: Boolean, data: InboxData, onDismiss: () -> 
 private fun SwipeSettingsGroup(swipe: InboxSwipeSettings) {
     Text(
         "左右滑动",
-        style = MiuixTheme.textStyles.footnote1,
+        style = DzhzTheme.type.note,
         fontWeight = FontWeight.SemiBold,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        color = DzhzTheme.colors.muted,
         modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp),
     )
-    com.xjtu.toolbox.ui.components.AppOptionGroup {
+    io.github.dzhz.ui.controls.AppOptionGroup {
         InboxSwipeKind.entries.forEach { kind ->
             listOf(true, false).forEach { left ->
                 val current = swipe.actionOf(kind, left)
-                com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                io.github.dzhz.ui.overlay.AppDropdownPreference(
                     title = "${kind.label} · ${if (left) "左滑" else "右滑"}",
                     items = kind.choices.map { it.label },
                     selectedIndex = kind.choices.indexOf(current).coerceAtLeast(0),
@@ -1001,14 +860,14 @@ private fun SwipeSettingsGroup(swipe: InboxSwipeSettings) {
 private fun SettingsGroup(title: String, categories: List<InboxCategory>, data: InboxData) {
     Text(
         title,
-        style = MiuixTheme.textStyles.footnote1,
+        style = DzhzTheme.type.note,
         fontWeight = FontWeight.SemiBold,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        color = DzhzTheme.colors.muted,
         modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp),
     )
-    com.xjtu.toolbox.ui.components.AppOptionGroup {
+    io.github.dzhz.ui.controls.AppOptionGroup {
         categories.forEach { c ->
-            com.xjtu.toolbox.ui.components.SwitchPreference(
+            io.github.dzhz.ui.lists.SwitchPreference(
                 title = c.label,
                 checked = c.key !in data.off,
                 onCheckedChange = { InboxStore.setEnabled(c.key, it) },
@@ -1027,13 +886,13 @@ private fun InboxDetailDialog(
     onDismiss: () -> Unit,
 ) {
     // 从点的那一行长出来：标题、来源落在那一行原来的位置上，关掉时缩回那一行
-    MorphDialog(
+    RoundDialog(
         show = show,
         title = item.title,
         summary = "${item.source} · ${timeLabel(item.time)}",
         anchor = anchor,
         onDismissRequest = onDismiss,
-        onDismissFinished = onDismissFinished,
+        onClosed = onDismissFinished,
     ) {
         Column {
             // 正文可以长按选中、复制：自建待办的备注常常就是要抄走的一段（日期、地点、一串编号），
@@ -1045,27 +904,24 @@ private fun InboxDetailDialog(
                 Modifier.weight(1f, fill = false).heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
             ) {
                 if (item.category == InboxCategories.BULLETIN && item.body.isNotBlank()) {
-                    GithubMarkdown(item.body, textStyle = MiuixTheme.textStyles.body2)
+                    GithubMarkdown(item.body, textStyle = DzhzTheme.type.small)
                 } else {
                     Text(
                         item.body.ifBlank { item.title },
-                        style = MiuixTheme.textStyles.body2,
+                        style = DzhzTheme.type.small,
                     )
                 }
             }
             if (onAskPidai == null) {
-                TextButton(text = "知道了", onClick = onDismiss, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), colors = ButtonDefaults.textButtonColorsPrimary())
+                PillButton(text = "知道了", onClick = onDismiss, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), primary = true)
             } else {
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                    TextButton(text = "知道了", onClick = onDismiss, modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(12.dp))
-                    TextButton(
-                        text = "接着问小岱",
-                        onClick = { onDismiss(); onAskPidai() },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                    )
-                }
+                DialogButtons(
+                    "接着问小岱",
+                    { onDismiss(); onAskPidai() },
+                    cancel = "知道了",
+                    onCancel = onDismiss,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
             }
         }
     }

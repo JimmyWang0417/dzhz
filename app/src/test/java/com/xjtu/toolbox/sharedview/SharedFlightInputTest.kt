@@ -21,8 +21,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.testing.ComposeTestApplication
-import com.xjtu.toolbox.ui.components.SharedAnimatedContent
-import com.xjtu.toolbox.ui.components.sharedFade
+import io.github.dzhz.ui.motion.SharedAnimatedContent
+import io.github.dzhz.ui.motion.sharedFade
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule

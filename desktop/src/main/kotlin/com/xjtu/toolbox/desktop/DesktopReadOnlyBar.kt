@@ -1,15 +1,11 @@
 package com.xjtu.toolbox.desktop
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 单实例锁没抢到时的横幅（B-13）：顶在窗口最上面，一直挂着，直到这一份进程退出。
@@ -21,11 +17,5 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  */
 @Composable
 internal fun DesktopReadOnlyBar(reason: String) {
-    val cs = MiuixTheme.colorScheme
-    Column(
-        Modifier.fillMaxWidth().background(cs.secondaryContainer).padding(horizontal = 16.dp, vertical = 10.dp),
-    ) {
-        Text("另一个窗口正在运行，这里只能查看", color = cs.onSurface, fontSize = 13.sp)
-        Text(reason, color = cs.onBackgroundVariant, fontSize = 11.sp)
-    }
+    NoticeBar(reason, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), tone = NoticeTone.Warning, title = "另一个窗口正在运行，这里只能查看")
 }

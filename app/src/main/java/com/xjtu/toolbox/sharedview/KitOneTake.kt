@@ -16,7 +16,7 @@ import com.itgsa.animation.sharedview.ViewAnimationExtras
 import com.itgsa.animation.sharedview.ViewAnimationListener
 import com.itgsa.animation.sharedview.ViewAnimationManager
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.ExpandOrigins
+import io.github.dzhz.ui.nav.ExpandOrigins
 import com.xjtu.toolbox.nav.SeamlessCardSource
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt

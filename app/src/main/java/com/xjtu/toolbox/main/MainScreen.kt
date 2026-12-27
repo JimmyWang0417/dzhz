@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.main
 
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.TransformOrigin
@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
@@ -43,9 +42,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.ui.graphics.graphicsLayer
-import com.xjtu.toolbox.nav.ZoomOrigin
-import com.xjtu.toolbox.ui.overlay.CoverWhile
-import com.xjtu.toolbox.ui.overlay.OpenDrawers
+import io.github.dzhz.ui.nav.ZoomOrigin
+import io.github.dzhz.ui.overlay.CoverWhile
+import io.github.dzhz.ui.overlay.rememberOverlayHost
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.BoxScope
@@ -94,28 +93,27 @@ import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.profile.ProfileTab
 import com.xjtu.toolbox.qrlogin.QrLoginScreen
 import com.xjtu.toolbox.shell.BarBubbleSlot
-import com.xjtu.toolbox.shell.RailProactiveBubble
-import com.xjtu.toolbox.shell.ShellAccountBadge
+import com.xjtu.toolbox.shell.SideBubble
 import com.xjtu.toolbox.shell.ShellHandles
 import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellProactiveBubble
 import com.xjtu.toolbox.shell.ShellTab
-import com.xjtu.toolbox.ui.glass.LocalCouiGlassBarBackdrop
-import com.xjtu.toolbox.ui.glass.coui.CouiCollapsingAppBarState
-import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarButtonDefaults
-import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarSearchState
-import com.xjtu.toolbox.ui.glass.coui.CouiToolbarStyle
-import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarDefaults
-import com.xjtu.toolbox.ui.glass.coui.LocalCouiContentColor
-import com.xjtu.toolbox.ui.glass.coui.TopAppBarSearch
-import com.xjtu.toolbox.ui.glass.coui.TopAppBarSearchButton
-import com.xjtu.toolbox.ui.glass.coui.rememberCouiCollapsingAppBarState
-import com.xjtu.toolbox.ui.glass.coui.rememberCouiSearchBarState
-import com.xjtu.toolbox.ui.glass.coui.rememberCouiTopAppBarSearchState
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.rememberHaptics
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.glass.LocalGlassBarBackdrop
+import io.github.dzhz.ui.glass.live.GlassCollapsingAppBarState
+import io.github.dzhz.ui.glass.live.GlassTopAppBarButtonDefaults
+import io.github.dzhz.ui.glass.live.GlassTopAppBarSearchState
+import io.github.dzhz.ui.glass.live.GlassToolbarStyle
+import io.github.dzhz.ui.glass.live.GlassTopAppBarDefaults
+import io.github.dzhz.ui.glass.live.LocalGlassContentColor
+import io.github.dzhz.ui.glass.live.TopAppBarSearch
+import io.github.dzhz.ui.glass.live.TopAppBarSearchButton
+import io.github.dzhz.ui.glass.live.rememberGlassCollapsingAppBarState
+import io.github.dzhz.ui.glass.live.rememberGlassSearchBarState
+import io.github.dzhz.ui.glass.live.rememberGlassTopAppBarSearchState
+import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.rememberHaptics
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.zyxf.ZyxfTabContent
 import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
 import com.xjtu.toolbox.zyxf.androidZyxfHost
@@ -178,7 +176,7 @@ internal fun MainScreen(
     if (demo == null) MainSessionPrewarm(bar, loginState)
     // 学辅的搜索在顶栏里，ViewModel 提到这一层和页面共用；第一次上屏才发请求（见 ensureStarted）
     val zyxfVm: ZyxfBrowseViewModel? = viewModel(key = "zyxf-${demo != null}") { ZyxfBrowseViewModel(androidZyxfHost(context, demo != null)) }
-    val zyxfSearchState = rememberCouiSearchBarState(expanded = true)
+    val zyxfSearchState = rememberGlassSearchBarState(expanded = true)
     // 在宿主层读：顶栏是子组合，这样排序胶囊不会拿到旧的选中态
     val zyxfSearching = zyxfVm?.searching == true
     val navAccountCount = remember(loginState.accountId, com.xjtu.toolbox.dev.DemoOptions.added) { accountManager.accountList().size + if (com.xjtu.toolbox.dev.DemoOptions.added) 1 else 0 }
@@ -197,28 +195,28 @@ internal fun MainScreen(
         searchCancelled = true
         search.expanded = false
     }
-    val searchState = rememberCouiTopAppBarSearchState(search.expanded)
-    val searchStyle = CouiTopAppBarButtonDefaults.style(dark = LocalIsDarkTheme.current, search = true)
+    val searchState = rememberGlassTopAppBarSearchState(search.expanded)
+    val searchStyle = GlassTopAppBarButtonDefaults.style(dark = LocalIsDarkTheme.current, search = true)
     val homeSearchContent: @Composable () -> Unit = {
         MainHomeSearchBar(searchState, searchStyle, search.query, { search.query = it },
             search.expanded, { search.keyboard?.hide() }, cancelSearch)
     }
     // 只在首页自己在最上面时拦返回：搜索页留在下面时，返回归上面那一页
-    BackHandler(enabled = search.expanded && com.xjtu.toolbox.ui.components.LocalPageVisible.current.value) { cancelSearch() }
+    BackHandler(enabled = search.expanded && io.github.dzhz.ui.page.LocalPageVisible.current.value) { cancelSearch() }
     LaunchedEffect(bar) {
         snapshotFlow { selectedTab() }.collect { if (it != BottomTab.HOME) search.expanded = false }
     }
 
     // ── 各 Tab 独立的滚动折叠状态 ──
     // 主 tab 的大字顶栏是 COUI 原版 LargeTopAppBar，折叠状态就是 COUI 的
-    // CouiCollapsingAppBarState（弹簧、吸附、反向展开全在原厂代码里）。
-    val coursesScrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    // GlassCollapsingAppBarState（弹簧、吸附、反向展开全在原厂代码里）。
+    val coursesScrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 学辅和日程/我的共用同一个大标题顶栏，折叠状态由这里持有（搜索框的阴影进度要读它），
     // 行为照样走统一的位置上报。列表为空时松手要把标题放回来，否则只剩一块收起的顶栏。
-    val toolsAppBarState = rememberCouiCollapsingAppBarState(canScroll = { zyxfVm?.entries?.isNotEmpty() == true })
-    val toolsScrollBehavior = rememberCouiTopAppBarScrollBehavior(toolsAppBarState)
-    val profileScrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val agentScrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val toolsAppBarState = rememberGlassCollapsingAppBarState(canScroll = { zyxfVm?.entries?.isNotEmpty() == true })
+    val toolsScrollBehavior = rememberGlassTopAppBarScrollBehavior(toolsAppBarState)
+    val profileScrollBehavior = rememberGlassTopAppBarScrollBehavior()
+    val agentScrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
     // 界面风格：玻璃（默认）或经典；经典下所有玻璃效果一起关掉，兼作性能模式
     val glassStyle = navBarStyle == CredentialStore.NAV_STYLE_FLOATING
@@ -235,9 +233,10 @@ internal fun MainScreen(
 
     // 在小岱页（大半屏也算）、或任意半屏抽屉盖着底栏时不自动冒泡（会遮输入框 / 被抽屉盖住看不见）。
     // 只拦「还没冒出来的」主动提醒；已经冒出来的剪贴板气泡由 ClipboardLinkWatcher 在抽屉开着时换成底部消息条。
-    LaunchedEffect(bar) {
+    val sheets = rememberOverlayHost()?.sheets
+    LaunchedEffect(bar, sheets) {
         snapshotFlow {
-            selectedTab() == BottomTab.PIDAI || pidaiStage.hover || OpenDrawers.anyOpen
+            selectedTab() == BottomTab.PIDAI || pidaiStage.hover || sheets?.anyOpen == true
         }.collect { ProactiveBubbleHost.autoSuppressed = it }
     }
 
@@ -247,7 +246,6 @@ internal fun MainScreen(
     val pidai = rememberPidaiActions(router, tabs, bar, selectedBarTab, pidaiStage, haptics, demo != null)
     val onSelectTab = pidai.onSelectTab
 
-    val titleSwipeStep = rememberTitleSwipeStep(bar, selectedBarTab().id, onSelectTab)
 
     // 小岱那一格的自绘（会动的机器人 + 气泡的锚点）；小岱不在栏上时锚点作废
     var pidaiAnchor by remember { mutableStateOf<Rect?>(null) }
@@ -266,8 +264,7 @@ internal fun MainScreen(
             // 当前页 = 选中的那一格指向的那一页（每格与一屏一一对应，见 BarTab.shellTab）
             targetOf = { selectedBarTab().shellTab().target },
             onSelect = onSelectTab,
-            accountBadge = ShellAccountBadge.of(navAccountCount, isLoggedIn),
-            returningOf = { tabs.returning },
+            signedOut = !isLoggedIn,
         )
     }
 
@@ -278,7 +275,7 @@ internal fun MainScreen(
     }
 
     // 小岱提醒气泡，底栏版和侧栏版共用这一份，各自只管定位。玻璃采样层从共享壳手里拿
-    // （见 `ShellHandles` 与 `LocalCouiGlassBarBackdrop`）：COUI 面板采的就是页面内容那层。
+    // （见 `ShellHandles` 与 `LocalGlassBarBackdrop`）：COUI 面板采的就是页面内容那层。
     val bubbleView: @Composable (ShellHandles, ProactiveMessage, Dp, TransformOrigin) -> Unit =
         { handles, msg, maxWidth, pivot ->
             ShellProactiveBubble(handles, msg, maxWidth, pivot, open = router::open, openAgent = { router.selectTab(BottomTab.PIDAI) })
@@ -296,8 +293,6 @@ internal fun MainScreen(
         }
     }
 
-    // 标题上左右滑切模块这一档只在这几格之间成立，宿主把「怎么走」交给它们（见 LocalTitleSwipeStep）
-    CompositionLocalProvider(com.xjtu.toolbox.ui.components.LocalTitleSwipeStep provides titleSwipeStep) {
     MobileMainShell(
         nav = navState,
         rootModifier = Modifier
@@ -351,10 +346,10 @@ internal fun MainScreen(
         },
         // 宽屏侧栏小岱旁的气泡（侧栏内部会裁掉溢出内容，所以做成并列的覆盖层）
         railOverlay = { handles ->
-            if (demo == null) RailProactiveBubble(
+            if (demo == null) SideBubble(
                 anchor = { pidaiAnchor },
                 overlayOrigin = { overlayOrigin },
-                bubbleView = { msg, maxWidth -> bubbleView(handles, msg, maxWidth, TransformOrigin(0.5f, 1f)) },
+                bubbleView = { msg, maxWidth, pivot -> bubbleView(handles, msg, maxWidth, pivot) },
             )
         },
         // 搜索、扫一扫是盖满整屏的浮层：共享壳把它们放在最外层，不放进 Scaffold 的内容区
@@ -374,7 +369,7 @@ internal fun MainScreen(
         restoring = isRestoring,
         restoreStep = restoreStep,
         page = { shellPage, insets ->
-            androidx.compose.runtime.SideEffect { BriefMessageDock.clearance = insets.messageClearance }
+            androidx.compose.runtime.SideEffect { MobileBriefMessageDock.clearance = insets.messageClearance }
             Box(Modifier.fillMaxSize().pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -408,7 +403,6 @@ internal fun MainScreen(
                             accountType = if (demo != null) com.xjtu.toolbox.auth.AccountType.UNDERGRADUATE else loginState.accountType,
                             extraBottomPadding = insets.bottomBarReserve,
                             contentTopPadding = insets.contentTopPadding,
-                            contentTopShift = insets.contentTopShift,
                             onRoute = router::open,
                             canOpenInbox = { router.canOpen(AppRoute.Inbox) },
                             onAskAgent = { prompt ->
@@ -462,7 +456,7 @@ internal fun MainScreen(
                     // 玻璃按钮和投影必须留在未缩放的坐标空间内。
                     BottomTab.PROFILE -> Box(Modifier.fillMaxSize().graphicsLayer {
                         val scale = androidx.compose.ui.util.lerp(
-                            1f, com.xjtu.toolbox.nav.ButtonZoom.RECEDE_SCALE, qr.progress.value,
+                            1f, io.github.dzhz.ui.nav.ButtonZoom.RECEDE_SCALE, qr.progress.value,
                         )
                         scaleX = scale
                         scaleY = scale
@@ -493,7 +487,6 @@ internal fun MainScreen(
             }
         },
     )
-    }
 }
 
 /** 扫一扫覆盖层：是否显示、从哪颗圆钮长出来（null = 直接淡入）、展开进度（底下的页面跟着往后退）。 */
@@ -517,7 +510,7 @@ private fun rememberPidaiActions(
     bar: List<BarTab>,
     selectedBarTab: () -> BarTab,
     pidaiStage: PidaiStage,
-    haptics: com.xjtu.toolbox.ui.HapticsController,
+    haptics: io.github.dzhz.ui.HapticsController,
     demo: Boolean,
 ): PidaiActions {
     // 打开小岱：每一格都一样，底栏就地变成输入框。小岱自己那一格上已经有输入框，不再叠一个；演示里没有这张卡片
@@ -659,40 +652,11 @@ private fun MainSessionPrewarm(bar: List<BarTab>, loginState: AppLoginState) {
     }
 }
 
-@Composable
-private fun rememberTitleSwipeStep(bar: List<BarTab>, selectedId: String, onSelectTab: (ShellTab) -> Unit): ((Int) -> Unit)? {
-    /**
-     * 标题上左右划切模块：`+1` = 去右边那一格，`-1` = 回左边那一格，到头了原地不动。
-     *
-     * 按**当前底栏的实际顺序**走（用户可以把格子移进移出、改顺序），不按 `BottomTab` 的枚举序：
-     * 那样「往右划」在改过底栏之后会跳到看起来在左边的格子上去。选中的是放上来的子页时
-     * （不在 `bar` 里）也按它的 id 找不到位置，就什么都不做——子页自带顶栏，没有这一档。
-     *
-     * 底下这个 lambda 的身份必须稳定（它进的是 `staticCompositionLocalOf`，一换就会让整页重组），
-     * 所以闭包里读的一律是 `rememberUpdatedState` 的转发，**不直接捕获**任何非 state 的引用：
-     * `bar` / 当前格 / [onSelectTab] 三者都会随底栏配置变化而变，只冻住前两个的话，
-     * 划到某一格时跑的仍是旧回调（它内部判的是旧的当前格），打开的样子会和点底栏不一致。
-     */
-    val barNow by rememberUpdatedState(bar)
-    val selectedIdNow by rememberUpdatedState(selectedId)
-    val onSelectNow by rememberUpdatedState(onSelectTab)
-    return if (bar.size > 1) {
-        remember {
-            { step: Int ->
-                val ids = barNow.map { it.id }
-                val from = ids.indexOf(selectedIdNow)
-                val to = if (from < 0) -1 else (from + step).coerceIn(0, ids.lastIndex)
-                // 走和点底栏那一格同一条回调（它收的是共享壳那边的格子），这里转一手
-                if (to >= 0 && to != from) barNow.getOrNull(to)?.let { onSelectNow(it.shellTab()) }
-            }
-        }
-    } else null
-}
 
 @Composable
 private fun MainHomeSearchBar(
-    state: CouiTopAppBarSearchState,
-    style: CouiToolbarStyle,
+    state: GlassTopAppBarSearchState,
+    style: GlassToolbarStyle,
     query: String,
     setQuery: (String) -> Unit,
     expanded: Boolean,
@@ -712,7 +676,7 @@ private fun MainHomeSearchBar(
         action = {
             Text(
                 "取消",
-                color = LocalCouiContentColor.current,
+                color = LocalGlassContentColor.current,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
             )
@@ -756,9 +720,9 @@ private fun RevealOverlay(
     LaunchedEffect(visible) {
         if (visible) {
             if (from != null) lifting = true
-            progress.animateTo(1f, tween(REVEAL_OPEN_MS, easing = com.xjtu.toolbox.nav.ButtonZoom.Easing))
+            progress.animateTo(1f, tween(REVEAL_OPEN_MS, easing = io.github.dzhz.ui.nav.ButtonZoom.Easing))
         } else if (shown) {
-            progress.animateTo(0f, tween(REVEAL_CLOSE_MS, easing = com.xjtu.toolbox.nav.ButtonZoom.Easing))
+            progress.animateTo(0f, tween(REVEAL_CLOSE_MS, easing = io.github.dzhz.ui.nav.ButtonZoom.Easing))
             // 同一帧：覆盖层撤走、圆钮回原位
             lifting = false
             shown = false
@@ -766,15 +730,15 @@ private fun RevealOverlay(
     }
     if (!shown) return
     // 一层淡灰压住后面的内容（底栏也在覆盖层下面），和子页转场的变暗同一个意思
-    Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black.copy(alpha = com.xjtu.toolbox.nav.ButtonZoom.RECEDE_DIM * progress.value)) }) {
+    Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black.copy(alpha = io.github.dzhz.ui.nav.ButtonZoom.RECEDE_DIM * progress.value)) }) {
         Box(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
                     val t = progress.value
                     if (from != null && size.width > 0f) {
-                        com.xjtu.toolbox.nav.ButtonZoom.apply(this, from, size, t, screenCornerPx)
-                        alpha = com.xjtu.toolbox.nav.ButtonZoom.contentAlpha(t)
+                        io.github.dzhz.ui.nav.ButtonZoom.apply(this, from, size, t, screenCornerPx)
+                        alpha = io.github.dzhz.ui.nav.ButtonZoom.contentAlpha(t)
                     } else {
                         alpha = t
                     }
@@ -872,7 +836,7 @@ internal fun CoursesTab(
     loginState: AppLoginState,
     demo: DemoScheduleHost? = null,
     onNavigate: (AppRoute) -> Unit,
-    scrollBehavior: CouiTopBarScrollBehavior,
+    scrollBehavior: GlassTopBarScrollBehavior,
     extraBottomPadding: Dp,
     contentTopPadding: Dp,
     header: ScheduleHeader,

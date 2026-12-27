@@ -13,9 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import com.xjtu.toolbox.agent.bot.cast.Kitten
 import com.xjtu.toolbox.agent.bot.cast.Whale
-import com.xjtu.toolbox.platform.decodeImageFull
-import com.xjtu.toolbox.ui.components.LocalPageSettling
-import com.xjtu.toolbox.ui.components.LocalPageVisible
+import io.github.dzhz.ui.platform.decodeImageFull
+import io.github.dzhz.ui.page.LocalPageSettling
+import io.github.dzhz.ui.page.LocalPageVisible
 import kotlinx.coroutines.delay
 import kotlin.time.TimeSource
 

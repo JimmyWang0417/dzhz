@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.card.CampusCardSnapshot
 import com.xjtu.toolbox.card.CampusCardSource
 import com.xjtu.toolbox.card.CardInfo
@@ -33,7 +34,7 @@ class CampusCardNetApi(
         if (mode == ApiMode.SERVE) return serveCard()
         val data = getData("/api/card/balance")
         val card = data["card"] as? JsonObject
-            ?: error("campus-api 校园卡返回缺少 card")
+            ?: error(NetworkStrings.current.cardMissingField)
         return CardInfo(
             account = card["account"].safeString(),
             name = card["name"].safeString(),
@@ -171,17 +172,17 @@ class CampusCardNetApi(
     /** 拆 `{code,data}` 信封；`code!=0` 按体测/校历那套报法显式失败。 */
     private suspend fun getData(path: String, vararg query: Pair<String, String>): JsonObject {
         // serve 契约的信封见 ApiMode / serveData：code == HTTP 状态码、失败文案在 message
-        if (mode == ApiMode.SERVE) return client.serveData("校园卡", baseUrl, path, query.toList())
+        if (mode == ApiMode.SERVE) return client.serveData(NetworkStrings.current.cardModuleName, baseUrl, path, query.toList())
         val text = client.get("$baseUrl$path") {
             query.forEach { (k, v) -> parameter(k, v) }
         }.bodyAsText()
         val envelope = AppJson.parseToJsonElement(text) as? JsonObject
-            ?: error("campus-api 校园卡返回不是 JSON 对象")
+            ?: error(NetworkStrings.current.campusApiNotJson(NetworkStrings.current.cardModuleName))
         if (envelope["code"]?.let { !it.isNull } == true && envelope["code"].safeString() != "0") {
             // need-login 也照实报错：Web 端没有 CAS 会话可重登，抛 SessionExpiredFailure 只会让屏白白退页。
-            error("campus-api 校园卡失败：${envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }}")
+            error(NetworkStrings.current.campusApiFailed(NetworkStrings.current.cardModuleName, envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }))
         }
         return envelope["data"] as? JsonObject
-            ?: error("campus-api 校园卡返回缺少 data：${text.take(120)}")
+            ?: error(NetworkStrings.current.campusApiMissingData(NetworkStrings.current.cardModuleName, text.take(120)))
     }
 }

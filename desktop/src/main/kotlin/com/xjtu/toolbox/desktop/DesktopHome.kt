@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.home.EXAM_KEY
@@ -30,6 +31,7 @@ import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.HomeTone
 import com.xjtu.toolbox.home.homeDateLabel
 import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.l10n.L10nTbdSource
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.homeStats
 import com.xjtu.toolbox.demo.nextUp
@@ -150,6 +152,9 @@ internal class DesktopHomeHost(
     private val onPinQuick: (List<String>) -> Unit = {},
     private val demo: DemoScheduleHost? = null,
 ) : HomeHost {
+
+    override val appVersion: String = DesktopBuildConfig.VERSION_NAME
+    override val translationSources: List<L10nTbdSource> get() = listOf(AttendanceStrings)
 
     /**
      * 关掉「常用功能」时连卡片组也不认这一档：否则保存过的分组会在「卡片组」首页里照旧显示。

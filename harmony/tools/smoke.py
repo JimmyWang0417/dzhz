@@ -156,7 +156,7 @@ LEGACY_AUTH = (
 GUEST_PROFILE = (
     '登录以使用全部功能', '统一身份认证', '用学号（或手机号）和统一认证密码登录', '学号 / 手机号', '密码', '登录',
 )
-GUEST_SCHEDULE = ('重试', '更多')
+GUEST_SCHEDULE = ('查看学校课表需要登录', '去登录')
 EMPTY_ACCOUNTS = ('账号管理', '当前账号', '未登录', '已保存 0', '还没有保存账号', '新增账号', '添加账号')
 ADD_ACCOUNT = ('添加账号', '学号 / 手机号', '密码', '登录并添加', '取消')
 
@@ -200,7 +200,7 @@ def check_onboarding(ui):
 def check_schedule(ui):
     launch = expect_guest(ui, 'launch', '首页', '日程')
     ui.tap(launch['日程'])
-    schedule = expect_guest(ui, 'guest schedule', *GUEST_SCHEDULE, '首页')
+    schedule = expect_guest(ui, 'guest schedule', *GUEST_SCHEDULE, '首页', absent=('重试',))
     ui.tap(schedule['首页'])
     expect_guest(ui, 'return home', '常用功能')
 
@@ -297,7 +297,7 @@ def check_home_actions(ui):
     ui.find('默认')
     ui.snapshot('study')
     ui.click('日程')
-    expect_guest(ui, 'guest schedule', *GUEST_SCHEDULE)
+    expect_guest(ui, 'guest schedule', *GUEST_SCHEDULE, absent=('重试',))
     ui.click('首页')
     ui.find('常用功能')
     print('PASS study and guest schedule tabs')
@@ -397,7 +397,7 @@ def extra_checks(ui):
     ui.start()
     launch = expect_guest(ui, 'launch before calendar', '首页', '日程')
     ui.tap(launch['日程'])
-    expect_guest(ui, 'guest schedule', *GUEST_SCHEDULE)
+    expect_guest(ui, 'guest schedule', *GUEST_SCHEDULE, absent=('重试',))
     ui.snapshot('schedule')
     ui.click('更多')
     ui.click('系统日历与导入')
@@ -407,7 +407,7 @@ def extra_checks(ui):
     ui.snapshot('calendar-panel')
     ui.back()
     ui.find('导入日历文件 (ICS)', absent=True)
-    expect_guest(ui, 'guest schedule', *GUEST_SCHEDULE)
+    expect_guest(ui, 'guest schedule', *GUEST_SCHEDULE, absent=('重试',))
     print('PASS calendar panel and Back to schedule')
     ui.click('首页')
     ui.find('常用功能')
@@ -569,7 +569,7 @@ def main(argv=None):
 
     if args.schedule_only:
         check_schedule(ui)
-        print('PASS original guest schedule without a custom login entry')
+        print('PASS guest schedule with shared login action')
         return
     check_guest(ui)
     print(f'PASS {ui.platform} guest schedule, profile, settings and return home')

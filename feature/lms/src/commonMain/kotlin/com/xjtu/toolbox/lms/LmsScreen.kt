@@ -1,13 +1,19 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.ui.components.drillTransform
-import com.xjtu.toolbox.ui.input.platformInputProfile
-import com.xjtu.toolbox.ui.components.pageBackgroundColor
+import io.github.dzhz.ui.theme.Brights
+import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.motion.drillTransform
+import io.github.dzhz.ui.page.ownsHorizontalDrag
+import io.github.dzhz.ui.input.platformInputProfile
+import io.github.dzhz.ui.background.pageBackgroundColor
 import com.xjtu.toolbox.html.renderer.HtmlImageLoader
 
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,17 +39,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.glass.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.window.WindowDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal enum class HomeworkState { LOADING, FALLBACK, READY, PARTIAL }
 
@@ -395,7 +396,7 @@ private fun homeworkOpener(
 ): ((String) -> Unit)? {
     val web = LocalLmsWeb.current ?: return fallback
     val scope = rememberCoroutineScope()
-    val visible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val visible = io.github.dzhz.ui.page.LocalPageVisible.current
     var opening by remember(source) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     DisposableEffect(source, visible, visible.value, currentPage()) {
         onDispose { opening?.cancel() }
@@ -527,7 +528,7 @@ fun LmsScreen(
             } catch (_: Exception) { null }
             currentPage = if (activity != null) LmsPage.ActivityDetail(hit, activity) else LmsPage.ActivityList(hit)
             if (activity == null) {
-                com.xjtu.toolbox.platform.showBriefMessage("未能打开这项作业，请在课程中查找或刷新后重试")
+                com.xjtu.toolbox.platform.showFailure("未能打开这项作业，请在课程中查找或刷新后重试")
             }
         }
         if (hit != null) entryPage = currentPage
@@ -591,23 +592,22 @@ fun LmsScreen(
         retained.handledMessageKey = messageKey
     }
 
-    /** 系统返回与各页顶栏返回同一个去处：带了 returnPage 的回到来处。 */
-    fun goBack() {
-        val cur = currentPage
-        if (cur == entryPage) {
-            onBack()
-            return
-        }
-        currentPage = when (cur) {
-            is LmsPage.VideoPlayer -> cur.returnPage
-            is LmsPage.ForumTopicDetail -> cur.returnPage ?: LmsPage.ActivityDetail(cur.course, cur.activity)
-            is LmsPage.ActivityDetail -> cur.returnPage ?: LmsPage.ActivityList(cur.course)
-            is LmsPage.BulletinDetail -> cur.returnPage ?: LmsPage.ActivityList(cur.course)
-            is LmsPage.ActivityList -> LmsPage.CourseList
-            else -> LmsPage.CourseList
-        }
+    /** [page] 的上一级：带了 returnPage 的回到来处。课程列表和深链落地的那一页没有，返回直接离开思源。 */
+    fun above(page: LmsPage): LmsPage? = when {
+        page is LmsPage.CourseList || page == entryPage -> null
+        page is LmsPage.VideoPlayer -> page.returnPage
+        page is LmsPage.ForumTopicDetail -> page.returnPage ?: LmsPage.ActivityDetail(page.course, page.activity)
+        page is LmsPage.ActivityDetail -> page.returnPage ?: LmsPage.ActivityList(page.course)
+        page is LmsPage.BulletinDetail -> page.returnPage ?: LmsPage.ActivityList(page.course)
+        else -> LmsPage.CourseList
     }
-    BackHandler(enabled = currentPage !is LmsPage.CourseList) { goBack() }
+
+    /** 系统返回与各页顶栏返回同一个去处。 */
+    fun goBack() {
+        val to = above(currentPage)
+        if (to == null) onBack() else currentPage = to
+    }
+    BackHandler(enabled = currentPage is LmsPage.VideoPlayer) { goBack() }
 
     // 视频播放器独立渲染（全屏，不参与 AnimatedContent）
     // 视频播放器独立渲染（全屏，不参与 AnimatedContent）；没有播放器槽位时给一句如实说明
@@ -625,7 +625,7 @@ fun LmsScreen(
 
     // 前后两页同时淡入淡出，中途都是半透明——没有底色时会透出导航栈底下的主页。
     // 外面包一层共享过渡：课程卡 ↔ 课程页、活动卡 ↔ 活动详情、消息 / 公告 ↔ 详情做一镜到底（见 LmsSharedTransition.kt）
-    com.xjtu.toolbox.ui.components.SharedAnimatedContent(
+    io.github.dzhz.ui.motion.SharedAnimatedContent(
         targetState = currentPage,
         modifier = Modifier.fillMaxSize().background(pageBackgroundColor),
         transitionSpec = {
@@ -649,7 +649,7 @@ fun LmsScreen(
                 ((targetState is LmsPage.ActivityDetail || targetState is LmsPage.BulletinDetail) && initialState is LmsPage.Messages) ||
                 (targetState is LmsPage.Messages && (initialState is LmsPage.ActivityDetail || initialState is LmsPage.BulletinDetail))
             if (sharedPair) {
-                com.xjtu.toolbox.ui.components.sharedFade()
+                io.github.dzhz.ui.motion.sharedFade()
             } else if (platformInputProfile.isPointer) {
                 // 各页没有自己的底色，按透明页处理，免得推入时两页的字叠在一起
                 drillTransform(fromDepth = if (forward) 0 else 1, toDepth = if (forward) 1 else 0, seeThrough = true)
@@ -661,21 +661,16 @@ fun LmsScreen(
                     (slideOutHorizontally { it / 3 } + fadeOut())
             }
         },
+        onBack = if (above(currentPage) != null) ::goBack else null,
         label = "LmsPage"
     ) { page ->
-        // 思源搁在底栏上时，壳会给这个作用域打上「我是底栏页」的标记（LocalShellTabPage）。
-        // 往里走的课程 / 活动 / 公告 / 讨论帖仍是二级页，不该在标题上左右滑切模块——
-        // 所以非课程列表页把它摘掉，只有最外面那层列表继承标记。
-        val ownedByShell = page is LmsPage.CourseList
-        androidx.compose.runtime.CompositionLocalProvider(
-            com.xjtu.toolbox.ui.components.LocalShellTabPage provides
-                (ownedByShell && com.xjtu.toolbox.ui.components.LocalShellTabPage.current),
-        ) {
+        // 往里走的课程 / 活动 / 公告 / 讨论帖有上一级，左右滑不换底栏
+        Box(if (page is LmsPage.CourseList) Modifier else Modifier.ownsHorizontalDrag()) {
         pageStates.SaveableStateProvider(page.stateKey) { when (page) {
             // 带着 courseId 进来时先显示占位：课程列表要等接口回来才能匹配到那门课，
             // 这中间把列表画出来，用户看到的就是"闪一下列表又跳走"。
             is LmsPage.CourseList -> if (listPlaceholder) {
-                com.xjtu.toolbox.ui.components.LoadingState(message = null, modifier = Modifier.fillMaxSize())
+                io.github.dzhz.ui.feedback.LoadingState(message = null, modifier = Modifier.fillMaxSize())
             } else {
                 CourseListPage(
                     source = source,
@@ -796,10 +791,10 @@ internal fun rememberLmsImageLoader(source: LmsSource): HtmlImageLoader =
     remember(source) { { url -> source.imageBytes(url) } }
 @Composable
 internal fun SectionHeader(title: String) {
-    val ink = MiuixTheme.colorScheme.onSurface
+    val ink = DzhzTheme.colors.ink
     Text(
         title,
-        fontSize = 14.sp,
+        fontSize = TextSizes.Small,
         fontWeight = FontWeight.SemiBold,
         color = ink,
         modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
@@ -834,16 +829,16 @@ internal fun LmsActivityType.displayName(): String = when (this) {
     LmsActivityType.UNKNOWN -> "其他"
 }
 internal fun activityTypeVisual(type: LmsActivityType): Pair<ImageVector, Color> = when (type) {
-    LmsActivityType.HOMEWORK -> Icons.AutoMirrored.Filled.Assignment to Color(0xFFE65100)
-    LmsActivityType.MATERIAL -> Icons.Default.Description to Color(0xFF1565C0)
-    LmsActivityType.LESSON -> Icons.Default.OndemandVideo to Color(0xFF512DA8)
-    LmsActivityType.LECTURE_LIVE -> Icons.Default.LiveTv to Color(0xFFC62828)
-    LmsActivityType.PAGE -> Icons.AutoMirrored.Filled.Article to Color(0xFF00796B)
-    LmsActivityType.FORUM -> Icons.Default.Forum to Color(0xFF6D4C41)
-    LmsActivityType.QUESTIONNAIRE -> Icons.Default.Quiz to Color(0xFFAD1457)
-    LmsActivityType.ONLINE_VIDEO -> Icons.Default.PlayCircle to Color(0xFF00838F)
-    LmsActivityType.EXAM -> Icons.Default.FactCheck to Color(0xFFD84315)
-    LmsActivityType.UNKNOWN -> Icons.AutoMirrored.Filled.HelpOutline to Color(0xFF757575)
+    LmsActivityType.HOMEWORK -> Icons.AutoMirrored.Filled.Assignment to Brights.Amber
+    LmsActivityType.MATERIAL -> Icons.Default.Description to Brights.Blue
+    LmsActivityType.LESSON -> Icons.Default.OndemandVideo to Brights.Violet
+    LmsActivityType.LECTURE_LIVE -> Icons.Default.LiveTv to Brights.Rose
+    LmsActivityType.PAGE -> Icons.AutoMirrored.Filled.Article to Brights.Teal
+    LmsActivityType.FORUM -> Icons.Default.Forum to Brights.Slate
+    LmsActivityType.QUESTIONNAIRE -> Icons.Default.Quiz to Brights.Rose
+    LmsActivityType.ONLINE_VIDEO -> Icons.Default.PlayCircle to Brights.Teal
+    LmsActivityType.EXAM -> Icons.Default.FactCheck to Brights.Amber
+    LmsActivityType.UNKNOWN -> Icons.AutoMirrored.Filled.HelpOutline to Brights.Slate
 }
 internal fun LmsSource.downloadToast(result: LmsDownloadResult, marked: Boolean = false): String = when (result) {
     LmsDownloadResult.Ok -> when {
@@ -860,18 +855,16 @@ internal fun LmsSource.downloadToast(result: LmsDownloadResult, marked: Boolean 
 @Composable
 private fun LmsVideoUnavailable(request: VideoPlayRequest, onBack: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).padding(24.dp),
+        Modifier.fillMaxSize().background(DzhzTheme.colors.page).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(request.title, color = MiuixTheme.colorScheme.onSurface, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(request.title, color = DzhzTheme.colors.ink, fontSize = TextSizes.Title, fontWeight = FontWeight.Bold)
         Text(
             "当前版本暂不支持播放，请在思源学堂观看。",
-            color = MiuixTheme.colorScheme.error,
-            fontSize = 13.sp,
+            color = DzhzTheme.colors.danger,
+            fontSize = TextSizes.Note,
         )
-        Button(onClick = onBack, colors = ButtonDefaults.buttonColorsPrimary()) {
-            Text("返回", color = MiuixTheme.colorScheme.onPrimary)
-        }
+        PillButton("返回", onClick = onBack, primary = true)
     }
 }
 internal fun fileTypeIcon(type: String): ImageVector = when {

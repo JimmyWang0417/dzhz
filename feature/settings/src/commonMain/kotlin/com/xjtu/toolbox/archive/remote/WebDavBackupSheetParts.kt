@@ -1,8 +1,17 @@
 package com.xjtu.toolbox.archive.remote
 
-import androidx.compose.foundation.background
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.FieldRow
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudSync
@@ -19,24 +28,11 @@ import com.xjtu.toolbox.core.net.webdav.UrlTransportPolicy
 import com.xjtu.toolbox.core.net.webdav.WebDavUrlPolicy
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.TextField
-import com.xjtu.toolbox.ui.components.appDangerTextButtonColors
-import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
-import com.xjtu.toolbox.ui.sensitive
-import com.xjtu.toolbox.ui.theme.SemanticColor
-import com.xjtu.toolbox.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.platform.sensitive
+import io.github.dzhz.ui.theme.SemanticColors
+import io.github.dzhz.ui.overlay.RoundDialog
 
 internal enum class WebDavScreenMode { UNCONFIGURED, CONFIGURED, EDITING }
 
@@ -85,11 +81,7 @@ internal fun WebDavFormFields(
     onPassword: (String) -> Unit,
 ) {
     val dangerColor = SemanticColors.current.danger.foreground
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 14.dp,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -107,7 +99,7 @@ internal fun WebDavFormFields(
                 if (serverUrlError != null) {
                     Text(
                         text = serverUrlError,
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = DzhzTheme.type.note,
                         color = dangerColor,
                         modifier = Modifier.padding(horizontal = 4.dp),
                     )
@@ -126,7 +118,7 @@ internal fun WebDavFormFields(
                 if (remoteDirError != null) {
                     Text(
                         text = remoteDirError,
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = DzhzTheme.type.note,
                         color = dangerColor,
                         modifier = Modifier.padding(horizontal = 4.dp),
                     )
@@ -171,11 +163,7 @@ internal fun WebDavConfigSummaryCard(
             "上次备份 ${formatBackupTime(record.lastUploadAtMs)}"
         else -> "尚未备份"
     }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 14.dp,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -189,53 +177,31 @@ internal fun WebDavConfigSummaryCard(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = extractHostName(record.serverUrl),
-                        style = MiuixTheme.textStyles.body1,
+                        style = DzhzTheme.type.body,
                         fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        color = DzhzTheme.colors.ink,
                     )
                     Text(
                         text = statusLine,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
                 }
-                IconButton(onClick = onEdit, enabled = !isBusy) {
+                AppIconButton(onClick = onEdit, enabled = !isBusy) {
                     Icon(
                         imageVector = Icons.Default.Edit,
                         contentDescription = "编辑配置",
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        tint = DzhzTheme.colors.muted,
                     )
                 }
             }
-            HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
-            SummaryDetailRow("服务器地址", record.serverUrl)
-            SummaryDetailRow("备份目录", displayRemoteDir(record.remoteDir))
+            SectionDivider(0.dp, 0.dp)
+            FieldRow("服务器地址", record.serverUrl)
+            FieldRow("备份目录", displayRemoteDir(record.remoteDir))
             if (record.username.isNotBlank()) {
-                SummaryDetailRow("用户名", record.username)
+                FieldRow("用户名", record.username)
             }
         }
-    }
-}
-
-@Composable
-private fun SummaryDetailRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Text(
-            text = label,
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.width(68.dp),
-        )
-        Text(
-            text = value,
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
     }
 }
 
@@ -251,60 +217,58 @@ internal fun WebDavCoreActionsSection(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         when {
-            isProxy -> TextButton(
+            isProxy -> PillButton(
                 text = "立即同步",
                 onClick = { onSyncNow(false) },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = canOperate,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
             hasSyncEngine -> Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                TextButton(
+                PillButton(
                     text = "立即同步",
                     onClick = { onSyncNow(false) },
                     modifier = Modifier.weight(1f),
                     enabled = canOperate,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
-                TextButton(
+                PillButton(
                     text = "拉取恢复",
                     onClick = onPull,
                     modifier = Modifier.weight(1f),
                     enabled = canOperate,
-                    colors = appTonalTextButtonColors(),
                 )
             }
             else -> Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                TextButton(
+                PillButton(
                     text = "上传备份",
                     onClick = onUpload,
                     modifier = Modifier.weight(1f),
                     enabled = canOperate,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
-                TextButton(
+                PillButton(
                     text = "拉取恢复",
                     onClick = onPull,
                     modifier = Modifier.weight(1f),
                     enabled = canOperate,
-                    colors = appTonalTextButtonColors(),
                 )
             }
         }
         if ((isProxy || hasSyncEngine) && pendingConfirmReason.isNotBlank()) {
-            NoticeBanner(pendingConfirmReason, SemanticColors.current.warning)
-            TextButton(
+            NoticeBar(pendingConfirmReason, tone = NoticeTone.Warning)
+            PillButton(
                 text = "确认并继续同步",
                 onClick = { onSyncNow(true) },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = canOperate,
-                colors = appDangerTextButtonColors(),
+                danger = true,
             )
         }
     }
@@ -321,21 +285,21 @@ internal fun WebDavBottomCaptions(
     ) {
         Text(
             text = "默认不包含校园账号密码、Cookie、会话令牌与 AI API Key",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
         )
         if (!persistCredentialsSupported) {
             Text(
                 text = "当前平台密码仅本次会话有效，刷新后需重新输入",
-                style = MiuixTheme.textStyles.footnote1,
+                style = DzhzTheme.type.note,
                 color = SemanticColors.current.warning.foreground,
             )
         }
         if (!platformNotice.isNullOrBlank()) {
             Text(
                 text = platformNotice,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
         }
     }
@@ -346,25 +310,13 @@ internal fun WebDavClearConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    OverlayDialog(
+    RoundDialog(
         show = true,
         title = "清除 WebDAV 配置？",
         summary = "将移除当前服务器地址、备份目录、账号凭据和自动同步设置，不影响本地数据与远端备份文件。",
         onDismissRequest = onDismiss,
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(
-                text = "取消",
-                onClick = onDismiss,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(
-                text = "清除",
-                onClick = onConfirm,
-                modifier = Modifier.weight(1f),
-                colors = appDangerTextButtonColors(),
-            )
-        }
+        DialogButtons("清除", onConfirm, cancel = "取消", onCancel = onDismiss, danger = true)
     }
 }
 
@@ -381,42 +333,31 @@ internal fun WebDavStatusRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            CircularProgressIndicator(size = 16.dp, strokeWidth = 2.dp)
+            LoadingArc(size = 16.dp, strokeWidth = 2.dp)
             Text(
                 text = busyLabel.ifBlank { "正在处理…" },
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.weight(1f),
             )
             if (onCancel != null) {
-                TextButton(
+                PillButton(
                     text = "取消",
                     onClick = onCancel,
-                    colors = appTonalTextButtonColors(),
+                    primary = true, tonal = true,
                 )
             }
         }
         return
     }
     val current = status ?: return
-    val colors = SemanticColors.current
-    val tint = when (current.tone) {
-        BackupStatusTone.INFO -> colors.info
-        BackupStatusTone.SUCCESS -> colors.success
-        BackupStatusTone.WARNING -> colors.warning
-        BackupStatusTone.DANGER -> colors.danger
-    }
-    NoticeBanner(current.message, tint)
-}
-
-@Composable
-internal fun NoticeBanner(text: String, semanticColor: SemanticColor) {
-    Text(
-        text = text,
-        style = MiuixTheme.textStyles.footnote1,
-        color = semanticColor.foreground,
-        modifier = Modifier.fillMaxWidth()
-            .background(semanticColor.container, RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+    NoticeBar(
+        current.message,
+        tone = when (current.tone) {
+            BackupStatusTone.INFO -> NoticeTone.Info
+            BackupStatusTone.SUCCESS -> NoticeTone.Success
+            BackupStatusTone.WARNING -> NoticeTone.Warning
+            BackupStatusTone.DANGER -> NoticeTone.Danger
+        },
     )
 }

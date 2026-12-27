@@ -6,6 +6,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.reflect.KClass
+import io.github.dzhz.ui.nav.OriginContentOverlay
+import io.github.dzhz.ui.nav.expandFromOrigin
+import io.github.dzhz.ui.motion.TrackSystemMotion
 import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.nav.core.*
 import top.yukonga.miuix.kmp.nav.transition.NavTransition
@@ -20,7 +23,7 @@ fun MobileNavDisplay(
     overlay: @Composable (Float) -> Unit = { MobileOriginOverlay(it) },
     pages: NavEntryBuilder.((KClass<out AppRoute>) -> NavTransition) -> Unit,
 ) {
-    val screenCornerPx = com.xjtu.toolbox.platform.LocalWindowCornerRadiusPx.current
+    val screenCornerPx = io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx.current
     val transitions = remember(screenCornerPx) { mutableMapOf<KClass<out AppRoute>, NavTransition>() }
     Box(Modifier.fillMaxSize()) {
         NavDisplay(backStack = backStack, onBack = back) {
@@ -34,7 +37,7 @@ fun MobileNavDisplay(
 
 @Composable
 fun MobileOriginOverlay(screenCornerPx: Float) {
-    OriginContentOverlay(screenCornerPx, com.xjtu.toolbox.ui.components.AppCardColor)
+    OriginContentOverlay(screenCornerPx, io.github.dzhz.ui.surface.AppCardColor)
 }
 
 /**
@@ -90,22 +93,22 @@ fun SettlingGate(content: @Composable () -> Unit) {
         }
     }
     // 转场开始、落定时只换信号里的值，不换 Local 的值：后者会让这一页所有子组合（插槽、列表项）整体重跑
-    val outerEnter = com.xjtu.toolbox.ui.components.LocalEnterAnimations.current
+    val outerEnter = io.github.dzhz.ui.page.LocalEnterAnimations.current
     val enter = remember(navScope, outerEnter) {
-        com.xjtu.toolbox.ui.components.PageSignal { !settling && outerEnter.value }
+        io.github.dzhz.ui.page.PageSignal { !settling && outerEnter.value }
     }
-    val settlingSignal = remember(navScope) { com.xjtu.toolbox.ui.components.PageSignal { settling } }
+    val settlingSignal = remember(navScope) { io.github.dzhz.ui.page.PageSignal { settling } }
     // 被上面的子页盖住（> 0）就不算看得见：和栈底主界面同一个口径。否则盖在下面的子页仍报「我在显示」，
     // 小岱读「这一页」可能读到它；页内的常驻动画也不必在底下空转
     val covered by remember(navScope) { derivedStateOf { navScope.relativeDepth > 0.001f } }
-    val outerVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val outerVisible = io.github.dzhz.ui.page.LocalPageVisible.current
     val visible = remember(navScope, outerVisible) {
-        com.xjtu.toolbox.ui.components.PageSignal { outerVisible.value && !covered }
+        io.github.dzhz.ui.page.PageSignal { outerVisible.value && !covered }
     }
     androidx.compose.runtime.CompositionLocalProvider(
-        com.xjtu.toolbox.ui.components.LocalEnterAnimations provides enter,
-        com.xjtu.toolbox.ui.components.LocalPageSettling provides settlingSignal,
-        com.xjtu.toolbox.ui.components.LocalPageVisible provides visible,
+        io.github.dzhz.ui.page.LocalEnterAnimations provides enter,
+        io.github.dzhz.ui.page.LocalPageSettling provides settlingSignal,
+        io.github.dzhz.ui.page.LocalPageVisible provides visible,
     ) {
         // 进场、退场途中这一页不接触摸：转场只改画出来的样子，命中区域还是整屏原位，
         // 页面缩回卡片的路上点屏幕，会点中它原位置上的按钮

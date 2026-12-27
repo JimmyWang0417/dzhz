@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,8 +19,8 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.schedule.TermWeeks
 import com.xjtu.toolbox.testing.ComposeTestApplication
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
-import com.xjtu.toolbox.ui.components.LocalReducedEffects
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.motion.LocalReducedEffects
 import java.io.File
 import kotlinx.datetime.LocalDate
 import org.junit.Assert.*
@@ -30,9 +31,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
-import top.yukonga.miuix.kmp.theme.ColorSchemeMode
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.ThemeController
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
@@ -71,7 +69,7 @@ class SportsRunQueryUiTest {
         val vm = CampusSportsViewModel(source(scoreFails)) { start }
         vm.open(SportsDestination.Run("current"))
         compose.setContent {
-            MiuixTheme(controller = remember { ThemeController(colorSchemeMode = if (dark) ColorSchemeMode.Dark else ColorSchemeMode.Light) }) {
+            DzhzTheme(dark = dark) {
                 // Robolectric cannot render Android's GPU mesh shadows.
                 CompositionLocalProvider(LocalIsDarkTheme provides dark, LocalDensity provides Density(1f, fontScale),
                     LocalReducedEffects provides true) {
@@ -99,7 +97,7 @@ class SportsRunQueryUiTest {
         compose.onNodeWithText("B 类记录").performScrollTo().performClick()
         compose.onNodeWithText("4 条记录").assertIsDisplayed()
         compose.onNodeWithText("全部月份").performClick()
-        compose.onNode(hasText("2026年10月") and hasAnyAncestor(isDialog())).performClick()
+        compose.onNodeWithText("2026年10月").performClick()
         compose.onNodeWithText("没有符合筛选的记录").assertIsDisplayed()
         compose.onNodeWithText("清除筛选").performClick()
         compose.onNodeWithText("全部").assertIsSelected()
@@ -134,7 +132,7 @@ class SportsRunQueryUiTest {
     @Test fun aFailedScoreRefreshDoesNotMisreportMatchedCountsAsAMismatch() {
         val page = SportsPage.Run(terms, "current", schoolScore,
             SportsRunRecords(emptyList(), rows, 1, false), start = start, scoreError = "合成成绩刷新失败")
-        compose.setContent { MiuixTheme { SportsRunDashboard(page, today = LocalDate(2026, 12, 3)) } }
+        compose.setContent { DzhzTheme { SportsRunDashboard(page, today = LocalDate(2026, 12, 3)) } }
         compose.onNodeWithText("合成成绩刷新失败").assertExists()
         compose.onAllNodes(hasText("与学校统计不一致", substring = true)).assertCountEquals(0)
     }
@@ -178,7 +176,7 @@ class SportsRunQueryUiTest {
     @Test fun lightOverviewRendersTheProgressAndWeekCalendarWithoutOverflow() {
         content()
         compose.onNodeWithText("学期进度").assertIsDisplayed()
-        compose.onNodeWithContentDescription("第1周，A类4次，B类0次").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 1 周，A 类 4 次，B 类 0 次").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun largeFontTermCalendarAndLongRulesStayWithinTheViewport() {
@@ -187,7 +185,7 @@ class SportsRunQueryUiTest {
         compose.onNodeWithText(terms.first().name).assertIsDisplayed()
         val term = compose.onNodeWithText(terms.first().name).getUnclippedBoundsInRoot()
         assertTrue(term.left >= viewport.left && term.right <= viewport.right)
-        compose.onNodeWithContentDescription("第14周，A类0次，B类0次").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("第 14 周，A 类 0 次，B 类 0 次").performScrollTo().assertIsDisplayed().performClick()
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
         compose.onNodeWithContentDescription("学校乐跑规则").performClick()
         compose.onNodeWithText("跑步提示").performScrollTo().assertIsDisplayed()

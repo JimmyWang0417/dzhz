@@ -3,31 +3,21 @@ package com.xjtu.toolbox.community
 // 改编自 JoyinJoester/Etoile（GPL-3.0）：github/feature/discussions/DiscussionReplies.kt。
 // 改成论坛的「楼中楼」：默认露出前两条，点「查看全部」再拉完整列表；回复框统一走详情页的编辑页。
 
-import com.xjtu.toolbox.ui.input.appSinkFeedback
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.surface.AppInsetColor
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Reply
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.coroutines.CoroutineScope
 
 /** 一楼的楼中楼：默认露出预览那几条，展开后换成完整列表。归 ViewModel 所有，见 [DiscussionDetailViewModel.replies]。 */
@@ -79,17 +69,8 @@ fun DiscussionReplies(
     val total = comment.replyCount.coerceAtLeast(shown.size)
     if (shown.isEmpty() && !full && total == 0) return
 
-    val colors = MiuixTheme.colorScheme
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .animateContentSize()
-            .padding(bottom = 12.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceContainer)
-            // 剩下的留白在每一条自己身上：长按浮起来的是整条，四周要有边
-            .padding(start = 2.dp, top = 5.dp, bottom = 3.dp),
-    ) {
+    val colors = DzhzTheme.colors
+    SolidCard(Modifier.fillMaxWidth().animateContentSize().padding(bottom = 12.dp), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(start = 2.dp, top = 5.dp, bottom = 3.dp)) {
         shown.forEach { reply ->
             key(reply.id) {
                 CommentItem(
@@ -102,7 +83,7 @@ fun DiscussionReplies(
                     onReact = { onReact(reply, it) },
                     actions = menu(reply),
                     contentPadding = PaddingValues(start = 8.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
-                    surface = colors.surfaceContainer,
+                    surface = colors.card,
                     corner = 12.dp,
                 )
             }
@@ -129,34 +110,9 @@ private fun ReplyExpansionAction(
     collapse: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
-    val tint = if (retry) colors.error else colors.primary
-    val flip by animateFloatAsState(if (collapse) 180f else 0f, label = "replyChevron")
-    Row(
-        Modifier.padding(start = 40.dp, top = 3.dp, bottom = 3.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = appSinkFeedback(),
-                enabled = !loading,
-                onClick = onClick,
-            )
-            .padding(vertical = 6.dp, horizontal = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.width(18.dp).height(1.dp).background(colors.onSurfaceVariantSummary.copy(alpha = 0.35f)))
-        Spacer(Modifier.width(8.dp))
-        Text(text, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = tint)
-        Spacer(Modifier.width(2.dp))
-        when {
-            loading -> CircularProgressIndicator(size = 12.dp, strokeWidth = 1.5.dp)
-            retry -> Icon(Icons.Default.Refresh, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
-            else -> Icon(
-                Icons.Default.ExpandMore,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = flip },
-            )
-        }
+    Row(Modifier.padding(start = 38.dp, top = 3.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (retry) PillButton(text, onClick, small = true)
+        else TextLink(text, onClick, enabled = !loading, expanded = if (loading) null else collapse)
+        if (loading) LoadingArc(size = 12.dp, strokeWidth = 1.5.dp)
     }
 }

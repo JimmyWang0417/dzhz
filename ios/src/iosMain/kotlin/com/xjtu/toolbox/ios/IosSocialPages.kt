@@ -22,7 +22,7 @@ import com.xjtu.toolbox.social.MatchIdentity
 import com.xjtu.toolbox.social.MatchScanOutcome
 import com.xjtu.toolbox.social.MobileMatchScreen
 import com.xjtu.toolbox.tips.TipsScreen
-import com.xjtu.toolbox.ui.components.ErrorState
+import io.github.dzhz.ui.feedback.ErrorState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO

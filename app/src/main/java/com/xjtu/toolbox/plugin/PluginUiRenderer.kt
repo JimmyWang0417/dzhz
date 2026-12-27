@@ -1,6 +1,28 @@
 package com.xjtu.toolbox.plugin
 
-import com.xjtu.toolbox.ui.input.appPressFeedbackType
+import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.theme.SemanticColors
+import io.github.dzhz.ui.lists.FieldRow
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.media.PictureState
+import io.github.dzhz.ui.media.PictureBox
+import coil3.compose.AsyncImagePainter
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.fillMaxSize
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.feedback.ProgressLine
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.lists.SectionDivider
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
@@ -8,7 +30,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import com.xjtu.toolbox.plugin.api.UiAlign
 import com.xjtu.toolbox.plugin.api.UiFlowRowNode
@@ -17,8 +38,6 @@ import com.xjtu.toolbox.plugin.api.UiWeightNode
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -38,8 +57,8 @@ import com.xjtu.toolbox.plugin.api.UiProgressNode
 import com.xjtu.toolbox.plugin.api.UiRichTextNode
 import com.xjtu.toolbox.plugin.api.UiSwitchNode
 import com.xjtu.toolbox.plugin.api.UiTextColor
-import com.xjtu.toolbox.ui.components.SwitchPreference
-import com.xjtu.toolbox.ui.components.AppDropdownPreference
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.overlay.AppDropdownPreference
 import com.xjtu.toolbox.plugin.api.UiSelectNode
 import com.xjtu.toolbox.plugin.api.UiIconButtonNode
 import com.xjtu.toolbox.plugin.api.UiIconNode
@@ -54,17 +73,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import top.yukonga.miuix.kmp.utils.SinkFeedback
+import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -88,24 +104,15 @@ import com.xjtu.toolbox.plugin.api.UiRowNode
 import com.xjtu.toolbox.plugin.api.UiSpacerNode
 import com.xjtu.toolbox.plugin.api.UiTextNode
 import com.xjtu.toolbox.plugin.api.UiTextStyle
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.LoadingState
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import com.xjtu.toolbox.ui.components.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.fields.TextField
 
 /**
  * 把插件返回的界面树画出来。
  *
  * 这里是插件系统**唯一**碰 Compose 的地方，而且只碰宿主的 Compose——插件那边一个类都没有。
- * 所有组件都用盒子自己的（miuix + designsystem），所以插件页面和 App 内页看起来是一套东西，
+ * 所有组件都用盒子自己的，所以插件页面和 App 内页看起来是一套东西，
  * 深色模式、莫奈取色、字阶也都自动跟着走，插件不用管。
  */
 @Composable
@@ -177,16 +184,16 @@ internal fun PluginUiTree(
             text = node.text,
             modifier = if (node.actionId.isNotEmpty()) {
                 modifier
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(ContinuousRoundedShape(Corners.Block))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
-                        indication = SinkFeedback(),
+                        indication = appSinkFeedback(sink = false),
                         onClick = { onAction(node.actionId, null) },
                     )
             } else {
                 modifier
             },
-            style = node.style.toMiuixStyle(),
+            style = node.style.toTextStyle(),
             color = resolveTextColor(
                 color = node.color,
                 argb = node.argb,
@@ -233,18 +240,16 @@ internal fun PluginUiTree(
                 }
             },
             modifier = modifier,
-            style = node.style.toMiuixStyle(),
+            style = node.style.toTextStyle(),
             textAlign = LocalUiTextAlign.current.toTextAlign(),
         )
 
         // 可点的卡与宿主列表卡一致：下沉按压 + 按压遮罩
-        is UiCardNode -> Card(
+        is UiCardNode -> SolidCard(
             modifier = modifier.fillMaxWidth(),
-            cornerRadius = 16.dp,
-            colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
-            pressFeedbackType = if (node.actionId.isEmpty()) PressFeedbackType.None else appPressFeedbackType(),
-            showIndication = node.actionId.isNotEmpty(),
+            color = DzhzTheme.colors.card,
             onClick = if (node.actionId.isEmpty()) null else ({ onAction(node.actionId, null) }),
+            padding = PaddingValues(),
         ) {
             CompositionLocalProvider(LocalUiTextAlign provides UiAlign.Start) {
                 // 撑满卡片宽度：否则内容列只有最宽子节点的宽度，里面的 End 对齐就只是对齐到那一小块
@@ -257,34 +262,23 @@ internal fun PluginUiTree(
         is UiButtonNode -> run {
             val buttonModifier = if (node.fillWidth) modifier.fillMaxWidth() else modifier
             when (node.style) {
-            UiButtonStyle.Filled -> Button(
-                onClick = { onAction(node.actionId, null) },
-                enabled = node.enabled,
-                modifier = buttonModifier,
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) {
-                Text(
-                    node.label,
-                    color = if (node.enabled) {
-                        MiuixTheme.colorScheme.onPrimary
-                    } else {
-                        MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    },
-                )
-            }
-
-            UiButtonStyle.Tonal -> Button(
-                onClick = { onAction(node.actionId, null) },
-                enabled = node.enabled,
-                modifier = buttonModifier,
-            ) { Text(node.label) }
-
-            UiButtonStyle.Plain -> TextButton(
+            UiButtonStyle.Filled -> PillButton(
                 text = node.label,
                 onClick = { onAction(node.actionId, null) },
                 enabled = node.enabled,
                 modifier = buttonModifier,
+                primary = true,
             )
+
+            UiButtonStyle.Tonal -> PillButton(
+                text = node.label,
+                onClick = { onAction(node.actionId, null) },
+                enabled = node.enabled,
+                modifier = buttonModifier,
+                primary = true, tonal = true,
+            )
+
+            UiButtonStyle.Plain -> TextLink(node.label, { onAction(node.actionId, null) }, buttonModifier, enabled = node.enabled, contentPadding = TextLinkDefaults.TouchPadding)
             }
         }
 
@@ -297,27 +291,7 @@ internal fun PluginUiTree(
             onCheckedChange = { checked -> onAction(node.actionId, if (checked) "true" else "false") },
         )
 
-        is UiKeyValueNode -> Row(
-            modifier = modifier.fillMaxWidth().padding(vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = node.label,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = node.value,
-                style = MiuixTheme.textStyles.body2,
-                color = if (node.secondary) {
-                    MiuixTheme.colorScheme.onSurfaceVariantSummary
-                } else {
-                    MiuixTheme.colorScheme.onSurface
-                },
-            )
-        }
+        is UiKeyValueNode -> FieldRow(node.label, node.value, modifier.fillMaxWidth(), valueColor = if (node.secondary) DzhzTheme.colors.muted else Color.Unspecified)
 
         is UiProgressNode -> {
             val target = node.value.coerceIn(0f, 1f)
@@ -331,28 +305,12 @@ internal fun PluginUiTree(
                 if (node.label.isNotEmpty()) {
                     Text(
                         text = node.label,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
                     Spacer(Modifier.height(6.dp))
                 }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.10f)),
-                ) {
-                    if (fraction > 0f) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth(fraction)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(MiuixTheme.colorScheme.primary),
-                        )
-                    }
-                }
+                ProgressLine(fraction, Modifier.fillMaxWidth(), height = 8.dp)
             }
         }
 
@@ -376,73 +334,30 @@ internal fun PluginUiTree(
         }
 
         is UiBadgeNode -> {
-            val background = when (node.tone) {
-                UiBadgeTone.Accent -> MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)
-                UiBadgeTone.Warning -> WarningColor.copy(alpha = 0.18f)
-                UiBadgeTone.Neutral -> MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-            }
             val foreground = when (node.tone) {
-                UiBadgeTone.Accent -> MiuixTheme.colorScheme.primary
-                UiBadgeTone.Warning -> WarningColor
-                UiBadgeTone.Neutral -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                UiBadgeTone.Accent -> DzhzTheme.colors.accent
+                UiBadgeTone.Warning -> SemanticColors.current.warning.foreground
+                UiBadgeTone.Neutral -> Color.Unspecified
             }
-            Box(
-                modifier = modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(background)
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            ) {
-                Text(text = node.text, style = MiuixTheme.textStyles.footnote2, color = foreground)
-            }
+            Tag(node.text, modifier, color = foreground)
         }
 
         is UiListItemNode -> {
             val clickable = node.actionId.isNotEmpty()
-            Row(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (clickable) {
-                            Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = SinkFeedback(),
-                                    onClick = { onAction(node.actionId, null) },
-                                )
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = node.title,
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (node.subtitle.isNotEmpty()) {
-                        Text(
-                            text = node.subtitle,
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (node.trailing.isNotEmpty()) {
+            ListRow(
+                node.title,
+                if (clickable) modifier.clip(ContinuousRoundedShape(Corners.Block)) else modifier,
+                note = node.subtitle,
+                trailing = if (node.trailing.isEmpty()) null else ({
                     Text(
                         text = node.trailing,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
-                }
-            }
+                }),
+                contentPadding = PaddingValues(vertical = 10.dp),
+                onClick = if (clickable) ({ onAction(node.actionId, null) }) else null,
+            )
         }
 
         is UiFieldNode -> TextField(
@@ -453,15 +368,7 @@ internal fun PluginUiTree(
             singleLine = true,
         )
 
-        is UiImageNode -> AsyncImage(
-            model = node.url,
-            contentDescription = null,
-            modifier = modifier
-                .fillMaxWidth()
-                .height(node.heightDp.dp)
-                .clip(RoundedCornerShape(12.dp)),
-            contentScale = ContentScale.Crop,
-        )
+        is UiImageNode -> PluginImage(node.url, modifier.fillMaxWidth().height(node.heightDp.dp))
 
         is UiIconNode -> {
             val known = HomeIcons.semantic(node.name)
@@ -470,37 +377,24 @@ internal fun PluginUiTree(
                 contentDescription = null,
                 modifier = modifier.size(node.sizeDp.dp),
                 tint = if (known != null) {
-                    MiuixTheme.colorScheme.onSurface
+                    DzhzTheme.colors.ink
                 } else {
-                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    DzhzTheme.colors.muted
                 },
             )
         }
 
         is UiIconButtonNode -> {
             val known = HomeIcons.semantic(node.name)
-            Box(
-                // clickable 一直挂着、把 enabled 传进去：停用时不光点不动，读屏也能读出「不可用」。
-                modifier = modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(50))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = SinkFeedback(),
-                        enabled = node.enabled,
-                        role = Role.Button,
-                        onClick = { onAction(node.actionId, null) },
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
+            AppIconButton({ onAction(node.actionId, null) }, modifier, enabled = node.enabled) {
                 Icon(
                     imageVector = known ?: PluginIconFallback,
                     contentDescription = node.description.ifBlank { null },
                     modifier = Modifier.size(node.sizeDp.dp),
                     tint = when {
-                        !node.enabled -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        known == null -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        else -> MiuixTheme.colorScheme.primary
+                        !node.enabled -> DzhzTheme.colors.muted
+                        known == null -> DzhzTheme.colors.muted
+                        else -> DzhzTheme.colors.accent
                     },
                 )
             }
@@ -519,10 +413,7 @@ internal fun PluginUiTree(
             enabled = node.options.isNotEmpty(),
         )
 
-        is UiDividerNode -> HorizontalDivider(
-            modifier = modifier,
-            color = MiuixTheme.colorScheme.dividerLine,
-        )
+        is UiDividerNode -> SectionDivider(0.dp, 0.dp, modifier)
 
         is UiSpacerNode -> Column(modifier.height(node.heightDp.dp)) {}
 
@@ -615,12 +506,6 @@ private fun FlowRowLayout(
     }
 }
 
-/** 提示色（徽章、进度条、警告文字共用）。 */
-private val SuccessColor = Color(0xFF3FA45B)
-
-/** 警告色。 */
-private val WarningColor = Color(0xFFE08A00)
-
 /** 按插件给的颜色枚举/ARGB 解析出实际颜色；都没给就跟主题走。 */
 @Composable
 private fun resolveTextColor(
@@ -630,18 +515,18 @@ private fun resolveTextColor(
     fallbackPrimary: Boolean = false,
 ): Color {
     if (argb != null) return Color(argb)
-    if (color == null && fallbackPrimary) return MiuixTheme.colorScheme.primary
+    if (color == null && fallbackPrimary) return DzhzTheme.colors.accent
     return when (color) {
-        UiTextColor.Default -> MiuixTheme.colorScheme.onSurface
-        UiTextColor.Secondary -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-        UiTextColor.Primary -> MiuixTheme.colorScheme.primary
-        UiTextColor.Success -> SuccessColor
-        UiTextColor.Warning -> WarningColor
-        UiTextColor.Error -> MiuixTheme.colorScheme.error
+        UiTextColor.Default -> DzhzTheme.colors.ink
+        UiTextColor.Secondary -> DzhzTheme.colors.muted
+        UiTextColor.Primary -> DzhzTheme.colors.accent
+        UiTextColor.Success -> SemanticColors.current.success.foreground
+        UiTextColor.Warning -> SemanticColors.current.warning.foreground
+        UiTextColor.Error -> DzhzTheme.colors.danger
         null -> if (secondary) {
-            MiuixTheme.colorScheme.onSurfaceVariantSummary
+            DzhzTheme.colors.muted
         } else {
-            MiuixTheme.colorScheme.onSurface
+            DzhzTheme.colors.ink
         }
     }
 }
@@ -656,10 +541,31 @@ private fun textDecorationOf(underline: Boolean, strikeThrough: Boolean): TextDe
 }
 
 @Composable
-private fun UiTextStyle.toMiuixStyle(): TextStyle = when (this) {
-    UiTextStyle.Display -> MiuixTheme.textStyles.title1
-    UiTextStyle.Title -> MiuixTheme.textStyles.title2
-    UiTextStyle.Section -> MiuixTheme.textStyles.title3
-    UiTextStyle.Body -> MiuixTheme.textStyles.body2
-    UiTextStyle.Caption -> MiuixTheme.textStyles.footnote2
+private fun UiTextStyle.toTextStyle(): TextStyle = when (this) {
+    UiTextStyle.Display -> DzhzTheme.type.large
+    UiTextStyle.Title -> DzhzTheme.type.large
+    UiTextStyle.Section -> DzhzTheme.type.title
+    UiTextStyle.Body -> DzhzTheme.type.small
+    UiTextStyle.Caption -> DzhzTheme.type.note
+}
+
+/** 插件给的网络图：没来时是一块呼吸的底色，没拿到是一颗断图标。 */
+@Composable
+private fun PluginImage(url: String, modifier: Modifier) {
+    var state by remember(url) { mutableStateOf(PictureState.Loading) }
+    PictureBox(state, modifier) {
+        AsyncImage(
+            model = url,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+            onState = {
+                state = when (it) {
+                    is AsyncImagePainter.State.Success -> PictureState.Ready
+                    is AsyncImagePainter.State.Error -> PictureState.Failed
+                    else -> PictureState.Loading
+                }
+            },
+        )
+    }
 }

@@ -1,11 +1,12 @@
 package com.xjtu.toolbox.bulletin
 
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import androidx.compose.foundation.background
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.Dot
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.feedback.EmptyState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,8 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,26 +25,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.AppRoute
 import kotlinx.coroutines.CancellationException
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
-import com.xjtu.toolbox.ui.glass.withoutTop
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Text
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberPageGlass
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** The announcement exists but its update channel could not be verified. */
 class BulletinUpdateCheckFailed : Exception()
@@ -67,9 +56,9 @@ fun NoticeDetailScreen(
     onRead: (suspend (String) -> Unit)? = null,
     onUpdate: (() -> Unit)? = null,
 ) {
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val glass = rememberPageGlass()
-    val visible = com.xjtu.toolbox.ui.components.LocalPageVisible.current.value
+    val visible = io.github.dzhz.ui.page.LocalPageVisible.current.value
     val withdrawn = remember(notice, visible) {
         runCatching { BulletinStore().isWithdrawn(notice.noticeId) }.getOrDefault(false)
     }
@@ -128,10 +117,10 @@ fun NoticeDetailScreen(
         Column(
             Modifier
                 .fillMaxSize()
-                .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)),
+                .verticalScroll(io.github.dzhz.ui.glass.rememberReportedScrollState(scrollBehavior)),
         ) {
             Spacer(Modifier.height(page.top))
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 if (current == null) {
                     when {
                         loading -> LoadingState("正在加载公告…")
@@ -156,11 +145,11 @@ fun NoticeDetailScreen(
                     return@Column
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
+                    Dot(accent, size = 8.dp)
                     Spacer(Modifier.width(8.dp))
                     Text(
                         bulletinLevelLabel(level),
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = DzhzTheme.type.note,
                         color = accent,
                         fontWeight = FontWeight.Bold,
                     )
@@ -168,31 +157,26 @@ fun NoticeDetailScreen(
                 Spacer(Modifier.height(10.dp))
                 Text(
                     current.title,
-                    style = MiuixTheme.textStyles.title4,
+                    style = DzhzTheme.type.title,
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.height(14.dp))
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 18.dp,
-                    colors = CardDefaults.defaultColors(color = AppCardColor),
-                ) {
+                SolidCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         GithubMarkdown(
                             current.body.ifBlank { "这条公告没有更多内容。" },
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            textStyle = MiuixTheme.textStyles.body2,
                         )
                     }
                 }
                 val update = onUpdate?.takeIf { level.requiresUpdater() }
                 if (update != null || current.url.isNotBlank()) {
                     Spacer(Modifier.height(16.dp))
-                    Button(
+                    PillButton(
+                        text = if (update == null) "在浏览器中打开" else "前往更新",
                         onClick = update ?: { onOpenUrl(current.url) },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) { Text(if (update == null) "在浏览器中打开" else "前往更新", color = MiuixTheme.colorScheme.onPrimary) }
+                        primary = true,
+                    )
                 }
             }
         }

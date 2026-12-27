@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.page.AppPageScaffold
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,13 +28,8 @@ import com.xjtu.toolbox.game.board.Leaderboard
 import com.xjtu.toolbox.game.merge.MergeGameSession
 import com.xjtu.toolbox.game.merge.MergeGameTopBar
 import com.xjtu.toolbox.game.merge.rememberMergeGameFlow
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import java.io.File
 
 private val TOP_LIGHT = Color(0xFFEAF1FF)
@@ -63,7 +61,7 @@ internal fun DesktopMergeGameScreen(onBack: () -> Unit) {
     // 有菜单或询问盖在主窗口上时，让页面里的游戏停住
     LaunchedEffect(flow.menuShown) { page.send(if (flow.menuShown) "pause" else "resume") }
 
-    Scaffold(topBar = { MergeGameTopBar(flow, if (dark) TOP_DARK else TOP_LIGHT) }) { padding ->
+    AppPageScaffold(topBar = { MergeGameTopBar(flow, if (dark) TOP_DARK else TOP_LIGHT) }) { padding ->
         Column(
             Modifier.fillMaxSize().background(if (dark) TOP_DARK else TOP_LIGHT).padding(padding).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
@@ -71,20 +69,18 @@ internal fun DesktopMergeGameScreen(onBack: () -> Unit) {
         ) {
             Text(
                 if (window?.dedicated == false) "游戏已在默认浏览器打开" else "游戏已在独立窗口打开",
-                color = MiuixTheme.colorScheme.onSurface,
-                style = MiuixTheme.textStyles.title3,
+                color = DzhzTheme.colors.ink,
+                style = DzhzTheme.type.title,
             )
             val (score, _) = session.progress
             val best = remember(GameStore.version) { session.bestScore() }
             Text(
                 "最高分 ${maxOf(best, score)}" + if (session.inProgress) " · 本局 $score" else "",
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = DzhzTheme.colors.muted,
             )
-            Button(onClick = ::openWindow, colors = ButtonDefaults.buttonColorsPrimary()) {
-                Text("重新打开", color = MiuixTheme.colorScheme.onPrimary)
-            }
+            PillButton("重新打开", onClick = ::openWindow, primary = true)
             if (Leaderboard.enabled) {
-                TextButton(text = "排行榜", onClick = { Leaderboard.openRanking(GameIds.MERGE) })
+                PillButton(text = "排行榜", onClick = { Leaderboard.openRanking(GameIds.MERGE) })
             }
         }
         flow.Overlays()

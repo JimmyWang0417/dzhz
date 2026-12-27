@@ -1,10 +1,18 @@
 package com.xjtu.toolbox.shell
 
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.theme.DzhzTheme
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.nav.RecedingContent
+import io.github.dzhz.ui.page.tabSwipeZone
 import androidx.compose.foundation.background
-import com.xjtu.toolbox.ui.components.PageWallpaperHost
-import com.xjtu.toolbox.ui.components.PageWallpaper
-import com.xjtu.toolbox.ui.components.rememberWallpaperBackdrop
+import io.github.dzhz.ui.background.PageWallpaperHost
+import io.github.dzhz.ui.background.PageWallpaper
+import io.github.dzhz.ui.background.rememberWallpaperBackdrop
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -20,9 +28,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.LocalShellTabPage
-import com.xjtu.toolbox.ui.glass.LocalCouiPageBackdrop
-import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
+import io.github.dzhz.ui.glass.LocalGlassPageBackdrop
+import io.github.dzhz.ui.glass.rememberGlassPageBackdrop
 
 /**
  * 一页和它自己的顶栏：两者同在页面容器里，切页、放大、淡出时是一个整体，也不必各算一份变换。
@@ -39,7 +46,7 @@ import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
  * 量到的顶栏高与它不同（第一次量、顶栏后来变高）时，这一帧把页面整体错开差值来摆，内容位置照样对；
  * 下一帧页面按新值重组，错开归零。预估取 [seed]（壳里上一页量到的顶栏高）。
  *
- * 玻璃风格下这一页正文同时录一份 COUI 采样源（Android 才有），通过 [LocalCouiPageBackdrop]
+ * 玻璃风格下这一页正文同时录一份 COUI 采样源（Android 才有），通过 [LocalGlassPageBackdrop]
  * 交给这一页的顶栏画渐变模糊；经典风格不录也不提供，顶栏保持实色。
  */
 @Composable
@@ -52,32 +59,36 @@ internal fun ShellBarPage(
     wallpaper: PageWallpaper?,
     solidBehindPage: Boolean,
     frostCards: Boolean,
-    page: @Composable (contentTop: Dp, contentShift: () -> Dp) -> Unit,
+    /** 见 [ShellTab.drawsOwnBackground]。 */
+    ownBackground: Boolean,
+    /** 左右和底边给竖向胶囊让开多少：壁纸照样铺满，只有顶栏和正文让。自己画背景的页自己让（见 [ShellPageInsets.sides]）。 */
+    sides: PaddingValues,
+    page: @Composable (contentTop: Dp) -> Unit,
 ) {
     val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
     // 这一页正文的 COUI 采样源；经典风格、没有显卡加速（顶栏实色）都不建。
     // 采样父源挂宿主壁纸层：壁纸和遮罩先被叠加进采样，正文录在自己的子树里，顶栏本身不在采样源内。
     val wallpaperBackdrop = rememberWallpaperBackdrop(wallpaper)
-    val couiPageBackdrop = if (glass && bar != null) rememberCouiPageBackdrop(wallpaperBackdrop) else null
+    val couiPageBackdrop = if (glass && bar != null) rememberGlassPageBackdrop(wallpaperBackdrop) else null
     // 没有壁纸时页面底色画在采样层外面（见下面的 PageWallpaperHost 与 ShellTabHost），
     // 「我的」这类正文不透底的页录到的是透明像素：采样前补上底色（#980）
-    val sampleBase = if (wallpaper == null) MiuixTheme.colorScheme.surface else androidx.compose.ui.graphics.Color.Transparent
+    val sampleBase = if (wallpaper == null) DzhzTheme.colors.page else androidx.compose.ui.graphics.Color.Transparent
     androidx.compose.runtime.SideEffect { couiPageBackdrop?.setBase(sampleBase) }
-    com.xjtu.toolbox.ui.glass.SampleForGlassBar(couiPageBackdrop, com.xjtu.toolbox.ui.components.LocalPageVisible.current.value)
+    io.github.dzhz.ui.glass.SampleForGlassBar(couiPageBackdrop, io.github.dzhz.ui.page.LocalPageVisible.current.value)
     val statusTopPx = with(density) { statusTop.roundToPx() }
     // 没有顶栏时留白就是状态栏高度，组合时就是准的；有顶栏时先按壳里记住的估
     val heights = remember { BarHeights(if (bar != null) maxOf(seed.withBar, statusTopPx) else statusTopPx) }
     val underTop = glass || ownTopBar
     val pageModifier = Modifier.fillMaxSize()
     val contentModifier = Modifier.fillMaxSize().then(couiPageBackdrop?.recordInto(Modifier) ?: Modifier)
-    val shift: () -> Dp = { with(density) { (heights.stable - heights.actual).toDp() } }
 
     Layout(
         contents = listOf(
             {
                 PageWallpaperHost(
                     wallpaper,
-                    if (solidBehindPage && wallpaper == null) pageModifier.background(MiuixTheme.colorScheme.surface) else pageModifier,
+                    if (solidBehindPage && wallpaper == null) pageModifier.background(DzhzTheme.colors.page) else pageModifier,
                     frostCards = frostCards,
                     backdrop = wallpaperBackdrop,
                 ) {
@@ -85,26 +96,30 @@ internal fun ShellBarPage(
                     // 壁纸层的几何全程不变，玻璃卡片的采样快照才不会过期（#846）。
                     // 注意它在 [contentModifier]（含采样层）外面：上移是摆放位移，不能录进采样层里，
                     // 否则层内坐标就带上了折叠量，顶栏的模糊采样会跟着错位
-                    Box(Modifier.underCollapsingTop(heights, underTop).then(contentModifier)) {
-                        CompositionLocalProvider(LocalShellTabPage provides ownTopBar) {
+                    val body: @Composable () -> Unit = {
+                        val aside = if (ownBackground) Modifier else Modifier.padding(sides).consumeWindowInsets(sides)
+                        Box(Modifier.underCollapsingTop(heights, underTop).then(contentModifier).then(aside)) {
                             if (underTop) {
                                 val top = heights.stable
                                 heights.composed = top
-                                page(with(density) { top.toDp() }, shift)
+                                page(with(density) { top.toDp() })
                             } else {
-                                page(0.dp) { 0.dp }
+                                page(0.dp)
                             }
                         }
                     }
+                    if (ownBackground) body() else RecedingContent(Modifier.fillMaxSize()) { body() }
                 }
             },
             {
                 if (bar != null) {
                     CompositionLocalProvider(
-                        LocalCouiPageBackdrop provides couiPageBackdrop,
-                        LocalShellTabPage provides true,
+                        LocalGlassPageBackdrop provides couiPageBackdrop,
                     ) {
-                        bar()
+                        // 顶栏上左右滑一律是换页
+                        RecedingContent(Modifier.tabSwipeZone()) {
+                            Box(Modifier.padding(start = sides.calculateStartPadding(direction), end = sides.calculateEndPadding(direction))) { bar() }
+                        }
                     }
                 }
             },

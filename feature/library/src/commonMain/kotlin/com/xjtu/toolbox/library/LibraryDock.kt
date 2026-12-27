@@ -1,7 +1,19 @@
 package com.xjtu.toolbox.library
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Color
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.ButtonPhase
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.surface.appCardShadow
+import io.github.dzhz.ui.surface.SolidCard
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.controls.AppIconButton
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,7 +23,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,7 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,23 +57,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.unit.IntOffset
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppDropdownMenu
-import com.xjtu.toolbox.ui.components.AppDropdownOption
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.appTonalButtonColors
+import io.github.dzhz.ui.overlay.AppDropdownMenu
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.page.ownsHorizontalDrag
 import com.xjtu.toolbox.util.campusClockText
 import kotlin.time.Clock
 import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.overlay.RoundSheet
 
 // ══════ 主按钮的规则（纯函数，见 LibraryDockRulesTest） ══════
 
@@ -169,13 +170,11 @@ internal fun LibraryDock(
     onBookingAction: (label: String, url: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val primary = MiuixTheme.colorScheme.primary
-    val shape = RoundedCornerShape(20.dp)
+    val muted = DzhzTheme.colors.muted
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(
-            Modifier.fillMaxWidth().shadow(6.dp, shape).clip(shape).background(AppCardColor)
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+        SolidCard(
+            Modifier.fillMaxWidth().appCardShadow(strong = true),
+            padding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         ) {
             // 我的预约那一行：出现、消失都展开 / 收起，不硬切（收起时还画着原来那份）
             val bookingShown = booking != null || bookingFailed
@@ -192,29 +191,20 @@ internal fun LibraryDock(
                         val extraActions = (action as? DockAction.BookingActions)?.extra.orEmpty()
                         BookingRow(shownBooking, bookingActive, bookingTimer, extraActions, busy, onBookingAction)
                     } else {
-                        Row(
-                            Modifier.fillMaxWidth().clickable(onClick = onRetryBooking).padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("预约状态没查到，点一下重试", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error, modifier = Modifier.weight(1f))
-                            if (bookingLoading) CircularProgressIndicator(size = 14.dp, strokeWidth = 2.dp)
-                        }
+                        NoticeBar(
+                            "预约状态没查到", tone = NoticeTone.Danger,
+                            trailing = { PillButton("重试", onRetryBooking, small = true, tonal = true, phase = if (bookingLoading) ButtonPhase.Busy else ButtonPhase.Idle) },
+                        )
                     }
-                    HorizontalDivider()
+                    SectionDivider(0.dp, 0.dp)
                 }
             }
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(location, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (freeText != null) Text(freeText, style = MiuixTheme.textStyles.footnote1, color = muted, maxLines = 1)
+                    Text(location, style = DzhzTheme.type.body, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (freeText != null) Text(freeText, style = DzhzTheme.type.note, color = muted, maxLines = 1)
                 }
-                Text(
-                    "切换区域",
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Medium,
-                    color = primary,
-                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onSwitchArea).padding(horizontal = 8.dp, vertical = 6.dp),
-                )
+                TextLink("切换区域", onSwitchArea)
             }
             // 已选座位 ⇄ 推荐 ⇄ 都没有：互换时淡入淡出，卡片高度跟着平滑变
             androidx.compose.animation.AnimatedContent(
@@ -228,10 +218,10 @@ internal fun LibraryDock(
             ) { (sel, sugs) ->
                 Column {
                     if (sel != null) {
-                        HorizontalDivider()
+                        SectionDivider(0.dp, 0.dp)
                         SelectedSeatRow(sel, onToggleFavorite, onClearSelected)
                     } else if (sugs.isNotEmpty()) {
-                        HorizontalDivider()
+                        SectionDivider(0.dp, 0.dp)
                         SuggestionRow(sugs)
                     }
                 }
@@ -266,23 +256,12 @@ private fun dockLabelOf(a: DockAction): String = when (a) {
 /** 「推荐」那一行：胶囊颜色就是状态——空座主色、有人灰色；点哪个都在图上定位到那个座位。 */
 @Composable
 private fun SuggestionRow(suggestions: List<DockSuggestion>) {
-    val primary = MiuixTheme.colorScheme.primary
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("推荐", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+        Text("推荐", style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
         Spacer(Modifier.width(10.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.ownsHorizontalDrag().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             suggestions.forEach { sug ->
-                Text(
-                    sug.label,
-                    style = MiuixTheme.textStyles.footnote1,
-                    fontWeight = if (sug.free) FontWeight.Medium else FontWeight.Normal,
-                    color = if (sug.free) primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    modifier = Modifier.clip(RoundedCornerShape(10.dp))
-                        .background(if (sug.free) primary.copy(alpha = 0.12f) else MiuixTheme.colorScheme.secondaryContainer)
-                        .clickable(onClick = sug.onPick)
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                )
+                PillButton(sug.label, sug.onPick, primary = sug.free, tonal = sug.free, small = true)
             }
         }
     }
@@ -298,7 +277,7 @@ private fun BookingRow(
     busy: Boolean,
     onBookingAction: (label: String, url: String) -> Unit,
 ) {
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val muted = DzhzTheme.colors.muted
     val matchingTimer = timer?.takeIf { active && it.seatId == booking.seatId }
     val deadline = matchingTimer?.deadlineEpochMs
     var nowMs by remember(deadline) { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
@@ -310,79 +289,55 @@ private fun BookingRow(
             delay(1000L)
         }
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Default.EventSeat, null, tint = if (active) MiuixTheme.colorScheme.primary else muted, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text("我的预约 ", style = MiuixTheme.textStyles.footnote1, color = muted, maxLines = 1)
-        Text(booking.seatId ?: "", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold, maxLines = 1)
-        Text(
-            listOfNotNull(booking.area, booking.statusText).joinToString(" · ", prefix = "  "),
-            style = MiuixTheme.textStyles.footnote1,
-            color = muted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (matchingTimer != null) {
-            Spacer(Modifier.width(8.dp))
-            val overdue = deadline != null && nowMs >= deadline
-            val badgeText = when {
-                deadline == null -> "上次查到 ${campusClockText(matchingTimer.observedAtEpochMs)}"
-                overdue -> "可能已超时，请刷新确认"
-                else -> "剩余 ${LibraryCountdownRules.formatRemainingClock(deadline - nowMs)}"
-            }
-            Text(
-                badgeText,
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = if (deadline != null) FontWeight.SemiBold else FontWeight.Normal,
-                color = when {
-                    overdue -> MiuixTheme.colorScheme.error
-                    deadline != null -> MiuixTheme.colorScheme.primary
-                    else -> muted
-                },
-                maxLines = 1,
-            )
-        }
+    val overdue = deadline != null && nowMs >= deadline
+    ListRow(
+        listOfNotNull(booking.seatId, booking.statusText).joinToString(" · ").ifEmpty { "我的预约" },
+        note = listOfNotNull(booking.area, matchingTimer?.takeIf { deadline == null }?.let { "上次查到 ${campusClockText(it.observedAtEpochMs)}" }, "可能已超时，请刷新".takeIf { overdue }).joinToString(" · "),
+        noteColor = if (overdue) DzhzTheme.colors.danger else Color.Unspecified, titleLines = 1, noteLines = 1, contentPadding = PaddingValues(vertical = 6.dp),
+        leading = { Icon(Icons.Default.EventSeat, null, tint = if (active) DzhzTheme.colors.accent else muted, modifier = Modifier.size(22.dp)) },
+        trailing = {
+        if (deadline != null && !overdue) Text(LibraryCountdownRules.formatRemainingClock(deadline - nowMs), style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
         if (extraActions.isNotEmpty()) {
             var open by remember { mutableStateOf(false) }
             Box {
-                IconButton(onClick = { open = true }, enabled = !busy, modifier = Modifier.size(36.dp)) {
+                AppIconButton(onClick = { open = true }, enabled = !busy) {
                     Icon(Icons.Default.MoreHoriz, contentDescription = "预约的其他操作", tint = muted)
                 }
                 AppDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                     extraActions.forEach { (label, url) ->
-                        AppDropdownOption(text = label, selected = false, onClick = { open = false; onBookingAction(label, url) })
+                        option(label) { onBookingAction(label, url) }
                     }
                 }
             }
         }
-    }
+        },
+    )
 }
 
 /** 已选座位：座号、状态与设施，收藏和取消选中。 */
 @Composable
 private fun SelectedSeatRow(seat: DockSeat, onToggleFavorite: (String) -> Unit, onClear: () -> Unit) {
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val muted = DzhzTheme.colors.muted
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(seat.seatId, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(seat.seatId, style = DzhzTheme.type.title, fontWeight = FontWeight.Bold, maxLines = 1)
         Spacer(Modifier.width(10.dp))
         Text(
             seat.detail,
-            style = MiuixTheme.textStyles.footnote1,
-            color = if (seat.available) MiuixTheme.colorScheme.primary else muted,
+            style = DzhzTheme.type.note,
+            color = if (seat.available) DzhzTheme.colors.accent else muted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = { onToggleFavorite(seat.seatId) }, modifier = Modifier.size(40.dp)) {
+        AppIconButton(onClick = { onToggleFavorite(seat.seatId) }, modifier = Modifier.size(40.dp)) {
             Icon(
                 if (seat.favorite) Icons.Default.Star else Icons.Default.StarBorder,
                 contentDescription = if (seat.favorite) "取消收藏" else "收藏座位",
-                tint = if (seat.favorite) MiuixTheme.colorScheme.primaryVariant else muted,
+                tint = if (seat.favorite) DzhzTheme.colors.accent else muted,
                 modifier = Modifier.size(22.dp),
             )
         }
-        IconButton(onClick = onClear, modifier = Modifier.size(40.dp)) {
+        AppIconButton(onClick = onClear, modifier = Modifier.size(40.dp)) {
             Icon(Icons.Default.Close, contentDescription = "取消选中", tint = muted)
         }
     }
@@ -398,42 +353,22 @@ private fun BookingActionsRow(
     val cancel = action.cancel
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (primary != null) {
-            Button(
+            PillButton(
+                text = if (busy) "提交中…" else primary.first,
                 onClick = { onBookingAction(primary.first, primary.second) },
-                enabled = !busy,
-                colors = ButtonDefaults.buttonColorsPrimary(),
-                cornerRadius = 24.dp,
-                minHeight = 48.dp,
                 modifier = Modifier.weight(if (cancel != null) 1.6f else 1f),
-            ) {
-                Text(
-                    if (busy) "提交中…" else primary.first,
-                    style = MiuixTheme.textStyles.body1,
-                    fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.onPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+                primary = true,
+                enabled = !busy,
+            )
         }
         if (cancel != null) {
-            Button(
+            PillButton(
+                text = if (busy && primary == null) "提交中…" else cancel.first,
                 onClick = { onBookingAction(cancel.first, cancel.second) },
-                enabled = !busy,
-                colors = appTonalButtonColors(),
-                cornerRadius = 24.dp,
-                minHeight = 48.dp,
                 modifier = Modifier.weight(1f),
-            ) {
-                Text(
-                    if (busy && primary == null) "提交中…" else cancel.first,
-                    style = MiuixTheme.textStyles.body1,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MiuixTheme.colorScheme.error,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+                danger = true, tonal = true,
+                enabled = !busy,
+            )
         }
     }
 }
@@ -457,8 +392,8 @@ private fun DockButton(
         is DockAction.Hint -> {
             Text(
                 action.text,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.fillMaxWidth().height(48.dp).padding(top = 14.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
@@ -466,24 +401,13 @@ private fun DockButton(
         }
         DockAction.None -> return
     }
-    val tonal = action is DockAction.Foreign
-    Button(
+    PillButton(
+        text = if (busy) "提交中…" else label,
         onClick = { onAction(action) },
-        enabled = !busy,
-        colors = if (tonal) appTonalButtonColors() else ButtonDefaults.buttonColorsPrimary(),
-        cornerRadius = 24.dp,
-        minHeight = 48.dp,
         modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(
-            if (busy) "提交中…" else label,
-            style = MiuixTheme.textStyles.body1,
-            fontWeight = FontWeight.Bold,
-            color = if (tonal) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.onPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+        primary = action !is DockAction.Foreign,
+        enabled = !busy,
+    )
 }
 
 // ══════ 切换区域 ══════
@@ -499,7 +423,6 @@ internal class AreaRow(val code: String, val name: String, val stats: AreaStats?
  * - 那一层还在拉时旧内容淡着留在原处，不清空、也不加进度条；
  * - 切换按钮常驻：这一层没有整层图时就在框里说一声，给「看列表」，不自己跳走。
  *
- * 必须放在 Scaffold 的内容 lambda 里（miuix 弹窗要在祖先里找到宿主）。
  */
 @Composable
 internal fun AreaPickerSheet(
@@ -522,22 +445,22 @@ internal fun AreaPickerSheet(
     var floor by remember { mutableStateOf(currentFloor) }
     // 每次打开都从页面所在的那层看起
     androidx.compose.runtime.LaunchedEffect(show) { if (show) floor = currentFloor }
-    OverlayBottomSheet(show = show, title = "切换区域", onDismissRequest = onDismiss) {
+    RoundSheet(show = show, title = "切换区域", onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (floors.size > 1) AppSegmentedTabs(
                     tabs = floors.map { it.second },
                     selectedTabIndex = floors.indexOfFirst { it.first == floor }.coerceAtLeast(0),
                     onTabSelected = { i -> floors.getOrNull(i)?.let { floor = it.first } },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f), compact = true,
                 ) else Spacer(Modifier.weight(1f))
                 if (hasFloorPlans) {
                     Spacer(Modifier.width(8.dp))
-                    IconButton(onClick = onToggleFloorPlan, modifier = Modifier.size(40.dp)) {
+                    AppIconButton(onClick = onToggleFloorPlan, modifier = Modifier.size(40.dp)) {
                         Icon(
                             if (showFloorPlan) Icons.AutoMirrored.Filled.ViewList else Icons.Default.Map,
                             contentDescription = if (showFloorPlan) "看区域列表" else "看整层图",
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            tint = DzhzTheme.colors.muted,
                         )
                     }
                 }
@@ -625,57 +548,30 @@ private val AREA_SHEET_BODY_HEIGHT = 360.dp
 @Composable
 private fun AreaSheetNote(text: String, action: String? = null, onAction: () -> Unit = {}) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text(text, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        if (action != null) Text(
-            action,
-            style = MiuixTheme.textStyles.body2,
-            fontWeight = FontWeight.Medium,
-            color = MiuixTheme.colorScheme.primary,
-            modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onAction).padding(horizontal = 10.dp, vertical = 6.dp),
-        )
+        Text(text, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
+        if (action != null) TextLink(action, onAction, Modifier.padding(top = 8.dp))
     }
 }
 
 @Composable
 private fun AreaPickerRow(row: AreaRow, selected: Boolean, onClick: () -> Unit) {
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val primary = MiuixTheme.colorScheme.primary
+    val muted = DzhzTheme.colors.muted
+    val primary = DzhzTheme.colors.accent
     val stats = row.stats
     val full = stats != null && stats.available == 0
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                row.name,
-                style = MiuixTheme.textStyles.body2,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) primary else MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+    ListRow(
+        row.name, titleLines = 1, titleWeight = if (selected) FontWeight.Bold else FontWeight.Medium, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        trailing = {
             Text(
                 when {
                     stats == null -> "—"
                     full -> "满"
                     else -> "空 ${stats.available} / ${stats.total}"
                 },
-                style = MiuixTheme.textStyles.footnote1,
-                color = if (full) muted else primary,
-                fontWeight = FontWeight.Medium,
+                style = DzhzTheme.type.note, color = if (full) muted else DzhzTheme.colors.ink,
             )
-            if (selected) {
-                Spacer(Modifier.width(8.dp))
-                Icon(Icons.Default.Check, null, tint = primary, modifier = Modifier.size(18.dp))
-            }
-        }
-        if (stats != null && stats.total > 0) {
-            Spacer(Modifier.height(6.dp))
-            val share = stats.available.toFloat() / stats.total
-            Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(muted.copy(alpha = 0.15f))) {
-                Box(Modifier.fillMaxWidth(share.coerceIn(0f, 1f)).height(3.dp).background(if (full) muted else primary))
-            }
-        }
-    }
+            if (selected) Icon(Icons.Default.Check, "已选中", tint = primary, modifier = Modifier.size(18.dp))
+        },
+        onClick = onClick,
+    )
 }

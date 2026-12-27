@@ -1,23 +1,16 @@
 package com.xjtu.toolbox.community
 
-import androidx.compose.ui.graphics.Color
-import com.xjtu.toolbox.ui.glass.CouiMenuScope
-import com.xjtu.toolbox.ui.input.appSinkFeedback
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.foundation.layout.Arrangement
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.glass.GlassMenuScope
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.runtime.Composable
@@ -28,14 +21,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppDropdownMenu
-import com.xjtu.toolbox.ui.components.AppDropdownMenuItem
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import com.xjtu.toolbox.ui.components.appDangerTextButtonColors
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.overlay.AppDropdownMenu
+import io.github.dzhz.ui.overlay.RoundDialog
 
 /** 关闭原因（DiscussionCloseReason）。 */
 val CLOSE_REASONS = listOf("RESOLVED" to "已解决", "OUTDATED" to "已过时", "DUPLICATE" to "重复")
@@ -83,41 +70,16 @@ fun MoreMenu(actions: List<MenuAction>) {
     if (actions.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     Box {
-        CommunityAction(Icons.Outlined.MoreHoriz, "", onClick = { open = true })
+        AppIconButton({ open = true }) { Icon(Icons.Outlined.MoreHoriz, contentDescription = "更多") }
         AppDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            MenuActionItems(actions) { open = false }
+            menuActions(actions)
         }
     }
 }
 
-/** 菜单项本身：「⋯」菜单和长按面板共用。点了先 [close] 再执行。 */
-@Composable
-fun MenuActionItems(actions: List<MenuAction>, close: () -> Unit) {
-    actions.forEach { action ->
-        if (action.options.isNotEmpty()) {
-            com.xjtu.toolbox.ui.components.AppDropdownSubMenu(title = action.label) {
-                action.options.forEach { (value, label) ->
-                    AppDropdownMenuItem(
-                        text = { Text(label, color = MiuixTheme.colorScheme.onSurface) },
-                        onClick = { close(); action.onPick(value) },
-                    )
-                }
-            }
-        } else AppDropdownMenuItem(
-            text = {
-                Text(
-                    action.label,
-                    color = if (action.danger) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurface,
-                )
-            },
-            onClick = { close(); action.onClick() },
-        )
-    }
-}
-
-/** 把 [actions] 列进长按菜单；带 [MenuAction.options] 的展开成二级菜单。 */
-internal fun CouiMenuScope.menuActions(actions: List<MenuAction>, danger: Color) = actions.forEach { action ->
-    if (action.options.isEmpty()) option(action.label, iconTint = danger.takeIf { action.danger }, onClick = action.onClick)
+/** 把 [actions] 列进菜单；带 [MenuAction.options] 的展开成二级菜单。 */
+internal fun GlassMenuScope.menuActions(actions: List<MenuAction>) = actions.forEach { action ->
+    if (action.options.isEmpty()) option(action.label, danger = action.danger, onClick = action.onClick)
     else submenu(action.label) { action.options.forEach { (value, label) -> option(label) { action.onPick(value) } } }
 }
 
@@ -131,26 +93,8 @@ fun ReactionMenu(
     onReact: (String) -> Unit,
 ) {
     AppDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        ReactionPanel(reactions, canReact) { onDismiss(); onReact(it) }
-    }
-}
-
-/** 从几个原因里选一个；选完即确认。 */
-@Composable
-fun ReasonDialog(
-    title: String,
-    summary: String?,
-    reasons: List<Pair<String, String>>,
-    onPick: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    OverlayDialog(show = true, title = title, summary = summary, onDismissRequest = onDismiss) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            reasons.forEach { (value, label) ->
-                TextButton(text = label, onClick = { onPick(value) }, modifier = Modifier.fillMaxWidth())
-            }
-            TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.textButtonColorsPrimary())
-        }
+        val all = REACTION_EMOJI.entries.toList()
+        emojis(all.map { it.value }, { reactions.mine(all[it].key) }, enabled = canReact) { onReact(all[it].key) }
     }
 }
 
@@ -162,20 +106,11 @@ fun ConfirmDialog(
     confirm: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    /** 删除、卸载这类做了回不去的操作：确认键换成红底白字（[appDangerTextButtonColors]）。 */
+    /** 删除、卸载这类做了回不去的操作：确认键换成红底白字。 */
     danger: Boolean = false,
 ) {
-    OverlayDialog(show = true, title = title, summary = summary, onDismissRequest = onDismiss) {
-        Row(Modifier.fillMaxWidth()) {
-            TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(20.dp))
-            TextButton(
-                text = confirm,
-                onClick = onConfirm,
-                modifier = Modifier.weight(1f),
-                colors = if (danger) appDangerTextButtonColors() else ButtonDefaults.textButtonColorsPrimary(),
-            )
-        }
+    RoundDialog(show = true, title = title, summary = summary, onDismissRequest = onDismiss) {
+        DialogButtons(confirm, onConfirm, cancel = "取消", onCancel = onDismiss, danger = danger)
     }
 }
 
@@ -185,23 +120,10 @@ fun MinimizedNotice(reason: String, onExpand: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             "这条回复已被折叠（${minimizeReasonLabel(reason)}）",
-            style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.small,
+            color = DzhzTheme.colors.muted,
             modifier = Modifier.weight(1f),
         )
-        Text(
-            "显示",
-            style = MiuixTheme.textStyles.footnote1,
-            fontWeight = FontWeight.Medium,
-            color = MiuixTheme.colorScheme.primary,
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = appSinkFeedback(),
-                    onClick = onExpand,
-                )
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-        )
+        TextLink("显示", onExpand)
     }
 }

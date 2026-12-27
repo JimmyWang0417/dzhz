@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.overlay.DockDetent
 import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -41,7 +44,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.agent.AgentHost
 import com.xjtu.toolbox.agent.AgentScreen
-import com.xjtu.toolbox.agent.PidaiDetent
 import com.xjtu.toolbox.agent.PidaiInputPanel
 import com.xjtu.toolbox.agent.PidaiPanelState
 import com.xjtu.toolbox.agent.PidaiPanelSheet
@@ -49,10 +51,10 @@ import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.browser.ClipboardSchoolLink
 import com.xjtu.toolbox.platform.initAndroidPlatform
 import com.xjtu.toolbox.testing.ComposeTestApplication
-import com.xjtu.toolbox.ui.components.BottomDock
-import com.xjtu.toolbox.ui.components.LocalReducedEffects
+import io.github.dzhz.ui.page.BottomDock
+import io.github.dzhz.ui.motion.LocalReducedEffects
 import com.xjtu.toolbox.ui.components.PidaiPanel
-import com.xjtu.toolbox.ui.components.reportBottomDock
+import io.github.dzhz.ui.page.reportBottomDock
 import kotlin.math.roundToInt
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -68,8 +70,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * #1131 行内评论回归（离屏渲染 + 真实触摸）：
@@ -155,7 +155,7 @@ class ClipboardLinkBarDockUiTest {
     @Test fun onPidaiTab_barLiftsAboveTheConversationComposerAndBothStayClickable() {
         var windowToken: Any? = null
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     val windowInfo = LocalWindowInfo.current
                     SideEffect { windowToken = windowInfo }
@@ -199,17 +199,17 @@ class ClipboardLinkBarDockUiTest {
         val chatted = mutableListOf<String?>()
         val panel = PidaiPanel(title = "通知盘点", ask = "帮我看看这些") { _ -> Text("通知盘点正文") }
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     Box(Modifier.fillMaxSize()) {
                         PidaiInputPanel(
                             state = remember { PidaiPanelState() },
                             visible = true,
-                            dock = { null },
+                            dock = null,
                             figureOrigin = { null },
                             figure = {},
                             still = true,
-                            floor = PidaiDetent.SHEET,
+                            floor = DockDetent.Half,
                             onDismiss = {},
                         ) {
                             PidaiPanelSheet(panel = panel, onClose = {}, onChat = { chatted += it })
@@ -248,7 +248,7 @@ class ClipboardLinkBarDockUiTest {
     @Test fun draggingTheBarMovesItsPlateWithTheGesture() {
         val pageColor = Color(0xFF00AA00)
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     Box(Modifier.fillMaxSize().background(pageColor)) {
                         ClipboardLinkWatcher(bubbleSlotReady = { false })
@@ -299,7 +299,7 @@ class ClipboardLinkBarDockUiTest {
         val topPx = with(compose.density) { 420.dp.roundToPx() }
         val offset = mutableStateOf(0)
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     val windowInfo = LocalWindowInfo.current
                     SideEffect { windowToken = windowInfo }

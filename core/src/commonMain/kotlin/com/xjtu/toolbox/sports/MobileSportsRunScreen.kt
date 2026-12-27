@@ -17,13 +17,13 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.xjtu.toolbox.browser.BrowserLeaveDialog
-import com.xjtu.toolbox.platform.BackHandler
-import com.xjtu.toolbox.platform.KeepScreenOn
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.toPaddingValues
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.platform.BackHandler
+import io.github.dzhz.ui.platform.KeepScreenOn
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.toPaddingValues
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 

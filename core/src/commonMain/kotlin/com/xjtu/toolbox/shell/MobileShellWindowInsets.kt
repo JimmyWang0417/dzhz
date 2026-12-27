@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.isWideLayout
+import io.github.dzhz.ui.adaptive.isWideLayout
 
 data class MobileShellWindowInsets(val content: WindowInsets, val bottomBar: Dp)
 
@@ -38,4 +38,4 @@ fun mobileRouteTabPadding(bottomBarReserve: Dp): Dp =
     if (bottomBarReserve > 0.dp) bottomBarReserve + 12.dp else 0.dp
 
 val ShellBarAccessoryForm.mobileOrbDiameter: Dp
-    get() = if (this == ShellBarAccessoryForm.CLASSIC) 38.dp else 40.dp
+    get() = 40.dp

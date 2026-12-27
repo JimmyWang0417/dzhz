@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.bus
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.core.net.serveData
 import com.xjtu.toolbox.util.AppJson
 import io.ktor.client.HttpClient
@@ -15,7 +16,7 @@ class CampusBusApi(
 ) : BusSource {
 
     override suspend fun runs(date: LocalDate): List<BusRun> =
-        parse(client.serveData("加载校车班次", baseUrl, "/api/bus/runs", listOf("date" to date.toString())))
+        parse(client.serveData(NetworkStrings.current.campusBusLoadRuns, baseUrl, "/api/bus/runs", listOf("date" to date.toString())))
 
     internal fun parse(data: JsonObject): List<BusRun> =
         AppJson.decodeFromJsonElement<List<RunDto>>(data["runs"] ?: return emptyList()).map { it.toModel() }

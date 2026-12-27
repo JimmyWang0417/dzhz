@@ -70,7 +70,7 @@ class HomeSearchGestureJvmTest {
         }
 
         fun SemanticsNode.hasEditTitle(): Boolean =
-            config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "编辑主页" } ||
+            config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "编辑布局" } ||
                 children.any { it.hasEditTitle() }
 
         try {

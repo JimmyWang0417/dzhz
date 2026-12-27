@@ -73,8 +73,8 @@ fun SchoolCalendarImageSlot(
         loadedImage?.bitmap?.let { ratioStore.putString(RATIO_KEY, (it.width.toFloat() / it.height).toString()) }
     }
 
-    loadedImage?.takeIf { showImageViewer }?.let {
-        SchoolCalendarImageViewer(loaded = it, onDismiss = { showImageViewer = false }, save = save)
+    loadedImage?.let {
+        SchoolCalendarImageViewer(loaded = it, onDismiss = { showImageViewer = false }, save = save, open = showImageViewer)
     }
     // 列表一到就出卡片占位；下载失败才整张不出
     val image = wantedImage ?: return

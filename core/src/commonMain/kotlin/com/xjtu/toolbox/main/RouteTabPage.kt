@@ -18,8 +18,8 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.MobilePageHost
 import com.xjtu.toolbox.nav.mobileRouteGate
 import com.xjtu.toolbox.shell.ShellPageInsets
-import com.xjtu.toolbox.ui.glass.LocalTabBottomPadding
-import com.xjtu.toolbox.ui.glass.LocalTabRoot
+import io.github.dzhz.ui.glass.LocalTabBottomPadding
+import io.github.dzhz.ui.glass.LocalTabRoot
 
 /**
  * 子页挂到底栏上。子页原本是全屏页：顶栏自带状态栏留白、底部自己让导航条。

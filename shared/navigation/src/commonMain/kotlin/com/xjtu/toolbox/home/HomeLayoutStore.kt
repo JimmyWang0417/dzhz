@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.board.BoardTile
+import io.github.dzhz.ui.board.BoardGroup
+import io.github.dzhz.ui.board.BoardLayout
+import io.github.dzhz.ui.board.BoardCodec
+import com.xjtu.toolbox.navigation.l10n.NavigationStrings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -53,8 +58,8 @@ object HomeLayoutDefaults {
         quickRoutes: List<AppRoute> = emptyList(),
         extra: List<AppService> = emptyList(),
         openableRouteIds: Set<String>? = null,
-    ): HomeLayout {
-        val groups = mutableListOf<HomeGroup>()
+    ): BoardLayout {
+        val groups = mutableListOf<BoardGroup>()
 
         val quick = pack(
             groupId = QUICK_GROUP,
@@ -62,7 +67,7 @@ object HomeLayoutDefaults {
                 .filter { openableRouteIds == null || it.id in openableRouteIds }
                 .map { DefaultSlot(it.id, 1, 1) },
         )
-        groups += HomeGroup(id = QUICK_GROUP, title = "常用功能", tiles = quick)
+        groups += BoardGroup(id = QUICK_GROUP, title = NavigationStrings.current.homeGroupQuick, tiles = quick)
 
         AppServices.homeFor(accountType)
             .filter { openableRouteIds == null || it.route.id in openableRouteIds }
@@ -79,7 +84,7 @@ object HomeLayoutDefaults {
                         }
                     },
                 )
-                groups += HomeGroup(id = category.name, title = category.title, tiles = tiles)
+                groups += BoardGroup(id = category.name, title = category.title, tiles = tiles)
             }
 
         // 附加入口（插件公开页）单独一组「插件」：插件的名字得占两格才放得下（1×1 是纯图标，
@@ -89,10 +94,10 @@ object HomeLayoutDefaults {
             items = extra.map { DefaultSlot(it.route.id, 2, 1) },
         )
         if (pluginTiles.isNotEmpty()) {
-            groups += HomeGroup(id = PLUGIN_GROUP, title = "插件", tiles = pluginTiles)
+            groups += BoardGroup(id = PLUGIN_GROUP, title = NavigationStrings.current.homeGroupPlugins, tiles = pluginTiles)
         }
 
-        return HomeLayout(groups)
+        return BoardLayout(groups)
     }
 
     /** 一块默认摆位的尺寸（列 × 行）。 */
@@ -103,7 +108,7 @@ object HomeLayoutDefaults {
      *
      * 与 dev `HomeWidgetLayout.pack` 的扫描顺序逐行一致，所以同一份目录排出来的样子和原来相同。
      */
-    private fun pack(groupId: String, items: List<DefaultSlot>): List<HomeTile> {
+    private fun pack(groupId: String, items: List<DefaultSlot>): List<BoardTile> {
         val columns = 4
         val taken = mutableListOf<BooleanArray>()
         fun row(r: Int): BooleanArray {
@@ -134,9 +139,9 @@ object HomeLayoutDefaults {
             for (dr in 0 until slot.rows) {
                 for (dc in 0 until slot.cols) row(r0 + dr)[c0 + dc] = true
             }
-            HomeTile(
+            BoardTile(
                 id = "$groupId/${slot.routeId}#${serial++}",
-                routeId = slot.routeId,
+                faceKey = slot.routeId,
                 x = c0.toFloat(),
                 y = r0.toFloat(),
                 w = slot.cols.toFloat(),
@@ -158,10 +163,10 @@ class HomeLayoutStore(
 ) {
 
     /** 用户摆过的整页布局；null = 没改过，用 [HomeLayoutDefaults]。 */
-    var saved: HomeLayout?
-        get() = HomeLayoutCodec.decode(store.getString(KEY_LAYOUT))
+    var saved: BoardLayout?
+        get() = BoardCodec.decode(store.getString(KEY_LAYOUT))
         set(value) {
-            store.putString(KEY_LAYOUT, value?.let(HomeLayoutCodec::encode))
+            store.putString(KEY_LAYOUT, value?.let(BoardCodec::encode))
             HomeLayoutRevision.bump()
         }
 
@@ -176,7 +181,7 @@ class HomeLayoutStore(
         quickRoutes: List<AppRoute> = emptyList(),
         extra: List<AppService> = emptyList(),
         openableRouteIds: Set<String>? = null,
-    ): HomeLayout {
+    ): BoardLayout {
         val stored = saved
         return (
             stored?.let { withPluginGroup(withEveryService(it, accountType), extra) }
@@ -193,24 +198,24 @@ class HomeLayoutStore(
      * 都不会再长回来——跟更新日志那套「这个版本启动过没有」是同一个思路，一个布尔标记，
      * 只做一次副作用。插件全卸了的那段时间 `extra` 是空的，不置标记，之后装了再补。
      */
-    private fun withPluginGroup(layout: HomeLayout, extra: List<AppService>): HomeLayout {
+    private fun withPluginGroup(layout: BoardLayout, extra: List<AppService>): BoardLayout {
         val routes = extra.map { it.route.id }.distinct()
         if (routes.isEmpty()) return layout
         if (store.getBoolean(KEY_PLUGIN_GROUP_ONCE, false)) return layout
         store.putBoolean(KEY_PLUGIN_GROUP_ONCE, true)
         val groupId = HomeLayoutDefaults.PLUGIN_GROUP
         var next = if (layout.group(groupId) == null) {
-            layout.addGroup(HomeGroup(id = groupId, title = "插件"))
+            layout.addGroup(BoardGroup(id = groupId, title = NavigationStrings.current.homeGroupPlugins))
         } else {
             layout
         }
         // 组里已经有的不重复加：用户删掉的块**这一轮也没法被他删过**（标记只走一次），
         // 但插件可能在两次启动之间装/卸过，剩下的补齐就行。
-        val present = next.group(groupId)?.tiles?.mapTo(mutableSetOf()) { it.routeId }.orEmpty()
+        val present = next.group(groupId)?.tiles?.mapTo(mutableSetOf()) { it.faceKey }.orEmpty()
         routes.filter { it !in present }.forEach { routeId ->
             next = next.addTile(groupId, routeId, next.nextTileId(groupId, routeId), 2f, 1f)
         }
-        if (next !== layout) store.putString(KEY_LAYOUT, HomeLayoutCodec.encode(next))
+        if (next !== layout) store.putString(KEY_LAYOUT, BoardCodec.encode(next))
         return next
     }
 
@@ -219,23 +224,23 @@ class HomeLayoutStore(
      * 也顺带让升级新加的功能、从「我的」挪来的学业进度和成绩单出现在首页。
      * 这个账号看得到、却一张卡都没有的功能，补一张 1×1 进它所属分类组，组没了就新建。每次读都查，没缺就原样返回。
      */
-    private fun withEveryService(layout: HomeLayout, accountType: AccountType): HomeLayout {
-        val present = layout.groups.flatMap { g -> g.tiles.map { it.routeId } }.toSet()
+    private fun withEveryService(layout: BoardLayout, accountType: AccountType): BoardLayout {
+        val present = layout.groups.flatMap { g -> g.tiles.map { it.faceKey } }.toSet()
         val missing = AppServices.homeFor(accountType).filter { it.route.id !in present }
         if (missing.isEmpty()) return layout
         val placed = missing.fold(layout) { acc, service ->
             var next = acc
             val groupId = next.group(service.category.name)?.id
-                ?: service.category.name.also { next = next.addGroup(HomeGroup(id = it, title = service.category.title)) }
+                ?: service.category.name.also { next = next.addGroup(BoardGroup(id = it, title = service.category.title)) }
             next.addTile(groupId, service.route.id, next.nextTileId(groupId, service.route.id), 1f, 1f)
         }
-        store.putString(KEY_LAYOUT, HomeLayoutCodec.encode(placed))
+        store.putString(KEY_LAYOUT, BoardCodec.encode(placed))
         return placed
     }
 
-    fun save(layout: HomeLayout) {
+    fun save(layout: BoardLayout) {
         // 空组不落盘：编辑态里被搬空的组，保存这一下就自动删掉（它在常规态本来就是隐藏的）
-        saved = layout.withoutEmptyGroups()
+        saved = layout.copy(groups = layout.groups.filter { it.tiles.isNotEmpty() })
     }
 
     /** 「恢复默认分组和布局」：清掉整页快照，回到 [HomeLayoutDefaults]。 */
@@ -252,7 +257,7 @@ class HomeLayoutStore(
      * 所以两个信号一起 bump（只 bump [HomeLayoutRevision] 的话，用户正摆着的草稿会在
      * 下一次「对勾」时把刚导入的布局又盖回去）。
      */
-    fun importLayout(layout: HomeLayout) {
+    fun importLayout(layout: BoardLayout) {
         save(layout)
         HomeLayoutResetRevision.bump()
         HomeLayoutRevision.bump()

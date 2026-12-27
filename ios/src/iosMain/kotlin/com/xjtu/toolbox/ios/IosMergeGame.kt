@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.page.AppPageScaffold
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -15,7 +16,7 @@ import com.xjtu.toolbox.game.merge.MergeGameTopBar
 import com.xjtu.toolbox.game.merge.clearMergeGameBestScore
 import com.xjtu.toolbox.game.merge.rememberMergeGameFlow
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import kotlinx.cinterop.ObjCSignatureOverride
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSBundle
@@ -42,7 +43,6 @@ import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
 import platform.WebKit.WKWebsiteDataStore
 import platform.darwin.NSObject
-import top.yukonga.miuix.kmp.basic.Scaffold
 
 /** 与页面顶部渐变的起始色一致，标题栏和游戏连成一片。 */
 private val TOP_LIGHT = Color(0xFFEAF1FF)
@@ -68,7 +68,7 @@ internal fun IosMergeGame(context: IosPageContext) {
     LaunchedEffect(flow.menuShown) { game.pause(flow.menuShown) }
     DisposableEffect(game) { onDispose { game.close() } }
 
-    Scaffold(
+    AppPageScaffold(
         topBar = { MergeGameTopBar(flow, if (dark) TOP_DARK else TOP_LIGHT) },
     ) { padding ->
         UIKitView(

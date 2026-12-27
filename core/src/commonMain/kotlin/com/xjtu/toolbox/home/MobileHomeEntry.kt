@@ -11,6 +11,7 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
 import com.xjtu.toolbox.card.CampusCardSnapshot
+import com.xjtu.toolbox.l10n.L10nTbdSource
 import com.xjtu.toolbox.library.LibraryFocus
 import com.xjtu.toolbox.library.LibraryLastSeat
 import com.xjtu.toolbox.nav.AppRoute
@@ -18,7 +19,7 @@ import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.settings.SettingsStore
-import com.xjtu.toolbox.ui.VisiblePageEffect
+import io.github.dzhz.ui.page.VisiblePageEffect
 import com.xjtu.toolbox.util.formatFixed
 import kotlinx.datetime.LocalDate
 
@@ -137,7 +138,11 @@ fun rememberMobileHome(
     channelBadge: HomeChannelBadge? = null,
     statusLine: HomeStatusLine? = null,
     studySeatAccount: String? = if (demo) com.xjtu.toolbox.account.DEMO_ACCOUNT_ID else inboxAccountId,
+    appVersion: String = "",
+    translationSources: List<L10nTbdSource> = emptyList(),
 ): HomeHost {
+    val versionNow = rememberUpdatedState(appVersion)
+    val translationsNow = rememberUpdatedState(translationSources)
     val servicesNow = rememberUpdatedState(pluginServices)
     val todayNow = rememberUpdatedState(today)
     val audienceNow = rememberUpdatedState(audience)
@@ -196,6 +201,8 @@ fun rememberMobileHome(
             override val stats get() = statsNow.value
             override val glances get() = glancesNow.value
             override val statusLine get() = statusNow.value
+            override val appVersion get() = versionNow.value
+            override val translationSources get() = translationsNow.value
             override val channelBadge get() = badgeNow.value
             override val onChannelBadgeTap: () -> Unit = { showBriefMessage("可在「设置 › 外观」中关闭版本角标") }
             override val bulletins get() = bulletinsNow.value

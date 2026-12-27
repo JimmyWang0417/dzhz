@@ -11,11 +11,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.settings.LocalSettingsOverlayHost
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
-import com.xjtu.toolbox.ui.components.ArrowPreference
+import io.github.dzhz.ui.lists.ArrowPreference
 import kotlinx.coroutines.CoroutineScope
 
 /**

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,7 +21,6 @@ import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.system.exitProcess
 import kotlinx.datetime.LocalDate
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 校车页离线预览：手机竖屏、手机横屏、平板、深色。班次是编的。 */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -54,7 +54,7 @@ fun main(args: Array<String>) {
         SwingUtilities.invokeAndWait {
             scene = ImageComposeScene(width, height, Density(1f)) {
                 XJTUToolBoxTheme(darkModeOverride = if (dark) "dark" else "light") {
-                    Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) { BusScreen(source, onBack = {}) }
+                    Box(Modifier.fillMaxSize().background(DzhzTheme.colors.page)) { BusScreen(source, onBack = {}) }
                 }
             }
             scene.render(0)

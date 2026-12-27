@@ -6,8 +6,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.home.AppService
-import com.xjtu.toolbox.home.HomeGroup
-import com.xjtu.toolbox.home.HomeLayout
+import io.github.dzhz.ui.board.BoardGroup
+import io.github.dzhz.ui.board.BoardLayout
 import com.xjtu.toolbox.home.HomeLayoutDefaults
 import com.xjtu.toolbox.home.HomeLayoutRevision
 import com.xjtu.toolbox.home.HomeLayoutStore
@@ -21,14 +21,14 @@ import com.xjtu.toolbox.home.HomeLayoutStore
 internal object HomeShortcuts {
 
     fun isOnHome(context: Context, routeId: String): Boolean =
-        loaded(context).groups.any { group -> group.tiles.any { it.routeId == routeId } }
+        loaded(context).groups.any { group -> group.tiles.any { it.faceKey == routeId } }
 
     fun add(context: Context, service: AppService) {
         val store = HomeLayoutStore()
         var layout = loaded(context)
-        if (layout.groups.any { group -> group.tiles.any { it.routeId == service.route.id } }) return
+        if (layout.groups.any { group -> group.tiles.any { it.faceKey == service.route.id } }) return
         val groupId = HomeLayoutDefaults.PLUGIN_GROUP
-        if (layout.group(groupId) == null) layout = layout.addGroup(HomeGroup(id = groupId, title = "插件"))
+        if (layout.group(groupId) == null) layout = layout.addGroup(BoardGroup(id = groupId, title = "插件"))
         layout = layout.addTile(groupId, service.route.id, layout.nextTileId(groupId, service.route.id), 2f, 1f)
         store.save(layout)
     }
@@ -36,14 +36,14 @@ internal object HomeShortcuts {
     fun remove(context: Context, routeId: String) {
         val store = HomeLayoutStore()
         var layout = loaded(context)
-        val hits = layout.groups.flatMap { group -> group.tiles.filter { it.routeId == routeId } }
+        val hits = layout.groups.flatMap { group -> group.tiles.filter { it.faceKey == routeId } }
         if (hits.isEmpty()) return
         hits.forEach { tile -> layout = layout.removeTile(tile.id, store.grid) }
         store.save(layout)
     }
 
     /** 当前应当渲染的那份布局（存档优先，没有就按目录铺默认）。 */
-    private fun loaded(context: Context): HomeLayout = HomeLayoutStore().load(
+    private fun loaded(context: Context): BoardLayout = HomeLayoutStore().load(
         // 和启动器快捷方式（LauncherShortcuts）同一个取法：进程里当前账号的身份
         accountType = AccountContext.activeAccountType,
         quickRoutes = emptyList(),

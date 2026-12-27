@@ -1,9 +1,14 @@
 package com.xjtu.toolbox.sports
 
-import com.xjtu.toolbox.platform.BackHandler
-import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
+import io.github.dzhz.ui.platform.BackHandler
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.feedback.DropRefresh
+import io.github.dzhz.ui.page.DockedPageTabs
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.fields.TextField
 import androidx.compose.animation.AnimatedContent
-import com.xjtu.toolbox.ui.components.drillTransform
+import io.github.dzhz.ui.motion.drillTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
@@ -51,15 +56,15 @@ import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.*
-import com.xjtu.toolbox.ui.glass.*
+import io.github.dzhz.ui.glass.*
 import kotlin.math.abs
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
-import com.xjtu.toolbox.ui.overlay.MorphDialog
-import com.xjtu.toolbox.ui.overlay.morphSource
-import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
+import io.github.dzhz.ui.feedback.overScrollVertical
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.morphSource
+import io.github.dzhz.ui.overlay.rememberElementAnchor
 
 /** 全黑 OLED 省电防误触遮罩：拦截所有触摸事件，仅在长按或右滑 >= 120.dp 时解锁。 */
 @Composable
@@ -157,8 +162,8 @@ fun SportsRunToolbarActions(
     onEnableDarkScreen: () -> Unit,
     onToggleBgLocation: () -> Unit,
 ) {
-    CouiToolbarTextButton(text = "暗屏", onClick = onEnableDarkScreen)
-    CouiToolbarActionButton(onClick = onToggleBgLocation) {
+    GlassToolbarTextButton(text = "暗屏", onClick = onEnableDarkScreen)
+    GlassToolbarActionButton(onClick = onToggleBgLocation) {
         if (bgLocationEnabled) {
             Icon(
                 Icons.Outlined.LocationOn,
@@ -275,7 +280,7 @@ fun MobileCampusSportsScreen(
     // Capture the holder with the destination: outgoing pages retain their own visit state.
     val frame = SportsNavigationFrame(target, vm.navigationDepth + if (liveRun) 1 else 0, if (directory) 0 else vm.moduleVisit,
         if (directory) directoryStates else moduleStates, liveRun)
-    val seeThrough = com.xjtu.toolbox.ui.components.drillSeeThrough()
+    val seeThrough = io.github.dzhz.ui.motion.drillSeeThrough()
     AnimatedContent(frame, modifier = Modifier.fillMaxSize(), transitionSpec = {
         if (initialState.liveRun || targetState.liveRun) {
             // Alpha transitions around a WebGL WebView can expose an unpainted surface.
@@ -321,7 +326,7 @@ fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestination, onB
     var releaseRiskAccepted by remember(vm, releaseCandidate) { mutableStateOf(false) }
     // 「解除本地限制」确认框从点它的那个按钮长出来、关掉时缩回去
     val releaseAnchor = rememberElementAnchor()
-    val scroll = rememberCouiTopAppBarScrollBehavior()
+    val scroll = rememberGlassTopAppBarScrollBehavior()
     val listState = if (target is SportsDestination.Run) {
         val lists = key(runTerm) { rememberLazyListState() to rememberLazyListState() }
         (if (target.records) lists.second else lists.first).also { ReportScrollPosition(it, scroll) }
@@ -339,12 +344,12 @@ fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestination, onB
         title = target.title(), onBack = { vm.back(onBack) }, scrollBehavior = scroll,
         subtitle = com.xjtu.toolbox.cache.savedSubtitle(state.savedAt, updating = state.loading, normal = terms.firstOrNull { it.id == selectedTerm }?.name),
         actions = {
-            if (target is SportsDestination.Run) CouiToolbarActionButton(onClick = { vm.open(SportsDestination.RunRules) }) {
+            if (target is SportsDestination.Run) GlassToolbarActionButton(onClick = { vm.open(SportsDestination.RunRules) }) {
                 Icon(Icons.Outlined.Info, contentDescription = "学校乐跑规则")
             }
             if (terms.size > 1) {
                 var termMenuOpen by remember { mutableStateOf(false) }
-                CouiIconMenu(expanded = termMenuOpen, onExpandedChange = { termMenuOpen = it },
+                GlassIconMenu(expanded = termMenuOpen, onExpandedChange = { termMenuOpen = it },
                     icon = { Icon(Icons.Outlined.DateRange, contentDescription = "切换学期") }) {
                     terms.forEach { term ->
                         option(term.name, selected = term.id == selectedTerm, enabled = !vm.busy) {
@@ -369,8 +374,8 @@ fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestination, onB
         } else null,
     ) { page ->
         val top = page.top
-        AppPullToRefresh(
-            isRefreshing = state.loading && !state.loadingMore && state.data != null && state.savedAt == null,
+        DropRefresh(
+            refreshing = state.loading && !state.loadingMore && state.data != null && state.savedAt == null,
             onRefresh = { vm.load(refresh = true) },
             scrollBehavior = scroll, topPadding = top,
             modifier = Modifier.fillMaxSize(),
@@ -392,7 +397,6 @@ fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestination, onB
                         if (vm.writeReleaseCandidate != null) TextButton(
                             if (vm.unknownWrite) "恢复损坏日志" else "手动解除本地限制",
                             { releaseCandidate = vm.writeReleaseCandidate },
-                            colors = appTonalTextButtonColors(),
                             modifier = Modifier.morphSource(releaseAnchor, cornerRadius = ButtonDefaults.CornerRadius),
                         )
                     }
@@ -429,7 +433,7 @@ fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestination, onB
             }
         }
         SportsConfirmationDialog(vm)
-        MorphDialog(show = releaseCandidate != null, title = "解除本机办理限制？", anchor = releaseAnchor,
+        RoundDialog(show = releaseCandidate != null, title = "解除本机办理限制？", anchor = releaseAnchor,
             onDismissRequest = { releaseCandidate = null }) {
             Column(Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -521,7 +525,7 @@ private fun SportsConfirmationDialog(vm: CampusSportsViewModel) {
     val favorite = selected.action == SportsCourseAction.FAVORITE
     val title = if (favorite) { if (selected.detail.favorite) "取消收藏" else "收藏课程" } else selected.detail.buttonName
     var passCode by remember(selected) { mutableStateOf("") }
-    MorphDialog(show = true, title = title, onDismissRequest = vm::dismissConfirmation) {
+    RoundDialog(show = true, title = title, onDismissRequest = vm::dismissConfirmation) {
         Column(Modifier.fillMaxWidth().heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // 说明可能很长：只让正文滚动，按钮始终留在可视区
             Column(Modifier.weight(1f, fill = false).heightIn(max = 310.dp).verticalScroll(rememberScrollState()),
@@ -529,7 +533,7 @@ private fun SportsConfirmationDialog(vm: CampusSportsViewModel) {
                 Text(selected.detail.course.name)
                 if (!favorite) {
                     Text(selected.detail.buttonDescription.ifBlank { "确认办理该课程？" }, style = MiuixTheme.textStyles.body2)
-                    if (selected.detail.requiresPassCode) com.xjtu.toolbox.ui.components.TextField(
+                    if (selected.detail.requiresPassCode) io.github.dzhz.ui.fields.TextField(
                         value = passCode, onValueChange = { passCode = it }, label = "课程口令",
                         singleLine = true, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(),
                     )

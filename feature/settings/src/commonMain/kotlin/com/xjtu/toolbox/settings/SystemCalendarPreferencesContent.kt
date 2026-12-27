@@ -18,10 +18,10 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.schedule.SystemCalendarPreferences
 import com.xjtu.toolbox.schedule.SystemCalendarSource
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.SmallTitle
-import com.xjtu.toolbox.ui.components.SwitchPreference
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.lists.SwitchPreference
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -128,7 +128,7 @@ fun SystemCalendarPreferencesContent(
         }
     }
     SmallTitle("系统日历")
-    CouiSettingsCard {
+    SettingsCard {
         SwitchPreference(
             title = "在日程里显示系统日历",
             summary = if (enabled && !granted) "日历权限被收回了，打开开关重新授权"
@@ -194,7 +194,7 @@ fun SystemCalendarPreferencesContent(
     val selectExplicitly = requestAdditionalCalendars != null
     if (enabled && granted && calendars.size >= (if (selectExplicitly) 1 else 2)) {
         SmallTitle("要显示的日历")
-        CouiSettingsCard {
+        SettingsCard {
             calendars.forEach { calendar ->
                 SwitchPreference(
                     title = calendar.name,

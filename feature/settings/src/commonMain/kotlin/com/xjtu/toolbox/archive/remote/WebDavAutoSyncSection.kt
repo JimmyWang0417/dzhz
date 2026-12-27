@@ -1,18 +1,16 @@
 package com.xjtu.toolbox.archive.remote
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.lists.ExpandRow
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,21 +19,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.sync.SyncOptions
 import com.xjtu.toolbox.archive.sync.SyncProfileRef
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
-import com.xjtu.toolbox.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.theme.SemanticColors
 
 internal val SYNC_INTERVAL_CHOICES = listOf(
     0 to "仅打开应用",
@@ -69,68 +58,31 @@ internal fun WebDavAutoSyncSection(
         if (defaultExpanded || state.pausedAuth || state.pendingConfirmReason.isNotBlank()) expanded = true
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(AppCardColor)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .clickable { expanded = !expanded }
-                .padding(vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "自动同步",
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = autoSyncHeaderSummary(state),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-            Icon(
-                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                contentDescription = null,
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.size(20.dp),
+    SolidCard(Modifier.fillMaxWidth()) {
+        ExpandRow("自动同步", expanded, { expanded = !expanded }, summary = autoSyncHeaderSummary(state)) {
+            AutoSyncOptionsBlock(
+                options = state.options,
+                destinationTested = destinationTested,
+                formFactor = formFactor,
+                supportsWifiOnly = supportsWifiOnly,
+                supportsSessionSync = supportsSessionSync,
+                canOperate = canOperate,
+                isBusy = isBusy,
+                onOptionsChange = onOptionsChange,
+                onTestConnection = onTestConnection,
             )
-        }
-
-        AnimatedVisibility(visible = expanded) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                AutoSyncOptionsBlock(
-                    options = state.options,
-                    destinationTested = destinationTested,
-                    formFactor = formFactor,
-                    supportsWifiOnly = supportsWifiOnly,
-                    supportsSessionSync = supportsSessionSync,
-                    canOperate = canOperate,
-                    isBusy = isBusy,
-                    onOptionsChange = onOptionsChange,
-                    onTestConnection = onTestConnection,
-                )
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp)) {
                 AutoSyncStatusBanner(state)
-                AutoSyncActionBlock(
-                    formFactor = formFactor,
-                    canOperate = canOperate,
-                    isBusy = isBusy,
-                    canUndo = canUndo,
-                    remoteProfiles = remoteProfiles,
-                    onUndoLastSync = onUndoLastSync,
-                    onCopyProfileFrom = onCopyProfileFrom,
-                )
             }
+            AutoSyncActionBlock(
+                formFactor = formFactor,
+                canOperate = canOperate,
+                isBusy = isBusy,
+                canUndo = canUndo,
+                remoteProfiles = remoteProfiles,
+                onUndoLastSync = onUndoLastSync,
+                onCopyProfileFrom = onCopyProfileFrom,
+            )
         }
     }
 }
@@ -148,8 +100,11 @@ private fun AutoSyncOptionsBlock(
     onTestConnection: () -> Unit,
 ) {
     val masterEnabled = !isBusy && (destinationTested || options.enabled)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        AutoSyncSwitchRow(
+    // 别的端能存三档以外的间隔，照实多列一档
+    val intervals = if (SYNC_INTERVAL_CHOICES.any { it.first == options.intervalMinutes }) SYNC_INTERVAL_CHOICES
+    else SYNC_INTERVAL_CHOICES + (options.intervalMinutes to "每 ${options.intervalMinutes} 分钟")
+    Column {
+        SwitchPreference(
             title = "自动同步（默认关闭）",
             checked = options.enabled,
             enabled = masterEnabled,
@@ -157,13 +112,13 @@ private fun AutoSyncOptionsBlock(
         )
         if (!destinationTested && !options.enabled) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
                     text = "请先测试连接通过后再开启",
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = DzhzTheme.type.note,
                     color = SemanticColors.current.warning.foreground,
                     modifier = Modifier.weight(1f),
                 )
@@ -176,24 +131,19 @@ private fun AutoSyncOptionsBlock(
         }
         Text(
             text = "同步频率",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SYNC_INTERVAL_CHOICES.forEach { (minutes, label) ->
-                val selected = options.intervalMinutes == minutes
-                TextButton(
-                    text = label,
-                    onClick = { onOptionsChange(options.copy(intervalMinutes = minutes)) },
-                    modifier = Modifier.weight(1f),
-                    enabled = !isBusy,
-                    colors = if (selected) ButtonDefaults.textButtonColorsPrimary()
-                    else appTonalTextButtonColors(),
-                )
-            }
-        }
+        AppSegmentedTabs(
+            intervals.map { it.second },
+            intervals.indexOfFirst { it.first == options.intervalMinutes },
+            { onOptionsChange(options.copy(intervalMinutes = intervals[it].first)) },
+            embedded = true,
+            enabled = !isBusy,
+        )
         if (supportsWifiOnly) {
-            AutoSyncSwitchRow(
+            SwitchPreference(
                 title = "仅 Wi-Fi 同步",
                 checked = options.wifiOnly,
                 enabled = !isBusy,
@@ -201,20 +151,20 @@ private fun AutoSyncOptionsBlock(
             )
         }
         if (supportsSessionSync) {
-            AutoSyncSwitchRow(
+            SwitchPreference(
                 title = "小岱对话记录",
                 checked = options.syncSessions,
                 enabled = !isBusy,
                 onCheckedChange = { onOptionsChange(options.copy(syncSessions = it)) },
             )
         }
-        AutoSyncSwitchRow(
+        SwitchPreference(
             title = "头像与壁纸",
             checked = options.syncMedia,
             enabled = !isBusy,
             onCheckedChange = { onOptionsChange(options.copy(syncMedia = it)) },
         )
-        AutoSyncSwitchRow(
+        SwitchPreference(
             title = "同形态首页布局（${formFactorLabel(formFactor)}）",
             checked = options.syncProfile,
             enabled = !isBusy,

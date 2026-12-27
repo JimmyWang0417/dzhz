@@ -1,29 +1,24 @@
 package com.xjtu.toolbox.feedback
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import io.github.dzhz.ui.controls.ButtonPhase
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import androidx.compose.ui.text.style.TextOverflow
+import io.github.dzhz.ui.lists.ExpandRow
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.PollOption
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,28 +28,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.PollResult
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.ChoiceList
-import com.xjtu.toolbox.ui.components.rememberChoiceState
-import com.xjtu.toolbox.ui.components.SmallTitle
+import io.github.dzhz.ui.controls.ChoiceList
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.rememberChoiceState
 import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -91,14 +75,14 @@ internal fun PollSection(polls: FeedbackPolls, refreshKey: Int) {
         }
     }
     if (open.isEmpty()) {
-        com.xjtu.toolbox.ui.components.EmptyState(
+        io.github.dzhz.ui.feedback.EmptyState(
             title = "现在没有进行中的投票",
             subtitle = "新的投票会同时出现在首页公告里",
             modifier = Modifier.fillMaxWidth().height(220.dp),
         )
     }
     if (closed.isNotEmpty()) {
-        SmallTitle("往期投票")
+        SectionHeader("往期投票")
         PastPolls(closed, votes)
     }
 }
@@ -112,20 +96,20 @@ private fun OpenPollCard(
     now: Instant,
     onVote: (selected: List<String>, onDone: (Boolean) -> Unit) -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     var changing by remember(myVote) { mutableStateOf(false) }
     val voting = myVote == null || changing
     PollCardShell {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Pill(if (myVote == null) "投票中" else "已投票", colors.primary)
+            Pill(if (myVote == null) "投票中" else "已投票", colors.accent)
             Spacer(Modifier.weight(1f))
             poll.remainingText(now)?.let {
-                Text(it, style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
+                Text(it, style = DzhzTheme.type.note, color = colors.muted)
             }
         }
-        Text(poll.title, style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.SemiBold)
+        Text(poll.title, style = DzhzTheme.type.title, fontWeight = FontWeight.SemiBold)
         if (poll.body.isNotBlank()) {
-            GithubMarkdown(poll.body, color = colors.onSurfaceVariantSummary, textStyle = MiuixTheme.textStyles.body2)
+            GithubMarkdown(poll.body, color = colors.muted, textStyle = DzhzTheme.type.small)
         }
         if (voting) {
             PollChoices(poll, myVote.orEmpty(), onCancel = if (changing) ({ changing = false }) else null) { selected, onDone ->
@@ -136,18 +120,11 @@ private fun OpenPollCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     footer(poll, "结果每 4 天统计一次"),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = colors.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = colors.muted,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    "改投",
-                    style = MiuixTheme.textStyles.footnote1,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.primary,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { changing = true }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
+                TextLink("改投", { changing = true }, color = colors.accent)
             }
         }
     }
@@ -160,29 +137,28 @@ private fun PollChoices(
     onCancel: (() -> Unit)?,
     onVote: (List<String>, (Boolean) -> Unit) -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     val choice = rememberChoiceState(poll.id, poll.options, poll.allowMultiple, previous)
     var sending by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     Text(
         if (poll.allowMultiple) "可多选" else "单选",
-        style = MiuixTheme.textStyles.footnote2,
-        color = colors.onSurfaceVariantSummary,
+        style = DzhzTheme.type.note,
+        color = colors.muted,
     )
     ChoiceList(choice, poll.options, poll.allowOther)
     val selected = choice.answers
     if (failed) {
-        Text("没投上，检查下网络再试", style = MiuixTheme.textStyles.footnote1, color = colors.error)
+        NoticeBar("投票失败，请检查网络后重试", tone = NoticeTone.Danger)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (onCancel != null) {
-            TextButton(text = "取消", onClick = onCancel, modifier = Modifier.weight(1f))
+            PillButton(text = "取消", onClick = onCancel, modifier = Modifier.weight(1f))
         }
-        TextButton(
+        PillButton(
             text = when {
-                sending -> "提交中…"
-                choice.otherMissing -> "填一下「其他」再投"
-                selected.isEmpty() -> "选一项再投"
+                choice.otherMissing -> "请填写「其他」"
+                selected.isEmpty() -> "请选择一项"
                 else -> "投票"
             },
             onClick = {
@@ -190,8 +166,9 @@ private fun PollChoices(
                 failed = false
                 onVote(selected) { ok -> sending = false; failed = !ok }
             },
-            enabled = selected.isNotEmpty() && !choice.otherMissing && !sending,
-            colors = ButtonDefaults.textButtonColorsPrimary(),
+            enabled = selected.isNotEmpty() && !choice.otherMissing,
+            phase = if (sending) ButtonPhase.Busy else ButtonPhase.Idle,
+            primary = true,
             modifier = Modifier.weight(1f),
         )
     }
@@ -202,13 +179,13 @@ private fun PollChoices(
 /** 结果条：底色是选项轨道，票数比例从左往右铺主色，自己投的那项更深并打勾。还没统计过就只列选项。 */
 @Composable
 private fun PollResults(poll: Bulletin, mine: List<String>) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     if (poll.results.isEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             poll.options.forEach { ResultBar(it, null, 0f, it in mine, leading = false) }
             mine.filter { it !in poll.options }.forEach { ResultBar("其他：${it.removePrefix("其他：")}", null, 0f, mine = true, leading = false) }
         }
-        Text("首轮统计后显示票数", style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
+        Text("首轮统计后显示票数", style = DzhzTheme.type.note, color = colors.muted)
         return
     }
     val total = poll.results.sumOf { it.votes }.coerceAtLeast(1)
@@ -223,57 +200,8 @@ private fun PollResults(poll: Bulletin, mine: List<String>) {
 }
 
 @Composable
-private fun ResultBar(option: String, result: PollResult?, share: Float, mine: Boolean, leading: Boolean) {
-    val colors = MiuixTheme.colorScheme
-    var target by remember { mutableStateOf(0f) }
-    LaunchedEffect(share) { target = share }
-    val fill by animateFloatAsState(target, tween(durationMillis = 700))
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(44.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceContainer),
-    ) {
-        Box(
-            Modifier
-                .fillMaxHeight()
-                .fillMaxWidth(fill)
-                .background(colors.primary.copy(alpha = if (mine) 0.30f else if (leading) 0.20f else 0.12f)),
-        )
-        Row(
-            Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (mine) {
-                Icon(Icons.Filled.Check, contentDescription = "我投的", tint = colors.primary, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-            }
-            Text(
-                option,
-                style = MiuixTheme.textStyles.body2,
-                fontWeight = if (mine || leading) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (mine) colors.primary else colors.onSurface,
-                maxLines = 1,
-                modifier = Modifier.weight(1f),
-            )
-            if (result != null) {
-                Text(
-                    "${result.votes} 票",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = colors.onSurfaceVariantSummary,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "${(share * 100).toInt()}%",
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (mine || leading) colors.primary else colors.onSurface,
-                )
-            }
-        }
-    }
-}
+private fun ResultBar(option: String, result: PollResult?, share: Float, mine: Boolean, leading: Boolean) =
+    PollOption(option, mine, {}, share = if (result != null) share else null, leading = leading, enabled = false, note = if (result != null) "${result.votes} 票" else "")
 
 // ---------------------------------------------------------------- 往期
 
@@ -283,7 +211,7 @@ private fun PastPolls(polls: List<Bulletin>, votes: Map<String, List<String>?>) 
     var open by remember { mutableStateOf<String?>(null) }
     PollCardShell(padded = false) {
         polls.forEachIndexed { i, poll ->
-            if (i > 0) HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            if (i > 0) SectionDivider(16.dp, 16.dp)
             PastPollRow(poll, votes[poll.id].orEmpty(), expanded = open == poll.id) {
                 open = if (open == poll.id) null else poll.id
             }
@@ -293,49 +221,30 @@ private fun PastPolls(polls: List<Bulletin>, votes: Map<String, List<String>?>) 
 
 @Composable
 private fun PastPollRow(poll: Bulletin, mine: List<String>, expanded: Boolean, onToggle: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    val arrow by animateFloatAsState(if (expanded) 180f else 0f)
-    Column(
-        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    val colors = DzhzTheme.colors
+    ExpandRow(
+        expanded, onToggle,
+        header = {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+                Text(poll.title, style = DzhzTheme.type.body, fontWeight = FontWeight.Medium, maxLines = if (expanded) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
+                Text(verdict(poll), style = DzhzTheme.type.note, color = colors.muted)
+            }
+        },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                poll.title,
-                style = MiuixTheme.textStyles.body1,
-                fontWeight = FontWeight.Medium,
-                maxLines = if (expanded) Int.MAX_VALUE else 1,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            Icon(
-                Icons.Filled.ExpandMore,
-                contentDescription = if (expanded) "收起" else "展开",
-                tint = colors.onSurfaceVariantSummary,
-                modifier = Modifier.size(20.dp).rotate(arrow),
-            )
-        }
-        Text(verdict(poll), style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut(),
-        ) {
-            Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (poll.body.isNotBlank()) {
-                    GithubMarkdown(
-                        poll.body,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        textStyle = MiuixTheme.textStyles.body2,
-                    )
-                }
-                PollResults(poll, mine)
-                Text(
-                    footer(poll, if (mine.isEmpty()) "你没有参与" else "你投了 ${mine.joinToString("、")}"),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colors.onSurfaceVariantSummary,
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (poll.body.isNotBlank()) {
+                GithubMarkdown(
+                    poll.body,
+                    color = DzhzTheme.colors.muted,
+                    textStyle = DzhzTheme.type.small,
                 )
             }
+            PollResults(poll, mine)
+            Text(
+                footer(poll, if (mine.isEmpty()) "你没有参与" else "你投了 ${mine.joinToString("、")}"),
+                style = DzhzTheme.type.note,
+                color = colors.muted,
+            )
         }
     }
 }
@@ -343,32 +252,13 @@ private fun PastPollRow(poll: Bulletin, mine: List<String>, expanded: Boolean, o
 // ---------------------------------------------------------------- 小件
 
 @Composable
-private fun PollCardShell(padded: Boolean = true, content: @Composable () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 18.dp,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
-    ) {
-        if (padded) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
-        } else {
-            Column { content() }
-        }
-    }
+private fun PollCardShell(padded: Boolean = true, content: @Composable () -> Unit) = SolidCard(Modifier.fillMaxWidth()) {
+    if (padded) Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() } else content()
 }
 
 @Composable
 private fun Pill(text: String, tint: Color) {
-    Text(
-        text,
-        style = MiuixTheme.textStyles.footnote2,
-        fontWeight = FontWeight.Medium,
-        color = tint,
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(tint.copy(alpha = 0.12f))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-    )
+    Tag(text, color = tint)
 }
 
 /** 往期一句话：「X」最多 · 63% · 128 人参与；还没出最终统计就说一声。 */

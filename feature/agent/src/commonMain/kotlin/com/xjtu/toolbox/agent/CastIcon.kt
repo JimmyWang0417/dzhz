@@ -28,7 +28,7 @@ import com.xjtu.toolbox.agent.bot.cast.CastEngine
 import com.xjtu.toolbox.agent.bot.cast.Sketch
 import com.xjtu.toolbox.agent.bot.cast.SketchFrame
 import com.xjtu.toolbox.agent.bot.cast.Tone
-import com.xjtu.toolbox.ui.VisiblePageEffect
+import io.github.dzhz.ui.page.VisiblePageEffect
 
 /**
  * 新角色的 Compose 渲染器：[CastEngine] 每帧在 [Sketch] 上记下笔画，这里转成 Path 画出来。

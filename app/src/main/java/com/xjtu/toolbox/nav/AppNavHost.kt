@@ -12,7 +12,7 @@ import com.xjtu.toolbox.demo.withDemoCapabilities
 import com.xjtu.toolbox.demo.accounts
 import com.xjtu.toolbox.demo.MobileSettingsPage
 import com.xjtu.toolbox.demo.withDeveloperOptions
-import com.xjtu.toolbox.ui.components.PageWallpaperHost
+import io.github.dzhz.ui.background.PageWallpaperHost
 import com.xjtu.toolbox.shell.usesSharedPageWallpaper
 import com.xjtu.toolbox.shell.forRoute
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
@@ -109,7 +109,7 @@ import com.xjtu.toolbox.media.AndroidVideoPlayerHost
 import com.xjtu.toolbox.media.AppDownloadManagerScreen
 import com.xjtu.toolbox.notification.AppNoticeSource
 import com.xjtu.toolbox.schedule.AppSchoolCourseSource
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.settings.rememberAppSettingsHost
@@ -215,7 +215,7 @@ private fun MainEntry(backStack: NavBackStack, mainContent: @Composable () -> Un
     // 被上面的页盖住时算不可见：液态背景这些循环动画要停下，
     // 否则它每帧都让整页玻璃重画，正好和转场抢时间。信号对象不换，只换里面的值（见 PageSignal）
     val visible = remember(navScope, backStack) {
-        com.xjtu.toolbox.ui.components.PageSignal { backStack.size <= 1 && !covered }
+        io.github.dzhz.ui.page.PageSignal { backStack.size <= 1 && !covered }
     }
     val systemWallpaper = rememberSharedPageWallpaper()?.system == true
     // 主界面被盖住的深度交给小岱球：子页上的悬浮球按它在底栏那颗球和停靠点之间走
@@ -234,7 +234,7 @@ private fun MainEntry(backStack: NavBackStack, mainContent: @Composable () -> Un
         }.excludeFromPageText(hiddenUnder),
     ) {
         androidx.compose.runtime.CompositionLocalProvider(
-            com.xjtu.toolbox.ui.components.LocalPageVisible provides visible,
+            io.github.dzhz.ui.page.LocalPageVisible provides visible,
         ) { mainContent() }
         // 压暗由这一页被盖住的深度现算：页面落定时深度必为 0，不会残留
         Box(
@@ -270,14 +270,14 @@ private fun AndroidPage(key: AppRoute, content: @Composable () -> Unit) {
     // 有起点时注册普通 BackHandler 抢在 NavDisplay 的预测式回调前面——返回键照常弹栈，只是不跟手。
     // 底栏里的页返回归壳级回调管（LocalTabRoot），不在这里截。originOf 是压栈时写、返回时清的
     // 普通表，页面成为栈顶必然重组，读到的值总与本次进栈方式一致。
-    if (!com.xjtu.toolbox.ui.glass.LocalTabRoot.current && ExpandOrigins.originOf(key::class) != null) {
+    if (!io.github.dzhz.ui.glass.LocalTabRoot.current && ExpandOrigins.originOf(key::class) != null) {
         BackHandler(onBack = LocalAppNavBack.current)
     }
     // 性能探针：这一页的组合耗时（录 trace 时按页面类型归账）
     androidx.compose.ui.util.trace("xjtu:compose:route:${key::class.simpleName}") {
         StableNavScope {
             SettlingGate {
-                val tabRoot = com.xjtu.toolbox.ui.glass.LocalTabRoot.current
+                val tabRoot = io.github.dzhz.ui.glass.LocalTabRoot.current
                 val demo = com.xjtu.toolbox.dev.DemoOptions.demo
                 val loginState = com.xjtu.toolbox.auth.LocalAppLoginState.current
                 val back = LocalAppNavBack.current

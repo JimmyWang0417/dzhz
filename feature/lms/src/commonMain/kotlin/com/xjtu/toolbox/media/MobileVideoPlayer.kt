@@ -1,31 +1,22 @@
 package com.xjtu.toolbox.media
 
-import com.xjtu.toolbox.platform.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import io.github.dzhz.ui.controls.FloatingTool
+import io.github.dzhz.ui.controls.SoftIcons
+import io.github.dzhz.ui.media.VideoChoice
+import io.github.dzhz.ui.media.VideoControls
+import io.github.dzhz.ui.media.VideoControlsState
+import io.github.dzhz.ui.media.VideoPane
+import io.github.dzhz.ui.media.rememberVideoControls
+import io.github.dzhz.ui.platform.BackHandler
 import kotlin.math.abs
 import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 双画面漂移超过这个值才纠，避免每几秒都 seek 一次造成顿挫 */
 // ════════════════════════════════════════
 //  显示模式
 // ════════════════════════════════════════
@@ -54,6 +45,9 @@ enum class AudioSource(val label: String) {
 interface VideoLane {
     val positionMs: Long
     val durationMs: Long
+
+    /** 缓冲到哪；平台报不出来就是 null，进度条上不画。 */
+    val bufferedMs: Long? get() = null
     val retainsHiddenSurface: Boolean get() = false
 
     fun observe(listener: (VideoLaneEvent) -> Unit)
@@ -78,6 +72,7 @@ interface MobileVideoBackend {
     fun Fullscreen(showControls: Boolean, wantsLandscape: Boolean, content: @Composable (landscape: Boolean) -> Unit)
 }
 
+/** 双画面漂移超过这个值才纠，避免每几秒都 seek 一次造成顿挫 */
 private const val SYNC_DRIFT_MS = 300L
 private const val SYNC_INTERVAL_MS = 2500L
 
@@ -90,20 +85,19 @@ fun MobileVideoPlayer(request: VideoPlayRequest, backend: MobileVideoBackend, on
 
 @Composable
 private fun MobileVideoPlayerContent(request: VideoPlayRequest, backend: MobileVideoBackend, onBack: () -> Unit) {
-    var showControls by remember { mutableStateOf(true) }
+    val controls = rememberVideoControls()
     var wantsLandscape by rememberSaveable { mutableStateOf(true) }
-    backend.Fullscreen(showControls, wantsLandscape) { isLandscape ->
-        val rotate = { wantsLandscape = !isLandscape }
+    // 系统栏跟控制层一起收起、一起出来
+    backend.Fullscreen(controls.shown, wantsLandscape) { isLandscape ->
         if (request.instructorUrl == null && request.encoderUrl == null) {
-            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("没有可用的视频流", color = Color(0xFFEF5350), fontSize = 15.sp)
-                    Spacer(Modifier.height(12.dp))
-                    com.xjtu.toolbox.ui.components.TextLink(text = "返回", onClick = onBack, color = Color.White)
-                }
+            VideoControls(
+                controls, request.title, playing = false, onPlay = {}, position = 0L, duration = 0L, onSeek = {},
+                modifier = Modifier.fillMaxSize(), live = request.isLive, playable = false, onBack = onBack,
+            ) {
+                VideoPane(Modifier.fillMaxSize(), error = "没有可用的视频流") {}
             }
         } else {
-            MobileVideoLanes(request, backend, isLandscape, rotate, showControls, { showControls = it }, onBack)
+            MobileVideoLanes(request, backend, controls, isLandscape, { wantsLandscape = !isLandscape }, onBack)
         }
     }
 }
@@ -112,10 +106,9 @@ private fun MobileVideoPlayerContent(request: VideoPlayRequest, backend: MobileV
 private fun MobileVideoLanes(
     request: VideoPlayRequest,
     backend: MobileVideoBackend,
+    controls: VideoControlsState,
     isLandscape: Boolean,
     rotate: () -> Unit,
-    showControls: Boolean,
-    setControls: (Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
     val (title, instructorUrl, encoderUrl, isLive, headers, startInDual) = request
@@ -138,16 +131,9 @@ private fun MobileVideoLanes(
     var isPlaying by remember { mutableStateOf(true) }
     var currentPosition by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
-    var showSpeedMenu by remember { mutableStateOf(false) }
-    var showSourceMenu by remember { mutableStateOf(false) }
-    var isScrubbing by remember { mutableStateOf(false) }
-    var scrubFraction by remember { mutableFloatStateOf(0f) }
+    var buffered by remember { mutableStateOf<Long?>(null) }
     val instructorStatus = remember { if (instructorPlayer != null) LaneStatus(request.instructorFallbackUrl) else null }
     val encoderStatus = remember { if (encoderPlayer != null) LaneStatus(request.encoderFallbackUrl) else null }
-    val instructorBuffering = instructorStatus?.buffering == true
-    val encoderBuffering = encoderStatus?.buffering == true
-    val instructorError = instructorStatus?.error
-    val encoderError = encoderStatus?.error
 
     val primaryPlayer = when {
         displayMode == DisplayMode.DUAL -> encoderPlayer ?: instructorPlayer
@@ -155,26 +141,59 @@ private fun MobileVideoLanes(
         else -> encoderPlayer ?: instructorPlayer
     }
 
-    fun syncPlayers() {
-        val position = primaryPlayer?.positionMs ?: currentPosition
+    val instructorVisible = displayMode == DisplayMode.DUAL || videoSource == VideoSource.INSTRUCTOR
+    val encoderVisible = displayMode == DisplayMode.DUAL || videoSource == VideoSource.ENCODER
+    val instructorAudio = audioSource == AudioSource.INSTRUCTOR || audioSource == AudioSource.BOTH
+    val encoderAudio = audioSource == AudioSource.ENCODER || audioSource == AudioSource.BOTH
+
+    fun seekBoth(position: Long) {
         instructorPlayer?.seekTo(position)
         encoderPlayer?.seekTo(position)
+        // 马上改，不等播放器回报，不然进度条会往回跳一下
+        currentPosition = position
     }
 
+    /** 两路都跳到正在看的那一路的位置。 */
+    fun syncPlayers() = seekBoth(primaryPlayer?.positionMs ?: currentPosition)
+
+    /** 藏着又不出声的那一路停掉；声音焦点只交给一路管（出声的那路，两路都出声取屏幕那路，静音时取主画面那路）。 */
+    fun applyLanes() {
+        val focus = when {
+            encoderAudio && encoderPlayer != null -> encoderPlayer
+            instructorAudio && instructorPlayer != null -> instructorPlayer
+            else -> primaryPlayer
+        }
+        val volume = if (audioSource == AudioSource.BOTH) 0.7f else 1f
+        fun drive(player: VideoLane?, visible: Boolean, audio: Boolean) {
+            player?.applyOutput(visible, audio, if (audio) volume else 0f, player === focus, isPlaying && (visible || audio))
+        }
+        // 先让一路放开焦点，另一路再去要，免得把自己人当成被抢走
+        if (focus === instructorPlayer) {
+            drive(encoderPlayer, encoderVisible, encoderAudio)
+            drive(instructorPlayer, instructorVisible, instructorAudio)
+        } else {
+            drive(instructorPlayer, instructorVisible, instructorAudio)
+            drive(encoderPlayer, encoderVisible, encoderAudio)
+        }
+    }
+
+    /** 手动重试回到主地址（备用地址只给自动切换用），主地址恢复了就能播回来。 */
     fun retry(player: VideoLane) {
         if (player === instructorPlayer && instructorUrl != null) {
             instructorStatus?.prepare(player, instructorUrl, request.instructorMimeType, player.positionMs)
         } else if (player === encoderPlayer && encoderUrl != null) {
             encoderStatus?.prepare(player, encoderUrl, request.encoderMimeType, player.positionMs)
         }
+        applyLanes()
     }
 
     DisposableEffect(instructorPlayer, encoderPlayer) {
         fun bind(player: VideoLane, status: LaneStatus) {
             player.observe { event ->
                 if (event == VideoLaneEvent.FOCUS_LOSS) {
+                    // 来电、别的应用开始放音乐、拔耳机：整个播放器跟着停
                     isPlaying = false
-                    setControls(true)
+                    controls.show()
                 } else {
                     status.update(player, event)
                 }
@@ -195,22 +214,10 @@ private fun MobileVideoLanes(
     }
 
     LaunchedEffect(displayMode, videoSource, audioSource, isPlaying) {
-        val instructorVisible = displayMode == DisplayMode.DUAL || videoSource == VideoSource.INSTRUCTOR
-        val encoderVisible = displayMode == DisplayMode.DUAL || videoSource == VideoSource.ENCODER
-        val instructorAudio = audioSource == AudioSource.INSTRUCTOR || audioSource == AudioSource.BOTH
-        val encoderAudio = audioSource == AudioSource.ENCODER || audioSource == AudioSource.BOTH
-        val focus = when {
-            encoderAudio && encoderPlayer != null -> encoderPlayer
-            instructorAudio && instructorPlayer != null -> instructorPlayer
-            else -> primaryPlayer
-        }
-        val volume = if (audioSource == AudioSource.BOTH) 0.7f else 1f
-        instructorPlayer?.applyOutput(instructorVisible, instructorAudio, if (instructorAudio) volume else 0f,
-            focus === instructorPlayer, isPlaying && (instructorVisible || instructorAudio))
-        encoderPlayer?.applyOutput(encoderVisible, encoderAudio, if (encoderAudio) volume else 0f,
-            focus === encoderPlayer, isPlaying && (encoderVisible || encoderAudio))
+        applyLanes()
     }
 
+    // 进后台（回桌面、锁屏、切走）暂停，回来时按原状态恢复；不然两路一直出声、一直拉流
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         var resumeOnStart = false
@@ -230,502 +237,110 @@ private fun MobileVideoLanes(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    com.xjtu.toolbox.platform.KeepScreenOn(isPlaying)
+    // 播放期间不熄屏；暂停了就交还给系统
+    io.github.dzhz.ui.platform.KeepScreenOn(isPlaying)
 
     LaunchedEffect(playbackSpeed) {
         instructorPlayer?.speed(playbackSpeed)
         encoderPlayer?.speed(playbackSpeed)
     }
 
-    LaunchedEffect(primaryPlayer, isScrubbing) {
+    LaunchedEffect(primaryPlayer, instructorVisible, encoderVisible, audioSource) {
         while (true) {
-            if (!isScrubbing && primaryPlayer != null) {
+            if (!controls.scrubbing && primaryPlayer != null) {
                 currentPosition = primaryPlayer.positionMs
                 duration = primaryPlayer.durationMs.coerceAtLeast(0)
             }
+            // 两路一起跳，缓冲按慢的那路算；关掉的那路不下载，不算进来
+            buffered = listOfNotNull(
+                instructorPlayer?.takeIf { instructorVisible || instructorAudio }?.bufferedMs,
+                encoderPlayer?.takeIf { encoderVisible || encoderAudio }?.bufferedMs,
+            ).minOrNull()
             delay(250)
         }
     }
 
-    LaunchedEffect(displayMode, isPlaying, isLive, isScrubbing) {
+    // 双画面定期对钟：只纠正明显漂移的那一路，直播不对（时间轴不是同一套）
+    LaunchedEffect(displayMode, isPlaying, isLive) {
         if (isLive || displayMode != DisplayMode.DUAL || instructorPlayer == null || encoderPlayer == null) return@LaunchedEffect
         while (true) {
             delay(SYNC_INTERVAL_MS)
-            if (isScrubbing || !isPlaying || instructorStatus?.ready != true || encoderStatus?.ready != true) continue
+            if (controls.scrubbing || !isPlaying || instructorStatus?.ready != true || encoderStatus?.ready != true) continue
             val target = (primaryPlayer ?: instructorPlayer).positionMs
             if (abs(instructorPlayer.positionMs - target) >= SYNC_DRIFT_MS) instructorPlayer.seekTo(target)
             if (abs(encoderPlayer.positionMs - target) >= SYNC_DRIFT_MS) encoderPlayer.seekTo(target)
         }
     }
 
-    LaunchedEffect(showControls, isPlaying) {
-        if (showControls && isPlaying) {
-            delay(4000)
-            setControls(false)
+    // 只有一路时没得选；双画面时两路都看得见，不列视频源。换完把两路对齐到换之前正在看的位置
+    val choices: List<VideoChoice> = if (!hasBoth) emptyList() else buildList {
+        add(VideoChoice("画面", DisplayMode.entries.map { it.label }, displayMode.ordinal) { at ->
+            if (at != displayMode.ordinal) {
+                displayMode = DisplayMode.entries[at]
+                syncPlayers()
+            }
+        })
+        if (displayMode == DisplayMode.SINGLE) add(VideoChoice("视频源", VideoSource.entries.map { it.label }, videoSource.ordinal) { at ->
+            if (at != videoSource.ordinal) {
+                videoSource = VideoSource.entries[at]
+                syncPlayers()
+            }
+        })
+        add(VideoChoice("音频源", AudioSource.entries.map { it.label }, audioSource.ordinal) { at ->
+            if (at != audioSource.ordinal) {
+                audioSource = AudioSource.entries[at]
+                // 刚才藏着又没出声的那路是停着的，不对齐会从老地方接着响；直播两路时间轴不同，不对
+                if (!isLive && audioSource != AudioSource.MUTE) syncPlayers()
+            }
+        })
+    }
+
+    val dual = displayMode == DisplayMode.DUAL && hasBoth
+    val showsInstructor = hasInstructor && (videoSource == VideoSource.INSTRUCTOR || !hasEncoder)
+    // 双画面坏了一路，另一路还能接着放，两路都坏才算放不了
+    val playable = when {
+        dual -> instructorStatus?.error == null || encoderStatus?.error == null
+        showsInstructor -> instructorStatus?.error == null
+        else -> encoderStatus?.error == null
+    }
+
+    @Composable
+    fun Pane(instructor: Boolean, modifier: Modifier, label: String = "") {
+        val status = if (instructor) instructorStatus else encoderStatus
+        VideoPane(
+            modifier, label, buffering = status?.buffering == true, error = status?.error,
+            onRetry = { (if (instructor) instructorPlayer else encoderPlayer)?.let { retry(it) } },
+        ) {
+            if (instructor) instructorSurface(Modifier.fillMaxSize()) else encoderSurface(Modifier.fillMaxSize())
         }
     }
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() }
-            ) {
-                setControls(!showControls)
-                showSpeedMenu = false
-                showSourceMenu = false
-            }
+    VideoControls(
+        controls, title, isPlaying,
+        onPlay = { play ->
+            // 暂停久了两路可能差开，先对齐再放
+            if (play) syncPlayers()
+            isPlaying = play
+        },
+        position = currentPosition, duration = duration, onSeek = { seekBoth(it) }, modifier = Modifier.fillMaxSize(),
+        buffered = buffered, live = isLive, playable = playable, speed = playbackSpeed, onSpeed = { playbackSpeed = it },
+        choices = choices, tools = listOf(FloatingTool(SoftIcons.Rotate.outline, "旋转屏幕", onClick = rotate)), onBack = onBack,
     ) {
-        // 视频画面区域
         when {
-            displayMode == DisplayMode.DUAL && hasBoth -> {
-                if (isLandscape) {
-                    Row(Modifier.fillMaxSize()) {
-                        VideoPanel(
-                            instructorSurface, "教师直播", Modifier.weight(1f).fillMaxHeight(),
-                            buffering = instructorBuffering, error = instructorError,
-                            onRetry = { retry(checkNotNull(instructorPlayer)) },
-                        )
-                        Spacer(Modifier.width(2.dp))
-                        VideoPanel(
-                            encoderSurface, "电脑屏幕", Modifier.weight(1f).fillMaxHeight(),
-                            buffering = encoderBuffering, error = encoderError,
-                            onRetry = { retry(checkNotNull(encoderPlayer)) },
-                        )
-                    }
-                } else {
-                    Column(Modifier.fillMaxSize()) {
-                        VideoPanel(
-                            instructorSurface, "教师直播", Modifier.weight(1f).fillMaxWidth(),
-                            buffering = instructorBuffering, error = instructorError,
-                            onRetry = { retry(checkNotNull(instructorPlayer)) },
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        VideoPanel(
-                            encoderSurface, "电脑屏幕", Modifier.weight(1f).fillMaxWidth(),
-                            buffering = encoderBuffering, error = encoderError,
-                            onRetry = { retry(checkNotNull(encoderPlayer)) },
-                        )
-                    }
-                }
+            dual && isLandscape -> Row(Modifier.fillMaxSize(), Arrangement.spacedBy(2.dp)) {
+                Pane(true, Modifier.weight(1f).fillMaxHeight(), VideoSource.INSTRUCTOR.label)
+                Pane(false, Modifier.weight(1f).fillMaxHeight(), VideoSource.ENCODER.label)
+            }
+            dual -> Column(Modifier.fillMaxSize(), Arrangement.spacedBy(2.dp)) {
+                Pane(true, Modifier.weight(1f).fillMaxWidth(), VideoSource.INSTRUCTOR.label)
+                Pane(false, Modifier.weight(1f).fillMaxWidth(), VideoSource.ENCODER.label)
             }
             else -> {
-                val showingInstructor = videoSource == VideoSource.INSTRUCTOR && hasInstructor
-                val player = when {
-                    showingInstructor -> instructorPlayer!!
-                    hasEncoder -> encoderPlayer!!
-                    hasInstructor -> instructorPlayer!!
-                    else -> return@Box
-                }
-                val showingInstr = player === instructorPlayer
-                VideoPanel(
-                    if (showingInstr) instructorSurface else encoderSurface, null, Modifier.fillMaxSize(),
-                    buffering = if (showingInstr) instructorBuffering else encoderBuffering,
-                    error = if (showingInstr) instructorError else encoderError,
-                    onRetry = { retry(player) },
-                )
+                Pane(showsInstructor, Modifier.fillMaxSize())
                 // Media backends that need a surface even for the other audio track keep its original slot.
                 val hidden = Modifier.size(1.dp).alpha(0f)
-                if (showingInstr && encoderPlayer?.retainsHiddenSurface == true) encoderSurface(hidden)
-                if (!showingInstr && instructorPlayer?.retainsHiddenSurface == true) instructorSurface(hidden)
-            }
-        }
-
-        // 控制层
-        AnimatedVisibility(
-            visible = showControls,
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))) {
-                // 顶部栏
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Color.White)
-                    }
-                    Text(
-                        title,
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f)
-                    )
-                    // 横竖屏切换
-                    IconButton(onClick = rotate) {
-                        Icon(Icons.Default.ScreenRotation, contentDescription = "旋转屏幕", tint = Color.White)
-                    }
-                }
-
-                // 中间：快退 / 播放暂停 / 快进
-                Row(
-                    modifier = Modifier.align(Alignment.Center),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(24.dp)
-                ) {
-                    if (!isLive) {
-                        IconButton(onClick = {
-                            val newPos = (currentPosition - 10_000).coerceAtLeast(0)
-                            instructorPlayer?.seekTo(newPos)
-                            encoderPlayer?.seekTo(newPos)
-                            currentPosition = newPos
-                        }) {
-                            Icon(Icons.Default.Replay10, contentDescription = "快退10秒",
-                                tint = Color.White, modifier = Modifier.size(36.dp))
-                        }
-                    }
-
-                    IconButton(
-                        onClick = {
-                            if (isPlaying) {
-                                isPlaying = false
-                            } else {
-                                syncPlayers()
-                                isPlaying = true
-                            }
-                            setControls(true)
-                        },
-                        modifier = Modifier.size(56.dp)
-                    ) {
-                        Icon(
-                            if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (isPlaying) "暂停" else "播放",
-                            tint = Color.White,
-                            modifier = Modifier.size(48.dp)
-                        )
-                    }
-
-                    if (!isLive) {
-                        IconButton(onClick = {
-                            val newPos = (currentPosition + 10_000).coerceAtMost(duration)
-                            instructorPlayer?.seekTo(newPos)
-                            encoderPlayer?.seekTo(newPos)
-                            currentPosition = newPos
-                        }) {
-                            Icon(Icons.Default.Forward10, contentDescription = "快进10秒",
-                                tint = Color.White, modifier = Modifier.size(36.dp))
-                        }
-                    }
-                }
-
-                // 底部控制栏
-                Column(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    if (!isLive) {
-                        val fraction = if (isScrubbing) scrubFraction
-                        else if (duration > 0) currentPosition.toFloat() / duration else 0f
-                        Slider(
-                            value = fraction.coerceIn(0f, 1f),
-                            onValueChange = { value ->
-                                isScrubbing = true
-                                scrubFraction = value
-                                currentPosition = (value * duration).toLong()
-                            },
-                            onValueChangeFinished = {
-                                val newPos = (scrubFraction * duration).toLong()
-                                instructorPlayer?.seekTo(newPos)
-                                encoderPlayer?.seekTo(newPos)
-                                currentPosition = newPos
-                                isScrubbing = false
-                            },
-                            // 播放器悬浮在视频画面上，主题色对比度不够，这里固定用白色
-                            colors = SliderDefaults.sliderColors(
-                                foregroundColor = Color.White,
-                                thumbColor = Color.White,
-                                backgroundColor = Color.White.copy(alpha = 0.32f),
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (isLive) {
-                            // 直播模式显示 LIVE 标记
-                            Box(
-                                Modifier
-                                    .background(Color(0xFFE53935), shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                            ) {
-                                Text("● LIVE", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        } else {
-                            Text(
-                                "${formatTime(currentPosition)} / ${formatTime(duration)}",
-                                color = Color.White.copy(alpha = 0.9f),
-                                fontSize = 12.sp
-                            )
-                        }
-
-                        Spacer(Modifier.weight(1f))
-
-                        // 双画面切换
-                        if (hasBoth) {
-                            TextButton(
-                                text = displayMode.label,
-                                onClick = {
-                                    displayMode = when (displayMode) {
-                                        DisplayMode.SINGLE -> DisplayMode.DUAL
-                                        DisplayMode.DUAL -> DisplayMode.SINGLE
-                                    }
-                                    syncPlayers()
-                                    showSpeedMenu = false
-                                    showSourceMenu = false
-                                },
-                                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColors(
-                                    color = Color.Transparent
-                                )
-                            )
-                        }
-
-                        // 倍速（非直播模式）
-                        if (!isLive) {
-                            TextButton(
-                                text = "${playbackSpeed}x",
-                                onClick = { showSpeedMenu = !showSpeedMenu; showSourceMenu = false },
-                                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColors(
-                                    color = Color.Transparent
-                                )
-                            )
-                        }
-
-                        // 源切换
-                        if (hasBoth) {
-                            TextButton(
-                                text = "源",
-                                onClick = { showSourceMenu = !showSourceMenu; showSpeedMenu = false },
-                                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColors(
-                                    color = Color.Transparent
-                                )
-                            )
-                        }
-                    }
-                }
-
-                // 弹出菜单
-                if (showSpeedMenu) {
-                    SpeedMenu(
-                        currentSpeed = playbackSpeed,
-                        onSpeedSelected = {
-                            playbackSpeed = it
-                            showSpeedMenu = false
-                        },
-                        modifier = Modifier.align(Alignment.BottomEnd)
-                            .navigationBarsPadding()
-                            .padding(bottom = 80.dp, end = 16.dp)
-                    )
-                }
-                if (showSourceMenu) {
-                    SourceMenu(
-                        displayMode = displayMode,
-                        videoSource = videoSource,
-                        audioSource = audioSource,
-                        hasInstructor = hasInstructor,
-                        hasEncoder = hasEncoder,
-                        onVideoSourceChanged = { src ->
-                            videoSource = src
-                            syncPlayers()
-                        },
-                        onAudioSourceChanged = { audioSource = it },
-                        modifier = Modifier.align(Alignment.BottomEnd)
-                            .navigationBarsPadding()
-                            .padding(bottom = 80.dp, end = 16.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-// ════════════════════════════════════════
-//  视频面板（平台渲染端维持视频宽高比）
-// ════════════════════════════════════════
-
-@Composable
-private fun VideoPanel(
-    surface: @Composable (Modifier) -> Unit,
-    label: String?,
-    modifier: Modifier = Modifier,
-    buffering: Boolean = false,
-    error: String? = null,
-    onRetry: (() -> Unit)? = null,
-) {
-    Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
-        surface(Modifier.fillMaxSize())
-        if (label != null) {
-            Text(
-                label,
-                color = Color.White.copy(alpha = 0.6f),
-                fontSize = 11.sp,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(8.dp)
-                    .background(Color.Black.copy(alpha = 0.4f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            )
-        }
-        if (error != null) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(16.dp),
-            ) {
-                Text(error, color = Color(0xFFEF5350), fontSize = 14.sp)
-                if (onRetry != null) {
-                    Spacer(Modifier.height(10.dp))
-                    com.xjtu.toolbox.ui.components.TextLink(text = "重试", onClick = onRetry, color = Color.White)
-                }
-            }
-        } else if (buffering) {
-            CircularProgressIndicator(
-                size = 36.dp,
-                strokeWidth = 3.dp,
-                colors = ProgressIndicatorDefaults.progressIndicatorColors(
-                    foregroundColor = Color.White
-                ),
-            )
-        }
-    }
-}
-
-// ════════════════════════════════════════
-//  倍速菜单
-// ════════════════════════════════════════
-
-@Composable
-private fun SpeedMenu(
-    currentSpeed: Float,
-    onSpeedSelected: (Float) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f)
-
-    Card(modifier = modifier.width(120.dp)) {
-        Column(Modifier.padding(8.dp)) {
-            Text("播放速度", fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-            speeds.forEach { speed ->
-                val isSelected = speed == currentSpeed
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { onSpeedSelected(speed) }
-                        .background(
-                            if (isSelected) MiuixTheme.colorScheme.primary.copy(alpha = 0.1f)
-                            else Color.Transparent
-                        )
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        "${speed}x",
-                        fontSize = 14.sp,
-                        color = if (isSelected) MiuixTheme.colorScheme.primary
-                        else MiuixTheme.colorScheme.onSurface,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                    )
-                }
-            }
-        }
-    }
-}
-
-// ════════════════════════════════════════
-//  源切换菜单
-// ════════════════════════════════════════
-
-@Composable
-private fun SourceMenu(
-    displayMode: DisplayMode,
-    videoSource: VideoSource,
-    audioSource: AudioSource,
-    hasInstructor: Boolean,
-    hasEncoder: Boolean,
-    onVideoSourceChanged: (VideoSource) -> Unit,
-    onAudioSourceChanged: (AudioSource) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Card(modifier = modifier.width(180.dp)) {
-        Column(Modifier.padding(8.dp)) {
-            if (displayMode == DisplayMode.SINGLE) {
-                Text("视频源", fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-                VideoSource.entries.forEach { src ->
-                    val enabled = when (src) {
-                        VideoSource.INSTRUCTOR -> hasInstructor
-                        VideoSource.ENCODER -> hasEncoder
-                    }
-                    val isSelected = src == videoSource
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .then(if (enabled) Modifier.clickable { onVideoSourceChanged(src) } else Modifier)
-                            .background(
-                                if (isSelected) MiuixTheme.colorScheme.primary.copy(alpha = 0.1f)
-                                else Color.Transparent
-                            )
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            src.label,
-                            fontSize = 14.sp,
-                            color = when {
-                                !enabled -> Color.Gray.copy(alpha = 0.5f)
-                                isSelected -> MiuixTheme.colorScheme.primary
-                                else -> MiuixTheme.colorScheme.onSurface
-                            }
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-
-            Text("音频源", fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-            AudioSource.entries.forEach { src ->
-                val enabled = when (src) {
-                    AudioSource.INSTRUCTOR -> hasInstructor
-                    AudioSource.ENCODER -> hasEncoder
-                    AudioSource.BOTH -> hasInstructor && hasEncoder
-                    AudioSource.MUTE -> true
-                }
-                val isSelected = src == audioSource
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .then(if (enabled) Modifier.clickable { onAudioSourceChanged(src) } else Modifier)
-                        .background(
-                            if (isSelected) MiuixTheme.colorScheme.primary.copy(alpha = 0.1f)
-                            else Color.Transparent
-                        )
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        src.label,
-                        fontSize = 14.sp,
-                        color = when {
-                            !enabled -> Color.Gray.copy(alpha = 0.5f)
-                            isSelected -> MiuixTheme.colorScheme.primary
-                            else -> MiuixTheme.colorScheme.onSurface
-                        }
-                    )
-                }
+                if (showsInstructor && encoderPlayer?.retainsHiddenSurface == true) encoderSurface(hidden)
+                if (!showsInstructor && instructorPlayer?.retainsHiddenSurface == true) instructorSurface(hidden)
             }
         }
     }
@@ -787,12 +402,4 @@ private fun friendlyPlaybackError(event: VideoLaneEvent): String = when (event) 
     VideoLaneEvent.FORMAT -> "视频格式无法解析"
     VideoLaneEvent.DECODER -> "设备无法解码此视频"
     else -> "播放失败，可以先重试一次"
-}
-
-private fun formatTime(ms: Long): String {
-    val totalSeconds = ms.coerceAtLeast(0) / 1000
-    val hours = totalSeconds / 3600
-    val minutes = ((totalSeconds % 3600) / 60).toString().padStart(2, '0')
-    val seconds = (totalSeconds % 60).toString().padStart(2, '0')
-    return if (hours > 0) "$hours:$minutes:$seconds" else "$minutes:$seconds"
 }

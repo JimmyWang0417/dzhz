@@ -1,18 +1,8 @@
 package com.xjtu.toolbox.platform
 
-import com.xjtu.toolbox.ui.input.onSecondaryClick
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.onLongClick
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 
 /** 复制文本到剪贴板，并提示「已复制：xxx」。 */
@@ -26,22 +16,4 @@ fun rememberCopyText(): (String) -> Unit {
             showBriefMessage("已复制：$text")
         }
     }
-}
-
-/** 仅长按复制 [text]（带触感反馈，指针档下右键也行）：单击无涟漪、无点击语义，子节点合并为一个无障碍节点。 */
-@Composable
-fun Modifier.copyOnLongPress(text: String, copy: (String) -> Unit, onTap: (() -> Unit)? = null): Modifier {
-    val haptic = LocalHapticFeedback.current
-    val tap = rememberUpdatedState(onTap)
-    return semantics(mergeDescendants = true) {
-        onLongClick(label = "复制") { copy(text); true }
-        if (onTap != null) onClick { tap.value?.invoke(); true }
-    }
-        .pointerInput(text, copy, onTap != null) {
-            detectTapGestures(onTap = if (onTap != null) { _ -> tap.value?.invoke() } else null, onLongPress = {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                copy(text)
-            })
-        }
-        .onSecondaryClick { copy(text) }
 }

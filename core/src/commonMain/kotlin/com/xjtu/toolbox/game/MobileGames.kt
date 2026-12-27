@@ -20,7 +20,7 @@ import com.xjtu.toolbox.game.net.OnlineLobby
 import com.xjtu.toolbox.game.xiangqi.XiangqiScreen
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.termreport.TrackGamePlaytime
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import top.yukonga.miuix.kmp.basic.Scaffold
 
 /** 手机端共用的游戏入口。各平台只提供地标图片、附近联机和本地网页内容区。 */

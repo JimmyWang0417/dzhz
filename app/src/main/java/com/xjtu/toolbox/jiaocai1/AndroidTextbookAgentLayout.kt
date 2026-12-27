@@ -1,8 +1,8 @@
 package com.xjtu.toolbox.jiaocai1
 
+import io.github.dzhz.ui.lists.VerticalSectionDivider
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -30,17 +30,16 @@ import com.xjtu.toolbox.dev.DemoOptions
 import com.xjtu.toolbox.main.AgentRoutePage
 import com.xjtu.toolbox.main.AppRouter
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.plugin.PluginReaderAssistant
 import com.xjtu.toolbox.plugin.PluginReaderPresentation
-import com.xjtu.toolbox.ui.LocalIsWideLayout
-import com.xjtu.toolbox.ui.isWideLayout
+import io.github.dzhz.ui.adaptive.LocalIsWideLayout
+import io.github.dzhz.ui.adaptive.isWideLayout
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun AndroidTextbookAgentLayout(
@@ -79,7 +78,7 @@ internal fun AndroidTextbookAgentLayout(
                 return@ask
             }
             if (path == null) {
-                showBriefMessage("当前页图读取失败，请稍后重试")
+                showFailure("当前页图读取失败，请稍后重试")
                 return@ask
             }
             val useSidebar = wideNow && assistant.presentation == PluginReaderPresentation.SidebarOnWide
@@ -96,7 +95,7 @@ internal fun AndroidTextbookAgentLayout(
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxHeight()) { reader(ask) }
             if (showSidebar) {
-                Box(Modifier.width(1.dp).fillMaxHeight().background(MiuixTheme.colorScheme.outline))
+                VerticalSectionDivider()
                 Box(Modifier.width(sidebarWidth).fillMaxHeight()) {
                     savedPane.SaveableStateProvider(epoch) {
                         CompositionLocalProvider(LocalIsWideLayout provides false) {

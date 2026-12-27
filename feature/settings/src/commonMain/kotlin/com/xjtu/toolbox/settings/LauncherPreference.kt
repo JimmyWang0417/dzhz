@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.AppCheckbox
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,14 +28,8 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.AppServices
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiPreferenceItem
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Checkbox
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.PreferenceItem
 
 /** The launcher advertises whether it can edit the order. A fixed menu has no editor. */
 @Composable
@@ -39,7 +38,7 @@ fun LauncherPreference(edit: (() -> Unit)? = null) {
     val icon: @Composable () -> Unit = { SettingsIcon(Icons.Default.Apps, SettingsColors.Blue) }
     if (edit == null) {
         val names = AppServices.launcherDefaults.joinToString("、") { it.title }
-        CouiPreferenceItem(title = title, icon = icon,
+        PreferenceItem(title = title, icon = icon,
             summary = "长按桌面图标可打开$names。长按菜单不支持重新排序。")
     } else {
         ArrowPreference(title = title, summary = "长按桌面图标展开快捷方式", startAction = icon, onClick = edit)
@@ -68,7 +67,7 @@ fun LauncherShortcutEditor(
     }
     val preview = chosen.mapNotNull { serviceById[it]?.title }.joinToString(" · ")
 
-    WindowDialog(
+    RoundDialog(
         show = true,
         title = "桌面快捷方式",
         summary = "已选 ${chosen.size}/$maxCount 项（至少 1 项），长按桌面图标即可快捷打开",
@@ -78,8 +77,8 @@ fun LauncherShortcutEditor(
             if (preview.isNotEmpty()) {
                 Text(
                     text = preview,
-                    color = MiuixTheme.colorScheme.primary,
-                    style = MiuixTheme.textStyles.body2,
+                    color = DzhzTheme.colors.accent,
+                    style = DzhzTheme.type.small,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
@@ -106,7 +105,7 @@ fun LauncherShortcutEditor(
                             .padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Checkbox(
+                        AppCheckbox(
                             state = if (checked) ToggleableState.On else ToggleableState.Off,
                             onClick = toggle,
                         )
@@ -114,14 +113,14 @@ fun LauncherShortcutEditor(
                         Column(Modifier.weight(1f)) {
                             Text(
                                 text = service.title,
-                                color = MiuixTheme.colorScheme.onSurface,
-                                style = MiuixTheme.textStyles.body1,
+                                color = DzhzTheme.colors.ink,
+                                style = DzhzTheme.type.body,
                             )
                             if (service.subtitle.isNotBlank()) {
                                 Text(
                                     text = service.subtitle,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    style = MiuixTheme.textStyles.body2,
+                                    color = DzhzTheme.colors.muted,
+                                    style = DzhzTheme.type.small,
                                 )
                             }
                         }
@@ -129,13 +128,13 @@ fun LauncherShortcutEditor(
                 }
             }
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-                TextButton(
+                PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
+                PillButton(
                     text = "保存",
                     onClick = { onSave(chosen.toList()) },
                     enabled = chosen.size in 1..maxCount,
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
         }

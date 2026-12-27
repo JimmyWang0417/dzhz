@@ -1,13 +1,11 @@
 package com.xjtu.toolbox.lms
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import io.github.dzhz.ui.lists.GlowSpots
+import io.github.dzhz.ui.controls.IconTile
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
@@ -31,16 +29,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.components.sharedContainer
+import io.github.dzhz.ui.motion.sharedContainer
 
 /*
  * 思源里的「一镜到底」：课程卡的色带飞成课程页顶上的大色带，活动卡长成活动详情的信息卡。
@@ -62,7 +55,6 @@ internal fun Modifier.lmsShared(key: String, shape: Shape): Modifier = sharedCon
 @Composable
 internal fun CourseBand(
     course: LmsCourseSummary,
-    height: Dp,
     shape: Shape,
     modifier: Modifier = Modifier,
     glyphSize: Dp = 34.dp,
@@ -70,32 +62,14 @@ internal fun CourseBand(
 ) {
     val accent = lmsAccent(course)
     val glyph = remember(course.name) { courseGlyph(course.name) }
-    val seed = remember(course.name) { course.name.fold(17) { h, c -> h * 31 + c.code } }
     Box(
         modifier
             .lmsShared(courseHeroKey(course.id), shape)
-            .clip(shape)
-            .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.32f), accent.copy(alpha = 0.10f)))),
+            .clip(shape),
     ) {
-        // 光斑：位置按课名定，同一门课每次一样
-        Canvas(Modifier.fillMaxSize()) {
-            fun unit(shift: Int) = ((seed ushr shift) and 0xFF) / 255f
-            drawCircle(accent.copy(alpha = 0.14f), radius = size.height * (0.55f + unit(3) * 0.3f),
-                center = Offset(size.width * (0.45f + unit(11) * 0.35f), size.height * (unit(19) * 0.9f)))
-            drawCircle(Color.White.copy(alpha = 0.10f), radius = size.height * (0.35f + unit(7) * 0.25f),
-                center = Offset(size.width * (0.1f + unit(23) * 0.4f), size.height * (0.6f + unit(15) * 0.5f)))
-        }
-        // 水印：放大、倾斜、很淡，压在右下角
-        Icon(
-            glyph, null, tint = accent.copy(alpha = 0.16f),
-            modifier = Modifier.align(Alignment.BottomEnd).offset(x = height * 0.12f, y = height * 0.22f)
-                .size(height * 1.25f).rotate(-14f),
-        )
-        Box(
-            Modifier.align(Alignment.TopStart).offset(14.dp, 12.dp).size(glyphSize + 14.dp)
-                .clip(RoundedCornerShape(12.dp)).background(accent),
-            contentAlignment = Alignment.Center,
-        ) { Icon(glyph, null, tint = Color.White, modifier = Modifier.size(glyphSize * 0.62f)) }
+        // 光斑的位置按课名定，同一门课每次一样
+        GlowSpots(accent, course.name, Modifier.matchParentSize())
+        IconTile(glyph, accent, Modifier.align(Alignment.TopStart).offset(14.dp, 12.dp), size = glyphSize + 14.dp)
         content()
     }
 }

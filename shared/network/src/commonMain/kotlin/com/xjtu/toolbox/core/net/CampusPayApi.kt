@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.pay.PaymentCodeSource
 import com.xjtu.toolbox.pay.PaymentVoucher
 import com.xjtu.toolbox.util.arr
@@ -28,12 +29,11 @@ class CampusPayApi(
 
     override suspend fun getBarCode(): String {
         requireServe()
-        val data = client.serveData("获取付款码", baseUrl, CODE_PATH)
+        val data = client.serveData(NetworkStrings.current.payFetchCode, baseUrl, CODE_PATH)
         val barCode = data["barCode"].safeString().trim()
         if (barCode.isEmpty()) {
             error(
-                "获取付款码：服务端返回的 barCode 是空的（data.barCode —— " +
-                    "空码不能给用户扫，所以这里如实报错而不是画一张空卡）",
+                "Fetch payment QR code: server returned empty data.barCode",
             )
         }
         return barCode
@@ -41,7 +41,7 @@ class CampusPayApi(
 
     override suspend fun getVouchers(): List<PaymentVoucher> {
         requireServe()
-        val data = client.serveData("加载加餐券", baseUrl, VOUCHERS_PATH)
+        val data = client.serveData(NetworkStrings.current.couponLoadList, baseUrl, VOUCHERS_PATH)
         return data.arr("vouchers").orEmpty().mapNotNull { element ->
             val row = element as? JsonObject ?: return@mapNotNull null
             val showCardId = row["showCardId"].safeString().trim()
@@ -68,11 +68,11 @@ class CampusPayApi(
             put("showCardIds", buildJsonArray { ids.forEach { add(it) } })
         }.toString()
         val outcome = client.serveAction(baseUrl, VOUCHERS_SELECT_PATH, body)
-        if (!outcome.ok) error("同步加餐券勾选：${outcome.message}")
+        if (!outcome.ok) error(NetworkStrings.current.paySyncVouchersFailed(outcome.message))
     }
 
     private fun requireServe() {
-        if (mode != ApiMode.SERVE) serveOnly("付款码取数", "$CODE_PATH + $VOUCHERS_PATH + $VOUCHERS_SELECT_PATH")
+        if (mode != ApiMode.SERVE) serveOnly("campus pay", "$CODE_PATH + $VOUCHERS_PATH + $VOUCHERS_SELECT_PATH")
     }
 }
 

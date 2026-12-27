@@ -1,14 +1,14 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Brush
-import com.xjtu.toolbox.ui.components.PidaiChip
 import com.xjtu.toolbox.ui.components.PidaiPageContext
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import com.xjtu.toolbox.ui.glass.LocalContainerTopInset
+import io.github.dzhz.ui.glass.LocalContainerTopInset
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -30,11 +30,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.PidaiComposer
+import io.github.dzhz.ui.lists.InsightComposer
 import com.xjtu.toolbox.ui.components.PidaiPanel
 import com.xjtu.toolbox.ui.components.PidaiPanelScope
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.reportBottomDock
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.page.reportBottomDock
 
 /**
  * 大半屏里先出来的「这一页的面板」：上面是页面登记的面板正文，底下常驻一条转进对话的输入框。
@@ -57,7 +57,7 @@ fun PidaiPanelSheet(
             trailing = { TextLink(text = "直接聊", onClick = { chat(null) }, chevron = true) },
         )
     }
-    val surface = MiuixTheme.colorScheme.surface
+    val surface = DzhzTheme.colors.page
     // 没有顶栏：面板把手那一截在滚动内容外面让出，正文不从把手底下滚过（见 LocalContainerTopInset）
     Column(Modifier.fillMaxSize().padding(top = LocalContainerTopInset.current)) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -88,8 +88,8 @@ fun PidaiPanelSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // 有结果了才有东西可问
-            if (PidaiPageContext.panelChat() != null) PidaiChip(panel.ask, onClick = { chat(panel.ask) })
-            PidaiComposer(
+            if (PidaiPageContext.panelChat() != null) PillButton(panel.ask, onClick = { chat(panel.ask) }, small = true, tonal = true)
+            InsightComposer(
                 value = draft,
                 onValueChange = { draft = it },
                 placeholder = "接着问小岱…",

@@ -47,7 +47,6 @@ kotlin {
             implementation(compose.runtime)
             implementation(compose.foundation)
             implementation(compose.ui)
-            implementation(libs.miuix.ui.kmp)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

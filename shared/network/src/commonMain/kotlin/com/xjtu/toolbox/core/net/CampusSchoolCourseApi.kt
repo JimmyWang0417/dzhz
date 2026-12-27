@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.schedule.DepartmentOption
 import com.xjtu.toolbox.schedule.SchoolCourse
 import com.xjtu.toolbox.schedule.SchoolCourseQuery
@@ -117,28 +118,28 @@ class CampusSchoolCourseApi(
         val year = code.substringBeforeLast('-', missingDelimiterValue = "")
         val index = code.substringAfterLast('-', missingDelimiterValue = "").toIntOrNull()
         val cn = when (index) {
-            1 -> "第一学期"
-            2 -> "第二学期"
-            3 -> "第三学期"
-            4 -> "第四学期"
+            1 -> NetworkStrings.current.schoolCourseTerm1
+            2 -> NetworkStrings.current.schoolCourseTerm2
+            3 -> NetworkStrings.current.schoolCourseTerm3
+            4 -> NetworkStrings.current.schoolCourseTerm4
             else -> null
         }
-        return if (year.isEmpty() || cn == null) code else "${year}学年 $cn"
+        return if (year.isEmpty() || cn == null) code else NetworkStrings.current.schoolCourseTermLabel(year, cn)
     }
 
     private suspend fun getData(path: String, vararg query: Pair<String, String>): JsonObject {
         // serve 契约的信封见 ApiMode / serveData：code == HTTP 状态码、失败文案在 message
-        if (mode == ApiMode.SERVE) return client.serveData("全校课表", baseUrl, path, query.toList())
+        if (mode == ApiMode.SERVE) return client.serveData(NetworkStrings.current.schoolCourseModuleName, baseUrl, path, query.toList())
         val text = client.get("$baseUrl$path") {
             query.forEach { (k, v) -> if (v.isNotEmpty()) parameter(k, v) }
         }.bodyAsText()
         val envelope = AppJson.parseToJsonElement(text) as? JsonObject
-            ?: error("campus-api 全校课表返回不是 JSON 对象")
+            ?: error(NetworkStrings.current.campusApiNotJson(NetworkStrings.current.schoolCourseModuleName))
         if (envelope["code"]?.let { !it.isNull } == true && envelope["code"].safeString() != "0") {
-            error("campus-api 全校课表失败：${envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }}")
+            error(NetworkStrings.current.campusApiFailed(NetworkStrings.current.schoolCourseModuleName, envelope["msg"].safeString().ifBlank { envelope["error"].safeString() }))
         }
         return envelope["data"] as? JsonObject
-            ?: error("campus-api 全校课表返回缺少 data：${text.take(120)}")
+            ?: error(NetworkStrings.current.campusApiMissingData(NetworkStrings.current.schoolCourseModuleName, text.take(120)))
     }
     // ─── serve 模式────────────────────────────────────────────
 

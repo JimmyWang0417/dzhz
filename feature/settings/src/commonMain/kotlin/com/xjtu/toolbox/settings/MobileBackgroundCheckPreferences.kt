@@ -15,9 +15,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.xjtu.toolbox.notification.ReminderKind
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.SmallTitle
-import com.xjtu.toolbox.ui.components.SwitchPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.lists.SwitchPreference
 
 internal class BackgroundCheckRow(
     val kind: ReminderKind,
@@ -66,7 +66,7 @@ fun MobileBackgroundCheckPreferences(
         }
     }
     SmallTitle("后台提醒")
-    CouiSettingsCard {
+    SettingsCard {
         mobileBackgroundChecks.forEach { row ->
             SwitchPreference(
                 title = row.kind.title,

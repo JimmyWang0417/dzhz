@@ -1,7 +1,13 @@
 package com.xjtu.toolbox.venue
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Color
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,38 +20,28 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.FullPageState
-import com.xjtu.toolbox.ui.components.SkeletonList
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Surface
-import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
+import io.github.dzhz.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.feedback.DropRefresh
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.FullPageState
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.theme.SemanticColors
 
 /**
  * 「我的订单」页。
@@ -78,12 +74,12 @@ fun VenueOrdersContent(
     /** 本端能不能取消（[VenueSource.canCancel]）。false ⇒ 订单卡上没有「取消」。 */
     canCancel: Boolean = true,
     modifier: Modifier = Modifier,
-    scrollBehavior: CouiTopBarScrollBehavior? = null,
+    scrollBehavior: GlassTopBarScrollBehavior? = null,
     /** 玻璃顶栏（含标签行）的高度，放进列表顶部留白。 */
     topPadding: Dp = 0.dp,
 ) {
-    AppPullToRefresh(
-        isRefreshing = isLoading && orders != null,
+    DropRefresh(
+        refreshing = isLoading && orders != null,
         onRefresh = onRefresh,
         scrollBehavior = scrollBehavior,
         topPadding = topPadding,
@@ -99,35 +95,17 @@ fun VenueOrdersContent(
         else -> {
             val gridState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
             // 新单、刷新失败条都插在最前面
-            com.xjtu.toolbox.ui.components.KeepTopOnInsert(gridState, (error != null) to orders.firstOrNull()?.orderId)
+            io.github.dzhz.ui.lists.KeepTopOnInsert(gridState, (error != null) to orders.firstOrNull()?.orderId)
             // 宽屏订单卡分两三列（见 AdaptiveCardGrid）
             AdaptiveCardGrid(
                 state = gridState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = com.xjtu.toolbox.ui.glass.tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp + topPadding, bottom = 10.dp)),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp + topPadding, bottom = 10.dp),
                 spacing = 10.dp,
             ) {
                 if (error != null) {
                     fullLineItem(key = "refresh-error") {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MiuixTheme.colorScheme.errorContainer
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    error,
-                                    modifier = Modifier.weight(1f),
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onErrorContainer,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                TextLink(text = "重试", onClick = onRetry)
-                            }
-                        }
+                        NoticeBar(error, tone = NoticeTone.Danger, trailing = { PillButton("重试", onRetry, small = true) })
                     }
                 }
 
@@ -151,7 +129,7 @@ fun VenueOrdersContent(
                             horizontalArrangement = Arrangement.Center
                         ) {
                             if (isLoadingMore) {
-                                CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp)
+                                LoadingArc(size = 20.dp, strokeWidth = 2.dp)
                             } else {
                                 TextLink(text = "加载更多", onClick = onLoadMore)
                             }
@@ -160,8 +138,8 @@ fun VenueOrdersContent(
                         Text(
                             "已显示全部订单",
                             modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -182,19 +160,11 @@ private fun OrderCard(
     canPay: Boolean,
     canCancel: Boolean,
 ) {
-    val colors = SemanticColors.current
-    val statusColors = when (order.status) {
-        0 -> colors.warning
-        1 -> colors.success
-        else -> null
-    }
-    val statusColor = statusColors?.foreground ?: MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val statusContainer = statusColors?.container ?: statusColor.copy(alpha = 0.12f)
-
-    Card(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(onClick = onDetail),
-        cornerRadius = 20.dp,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
+    SolidCard(
+        onClick = onDetail,
+        modifier = Modifier.fillMaxWidth(),
+        color = AppCardColor,
+        padding = PaddingValues(),
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             // 标题 + 状态胶囊
@@ -205,22 +175,13 @@ private fun OrderCard(
                 Text(
                     order.venueName.ifBlank { "体育场馆订单" },
                     modifier = Modifier.weight(1f),
-                    style = MiuixTheme.textStyles.body1,
+                    style = DzhzTheme.type.body,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    order.statusText,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = statusColor,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(statusContainer)
-                        .padding(horizontal = 9.dp, vertical = 3.dp),
-                )
+                VenueOrderStatus(order)
             }
 
             // 场地明细：空的明细行不参与拼接，字段缺失时不要把空串冒充成一条明细
@@ -236,8 +197,8 @@ private fun OrderCard(
             Spacer(Modifier.height(6.dp))
             Text(
                 summary.ifBlank { "暂无场地明细" },
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -251,14 +212,14 @@ private fun OrderCard(
                 Text(
                     order.createdAt,
                     modifier = Modifier.weight(1f),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     maxLines = 1,
                 )
                 Text(
                     "¥${money2(order.price)}",
-                    style = MiuixTheme.textStyles.body1,
-                    color = MiuixTheme.colorScheme.primary,
+                    style = DzhzTheme.type.body,
+                    color = DzhzTheme.colors.accent,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -273,26 +234,17 @@ private fun OrderCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 ) {
-                    val cs = MiuixTheme.colorScheme
-                    if (cancel) OrderAction("取消订单", colors.danger.container, colors.danger.foreground, onCancel)
-                    if (pay) OrderAction("去支付", cs.primary, cs.onPrimary, onPay)
+                    if (cancel) PillButton("取消订单", onCancel, small = true, danger = true, tonal = true)
+                    if (pay) PillButton("去支付", onPay, small = true, primary = true)
                 }
             }
         }
     }
 }
 
+/** 订单状态：待付款黄、已完成绿，其余不给颜色。 */
 @Composable
-private fun OrderAction(text: String, container: Color, content: Color, onClick: () -> Unit) {
-    Text(
-        text,
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(container)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 7.dp),
-        style = MiuixTheme.textStyles.body2,
-        fontWeight = FontWeight.Medium,
-        color = content,
-    )
+internal fun VenueOrderStatus(order: OrderInfo) {
+    val colors = SemanticColors.current
+    Tag(order.statusText, color = when (order.status) { 0 -> colors.warning.foreground; 1 -> colors.success.foreground; else -> Color.Unspecified })
 }

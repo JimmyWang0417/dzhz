@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,14 +20,10 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.browser.shareableUrl
+import io.github.dzhz.ui.controls.PillButton
 import com.xjtu.toolbox.webvpn.WebVpnCodec
-import com.xjtu.toolbox.ui.components.TextLink
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.controls.TextLink
 
 /** `AppRoute.Browser` 在桌面端的等价物 —— 外链中转页（把地址交给系统浏览器）。 */
 @Composable
@@ -34,7 +33,7 @@ internal fun DesktopBrowserScreen(
     codec: WebVpnCodec,
     onNavigate: (DesktopTarget) -> Unit,
 ) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val external = remember(url, codec) { shareableUrl(url, codec) }
     val clipboard = LocalClipboardManager.current
     var copied by remember(url) { mutableStateOf(false) }
@@ -42,22 +41,23 @@ internal fun DesktopBrowserScreen(
     Column(
         // 自己画底：离屏证据图里没有窗口，不画的话深色模式下会变成「浅字透明底」（与
         // `HostUnavailableScreen` 同一条理由）。
-        modifier = Modifier.fillMaxSize().background(cs.background).padding(24.dp),
+        modifier = Modifier.fillMaxSize().background(cs.card).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("在浏览器中打开", color = cs.onSurface, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("在浏览器中打开", color = cs.ink, fontSize = TextSizes.Title, fontWeight = FontWeight.Bold)
 
         if (url.isBlank()) {
-            Text("链接为空", color = cs.onBackgroundVariant, fontSize = 13.sp)
+            Text("链接为空", color = cs.muted, fontSize = TextSizes.Note)
         } else {
             // WebVPN 网关地址交给系统浏览器没有会话，给的是还原后的原始地址
-            Text(external, color = cs.onBackgroundVariant, fontSize = 13.sp)
+            Text(external, color = cs.muted, fontSize = TextSizes.Note)
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(
+                PillButton(
+                    text = "在系统浏览器打开",
                     onClick = { openInBrowser(external) },
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) { Text("在系统浏览器打开", color = cs.onPrimary) }
+                    primary = true,
+                )
                 TextLink(
                     text = if (copied) "已复制" else "复制链接",
                     onClick = {
@@ -69,7 +69,7 @@ internal fun DesktopBrowserScreen(
             }
             // then 要内置浏览器走完登录后自动跳转，桌面做不到
             if (then.isNotBlank()) {
-                Text("在浏览器里登录后，再前往目标页面。", color = cs.onBackgroundVariant, fontSize = 12.sp)
+                Text("在浏览器里登录后，再前往目标页面。", color = cs.muted, fontSize = TextSizes.Note)
             }
         }
 

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.browser
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -15,7 +16,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.xjtu.toolbox.platform.BriefMessages
 import com.xjtu.toolbox.testing.ComposeTestApplication
-import com.xjtu.toolbox.ui.components.LocalReducedEffects
+import io.github.dzhz.ui.motion.LocalReducedEffects
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -26,7 +27,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 「校园链接」功能页（#1056）的界面行为：两件并列的事各一张卡——「默认打开校园链接」与「自动识别剪贴板」，
@@ -42,7 +42,7 @@ class SchoolLinksScreenUiTest {
 
     private val briefs = mutableListOf<String>()
 
-    @Before fun captureBriefs() { BriefMessages.sink = { briefs += it } }
+    @Before fun captureBriefs() { BriefMessages.sink = { briefs += it.text } }
     @After fun releaseBriefs() { BriefMessages.sink = null }
 
     private fun setScreen(
@@ -53,7 +53,7 @@ class SchoolLinksScreenUiTest {
         onClipboardChange: (Boolean) -> Unit = {},
     ) {
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     SchoolLinksScreen(
                         onBack = {},

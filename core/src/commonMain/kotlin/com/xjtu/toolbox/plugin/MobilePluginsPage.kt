@@ -52,29 +52,29 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.SmallTitle
+import io.github.dzhz.ui.lists.SmallTitle
 import androidx.compose.ui.unit.DpSize
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.components.AppTabPager
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.CouiPreferenceItem
-import com.xjtu.toolbox.ui.components.CouiSettingsIcon
-import com.xjtu.toolbox.ui.components.DockedPageTabs
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.SwitchPreference
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.ReportScrollPosition
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.reportScrollToTopBar
-import com.xjtu.toolbox.ui.glass.tabContentPadding
-import com.xjtu.toolbox.ui.glass.withoutTop
+import io.github.dzhz.ui.page.AppTabPager
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.PreferenceSpec
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.PreferenceItem
+import io.github.dzhz.ui.lists.SettingsIcon
+import io.github.dzhz.ui.page.DockedPageTabs
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.motion.enterOnce
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.ReportScrollPosition
+import io.github.dzhz.ui.glass.glassSource
+import io.github.dzhz.ui.glass.glassTop
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.reportScrollToTopBar
+import io.github.dzhz.ui.glass.tabContentPadding
+import io.github.dzhz.ui.glass.withoutTop
 import androidx.compose.ui.platform.LocalUriHandler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -89,11 +89,11 @@ import kotlinx.serialization.json.JsonObject
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextField
+import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.SinkFeedback
-import com.xjtu.toolbox.ui.glass.toPaddingValues
+import io.github.dzhz.ui.glass.toPaddingValues
 import com.xjtu.toolbox.nav.AppRoute
 
 @Composable
@@ -127,7 +127,7 @@ fun MobilePluginsPage(
     demo: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var install by remember { mutableStateOf<InstallFlow?>(null) }
@@ -158,7 +158,7 @@ fun MobilePluginsPage(
         title = "插件",
         onBack = onBack,
         actions = {
-            CouiToolbarActionButton(onClick = { showSettings = true }) {
+            GlassToolbarActionButton(onClick = { showSettings = true }) {
                 Icon(Icons.Default.Tune, contentDescription = "插件设置")
             }
         },
@@ -218,7 +218,7 @@ fun MobilePluginsPage(
                             onClick = { onOpenDetail(record.id) },
                             modifier = Modifier
                                 .animateItem()
-                                .enterOnce(index)
+                                .enterOnce()
                                 .padding(horizontal = 16.dp, vertical = 5.dp),
                         )
                     }
@@ -379,7 +379,7 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PluginInstallReview) ->
             when {
                 flow.error != null -> Callout(flow.error.orEmpty(), cs.error)
                 flow.committing || manifest == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    com.xjtu.toolbox.ui.components.ThemedLoader(Modifier.size(20.dp))
+                    io.github.dzhz.ui.feedback.ThemedLoader(Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
                     Text(
                         text = when {
@@ -539,8 +539,8 @@ private fun AuthorAvatar(record: PluginRecord, host: MobilePluginHost?) {
 private fun TypeLegend() {
     Column(
         Modifier.padding(
-            horizontal = CouiPreferenceSpec.rowPaddingHorizontal,
-            vertical = CouiPreferenceSpec.rowPaddingVertical + 4.dp,
+            horizontal = PreferenceSpec.rowPaddingHorizontal,
+            vertical = PreferenceSpec.rowPaddingVertical + 4.dp,
         ),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -706,11 +706,11 @@ private fun SettingsSheet(manager: MobilePluginHost, demo: Boolean, onDismiss: (
                 .padding(bottom = 16.dp),
         ) {
             SmallTitle("在线市场")
-            CouiSettingsCard {
+            SettingsCard {
                 Column(
                     Modifier.padding(
-                        horizontal = CouiPreferenceSpec.rowPaddingHorizontal,
-                        vertical = CouiPreferenceSpec.rowPaddingVertical + 2.dp,
+                        horizontal = PreferenceSpec.rowPaddingHorizontal,
+                        vertical = PreferenceSpec.rowPaddingVertical + 2.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -734,7 +734,7 @@ private fun SettingsSheet(manager: MobilePluginHost, demo: Boolean, onDismiss: (
                 )
             }
             SmallTitle("安装与清理")
-            CouiSettingsCard {
+            SettingsCard {
                 ArrowPreference(
                     title = "从文件安装插件",
                     summary = "选一个 .zip 插件包",
@@ -750,7 +750,7 @@ private fun SettingsSheet(manager: MobilePluginHost, demo: Boolean, onDismiss: (
                 )
             }
             SmallTitle("插件类型")
-            CouiSettingsCard { TypeLegend() }
+            SettingsCard { TypeLegend() }
         }
     }
 }
@@ -769,7 +769,7 @@ fun MobilePluginDetailScreen(
     demo: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
     val records = if (demo) demoRecords() else manager.records
     val broken = if (demo) DemoBrokenIds else manager.brokenIds
@@ -816,7 +816,7 @@ fun MobilePluginDetailScreen(
                 if (loaded && marketLoaded) {
                     EmptyState(title = "找不到这个插件", subtitle = "可能已经卸载，或已从在线市场下架")
                 } else {
-                    com.xjtu.toolbox.ui.components.LoadingState()
+                    io.github.dzhz.ui.feedback.LoadingState()
                 }
             }
         }
@@ -892,7 +892,7 @@ private fun rememberInstalledSize(manager: MobilePluginHost, record: PluginRecor
 }
 
 /** 分组标题、说明文字对齐卡片里的文字（卡片外边距 + 行内边距 = 32dp），不贴着屏幕边。 */
-private val DetailTextInset = CouiPreferenceSpec.cardHorizontalMargin + CouiPreferenceSpec.rowPaddingHorizontal
+private val DetailTextInset = PreferenceSpec.cardHorizontalMargin + PreferenceSpec.rowPaddingHorizontal
 
 @Composable
 private fun DetailNote(text: String) {
@@ -1007,7 +1007,7 @@ fun DetailPage(
     val name = manifest?.name ?: market?.name.orEmpty()
     val isWeb = manifest?.isWeb ?: market?.isWeb ?: false
     val isWebUi = manifest?.isWebUi ?: market?.isWebUi ?: false
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val uriHandler = LocalUriHandler.current
     val scrollState = rememberScrollState()
     var confirm by remember { mutableStateOf(false) }
@@ -1055,8 +1055,8 @@ fun DetailPage(
                 .padding(top = page.top + 6.dp, bottom = 24.dp),
         ) {
             // ① 插件卡：图标、类型、版本、状态、简介
-            CouiSettingsCard {
-                Column(Modifier.padding(CouiPreferenceSpec.rowPaddingHorizontal)) {
+            SettingsCard {
+                Column(Modifier.padding(PreferenceSpec.rowPaddingHorizontal)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         PluginTile(
                             name,
@@ -1120,7 +1120,7 @@ fun DetailPage(
 
             // ② 安装 / 更新：就在详情页里装，不用回市场找
             if (offer != null) {
-                CouiSettingsCard {
+                SettingsCard {
                     ArrowPreference(
                         title = if (record == null) "安装" else "更新到 ${offer.version}",
                         summary = when {
@@ -1139,13 +1139,13 @@ fun DetailPage(
             val notesUrl = market?.notesUrl?.takeIf { it.isNotBlank() }
             if (notes != null || notesUrl != null) {
                 SmallTitle(if (record != null && offer != null) "新版本说明" else "版本说明")
-                CouiSettingsCard {
+                SettingsCard {
                     if (notes != null) {
                         Text(
                             text = notes,
                             style = MiuixTheme.textStyles.body2,
                             color = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(CouiPreferenceSpec.rowPaddingHorizontal),
+                            modifier = Modifier.padding(PreferenceSpec.rowPaddingHorizontal),
                         )
                     }
                     if (notesUrl != null) {
@@ -1157,7 +1157,7 @@ fun DetailPage(
             if (record != null && manifest != null) {
                 // ④ 开关
                 SmallTitle("开关")
-                CouiSettingsCard {
+                SettingsCard {
                     SwitchPreference(
                         title = "启用",
                         summary = when {
@@ -1197,9 +1197,9 @@ fun DetailPage(
 
                 // ⑤ 页面
                 SmallTitle(if (isWebUi) "作用页面" else "页面")
-                CouiSettingsCard {
+                SettingsCard {
                     when {
-                        isWebUi -> CouiPreferenceItem(title = target, summary = "在「$target」页面里运行，重启应用后生效")
+                        isWebUi -> PreferenceItem(title = target, summary = "在「$target」页面里运行，重启应用后生效")
                         isWeb -> ArrowPreference(
                             title = "打开网页",
                             summary = buildString {
@@ -1209,14 +1209,14 @@ fun DetailPage(
                             enabled = usable,
                             onClick = { onOpenPage("") },
                         )
-                        manifest.pages.isEmpty() -> CouiPreferenceItem(title = "没有页面", summary = "这个插件只给小岱加工具")
+                        manifest.pages.isEmpty() -> PreferenceItem(title = "没有页面", summary = "这个插件只给小岱加工具")
                         else -> manifest.pages.forEach { p ->
                             val icon = remember(p.icon) { p.icon.takeIf { it.isNotBlank() }?.let(com.xjtu.toolbox.home.HomeIcons::semantic) }
-                            CouiPreferenceItem(
+                            PreferenceItem(
                                 title = p.title.ifBlank { p.id },
                                 summary = listOfNotNull(p.group.ifBlank { null }, if (p.shortcut) null else "不放到首页")
                                     .joinToString(" · ").ifBlank { null },
-                                icon = icon?.let { { CouiSettingsIcon(it, typeColor(isWeb, isWebUi)) } },
+                                icon = icon?.let { { SettingsIcon(it, typeColor(isWeb, isWebUi)) } },
                                 showChevron = true,
                                 enabled = usable,
                                 onClick = { onOpenPage(p.id) },
@@ -1231,11 +1231,11 @@ fun DetailPage(
 
             // ⑥ 访问范围：没装时市场目录里没有，下载校验后在安装确认里列出
             SmallTitle("访问范围")
-            CouiSettingsCard {
+            SettingsCard {
                 if (manifest != null) {
-                    accessLines(manifest).forEach { CouiPreferenceItem(title = it.title, summary = it.detail) }
+                    accessLines(manifest).forEach { PreferenceItem(title = it.title, summary = it.detail) }
                 } else {
-                    CouiPreferenceItem(
+                    PreferenceItem(
                         title = "安装时校验后显示",
                         summary = "下载并校验签名后，在确认安装前列出它的页面、小岱工具、可访问的站点和要登录的统一认证站点",
                     )
@@ -1244,7 +1244,7 @@ fun DetailPage(
 
             // ⑦ 关于
             SmallTitle("关于")
-            CouiSettingsCard {
+            SettingsCard {
                 val author = manifest?.author?.ifBlank { null } ?: market?.author?.ifBlank { null }
                 val authorUrl = manifest?.authorUrl?.ifBlank { null } ?: market?.authorUrl?.ifBlank { null }
                 if (author != null) {
@@ -1260,34 +1260,34 @@ fun DetailPage(
                     if (authorUrl != null) {
                         ArrowPreference(title = "作者", summary = author, startAction = avatar, onClick = { uriHandler.openUri(authorUrl) })
                     } else {
-                        CouiPreferenceItem(title = "作者", summary = author, icon = avatar)
+                        PreferenceItem(title = "作者", summary = author, icon = avatar)
                     }
                 }
                 val projectUrl = manifest?.projectUrl?.ifBlank { null } ?: market?.projectUrl?.ifBlank { null }
                 if (projectUrl != null) {
                     ArrowPreference(title = "项目地址", summary = webHostOf(projectUrl), onClick = { uriHandler.openUri(projectUrl) })
                 }
-                CouiPreferenceItem(title = "包名", value = record?.id ?: market?.id)
+                PreferenceItem(title = "包名", value = record?.id ?: market?.id)
                 if (record != null && record.installedAt > 0) {
-                    CouiPreferenceItem(
+                    PreferenceItem(
                         title = "安装于",
                         value = host?.formatDate(record.installedAt).orEmpty(),
                     )
                 }
-                installedSize?.let { CouiPreferenceItem(title = "占用空间", value = formatByteSize(it)) }
+                installedSize?.let { PreferenceItem(title = "占用空间", value = formatByteSize(it)) }
                 if (record != null && record.signerSha256.isNotBlank()) {
-                    CouiPreferenceItem(title = "签名指纹", summary = record.signerSha256.take(32).chunked(4).joinToString(" "))
+                    PreferenceItem(title = "签名指纹", summary = record.signerSha256.take(32).chunked(4).joinToString(" "))
                 }
             }
 
             // ⑧ 卸载：单独一张、居中红字，与「我的」页的退出登录同一套
             if (record != null) {
                 Spacer(Modifier.height(14.dp))
-                CouiSettingsCard {
+                SettingsCard {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = CouiPreferenceSpec.rowMinHeight)
+                            .defaultMinSize(minHeight = PreferenceSpec.rowMinHeight)
                             .clickable(
                                 enabled = !uninstalling,
                                 interactionSource = remember { MutableInteractionSource() },
@@ -1300,13 +1300,13 @@ fun DetailPage(
                         Icon(
                             Icons.Default.Delete,
                             contentDescription = null,
-                            modifier = Modifier.size(CouiPreferenceSpec.iconSize),
+                            modifier = Modifier.size(PreferenceSpec.iconSize),
                             tint = MiuixTheme.colorScheme.error,
                         )
-                        Spacer(Modifier.width(CouiPreferenceSpec.iconSpacing))
+                        Spacer(Modifier.width(PreferenceSpec.iconSpacing))
                         Text(
                             text = if (uninstalling) "正在卸载…" else "卸载插件",
-                            fontSize = CouiPreferenceSpec.titleSize,
+                            fontSize = PreferenceSpec.titleSize,
                             fontWeight = FontWeight.Medium,
                             color = MiuixTheme.colorScheme.error,
                         )

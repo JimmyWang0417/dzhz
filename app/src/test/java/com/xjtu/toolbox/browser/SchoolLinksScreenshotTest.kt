@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.browser
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import android.graphics.Bitmap
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -11,8 +12,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.xjtu.toolbox.testing.ComposeTestApplication
-import com.xjtu.toolbox.ui.components.LocalReducedEffects
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.motion.LocalReducedEffects
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -22,9 +23,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
-import top.yukonga.miuix.kmp.theme.ColorSchemeMode
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.ThemeController
 
 /**
  * 「学校链接」页的离屏截图（#1056 文案精简与折叠改版），只给人工看效果用，默认跳过。
@@ -42,11 +40,7 @@ class SchoolLinksScreenshotTest {
         val dir = System.getenv("SCHOOL_LINKS_SHOT_DIR")
         assumeTrue("没设 SCHOOL_LINKS_SHOT_DIR，跳过", !dir.isNullOrBlank())
         compose.setContent {
-            MiuixTheme(
-                controller = remember {
-                    ThemeController(colorSchemeMode = if (dark) ColorSchemeMode.Dark else ColorSchemeMode.Light)
-                },
-            ) {
+            DzhzTheme(dark = dark) {
                 CompositionLocalProvider(LocalIsDarkTheme provides dark, LocalReducedEffects provides true) {
                     SchoolLinksScreen(
                         onBack = {},

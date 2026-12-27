@@ -1,11 +1,14 @@
 package com.xjtu.toolbox.ui.markdown
 
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
+import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Dimension
@@ -15,6 +18,12 @@ import com.mikepenz.markdown.coil3.Coil3ImageTransformerImpl
 /** 基于 Coil3 的默认 Markdown 图片渲染实现。 */
 internal val githubPictures: MarkdownPictures = object : MarkdownPictures {
     override val inlineImages = Coil3ImageTransformerImpl
+
+    @Composable
+    override fun hasPreview(url: String): Boolean {
+        val context = LocalPlatformContext.current
+        return remember(url) { SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(markdownThumbCacheKey(url))) != null }
+    }
 
     @Composable
     override fun Render(

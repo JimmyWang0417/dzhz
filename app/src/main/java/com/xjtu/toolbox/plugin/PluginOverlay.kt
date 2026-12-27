@@ -1,51 +1,28 @@
 package com.xjtu.toolbox.plugin
 
+import com.xjtu.toolbox.platform.showBriefMessage
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.lists.ExpandRow
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.PreferenceItem
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
-import com.xjtu.toolbox.ui.components.TextLink
-import top.yukonga.miuix.kmp.utils.SinkFeedback
+import io.github.dzhz.ui.controls.TextLink
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.style.TextAlign
-import com.xjtu.toolbox.community.ConfirmDialog
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.foundation.layout.Arrangement
@@ -66,22 +43,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.platform.BackHandler
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.platform.BackHandler
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.plugin.api.UiEmptyNode
 import com.xjtu.toolbox.plugin.api.UiLoadingNode
 import com.xjtu.toolbox.plugin.api.UiNode
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
-import com.xjtu.toolbox.ui.glass.reportScrollToTopBar
-import com.xjtu.toolbox.ui.glass.tabContentPadding
+import io.github.dzhz.ui.glass.GlassTopAppBar
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.glassSource
+import io.github.dzhz.ui.glass.rememberPageGlass
+import io.github.dzhz.ui.glass.reportScrollToTopBar
+import io.github.dzhz.ui.glass.tabContentPadding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import com.xjtu.toolbox.ui.components.AppPageScaffold
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.page.AppPageScaffold
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** 全局"要打开哪个插件页"的信号；设置页写它，[PluginPageOverlayHost] 读它。 */
 internal object PluginOverlay {
@@ -186,10 +162,10 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
     val manager = remember { PluginManager.get(context) }
     val uriHandler = LocalUriHandler.current
     val glass = rememberPageGlass()
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     // 位置要报给顶栏：只靠嵌套滚动估，往下滑时估计值先归零，内容还压在顶栏下面模糊就没了
-    val scroll = com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)
+    val scroll = io.github.dzhz.ui.glass.rememberReportedScrollState(scrollBehavior)
 
     val record = manager.records.firstOrNull { it.id == pluginId }
     val pages = record?.manifest?.pages.orEmpty()
@@ -239,7 +215,7 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
 
     // 插件画图时要用宿主主题（isDarkTheme / primaryColor）；没注入就一直是 false + 0
     val darkTheme = LocalIsDarkTheme.current
-    val primaryArgb = MiuixTheme.colorScheme.primary.toArgb()
+    val primaryArgb = DzhzTheme.colors.accent.toArgb()
     LaunchedEffect(page, darkTheme, primaryArgb) {
         val openedPage = page ?: return@LaunchedEffect
         openedPage.runtime.applyTheme(darkTheme, primaryArgb)
@@ -295,50 +271,26 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
                     onBack = onBack,
                     actions = {
                         // 「加到主页 / 已在主页」：这一页在清单里允许当快捷方式（默认允许）才出现。
-                        // 加过就是对号，点一下问要不要移除；没加是加号，点一下问要不要加。
+                        // 加过是对号，没加是加号，点一下就切换。
                         val pageMeta = pages.firstOrNull { it.id == currentPageId }
                         if (record != null && pageMeta != null && pageMeta.shortcut) {
                             val service = remember(record, pageMeta) { pluginPageService(record, pageMeta) }
                             val onHome = rememberOnHome(service.route.id)
-                            var askAdd by remember { mutableStateOf(false) }
-                            var askRemove by remember { mutableStateOf(false) }
-                            CouiToolbarActionButton(
-                                onClick = { if (onHome) askRemove = true else askAdd = true },
+                            GlassToolbarActionButton(
+                                onClick = {
+                                    if (onHome) HomeShortcuts.remove(context, service.route.id) else HomeShortcuts.add(context, service)
+                                    showBriefMessage(if (onHome) "已从主页移除" else "已加到主页")
+                                },
                             ) {
                                 Icon(
                                     if (onHome) Icons.Default.Check else Icons.Default.Add,
                                     contentDescription = if (onHome) "已在主页" else "加到主页",
                                 )
                             }
-                            if (askAdd) {
-                                ConfirmDialog(
-                                    title = "加到主页？",
-                                    summary = "首页的「插件」组里会放一个「${service.title}」的快捷方式。",
-                                    confirm = "添加",
-                                    onConfirm = {
-                                        askAdd = false
-                                        HomeShortcuts.add(context, service)
-                                    },
-                                    onDismiss = { askAdd = false },
-                                )
-                            }
-                            if (askRemove) {
-                                ConfirmDialog(
-                                    title = "从主页移除？",
-                                    summary = "仅移除首页快捷方式，不影响插件数据。",
-                                    confirm = "移除",
-                                    onConfirm = {
-                                        askRemove = false
-                                        HomeShortcuts.remove(context, service.route.id)
-                                    },
-                                    onDismiss = { askRemove = false },
-                                    danger = true,
-                                )
-                            }
                         }
                         // 只有一个页面的插件没什么可导航的，不显示目录按钮
                         if (pages.size > 1) {
-                            CouiToolbarActionButton(onClick = { navOpen = true }) {
+                            GlassToolbarActionButton(onClick = { navOpen = true }) {
                                 Icon(Icons.Default.Menu, contentDescription = "目录")
                             }
                         }
@@ -384,7 +336,7 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
             }
         }
 
-        PluginNavDrawer(
+        PluginNavSheet(
             open = navOpen,
             pages = pages,
             selectedPageId = currentPageId,
@@ -410,13 +362,11 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
 }
 
 /**
- * 插件自己的导航目录：从右侧滑进来，占屏幕 72%。
- *
- * 目录来自清单里的 `pages[]`：有 `group` 的页面归到同名的一级里（可折叠），
- * 没有 `group` 的是顶级条目。底部是插件信息，三行都靠右。
+ * 插件自己的导航目录。来自清单里的 `pages[]`：有 `group` 的页面归到同名的一级里（可折叠），
+ * 没有 `group` 的是顶级条目。底部是插件信息。
  */
 @Composable
-private fun PluginNavDrawer(
+private fun PluginNavSheet(
     open: Boolean,
     pages: List<PluginPageManifest>,
     selectedPageId: String,
@@ -431,150 +381,28 @@ private fun PluginNavDrawer(
 ) {
     // 一级分组默认展开；记住用户收起了哪几个
     val collapsed = remember { mutableStateMapOf<String, Boolean>() }
-    val interaction = remember { MutableInteractionSource() }
-
-    Box(Modifier.fillMaxSize()) {
-        AnimatedVisibility(
-            visible = open,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(150)),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.42f))
-                    .clickable(interactionSource = interaction, indication = null, onClick = onDismiss),
+    RoundSheet(show = open, title = "目录", halfFirst = false, onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp), Arrangement.spacedBy(12.dp)) {
+            pages.filter { it.group.isNotBlank() }.groupBy { it.group }.forEach { (group, items) ->
+                val shown = collapsed[group] != true
+                SolidCard(Modifier.fillMaxWidth()) {
+                    ExpandRow(group, shown, { collapsed[group] = shown }) { Column { items.forEach { NavPageRow(it, it.id == selectedPageId) { onSelect(it.id) } } } }
+                }
+            }
+            val single = pages.filter { it.group.isBlank() }
+            if (single.isNotEmpty()) SolidCard(Modifier.fillMaxWidth()) { single.forEach { NavPageRow(it, it.id == selectedPageId) { onSelect(it.id) } } }
+            Text(
+                "v$version · $pluginId\n作者：$author", Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                style = DzhzTheme.type.note, color = DzhzTheme.colors.muted,
             )
-        }
-
-        AnimatedVisibility(
-            visible = open,
-            enter = slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { width -> width },
-            exit = slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { width -> width },
-            modifier = Modifier.align(Alignment.CenterEnd),
-        ) {
-            Column(
-                Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(0.72f)
-                    .clip(RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp))
-                    .background(MiuixTheme.colorScheme.surface)
-                    // 吃掉面板空白处的点击：不然会落到下面的遮罩上，把抽屉关掉
-                    .pointerInput(Unit) { detectTapGestures { } }
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 20.dp),
-            ) {
-                Text(
-                    text = "目录",
-                    style = MiuixTheme.textStyles.title1,
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(18.dp))
-
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    pages.filter { it.group.isNotBlank() }
-                        .groupBy { it.group }
-                        .forEach { (group, items) ->
-                            val isCollapsed = collapsed[group] == true
-                            val arrow by animateFloatAsState(if (isCollapsed) -90f else 0f, label = "groupArrow")
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = SinkFeedback(),
-                                        onClick = { collapsed[group] = !isCollapsed },
-                                    )
-                                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = group,
-                                    style = MiuixTheme.textStyles.title2,
-                                    color = MiuixTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Icon(
-                                    imageVector = Icons.Default.KeyboardArrowDown,
-                                    contentDescription = if (isCollapsed) "展开" else "收起",
-                                    modifier = Modifier.rotate(arrow),
-                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                )
-                            }
-                            AnimatedVisibility(
-                                visible = !isCollapsed,
-                                enter = expandVertically() + fadeIn(),
-                                exit = shrinkVertically() + fadeOut(),
-                            ) {
-                                Column {
-                                    items.forEach { item ->
-                                        NavPageRow(item, item.id == selectedPageId, indent = true) { onSelect(item.id) }
-                                    }
-                                }
-                            }
-                        }
-
-                    pages.filter { it.group.isBlank() }.forEach { item ->
-                        NavPageRow(item, item.id == selectedPageId, indent = false) { onSelect(item.id) }
-                    }
-                }
-
-                Spacer(Modifier.height(16.dp))
-
-                // 插件信息：三行都靠右，body + 次要色
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.End,
-                ) {
-                    Text(
-                        text = "v$version · $pluginId",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        textAlign = TextAlign.End,
-                    )
-                    Text(
-                        text = "作者：$author",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        textAlign = TextAlign.End,
-                    )
-                    // TextLink 自带 10dp 内边距，往右拉回去，链接文字才和上面两行右边对齐
-                    Row(Modifier.offset(x = 10.dp)) {
-                        if (projectUrl.isNotBlank()) TextLink(text = "项目地址", onClick = onOpenProject)
-                        TextLink(text = "插件设置", onClick = onOpenSettings)
-                    }
-                }
+            Row(Modifier.padding(horizontal = 6.dp)) {
+                if (projectUrl.isNotBlank()) TextLink("项目地址", onOpenProject)
+                TextLink("插件设置", onOpenSettings)
             }
         }
     }
 }
 
-/** 目录里的一个页面条目。二级条目缩进，选中项主色字 + 淡主色底。 */
 @Composable
-private fun NavPageRow(
-    page: PluginPageManifest,
-    selected: Boolean,
-    indent: Boolean,
-    onClick: () -> Unit,
-) {
-    val primary = MiuixTheme.colorScheme.primary
-    val tint by animateColorAsState(if (selected) primary.copy(alpha = 0.12f) else Color.Transparent, label = "navSelected")
-    Text(
-        text = page.title.ifBlank { page.id },
-        style = MiuixTheme.textStyles.title3,
-        color = if (selected) primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier = Modifier
-            .padding(start = if (indent) 14.dp else 0.dp, top = 2.dp, bottom = 2.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(tint)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
-                onClick = onClick,
-            )
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-    )
-}
+private fun NavPageRow(page: PluginPageManifest, selected: Boolean, onClick: () -> Unit) =
+    PreferenceItem(page.title.ifBlank { page.id }, selected = selected, onClick = onClick)

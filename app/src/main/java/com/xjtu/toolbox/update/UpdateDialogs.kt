@@ -1,16 +1,26 @@
 package com.xjtu.toolbox.update
 
+import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.controls.ButtonPhase
+import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.surface.AppInsetColor
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.controls.IconTile
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,7 +29,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.runtime.Composable
@@ -34,18 +43,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.BuildConfig
+import io.github.dzhz.ui.controls.PillButton
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import top.yukonga.miuix.kmp.basic.Surface
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.overlay.MorphSheet
+import io.github.dzhz.ui.overlay.ElementSheet
 
 // ══════════════════════════════════════════
 //  本地 What's New 弹窗 —— 堆叠展示版
@@ -62,10 +62,10 @@ internal fun UpdateNoticeDialog(
     // 关掉时先演完滑出、再交给调用方（调用方一收到就把这一层移出组合，来不及演）
     var closing by remember { mutableStateOf(false) }
     val latest = entries.first().first
-    // 画在主窗口根部的同窗口覆盖层里（MorphSheet）：本弹窗由 AppNavigation 直接调用，那一层没有 Scaffold，
+    // 画在主窗口根部的同窗口覆盖层里（ElementSheet）：本弹窗由 AppNavigation 直接调用，那一层没有 Scaffold，
     // Overlay* 渲染不出来；同窗口覆盖层不靠 Scaffold，也不用另开窗口（返回键、跟手返回、下拉、点外部都走 closing）。
     // 不设表头：版本号只在题记下的落款里出现一次。正文的滚动、导航条避让由弹层自己做
-    MorphSheet(
+    ElementSheet(
         visible = show.value && !closing,
         onDismissRequest = { closing = true },
         onDismissed = onDismiss,
@@ -89,13 +89,12 @@ internal fun UpdateNoticeDialog(
                 if (changelog.issues.isNotEmpty()) ChangelogIssues(changelog.issues)
             }
             Spacer(Modifier.height(20.dp))
-            Button(
+            PillButton(
+                text = "知道了",
                 onClick = { closing = true },
                 modifier = Modifier.fillMaxWidth(),
-                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
-            ) {
-                Text("知道了", color = MiuixTheme.colorScheme.onPrimary)
-            }
+                primary = true,
+            )
         }
     }
 }
@@ -119,7 +118,7 @@ private fun verse(quote: String): String {
 /** 卷首题记：大号衬线字、居中，进场时缓缓浮起。 */
 @Composable
 private fun ChangelogEpigraph(quote: String?, caption: String) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(900), label = "epigraph-alpha")
@@ -140,7 +139,7 @@ private fun ChangelogEpigraph(quote: String?, caption: String) {
                 fontFamily = FontFamily.Serif,
                 fontSize = 54.sp,
                 lineHeight = 54.sp,
-                color = cs.primary.copy(alpha = 0.32f),
+                color = cs.accent.copy(alpha = 0.32f),
                 modifier = Modifier.height(34.dp),
             )
             Text(
@@ -151,23 +150,17 @@ private fun ChangelogEpigraph(quote: String?, caption: String) {
                 letterSpacing = 2.sp,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
-                color = cs.onSurface,
+                color = cs.ink,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
             Spacer(Modifier.height(18.dp))
         }
-        Box(
-            Modifier
-                .width(28.dp)
-                .height(1.5.dp)
-                .background(cs.primary.copy(alpha = 0.55f), RoundedCornerShape(1.dp)),
-        )
         Spacer(Modifier.height(10.dp))
         Text(
             caption,
-            style = MiuixTheme.textStyles.footnote1,
+            style = DzhzTheme.type.note,
             letterSpacing = 1.sp,
-            color = cs.onSurfaceVariantSummary,
+            color = cs.muted,
         )
     }
 }
@@ -175,25 +168,25 @@ private fun ChangelogEpigraph(quote: String?, caption: String) {
 /** 多版本叠在一起时的版本小标题：版本号 + 一道细线。 */
 @Composable
 private fun ChangelogVersionHeader(version: String, quote: String?, first: Boolean) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     if (!first) Spacer(Modifier.height(18.dp))
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
         Text(
             "v$version",
-            style = MiuixTheme.textStyles.subtitle,
+            style = DzhzTheme.type.small.strong,
             fontWeight = FontWeight.Bold,
-            color = cs.primary,
+            color = cs.accent,
         )
         Spacer(Modifier.width(10.dp))
-        Box(Modifier.weight(1f).height(1.dp).background(cs.outline.copy(alpha = 0.22f)))
+        SectionDivider(startInset = 0.dp, endInset = 0.dp, modifier = Modifier.weight(1f))
     }
     if (quote != null) {
         Text(
             quote,
             fontFamily = FontFamily.Serif,
-            style = MiuixTheme.textStyles.footnote1,
+            style = DzhzTheme.type.note,
             letterSpacing = 1.sp,
-            color = cs.onSurfaceVariantSummary,
+            color = cs.muted,
             modifier = Modifier.padding(bottom = 6.dp),
         )
     }
@@ -202,20 +195,17 @@ private fun ChangelogVersionHeader(version: String, quote: String?, first: Boole
 /** 一条改动：emoji 落在浅色圆底里，正文留足行距。 */
 @Composable
 private fun ChangelogLine(emoji: String, text: String) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
-        Box(
-            Modifier.size(32.dp).background(cs.primary.copy(alpha = 0.08f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(emoji, fontSize = 15.sp)
+        IconTile(cs.accent, size = 32.dp) {
+            Text(emoji, fontSize = TextSizes.Small)
         }
         Spacer(Modifier.width(12.dp))
         Text(
             text,
-            style = MiuixTheme.textStyles.body2,
+            style = DzhzTheme.type.small,
             lineHeight = 22.sp,
-            color = cs.onSurface,
+            color = cs.ink,
             modifier = Modifier.weight(1f).padding(top = 5.dp),
         )
     }
@@ -224,20 +214,14 @@ private fun ChangelogLine(emoji: String, text: String) {
 /** 已知问题：浅红底的一小块，与改动条目分开。 */
 @Composable
 private fun ChangelogIssues(issues: List<String>) {
-    val cs = MiuixTheme.colorScheme
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = 10.dp)
-            .background(cs.error.copy(alpha = 0.07f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-    ) {
-        Text("已知问题", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Bold, color = cs.error)
+    val cs = DzhzTheme.colors
+    SolidCard(Modifier.fillMaxWidth().padding(top = 10.dp), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
+        Text("已知问题", style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, color = cs.danger)
         issues.forEach { issue ->
             Row(Modifier.padding(top = 6.dp)) {
-                Text("·", style = MiuixTheme.textStyles.body2, color = cs.error)
+                Text("·", style = DzhzTheme.type.small, color = cs.danger)
                 Spacer(Modifier.width(8.dp))
-                Text(issue, style = MiuixTheme.textStyles.body2, lineHeight = 21.sp, color = cs.onSurfaceVariantSummary)
+                Text(issue, style = DzhzTheme.type.small, lineHeight = 21.sp, color = cs.muted)
             }
         }
     }
@@ -274,10 +258,10 @@ fun AutoUpdateDialog(
         else if (waited && download is UpdateDownloads.State.Ready && AppUpdater.canInstallPackages(context)) show.value = false
     }
 
-    // 画在主窗口根部的同窗口覆盖层里（MorphSheet），不靠 Scaffold、不另开窗口。
+    // 画在主窗口根部的同窗口覆盖层里（ElementSheet），不靠 Scaffold、不另开窗口。
     // 关掉统一是 show = false：演完滑出才调 onDismiss（调用方一收到就把这一层移出组合）。
     // 返回键、跟手返回、下拉、点外部都走这里；正文的滚动、导航条避让由弹层自己做
-    MorphSheet(
+    ElementSheet(
         visible = show.value,
         onDismissRequest = { show.value = false },
         onDismissed = onDismiss,
@@ -300,13 +284,13 @@ fun AutoUpdateDialog(
             if (meta.isNotEmpty()) {
                 Text(
                     meta.joinToString(" · "),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    style = DzhzTheme.type.small,
+                    color = DzhzTheme.colors.muted
                 )
                 Spacer(Modifier.height(8.dp))
             }
             if (body.isNotBlank()) {
-                GithubMarkdown(body, textStyle = MiuixTheme.textStyles.body2)
+                GithubMarkdown(body, textStyle = DzhzTheme.type.small)
             }
 
             Spacer(Modifier.height(16.dp))
@@ -316,58 +300,42 @@ fun AutoUpdateDialog(
             // 只有 PR 包才去读 GitHub 登录：普通更新不碰那份加密存储
             val github = if (isPr) com.xjtu.toolbox.community.SecureGithubSession.get().login.collectAsState().value else null
             if (isPr && github == null) {
-                Button(
+                PillButton(
+                    text = "去浏览器下载",
                     onClick = {
                         com.xjtu.toolbox.update.PrBuild.open(context, releaseUrl)
                         show.value = false
                     },
-                    colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
+                    primary = true,
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("去浏览器下载", color = MiuixTheme.colorScheme.onPrimary)
-                }
+                )
                 Text(
                     "浏览器里要登录过 GitHub。也可以在「岱宗盒子 Dev」的开发者选项里登录，直接下载安装。",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     modifier = Modifier.padding(top = 8.dp),
                 )
             } else if (downloadUrl.isNotEmpty()) {
                 if (running != null) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        CircularProgressIndicator(
-                            progress = running.percent / 100f,
-                            size = 20.dp,
-                            strokeWidth = 2.dp,
-                            colors = ProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = MiuixTheme.colorScheme.primary)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "正在下载 ${running.percent}%",
-                            style = MiuixTheme.textStyles.body1,
-                            color = MiuixTheme.colorScheme.primary
-                        )
-                    }
+                    PillButton(
+                        "下载", { }, Modifier.fillMaxWidth(), primary = true, phase = ButtonPhase.Busy, progress = { running.percent / 100f }, busyText = "正在下载 ${running.percent}%",
+                    )
                 } else {
                     if (download is UpdateDownloads.State.Failed) {
                         Text(
                             download.message,
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.error,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.danger,
                             modifier = Modifier.padding(bottom = 8.dp),
                         )
                     }
-                    Button(
+                    PillButton(
                         // 已经下好的（含 Wi-Fi 下提前下好的）直接弹安装
                         onClick = { UpdateDownloads.start(context, updateInfo) },
-                        colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
+                        primary = true,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Default.Download, null, Modifier.size(16.dp), tint = MiuixTheme.colorScheme.onPrimary)
+                        Icon(Icons.Default.Download, null, Modifier.size(16.dp), tint = DzhzTheme.colors.onAccent)
                         Spacer(Modifier.width(6.dp))
                         Text(
                             when (download) {
@@ -375,7 +343,7 @@ fun AutoUpdateDialog(
                                 is UpdateDownloads.State.Failed -> "继续下载"
                                 else -> "下载并安装"
                             },
-                            color = MiuixTheme.colorScheme.onPrimary,
+                            color = DzhzTheme.colors.onAccent,
                         )
                     }
                 }
@@ -384,35 +352,25 @@ fun AutoUpdateDialog(
             // 直接下载被 GitHub 拒掉时还有一条路
             if (isPr && github != null && running == null) {
                 Spacer(Modifier.height(8.dp))
-                TextButton(
+                PillButton(
                     text = "去浏览器下载",
                     onClick = {
                         com.xjtu.toolbox.update.PrBuild.open(context, releaseUrl)
                         show.value = false
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
                 )
             }
 
             Spacer(Modifier.height(8.dp))
-            TextButton(
+            PillButton(
                 text = if (running != null) "后台下载" else dismissText,
                 onClick = { show.value = false },
                 modifier = Modifier.fillMaxWidth(),
-                colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
             )
             if (running != null) {
                 Spacer(Modifier.height(8.dp))
-                TextButton(
-                    text = "取消下载",
-                    onClick = {
-                        waited = false
-                        UpdateDownloads.cancel()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
-                )
+                TextLink("取消下载", { waited = false; UpdateDownloads.cancel() }, Modifier.align(Alignment.CenterHorizontally), color = DzhzTheme.colors.muted, contentPadding = TextLinkDefaults.TouchPadding)
             }
         }
     }

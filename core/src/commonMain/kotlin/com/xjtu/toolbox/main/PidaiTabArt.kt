@@ -37,8 +37,6 @@ import com.xjtu.toolbox.shell.ShellTab
 import com.xjtu.toolbox.shell.ShellTabArt
 import com.xjtu.toolbox.shell.ShellTabVariant
 import com.xjtu.toolbox.shell.ShellTabs
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 
 /* 小岱在底栏和宽屏侧栏里的那一格：画成会动的机器人。 */
@@ -97,74 +95,6 @@ private fun PidaiTabButton(
     )
 }
 
-/**
- * 侧栏里的屁岱。miuix 侧栏的展开进度是 internal 的，这里用同一条弹簧自己算一份，
- * 几何照它的公式，展开 / 收起时和邻居一起平滑移动。
- */
-@Composable
-private fun RailPidaiItem(
-    tabs: ShellTabs,
-    current: ShellTab?,
-    tab: ShellTab,
-    onClick: () -> Unit,
-    expanded: Boolean,
-    onPidaiBoundsChange: (Rect) -> Unit,
-) {
-    val railProgress by animateFloatAsState(
-        targetValue = if (expanded) 1f else 0f,
-        animationSpec = spring(dampingRatio = 1f, stiffness = 322f, visibilityThreshold = 0.001f),
-        label = "pidaiRailProgress",
-    )
-    // 布局阶段读写，不用 State
-    val contentRight = remember { floatArrayOf(0f) }
-    Layout(
-        modifier = Modifier
-            // 气泡锚在内容右端：收起时是图标右边，展开时是文字右边
-            .onGloballyPositioned {
-                val b = it.boundsInRoot()
-                onPidaiBoundsChange(b.copy(right = b.left + contentRight[0]))
-            }
-            .fillMaxWidth()
-            .padding(vertical = 12.dp) // = NavigationRailDefaults.ItemVerticalPadding
-            .clickable(onClick = onClick),
-        content = {
-            PidaiTabButton(
-                tabs = tabs,
-                current = current,
-                tab = tab,
-                onClick = onClick,
-                selected = current?.id == tab.id,
-                diameter = 40.dp,
-                paper = MiuixTheme.colorScheme.surface,
-                vertical = true,
-            )
-            Text(
-                tab.label,
-                color = MiuixTheme.colorScheme.onSurfaceContainer,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                modifier = Modifier.graphicsLayer { alpha = railProgress },
-            )
-        },
-    ) { measurables, constraints ->
-        val f = railProgress.coerceIn(0f, 1f)
-        val icon = measurables[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
-        val labelMax = (constraints.maxWidth - 70.dp.roundToPx() - 26.dp.roundToPx()).coerceAtLeast(0)
-        val label = measurables[1].measure(Constraints(maxWidth = labelMax))
-        // 与邻居按中心对齐：miuix 图标中心收起、展开时都在 40dp，文字起点 70dp
-        val iconX = (40.dp.toPx() - icon.width / 2f).toInt()
-        val labelX = 70.dp.roundToPx()
-        val height = maxOf(icon.height, label.height)
-        val iconRight = (iconX + icon.width).toFloat()
-        contentRight[0] = lerp(iconRight, maxOf(iconRight, (labelX + label.width).toFloat()), f)
-        layout(constraints.maxWidth, height) {
-            icon.placeRelative(iconX, (height - icon.height) / 2)
-            if (f > 0f) label.placeRelative(labelX, (height - label.height) / 2)
-        }
-    }
-}
-
 /** 手机端的 [ShellTabArt]：屁岱那一格自己画（`PidaiNavButton`），其余格交给共享壳。 */
 class PidaiShellTabArt(
     private val tabs: ShellTabs,
@@ -188,18 +118,6 @@ class PidaiShellTabArt(
             modifier = variant.modifier.onGloballyPositioned { onPidaiBoundsChange(it.boundsInRoot()) },
             liftUp = variant.liftUp,
             vertical = variant.vertical,
-        )
-    }
-
-    @Composable
-    override fun railTab(current: ShellTab?, tab: ShellTab, expanded: Boolean, variant: ShellTabVariant) {
-        RailPidaiItem(
-            tabs = tabs,
-            current = current,
-            tab = tab,
-            onClick = variant.onClick,
-            expanded = expanded,
-            onPidaiBoundsChange = onPidaiBoundsChange,
         )
     }
 }

@@ -19,7 +19,7 @@ PAGES = {
     'profile': ('首页', '设置', '登录以使用全部功能', '统一身份认证',
                 '用学号（或手机号）和统一认证密码登录', '学号 / 手机号', '密码', '登录'),
     'settings': ('设置', '外观', '返回'),
-    'schedule': ('日程', '首页', '更多', '重试'),
+    'schedule': ('日程', '首页', '查看学校课表需要登录', '去登录'),
     'accounts': ('账号管理', '当前账号', '未登录', '已保存 0', '还没有保存账号', '新增账号', '添加账号'),
     'add': ('添加账号', '学号 / 手机号', '密码', '登录并添加', '取消'),
 }
@@ -291,8 +291,8 @@ class GuestSmokeTest(unittest.TestCase):
         ])
         self.assertEqual(controls['日程'], (120, 230))
 
-    def test_migration_only_schedule_shortcut_fails_even_if_retry_is_present(self):
-        for marker in ('登录教务', '登录教务后同步课程与考试', '还没有课表'):
+    def test_guest_schedule_rejects_retry_and_legacy_shortcuts(self):
+        for marker in ('重试', '登录教务', '登录教务后同步课程与考试', '还没有课表'):
             emulator = self.exercise('harmony', {'schedule': PAGES['schedule'] + (marker,)},
                                      mismatch='guest schedule.*' + marker)
             self.assertEqual(emulator.actions, [('home', '日程')])

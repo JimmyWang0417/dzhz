@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.qrlogin
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.network.APP_UA
 import com.xjtu.toolbox.network.SUPERAPP_UA_SUFFIX
@@ -74,7 +75,7 @@ object CasQrLogin {
             /** 确认按钮独占这次授权。失败时重新扫码，不能重放。 */
             suspend fun confirm(): Result {
                 currentCoroutineContext().ensureActive()
-                if (!consumed.compareAndSet(false, true)) return Failed("请重新扫码")
+                if (!consumed.compareAndSet(false, true)) return Failed(NetworkStrings.current.qrLoginRescan)
                 return send()
             }
         }
@@ -85,7 +86,7 @@ object CasQrLogin {
     }
 
     suspend fun markScanned(transport: Transport, scanned: String): Result {
-        val ticket = parseTicket(scanned) ?: return Result.Invalid("不是西安交大扫码登录二维码")
+        val ticket = parseTicket(scanned) ?: return Result.Invalid(NetworkStrings.current.qrLoginInvalidCode)
         val authorize = authorizeUrl(ticket)
         val headers = mapOf(
             AGENT_HEADER to USER_AGENT,
@@ -120,26 +121,26 @@ object CasQrLogin {
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Result.Failed(FriendlyError.of(e, "扫码登录"))
+        Result.Failed(FriendlyError.of(e, NetworkStrings.current.qrLoginAction))
     }
 
     private fun failure(response: Response): Result? = when {
         response.code == 404 || response.code == 410 ->
-            Result.Expired("二维码已失效（${response.code}），请在电脑上重新生成")
+            Result.Expired(NetworkStrings.current.qrLoginExpired(response.code))
         response.loginRequired || response.code == 401 ->
-            Result.Failed("统一认证登录已失效，请稍后重试")
-        response.code !in 200..299 -> Result.Failed("服务器返回 ${response.code}")
+            Result.Failed(NetworkStrings.current.qrLoginCasExpired)
+        response.code !in 200..299 -> Result.Failed(NetworkStrings.current.qrLoginServerStatus(response.code))
         else -> null
     }
 
     private fun parseAuthResult(response: Response): Result {
-        if (response.code != 200) return Result.Failed("服务器返回 ${response.code}")
+        if (response.code != 200) return Result.Failed(NetworkStrings.current.qrLoginServerStatus(response.code))
         return try {
             val json = Json.parseToJsonElement(response.body).jsonObject
             if (json["code"]?.jsonPrimitive?.intOrNull == 0) Result.Success
-            else Result.Failed(json["message"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "确认未成功")
+            else Result.Failed(json["message"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: NetworkStrings.current.qrLoginConfirmFailed)
         } catch (_: Exception) {
-            Result.Failed("响应解析失败")
+            Result.Failed(NetworkStrings.current.qrLoginParseFailed)
         }
     }
 }

@@ -7,7 +7,7 @@ import com.xjtu.toolbox.platform.qrCodeModules
 import com.xjtu.toolbox.ui.components.CodeMatrixView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import com.xjtu.toolbox.ui.components.LocalPageVisible
+import io.github.dzhz.ui.page.LocalPageVisible
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -114,7 +114,7 @@ private fun OnlineLobbyContent(
     val cancel = { state.reset(); onCancel() }
 
     // 开房 → 等人 → 扫码 → 出错几个阶段之间淡入淡出，不硬切
-    com.xjtu.toolbox.ui.components.AppSwitchContent(state.stage, Modifier.fillMaxSize(), label = "lobbyStage") { stage ->
+    io.github.dzhz.ui.motion.AppSwitchContent(state.stage, Modifier.fillMaxSize(), label = "lobbyStage") { stage ->
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -132,7 +132,7 @@ private fun OnlineLobbyContent(
                 Spacer12()
                 // 开房的人定规则：先后手、以及各棋自己的参数（围棋路数）
                 LobbyOptionRow("先后手") {
-                    com.xjtu.toolbox.ui.components.AppSegmentedTabs(
+                    io.github.dzhz.ui.controls.AppSegmentedTabs(
                         tabs = listOf("我先走", "对方先走"),
                         selectedTabIndex = if (state.hostFirst) 0 else 1,
                         onTabSelected = { state.hostFirst = it == 0 },
@@ -148,7 +148,7 @@ private fun OnlineLobbyContent(
                     Text("创建房间（我显示二维码）", color = MiuixTheme.colorScheme.onPrimary)
                 }
                 Spacer(8.dp)
-                Button(onClick = { withBlePermission { state.beginScanning() } }, modifier = Modifier.fillMaxWidth(), colors = com.xjtu.toolbox.ui.components.appTonalButtonColors()) {
+                Button(onClick = { withBlePermission { state.beginScanning() } }, modifier = Modifier.fillMaxWidth()) {
                     Text("加入房间（我扫对方的码）")
                 }
                 Spacer(8.dp)
@@ -167,7 +167,7 @@ private fun OnlineLobbyContent(
                 Spacer(8.dp)
                 Text(state.statusText, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center)
                 Spacer12()
-                com.xjtu.toolbox.ui.components.TextLink(text = "取消等待", onClick = cancel)
+                io.github.dzhz.ui.controls.TextLink(text = "取消等待", onClick = cancel)
             }
 
             LobbyStage.JOIN_SCANNING -> {
@@ -187,7 +187,7 @@ private fun OnlineLobbyContent(
                     )
                 }
                 Spacer12()
-                com.xjtu.toolbox.ui.components.TextLink(text = "取消", onClick = cancel)
+                io.github.dzhz.ui.controls.TextLink(text = "取消", onClick = cancel)
             }
 
             LobbyStage.JOIN_CONNECTING -> {
@@ -195,7 +195,7 @@ private fun OnlineLobbyContent(
                 Spacer(8.dp)
                 Text(state.statusText, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center)
                 Spacer12()
-                com.xjtu.toolbox.ui.components.TextLink(text = "取消", onClick = cancel)
+                io.github.dzhz.ui.controls.TextLink(text = "取消", onClick = cancel)
             }
 
             LobbyStage.FAILED -> {
@@ -207,7 +207,7 @@ private fun OnlineLobbyContent(
                     Text("重试", color = MiuixTheme.colorScheme.onPrimary)
                 }
                 Spacer(8.dp)
-                com.xjtu.toolbox.ui.components.TextLink(text = "返回", onClick = cancel)
+                io.github.dzhz.ui.controls.TextLink(text = "返回", onClick = cancel)
             }
         }
     }

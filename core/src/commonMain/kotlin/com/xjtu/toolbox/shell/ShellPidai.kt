@@ -22,8 +22,8 @@ import com.xjtu.toolbox.agent.ProactiveSource
 import com.xjtu.toolbox.agent.hidesPidai
 import com.xjtu.toolbox.agent.pidaiHiddenByPage
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.AppPageScaffold
-import com.xjtu.toolbox.ui.isWideLayout
+import io.github.dzhz.ui.page.AppPageScaffold
+import io.github.dzhz.ui.adaptive.isWideLayout
 
 /**
  * 桌面和网页的小岱接线。这两端没有压栈导航，底栏（侧栏）一直露着：当前页是栏上某一格时它站在栏上，
@@ -48,7 +48,7 @@ fun rememberShellPidaiStage(nav: ShellNavState, source: ProactiveSource): PidaiS
 @Composable
 fun ShellPidaiAccessory(stage: PidaiStage, nav: ShellNavState, form: ShellBarAccessoryForm, demo: Boolean, openAgent: () -> Unit) {
     if (nav.hidesPidai()) return
-    val rail = form == ShellBarAccessoryForm.RAIL
+    val side = form == ShellBarAccessoryForm.SIDE
     PidaiOrb(
         voice = null,
         onTap = {
@@ -62,10 +62,10 @@ fun ShellPidaiAccessory(stage: PidaiStage, nav: ShellNavState, form: ShellBarAcc
         onHoldStart = {},
         onHoldEnd = {},
         onBoundsChange = {},
-        inRail = rail,
+        inRail = side,
         anchor = stage.barAnchor,
         motion = stage.barMotion,
-        strolls = !rail && !stage.hover,
+        strolls = !side && !stage.hover,
     )
 }
 

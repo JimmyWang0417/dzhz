@@ -190,6 +190,9 @@ internal fun rememberAppHome(
     val onBarNow = rememberUpdatedState(onBar)
 
     val host = remember(mobile, context, demo) { object : HomeHost by mobile {
+        override val appVersion: String get() = com.xjtu.toolbox.BuildConfig.VERSION_NAME
+        override val translationSources: List<com.xjtu.toolbox.l10n.L10nTbdSource>
+            get() = listOf(com.xjtu.toolbox.attendance.l10n.AttendanceStrings)
         override val onChannelBadgeTap: () -> Unit
             get() = {
                 when (val pr = com.xjtu.toolbox.update.PrBuild.current) {

@@ -1,16 +1,31 @@
 package com.xjtu.toolbox.agent
 
-import androidx.compose.foundation.background
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.surface.BubbleTail
+import io.github.dzhz.ui.feedback.Bubble
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -19,11 +34,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
-import com.xjtu.toolbox.ui.VisiblePageEffect
+import io.github.dzhz.ui.page.VisiblePageEffect
 import kotlinx.coroutines.delay
 import kotlinx.datetime.LocalDateTime
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 const val PIDAI_PROACTIVE_STORE = "pidai_proactive"
 const val PIDAI_LEVEL_KEY = "level"
@@ -92,7 +105,7 @@ fun PidaiHero(
         agentWelcomePlainHero(title, facts, now)
         return
     }
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = DzhzTheme.colors.accent
     val look = pidaiNavAppearance()
     var line by remember(facts) {
         mutableStateOf(heroLine ?: pickLine(facts, now, null) ?: "课表、考试、空教室、饭卡，直接问我就行")
@@ -157,7 +170,7 @@ fun PidaiHero(
             BloubBotIcon(
                 beat = beat,
                 ink = look.ink,
-                paper = MiuixTheme.colorScheme.surface,
+                paper = DzhzTheme.colors.page,
                 cast = look.cast,
                 shape = look.shape,
                 pokeSerial = pokes.serial,
@@ -170,45 +183,27 @@ fun PidaiHero(
             )
         }
         Spacer(Modifier.width(12.dp))
-        // 对话气泡：左边一个小尖角指向屁岱
-        Column(
-            Modifier
-                .weight(1f)
-                .drawBehind {
-                    val r = 7.dp.toPx()
-                    val path = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(0f, size.height / 2f - r)
-                        lineTo(-r, size.height / 2f)
-                        lineTo(0f, size.height / 2f + r)
-                        close()
-                    }
-                    drawPath(path, primary.copy(alpha = 0.12f))
-                }
-                .clip(RoundedCornerShape(20.dp))
-                .background(
-                    Brush.linearGradient(
-                        listOf(primary.copy(alpha = 0.12f), TintViolet.copy(alpha = 0.08f)),
-                    )
-                )
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        ) {
+        // 对话气泡：朝着屁岱那个角收小
+        Bubble(Modifier.weight(1f), BubbleTail.BottomStart) {
+Column {
             Text(
                 title,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = MiuixTheme.colorScheme.onSurface,
+                color = DzhzTheme.colors.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(4.dp))
             Box {
-                Text(line, style = MiuixTheme.textStyles.body2, color = Color.Transparent)
+                Text(line, style = DzhzTheme.type.small, color = Color.Transparent)
                 Text(
                     line.take(shown),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.small,
+                    color = DzhzTheme.colors.muted,
                 )
             }
         }
+}
     }
 }

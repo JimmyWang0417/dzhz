@@ -1,19 +1,35 @@
 package com.xjtu.toolbox.jiaocai1
 
-import androidx.compose.foundation.shape.RoundedCornerShape
-import com.xjtu.toolbox.ui.input.appSinkFeedback
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.xjtu.toolbox.ui.glass.tabContentPadding
-import com.xjtu.toolbox.platform.BackHandler
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import io.github.dzhz.ui.overlay.AppDropdownMenu
+import io.github.dzhz.ui.controls.AppFilterChip
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.theme.Brights
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.theme.LocalContentColor
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.media.PictureState
+import io.github.dzhz.ui.media.BookCover
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.feedback.ProgressLine
+import io.github.dzhz.ui.controls.ClosableChip
+import io.github.dzhz.ui.controls.AppIconButton
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onClick
+import io.github.dzhz.ui.controls.IconTile
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.controls.PillButton
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.dzhz.ui.platform.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,15 +39,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,10 +54,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,43 +62,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppInsetColor
-import com.xjtu.toolbox.ui.components.AppSearchBar
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.rememberRetainedLazyListState
-import com.xjtu.toolbox.ui.components.rememberRetainedLazyStaggeredGridState
-import com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
-import com.xjtu.toolbox.ui.adaptive.readableWidth
+import io.github.dzhz.ui.fields.SearchField
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.lists.rememberRetainedLazyListState
+import io.github.dzhz.ui.lists.rememberRetainedLazyStaggeredGridState
+import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
+import io.github.dzhz.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.lazy.staggeredgrid.items
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleSurface
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
-import com.xjtu.toolbox.ui.components.overScrollVertical
 import com.xjtu.toolbox.auth.LocalAuthExpiry
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.AppTabPager
-import com.xjtu.toolbox.ui.glass.*
+import io.github.dzhz.ui.page.AppTabPager
 import kotlin.time.Clock
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.rememberZoomOrigin
+import io.github.dzhz.ui.nav.rememberZoomOrigin
 import com.xjtu.toolbox.util.campusDateTimeOf
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 /**
  * 教材全文库那一屏（书架 + 五种字段检索 + 中图法分类树）。
@@ -128,13 +118,13 @@ fun Jiaocai1LibraryScreen(
     Jiaocai1UsageNotice(onDecline = onBack)
 
     var selectedTab by rememberSaveable { mutableIntStateOf(1) }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     PageScaffold(
         title = "教材全文",
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         bottomContent = {
-                    com.xjtu.toolbox.ui.components.DockedPageTabs(
+                    io.github.dzhz.ui.page.DockedPageTabs(
                         tabs = listOf("书架", "全文库"),
                         selectedTabIndex = selectedTab,
                         onTabSelected = { selectedTab = it },
@@ -142,12 +132,7 @@ fun Jiaocai1LibraryScreen(
                 },
     ) { page ->
         // 书架 / 全文库
-        com.xjtu.toolbox.ui.components.PageBottomTabsHost(
-            tabs = listOf("书架", "全文库"),
-            selectedTabIndex = selectedTab,
-            onTabSelected = { selectedTab = it },
-            modifier = Modifier.fillMaxSize(),
-        ) {
+        Box(Modifier.fillMaxSize()) {
         Column(
             Modifier
                 
@@ -261,31 +246,23 @@ private fun ShelfTab(
     var pendingRemove by remember { mutableStateOf<Jiaocai1ShelfRecord?>(null) }
 
     pendingRemove?.let { target ->
-        WindowDialog(
+        RoundDialog(
             show = true,
             title = "移出书架",
             summary = "将「${target.title.ifBlank { "未命名教材" }}」移出书架，阅读进度" +
                 (if (isLocalPdfSsno(target.ssno)) "和应用内保存的 PDF " else "") + "一并清除",
             onDismissRequest = { pendingRemove = null },
         ) {
-            Row(Modifier.fillMaxWidth()) {
-                TextButton(
-                    text = "取消",
-                    onClick = { pendingRemove = null },
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(20.dp))
-                TextButton(
-                    text = "移出",
-                    onClick = {
-                        val ssno = target.ssno
-                        pendingRemove = null
-                        scope.launch { onRemove(ssno) }
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
-            }
+            DialogButtons(
+                "移出",
+                {
+                    val ssno = target.ssno
+                    pendingRemove = null
+                    scope.launch { onRemove(ssno) }
+                },
+                cancel = "取消",
+                onCancel = { pendingRemove = null },
+            )
         }
     }
 
@@ -305,10 +282,10 @@ private fun ShelfTab(
                 )
                 if (onImportPdf != null) {
                     Spacer(Modifier.height(12.dp))
-                    TextButton(
+                    PillButton(
                         text = "导入本地 PDF",
                         onClick = onImportPdf,
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 }
             }
@@ -319,7 +296,7 @@ private fun ShelfTab(
     // 宽屏书架分两三列（见 AdaptiveCardGrid）
     AdaptiveCardGrid(
         state = listState,
-        modifier = Modifier.fillMaxSize().overScrollVertical(),
+        modifier = Modifier.fillMaxSize(),
         spacing = 10.dp,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
     ) {
@@ -330,12 +307,12 @@ private fun ShelfTab(
             ) {
                 Text(
                     "共 ${uniqueItems.size} 本",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     modifier = Modifier.weight(1f),
                 )
                 if (onImportPdf != null) {
-                    ImportPdfChip(onClick = onImportPdf)
+                    PillButton("导入 PDF", onImportPdf, small = true, tonal = true, primary = true, icon = Icons.Default.Add)
                 }
             }
         }
@@ -348,38 +325,6 @@ private fun ShelfTab(
             )
         }
         fullLineItem { Spacer(Modifier.height(60.dp)) }
-    }
-}
-
-@Composable
-private fun ImportPdfChip(onClick: () -> Unit) {
-    Row(
-        Modifier
-            .squircleSurface(
-                color = MiuixTheme.colorScheme.primary.copy(alpha = 0.12f),
-                cornerRadius = 99.dp,
-            )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = appSinkFeedback(),
-                onClick = onClick,
-            )
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            Icons.Default.Add,
-            contentDescription = null,
-            modifier = Modifier.size(14.dp),
-            tint = MiuixTheme.colorScheme.primary,
-        )
-        Spacer(Modifier.width(4.dp))
-        Text(
-            "导入 PDF",
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.primary,
-            fontWeight = FontWeight.Medium,
-        )
     }
 }
 
@@ -401,17 +346,9 @@ private fun ShelfCard(
     // 书封 → 阅读器的「一镜到底」，见 [COVER_CORNER]
     val cover = rememberZoomOrigin(COVER_CORNER)
 
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(CardDefaults.CornerRadius))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = appSinkFeedback(),
-                onClick = { cover.open(AppRoute.Jiaocai1Reader(row.ssno, row.title), fallback = onOpen) },
-            ),
-        cornerRadius = 18.dp,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
+    SolidCard(
+        Modifier.fillMaxWidth(),
+        onClick = { cover.open(AppRoute.Jiaocai1Reader(row.ssno, row.title)) { onOpen() } },
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             CoverThumb(
@@ -428,7 +365,7 @@ private fun ShelfCard(
             Column(Modifier.weight(1f)) {
                 Text(
                     row.title.ifBlank { "未命名教材" },
-                    style = MiuixTheme.textStyles.body2,
+                    style = DzhzTheme.type.small,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -437,49 +374,26 @@ private fun ShelfCard(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         row.author,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Spacer(Modifier.height(8.dp))
                 if (row.totalPages > 0) {
-                    LinearProgressIndicator(
-                        progress = progressFrac,
-                        modifier = Modifier.fillMaxWidth(),
-                        height = 3.dp,
-                        colors = ProgressIndicatorDefaults.progressIndicatorColors(
-                            foregroundColor = MiuixTheme.colorScheme.primary,
-                            backgroundColor = AppInsetColor,
-                        ),
-                    )
+                    ProgressLine(progressFrac, height = 3.dp)
                     Spacer(Modifier.height(6.dp))
                 }
                 Text(
                     listOf(progressLabel, whenLabel).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                 )
             }
             // 48dp 触摸目标：紧挨着整卡点击区，小了极易误触进阅读器
-            Box(
-                Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = appSinkFeedback(),
-                        onClick = onRemove,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Outlined.Delete,
-                    contentDescription = "移出书架",
-                    modifier = Modifier.size(20.dp),
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                )
+            AppIconButton(onRemove, Modifier.size(48.dp), danger = true) {
+                Icon(Icons.Outlined.Delete, contentDescription = "移出书架", modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -528,85 +442,23 @@ private fun SearchTab(
     val listState = rememberRetainedLazyStaggeredGridState("jiaocai1_search_${field.key}_$clsName")
     val uniqueBooks = remember(books) { books.distinctBy { it.ssno } }
     Column(Modifier.fillMaxSize()) {
-        Card(
-            modifier = Modifier
-                .readableWidth()
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            cornerRadius = 18.dp,
-            colors = CardDefaults.defaultColors(color = AppCardColor),
-        ) {
-            Column(Modifier.padding(12.dp)) {
-                AppSearchBar(
-                    query = keyword,
-                    onQueryChange = onKeywordChange,
-                    label = "按${field.label}检索",
-                    onSearch = { onSearch() },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(10.dp))
-                com.xjtu.toolbox.ui.components.AppSegmentedTabs(
-                    tabs = Jiaocai1SearchField.entries.map { it.label },
-                    selectedTabIndex = field.ordinal,
-                    onTabSelected = { onFieldChange(Jiaocai1SearchField.entries[it]) },
-                    compact = true,
-                )
+        Column(Modifier.readableWidth().fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+            SearchField(keyword, onKeywordChange, Modifier.fillMaxWidth(), label = "按${field.label}检索", onSearch = { onSearch() })
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                var choosing by remember { mutableStateOf(false) }
+                Box {
+                    AppFilterChip(choosing, { choosing = true }, "按${field.label}", opensMenu = true)
+                    AppDropdownMenu(choosing, { choosing = false }) { Jiaocai1SearchField.entries.forEach { one -> option(one.label, selected = one == field) { onFieldChange(one) } } }
+                }
                 if (clsName.isNotBlank()) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .squircleSurface(
-                                color = MiuixTheme.colorScheme.primaryContainer,
-                                cornerRadius = 10.dp,
-                            )
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = appSinkFeedback(),
-                                onClickLabel = "回到分类树里这一层",
-                                onClick = onBrowseCls,
-                            )
-                            .padding(start = 10.dp, top = 8.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "限定",
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        // 整条链路：上级淡一点，选中的那一类加粗；太长时中间折成「…」
-                        val chain = clsPath.ifEmpty { listOf(clsName) }
-                        val parts = if (chain.size > 3) listOf(chain.first(), "…", chain.last()) else chain
-                        Text(
-                            androidx.compose.ui.text.buildAnnotatedString {
-                                parts.forEachIndexed { i, part ->
-                                    if (i > 0) append("  ›  ")
-                                    if (i == parts.lastIndex) {
-                                        pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Medium))
-                                        append(part)
-                                        pop()
-                                    } else append(part)
-                                }
-                            },
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        // × 单独一块点击区：取消限定；点别处是回到分类树那一层
-                        Box(
-                            Modifier.clip(CircleShape).clickable(onClick = onClearCls).padding(horizontal = 10.dp, vertical = 2.dp),
-                        ) {
-                            Icon(
-                                Icons.Default.Close,
-                                contentDescription = "取消分类限定",
-                                modifier = Modifier.size(14.dp),
-                                tint = MiuixTheme.colorScheme.onPrimaryContainer,
-                            )
-                        }
-                    }
+                    // 整条链路，太长时中间折成「…」
+                    val chain = clsPath.ifEmpty { listOf(clsName) }
+                    val parts = if (chain.size > 3) listOf(chain.first(), "…", chain.last()) else chain
+                    // 点叉取消限定；点文字回到分类树那一层
+                    ClosableChip(
+                        parts.joinToString(" › "), onClose = onClearCls, modifier = Modifier.semantics { onClick("回到分类树里这一层", null) },
+                        closeLabel = "取消分类限定", onClick = onBrowseCls,
+                    )
                 }
             }
         }
@@ -630,15 +482,15 @@ private fun SearchTab(
             // 宽屏检索结果分两三列（见 AdaptiveCardGrid）
             else -> AdaptiveCardGrid(
                 state = listState,
-                modifier = Modifier.weight(1f).overScrollVertical(),
+                modifier = Modifier.weight(1f),
                 spacing = 10.dp,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 fullLineItem {
                     Text(
                         "共 ${result.totalRows} 条",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                     )
                 }
@@ -651,13 +503,13 @@ private fun SearchTab(
                             Box(
                                 Modifier.fillMaxWidth().padding(vertical = 16.dp),
                                 contentAlignment = Alignment.Center
-                            ) { com.xjtu.toolbox.ui.components.TextLink(text = "加载失败，点击重试", onClick = onLoadMore) }
+                            ) { io.github.dzhz.ui.controls.TextLink(text = "加载失败，点击重试", onClick = onLoadMore) }
                         } else {
                             LaunchedEffect(result.currentPage) { onLoadMore() }
                             Box(
                                 Modifier.fillMaxWidth().padding(vertical = 16.dp),
                                 contentAlignment = Alignment.Center
-                            ) { CircularProgressIndicator(size = 24.dp) }
+                            ) { LoadingArc(size = 24.dp) }
                         }
                     }
                 }
@@ -675,17 +527,9 @@ private fun Jiaocai1BookCard(
 ) {
     // 检索结果点开同样从书封长成阅读器（与书架同一套，见 [COVER_CORNER]）
     val cover = rememberZoomOrigin(COVER_CORNER)
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(CardDefaults.CornerRadius))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = appSinkFeedback(),
-                onClick = { cover.open(AppRoute.Jiaocai1Reader(book.ssno, book.title), fallback = onClick) },
-            ),
-        cornerRadius = 18.dp,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
+    SolidCard(
+        Modifier.fillMaxWidth(),
+        onClick = { cover.open(AppRoute.Jiaocai1Reader(book.ssno, book.title)) { onClick() } },
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
             CoverThumb(
@@ -699,7 +543,7 @@ private fun Jiaocai1BookCard(
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    book.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
+                    book.title, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 val meta = listOf(book.author, book.publishDate).filter { it.isNotBlank() }
@@ -707,8 +551,8 @@ private fun Jiaocai1BookCard(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         meta.joinToString(" · "),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -716,8 +560,8 @@ private fun Jiaocai1BookCard(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "索书号 ${book.callNo}",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
                 }
             }
@@ -743,48 +587,30 @@ private fun CoverThumb(
     LaunchedEffect(url, ssno, refreshKey) {
         bitmap = images.loadCover(url, 200) ?: ssno?.let { images.loadFirstPage(it, 200) }
     }
-    val (top, bottom) = remember(title) { coverPalette(title) }
-    val initial = remember(title) { coverInitial(title) }
-    val corner = COVER_CORNER
-    val outline = MiuixTheme.colorScheme.outline.copy(alpha = 0.18f)
-
-    Box(
-        modifier
-            .width(width)
-            .height(height)
-            .squircleSurface(color = top, cornerRadius = corner)
-            .squircleBorder(width = { 0.6.dp }, color = { outline }, cornerRadius = corner),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Brush.verticalGradient(listOf(top, bottom))),
-        )
-        val bmp = bitmap
-        if (bmp != null) {
-            Image(
-                bitmap = bmp,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-        } else {
-            Text(
-                initial,
-                style = MiuixTheme.textStyles.title3,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White.copy(alpha = 0.92f),
-            )
-        }
-    }
+    val bmp = bitmap
+    BookCover(
+        title.ifBlank { "未命名教材" },
+        modifier.width(width).height(height),
+        state = if (bmp != null) PictureState.Ready else PictureState.Failed,
+        corner = COVER_CORNER,
+        picture = bmp?.let { picture ->
+            {
+                Image(
+                    bitmap = picture,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+        },
+    )
 }
 
 /**
  * 书封圆角，也是书封 → 阅读器放大转场起点的圆角。
  *
  * 阅读器是独立路由（`AppRoute.Jiaocai1Reader`，`:app` 里注册成 `expand(...)` 转场），miuix-nav 不支持跨页
- * 共享元素，所以「一镜到底」走 [com.xjtu.toolbox.nav.ExpandOrigins]：点开那一刻登记这张封面的位置，
+ * 共享元素，所以「一镜到底」走 [io.github.dzhz.ui.nav.ExpandOrigins]：点开那一刻登记这张封面的位置，
  * 阅读器从封面长到全屏，返回再缩回封面（书架按最近阅读重排后，缩回的是它此刻所在的位置）。
  * 登记用的路由 id 必须与宿主 `onOpenBook` 压栈的那条一字不差（ssno + title 都参与 id）。
  * 桌面 / Web 不走 ExpandOrigins 的压栈钩子，登记了也不生效，照常打开。
@@ -794,19 +620,6 @@ private val COVER_CORNER = 8.dp
 private fun coverInitial(title: String): String {
     val ch = title.firstOrNull { !it.isWhitespace() } ?: '书'
     return ch.uppercaseChar().toString()
-}
-
-private fun coverPalette(title: String): Pair<Color, Color> {
-    val palettes = listOf(
-        Color(0xFF6B7BB8) to Color(0xFF44518A),
-        Color(0xFF6A8F7A) to Color(0xFF446354),
-        Color(0xFFB07A62) to Color(0xFF8A5644),
-        Color(0xFF7A6B8F) to Color(0xFF54486A),
-        Color(0xFF8A7A5C) to Color(0xFF5C503C),
-        Color(0xFF5C7A8A) to Color(0xFF3C5460),
-    )
-    val i = (title.hashCode().toLong() and 0x7fffffffL).toInt() % palettes.size
-    return palettes[i]
 }
 
 // ── 分类浏览页 ───────────────────────────────────────────────────────
@@ -832,12 +645,12 @@ private fun CategoryTab(
             )
             else -> {
                 // 路径胶囊钉在上面不跟着滑；下面每一层是一页，点进去标准推入、退回反过来
-                if (vm.categoryPath.isNotEmpty()) com.xjtu.toolbox.ui.components.PathCapsule(
+                if (vm.categoryPath.isNotEmpty()) io.github.dzhz.ui.surface.PathCapsule(
                     segments = listOf("全部分类") + vm.categoryPath.map { it.name },
                     onJump = { i -> vm.categoryPath = vm.categoryPath.take(i) },
                     modifier = Modifier.readableWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                 )
-                com.xjtu.toolbox.ui.components.AppDrillContent(
+                io.github.dzhz.ui.motion.AppDrillContent(
                     targetState = vm.categoryPath,
                     depthOf = { it.size },
                     contentKey = { path -> path.joinToString("/") { it.id } },
@@ -867,33 +680,22 @@ private fun CategoryLevel(
     val here = path.lastOrNull()
     val current = here?.children ?: roots
     val listState = rememberRetainedLazyListState("jiaocai1_cat_" + path.joinToString("/") { it.id })
-    LazyColumn(
+    PageList(
+        modifier = Modifier.readableWidth(),
         state = listState,
-        // 分类树是一张长卡片，宽屏限宽居中就好，分列反而打乱层级
-        modifier = Modifier.fillMaxSize().readableWidth().overScrollVertical(),
-        contentPadding = tabContentPadding(PaddingValues(horizontal = 16.dp, vertical = 8.dp)),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
     ) {
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 16.dp,
-                colors = CardDefaults.defaultColors(color = AppCardColor),
-            ) {
+            SolidCard(Modifier.fillMaxWidth()) {
                 Column {
                     if (here != null) {
                         CategoryBrowseAllRow(node = here, onClick = { onPick(here) })
-                        if (current.isNotEmpty()) {
-                            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                        }
                     }
-                    current.forEachIndexed { index, node ->
+                    current.forEach { node ->
                         CategoryRow(
                             node = node,
                             onClick = { if (node.children.isEmpty()) onPick(node) else onOpen(node) },
                         )
-                        if (index < current.lastIndex) {
-                            HorizontalDivider(Modifier.padding(start = 62.dp, end = 16.dp))
-                        }
                     }
                 }
             }
@@ -907,37 +709,14 @@ private fun CategoryBrowseAllRow(
     node: Jiaocai1Category,
     onClick: () -> Unit,
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = appSinkFeedback(),
-                onClick = onClick,
-            )
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CategoryMark(label = "书", tinted = true)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                "查看本类图书",
-                style = MiuixTheme.textStyles.body2,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.primary,
-            )
-            Text(
-                node.name,
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Icon(
-            Icons.Default.ChevronRight, null, Modifier.size(18.dp),
-            tint = MiuixTheme.colorScheme.primary,
+    CompositionLocalProvider(LocalContentColor provides DzhzTheme.colors.accent) {
+        ListRow(
+            "查看本类图书",
+            note = node.name,
+            noteLines = 1,
+            leading = { CategoryMark(label = "书", tinted = true) },
+            chevron = true,
+            onClick = onClick,
         )
     }
 }
@@ -948,59 +727,23 @@ private fun CategoryRow(
     onClick: () -> Unit,
 ) {
     val hasChildren = node.children.isNotEmpty()
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = appSinkFeedback(),
-                onClick = onClick,
-            )
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CategoryMark(label = node.name)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                node.name,
-                style = MiuixTheme.textStyles.body2,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (hasChildren) {
-                Text(
-                    "${node.children.size} 个子类",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-        }
-        if (hasChildren) {
-            Icon(
-                Icons.Default.ChevronRight, null, Modifier.size(18.dp),
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
-    }
+    ListRow(
+        node.name,
+        note = if (hasChildren) "${node.children.size} 个子类" else "",
+        leading = { CategoryMark(label = node.name) },
+        chevron = hasChildren,
+        onClick = onClick,
+    )
 }
 
 @Composable
 private fun CategoryMark(label: String, tinted: Boolean = false) {
     val ch = coverInitial(label)
-    val bg = if (tinted) MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
-    else MiuixTheme.colorScheme.primaryContainer
-    val fg = if (tinted) MiuixTheme.colorScheme.primary
-    else MiuixTheme.colorScheme.onPrimaryContainer
-    Box(
-        Modifier
-            .size(36.dp)
-            .squircleSurface(color = bg, cornerRadius = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
+    val fg = if (tinted) DzhzTheme.colors.accent else Brights.of(label)
+    IconTile(fg, size = 36.dp) {
         Text(
             ch,
-            style = MiuixTheme.textStyles.subtitle,
+            style = DzhzTheme.type.small.strong,
             fontWeight = FontWeight.SemiBold,
             color = fg,
         )

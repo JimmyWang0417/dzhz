@@ -8,8 +8,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import com.xjtu.toolbox.nav.mobileRouteGate
 import com.xjtu.toolbox.shell.mobileRouteTabPadding
-import com.xjtu.toolbox.ui.glass.LocalTabBottomPadding
-import com.xjtu.toolbox.ui.glass.LocalTabRoot
+import io.github.dzhz.ui.glass.LocalTabBottomPadding
+import io.github.dzhz.ui.glass.LocalTabRoot
 import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
 import com.xjtu.toolbox.demo.isAvailableInDemo
 import com.xjtu.toolbox.nav.AppRoute

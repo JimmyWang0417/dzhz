@@ -1,8 +1,8 @@
 package com.xjtu.toolbox.jiaocai1
 
 import androidx.compose.ui.graphics.ImageBitmap
-import com.xjtu.toolbox.platform.BitmapLruCache
-import com.xjtu.toolbox.platform.decodeImageForWidth
+import io.github.dzhz.ui.platform.BitmapLruCache
+import io.github.dzhz.ui.platform.decodeImageForWidth
 
 /** 解码档位：屏上看的那一档 / 放大后更清楚的那一档。 */
 enum class Jiaocai1DecodeTier { SCREEN, DETAIL }

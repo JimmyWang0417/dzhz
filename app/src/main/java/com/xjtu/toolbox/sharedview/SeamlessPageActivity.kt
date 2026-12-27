@@ -48,13 +48,13 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.ExpandOriginPopOverlay
 import com.xjtu.toolbox.nav.appPageEntries
 import com.xjtu.toolbox.nav.appRouteOf
-import com.xjtu.toolbox.nav.expandFromOrigin
+import io.github.dzhz.ui.nav.expandFromOrigin
 import com.xjtu.toolbox.nav.refreshHomeAfterLeaving
 import com.xjtu.toolbox.shell.forRoute
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
-import com.xjtu.toolbox.ui.LocalIsWideLayout
-import com.xjtu.toolbox.ui.calculateIsWideLayout
-import com.xjtu.toolbox.ui.glass.LocalGlassStyle
+import io.github.dzhz.ui.adaptive.LocalIsWideLayout
+import io.github.dzhz.ui.adaptive.calculateIsWideLayout
+import io.github.dzhz.ui.glass.LocalGlassStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
@@ -181,7 +181,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
         if (backStack.size > 1) navigator.popBackStack() else exit()
     }
 
-    val originScope = remember { com.xjtu.toolbox.nav.ExpandOrigins.newScope() }
+    val originScope = remember { io.github.dzhz.ui.nav.ExpandOrigins.newScope() }
     val window = remember(router) { AppWindow(windowId, router, originScope) { topRoute } }
     RegisterAppWindow(window)
     WindowLifetime(window, loginState, router, topRoute = { topRoute })
@@ -224,7 +224,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
         },
         LocalIsWideLayout provides calculateIsWideLayout(),
         LocalGlassStyle provides (navStyle == CredentialStore.NAV_STYLE_FLOATING),
-        com.xjtu.toolbox.ui.components.LocalReducedEffects provides reducedEffects,
+        io.github.dzhz.ui.motion.LocalReducedEffects provides reducedEffects,
     ) {
         // 全应用唯一的 MFA 弹窗 / 排行榜弹窗，在独立窗口里也要有（页面里补登录会用到）。
         MfaDialogHost(loginState.sessionManager?.mfaCoordinator)
@@ -267,7 +267,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
         com.xjtu.toolbox.main.ClipboardLinkBarHost(onOpen = { link ->
             com.xjtu.toolbox.main.openClipboardLink(link, collapsePidai = { pidaiStage.hover = false }) { route -> router.open(route) }
         })
-        com.xjtu.toolbox.nav.TrackSystemMotion()
+        io.github.dzhz.ui.motion.TrackSystemMotion()
         WindowOverlays(window, loginState)
         PasswordInvalidatedHost(window, loginState, router)
         // 网络切换后的重判与重登：每个窗口都挂，只有前台那个动手（进程回收后只恢复了这个窗口时也有人管）

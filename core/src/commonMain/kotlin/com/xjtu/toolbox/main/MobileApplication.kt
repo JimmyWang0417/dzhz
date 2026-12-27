@@ -10,9 +10,9 @@ import kotlinx.coroutines.launch
 import com.xjtu.toolbox.nav.MobileNavDisplay
 import com.xjtu.toolbox.nav.StableNavScope
 import com.xjtu.toolbox.nav.SettlingGate
-import com.xjtu.toolbox.nav.ExpandOrigins
-import com.xjtu.toolbox.ui.components.LocalPageVisible
-import com.xjtu.toolbox.ui.components.PageSignal
+import io.github.dzhz.ui.nav.ExpandOrigins
+import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.page.PageSignal
 import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -29,9 +29,11 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.onboarding.FirstRunOnboarding
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.shell.*
-import com.xjtu.toolbox.ui.components.PageWallpaperHost
-import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.ui.overlay.OverlayHost
+import io.github.dzhz.ui.background.PageWallpaperHost
+import io.github.dzhz.ui.glass.*
+import com.xjtu.toolbox.ui.show
+import com.xjtu.toolbox.platform.Brief
+import io.github.dzhz.ui.overlay.OverlayHost
 import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -75,7 +77,7 @@ class MobileContent(
 class MobilePageFrame(
     val tab: ShellTab?,
     val insets: ShellPageInsets,
-    val scrollBehavior: CouiTopBarScrollBehavior,
+    val scrollBehavior: GlassTopBarScrollBehavior,
     val agentHeader: AgentPageHeader,
     val scheduleHeader: ScheduleHeader,
 ) {
@@ -125,8 +127,7 @@ fun MobileApplication(
                     search.keyboard?.hide()
                 }
                 navigator.selectBarTab(mainTabs, tab.id)
-            }, accountBadge = ShellAccountBadge.of(user.accountCount, user.loggedIn),
-                returningOf = { mainTabs.returning })
+            }, signedOut = !user.loggedIn)
             val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
             val routeTitle: () -> String? = remember(navigator, mainTabs) {
                 {
@@ -191,13 +192,6 @@ fun MobileApplication(
             }
             if (host.proactiveSource != null && pidaiStage != null) {
                 LaunchedEffect(host.accountId) { ChatterFactsLoader.recordOpen() }
-                val topRoute = navigator.current.takeIf { it != AppRoute.Main }
-                LaunchedEffect(pidaiStage, topRoute, mainTabs.selectedId) {
-                    snapshotFlow {
-                        topRoute != null || mainTabs.selectedId == BottomTab.PIDAI.name ||
-                            pidaiStage.hover || com.xjtu.toolbox.ui.overlay.OpenDrawers.anyOpen
-                    }.collect { ProactiveBubbleHost.autoSuppressed = it }
-                }
                 LaunchedEffect(pidaiStage, mainTabs) {
                     var last = mainTabs.selectedId
                     snapshotFlow { mainTabs.selectedId }.collect { id ->
@@ -225,10 +219,10 @@ fun MobileApplication(
                     authExpiryLatest.onAuthExpired(route, onBack)
                 }
             }
-            val toastState = remember { com.xjtu.toolbox.ui.components.AppToastState() }
+            val toastState = remember { io.github.dzhz.ui.overlay.BannerState() }
             val toastScope = rememberCoroutineScope()
             DisposableEffect(toastState, toastScope) {
-                val sink: (String) -> Unit = { msg -> toastScope.launch { toastState.show(msg) } }
+                val sink: (Brief) -> Unit = { msg -> toastScope.launch { toastState.show(msg) } }
                 com.xjtu.toolbox.platform.BriefMessages.sink = sink
                 onDispose {
                     if (com.xjtu.toolbox.platform.BriefMessages.sink === sink) {
@@ -242,12 +236,21 @@ fun MobileApplication(
                 com.xjtu.toolbox.auth.LocalAuthExpiry provides authExpiry,
             ) {
                 MobileWindow(settings.navBarStyle, settings.reducedEffects) {
-                    com.xjtu.toolbox.ui.theme.ThemeRevealHost {
+                    io.github.dzhz.ui.theme.ThemeRevealHost {
                         OverlayHost(
                             modifier = Modifier.fillMaxSize().feedPidaiTouch().background(MiuixTheme.colorScheme.surface),
-                            predictiveBack = false,
                         ) {
-                            com.xjtu.toolbox.ui.glass.coui.menu.ProvideCouiMenuBackdrop(isolateContent = false) { windowSource ->
+                            if (host.proactiveSource != null && pidaiStage != null) {
+                                val sheets = io.github.dzhz.ui.overlay.rememberOverlayHost()?.sheets
+                                val topRoute = navigator.current.takeIf { it != AppRoute.Main }
+                                LaunchedEffect(pidaiStage, topRoute, mainTabs.selectedId, sheets) {
+                                    snapshotFlow {
+                                        topRoute != null || mainTabs.selectedId == BottomTab.PIDAI.name ||
+                                            pidaiStage.hover || sheets?.anyOpen == true
+                                    }.collect { ProactiveBubbleHost.autoSuppressed = it }
+                                }
+                            }
+                            io.github.dzhz.ui.glass.menu.ProvideGlassMenuBackdrop(isolateContent = false) { windowSource ->
                                 Box(Modifier.fillMaxSize().then(windowSource)) {
                                     host.overlays()
                                     SingleWindowPages(
@@ -273,7 +276,7 @@ fun MobileApplication(
                                     }
                                 }
                             }
-                            com.xjtu.toolbox.ui.components.AppToastHost(toastState, Modifier.imePadding())
+                            io.github.dzhz.ui.overlay.BannerHost(toastState, Modifier.imePadding())
                         }
                     }
                 }
@@ -308,7 +311,7 @@ private fun MobilePasswordInvalidatedDialog(
     }
     if (accountId.isNullOrBlank() || !passwordRejected || dismissedFor == accountId) return
     val dismiss = { dismissedFor = accountId }
-    com.xjtu.toolbox.platform.BackHandler(onBack = dismiss)
+    io.github.dzhz.ui.platform.BackHandler(onBack = dismiss)
     top.yukonga.miuix.kmp.overlay.OverlayDialog(
         show = true,
         title = "登录密码可能已变更",
@@ -344,33 +347,19 @@ private fun SingleWindowPages(
     val savedTabs = rememberSaveableStateHolder()
     val owners = nav.tabs.tabs.associate { tab -> tab.id to key(tab.id) { rememberMobilePageOwner() } }
     val scrolls = nav.tabs.tabs.associate { tab ->
-        tab.id to key(tab.id) { rememberCouiTopAppBarScrollBehavior() }
+        tab.id to key(tab.id) { rememberGlassTopAppBarScrollBehavior() }
     }
     fun scrollFor(tab: ShellTab?) = scrolls[tab?.id]
     val scheduleHeader = remember(host.scheduleKey) { ScheduleHeader() }
     val agentHeader = remember { AgentPageHeader() }
     val stack = navigator.backStack
     DisposableEffect(navigator) { onDispose { ExpandOrigins.clear() } }
-    val barNow by rememberUpdatedState(nav.tabs.tabs)
-    val targetNow by rememberUpdatedState(nav.target)
-    val onSelectNow by rememberUpdatedState(nav.onSelect)
-    val titleSwipeStep: ((Int) -> Unit)? = if (nav.tabs.tabs.size > 1) {
-        remember {
-            { step: Int ->
-                val currentIndex = barNow.indexOfFirst { it.target == targetNow }
-                val nextIndex = if (currentIndex < 0) -1 else (currentIndex + step).coerceIn(0, barNow.lastIndex)
-                if (nextIndex >= 0 && nextIndex != currentIndex) {
-                    barNow.getOrNull(nextIndex)?.let(onSelectNow)
-                }
-            }
-        }
-    } else null
     val renderPage: @Composable (ShellPage, ShellPageInsets) -> Unit = { page, insets ->
         val tab = page.tab
         val route = page.mobileRoute
         val pinned = tab?.drawsOwnTopBar == true && route != AppRoute.Main
         val owner = owners[tab?.id] ?: LocalViewModelStoreOwner.current ?: rememberMobilePageOwner()
-        val scroll = scrollFor(tab) ?: rememberCouiTopAppBarScrollBehavior()
+        val scroll = scrollFor(tab) ?: rememberGlassTopAppBarScrollBehavior()
         val render: @Composable () -> Unit = {
             MobileRouteContent(
                 route, demo = false, nativeTab = tab != null && !pinned,
@@ -415,7 +404,6 @@ private fun SingleWindowPages(
         }
         CompositionLocalProvider(
             LocalPageVisible provides visible,
-            com.xjtu.toolbox.ui.components.LocalTitleSwipeStep provides titleSwipeStep,
         ) {
             MobileMainShell(
                 nav = nav,
@@ -449,15 +437,15 @@ private fun SingleWindowPages(
                     }
                 },
                 railOverlay = if (pidaiStage == null) null else { handles ->
-                    RailProactiveBubble(
+                    SideBubble(
                         anchor = { pidaiAnchor },
                         overlayOrigin = { overlayOrigin },
-                        bubbleView = { msg, maxWidth ->
+                        bubbleView = { msg, maxWidth, pivot ->
                             ShellProactiveBubble(
                                 handles,
                                 msg,
                                 maxWidth,
-                                androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f),
+                                pivot,
                                 open = host.open,
                                 openAgent = {
                                     if (host.hoverAgent != null) pidaiStage.hover = true
@@ -486,9 +474,9 @@ private fun SingleWindowPages(
                             modifier = block,
                             shown = { shown.value },
                             anchor = pidaiStage.barAnchor,
-                            inRail = form == ShellBarAccessoryForm.RAIL,
+                            inRail = form == ShellBarAccessoryForm.SIDE,
                             motion = pidaiStage.barMotion,
-                            strolls = form != ShellBarAccessoryForm.RAIL && !searchingHome && !pidaiStage.hover,
+                            strolls = form != ShellBarAccessoryForm.SIDE && !searchingHome && !pidaiStage.hover,
                             voice = pidaiStage.voice,
                             onTap = {
                                 if (ProactiveBubbleHost.message?.id == ProactiveRules.CHATTER_ID) {

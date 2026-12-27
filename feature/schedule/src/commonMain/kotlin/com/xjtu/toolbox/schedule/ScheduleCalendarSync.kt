@@ -1,20 +1,23 @@
 package com.xjtu.toolbox.schedule
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.controls.ButtonPhase
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.lists.StatTiles
+import io.github.dzhz.ui.lists.StatItem
+import io.github.dzhz.ui.lists.FieldRow
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.ExpandBody
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,20 +26,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.error.FriendlyError
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.theme.AppCorner
-import com.xjtu.toolbox.ui.theme.AppFontSize
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import com.xjtu.toolbox.platform.showFailure
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.theme.SemanticColors
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatTwoDigits
 import kotlinx.coroutines.CancellationException
@@ -48,13 +49,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import com.xjtu.toolbox.ui.components.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import io.github.dzhz.ui.fields.TextField
 import kotlin.math.roundToInt
 
 internal class ScheduleCalendarSync(
@@ -183,7 +178,7 @@ internal class ScheduleCalendarSync(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
-                if (current()) showBriefMessage(FriendlyError.of(error, "读取系统日历列表"))
+                if (current()) showFailure(FriendlyError.of(error, "读取系统日历列表"))
             } finally {
                 loadingCalendars = false
             }
@@ -259,7 +254,7 @@ internal class ScheduleCalendarSync(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
-                showBriefMessage(FriendlyError.of(error, "修改日历颜色"))
+                showFailure(FriendlyError.of(error, "修改日历颜色"))
             }
         }
     }
@@ -792,7 +787,7 @@ internal class ScheduleCalendarSync(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
-                if (isCurrent()) showBriefMessage(FriendlyError.of(error, "同步系统日历"))
+                if (isCurrent()) showFailure(FriendlyError.of(error, "同步系统日历"))
             } finally {
                 busy = false
             }
@@ -827,7 +822,8 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
     val proposed = sampleKey?.let { calendarSyncDisplayName(it, alias) } ?: target.displayName
     val renaming = target.isAppOwned && target.calendarId != null && sync.canRename && alias.isNotBlank()
     BackHandler { sync.dismiss() }
-    WindowDialog(
+    RoundSheet(
+        halfFirst = false,
         show = true,
         title = if (review.enableAutoSyncOnConfirm) "开启自动同步并同步整学期课表" else "同步整学期课表",
         onDismissRequest = { sync.dismiss() },
@@ -835,7 +831,7 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val scroll = rememberScrollState()
             Column(
-                Modifier.heightIn(max = 280.dp).verticalScroll(scroll),
+                Modifier.weight(1f, fill = false).verticalScroll(scroll),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (target.isAppOwned && (target.calendarId == null || sync.canRename) && sampleKey != null) {
@@ -856,50 +852,47 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
                     Text("仅将「${target.displayName}」改名为「$proposed」，不更改日程。")
                 } else {
                     val s = review.summary
-                    Text("学期范围：${review.termLabel}（第 ${s.startWeek}–${s.endWeek} 周）")
-                    Text("课表：${s.courseCount} 门课程 · 共 ${s.sessionCount} 次课")
-                    if (plan.changes.isNotEmpty()) Text(termPlanWriteSummary(plan))
                     val accountSuffix = target.accountName.takeIf { !target.isAppOwned && it.isNotBlank() }?.let { "（$it）" }.orEmpty()
-                    Text("目标日历：$destinationName$accountSuffix")
+                    SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
+                        FieldRow("学期范围", "${review.termLabel}，第 ${s.startWeek}–${s.endWeek} 周")
+                        FieldRow("课程数量", "${s.courseCount} 门，共 ${s.sessionCount} 次课")
+                        FieldRow("目标日历", "$destinationName$accountSuffix")
+                        StatTiles(
+                            listOf(StatItem("新增", "${plan.insertCount}"), StatItem("更新", "${plan.updateCount}"), StatItem("清理", "${plan.removeCount}"), StatItem("未变", "${plan.unchangedCount}")),
+                            Modifier.padding(top = 8.dp), plain = true,
+                        )
+                    }
                     Text(
-                        buildString {
-                            append("新增 ${plan.insertCount} 条，更新 ${plan.updateCount} 条，清理 ${plan.removeCount} 条，未变 ${plan.unchangedCount} 条")
-                            if (plan.protectedCount > 0) append("，跳过手动修改 ${plan.protectedCount} 条")
-                            if (plan.preservedReminderCount > 0) append("，${plan.reminderNotice()}")
-                        },
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        fontSize = AppFontSize.Footnote,
-                    )
-                    Text(
-                        "仅更新和清理本应用创建的课表日程，不会修改你手动创建或编辑的日历事件。",
-                        color = SemanticColors.current.info.foreground,
-                        fontSize = AppFontSize.Footnote,
+                        (if (plan.changes.isNotEmpty()) termPlanWriteSummary(plan) + "。" else "") +
+                            (if (plan.protectedCount > 0) "跳过手动修改过的 ${plan.protectedCount} 条。" else "") +
+                            (if (plan.preservedReminderCount > 0) plan.reminderNotice() + "。" else "") +
+                            "只更新和清理本应用创建的课表日程，不会修改手动创建或编辑的日程。",
+                        Modifier.padding(top = 8.dp), color = DzhzTheme.colors.muted, fontSize = TextSizes.Note,
                     )
                     TermPlanDetails(plan, scroll)
                 }
             }
             if (renaming) {
-                TextButton(
+                PillButton(
                     text = "确认改名",
                     enabled = !sync.busy,
                     onClick = { sync.renameTermCalendar(review, alias) },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             } else if (plan.hasMutations || review.enableAutoSyncOnConfirm) {
-                TextButton(
+                PillButton(
                     text = when {
-                        sync.busy -> "同步中…"
                         review.enableAutoSyncOnConfirm -> "确认开启并同步"
                         else -> "确认同步"
                     },
-                    enabled = !sync.busy,
+                    phase = if (sync.busy) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "正在同步",
                     onClick = { sync.confirmTermSync(review, alias) },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
-            TextButton(
+            PillButton(
                 text = "取消",
                 enabled = !sync.busy,
                 onClick = { sync.dismiss() },
@@ -919,13 +912,14 @@ internal fun ScheduleCalendarSyncDialog(sync: ScheduleCalendarSync) {
     val proposed = calendarSyncDisplayName(review.key, alias)
     val renaming = target?.calendarId != null && sync.canRename && alias.isNotBlank()
     BackHandler { sync.dismiss() }
-    WindowDialog(
+    RoundSheet(
+        halfFirst = false,
         show = true,
         title = if (review.course == null) "同步第${review.week}周的教务课表" else "同步自建日程",
         onDismissRequest = { sync.dismiss() },
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.heightIn(max = 250.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 if (target != null && (target.calendarId == null || sync.canRename)) {
                     TextField(value = alias, onValueChange = { alias = it.take(32) }, singleLine = true,
                         label = "日历备注（可选，在系统日历中可见）", enabled = !sync.busy)
@@ -935,9 +929,11 @@ internal fun ScheduleCalendarSyncDialog(sync: ScheduleCalendarSync) {
                 if (renaming) {
                     Text("仅将「$destination」改名为「$proposed」，不更改日程。")
                 } else {
-                    Text("目标日历：$destination")
-                    Text("新增 ${changes.size - updating} 条，更新 $updating 条，未变 ${review.unchanged.size} 条")
-                    if (review.course == null) Text("调课后新时段会新增日程，旧日程需自行移除。")
+                    SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
+                        FieldRow("目标日历", destination)
+                        StatTiles(listOf(StatItem("新增", "${changes.size - updating}"), StatItem("更新", "$updating"), StatItem("未变", "${review.unchanged.size}")), Modifier.padding(top = 8.dp), plain = true)
+                    }
+                    if (review.course == null) Text("调课后新时段会新增日程，旧日程需要自行移除。", Modifier.padding(top = 8.dp), color = DzhzTheme.colors.muted, fontSize = TextSizes.Note)
                     changes.forEach { change ->
                         change.previous?.let { Text("原日程\n${calendarSyncSummary(it.fields)}") }
                         val action = if (change.previous == null) "新增" else "更新为"
@@ -946,18 +942,18 @@ internal fun ScheduleCalendarSyncDialog(sync: ScheduleCalendarSync) {
                     review.unchanged.forEach { Text("未变 · ${it.title} · ${calendarSyncDateTime(it.startMs)}") }
                 }
             }
-            if (renaming) TextButton(
+            if (renaming) PillButton(
                 text = "确认改名", enabled = !sync.busy, onClick = { sync.rename(review, alias) },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-            ) else if (changes.isNotEmpty()) TextButton(
-                text = if (sync.busy) "处理中…" else "确认同步",
-                enabled = !sync.busy,
+                primary = true,
+            ) else if (changes.isNotEmpty()) PillButton(
+                text = "确认同步",
+                phase = if (sync.busy) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "正在同步",
                 onClick = { sync.confirm(review, alias) },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
-            TextButton(
+            PillButton(
                 text = "取消", enabled = !sync.busy, onClick = { sync.dismiss() },
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -1004,49 +1000,35 @@ internal fun TermPlanDetails(plan: CalendarSyncBatchPlan, scroll: ScrollState) {
     if (rows.isEmpty()) return
     var expanded by remember(plan) { mutableStateOf(false) }
     var top by remember { mutableIntStateOf(0) }
-    val arrow by animateFloatAsState(if (expanded) 90f else 0f, label = "detailsArrow")
     LaunchedEffect(expanded) {
         if (!expanded) return@LaunchedEffect
-        // 明细排好版后可滚动的范围才变大
-        repeat(2) { withFrameNanos { } }
+        // 明细是慢慢撑开的，可滚动的范围跟着变大：够把这一行滚到顶了再滚。明细太短永远不够，等到撑完为止
+        for (frame in 0 until 60) {
+            withFrameNanos { }
+            if (scroll.maxValue >= top) break
+        }
         scroll.animateScrollTo(top)
     }
-    Row(
-        Modifier
-            .onPlaced { top = it.positionInParent().y.roundToInt() }
-            .clip(RoundedCornerShape(AppCorner.Inset))
-            .clickable(role = Role.Button) { expanded = !expanded }
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = MiuixTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp).rotate(arrow),
-        )
-        Text(
-            if (expanded) "收起明细" else "查看明细（${rows.distinctBy { it.first.title }.size} 门课）",
-            fontSize = AppFontSize.Footnote,
-            color = MiuixTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 2.dp, end = 8.dp),
-        )
-    }
-    if (!expanded) return
-    rows.forEach { row ->
-        Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            Text(
-                row.label,
-                fontSize = AppFontSize.Body,
-                color = if (row.action == REMOVE_ACTION) SemanticColors.current.warning.foreground
-                    else MiuixTheme.colorScheme.onSurface,
-            )
-            Text(
-                calendarSyncDateTime(row.first.startMs) + (if (row.count > 1 || row.first.recurrence != null) " 起" else "") +
-                    row.first.location.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty(),
-                fontSize = AppFontSize.Footnote,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
+    TextLink(
+        if (expanded) "收起明细" else "查看明细（${rows.distinctBy { it.first.title }.size} 门课）", { expanded = !expanded },
+        Modifier.onPlaced { top = it.positionInParent().y.roundToInt() }, style = DzhzTheme.type.note, expanded = expanded,
+    )
+    ExpandBody(expanded) {
+        rows.forEach { row ->
+            Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                Text(
+                    row.label,
+                    fontSize = TextSizes.Small,
+                    color = if (row.action == REMOVE_ACTION) SemanticColors.current.warning.foreground
+                        else DzhzTheme.colors.ink,
+                )
+                Text(
+                    calendarSyncDateTime(row.first.startMs) + (if (row.count > 1 || row.first.recurrence != null) " 起" else "") +
+                        row.first.location.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty(),
+                    fontSize = TextSizes.Note,
+                    color = DzhzTheme.colors.muted,
+                )
+            }
         }
     }
 }

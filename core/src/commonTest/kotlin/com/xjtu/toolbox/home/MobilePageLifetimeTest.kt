@@ -2,8 +2,8 @@ package com.xjtu.toolbox.home
 
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
-import com.xjtu.toolbox.ui.components.LocalPageVisible
-import com.xjtu.toolbox.ui.components.PageSignal
+import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.page.PageSignal
 import kotlinx.coroutines.test.*
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -18,7 +18,7 @@ import com.xjtu.toolbox.main.MobileLoginSession
 import com.xjtu.toolbox.main.MobileRouteContent
 import com.xjtu.toolbox.main.MobileAgentPage
 import com.xjtu.toolbox.main.AgentPageHeader
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
+import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.awaitCancellation
@@ -100,7 +100,7 @@ class MobilePageLifetimeTest {
     @Test fun chatTabUsesItsHostInsetAndNeverSharesActionsWithAnotherOwner() = runBlocking {
         val host = Recomposer(coroutineContext)
         val composition = Composition(EmptyTree(), host)
-        val scroll = object : CouiTopBarScrollBehavior {
+        val scroll = object : GlassTopBarScrollBehavior {
             override val nestedScrollConnection = object : NestedScrollConnection {}
         }
         val first = AgentPageHeader()

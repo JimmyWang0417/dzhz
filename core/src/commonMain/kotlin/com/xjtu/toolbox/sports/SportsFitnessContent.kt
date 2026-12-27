@@ -15,9 +15,9 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.platform.qrCodeModules
 import com.xjtu.toolbox.ui.components.CodeMatrixView
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.TextLinkDefaults
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.controls.TextLinkDefaults
 import io.ktor.http.URLProtocol
 import io.ktor.http.Url
 import top.yukonga.miuix.kmp.basic.*

@@ -3,8 +3,21 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+val repo = rootDir.parentFile.parentFile
+fun stringsTask(module: String, pkg: String, name: String) =
+    tasks.register<GenerateL10nTask>("generate$name") {
+        l10nDir.set(repo.resolve("$module/src/commonMain/l10n"))
+        packageName.set("com.xjtu.toolbox.$pkg.l10n")
+        objectName.set(name)
+        outputDir.set(layout.buildDirectory.dir("generated/l10n/$name"))
+    }
+
+val networkStrings = stringsTask("shared/network", "network", "NetworkStrings")
+val navigationStrings = stringsTask("shared/navigation", "navigation", "NavigationStrings")
+
 // Compile the production parsers and original model against JVM actuals, without the SDK or AGP.
 val campusSources = tasks.register<Sync>("campusSources") {
+    from("../.deps/dzhz-ui/ui/src/commonMain/kotlin") { include("**/nav/PageRoute.kt") }
     from("../../shared/designsystem/src/commonMain/kotlin") { include("**/platform/PublicImageLoads.kt") }
     from("../../feature/home/src/commonMain/kotlin") { include("**/home/HomeStat.kt", "**/home/HomeScheduleStats.kt") }
     from("../../feature/webvpn/src/commonMain/kotlin") { include("**/browser/BrowserDownload.kt", "**/browser/BrowserPreferences.kt", "**/browser/ShareableUrl.kt", "**/browser/BrowserBack.kt", "**/browser/BrowserDestination.kt") }
@@ -22,7 +35,7 @@ val campusSources = tasks.register<Sync>("campusSources") {
     from("../../shared/data/src/commonMain/kotlin")
     from("../../shared/navigation/src/commonMain/kotlin") { include("**/home/AppServices.kt", "**/home/EnrollmentCertificate.kt", "**/nav/AppRoute.kt", "**/nav/NoticeCardRoute.kt", "**/nav/TodoCardRoute.kt", "**/widget/StackWidgetCard.kt", "**/widget/smart/*.kt") }
     from("../../shared/network/src/commonMain/kotlin") {
-        include("**/browser/*.kt", "**/plugin/*.kt", "**/qrlogin/CasQrLogin.kt", "**/library/SeatQrLink.kt", "**/media/KtorDownloadChunks.kt", "**/officialservices/OfficialServicesQuery.kt")
+        include("**/weather/OpenMeteoForecast.kt", "**/browser/*.kt", "**/plugin/*.kt", "**/qrlogin/CasQrLogin.kt", "**/library/SeatQrLink.kt", "**/media/KtorDownloadChunks.kt", "**/officialservices/OfficialServicesQuery.kt")
     }
     from("../../data/src/commonMain/kotlin") {
         include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt")
@@ -58,7 +71,7 @@ val sharedTests = tasks.register<Sync>("sharedTests") {
     from("../../feature/lms/src/commonTest/kotlin") {
         include("**/media/ExportedFileHistoryTest.kt", "**/media/DownloadManagerTest.kt")
     }
-    from("../../shared/network/src/commonTest/kotlin") { include("**/browser/SchoolLinksRulesTest.kt", "**/plugin/MarketIndexParserTest.kt") }
+    from("../../shared/network/src/commonTest/kotlin") { include("**/weather/OpenMeteoForecastTest.kt", "**/browser/SchoolLinksRulesTest.kt", "**/plugin/MarketIndexParserTest.kt") }
     from("../../shared/model/src/jvmTest/kotlin") { include("**/media/DownloadByteRangeTest.kt") }
     from("../../shared/model/src/commonTest/kotlin") {
         include("**/settings/BuildNoticesTest.kt", "**/inbox/InboxAcknowledgeTest.kt")
@@ -87,6 +100,8 @@ kotlin {
     sourceSets {
         commonMain {
             kotlin.srcDir(campusSources)
+            kotlin.srcDir(networkStrings)
+            kotlin.srcDir(navigationStrings)
             kotlin.srcDir("../../shared/model/src/commonMain/kotlin")
             kotlin.srcDir("../../thirdparty/pinyin/src/commonMain/kotlin")
             resources.srcDir("../../shared/model/src/commonMain/resources")
@@ -99,7 +114,7 @@ kotlin {
                 implementation(libs.kotlinx.datetime)
                 implementation(libs.ktor.client.core)
                 // AppRoute only needs NavKey. The JVM suite does not instantiate a navigation UI.
-                implementation(libs.miuix.nav.kmp.get().copy().apply { isTransitive = false })
+                implementation("top.yukonga.miuix.kmp:miuix-nav:0.9.5-rc03") { isTransitive = false }
             }
         }
         jvmMain {

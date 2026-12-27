@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Upload
@@ -7,8 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.CourseArchiveExport
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import androidx.compose.runtime.*
 import com.xjtu.toolbox.archive.PortablePreferences
 import com.xjtu.toolbox.archive.AppearanceImport
@@ -29,13 +29,13 @@ import com.xjtu.toolbox.archive.SharedArchivePlanOutcome
 import com.xjtu.toolbox.platform.ProcessSnapshotStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
 import com.xjtu.toolbox.ui.components.HeroAppearanceRevision
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.TextLinkDefaults
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.controls.TextLinkDefaults
 import kotlinx.coroutines.*
 
 @Composable
@@ -346,14 +346,14 @@ fun FullArchiveImportPreference(
 
     when (val shown = state) {
         FullImportDialogState.Hidden -> Unit
-        FullImportDialogState.Loading -> OverlayDialog(
+        FullImportDialogState.Loading -> RoundDialog(
             show = true,
             title = ArchiveImportPrompt.TITLE,
             onDismissRequest = {},
         ) {
             LoadingState(message = "正在解析共享存档…", compact = true)
         }
-        is FullImportDialogState.Empty -> OverlayDialog(
+        is FullImportDialogState.Empty -> RoundDialog(
             show = true,
             title = ArchiveImportPrompt.TITLE,
             onDismissRequest = { state = FullImportDialogState.Hidden },
@@ -371,7 +371,7 @@ fun FullArchiveImportPreference(
                 },
             )
         }
-        is FullImportDialogState.Error -> OverlayDialog(
+        is FullImportDialogState.Error -> RoundDialog(
             show = true,
             title = ArchiveImportPrompt.TITLE,
             onDismissRequest = { state = FullImportDialogState.Hidden },
@@ -499,17 +499,17 @@ private fun ExportPreference(
         startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
         onClick = { if (!busy && current()) confirm = true },
     )
-    if (confirm) OverlayDialog(
+    if (confirm) RoundDialog(
         show = true, title = "导出$title？",
         summary = confirmation,
         onDismissRequest = { confirm = false },
     ) {
         Row(Modifier.fillMaxWidth()) {
-            TextButton(text = "取消", onClick = { confirm = false }, modifier = Modifier.weight(1f))
+            PillButton(text = "取消", onClick = { confirm = false }, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(20.dp))
-            TextButton(text = "选择保存位置", modifier = Modifier.weight(1f), onClick = {
+            PillButton(text = "选择保存位置", modifier = Modifier.weight(1f), onClick = {
                 confirm = false
-                if (busy || !current()) return@TextButton
+                if (busy || !current()) return@PillButton
                 busy = true
                 scope.launch {
                     try {

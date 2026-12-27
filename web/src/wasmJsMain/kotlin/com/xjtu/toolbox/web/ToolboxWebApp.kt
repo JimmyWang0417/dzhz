@@ -1,12 +1,16 @@
 package com.xjtu.toolbox.web
 
+import io.github.dzhz.ui.glass.glassBarSupported
+import com.xjtu.toolbox.ui.show
 import com.xjtu.toolbox.demo.*
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import com.xjtu.toolbox.platform.BriefMessages
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.shell.ProvideBottomPadding
+import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Column
@@ -100,21 +104,16 @@ import com.xjtu.toolbox.shell.ShellPageInsets
 import com.xjtu.toolbox.shell.ShellPidaiAccessory
 import com.xjtu.toolbox.shell.ShellPidaiBarBubble
 import com.xjtu.toolbox.shell.ShellPidaiHost
-import com.xjtu.toolbox.shell.ShellPidaiRailBubble
+import com.xjtu.toolbox.shell.ShellPidaiSideBubble
 import com.xjtu.toolbox.shell.ShellProactiveLoop
 import com.xjtu.toolbox.shell.ShellProactiveSource
 import com.xjtu.toolbox.shell.ShellTarget
 import com.xjtu.toolbox.shell.rememberShellPidaiStage
-import com.xjtu.toolbox.ui.LocalIsWideLayout
-import com.xjtu.toolbox.ui.calculateIsWideLayout
-import com.xjtu.toolbox.ui.glass.glassNavStyle
+import io.github.dzhz.ui.adaptive.LocalIsWideLayout
+import io.github.dzhz.ui.adaptive.calculateIsWideLayout
 import com.xjtu.toolbox.yellowpage.YellowPageScreen
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.withTimeoutOrNull
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Web 外壳：共享壳 + `:core` 的屏。 */
 @Composable
@@ -155,22 +154,19 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     }
     val navigate = WebRouteHistory(target, demo, ::canNavigate) { target = it }
     val archiveActions = remember { WebArchiveActions() }
-    val toast = remember { com.xjtu.toolbox.ui.components.AppToastState() }
-    // 提示要落在浮着的底栏上方
+    val banner = remember { io.github.dzhz.ui.overlay.BannerState() }
+    // 撤销条要落在浮着的底栏上方
     var messageClearance by remember { mutableStateOf(0.dp) }
     val scope = rememberCoroutineScope()
     var afterLogin by remember(demo) { mutableStateOf<WebTarget>(WebTarget.App(AppRoute.Schedule)) }
-    // 界面风格（`nav_bar_style`）：与深色模式同一条路——外壳自己读一次，设置页改完回调捅一下重读。
-    // 宽屏时期壳走侧栏，玻璃底栏不会出现，判据见 `:shared:designsystem` 的 `glassNavStyle`。
     val shellSettings = remember { SettingsStore() }
     var shellTick by remember { mutableIntStateOf(0) }
-    val navBarStyle = remember(shellTick) { shellSettings.navBarStyle }
     val notifyShellAppearance = {
         shellTick++
         onAppearanceChanged()
     }
     DisposableEffect(Unit) {
-        BriefMessages.sink = { message -> scope.launch { toast.show(message) } }
+        BriefMessages.sink = { brief -> scope.launch { banner.show(brief) } }
         onDispose { BriefMessages.sink = null }
     }
     DisposableEffect(mode, demo) {
@@ -257,7 +253,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     if (demo == null && (guestRoute != null || backend == null)) {
         WebLocalPage(guestRoute, accountsState, shellSettings,
             guestSettings.withDeveloperOptions(options, forced),
-            backendState, toast, openGuestSettings, openGuestAccounts, closeGuest)
+            backendState, banner, openGuestSettings, openGuestAccounts, closeGuest)
         return
     }
     // Offline samples use the same sidebar and routes as a Serve-backed installation.
@@ -282,9 +278,6 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
             // 五格里每一格都有对应的一档；映射不出来就不动（不假装能去）—— 与桌面同一条写法。
             tab.target.toWeb()?.let(navigate)
         },
-        // 账号角标：这一端没有账号（凭据在 campus-api / serve 进程里）⇒ 内容恒为 null
-        // ⇒ 壳一个角标都不画（`ShellNavState.badge` 的判据）。不是"藏起来"，是真没有数字可写。
-        accountBadge = null,
     )
     // 窗口形状喂给共享壳（`:app` 那边由 `AppNavigation` 算好往下提供）：窗口够宽时底栏换侧栏，
     // 判据就是 `:core` 那条 `calculateIsWideLayout` —— 与 Android 在宽屏 / 折叠屏上同一套。
@@ -319,13 +312,14 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                 ShellPidaiAccessory(pidai, navState, form, demo != null) { openRoute(AppRoute.Agent) }
             }),
             barBubble = { if (hasPidai) ShellPidaiBarBubble(pidai, navState, it, openRoute) },
-            railOverlay = { if (hasPidai) ShellPidaiRailBubble(pidai, navState, it, openRoute) },
+            sideOverlay = { if (hasPidai) ShellPidaiSideBubble(pidai, navState, it, openRoute) },
             barAnchor = pidai.dockAnchor,
             // 这一端的导航模型是**路由表**（`:core` 的路由里多数不属于底栏任何一格）⇒ 只画当前这一页，
             // 不做「进过的 tab 常驻」（那是 `:app` 五格的形态，见 ShellPageHost）。
             pageHost = ShellPageHost.CURRENT_ONLY,
             // 真读设置里的界面风格（与 `:app` 同一个键）：不宽屏时是玻璃胶囊底栏，选「经典」就是今天这一套
-            glassStyle = glassNavStyle(navBarStyle, wideLayout),
+            glassStyle = glassBarSupported,
+            sideOnRight = remember(shellTick) { shellSettings.wideNavigationOnRight },
             bottomInset = 0.dp,
             contentWindowInsets = WindowInsets(0),
             page = { opened, insets ->
@@ -389,7 +383,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         }
         }
         }
-        com.xjtu.toolbox.ui.components.AppToastHost(toast, bottomPadding = messageClearance + 24.dp)
+        io.github.dzhz.ui.overlay.BannerHost(banner, bottomPadding = messageClearance + 24.dp)
       }
     }
 }
@@ -443,7 +437,7 @@ private fun WebRouteHistory(
             syncedTarget = currentTarget
             poppedTarget = null
             restoring = false
-            if (hadQueuedNavigation) showBriefMessage("浏览器未能恢复历史位置，请重试")
+            if (hadQueuedNavigation) showFailure("浏览器未能恢复历史位置，请重试")
         }
     }
     LaunchedEffect(target, restoring) {
@@ -532,7 +526,7 @@ private fun rememberWebBackend(client: HttpClient, session: WebServeSession): We
 private fun WebLocalPage(
     route: AppRoute?, accounts: WebAccountPages,
     settings: SettingsStore, settingsHost: com.xjtu.toolbox.settings.SettingsHost,
-    backend: WebBackendState, toast: com.xjtu.toolbox.ui.components.AppToastState,
+    backend: WebBackendState, banner: io.github.dzhz.ui.overlay.BannerState,
     onOpenSettings: () -> Unit, onOpenAccounts: () -> Unit, onBack: () -> Unit,
 ) {
     CompositionLocalProvider(LocalIsWideLayout provides calculateIsWideLayout()) {
@@ -542,7 +536,7 @@ private fun WebLocalPage(
                 route == AppRoute.Accounts -> accounts.Content(onBack, onOpenSettings)
                 else -> WebConnectionScreen(backend.failed, onRetry = { backend.attempt++ }, onOpenSettings, onOpenAccounts)
             }
-            com.xjtu.toolbox.ui.components.AppToastHost(toast, bottomPadding = 24.dp)
+            io.github.dzhz.ui.overlay.BannerHost(banner, bottomPadding = 24.dp)
         }
     }
 }
@@ -705,20 +699,22 @@ private fun WebToolsPage(
                     title = "即将打开外部链接",
                     why = safeUrl,
                 ) {
-                    Button(
+                    PillButton(
+                        text = "在新标签页打开",
                         onClick = { openInNewTab(safeUrl) },
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) { Text("在新标签页打开", color = MiuixTheme.colorScheme.onPrimary) }
+                        primary = true,
+                    )
                 }
             } else {
                 WebUnavailableScreen(
                     title = "无法打开该链接",
                     why = "仅支持打开 http:// 或 https:// 网页链接。",
                 ) {
-                    Button(
+                    PillButton(
+                        text = "返回日程",
                         onClick = back,
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) { Text("返回日程", color = MiuixTheme.colorScheme.onPrimary) }
+                        primary = true,
+                    )
                 }
             }
         }
@@ -1083,11 +1079,11 @@ private fun WebMiscPage(
 
         // 反馈凭据在 serve 进程（FEEDBACK_* 环境变量），campus-api 形态没有这一屏
         AppRoute.Zyxf -> WebUnavailableScreen(title = "仲英学辅", why = "公开资料站") {
-            Button(onClick = { openInNewTab("https://zyxf.top") }) { Text("打开仲英学辅") }
+            PillButton("打开仲英学辅", onClick = { openInNewTab("https://zyxf.top") })
         }
         AppRoute.Feedback -> if (mode != ApiMode.SERVE && demo != null) {
             WebUnavailableScreen(title = "反馈中心", why = "通过 GitHub 查看公开问答和反馈") {
-                Button(onClick = { openInNewTab("https://github.com/xjtu-dzhz/dzhz/discussions") }) { Text("打开反馈讨论区") }
+                PillButton("打开反馈讨论区", onClick = { openInNewTab("https://github.com/xjtu-dzhz/dzhz/discussions") })
             }
         } else if (mode != ApiMode.SERVE) {
             WebServeOnlyScreen(title = "反馈中心")
@@ -1182,9 +1178,10 @@ private fun WebLmsPage(
 @Composable
 private fun NotPortedScreen(onNavigate: (WebTarget) -> Unit) {
     WebUnavailableScreen(title = "网页版暂不支持此功能", why = "请在手机上使用。") {
-        Button(
+        PillButton(
+            text = "返回",
             onClick = { onNavigate(WebTarget.App(AppRoute.Schedule)) },
-            colors = ButtonDefaults.buttonColorsPrimary(),
-        ) { Text("返回", color = MiuixTheme.colorScheme.onPrimary) }
+            primary = true,
+        )
     }
 }

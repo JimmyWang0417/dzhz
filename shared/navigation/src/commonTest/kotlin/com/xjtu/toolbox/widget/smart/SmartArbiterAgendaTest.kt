@@ -6,12 +6,22 @@ import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.attendanceMarksOf
 import com.xjtu.toolbox.widget.WidgetCourse
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SmartArbiterAgendaTest {
+    @BeforeTest
+    fun setUpLocale() { AppLocale.overrideForTest(ResolvedLanguage.ZH_CN) }
+
+    @AfterTest
+    fun tearDownLocale() { AppLocale.overrideForTest(null) }
+
     private val now = 1_000_000_000L
     private val meeting = WidgetCourse("组会", "主楼D-301", startMinute = 600, endMinute = 660, color = 0)
 

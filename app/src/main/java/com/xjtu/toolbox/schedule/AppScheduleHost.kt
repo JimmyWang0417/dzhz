@@ -107,7 +107,7 @@ internal class AppScheduleHost(
             }
             true
         } catch (e: Exception) {
-            com.xjtu.toolbox.platform.showBriefMessage(FriendlyError.of(e, "导出日历"))
+            com.xjtu.toolbox.platform.showFailure(FriendlyError.of(e, "导出日历"))
             false
         }
     }

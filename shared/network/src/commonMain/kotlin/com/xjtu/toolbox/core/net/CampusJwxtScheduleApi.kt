@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.schedule.ScheduleChangeEvent
@@ -22,22 +23,22 @@ class CampusJwxtScheduleApi(
 
     /** 调停补课记录（`ScheduleChangeEvent`）：说明面。 */
     suspend fun changes(term: String? = null): List<ScheduleChangeEvent> =
-        AppJson.decodeFromJsonElement(fetch(CHANGES_PATH, term, "changes", "加载调停补课"))
+        AppJson.decodeFromJsonElement(fetch(CHANGES_PATH, term, "changes", NetworkStrings.current.jwxtScheduleLoadChanges))
 
     /** 考试安排：[term] 空/空白 = 当前学期；行序 = 上游序（最近的考试在前）。 */
     suspend fun examSchedule(term: String? = null): List<ExamItem> =
-        AppJson.decodeFromJsonElement(fetch(EXAMS_PATH, term, "exams", "加载考试安排"))
+        AppJson.decodeFromJsonElement(fetch(EXAMS_PATH, term, "exams", NetworkStrings.current.jwxtScheduleLoadExams))
 
     /** 本学期教材（教务的帆软报表那一份）：[term] 空/空白 = 当前学期。 */
     suspend fun textbooks(term: String? = null): List<TextbookItem> =
-        AppJson.decodeFromJsonElement(fetch(TEXTBOOKS_PATH, term, "books", "加载教材"))
+        AppJson.decodeFromJsonElement(fetch(TEXTBOOKS_PATH, term, "books", NetworkStrings.current.jwxtScheduleLoadTextbooks))
 
     /** 已合并调停补课的课表（`GET /api/jwxt/schedule?merged=1`）：同一个端点的另一种问法。 */
     suspend fun mergedSchedule(term: String? = null): SourceSchedule {
         requireServe()
         val code = term?.trim().orEmpty()
         val data = client.serveData(
-            "加载课表（已合并调停补课）",
+            NetworkStrings.current.jwxtScheduleLoadMerged,
             baseUrl,
             SCHEDULE_PATH,
             listOfNotNull(
@@ -66,7 +67,7 @@ class CampusJwxtScheduleApi(
 
     private fun requireServe() {
         if (mode != ApiMode.SERVE) {
-            serveOnly("我的课表取数", "$SCHEDULE_PATH?merged=1 + $CHANGES_PATH + $EXAMS_PATH + $TEXTBOOKS_PATH")
+            serveOnly("jwxt schedule", "$SCHEDULE_PATH?merged=1 + $CHANGES_PATH + $EXAMS_PATH + $TEXTBOOKS_PATH")
         }
     }
 

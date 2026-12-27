@@ -940,6 +940,9 @@ struct Index {
       native.receive(0, 51, '0')
       this.publishLanguage()
       const context = this.context()
+      let windowId = -1
+      try { windowId = context.windowStage.getMainWindowSync().getWindowProperties().id } catch (_) {}
+      native.receive(0, 57, String(windowId))
       if (context.resourceManager) native.initRawFile(context.resourceManager)
       this.controller = native.create(context.filesDir, context.databaseDir)
     } catch (_) {

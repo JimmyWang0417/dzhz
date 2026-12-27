@@ -8,4 +8,8 @@ fi
 
 # This entry point is deliberately separate from build.sh and Actions.
 export DZHZ_SIMULATOR_PACKAGE=true
-tools/package.sh x86_64
+cd ..
+source harmony/tools/ui-deps.sh
+prepare_ui
+prepare_colors
+harmony/tools/package.sh x86_64

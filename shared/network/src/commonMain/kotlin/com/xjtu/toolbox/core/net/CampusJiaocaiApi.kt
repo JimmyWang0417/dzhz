@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.jiaocai.JiaocaiBook
 import com.xjtu.toolbox.jiaocai.JiaocaiSource
 import com.xjtu.toolbox.util.arr
@@ -20,7 +21,7 @@ class CampusJiaocaiApi(
 
     override suspend fun search(keyword: String): List<JiaocaiBook> {
         requireServe()
-        val data = client.serveData("检索教材", baseUrl, SEARCH_PATH, listOf(KEYWORD_PARAM to keyword))
+        val data = client.serveData(NetworkStrings.current.jiaocaiSearch, baseUrl, SEARCH_PATH, listOf(KEYWORD_PARAM to keyword))
         return data.arr("books").orEmpty().mapNotNull { element ->
             val row = element as? JsonObject ?: return@mapNotNull null
             val id = row["id"].safeString().trim()
@@ -43,7 +44,7 @@ class CampusJiaocaiApi(
     override suspend fun fetchSsno(book: JiaocaiBook): String? {
         requireServe()
         val data = client.serveData(
-            "取教材全文号",
+            NetworkStrings.current.jiaocaiGetSsno,
             baseUrl,
             SSNO_PATH,
             listOf(
@@ -57,7 +58,7 @@ class CampusJiaocaiApi(
     }
 
     private fun requireServe() {
-        if (mode != ApiMode.SERVE) serveOnly("教材检索取数", "$SEARCH_PATH + $SSNO_PATH")
+        if (mode != ApiMode.SERVE) serveOnly("textbook search", "$SEARCH_PATH + $SSNO_PATH")
     }
 }
 

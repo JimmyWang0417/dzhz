@@ -10,8 +10,8 @@ import com.xjtu.toolbox.account.ProfileCustomAvatar
 import com.xjtu.toolbox.auth.casSha256
 import com.xjtu.toolbox.auth.helloPortrait
 import com.xjtu.toolbox.platform.base64UrlEncode
-import com.xjtu.toolbox.platform.decodeImage
-import com.xjtu.toolbox.platform.decodeImageSize
+import io.github.dzhz.ui.platform.decodeImage
+import io.github.dzhz.ui.platform.decodeImageSize
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.profile.profileAvatarFileName
 import com.xjtu.toolbox.profile.profilePortraitCacheName

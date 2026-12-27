@@ -1,10 +1,13 @@
 package com.xjtu.toolbox.sports
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.controls.IconTile
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
 import androidx.compose.material.icons.automirrored.outlined.Rule
@@ -12,15 +15,10 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppCardColor
-import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.controls.PillButton
 
 data class SportsService(
     val title: String,
@@ -66,15 +64,15 @@ internal fun SportsStartRunButton(onStartRun: () -> Unit, busy: () -> Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             "开跑后，看到「后台定位已开启」再锁屏或切换应用。需要精确定位和通知权限，可从通知中停止后台定位。",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
         )
         // 学校菜单读取期间不响应（读完的导航会换掉实时乐跑页的内容键，网页重载），但不置灰：读取很短，置灰只会闪一下
-        Button(onClick = { if (!busy()) onStartRun() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-            colors = ButtonDefaults.buttonColorsPrimary()) {
+        PillButton(onClick = { if (!busy()) onStartRun() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            primary = true) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.AutoMirrored.Outlined.DirectionsRun, null, Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onPrimary)
-                Text("开始实时乐跑", color = MiuixTheme.colorScheme.onPrimary)
+                Icon(Icons.AutoMirrored.Outlined.DirectionsRun, null, Modifier.size(20.dp), tint = DzhzTheme.colors.onAccent)
+                Text("开始实时乐跑", color = DzhzTheme.colors.onAccent)
             }
         }
     }
@@ -85,25 +83,17 @@ internal fun SportsStartRunButton(onStartRun: () -> Unit, busy: () -> Boolean) {
 private fun SportsDirectorySection(group: SportsServiceGroup, enabled: Boolean) {
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SportsSectionTitle(group.title)
-        Card(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)), cornerRadius = 24.dp,
-            colors = CardDefaults.defaultColors(color = AppCardColor)) {
-            group.services.forEachIndexed { index, service ->
-                if (index > 0) HorizontalDivider(Modifier.padding(start = 68.dp, end = 16.dp))
-                Row(Modifier.fillMaxWidth()
-                    .clickable(enabled = enabled, role = Role.Button, onClickLabel = "打开${service.title}", onClick = service.onOpen)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(group.color.copy(alpha = .12f)),
-                        contentAlignment = Alignment.Center) {
-                        Icon(service.icon, null, Modifier.size(22.dp), tint = group.color)
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(service.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-                        Text(service.summary, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    }
-                    Icon(Icons.Outlined.ChevronRight, null,
-                        Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                }
+        SolidCard(Modifier.fillMaxWidth()) {
+            group.services.forEach { service ->
+                ListRow(
+                    service.title,
+                    note = service.summary,
+                    leading = { IconTile(service.icon, group.color, size = 40.dp) },
+                    chevron = true, titleLines = Int.MAX_VALUE, noteLines = Int.MAX_VALUE,
+                    onClickLabel = "打开${service.title}",
+                    // 读取学校菜单时点不动，但不变淡：读取很短，变淡只会闪一下
+                    onClick = service.onOpen.takeIf { enabled },
+                )
             }
         }
     }

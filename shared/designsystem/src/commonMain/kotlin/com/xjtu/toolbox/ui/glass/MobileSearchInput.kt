@@ -30,9 +30,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.theme.DzhzTheme
 
 @Composable
 fun MobileSearchInput(
@@ -48,11 +48,11 @@ fun MobileSearchInput(
     rtl: Boolean = LocalLayoutDirection.current == LayoutDirection.Rtl,
     focusPending: Boolean = true,
     onFocused: () -> Unit = {},
-    textStyle: TextStyle = MiuixTheme.textStyles.body1.copy(color = MiuixTheme.colorScheme.onSurface, fontSize = 15.sp),
-    cursorColor: Color = MiuixTheme.colorScheme.primary,
+    textStyle: TextStyle = DzhzTheme.type.body.copy(color = DzhzTheme.colors.ink, fontSize = 15.sp),
+    cursorColor: Color = DzhzTheme.colors.accent,
     searchIcon: @Composable () -> Unit = { Icon(Icons.Default.Search, null, Modifier.size(20.dp)) },
     hint: @Composable () -> Unit = {
-        Text(placeholder, color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+        Text(placeholder, color = DzhzTheme.colors.ink.copy(alpha = 0.6f),
             fontSize = 15.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
     },
     trailingIcon: @Composable () -> Unit = {},

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,7 +14,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ComposeTestApplication::class)
@@ -24,7 +24,7 @@ class SportsRunPidaiTest {
     @Test
     fun `实时乐跑页开着时不放小岱，离开恢复`() {
         var running by mutableStateOf(false)
-        compose.setContent { MiuixTheme { if (running) SportsRunWebScreen(site = null, accountId = "synthetic") {} } }
+        compose.setContent { DzhzTheme { if (running) SportsRunWebScreen(site = null, accountId = "synthetic") {} } }
         compose.runOnIdle { assertFalse(pidaiHiddenByPage); running = true }
         compose.runOnIdle { assertTrue(pidaiHiddenByPage); running = false }
         compose.runOnIdle { assertFalse(pidaiHiddenByPage) }

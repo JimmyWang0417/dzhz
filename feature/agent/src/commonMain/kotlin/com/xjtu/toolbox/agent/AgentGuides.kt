@@ -8,13 +8,12 @@ import com.xjtu.toolbox.tips.Tips
  * `app_guide` 的「功能与入口」：功能清单从 [AppServices]（首页宫格与全局搜索共用的那份目录）现生成，
  * 新功能只要进了目录小岱就知道；这里只补目录里没有的外壳结构。
  */
-val APP_GUIDE: String by lazy {
-    buildString {
+val APP_GUIDE: String
+    get() = buildString {
         append("App 功能与入口：\n")
         append(defaultShellGuide())
         appendServiceDirectory()
     }
-}
 
 private fun defaultShellGuide() = buildString {
     append("- 底栏：默认首页、日程、学辅、我的；可在「我的 → 设置 → 外观 → 底栏」自定义中间几格，首页的一级功能都能放上去。小岱不占格子，固定在底栏右边的圆球上（平板侧栏在最底下）。\n")

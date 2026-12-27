@@ -1,9 +1,13 @@
 package com.xjtu.toolbox.feedback
 
+import com.xjtu.toolbox.platform.showBriefMessage
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.ui.Alignment
-import com.xjtu.toolbox.ui.components.TextLinkDefaults
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,12 +30,8 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import com.xjtu.toolbox.ui.components.TextField
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.overlay.RoundSheet
 
 /**
  * 主动询问：冷启动后问一次「最近用着怎么样」。
@@ -40,7 +40,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * Sheet 滑掉就结束。节流规则仍在 [FeedbackStore.shouldPrompt]：每版本至多一次、
  * 两次至少隔两周、且用户真的用过一阵子。答了或划走都记账，不会再追问。
  *
- * 必须写在某个 Scaffold 的 content 里，OverlayBottomSheet 才找得到宿主。
  * 延迟弹出，给启动公告 / 更新框先走，避免两层叠在一起。
  */
 @Composable
@@ -109,7 +108,8 @@ fun FeedbackPromptSheet(
     }
 
     BackHandler(enabled = show) { close() }
-    OverlayBottomSheet(
+    RoundSheet(
+        halfFirst = false,
         show = show,
         title = "v${versionName} 用着还顺手吗？",
         onDismissRequest = { close() }
@@ -121,45 +121,33 @@ fun FeedbackPromptSheet(
                 .padding(bottom = 8.dp)
         ) {
             if (sent) {
-                Text(
-                    "收到，谢谢。",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-                Spacer(Modifier.height(16.dp))
-                TextButton(
-                    text = "知道了",
-                    onClick = { show = false },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                LaunchedEffect(Unit) { showBriefMessage("已收到，感谢反馈"); show = false }
                 return@Column
             }
 
-            // 原来是"选好用/有问题 → 换一屏填备注 → 再点发送"两步；合并成一步：
-            // 备注框和评价按钮一开始就都在，点评价按钮直接带上当前备注一并提交。
+            // 备注框和评价按钮一开始就都在，点评价按钮带上当前备注一并提交
             Text(
                 "反馈会公开展示，请勿留个人信息。",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted,
             )
             Spacer(Modifier.height(16.dp))
             TextField(
                 value = note,
                 onValueChange = { note = it; needDetail = false; privacyNotice = null },
-                label = if (needDetail) "哪里有问题？在哪个页面、做了什么" else "有什么想说的？（选填）",
+                label = if (needDetail) "在哪个页面、做了什么" else "备注（选填）",
                 singleLine = false,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 96.dp),
             )
             val warn = privacyNotice
-                ?: if (needDetail) "写一句就够我们定位了。" else null
+                ?: if (needDetail) "请写明页面和操作" else null
             if (warn != null) {
                 Text(
                     warn,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.error,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.danger,
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }
@@ -172,20 +160,18 @@ fun FeedbackPromptSheet(
                 )
             }
             Spacer(Modifier.height(12.dp))
-            // 底部弹窗惯例：左次要、右主要，两个。「别问了」删了——下滑/点外面关掉就是不再问，
-            // 和两个评价并排反而像三选一。
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(
+                PillButton(
                     text = "有问题",
                     onClick = {
                         if (note.isBlank()) needDetail = true else scrubbed()?.let { send("有问题", it) }
                     },
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(
+                PillButton(
                     text = "挺好",
                     onClick = { scrubbed()?.let { send("好用", it) } },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                     modifier = Modifier.weight(1f),
                 )
             }

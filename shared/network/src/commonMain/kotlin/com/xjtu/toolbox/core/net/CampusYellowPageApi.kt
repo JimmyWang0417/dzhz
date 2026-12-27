@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.safeString
 import com.xjtu.toolbox.yellowpage.YellowPageCategory
@@ -30,9 +31,9 @@ class CampusYellowPageApi(
         if (mode == ApiMode.SERVE) return serveYellowPage()
         val text = client.get("$baseUrl/api/info/yellowpage").bodyAsText()
         val envelope = AppJson.parseToJsonElement(text) as? JsonObject
-            ?: error("campus-api 黄页返回不是 JSON 对象")
+            ?: error(NetworkStrings.current.campusApiNotJson(NetworkStrings.current.yellowPageModuleName))
         val data = envelope["data"] as? JsonObject
-            ?: error("campus-api 黄页返回缺少 data：${text.take(120)}")
+            ?: error(NetworkStrings.current.campusApiMissingData(NetworkStrings.current.yellowPageModuleName, text.take(120)))
         val categories = decodeList<YellowPageCategory>(data["categories"])
         val departments = decodeList<YellowPageDepartment>(data["departments"])
         return YellowPageData(
@@ -45,7 +46,7 @@ class CampusYellowPageApi(
 
     /** serve 模式 */
     private suspend fun serveYellowPage(): YellowPageData {
-        val data = client.serveData("加载黄页", baseUrl, "/api/info/yellowpage")
+        val data = client.serveData(NetworkStrings.current.yellowPageLoad, baseUrl, "/api/info/yellowpage")
         return YellowPageData(
             categories = decodeList(data["categories"]),
             departments = decodeList(data["departments"]),
@@ -60,6 +61,6 @@ class CampusYellowPageApi(
     /** `2026-10-07T15:32:54.121Z` → `2026年10月07日`（与学校那侧的 `page_update_time` 同一种展示）。 */
     private fun formatFetchedAt(raw: String): String = runCatching {
         val local = Instant.parse(raw).toLocalDateTime(CampusTimeZone)
-        "${local.year}年${formatTwoDigits(local.month.ordinal + 1)}月${formatTwoDigits(local.day)}日"
+        NetworkStrings.current.yellowPageDateFormat(local.year, formatTwoDigits(local.month.ordinal + 1), formatTwoDigits(local.day))
     }.getOrDefault("")
 }

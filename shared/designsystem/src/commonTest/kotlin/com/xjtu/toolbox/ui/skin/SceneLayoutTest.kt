@@ -1,8 +1,12 @@
 package com.xjtu.toolbox.ui.skin
 
+import io.github.dzhz.ui.skin.LayerEdge
+import io.github.dzhz.ui.skin.backOn
+import io.github.dzhz.ui.skin.propSize
+import io.github.dzhz.ui.skin.sceneLayout
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.compositeOver
-import com.xjtu.toolbox.ui.theme.contrast
+import io.github.dzhz.ui.theme.contrast
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -32,7 +36,7 @@ class SceneLayoutTest {
 
     @Test
     fun `每张画面的字、摆件、主体两两不压，横的大卡字不踩到地面`() {
-        for (skin in AppSkins.all) for ((key, scene) in skin.scenes) {
+        for (skin in AppSkins.all.map { it.look }) for ((key, scene) in skin.scenes) {
             assertTrue(scene.layers.count { it.at == LayerEdge.BESIDE } <= 1, "$key 摆件多于一件")
             var shown = 0
             // 卡片能拖着改大小，不只整格
@@ -63,7 +67,7 @@ class SceneLayoutTest {
 
     @Test
     fun `一般手机上的 4x2 放得下摆件，大字还有地方`() {
-        val prop = AppSkins.all.first { it.id == "cat" }.scenes.getValue(com.xjtu.toolbox.nav.AppRoute.CampusCard.id).propSize
+        val prop = AppSkins.all.first { it.id == "cat" }.look.scenes.getValue(com.xjtu.toolbox.nav.AppRoute.CampusCard.id).propSize
         val l = sceneLayout(340f, 166f, 1f, crowded = false, prop = prop)
         assertTrue(l.prop != null)
         // 「¥128.60」约 116，左边距 16
@@ -95,7 +99,7 @@ class SceneLayoutTest {
 
     @Test
     fun `每张画面的底色上正文都看得清，路径都解析得了`() {
-        for (skin in AppSkins.all) for (dark in listOf(false, true)) {
+        for (skin in AppSkins.all.map { it.look }) for (dark in listOf(false, true)) {
             val tone = skin.tone(dark)
             skin.scenes.forEach { (key, scene) ->
                 val back = scene.backOn(tone)
@@ -108,7 +112,7 @@ class SceneLayoutTest {
 
     @Test
     fun `有图标的功能都有画面`() {
-        val cat = AppSkins.all.first { it.id == "cat" }
+        val cat = AppSkins.all.first { it.id == "cat" }.look
         val noCard = setOf("HOME", "PIDAI", "PROFILE", "settings", "iclassface", "jiaocai1")
         assertEquals(emptySet(), cat.icons.keys - cat.scenes.keys - noCard)
     }

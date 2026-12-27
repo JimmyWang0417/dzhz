@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.util.safeString
 import com.xjtu.toolbox.webvpn.WebVpnAsyncCodec
 import io.ktor.client.HttpClient
@@ -17,7 +18,7 @@ class CampusWebVpnApi(
     override suspend fun toVpnUrl(url: String): String {
         requireServe()
         val outcome = convert(url, DIRECTION_TO_VPN)
-        if (!outcome.ok) error("WebVPN 转换：${outcome.message}")
+        if (!outcome.ok) error(NetworkStrings.current.webvpnConvertFailed(outcome.message))
         return outcome.readUrl("to_vpn")
     }
 
@@ -26,7 +27,7 @@ class CampusWebVpnApi(
         val outcome = convert(vpnUrl, DIRECTION_FROM_VPN)
         if (!outcome.ok) {
             if (outcome.code == HTTP_BAD_REQUEST) return null
-            error("WebVPN 转换：${outcome.message}")
+            error(NetworkStrings.current.webvpnConvertFailed(outcome.message))
         }
         return outcome.readUrl("from_vpn")
     }
@@ -46,15 +47,14 @@ class CampusWebVpnApi(
         val converted = data?.get("url").safeString().orEmpty()
         if (converted.isBlank()) {
             error(
-                "WebVPN 转换：服务端返回的 url 是空的（data.url ——$direction 这一向" +
-                    "只该给一个地址，给不出就如实报错）",
+                "WebVPN conversion: server returned empty data.url for direction $direction",
             )
         }
         return converted
     }
 
     private fun requireServe() {
-        if (mode != ApiMode.SERVE) serveOnly("WebVPN 网址转换", CONVERT_PATH)
+        if (mode != ApiMode.SERVE) serveOnly("WebVPN URL conversion", CONVERT_PATH)
     }
 }
 

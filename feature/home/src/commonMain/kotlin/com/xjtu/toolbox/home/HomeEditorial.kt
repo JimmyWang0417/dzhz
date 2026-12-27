@@ -3,7 +3,7 @@
 // 配色与几个尺寸常量。经典布局独有的版面在 HomeClassicScreen.kt。
 package com.xjtu.toolbox.home
 
-import com.xjtu.toolbox.ui.skin.SkinHero
+import io.github.dzhz.ui.skin.SkinHero
 import com.xjtu.toolbox.ui.skin.AppSkins
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,8 +17,7 @@ import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.components.HeroAppearance
 import com.xjtu.toolbox.ui.components.HeroAppearanceDialog
 import com.xjtu.toolbox.ui.components.HeroAppearanceRevision
-import com.xjtu.toolbox.ui.components.heroInk
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.serviceColor
 import com.xjtu.toolbox.ui.theme.serviceColorOverride
 import kotlinx.datetime.LocalDateTime
@@ -28,23 +27,17 @@ internal class HeroLook(
     val store: SettingsStore,
     val dark: Boolean,
     val appearance: HeroAppearance,
-    val ink: Color,
-    val muted: Color,
     /** 主题自带的头图；用户自己挑过头图时为 null。 */
     val skin: SkinHero? = null,
-) {
-    /** 用户选了「无」：不画头图，整页背景铺到顶。 */
-    val none: Boolean get() = skin == null && appearance.background == "none"
-}
+)
 
 @Composable
 internal fun rememberHeroLook(): HeroLook {
     val store = remember { SettingsStore() }
     val dark = LocalIsDarkTheme.current
     val appearance = remember(HeroAppearanceRevision.current, dark) { HeroAppearance.read(store, dark) }
-    val skin = AppSkins.current?.hero?.takeIf { remember(HeroAppearanceRevision.current) { store.skinHero } }
-    val ink = heroInk(appearance, skin)
-    return HeroLook(store, dark, appearance, ink, muted = ink.copy(alpha = 0.78f), skin = skin)
+    val skin = AppSkins.current?.look?.hero?.takeIf { remember(HeroAppearanceRevision.current) { store.skinHero } }
+    return remember(store, dark, appearance, skin) { HeroLook(store, dark, appearance, skin) }
 }
 
 /** 头卡「设置首页头图」弹窗：应用后落盘，并可转去主页设置。 */
@@ -122,8 +115,6 @@ internal fun serviceTint(service: AppService): Color =
 /** 首页各卡之间统一的间距。 */
 internal val SECTION_GAP = 14.dp
 
-/** 液体卡上的暖色点缀，只用在小圆点和考试图标上，不承字。 */
-internal val LiquidCardAccent = Color(0xFFFFB4A6)
 
 /** 杂志版式的卡片圆角。 */
 internal val EDITORIAL_RADIUS = 24.dp

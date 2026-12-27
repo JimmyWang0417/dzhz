@@ -20,7 +20,7 @@ import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureYwtbWebSso
 import com.xjtu.toolbox.data.DataCache
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import kotlinx.coroutines.flow.MutableStateFlow
 import top.yukonga.miuix.kmp.basic.Icon
@@ -64,7 +64,7 @@ fun OfficialServicesScreen(
         parseUrl = ::parseAndroidOfficialServiceUrl,
         topBarActions = {
             // 齿轮：直接进移动交大（superapp），宫格之外的入口（专区、临时活动）在这里自己找。
-            CouiToolbarActionButton(onClick = { onOpen(SUPERAPP_HOME_URL) }) {
+            GlassToolbarActionButton(onClick = { onOpen(SUPERAPP_HOME_URL) }) {
                 // 交大齿轮（18 齿，res/drawable/ic_superapp_gear.xml）：用 Icon 才会跟主题变色
                 Icon(
                     painter = painterResource(R.drawable.ic_superapp_gear),

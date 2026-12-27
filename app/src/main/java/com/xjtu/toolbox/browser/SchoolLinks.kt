@@ -5,7 +5,7 @@ import android.content.Intent
 import android.content.pm.verify.domain.DomainVerificationManager
 import android.net.Uri
 import android.provider.Settings
-import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 
 /**
  * 学校链接接管（#1056）的 Android 系统交互封装。
@@ -68,6 +68,6 @@ internal fun openAppLinksSettings(
     for (intent in appLinksSettingsIntents(context.packageName, manufacturer)) {
         if (runCatching { context.startActivity(intent) }.isSuccess) return true
     }
-    showBriefMessage("无法打开系统设置，请到系统设置 → 应用 → 岱宗盒子 → 打开支持的链接里手动开启")
+    showFailure("无法打开系统设置，请到系统设置 → 应用 → 岱宗盒子 → 打开支持的链接里手动开启")
     return false
 }

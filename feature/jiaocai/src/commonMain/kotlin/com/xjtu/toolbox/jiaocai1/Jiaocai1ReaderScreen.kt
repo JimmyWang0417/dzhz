@@ -1,27 +1,27 @@
 package com.xjtu.toolbox.jiaocai1
 
 
-import androidx.compose.foundation.layout.fillMaxHeight
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.glass.tabContentPadding
-import androidx.compose.ui.geometry.Offset
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.floatingSurface
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.controls.PenColor
+import io.github.dzhz.ui.controls.PenBar
+import io.github.dzhz.ui.controls.AppSlider
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.tabContentPadding
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,14 +34,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Edit
@@ -61,31 +59,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
-import com.xjtu.toolbox.ui.components.AppDropdownMenu
 import androidx.compose.foundation.layout.PaddingValues
-import com.xjtu.toolbox.ui.components.AppDropdownMenu
-import com.xjtu.toolbox.ui.components.MenuMorph
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.LoadingState
-import kotlin.math.roundToInt
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.SliderDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.glass.toPaddingValues
+import io.github.dzhz.ui.glass.toPaddingValues
 
 private const val DEFAULT_ASPECT = 700f / 1050f
 
@@ -240,7 +227,7 @@ private fun ReaderContent(
         }
     }
 
-    com.xjtu.toolbox.ui.input.HorizontalArrowKeys(enabled = !vertical) { step ->
+    io.github.dzhz.ui.input.HorizontalArrowKeys(enabled = !vertical) { step ->
         val target = vm.pageIndex + step
         (target in pages.indices).also { if (it) jumpTo(target) }
     }
@@ -256,7 +243,7 @@ private fun ReaderContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box {
-                    com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                    io.github.dzhz.ui.glass.GlassIconMenu(
                         expanded = showToc,
                         onExpandedChange = { showToc = it },
                         icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "目录") },
@@ -271,14 +258,14 @@ private fun ReaderContent(
                 }
                 if (annotationStore != null) {
                     Box {
-                        com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                        io.github.dzhz.ui.glass.GlassIconMenu(
                             expanded = showPenTools,
                             onExpandedChange = { showPenTools = it },
                             icon = {
                                 Icon(
                                     Icons.Default.Edit,
                                     contentDescription = pen.tool?.let { "触控笔 · ${it.label}" } ?: "触控笔批注",
-                                    tint = if (pen.tool == null) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.primary,
+                                    tint = if (pen.tool == null) DzhzTheme.colors.ink else DzhzTheme.colors.accent,
                                 )
                             },
                         ) {
@@ -294,11 +281,11 @@ private fun ReaderContent(
                     }
                 }
                 if (onAskAgent != null && pages.isNotEmpty()) {
-                    CouiToolbarActionButton(
+                    GlassToolbarActionButton(
                         enabled = !preparingPage,
                         onClick = {
                             val index = if (vertical) listState.firstVisibleItemIndex else pagerState.currentPage
-                            val page = pages.getOrNull(index) ?: return@CouiToolbarActionButton
+                            val page = pages.getOrNull(index) ?: return@GlassToolbarActionButton
                             preparingPage = true
                             scope.launch {
                                 try {
@@ -306,7 +293,7 @@ private fun ReaderContent(
                                 } catch (failure: CancellationException) {
                                     throw failure
                                 } catch (_: Exception) {
-                                    com.xjtu.toolbox.platform.showBriefMessage("当前页图读取失败，请稍后重试")
+                                    com.xjtu.toolbox.platform.showFailure("当前页图读取失败，请稍后重试")
                                 } finally {
                                     preparingPage = false
                                 }
@@ -317,11 +304,11 @@ private fun ReaderContent(
                     }
                 }
                 if (onOpenPageTools != null && vm.pageIndex in pages.indices) {
-                    CouiToolbarActionButton(onClick = { onOpenPageTools(title, vm.pageIndex) }) {
+                    GlassToolbarActionButton(onClick = { onOpenPageTools(title, vm.pageIndex) }) {
                         Icon(Icons.Default.MoreVert, contentDescription = "教材助手")
                     }
                 }
-                CouiToolbarActionButton(
+                GlassToolbarActionButton(
                     onClick = {
                         vertical = !vertical
                         Jiaocai1Prefs.setVerticalScroll(vertical)
@@ -340,13 +327,13 @@ private fun ReaderContent(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(MiuixTheme.colorScheme.surfaceVariant)
+                .background(DzhzTheme.colors.card)
         ) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val targetPx = with(LocalDensity.current) { maxWidth.toPx().toInt() }
                 if (vertical) {
                     // 顶栏起雾按列表真实位置（钉住的顶栏由骨架那份 behavior 接）
-                    com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState)
+                    io.github.dzhz.ui.glass.ReportScrollPosition(listState)
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
@@ -432,109 +419,39 @@ private fun ReaderContent(
 
 }
 
-/** 画笔栏高度固定、旁边还要给颜色圆点留位置：文字按钮撑满栏高，左右只留到和原来的胶囊差不多宽（多出的 0.5dp 是给字宽取整的余量）。 */
-private val AnnotationBarLinkPadding: PaddingValues
-    @Composable get() = with(LocalDensity.current) { PaddingValues(horizontal = 16.5.dp + 3.sp.toDp()) }
-
 @Composable
 private fun TextbookAnnotationBar(
     pen: TextbookPenControls,
     modifier: Modifier,
 ) {
-    val colors = when (pen.tool) {
+    val tool = pen.tool
+    val colors = when (tool) {
         TextbookPenTool.Ink -> pen.palette?.ink.orEmpty()
         TextbookPenTool.Highlight -> pen.palette?.highlighter.orEmpty()
         else -> emptyList()
     }
-    val selected = if (pen.tool == TextbookPenTool.Ink) pen.ink else pen.highlighter
     val editor = pen.activeEditor
-    val pageLabel = pen.activePage?.second
-    Row(
-        modifier.fillMaxWidth().background(MiuixTheme.colorScheme.surface).height(48.dp)
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            colors.forEach { color ->
-                val active = color == selected
-                Box(
-                    Modifier.size(44.dp).selectable(active, role = Role.RadioButton) {
-                        if (pen.tool == TextbookPenTool.Ink) pen.ink = color else pen.highlighter = color
-                    }.semantics { contentDescription = color.label },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier.size(24.dp).background(Color(color.argb), CircleShape)
-                            .border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.3f), CircleShape),
-                    )
-                    if (active) {
-                        Box(Modifier.size(32.dp).border(2.dp, MiuixTheme.colorScheme.onSurface, CircleShape))
-                    }
-                }
-            }
+    val widths = pen.widthsFor(tool)
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        editor?.error?.let {
+            NoticeBar(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), tone = NoticeTone.Danger)
         }
-        val tool = pen.tool
-        val width = pen.widthFor(tool)
-        val widths = pen.widthsFor(tool)
-        if (width != null && widths != null) {
-            Box {
-                var widthMenu by remember(tool) { mutableStateOf(false) }
-                TextLink(
-                    "笔宽",
-                    { widthMenu = true },
-                    modifier = Modifier.fillMaxHeight().semantics { stateDescription = "${width.roundToInt()}%" },
-                    contentPadding = AnnotationBarLinkPadding,
-                )
-                AppDropdownMenu(
-                    expanded = widthMenu,
-                    onDismissRequest = { widthMenu = false },
-                    morph = MenuMorph.FromRow,
-                ) {
-                    Column(
-                        Modifier.widthIn(min = 200.dp, max = 250.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text("笔宽 ${width.roundToInt()}%")
-                        val kind = if (tool == TextbookPenTool.Ink) Jiaocai1AnnotationKind.Ink
-                            else Jiaocai1AnnotationKind.Highlighter
-                        Canvas(Modifier.fillMaxWidth().height(28.dp)) {
-                            val previewWidth = 480.dp.toPx() * kind.strokeWidthFraction(width)
-                            drawLine(
-                                color = selected?.let { Color(it.argb) } ?: Color.Black,
-                                start = Offset(size.width * 0.2f, size.height / 2),
-                                end = Offset(size.width * 0.8f, size.height / 2),
-                                strokeWidth = previewWidth,
-                                cap = StrokeCap.Round,
-                            )
-                        }
-                        Slider(
-                            value = width,
-                            onValueChange = {
-                                if (tool == TextbookPenTool.Ink) pen.inkWidth = it else pen.highlighterWidth = it
-                            },
-                            valueRange = widths.minPercent.toFloat()..widths.maxPercent.toFloat(),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-        }
-        if (pageLabel != null) {
-            Text(
-                editor?.error?.let { "$pageLabel · $it" } ?: pageLabel,
-                modifier = Modifier.widthIn(max = 76.dp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = if (editor?.error == null) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.error,
+        // 笔色由插件给，多了一屏放不下，横着滑
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+            PenBar(
+                colors.map { PenColor(Color(it.argb), it.label) },
+                selected = colors.indexOf(if (tool == TextbookPenTool.Ink) pen.ink else pen.highlighter),
+                onSelect = { if (tool == TextbookPenTool.Ink) pen.ink = colors[it] else pen.highlighter = colors[it] },
+                width = pen.widthFor(tool).takeIf { widths != null },
+                onWidth = { if (tool == TextbookPenTool.Ink) pen.inkWidth = it else pen.highlighterWidth = it },
+                widthRange = if (widths != null) widths.minPercent.toFloat()..widths.maxPercent.toFloat() else 0f..1f,
+                onUndo = { editor?.undo() },
+                canUndo = editor?.canUndo == true,
+                onRedo = { editor?.redo() },
+                canRedo = editor?.canRedo == true,
+                title = pen.activePage?.second,
             )
         }
-        TextLink("撤销", { editor?.undo() }, enabled = editor?.canUndo == true,
-            modifier = Modifier.fillMaxHeight(), contentPadding = AnnotationBarLinkPadding)
-        TextLink("重做", { editor?.redo() }, enabled = editor?.canRedo == true,
-            modifier = Modifier.fillMaxHeight(), contentPadding = AnnotationBarLinkPadding)
     }
 }
 
@@ -610,7 +527,7 @@ private fun PageImage(
     Box(
         Modifier
             .fillMaxSize()
-            .background(MiuixTheme.colorScheme.surface),
+            .background(DzhzTheme.colors.page),
         contentAlignment = Alignment.Center,
     ) {
         val bmp = bitmap
@@ -625,7 +542,7 @@ private fun PageImage(
             failed -> ErrorState(
                 "${page.label} 加载失败", onRetry = { failed = false; attempt++ }, compact = true,
                 secondaryAction = if (attempt >= REOPEN_AFTER_FAILURES) {
-                    { com.xjtu.toolbox.ui.components.TextLink(text = "清缓存重新打开", onClick = onReopen) }
+                    { io.github.dzhz.ui.controls.TextLink(text = "清缓存重新打开", onClick = onReopen) }
                 } else null,
             )
             else -> LoadingState(page.label)
@@ -645,35 +562,34 @@ private fun ReaderBottomBar(
 ) {
     Column(
         modifier
-            .clip(RoundedCornerShape(22.dp))
-            .background(MiuixTheme.colorScheme.background.copy(alpha = 0.94f))
+            .floatingSurface(ContinuousRoundedShape(Corners.Card))
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
                     label,
-                    style = MiuixTheme.textStyles.body2,
+                    style = DzhzTheme.type.small,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     position,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                 )
             }
         }
         if (pageCount > 1) {
             Spacer(Modifier.height(6.dp))
-            Slider(
+            AppSlider(
                 value = pageValue.coerceIn(0f, (pageCount - 1).toFloat()),
                 onValueChange = onPageChange,
                 onValueChangeFinished = onPageChangeFinished,
                 valueRange = 0f..(pageCount - 1).toFloat(),
                 steps = (pageCount - 2).coerceAtLeast(0),
-                colors = SliderDefaults.sliderColors(),
+                precise = true,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

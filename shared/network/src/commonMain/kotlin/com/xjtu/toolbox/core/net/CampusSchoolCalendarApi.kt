@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.core.net
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.schedule.TermWeeks
 import com.xjtu.toolbox.calendar.CalendarEvent
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
@@ -31,7 +32,7 @@ class CampusSchoolCalendarApi(
     override suspend fun terms(): List<SchoolTerm> {
         if (mode == ApiMode.SERVE) return serveTerms()
         val first = fetch(term = null)
-        val current = first.semester ?: error("campus-api 校历返回缺少 semester")
+        val current = first.semester ?: error(NetworkStrings.current.schoolCalendarMissingSemester)
         val others = first.availableTerms
             .filter { it != first.term }
             .mapNotNull { runCatching { fetch(it).semester }.getOrNull() }
@@ -40,7 +41,7 @@ class CampusSchoolCalendarApi(
 
     /** serve 模式 */
     private suspend fun serveTerms(): List<SchoolTerm> {
-        val data = client.serveData("加载校历", baseUrl, "/api/calendar/school")
+        val data = client.serveData(NetworkStrings.current.schoolCalendarLoad, baseUrl, "/api/calendar/school")
         return data.arr("terms").orEmpty().mapNotNull { element ->
             val term = element as? JsonObject ?: return@mapNotNull null
             val start = parseDateOrNull(term["startDate"].safeString()) ?: return@mapNotNull null
@@ -76,14 +77,14 @@ class CampusSchoolCalendarApi(
             if (term != null) parameter("term", term)
         }.bodyAsText()
         val envelope = AppJson.parseToJsonElement(text) as? JsonObject
-            ?: error("campus-api 校历返回不是 JSON 对象")
+            ?: error(NetworkStrings.current.campusApiNotJson(NetworkStrings.current.schoolCalendarModuleName))
         val data = envelope["data"] as? JsonObject
-            ?: error("campus-api 校历返回缺少 data：${text.take(120)}")
+            ?: error(NetworkStrings.current.campusApiMissingData(NetworkStrings.current.schoolCalendarModuleName, text.take(120)))
         val semesterObj = data["semester"] as? JsonObject
-            ?: error("campus-api 校历返回缺少 semester：${text.take(120)}")
+            ?: error(NetworkStrings.current.schoolCalendarMissingSemesterSnippet(text.take(120)))
         val available = data.arr("availableTerms")?.map { it.safeString() }.orEmpty()
         val semester = parseSemester(semesterObj)
-            ?: error("campus-api 校历的学期缺少起止日期")
+            ?: error(NetworkStrings.current.schoolCalendarMissingDates)
         return Payload(
             term = data["term"].safeString(),
             availableTerms = available,
@@ -131,7 +132,7 @@ class CampusSchoolCalendarApi(
             id = obj["id"].takeUnless { it.isNull }?.safeInt()?.toString().orEmpty(),
             startDate = start,
             endDate = end,
-            termName = "${year}学年${obj["name"].safeString()}",
+            termName = NetworkStrings.current.schoolCalendarTermName(year, obj["name"].safeString()),
             yearName = year,
             totalWeeks = totalWeeks,
             workDays = countWorkDays(start, end),

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.bus
 
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.safeStringOrNull
 import io.ktor.client.HttpClient
@@ -36,14 +37,14 @@ class BusApi(
             header("Referer", "$baseUrl/h5/")
         }
         // 只带状态码，不让上游内容混进用户可见文案
-        if (!response.status.isSuccess()) throw RuntimeException("校车接口 HTTP ${response.status.value}")
+        if (!response.status.isSuccess()) throw RuntimeException(NetworkStrings.current.busApiHttpError(response.status.value))
         return parseRuns(AppJson.parseToJsonElement(response.bodyAsText()).jsonObject)
     }
 
     internal fun parseRuns(root: JsonObject): List<BusRun> {
         val ok = root["success"].safeStringOrNull() == "true"
         val data = root["data"] as? JsonArray
-        if (!ok || data == null) throw RuntimeException("校车接口返回异常")
+        if (!ok || data == null) throw RuntimeException(NetworkStrings.current.busApiInvalidResponse)
         return data.mapNotNull { (it as? JsonObject)?.let(::parseRun) }.sortedBy { it.time }
     }
 

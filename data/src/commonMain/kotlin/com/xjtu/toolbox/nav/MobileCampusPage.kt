@@ -31,7 +31,7 @@ import com.xjtu.toolbox.card.CampusCardScreen
 import com.xjtu.toolbox.card.CampusCardSource
 import com.xjtu.toolbox.card.CouponEntryStat
 import com.xjtu.toolbox.card.MealReportExport
-import com.xjtu.toolbox.ui.glass.LocalGlassStyle
+import io.github.dzhz.ui.glass.LocalGlassStyle
 import com.xjtu.toolbox.coupon.CouponPageSummary
 import com.xjtu.toolbox.coupon.CouponScreen
 import com.xjtu.toolbox.coupon.CouponSource

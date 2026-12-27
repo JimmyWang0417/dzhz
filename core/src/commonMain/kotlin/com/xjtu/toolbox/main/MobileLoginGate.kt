@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -7,9 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import com.xjtu.toolbox.ui.components.AppCardColor
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -32,18 +32,15 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SiteLoginGateResult
 import com.xjtu.toolbox.auth.withTimeoutPausedWhile
-import com.xjtu.toolbox.ui.components.BackButton
-import com.xjtu.toolbox.ui.components.LocalPageVisible
-import com.xjtu.toolbox.ui.components.ThemedLoader
-import com.xjtu.toolbox.ui.components.pageBackgroundColor
+import io.github.dzhz.ui.controls.BackButton
+import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.feedback.ThemedLoader
+import io.github.dzhz.ui.background.pageBackgroundColor
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.time.Clock
 
 /** 门禁要问会话的几件事。登录任务归会话，不归页面：页面离开、窗口关掉它都照样跑完。 */
@@ -139,40 +136,31 @@ fun LoginGate(
             delay(500L)
         }
     }
-    val frame = if (asCard) {
-        Modifier.padding(horizontal = 28.dp).fillMaxWidth().height(280.dp).clip(RoundedCornerShape(28.dp)).background(AppCardColor)
-    } else {
-        Modifier.fillMaxSize().background(pageBackgroundColor).windowInsetsPadding(WindowInsets.statusBars)
-    }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-      Box(frame) {
+    val body: @Composable () -> Unit = {
         if (onBack != null) Box(Modifier.padding(start = 12.dp, top = 8.dp)) { BackButton(onBack) }
         Column(
             Modifier.fillMaxSize().padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(title, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface)
+            Text(title, style = DzhzTheme.type.title, fontWeight = FontWeight.Bold, color = DzhzTheme.colors.ink)
             val message = failure
             if (message == null) {
                 ThemedLoader()
-                Text("正在连接${type.label}…", color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text("正在连接${type.label}…", color = DzhzTheme.colors.muted)
             } else {
-                Text(message, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, textAlign = TextAlign.Center)
+                Text(message, color = DzhzTheme.colors.muted, textAlign = TextAlign.Center)
                 if (loginState.hasCredentials) {
                     // 一次只登一遍：这次结果出来之前、网关冷却没过之前都不能再点
                     val enabled = !waiting && lockedFor == 0L
-                    Button(onClick = { attempt++ }, enabled = enabled, colors = ButtonDefaults.buttonColorsPrimary()) {
-                        Text(
-                            if (lockedFor > 0L) "$lockedFor 秒后可重试" else "重试",
-                            color = if (enabled) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
+                    PillButton(if (lockedFor > 0L) "$lockedFor 秒后可重试" else "重试", onClick = { attempt++ }, enabled = enabled, primary = true)
                 }
             }
         }
-      }
     }
+    if (asCard) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        SolidCard(Modifier.padding(horizontal = 28.dp).fillMaxWidth().height(280.dp)) { Box(Modifier.fillMaxSize()) { body() } }
+    } else Box(Modifier.fillMaxSize().background(pageBackgroundColor).windowInsetsPadding(WindowInsets.statusBars)) { body() }
 }
 
 /** 页面里等登录的上限：过了先把话说清楚，登录本身接着在后台跑。 */

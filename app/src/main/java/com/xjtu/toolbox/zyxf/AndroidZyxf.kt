@@ -7,7 +7,7 @@ import android.webkit.MimeTypeMap
 import androidx.compose.runtime.Composable
 import com.xjtu.toolbox.lms.LmsDownloadStore
 import com.xjtu.toolbox.media.AppDownloadedFilesHost
-import com.xjtu.toolbox.ui.glass.couiSource
+import io.github.dzhz.ui.glass.liveSource
 import java.io.OutputStream
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -15,14 +15,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop
-import com.xjtu.toolbox.ui.components.pageBackgroundColor
-import com.xjtu.toolbox.ui.glass.coui.CouiSearchBarState
-import com.xjtu.toolbox.ui.glass.coui.SearchBar
-import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
-import com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop
-import com.xjtu.toolbox.ui.glass.coui.rememberCouiSearchBarState
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.background.LocalWallpaperBackdrop
+import io.github.dzhz.ui.background.pageBackgroundColor
+import io.github.dzhz.ui.glass.live.GlassSearchBarState
+import io.github.dzhz.ui.glass.live.SearchBar
+import io.github.dzhz.ui.glass.live.glassBackdrop
+import io.github.dzhz.ui.glass.live.rememberGlassBackdrop
+import io.github.dzhz.ui.glass.live.rememberGlassSearchBarState
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 
 /** 学辅资料落进公共 Downloads 并登记进下载记录（[category] 见 [LmsDownloadStore]）。 */
 class AndroidZyxfSaver(
@@ -79,8 +79,8 @@ fun androidZyxfHost(context: Context, demo: Boolean = false): ZyxfBrowseHost {
  */
 @Composable
 fun CouiZyxfSearchHeader(query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) {
-    val backdrop = rememberCouiBackdrop(parent = LocalWallpaperBackdrop.current.couiSource(), sampleOnly = true)
-    val state = rememberCouiSearchBarState(expanded = true)
+    val backdrop = rememberGlassBackdrop(parent = LocalWallpaperBackdrop.current.couiSource(), sampleOnly = true)
+    val state = rememberGlassSearchBarState(expanded = true)
     Box(Modifier.fillMaxWidth()) {
         Box(
             Modifier
@@ -117,7 +117,7 @@ fun ZyxfTopBarSearch(
     query: String,
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
-    searchState: CouiSearchBarState,
+    searchState: GlassSearchBarState,
     shadowProgress: Float,
 ) {
     SearchBar(

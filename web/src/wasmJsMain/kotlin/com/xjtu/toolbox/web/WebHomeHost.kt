@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.core.net.CampusInboxApi
@@ -24,6 +25,7 @@ import com.xjtu.toolbox.home.HomeScreen
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.homeDateLabel
 import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.l10n.L10nTbdSource
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.homeStats
 import com.xjtu.toolbox.demo.nextUp
@@ -140,6 +142,9 @@ internal class WebHomeHost(
     override val greetingName: String = "",
     override val showsCampusWeather: Boolean = false,
 ) : HomeHost {
+
+    override val appVersion: String = WebBuildConfig.VERSION_NAME
+    override val translationSources: List<L10nTbdSource> get() = listOf(AttendanceStrings)
 
     /** 六块（九块里不列 `BULLETIN_BAR` / `GLANCE` / `QUICK_ACTIONS`）。 */
     override val honoredCards: Set<HomeCard> = setOf(

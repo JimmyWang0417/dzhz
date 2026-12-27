@@ -127,9 +127,10 @@ abstract class GenerateL10nTask : DefaultTask() {
 
         val entries = zhMap.entries.map { (key, zhTemplate) ->
             val identifier = L10nCodegen.toKotlinIdentifier(key)
-            val parsedZh = L10nTemplateParser.parse(zhTemplate, "zh-CN.json:$key")
+            val compiledZh = L10nTbd.compile(zhTemplate)
+            val parsedZh = L10nTemplateParser.parse(compiledZh, "zh-CN.json:$key")
             val enTemplate = enMap[key]
-            val parsedEn = enTemplate?.let { L10nTemplateParser.parse(it, "en.json:$key") }
+            val parsedEn = enTemplate?.let { L10nTemplateParser.parse(L10nTbd.compile(it), "en.json:$key") }
             if (parsedEn != null) {
                 val zhParams = parsedZh.params.associate { it.name to it.isInt }
                 val enParams = parsedEn.params.associate { it.name to it.isInt }
@@ -140,7 +141,15 @@ abstract class GenerateL10nTask : DefaultTask() {
                     )
                 }
             }
-            L10nEntry(key = key, identifier = identifier, zh = parsedZh, en = parsedEn)
+            val zhTbd = L10nTbd.isTbd(zhTemplate)
+            L10nEntry(
+                key = key,
+                identifier = identifier,
+                zh = parsedZh,
+                en = parsedEn,
+                zhTbd = zhTbd,
+                enTbd = enTemplate?.let(L10nTbd::isTbd) ?: zhTbd,
+            )
         }
 
         // 检查转换后的标识符是否冲突
@@ -192,12 +201,15 @@ abstract class CheckL10nCompletenessTask : DefaultTask() {
         val mismatches = mutableListOf<String>()
         for ((key, zhRaw) in zhMap) {
             val enRaw = enMap[key] ?: continue
-            val zhParams = L10nTemplateParser.parse(zhRaw, "zh-CN.json:$key").params.associate { it.name to it.isInt }
-            val enParams = L10nTemplateParser.parse(enRaw, "en.json:$key").params.associate { it.name to it.isInt }
+            val zhParams = L10nTemplateParser.parse(L10nTbd.compile(zhRaw), "zh-CN.json:$key").params.associate { it.name to it.isInt }
+            val enParams = L10nTemplateParser.parse(L10nTbd.compile(enRaw), "en.json:$key").params.associate { it.name to it.isInt }
             if (zhParams != enParams) {
                 mismatches += "$key (zh=$zhParams, en=$enParams)"
             }
         }
+
+        val zhTbd = zhMap.values.count(L10nTbd::isTbd)
+        val enTbd = zhMap.count { (key, zhRaw) -> enMap[key]?.let(L10nTbd::isTbd) ?: L10nTbd.isTbd(zhRaw) }
 
         val total = zhMap.size
         val translated = total - missing.size
@@ -207,6 +219,8 @@ abstract class CheckL10nCompletenessTask : DefaultTask() {
         if (missing.isNotEmpty()) {
             logger.lifecycle("  missing in en.json (${missing.size}): ${missing.joinToString(", ")}")
         }
+        // TBD 只是提示，不拦构建
+        logger.lifecycle("[l10n] ${modulePath.orNull}: TBD entries zh-CN=$zhTbd, en=$enTbd")
         if (extra.isNotEmpty()) {
             logger.warn("  stale keys in en.json (${extra.size}): ${extra.joinToString(", ")}")
         }
@@ -242,7 +256,34 @@ internal data class L10nEntry(
     val identifier: String,
     val zh: ParsedTemplate,
     val en: ParsedTemplate?,
+    /** zh-CN 译文是否含待定译文标记（尾标 `(?)` 或行内 `[?term?]`）。 */
+    val zhTbd: Boolean = false,
+    /** 英文生效文案（缺失时回退 zh-CN）是否含待定译文标记（尾标 `(?)` 或行内 `[?term?]`）。 */
+    val enTbd: Boolean = false,
 )
+
+/**
+ * 待定译文（TBD）标记，支持两种写法：
+ * - 整句尾标：以 `(?)` 结尾（前导空格可有可无），表示整条译文待确认；
+ * - 行内片段：`[?term?]`（兼容 Markdown、跨语言与众包平台），仅标记句中局部待定术语。
+ *
+ * 当前编译阶段将每个非空 `[?term?]` 展开为 `term (?)`，尾标 `(?)` 保持原样；
+ * 句中单纯提及 `"(?)"` 的说明文字不会被误计为待定译文。
+ */
+internal object L10nTbd {
+    const val MARKER = "(?)"
+    private val INLINE_REGEX = Regex("\\[\\?(.*?)\\?\\]")
+
+    fun hasInlineTbd(raw: String): Boolean =
+        INLINE_REGEX.findAll(raw).any { it.groupValues[1].isNotBlank() }
+
+    fun isTbd(raw: String): Boolean = raw.trimEnd().endsWith(MARKER) || hasInlineTbd(raw)
+
+    fun compile(raw: String): String = INLINE_REGEX.replace(raw) { match ->
+        val term = match.groupValues[1]
+        if (term.isBlank()) match.value else "$term $MARKER"
+    }
+}
 
 /** 轻量零依赖扁平 JSON 对象解析器，忽略 `@` 开头的元数据键。 */
 internal object L10nJsonParser {
@@ -573,6 +614,7 @@ internal object L10nCodegen {
         appendLine("package $pkg")
         appendLine()
         appendLine("import com.xjtu.toolbox.l10n.AppLocale")
+        appendLine("import com.xjtu.toolbox.l10n.L10nTbdSource")
         appendLine("import com.xjtu.toolbox.l10n.ResolvedLanguage")
         appendLine()
         appendLine("interface $tableName {")
@@ -607,7 +649,9 @@ internal object L10nCodegen {
         }
         appendLine("}")
         appendLine()
-        appendLine("object $objName {")
+        val zhTbdCount = entries.count { it.zhTbd }
+        val enTbdCount = entries.count { it.enTbd }
+        appendLine("object $objName : L10nTbdSource {")
         appendLine("    fun of(language: ResolvedLanguage): $tableName = when (language) {")
         appendLine("        ResolvedLanguage.ZH_CN -> ${objName}Zh")
         appendLine("        ResolvedLanguage.EN -> ${objName}En")
@@ -615,6 +659,11 @@ internal object L10nCodegen {
         appendLine()
         appendLine("    val current: $tableName")
         appendLine("        get() = of(AppLocale.current)")
+        appendLine()
+        appendLine("    override fun tbdCount(language: ResolvedLanguage): Int = when (language) {")
+        appendLine("        ResolvedLanguage.ZH_CN -> $zhTbdCount")
+        appendLine("        ResolvedLanguage.EN -> $enTbdCount")
+        appendLine("    }")
         appendLine("}")
     }
 

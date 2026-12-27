@@ -17,10 +17,10 @@ import com.xjtu.toolbox.schedule.ScheduleHost
 import com.xjtu.toolbox.schedule.ScheduleScreen
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.backdrops.LayerBackdrop
-import com.xjtu.toolbox.ui.components.AppPageScaffold
-import com.xjtu.toolbox.ui.components.BackButton
-import com.xjtu.toolbox.ui.glass.*
+import io.github.dzhz.ui.glass.PageGlass
+import io.github.dzhz.ui.page.AppPageScaffold
+import io.github.dzhz.ui.controls.BackButton
+import io.github.dzhz.ui.glass.*
 
 /**
  * 压栈页的骨架：玻璃顶栏 + 内容区（玻璃风格铺到顶栏下，顶部留白交给页面自己放进列表）。
@@ -28,14 +28,14 @@ import com.xjtu.toolbox.ui.glass.*
  */
 @Composable
 fun MobileStandalonePage(
-    topBar: @Composable (glass: LayerBackdrop?) -> Unit,
+    topBar: @Composable (glass: PageGlass?) -> Unit,
     insets: WindowInsets? = null,
     content: @Composable (topPadding: Dp, bottomPadding: Dp) -> Unit,
 ) {
     val glass = rememberPageGlass()
     AppPageScaffold(
         topBar = { topBar(glass) },
-        containerColor = if (insets != null) androidx.compose.ui.graphics.Color.Transparent else com.xjtu.toolbox.ui.components.pageBackgroundColor,
+        containerColor = if (insets != null) androidx.compose.ui.graphics.Color.Transparent else io.github.dzhz.ui.background.pageBackgroundColor,
         contentWindowInsets = insets ?: WindowInsets.systemBars.union(WindowInsets.displayCutout),
     ) { padding ->
         val glassTop = padding.glassTop(glass)
@@ -67,7 +67,7 @@ class AgentPageHeader {
 /** A tab uses the shell header and its full-window overlay slot. The standalone page owns both. */
 @Composable
 fun MobileAgentPage(
-    scrollBehavior: CouiTopBarScrollBehavior,
+    scrollBehavior: GlassTopBarScrollBehavior,
     onBack: () -> Unit,
     inHoverPanel: Boolean = false,
     tabHeader: AgentPageHeader? = null,
@@ -84,12 +84,12 @@ fun MobileAgentPage(
         MobileStandalonePage(
             insets = if (panel != null) WindowInsets(0) else null,
             topBar = { glass ->
-                if (panel?.collapsed != true) CouiPageTopAppBar(
+                if (panel?.collapsed != true) GlassPageTopAppBar(
                     title = header.title,
                     pinned = header.title.isBlank(),
                     color = glassBarColor(glass),
                     scrollBehavior = scrollBehavior,
-                    pageBackdrop = couiPageBackdropFor(glass),
+                    pageBackdrop = glass?.source,
                     navigationIcon = {
                         val customNav = header.navIcon
                         if (!inHoverPanel || customNav != null) {
@@ -119,7 +119,7 @@ class ScheduleHeader {
 @Composable
 fun MobileSchedulePage(
     host: ScheduleHost,
-    scrollBehavior: CouiTopBarScrollBehavior,
+    scrollBehavior: GlassTopBarScrollBehavior,
     contentTopPadding: Dp,
     contentBottomPadding: Dp,
     onNavigate: (AppRoute) -> Unit,
@@ -148,23 +148,23 @@ fun MobileSchedulePage(
 fun StandaloneSchedule(
     actions: (@Composable RowScope.() -> Unit)?,
     bottomContent: (@Composable () -> Unit)?,
-    scrollBehavior: CouiTopBarScrollBehavior,
+    scrollBehavior: GlassTopBarScrollBehavior,
     onBack: () -> Unit,
     content: @Composable (Dp) -> Unit,
 ) {
     MobileStandalonePage(
         topBar = { glass ->
-            CouiPageTopAppBar(
+            GlassPageTopAppBar(
                 title = "日程",
                 largeTitle = "日程",
                 color = glassBarColor(glass),
                 scrollBehavior = scrollBehavior,
-                pageBackdrop = couiPageBackdropFor(glass),
+                pageBackdrop = glass?.source,
                 navigationIcon = { BackButton(onBack) },
                 actions = { actions?.invoke(this) },
                 bottomContent = {
                     // 分段条和顶栏是一整块玻璃
-                    CompositionLocalProvider(com.xjtu.toolbox.ui.glass.LocalOnGlassBar provides (glass != null)) {
+                    CompositionLocalProvider(io.github.dzhz.ui.glass.LocalOnGlassBar provides (glass != null)) {
                         bottomContent?.invoke()
                     }
                 },

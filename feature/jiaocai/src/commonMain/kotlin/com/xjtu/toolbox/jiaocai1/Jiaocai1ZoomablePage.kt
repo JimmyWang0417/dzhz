@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.jiaocai1
 
-import com.xjtu.toolbox.ui.input.onWheelZoom
+import io.github.dzhz.ui.input.onWheelZoom
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid

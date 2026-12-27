@@ -4,8 +4,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.WindowSize
-import com.xjtu.toolbox.ui.glass.GLASS_BAR_HEIGHT
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -95,35 +93,21 @@ class ShellModelTest {
     @Test
     fun `按需读取的当前页随来源变化，同一份状态不必重建`() {
         var current: ShellTarget = ShellTarget.Custom("HOME")
-        var back = false
-        val nav = ShellNavState(tabs, targetOf = { current }, onSelect = {}, returningOf = { back })
+        val nav = ShellNavState(tabs, targetOf = { current }, onSelect = {})
         assertEquals("HOME", nav.selected?.id)
-        assertFalse(nav.returning)
         current = ShellTarget.Custom("PIDAI")
-        back = true
         assertEquals("PIDAI", nav.selected?.id)
-        assertTrue(nav.returning)
     }
 
-    // ── 账号角标（多账号数字 / 未登录红点 / 单账号不画）──
-
-    @Test
-    fun `角标内容按账号数与登录态分档`() {
-        assertEquals(3, ShellAccountBadge.of(accountCount = 3, isLoggedIn = true)?.count)
-        assertNull(ShellAccountBadge.of(accountCount = 1, isLoggedIn = false)?.count)
-        assertEquals(2, ShellAccountBadge.of(accountCount = 2, isLoggedIn = false)?.count)
-        assertNull(ShellAccountBadge.of(accountCount = 1, isLoggedIn = true))
-        assertNull(ShellAccountBadge.of(accountCount = 0, isLoggedIn = true))
-    }
+    // ── 账号角标（没登录时一个红点）──
 
     @Test
     fun `只有标了角标的那一格才画`() {
-        val badge = ShellAccountBadge.of(accountCount = 2, isLoggedIn = true)
-        val nav = ShellNavState(tabs = tabs, target = ShellTarget.Custom("HOME"), onSelect = {}, accountBadge = badge)
-        // 没有角标内容时一格都不画
+        val nav = ShellNavState(tabs = tabs, target = ShellTarget.Custom("HOME"), onSelect = {}, signedOut = true)
+        // 登录着的时候一格都不画
         val bare = ShellNavState(tabs = tabs, target = ShellTarget.Custom("HOME"), onSelect = {})
         assertNull(bare.badge(tabs.byId("PROFILE")!!))
-        // 有角标内容时只有那一格画（其余四格仍然不画）
+        // 没登录时只有那一格画（其余四格仍然不画）
         assertNotNull(nav.badge(tabs.byId("PROFILE")!!))
         tabs.tabs.filter { it.id != "PROFILE" }.forEach { assertNull(nav.badge(it)) }
     }
@@ -166,42 +150,15 @@ class ShellModelTest {
 
     @Test
     fun `形态判据`() {
-        // 宽屏一律侧栏（界面风格是不是玻璃都一样）
-        assertEquals(ShellForm.RAIL, shellForm(isWide = true, windowSize = WindowSize.Compact, glass = true))
-        assertEquals(ShellForm.RAIL, shellForm(isWide = true, windowSize = WindowSize.Expanded, glass = false))
-        // 手机竖屏 + 玻璃 = 玻璃胶囊；平板竖屏 + 玻璃 = miuix 悬浮胶囊
-        assertEquals(ShellForm.GLASS_BAR, shellForm(isWide = false, windowSize = WindowSize.Compact, glass = true))
-        assertEquals(ShellForm.FLOATING_PILL, shellForm(isWide = false, windowSize = WindowSize.Medium, glass = true))
-        assertEquals(ShellForm.FLOATING_PILL, shellForm(false, WindowSize.Compact, glass = true, supportsGlassBar = false))
-        // 经典风格：任何竖屏都是 miuix 经典底栏
-        assertEquals(ShellForm.CLASSIC_BAR, shellForm(isWide = false, windowSize = WindowSize.Compact, glass = false))
-        assertEquals(ShellForm.CLASSIC_BAR, shellForm(isWide = false, windowSize = WindowSize.Expanded, glass = false))
+        // 宽屏一律竖向胶囊，经典风格只是画成实底
+        assertEquals(ShellForm.SIDE_BAR, shellForm(isWide = true))
+        assertEquals(ShellForm.GLASS_BAR, shellForm(isWide = false))
     }
 
     @Test
-    fun `底栏占位与槽位补偿`() {
-        val glassBar = ShellLayout(ShellForm.GLASS_BAR, glass = true, bottomInset = 24.dp)
-        assertTrue(glassBar.glassBarPresent)
-        // 占位取 COUI 下空隙上限 24dp + 导航条
-        assertEquals(GLASS_BAR_HEIGHT + 24.dp + 24.dp, glassBar.bottomBarReserve)
-        // 塞进 floatingToolbar 槽位时要扣掉 miuix 私有的 4dp
-        assertEquals(28.dp, glassBar.glassBarSlotBottomPadding)
-        assertEquals(0.dp, glassBar.bottomBarSlotOffsetY)
-
-        // 手势条（量不到导航条）：槽位空隙变成 20dp，占位仍是 24dp
-        val noInset = ShellLayout(ShellForm.GLASS_BAR, glass = true, bottomInset = 0.dp)
-        assertEquals(GLASS_BAR_HEIGHT + 24.dp, noInset.bottomBarReserve)
-        assertEquals(16.dp, noInset.glassBarSlotBottomPadding)
-
-        // 悬浮胶囊：本体 52 + 26 + inset（没有导航条时 36）
-        val pill = ShellLayout(ShellForm.FLOATING_PILL, glass = true, bottomInset = 24.dp)
-        assertEquals(FLOATING_BAR_HEIGHT + 26.dp + 24.dp, pill.bottomBarReserve)
-        assertEquals(4.dp, pill.bottomBarSlotOffsetY)
-        assertEquals(FLOATING_BAR_HEIGHT + 36.dp, ShellLayout(ShellForm.FLOATING_PILL, true, 0.dp).bottomBarReserve)
-
-        // 经典底栏由 Scaffold 的 bottomBar 让位、侧栏不吃浮空占位 ⇒ 都是 0
-        assertEquals(0.dp, ShellLayout(ShellForm.CLASSIC_BAR, false, 24.dp).bottomBarReserve)
-        assertEquals(0.dp, ShellLayout(ShellForm.RAIL, true, 24.dp).bottomBarReserve)
+    fun `只有浮着的底栏要页面留白`() {
+        assertEquals(GLASS_BAR_HEIGHT + 24.dp + 24.dp, ShellForm.GLASS_BAR.bottomReserve(24.dp))
+        assertEquals(0.dp, ShellForm.SIDE_BAR.bottomReserve(24.dp))
     }
 
     // ── 冷启动弹层的优先级 ──

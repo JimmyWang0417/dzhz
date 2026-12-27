@@ -1,24 +1,27 @@
 package com.xjtu.toolbox.fitness
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.theme.SemanticColors
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.theme.LocalContentColor
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.lists.ListRow
+import androidx.compose.runtime.CompositionLocalProvider
+import io.github.dzhz.ui.lists.Dot
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.runtime.Composable
@@ -31,37 +34,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.FullPageState
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.RollingNumberText
-import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.withoutTop
-import com.xjtu.toolbox.ui.isWideLayout
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.feedback.DropRefresh
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.FullPageState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.motion.RollingNumberText
+import io.github.dzhz.ui.motion.enterOnce
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.adaptive.isWideLayout
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
 
 @kotlinx.serialization.Serializable
 private data class SavedFitness(val years: List<FitnessYear>, val year: String, val score: FitnessScore)
@@ -213,7 +203,7 @@ fun FitnessScreen(
         }
     }
 
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
 
     PageScaffold(
@@ -226,7 +216,7 @@ fun FitnessScreen(
         actions = {
             if (years.size > 1) {
                 var yearMenuOpen by remember { mutableStateOf(false) }
-                com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                io.github.dzhz.ui.glass.GlassIconMenu(
                     expanded = yearMenuOpen,
                     onExpandedChange = { yearMenuOpen = it },
                     icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学年") },
@@ -240,8 +230,8 @@ fun FitnessScreen(
             }
         },
     ) { page ->
-        AppPullToRefresh(
-            isRefreshing = isRefreshing,
+        DropRefresh(
+            refreshing = isRefreshing,
             onRefresh = { scope.launch { refreshCurrent() } },
             scrollBehavior = scrollBehavior,
             topPadding = page.top,
@@ -263,36 +253,29 @@ fun FitnessScreen(
                         score?.let { result ->
                             if (result.items.isNotEmpty()) {
                                 item {
-                                    Card(
-                                        modifier = Modifier.enterOnce(2).fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp)),
-                                        cornerRadius = 24.dp,
-                                        colors = CardDefaults.defaultColors(
-                                            color = com.xjtu.toolbox.ui.components.AppCardColor
-                                        )
-                                    ) {
+                                    SolidCard(Modifier.enterOnce().fillMaxWidth().padding(horizontal = 16.dp)) {
                                         Column {
                                             Text(
                                                 "项目成绩",
-                                                style = MiuixTheme.textStyles.body1,
+                                                style = DzhzTheme.type.body,
                                                 fontWeight = FontWeight.SemiBold,
                                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
                                             )
                                             if (result.items.any { it.value == "未测" }) {
                                                 Text(
                                                     "灰色的项目学校还没有成绩：可能是这一年还没测，也可能是你这个年级不用测，以体育部的通知为准。",
-                                                    style = MiuixTheme.textStyles.footnote1,
-                                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                                    style = DzhzTheme.type.note,
+                                                    color = DzhzTheme.colors.muted,
                                                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).offset(y = (-6).dp),
                                                 )
                                             }
                                             // 卡片落位后，各项目再一行行跟上
                                             result.items.forEachIndexed { i, item ->
-                                                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                                                Box(Modifier.enterOnce(i + 3).then(
-                                                    if (onItemClick != null && selectedYear != null)
-                                                        Modifier.clickable(enabled = !loading && !isRefreshing) { selectedYear?.let { onItemClick(it, i + 1) } }
-                                                    else Modifier,
-                                                )) { FitnessItemRow(item) }
+                                                FitnessItemRow(
+                                        item,
+                                        // 加载中点不动，样子不变
+                                        if (onItemClick != null && selectedYear != null && !loading && !isRefreshing) ({ selectedYear?.let { onItemClick(it, i + 1) }; Unit }) else null,
+                                    )
                                             }
                                         }
                                     }
@@ -301,17 +284,13 @@ fun FitnessScreen(
                         }
                     }
                     Row(Modifier.fillMaxSize()) {
-                        LazyColumn(
-                            state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(),
-                            modifier = Modifier
-                                .then(if (wide) Modifier.width(460.dp) else Modifier.weight(1f))
-                                .fillMaxHeight()
-                                .overScrollVertical(),
-                            contentPadding = tabContentPadding(PaddingValues(top = page.top + 16.dp, bottom = 28.dp)),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        PageList(
+                            modifier = Modifier.then(if (wide) Modifier.width(460.dp) else Modifier.weight(1f)).fillMaxHeight(),
+                            contentPadding = PaddingValues(top = page.top + 16.dp, bottom = 28.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             score?.let { result ->
-                                item { Box(Modifier.enterOnce(1)) { ScoreHero(result) } }
+                                item { Box(Modifier.enterOnce()) { ScoreHero(result) } }
                             }
                             if (!wide) itemsCard()
                             if (error != null && score == null) {
@@ -325,10 +304,10 @@ fun FitnessScreen(
                             }
                         }
                         if (wide) {
-                            LazyColumn(
-                                modifier = Modifier.weight(1f).fillMaxHeight().overScrollVertical(),
-                                contentPadding = tabContentPadding(PaddingValues(top = page.top + 16.dp, bottom = 28.dp)),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            PageList(
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                contentPadding = PaddingValues(top = page.top + 16.dp, bottom = 28.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 itemsCard()
                             }
@@ -346,72 +325,56 @@ private fun Throwable.isAuthExpiry(): Boolean =
 
 @Composable
 private fun ScoreHero(score: FitnessScore) {
-    val primary = MiuixTheme.colorScheme.primary
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp)),
-        cornerRadius = 24.dp,
-        colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor),
-    ) {
+    val primary = DzhzTheme.colors.accent
+    val summary = DzhzTheme.colors.muted
+    SolidCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Box(Modifier.fillMaxWidth()) {
-            com.xjtu.toolbox.ui.components.HeroMesh(
-                base = com.xjtu.toolbox.ui.components.AppCardColor, accent = primary, modifier = Modifier.matchParentSize(),
+            io.github.dzhz.ui.motion.HeroMesh(
+                base = io.github.dzhz.ui.surface.AppCardColor, accent = primary, modifier = Modifier.matchParentSize(),
             )
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("体测总分", color = summary, style = MiuixTheme.textStyles.footnote1)
+                Text("体测总分", color = summary, style = DzhzTheme.type.note)
                 val total = score.totalScore.trim().toDoubleOrNull()
                 if (total != null) {
                     RollingNumberText(value = total,
                         format = { if (score.totalScore.contains('.')) oneDecimal(it) else int0(it) },
-                        color = primary, style = MiuixTheme.textStyles.title1, fontWeight = FontWeight.Bold)
-                } else Text(score.totalScore, color = primary, style = MiuixTheme.textStyles.title1, fontWeight = FontWeight.Bold)
-                if (score.totalGrade.isNotBlank()) Text(score.totalGrade, style = MiuixTheme.textStyles.body2)
+                        color = primary, style = DzhzTheme.type.large, fontWeight = FontWeight.Bold)
+                } else Text(score.totalScore, color = primary, style = DzhzTheme.type.large, fontWeight = FontWeight.Bold)
+                if (score.totalGrade.isNotBlank()) Text(score.totalGrade, style = DzhzTheme.type.small)
             }
         }
     }
 }
 @Composable
-private fun FitnessItemRow(item: FitnessItem) {
+private fun FitnessItemRow(item: FitnessItem, onClick: (() -> Unit)?) {
     // 学校没给成绩的项目（还没测、这一级不测）：整行灰掉、写「暂未测试」，不当成缺考的红字（#941）
     val untested = item.value == "未测"
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val muted = DzhzTheme.colors.muted
     val accent = when {
         untested -> muted.copy(alpha = 0.5f)
-        item.tone.lowercase() == "green" -> Color(0xFF2E7D32)
-        item.tone.lowercase() == "red" -> MiuixTheme.colorScheme.error
-        else -> MiuixTheme.colorScheme.primary
+        item.tone.lowercase() == "green" -> SemanticColors.current.success.foreground
+        item.tone.lowercase() == "red" -> DzhzTheme.colors.danger
+        else -> DzhzTheme.colors.accent
     }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier.size(9.dp).clip(CircleShape).background(accent)
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(
-            item.name,
-            modifier = Modifier.weight(1f),
-            style = MiuixTheme.textStyles.body2,
-            fontWeight = FontWeight.Medium,
-            color = if (untested) muted else MiuixTheme.colorScheme.onSurface,
-        )
-        Column(horizontalAlignment = Alignment.End) {
-            if (untested) {
-                Text("暂未测试", style = MiuixTheme.textStyles.body2, color = muted)
-            } else {
-                Text(
-                    item.value,
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    item.grade,
-                    color = accent,
-                    style = MiuixTheme.textStyles.footnote1
-                )
-            }
-        }
+    CompositionLocalProvider(LocalContentColor provides if (untested) muted else DzhzTheme.colors.ink) {
+        ListRow(item.name, Modifier.enterOnce(), leading = { Dot(accent, size = 9.dp) }, trailing = {
+            Column(horizontalAlignment = Alignment.End) {
+                    if (untested) {
+                        Text("暂未测试", style = DzhzTheme.type.small, color = muted)
+                    } else {
+                        Text(
+                            item.value,
+                            style = DzhzTheme.type.small,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            item.grade,
+                            color = accent,
+                            style = DzhzTheme.type.note
+                        )
+                    }
+                }
+        }, onClick = onClick)
     }
 }
 

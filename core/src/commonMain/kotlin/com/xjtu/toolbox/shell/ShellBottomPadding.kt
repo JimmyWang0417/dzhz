@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.home.BottomBarTabs
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.glass.LocalTabBottomPadding
+import io.github.dzhz.ui.glass.LocalTabBottomPadding
 
 /** 自己会按 [LocalTabBottomPadding] 让开底栏的页：能放进底栏的那些，加上设置、账号、小贴士。 */
 private val AwareRoutes: Set<AppRoute> by lazy {

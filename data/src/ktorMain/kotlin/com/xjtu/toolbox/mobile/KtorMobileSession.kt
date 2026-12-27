@@ -139,7 +139,7 @@ import com.xjtu.toolbox.main.sendToPidai
 import com.xjtu.toolbox.media.DownloadManagerScreen
 import com.xjtu.toolbox.media.VideoPlayRequest
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.ExpandOrigins
+import io.github.dzhz.ui.nav.ExpandOrigins
 import com.xjtu.toolbox.nav.XjtuDeepLink
 import com.xjtu.toolbox.notification.KtorNoticeSource
 import com.xjtu.toolbox.officialservices.KtorDirectory
@@ -181,8 +181,8 @@ import com.xjtu.toolbox.sports.publishFitness
 import com.xjtu.toolbox.termreport.ReportMusic
 import com.xjtu.toolbox.termreport.SharedReportViewer
 import com.xjtu.toolbox.termreport.TermReportPage
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.LocalPageVisible
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.page.LocalPageVisible
 import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
@@ -1186,7 +1186,7 @@ private fun bindKtorAccount(
                             schedule = schedule, campusCard = campusCard, homePreview = homePreview,
                             publicStats = publicStats, homeRefresh = homeRefresh, plugins = plugins,
                             announcements = announcements, notices = notices, homeSettings = homeSettings,
-                            top = top, bottom = bottom, contentTopShift = insets.contentTopShift,
+                            top = top, bottom = bottom,
                             onOpen = ::open, onOpenExternal = ::external, onOpenWeb = ::web,
                         )
                     },
