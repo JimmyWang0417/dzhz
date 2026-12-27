@@ -146,28 +146,6 @@ fun List<SystemCalendarEvent>.withoutSaved(
     saved: List<CustomCourse>,
     startOfTerm: LocalDate?,
     zone: TimeZone = CampusTimeZone,
-): List<SystemCalendarEvent> = withoutSavedSlots(
-    saved, startOfTerm, zone, { it.courseName }, { it.dayOfWeek }, { it.startMinuteOfDay }, { it.weekBits },
-)
-
-/** 课表已合入自建日程时，使用同一份快照去重。教务课即使同名同时也不算已导入。 */
-fun List<SystemCalendarEvent>.withoutSavedCourses(
-    courses: List<CourseItem>,
-    startOfTerm: LocalDate?,
-    zone: TimeZone = CampusTimeZone,
-): List<SystemCalendarEvent> = withoutSavedSlots(
-    courses.filter { it.isUserCreated }, startOfTerm, zone,
-    { it.courseName }, { it.dayOfWeek }, { it.startMinuteOfDay }, { it.weekBits },
-)
-
-private inline fun <T> List<SystemCalendarEvent>.withoutSavedSlots(
-    saved: List<T>,
-    startOfTerm: LocalDate?,
-    zone: TimeZone,
-    name: (T) -> String,
-    day: (T) -> Int,
-    minute: (T) -> Int,
-    weeks: (T) -> String,
 ): List<SystemCalendarEvent> {
     if (startOfTerm == null || saved.isEmpty()) return this
     return filterNot { e ->
@@ -175,8 +153,8 @@ private inline fun <T> List<SystemCalendarEvent>.withoutSavedSlots(
         val at = e.begin.toLocalDateTime(zone)
         val week = TermWeeks.weekOf(startOfTerm, at.date)
         saved.any {
-            name(it) == e.title && day(it) == at.date.dayOfWeek.ordinal + 1 &&
-                minute(it) == at.hour * 60 + at.minute && weeks(it).getOrNull(week - 1) == '1'
+            it.courseName == e.title && it.dayOfWeek == at.date.dayOfWeek.ordinal + 1 &&
+                it.startMinuteOfDay == at.hour * 60 + at.minute && it.weekBits.getOrNull(week - 1) == '1'
         }
     }
 }

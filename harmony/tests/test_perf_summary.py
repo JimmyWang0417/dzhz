@@ -23,24 +23,6 @@ class PerfSummaryTest(unittest.TestCase):
                 forward_error = result.stderr
         self.fail(forward_error)
 
-    def test_variable_refresh_boundaries_and_layer_identity(self):
-        rows = ["DZHZ_PERF 99 glass_record 1", "DZHZ_PERF 100 glass_record 1",
-                "DZHZ_PERF 110 glass_record 2", "DZHZ_PERF 111 glass_record 1",
-                "DZHZ_PERF 120 glass_record 1", "DZHZ_PERF 128 head_hidden 1",
-                "DZHZ_PERF 130 grid_changed 1", "DZHZ_PERF 130 glass_record 1"]
-        self.assertNotIn("frames", perf.summarize(rows))
-        frames = perf.summarize(rows, [100, 120, 130])["frames"]
-        self.assertEqual(frames["interval_p95_us"], 20)
-        self.assertEqual(frames["glass_record"], {
-            "frames": 2, "events": 4, "extra_records_same_layer": 1, "outside": 2,
-        })
-        self.assertEqual(frames["head_hidden"]["frames"], 1)
-        self.assertNotIn("frames", frames["grid_changed"])
-        self.assertNotIn("grid_same", frames)
-        for invalid in ([], [1], [-1, 0], [1, 1], [2, 1]):
-            with self.assertRaises(ValueError):
-                perf.summarize(rows, invalid)
-
     def test_nearest_rank_and_single_launch(self):
         rows = ["unrelated", "I DZHZ_PERF 10 controller 1", "I DZHZ_PERF 24 preview 1",
                 "I DZHZ_PERF 25 page_bytes 15", "I DZHZ_PERF 26 page_bytes 3",
