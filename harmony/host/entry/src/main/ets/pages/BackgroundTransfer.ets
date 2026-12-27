@@ -378,11 +378,22 @@ export class BackgroundTransfer {
         if (generation !== this.generation) return
         if (legacy) {
           if (!Number.isSafeInteger(task.notificationId) || task.notificationId < 0 ||
-            previous.has(task.notificationId) || task.slotType !== notificationManager.SlotType.LIVE_VIEW ||
-            task.contentType !== notificationManager.ContentType.NOTIFICATION_CONTENT_SYSTEM_LIVE_VIEW) {
+            previous.has(task.notificationId) || task.slotType !== notificationManager.SlotType.LIVE_VIEW) {
             throw new Error('Unverified transfer notification')
           }
-          this.notice = { id: task.notificationId }
+          if (task.contentType === notificationManager.ContentType.NOTIFICATION_CONTENT_SYSTEM_LIVE_VIEW) {
+            this.notice = { id: task.notificationId }
+          } else {
+            // Some systems manage the transfer live view outside the app's notification list.
+            // Keep only a verified transfer task. Never construct or publish a replacement notice.
+            const id = task.notificationId
+            if (!Number.isSafeInteger(task.contentType) || task.contentType <= 0 ||
+              (await notificationManager.getActiveNotifications()).some(item => item.id === id) ||
+              await this.taskForNotice(context, id) !== task.continuousTaskId) {
+              throw new Error('Unverified system transfer')
+            }
+            if (generation !== this.generation || this.systemId !== task.continuousTaskId) return
+          }
         }
         this.lastUpdate = 0
         this.lastBytes = -1

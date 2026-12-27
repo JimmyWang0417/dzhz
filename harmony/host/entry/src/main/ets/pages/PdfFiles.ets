@@ -20,6 +20,16 @@ const maxAgentRenderPages: number = 8
 const maxAgentFallbackImages: number = 4
 const tokenFormat: RegExp = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const idFormat: RegExp = /^[0-9a-f]{16}$/
+export const pdfUnavailableMessage: string = '当前系统未提供 PDF 阅读服务'
+
+function ensurePdfCapable(): void {
+  // A system image can lack the PDFKit module even when the SDK exposes its types.
+  try {
+    if (canIUse('SystemCapability.OfficeService.PDFService.Core') &&
+      typeof pdfService.PdfDocument === 'function') return
+  } catch (_) {}
+  throw new Error(pdfUnavailableMessage)
+}
 
 interface PickedPdf {
   id: string
@@ -95,6 +105,7 @@ async function stagePickedPdf(
   token: string,
   active: () => boolean
 ): Promise<string> {
+  ensurePdfCapable()
   const target = stagedPath(context, token)
   const files = await new picker.DocumentViewPicker(context).select({
     maxSelectNumber: 1,
@@ -159,6 +170,7 @@ async function renderPdf(
   checkedActive(active)
   let keepOutput = false
   try {
+    ensurePdfCapable()
     const pixels = await renderImportedPdfPage(context.filesDir, input.id, input.index, input.width, 8_000_000, 88)
     checkedActive(active)
     if (pixels.byteLength < 1 || pixels.byteLength > maxOutputBytes) throw new Error('PDF 页图过大')
@@ -543,6 +555,7 @@ export class AgentPdfSessions {
     checkedActive(alive)
     let entry = this.docs.get(path)
     if (!entry) {
+      ensurePdfCapable()
       const file = fs.statSync(path)
       if (!file.isFile() || file.size < 1 || file.size > maxAgentPdfBytes) throw new Error('PDF 文件为空或超过 32 MB')
       entry = new OpenAgentPdf()
@@ -606,7 +619,9 @@ export async function pdfOperation(
       return renderPdf(context, value, body, active)
     case 'pdfPageCount': {
       const source = originalPath(context, value)
-      return fs.accessSync(source) ? pageCount(source).toString() : ''
+      if (!fs.accessSync(source)) return ''
+      ensurePdfCapable()
+      return pageCount(source).toString()
     }
     case 'agentPdf':
       if (!sessions) throw new Error('PDF 会话不可用')

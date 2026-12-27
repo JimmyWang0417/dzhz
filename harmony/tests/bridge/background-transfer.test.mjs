@@ -205,6 +205,66 @@ test('API 21 through 26.0.0 update only the granted live view with real counters
   }
 })
 
+function systemManaged() {
+  const f = fixture(24)
+  // API 24 emulator returns a live-view slot with a different content type.
+  f.grant.contentType = 8
+  f.notifications.getActiveNotifications = async () => []
+  return f
+}
+
+test('a system-managed live view retains only the verified task without publishing', async () => {
+  const f = systemManaged()
+  await f.transfer.start(context, 1, true)
+  await f.transfer.start(context, 2, true)
+  f.transfer.progress(context, 1, 1, 10)
+  await f.transfer.finish(context, 1)
+  assert.equal(f.transfer.active, true)
+  assert.deepEqual(f.calls, ['start'])
+  await f.transfer.finish(context, 2)
+  assert.deepEqual(f.published, [])
+  assert.deepEqual(f.calls, ['start', 'idle', ['stop', 17]])
+})
+
+test('a late system-managed task lookup cannot revive a cleared or cancelled grant', async () => {
+  for (const os of [true, false]) {
+    const f = systemManaged()
+    let release
+    const pending = new Promise(resolve => {
+      f.manager.getAllContinuousTasks = () => new Promise(done => { release = done; resolve() })
+    })
+    const starting = f.transfer.start(context, 1, true)
+    await pending
+    if (os) f.systemCancel()
+    else f.transfer.clear(context)
+    release([f.task])
+    await starting
+    await f.transfer.work
+    assert.equal(f.transfer.active, false)
+    assert.deepEqual(f.published, [])
+    assert.deepEqual(f.calls.at(-1), os ? 'idle' : ['stop', 17])
+  }
+})
+
+test('a system-managed grant cannot use a visible notice, ambiguous task or different owner', async () => {
+  for (const change of [
+    f => { f.notifications.getActiveNotifications = async () => f.calls.length ? [f.notice] : [] },
+    f => { f.manager.getAllContinuousTasks = async () => [] },
+    f => { f.manager.getAllContinuousTasks = async () => [f.task, f.task] },
+    f => { f.task.wantAgentBundleName = 'other' },
+    f => { f.task.notificationId++ },
+    f => { f.grant.contentType = undefined },
+    f => { f.grant.contentType = 0 },
+  ]) {
+    const f = systemManaged()
+    change(f)
+    await f.transfer.start(context, 1, true)
+    assert.equal(f.transfer.active, false)
+    assert.deepEqual(f.published, [])
+    assert.deepEqual(f.calls, ['start', 'idle', ['stop', 17]])
+  }
+})
+
 test('a missing or ambiguous grant, wrong owner, or publication failure releases only this task', async () => {
   for (const change of [
     f => { f.grant.notificationId = undefined },

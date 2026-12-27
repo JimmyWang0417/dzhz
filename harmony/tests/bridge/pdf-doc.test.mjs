@@ -19,6 +19,7 @@ const sampleJpeg = Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 0xff, 0xd9)
 function setup({
   apiVersion = 23,
   hasOcrCap = true,
+  hasPdfCap = true,
   initOk = true,
   pageTexts = ['  第一页标题\n正文', '', '第三页关键词命中'],
   pixelFormat = 3,
@@ -78,6 +79,7 @@ function setup({
 
   const mod = runInNewContext(combined, {
     canIUse(cap) {
+      if (cap === 'SystemCapability.OfficeService.PDFService.Core') return hasPdfCap
       assert.equal(cap, 'SystemCapability.AI.OCR.TextRecognition')
       return hasOcrCap
     },
@@ -157,6 +159,16 @@ function setup({
     deleted,
   }
 }
+
+test('agentPdf without PDFKit rejects opening but still accepts close and leaves the stage to Kotlin', async () => {
+  const host = setup({ hasPdfCap: false })
+  await assert.rejects(host.callPdf({ action: 'count' }), { message: '当前系统未提供 PDF 阅读服务' })
+  assert.equal(await host.callPdf({ action: 'close' }), '')
+  host.sessions.clear()
+  assert.deepEqual(host.events, [])
+  assert.deepEqual(host.deleted, [])
+  assert.ok(host.files.has(staged))
+})
 
 test('OfflineOcr checks SysCap, enforces RGBA_8888, releases resources on error, and supports cancel', async () => {
   const noCap = setup({ hasOcrCap: false })

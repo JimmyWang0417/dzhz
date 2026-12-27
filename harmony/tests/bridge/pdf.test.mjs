@@ -21,12 +21,14 @@ const canonical = '/private/textbook-pdfs/' + id + '.pdf'
 const result = '/cache/textbook-pages/pdf-page-' + token + '.jpg'
 const request = JSON.stringify({ id, index: 1, width: 1440 })
 
-function setup({ picked = [uri], parseError = false, jpegError = false, onUpdate = () => {} } = {}) {
+function setup({ picked = [uri], parseError = false, jpegError = false, onUpdate = () => {},
+  hasPdfCap = true, missingModule = false } = {}) {
   const dirs = new Set(['/private', '/cache'])
   const contents = new Map([[uri, input]])
   const handles = new Map()
   const releases = []
   const drawn = []
+  let selections = 0
   let context = { filesDir: '/private', cacheDir: '/cache' }
 
   class PdfDocument {
@@ -51,7 +53,8 @@ function setup({ picked = [uri], parseError = false, jpegError = false, onUpdate
   }
 
   const dispatch = runInNewContext(bridge, {
-    pdfService: { PdfDocument, PdfMatrix: class {}, ParseResult: { PARSE_SUCCESS: 0 } },
+    canIUse: cap => cap === 'SystemCapability.OfficeService.PDFService.Core' && hasPdfCap,
+    pdfService: missingModule ? undefined : { PdfDocument, PdfMatrix: class {}, ParseResult: { PARSE_SUCCESS: 0 } },
     image: { createImagePacker() {
       return {
         async packing() {
@@ -96,6 +99,7 @@ function setup({ picked = [uri], parseError = false, jpegError = false, onUpdate
       async fsync(fd) { assert.equal(fd, staged) },
     },
     picker: { DocumentViewPicker: class { async select(options) {
+      selections++
       assert.equal(options.maxSelectNumber, 1)
       assert.equal(options.fileSuffixFilters[0], 'PDF|.pdf')
       return picked
@@ -113,8 +117,27 @@ function setup({ picked = [uri], parseError = false, jpegError = false, onUpdate
   return {
     dispatch: (op, value, body = '', active = () => true) => dispatch(context, op, value, body, active),
     contents, handles, drawn, releases,
+    get selections() { return selections },
   }
 }
+
+test('missing PDF capability or module blocks selection and rendering without touching originals', async () => {
+  for (const options of [{ hasPdfCap: false }, { missingModule: true }]) {
+    const host = setup(options)
+    const unavailable = { message: '当前系统未提供 PDF 阅读服务' }
+    await assert.rejects(host.dispatch('pickPdf', token), unavailable)
+    assert.equal(host.selections, 0)
+    assert.equal(await host.dispatch('pdfPageCount', id), '')
+    host.contents.set(canonical, input)
+    await assert.rejects(host.dispatch('pdfPageCount', id), unavailable)
+    host.contents.set(result, Buffer.from('stale'))
+    await assert.rejects(host.dispatch('renderPdfPage', token, request), unavailable)
+    assert.deepEqual([...host.contents.keys()], [uri, canonical])
+    assert.equal(host.contents.get(canonical), input)
+    assert.equal(host.handles.size, 0)
+    assert.deepEqual(host.drawn, [])
+  }
+})
 
 test('picker copies and hashes complete PDF even with short reads and writes', async () => {
   const host = setup()

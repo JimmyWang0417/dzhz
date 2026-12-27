@@ -36,7 +36,7 @@ import { DeviceVerification } from './DeviceVerification'
 import { RingerModeWatcher, deviceOperation, publishSystemLanguage } from './Device'
 import { hasPendingLaunch, observeLaunch, deliverLaunch } from '../entryability/Launch'
 import { fileOperation } from './Files'
-import { AgentPdfSessions, pdfOperation } from './PdfFiles'
+import { AgentPdfSessions, pdfOperation, pdfUnavailableMessage } from './PdfFiles'
 
 interface Command {
   id: number
@@ -1839,6 +1839,11 @@ struct Index {
     } catch (e) {
       if (command.op === 'cameraStream' || command.op === 'cameraPermission') {
         if (command.id !== 0) native.receive(command.id, 0, '')
+        return
+      }
+      if ((command.op === 'pickPdf' || command.op === 'renderPdfPage' || command.op === 'pdfPageCount' ||
+        command.op === 'agentPdf') && (e as Error)?.message === pdfUnavailableMessage) {
+        if (command.id !== 0) native.receive(command.id, 0, pdfUnavailableMessage)
         return
       }
       if (command.op === 'pickPdf' || command.op === 'renderPdfPage' || command.op === 'pdfPageCount') {
